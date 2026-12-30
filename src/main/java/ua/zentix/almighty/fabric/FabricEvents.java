@@ -277,6 +277,11 @@ final class FabricEvents implements GameEvents {
     }
 
     @Override
+    public boolean click(Object event) {
+        return event instanceof FabricEvent e && e.of(CustomClickCallback.class, ContainerClickCallback.class);
+    }
+
+    @Override
     public net.minecraft.world.entity.player.Player player(Object event) {
         return event instanceof FabricEvent e ? e.getPlayer() : null;
     }

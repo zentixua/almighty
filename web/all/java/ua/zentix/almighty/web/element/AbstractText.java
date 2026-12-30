@@ -1,0 +1,786 @@
+/*
+ * This file is part of ApricityUI (https://github.com/Tower-of-Sighs/AUI), copyright Tower of Sighs, LGPL-2.1.
+ *
+ * Modified for Almighty, 2026-12-30: relocated, cut and changed by scripts/sync_apricity.py from upstream commit
+ * dc84ad0f444d7b9cde682037f4bdef70d56b260b.
+ */
+package ua.zentix.almighty.web.element;
+
+import ua.zentix.almighty.web.layout.Box;
+import ua.zentix.almighty.web.layout.Position;
+import ua.zentix.almighty.web.layout.Size;
+import com.mojang.blaze3d.vertex.PoseStack;
+import ua.zentix.almighty.web.event.MouseEvent;
+import ua.zentix.almighty.web.init.Document;
+import ua.zentix.almighty.web.layout.TextFlowGeometry;
+import ua.zentix.almighty.web.parser.Color;
+import ua.zentix.almighty.web.render.Drawer;
+import ua.zentix.almighty.web.init.Element;
+import ua.zentix.almighty.web.event.Event;
+import ua.zentix.almighty.web.render.Graph;
+import ua.zentix.almighty.web.render.PoseMatrices;
+import ua.zentix.almighty.web.render.Rect;
+import ua.zentix.almighty.web.resource.Font;
+import ua.zentix.almighty.web.style.*;
+import ua.zentix.almighty.web.util.TextMetrics;
+
+import java.util.*;
+
+import ua.zentix.almighty.web.style.Interaction;
+import ua.zentix.almighty.web.style.Text;
+
+public abstract class AbstractText extends Element {
+    protected static final int MAX_UNDO_STACK = 128;
+    protected final Deque<TextState> undoStack = new ArrayDeque<>();
+    protected int maxLength = 256;
+    protected int cursor = 0;
+    protected long lastBlinkTime = 0;
+    protected String placeholder = "";
+    protected String cachedValue = "";
+    protected int selectionStart = 0;
+    protected int selectionEnd = 0;
+    protected String selectionDirection = "none";
+    protected boolean selecting = false;
+    protected int selectionAnchor = 0;
+    protected boolean restoringUndo = false;
+    protected boolean composing = false;
+    private String focusValueSnapshot = "";
+
+    protected AbstractText(Document document, String tagName) {
+        super(document, tagName);
+        ensureValue();
+        focusValueSnapshot = value;
+        clearSelection();
+        addSelectionEventListeners();
+        addInternalEventListener("focus", event -> focusValueSnapshot = getValue());
+        addInternalEventListener("blur", event -> {
+            String currentValue = getValue();
+            if (!Objects.equals(focusValueSnapshot, currentValue)) {
+                dispatchChangeEvent();
+                focusValueSnapshot = currentValue;
+            }
+        });
+    }
+
+    private static String normalizeSelectionDirection(String direction) {
+        if ("backward".equalsIgnoreCase(direction)) return "backward";
+        if ("forward".equalsIgnoreCase(direction)) return "forward";
+        return "none";
+    }
+
+    private void addSelectionEventListeners() {
+        addEventListener("mousedown", event -> {
+            if (!(event instanceof MouseEvent mouseEvent)) return;
+            if (!canEditText() && !canSelectText()) return;
+            if (mouseEvent.button == 2) {
+
+                if (canEditText() && document != null) {
+                    String primary = document.getDocumentSelectedText();
+                    if (primary != null && !primary.isEmpty()) {
+                        insertText(primary, "insertFromPaste");
+                    }
+                }
+                return;
+            }
+            if (document != null) {
+                document.clearAllTextSelectionsExcept(this);
+            }
+
+            if (canSelectText() && Interaction.isUserSelectAll(this)) {
+                selectAll();
+                selecting = false;
+                clampScroll();
+                return;
+            }
+
+            locateCursor(mouseEvent.offsetX, mouseEvent.offsetY);
+            if (canSelectText() && mouseEvent.shiftKey) {
+                if (!hasSelection()) selectionAnchor = selectionStart;
+                selectionStart = selectionAnchor;
+                selectionEnd = cursor;
+                updateSelectionDirection();
+            } else {
+                selectionAnchor = cursor;
+                if (canSelectText()) clearSelection();
+            }
+            selecting = canSelectText();
+            clampScroll();
+        });
+
+        addEventListener("mousemove", event -> {
+            if (!(event instanceof MouseEvent mouseEvent) || !canSelectText()) return;
+            if (!selecting || document.getPressedElement() != this) return;
+
+            locateCursor(mouseEvent.offsetX, mouseEvent.offsetY);
+            selectionStart = selectionAnchor;
+            selectionEnd = cursor;
+            updateSelectionDirection();
+            clampScroll();
+        });
+
+        addEventListener("mouseup", event -> selecting = false);
+    }
+
+    @Override
+    protected void onInitFromDom(Element origin) {
+        String placeholderAttr = getAttribute("placeholder");
+
+        placeholder = placeholderAttr == null ? "" : placeholderAttr;
+        String maxLengthAttr = getAttribute("maxlength");
+        int parsed = Size.parse(maxLengthAttr);
+        if (parsed > 0) maxLength = parsed;
+
+        ensureValue();
+        cursor = Math.min(cursor, value.length());
+        selectionAnchor = cursor;
+        clearSelection();
+    }
+
+    @Override
+    public void setAttribute(String name, String value) {
+        super.setAttribute(name, value);
+        syncTextAttribute(name, value);
+    }
+
+    @Override
+    public void removeAttribute(String name) {
+        super.removeAttribute(name);
+        syncTextAttribute(name, null);
+    }
+
+    private void syncTextAttribute(String name, String attrValue) {
+        if (name.equals("placeholder")) {
+            placeholder = attrValue == null ? "" : attrValue;
+            return;
+        }
+
+        if (name.equals("maxlength")) {
+            int parsed = Size.parse(attrValue == null ? "" : attrValue);
+            maxLength = parsed > 0 ? parsed : 256;
+            return;
+        }
+
+        if (name.equals("value")) {
+            ensureValue();
+            cursor = Math.min(cursor, value.length());
+            selectionAnchor = cursor;
+            clearSelection();
+            undoStack.clear();
+            getRenderer().text.clear();
+        }
+    }
+
+    protected void ensureValue() {
+        if (value == null) value = "";
+    }
+
+    public boolean canEditText() {
+        return !isDisabled() && !hasAttribute("readonly");
+    }
+
+    public boolean canSelectText() {
+        return Interaction.isUserSelectable(this);
+    }
+
+    public boolean isMultiline() {
+        return supportsMultilineInput();
+    }
+
+    protected boolean supportsMultilineInput() {
+        return false;
+    }
+
+    public int getCursor() {
+        return cursor;
+    }
+
+    public int getSelectionStart() {
+        return Math.min(selectionStart, value == null ? 0 : value.length());
+    }
+
+    public int getSelectionEnd() {
+        return Math.min(selectionEnd, value == null ? 0 : value.length());
+    }
+
+    public String getSelectionDirection() {
+        return selectionDirection;
+    }
+
+    public void setSelectionRange(int start, int end) {
+        setSelectionRange(start, end, "none");
+    }
+
+    public void setSelectionRange(int start, int end, String direction) {
+        ensureValue();
+        int length = value.length();
+        int safeStart = clamp(start, 0, length);
+        int safeEnd = clamp(end, 0, length);
+        selectionStart = safeStart;
+        selectionEnd = safeEnd;
+        selectionDirection = normalizeSelectionDirection(direction);
+        selectionAnchor = "backward".equals(selectionDirection) ? safeEnd : safeStart;
+        cursor = safeEnd;
+        clampScroll();
+    }
+
+    public void select() {
+        ensureValue();
+        setSelectionRange(0, value.length(), "forward");
+    }
+
+    public void setRangeText(String replacement) {
+        setRangeText(replacement, getSelectionStart(), getSelectionEnd(), "preserve");
+    }
+
+    public void setRangeText(String replacement, int start, int end, String selectionMode) {
+        ensureValue();
+        if (!canEditText()) return;
+        int safeStart = clamp(Math.min(start, end), 0, value.length());
+        int safeEnd = clamp(Math.max(start, end), 0, value.length());
+        String normalized = normalizeInsertedText(replacement == null ? "" : replacement);
+        if (!dispatchBeforeInputEvent("insertReplacementText", normalized)) return;
+        pushUndoState();
+        value = value.substring(0, safeStart) + normalized + value.substring(safeEnd);
+        int nextStart = safeStart;
+        int nextEnd = safeStart + normalized.length();
+        if ("select".equalsIgnoreCase(selectionMode)) {
+            selectionStart = nextStart;
+            selectionEnd = nextEnd;
+            selectionDirection = "forward";
+            cursor = nextEnd;
+        } else if ("start".equalsIgnoreCase(selectionMode)) {
+            clearSelection();
+            cursor = nextStart;
+            clearSelection();
+        } else if ("end".equalsIgnoreCase(selectionMode)) {
+            clearSelection();
+            cursor = nextEnd;
+            clearSelection();
+        } else {
+            int delta = normalized.length() - (safeEnd - safeStart);
+            int cursorValue = clamp(cursor + delta, 0, value.length());
+            cursor = cursorValue;
+            clearSelection();
+        }
+        clampScroll();
+        getRenderer().text.clear();
+        dispatchInputEvent("insertReplacementText", normalized);
+    }
+
+    public void beginComposition(String data) {
+        Event composition = new Event.CompositionEvent(this, "compositionstart", true, data);
+        ((Event.CompositionEvent) composition).isComposing = true;
+        composing = true;
+        Event.tiggerEvent(composition);
+    }
+
+    public void updateComposition(String data) {
+        Event composition = new Event.CompositionEvent(this, "compositionupdate", true, data);
+        ((Event.CompositionEvent) composition).isComposing = true;
+        Event.tiggerEvent(composition);
+    }
+
+    public void endComposition(String data) {
+        Event composition = new Event.CompositionEvent(this, "compositionend", true, data);
+        ((Event.CompositionEvent) composition).isComposing = false;
+        Event.tiggerEvent(composition);
+        composing = false;
+    }
+
+    public boolean hasSelection() {
+        return selectionStart != selectionEnd;
+    }
+
+    protected int selMin() {
+        return Math.min(selectionStart, selectionEnd);
+    }
+
+    protected int selMax() {
+        return Math.max(selectionStart, selectionEnd);
+    }
+
+    public void clearSelection() {
+        selectionStart = cursor;
+        selectionEnd = cursor;
+        selectionDirection = "none";
+        addDirtyFlags(Drawer.REPAINT);
+    }
+
+    public void selectAll() {
+        ensureValue();
+        cursor = value.length();
+        selectionAnchor = 0;
+        selectionStart = 0;
+        selectionEnd = cursor;
+        selectionDirection = "forward";
+        clampScroll();
+    }
+
+    public String getSelectedText() {
+        ensureValue();
+        if (!hasSelection()) return "";
+        return value.substring(selMin(), selMax());
+    }
+
+    public void replaceSelection(String str) {
+        replaceSelection(str, "deleteContentBackward");
+    }
+
+    public void replaceSelection(String str, String deleteInputType) {
+        if (!canEditText()) return;
+        String normalized = str == null ? "" : normalizeInsertedText(str);
+        if (normalized.isEmpty()) {
+            if (!hasSelection()) return;
+            if (!dispatchBeforeInputEvent(deleteInputType, null)) return;
+            pushUndoState();
+            sliceText(selMin(), selMax(), deleteInputType);
+            return;
+        }
+        insertText(normalized);
+    }
+
+    public void insertText(String str) {
+        insertText(str, "insertText");
+    }
+
+    public void insertText(String str, String inputType) {
+        if (!canEditText()) return;
+        if (str == null || str.isEmpty()) return;
+
+        ensureValue();
+        str = normalizeInsertedText(str);
+        if (str.isEmpty()) return;
+        if (!dispatchBeforeInputEvent(inputType, str)) return;
+        pushUndoState();
+
+        if (hasSelection()) {
+            int min = selMin();
+            int max = selMax();
+            value = value.substring(0, min) + value.substring(max);
+            cursor = min;
+        }
+
+        int allowed = maxLength - value.length();
+        if (allowed <= 0) {
+            selectionAnchor = cursor;
+            clearSelection();
+            clampScroll();
+            return;
+        }
+        if (str.length() > allowed) {
+            str = str.substring(0, allowed);
+        }
+
+        String before = value.substring(0, cursor);
+        String after = value.substring(cursor);
+        value = before + str + after;
+        cursor += str.length();
+        selectionAnchor = cursor;
+        clearSelection();
+        clampScroll();
+        getRenderer().text.clear();
+        dispatchInputEvent(inputType, str);
+    }
+
+    private String normalizeInsertedText(String str) {
+        if (supportsMultilineInput()) {
+            return str.replace("\r\n", "\n").replace('\r', '\n');
+        }
+        return str.replace("\r", "").replace("\n", "");
+    }
+
+    public void moveCursor(int offset) {
+        moveCursor(offset, false);
+    }
+
+    public void moveCursor(int offset, boolean keepSelection) {
+        ensureValue();
+        if (keepSelection && !hasSelection()) {
+            selectionAnchor = cursor;
+        }
+
+        cursor += offset;
+        cursor = clamp(cursor, 0, value.length());
+
+        if (keepSelection) {
+            selectionStart = selectionAnchor;
+            selectionEnd = cursor;
+            updateSelectionDirection();
+        } else {
+            selectionAnchor = cursor;
+            clearSelection();
+        }
+        clampScroll();
+    }
+
+    public void moveCursorToHome(boolean keepSelection) {
+        ensureValue();
+        applyNavigationMove(lineStartIndex(), keepSelection);
+    }
+
+    public void moveCursorToEnd(boolean keepSelection) {
+        ensureValue();
+        applyNavigationMove(lineEndIndex(), keepSelection);
+    }
+
+    public void moveCursorByLine(int delta, boolean keepSelection) {
+        if (!supportsMultilineInput() || delta == 0) return;
+        ensureValue();
+
+        Text.WrappedText wrapped = controlTextLayout().wrapped();
+        List<String> lines = wrapped.lines();
+        int[] starts = wrapped.starts();
+        if (lines.isEmpty()) return;
+
+        int line = resolveNavigationLine(lines, starts, cursor);
+        int targetLine = clamp(line + delta, 0, lines.size() - 1);
+        if (targetLine == line) return;
+
+        int columnStart = starts[line];
+        int column = clamp(cursor - columnStart, 0, lines.get(line).length());
+        double currentX = controlTextLayout().xAt(line, column);
+
+        int best = controlTextLayout().advances().get(targetLine).offsetAt(currentX);
+        applyNavigationMove(starts[targetLine] + best, keepSelection);
+    }
+
+    private String controlLayoutContent;
+    private long controlLayoutKey;
+    private ControlTextLayout controlTextLayout;
+
+    /** Shared by control painting, caret navigation, hit testing and scroll extent measurement. */
+    protected final ControlTextLayout controlTextLayout() {
+        String content = getRenderText();
+        if ("password".equalsIgnoreCase(getAttribute("type")) && !supportsMultilineInput()) {
+            content = "*".repeat(content.length());
+        }
+        var layout = getLayout();
+        long key = layout.layoutDependency() * 31 + layout.textDependency();
+        key = key * 31 + Font.getMetricsRevision();
+        if (controlTextLayout != null && key == controlLayoutKey && content.equals(controlLayoutContent)) {
+            return controlTextLayout;
+        }
+        Text text = Text.of(this);
+        double width = Box.of(this).innerSize().width();
+        Text.WrappedText wrapped = supportsMultilineInput()
+                ? Text.wrap(TextMetrics.cloneTextForSegment(text, content, Color.BLACK), width)
+                : new Text.WrappedText(List.of(content), new int[]{0}, Text.measureLine(text, content));
+        var advances = new ArrayList<TextFlowGeometry.Advances>(wrapped.lines().size());
+        double[] alignment = new double[wrapped.lines().size()];
+        for (int i = 0; i < wrapped.lines().size(); i++) {
+            String line = wrapped.lines().get(i);
+            double lineWidth = Text.measureLine(text, line);
+            advances.add(TextFlowGeometry.Advances.measure(text, line, lineWidth));
+            alignment[i] = line.isEmpty() || lineWidth > width ? 0 : TextMetrics.computeAlignedX(text, width, lineWidth, i == 0);
+        }
+        controlLayoutContent = content;
+        controlLayoutKey = layout.layoutDependency() * 31 + layout.textDependency();
+        controlLayoutKey = controlLayoutKey * 31 + Font.getMetricsRevision();
+        return controlTextLayout = new ControlTextLayout(content, wrapped, List.copyOf(advances), alignment);
+    }
+
+    protected record ControlTextLayout(String content, Text.WrappedText wrapped,
+            List<TextFlowGeometry.Advances> advances, double[] alignment) {
+        public double xAt(int line, int offset) { return advances.get(line).xAt(offset); }
+        public double align(int line) { return alignment[line]; }
+    }
+
+    public Size measureControlScrollContent() {
+        var wrapped = controlTextLayout().wrapped();
+        return new Size(wrapped.width(), wrapped.height(Text.of(this).lineHeight));
+    }
+
+    private int resolveNavigationLine(List<String> lines, int[] starts, int index) {
+        int line = 0;
+        while (line < lines.size() - 1 && index > starts[line] + lines.get(line).length()) {
+            line++;
+        }
+        return line;
+    }
+
+    private int lineStartIndex() {
+        if (!supportsMultilineInput()) return 0;
+        Text.WrappedText wrapped = controlTextLayout().wrapped();
+        List<String> lines = wrapped.lines();
+        int[] starts = wrapped.starts();
+        if (lines.isEmpty()) return 0;
+        return starts[resolveNavigationLine(lines, starts, cursor)];
+    }
+
+    private int lineEndIndex() {
+        ensureValue();
+        if (!supportsMultilineInput()) return value.length();
+        Text.WrappedText wrapped = controlTextLayout().wrapped();
+        List<String> lines = wrapped.lines();
+        int[] starts = wrapped.starts();
+        if (lines.isEmpty()) return value.length();
+        int line = resolveNavigationLine(lines, starts, cursor);
+        return starts[line] + lines.get(line).length();
+    }
+
+    private void applyNavigationMove(int target, boolean keepSelection) {
+        ensureValue();
+        target = clamp(target, 0, value.length());
+        if (keepSelection && !hasSelection()) {
+            selectionAnchor = cursor;
+        }
+        cursor = target;
+        if (keepSelection) {
+            selectionStart = selectionAnchor;
+            selectionEnd = cursor;
+            updateSelectionDirection();
+        } else {
+            selectionAnchor = cursor;
+            clearSelection();
+        }
+        clampScroll();
+    }
+
+    public boolean deleteBackward() {
+        ensureValue();
+        if (hasSelection()) {
+            if (!dispatchBeforeInputEvent("deleteContentBackward", null)) return false;
+            pushUndoState();
+            sliceText(selMin(), selMax(), "deleteContentBackward");
+            return true;
+        }
+        if (cursor <= 0) return false;
+        if (!dispatchBeforeInputEvent("deleteContentBackward", null)) return false;
+        pushUndoState();
+        sliceText(cursor - 1, cursor, "deleteContentBackward");
+        return true;
+    }
+
+    public boolean deleteForward() {
+        ensureValue();
+        if (hasSelection()) {
+            if (!dispatchBeforeInputEvent("deleteContentForward", null)) return false;
+            pushUndoState();
+            sliceText(selMin(), selMax(), "deleteContentForward");
+            return true;
+        }
+        if (cursor >= value.length()) return false;
+        if (!dispatchBeforeInputEvent("deleteContentForward", null)) return false;
+        pushUndoState();
+        sliceText(cursor, cursor + 1, "deleteContentForward");
+        return true;
+    }
+
+    public void sliceText(int start, int end) {
+        sliceText(start, end, "deleteContentBackward");
+    }
+
+    private void sliceText(int start, int end, String inputType) {
+        ensureValue();
+        if (start < 0) start = 0;
+        if (end > value.length()) end = value.length();
+        if (start >= end) return;
+
+        String before = value.substring(0, start);
+        String after = value.substring(end);
+        value = before + after;
+        cursor = start;
+        selectionAnchor = cursor;
+        clearSelection();
+        clampScroll();
+        getRenderer().text.clear();
+        dispatchInputEvent(inputType, null);
+    }
+
+    public boolean undo() {
+        if (!canEditText()) return false;
+        if (undoStack.isEmpty()) return false;
+        if (!dispatchBeforeInputEvent("historyUndo", null)) return false;
+        TextState state = undoStack.pop();
+        restoringUndo = true;
+        try {
+            value = state.value;
+            cursor = clamp(state.cursor, 0, value.length());
+            selectionStart = clamp(state.selectionStart, 0, value.length());
+            selectionEnd = clamp(state.selectionEnd, 0, value.length());
+            selectionAnchor = clamp(state.selectionAnchor, 0, value.length());
+            selectionDirection = normalizeSelectionDirection(state.selectionDirection);
+            clampScroll();
+            getRenderer().text.clear();
+            dispatchInputEvent("historyUndo", null);
+        } finally {
+            restoringUndo = false;
+        }
+        return true;
+    }
+
+    protected void dispatchInputEvent(String inputType, String data) {
+        Event.InputEvent event = new Event.InputEvent(this, "input", true, inputType, data);
+        event.isComposing = composing;
+        Event.markTrustedFromCurrentDispatch(event);
+        Event.tiggerEvent(event);
+    }
+
+    protected boolean dispatchBeforeInputEvent(String inputType, String data) {
+        Event.InputEvent event = new Event.InputEvent(this, "beforeinput", true, inputType, data);
+        event.cancelable = true;
+        event.isComposing = composing;
+        Event.markTrustedFromCurrentDispatch(event);
+        Event.tiggerEvent(event);
+        return !event.defaultPrevented;
+    }
+
+    protected void dispatchChangeEvent() {
+        Event event = new Event(this, "change", true);
+        Event.markTrustedFromCurrentDispatch(event);
+        Event.tiggerEvent(event);
+    }
+
+    protected void pushUndoState() {
+        if (restoringUndo) return;
+        ensureValue();
+        TextState current = new TextState(value, cursor, selectionStart, selectionEnd, selectionAnchor, selectionDirection);
+        TextState top = undoStack.peek();
+        if (top != null && top.equals(current)) return;
+        undoStack.push(current);
+        while (undoStack.size() > MAX_UNDO_STACK) {
+            undoStack.removeLast();
+        }
+    }
+
+    protected void locateCursor(double mouseOffsetX, double mouseOffsetY) {
+        locateCursor(mouseOffsetX);
+    }
+
+    protected void locateCursor(double mouseOffsetX) {
+        Box box = Box.of(this);
+        double contentStartX = box.getBorderLeft() + box.getPaddingLeft();
+        var layout = controlTextLayout();
+        double relativeX = mouseOffsetX - contentStartX + scrollLeft - layout.align(0);
+        cursor = layout.advances().get(0).offsetAt(relativeX);
+        clampScroll();
+    }
+
+    protected double resolveTextAlignX(String content) {
+        if (content == null || content.isEmpty()) return 0;
+        double lineWidth = Size.measureText(this, content);
+        double contentWidth = Math.max(0, Box.of(this).innerSize().width());
+        if (lineWidth > contentWidth) return 0;
+        return TextMetrics.computeAlignedX(Text.of(this), contentWidth, lineWidth, true);
+    }
+
+    private void updateSelectionDirection() {
+        if (selectionStart == selectionEnd) selectionDirection = "none";
+        else selectionDirection = selectionEnd < selectionStart ? "backward" : "forward";
+    }
+
+    protected void clampScroll() {
+        String text = getRenderText();
+        if (cursor > text.length()) cursor = text.length();
+        if (cursor < 0) cursor = 0;
+
+        var layout = controlTextLayout();
+        double cursorX = layout.xAt(0, cursor);
+        this.scrollWidth = layout.wrapped().width();
+        double visibleWidth = Math.max(0, Box.of(this).innerSize().width());
+        double maxScrollLeft = Math.max(0, scrollWidth - visibleWidth);
+        double desiredScrollLeft = scrollLeft;
+
+        if (cursorX < desiredScrollLeft) desiredScrollLeft = cursorX;
+        else if (cursorX > desiredScrollLeft + visibleWidth) desiredScrollLeft = cursorX - visibleWidth + 2;
+
+        // Native text controls keep their internal scroll position synchronous.
+        // Do not route caret visibility through the page scroll model's easing
+        // and overscroll, which causes a one-frame horizontal jump on mousedown.
+        setTextScrollLeftImmediate(Math.max(0, Math.min(maxScrollLeft, desiredScrollLeft)));
+        this.addDirtyFlags(Drawer.REPAINT);
+    }
+
+    protected final void setTextScrollLeftImmediate(double value) {
+        double visibleWidth = Math.max(0, Box.of(this).innerSize().width());
+        double maxScrollLeft = Math.max(0, scrollWidth - visibleWidth);
+        double clamped = Math.max(0, Math.min(maxScrollLeft, value));
+        scrollLeft = clamped;
+        targetScrollLeft = clamped;
+    }
+
+    protected final void setTextScrollTopImmediate(double value) {
+        double visibleHeight = Math.max(0, Box.of(this).innerSize().height());
+        double maxScrollTop = Math.max(0, scrollHeight - visibleHeight);
+        double clamped = Math.max(0, Math.min(maxScrollTop, value));
+        scrollTop = clamped;
+        targetScrollTop = clamped;
+    }
+
+    protected String getRenderText() {
+        ensureValue();
+        return value;
+    }
+
+    protected void drawSingleLineSelection(PoseStack poseStack, Rect rectRenderer, String renderText, float drawY, double lineHeight) {
+        if (!canSelectText()) return;
+        if (!hasSelection()) return;
+        int min = clamp(selMin(), 0, renderText.length());
+        int max = clamp(selMax(), 0, renderText.length());
+        if (min >= max) return;
+
+        Position contentPos = rectRenderer.getContentPosition();
+        double alignX = resolveTextAlignX(renderText);
+        var layout = controlTextLayout();
+        double startX = alignX + layout.xAt(0, min) - scrollLeft;
+        double endX = alignX + layout.xAt(0, max) - scrollLeft;
+
+        float x0 = (float) (contentPos.x + startX);
+        float x1 = (float) (contentPos.x + endX);
+        float y0 = drawY;
+        float y1 = y0 + (float) lineHeight;
+        Graph.drawFillRect(PoseMatrices.of(poseStack), x0, y0, x1, y1, Text.getSelectionColor(this));
+    }
+
+    protected void drawSingleLineCursor(PoseStack poseStack, String renderText, float drawX, float drawY, float lineHeight) {
+        if (!Element.isElementFocusing(this)) return;
+        double cursorXOffset = controlTextLayout().xAt(0, Math.min(cursor, renderText.length()));
+        float renderX = (float) (drawX + cursorXOffset);
+        Graph.drawCursor(PoseMatrices.of(poseStack), renderX, drawY, lineHeight, Text.getFontColor(this), this.lastBlinkTime);
+    }
+
+    protected List<String> splitLines(String text) {
+        return new ArrayList<>(List.of(text.split("\n", -1)));
+    }
+
+    protected int[] buildLineStarts(List<String> lines) {
+        int[] starts = new int[lines.size()];
+        int offset = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            starts[i] = offset;
+            offset += lines.get(i).length();
+            if (i < lines.size() - 1) offset++;
+        }
+        return starts;
+    }
+
+    protected int clamp(int value, int min, int max) {
+        if (value < min) return min;
+        return Math.min(value, max);
+    }
+
+    @Override
+    public void tick() {
+        if (!Objects.equals(cachedValue, value) && value != null) {
+            cachedValue = value;
+            getRenderer().text.clear();
+            getLayout().size.clear();
+            if (document != null) {
+                document.markDirty(this, Drawer.RELAYOUT | Drawer.REPAINT);
+                if (parentElement != null) {
+                    parentElement.getLayout().size.clear();
+                    document.markDirty(parentElement, Drawer.RELAYOUT | Drawer.REPAINT);
+                }
+            }
+        }
+    }
+
+    @Override
+    public boolean canFocus() {
+        return !isDisabled();
+    }
+
+    protected record TextState(String value, int cursor, int selectionStart, int selectionEnd,
+                               int selectionAnchor, String selectionDirection) {
+    }
+}

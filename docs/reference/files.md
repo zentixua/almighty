@@ -43,6 +43,7 @@ the server folder; `<world>` is the world folder (`world/` by default).
 | `<world>/almighty/changes/` | The change journal: every block the game master wrote, for undo. Kept for `journal.max_days` and up to `journal.max_mb` | No | With the world |
 | `<world>/almighty/streams/` | The streams: what players said to the game master, chat, game and server events, what each player was shown; one JSON event per line, kept for `streams.days` and up to `streams.max_events` | No | Optional |
 | `<world>/almighty/packs.json`, `packs/` | The game master's resource packs and who has them | No | With the world |
+| `<world>/almighty/client/` | The [programs kept on players' clients](../features/client-programs.md): whose clients, code, data | No | With the world |
 | `<world>/almighty/datapacks/` | The game master's datapacks, written out to `<world>/datapacks/almighty-<name>/` | No | With the world |
 
 ## Logs and exports
@@ -62,7 +63,7 @@ In its `state_dir` (`~/.local/state/almighty-gm-host` by default; under the syst
 | `host-state.json` | The last cursor, each mind's session id and live tasks, cost totals, the hour's spend | No | Optional |
 | `host.jsonl` | The host's log: one line per event (deliveries, results, stops, limits, errors) | No | No |
 | `minds/<name>/` | Each mind's box folders: workspace, home, Claude Code's settings and transcripts, temp; removed when the mind closes | No | No |
-| `transcripts/<name>-<closed at>/` | A closed mind's Claude Code transcripts, for looking into a complaint; deleted after 30 days ([`cleanupPeriodDays`](gm-host.md#claude_code)). Not counted toward `disk_mb` | No | No |
+| `transcripts/<name>-<closed at>-<random>/` | A closed mind's Claude Code transcripts, for looking into a complaint; deleted after 30 days ([`cleanupPeriodDays`](gm-host.md#claude_code)). Not counted toward `disk_mb` | No | No |
 | `~/.almighty-gm-host/`: `host.toml`, `host.env`, `token` | What the first run saved, for this user only: the settings, the API key, a server token you typed in | `host.env`, `token`: yes | Yes |
 | `/etc/almighty/`: `host.toml`, `host.env` | The same for the systemd unit | `host.env`: yes | Yes |
 

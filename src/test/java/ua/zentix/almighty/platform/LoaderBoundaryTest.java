@@ -134,7 +134,7 @@ class LoaderBoundaryTest {
     }
 
     /** Registry writes: a vanilla register call, a loader's deferred register or registry event. */
-    private static final Pattern REGISTRY_WRITE = Pattern.compile("(Registry\\.register(?:ForHolder)?\\s*\\(|DeferredRegister\\b|RegisterEvent\\b)[^;]*;");
+    private static final Pattern REGISTRY_WRITE = Pattern.compile("(\\bRegistry\\.register(?:ForHolder)?\\s*\\(|DeferredRegister\\b|RegisterEvent\\b)[^;]*;");
 
     /**
      * VISION Lim1 (new block, item and entity types exist only from startup) and AGENTS.md ("No custom blocks, items or

@@ -14,16 +14,28 @@ version = "${mod_version}+${minecraft_version}-fabric"
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(java_version as int)
 apply from: rootProject.file('gradle/adventure.gradle')
+apply from: rootProject.file('gradle/web.gradle')
 
 // GameTest is for Gradle runs only; not included in the jar.
 // Loom puts the game and Fabric API on main only: devtest takes main's classpaths (as Fabric API's own test mods).
 // On Fabric the tests are their own mod (src/fabric/devtest/fabric.mod.json, id almighty_gametest): a production
 // fabric.mod.json cannot name test entry points.
+// slowmod: a planted slow mod, a mod of its own (diagnose/).
 sourceSets {
-    devtest {
-        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    slowmod {
+        compileClasspath += sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+    devtest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + sourceSets.slowmod.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath + sourceSets.slowmod.output
         resources.srcDir rootProject.file('src/fabric/devtest')
+    }
+    // Tests on a real client (a mod of its own): compiled against the mod, run beside its jar.
+    clienttest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        // The game, the loader and Fabric API; what the jar brings itself must not stand beside it.
+        runtimeClasspath += sourceSets.main.runtimeClasspath.filter { !(it.name =~ /^(groovy|quickjs4j|runtime|wasm|wasi|log|core|toml)-/) && !it.path.contains("${project.name}/build".toString()) }
     }
     // Unit tests bootstrap the game first (src/fabric/test registers ua.zentix.almighty.fabric.GameBootstrap).
     test {
@@ -68,6 +80,20 @@ loom {
             client()
             runDir "../../run/${project.name}/client"
             if (project.hasProperty('quickPlay')) programArgs '--quickPlayMultiplayer', project.quickPlay
+            // -Pslow=IN_MIXIN: with the planted slow mod, slow in that way (slowmod/SlowMod).
+            if (project.hasProperty('slow')) {
+                source sourceSets.slowmod
+                vmArg "-Dslowmod=${project.slow}"
+            }
+        }
+        // Programs, the door and its guard on a real client, with the jar players get: scripts/check_dev_runs.sh starts it
+        // into a running server.
+        clientTest {
+            client()
+            source sourceSets.clienttest
+            runDir "../../run/${project.name}/clienttest"
+            programArgs '--accessToken', '<test-token>-e2f7c9a0-almighty-client-test', '--username', 'Tester'
+            if (project.hasProperty('quickPlay')) programArgs '--quickPlayMultiplayer', project.quickPlay
         }
         // GameTest: Fabric API's headless test server (fabric-api.gametest), only this mod's tests.
         gametest {
@@ -81,9 +107,16 @@ loom {
     mods {
         almighty {
             sourceSet sourceSets.main
+            sourceSet sourceSets.web
         }
         almighty_gametest {
             sourceSet sourceSets.devtest
+        }
+        almighty_clienttest {
+            sourceSet sourceSets.clienttest
+        }
+        slowmod {
+            sourceSet sourceSets.slowmod
         }
     }
 }
@@ -106,6 +139,12 @@ tasks.register('runGameTestServer') {
     dependsOn 'runGametest'
 }
 
+def clientTestMods = tasks.register('clientTestMods', Sync) {
+    from tasks.named('jar')
+    into rootProject.file("run/${project.name}/clienttest/mods")
+}
+tasks.matching { it.name == 'runClientTest' }.configureEach { dependsOn clientTestMods }
+
 dependencies {
     minecraft "com.mojang:minecraft:${minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
@@ -115,6 +154,11 @@ dependencies {
     // ships and Fabric does not): nested jars in the mod jar (Jar-in-Jar).
     implementation("org.apache.groovy:groovy:${groovy_version}")
     include("org.apache.groovy:groovy:${groovy_version}")
+    // Client programs (client/program).
+    client_programs.split(',').each {
+        implementation(it) { transitive = false }
+        include(it) { transitive = false }
+    }
     implementation("com.electronwill.night-config:core:${night_config_version}")
     include("com.electronwill.night-config:core:${night_config_version}")
     implementation("com.electronwill.night-config:toml:${night_config_version}")
@@ -178,11 +222,14 @@ processResources {
 sourceSets.main.resources.srcDir rootProject.file('src/fabric/resources')
 
 tasks.named('jar', Jar) {
-    // LICENSE is the mod's (GPL-3.0), the other two are for Baritone's walking core in engine/ (LGPL-3.0).
-    from(rootProject.files('LICENSE', 'LICENSE.LGPL-3.0', 'NOTICE.md'))
+    // LICENSE is the mod's (GPL-3.0), the others are for Baritone's walking core in engine/ (LGPL-3.0) and for ApricityUI in web/ (LGPL-2.1).
+    from(rootProject.files('LICENSE', 'LICENSE.LGPL-3.0', 'LICENSE.LGPL-2.1', 'NOTICE.md'))
 }
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
-    options.compilerArgs += ['-Xlint:all,-processing,-serial,-classfile,-this-escape', '-Xmaxerrs', '1000']
+    // The web engine is upstream's (gradle/web.gradle).
+    if (name != 'compileWebJava') options.compilerArgs += ['-Xlint:all,-processing,-serial,-classfile,-this-escape', '-Xmaxerrs', '1000']
+    // A rule names a callback's arguments (fabric/FabricEvent): our own callbacks' as they are written.
+    options.compilerArgs << '-parameters'
 }

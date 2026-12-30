@@ -1317,7 +1317,9 @@ test('a mind opened under the name of a closed one gets a folder of its own, how
   };
   const { boxes } = fakeBoxes();
   const powers = ['workspace'];
-  const first = await setup({ boxes, minds: [info('alex', { opened: 1, powers })] });
+  // A still clock: folders that go in the same instant keep their transcripts apart.
+  const at = Date.now(), now = () => at;
+  const first = await setup({ boxes, now, minds: [info('alex', { opened: 1, powers })] });
   const { bridge, dir } = first;
   await spoke(first, 'd1');
   leave(dir, 'one');
@@ -1338,14 +1340,14 @@ test('a mind opened under the name of a closed one gets a folder of its own, how
   // Another world while the host is away.
   bridge.minds = [info('alex', { opened: 4, powers })];
   await first.halt();
-  const second = await setup({ boxes, bridge, dir });
+  const second = await setup({ boxes, now, bridge, dir });
   await spoke(second, 'd4');
   assert.deepEqual(fs.readdirSync(work(dir)), []);
   leave(dir, 'four');
 
   // The same mind keeps its folder over a restart.
   await second.halt();
-  const third = await setup({ boxes, bridge, dir });
+  const third = await setup({ boxes, now, bridge, dir });
   await spoke(third, 'd5');
   assert.deepEqual(fs.readdirSync(work(dir)), ['four']);
 

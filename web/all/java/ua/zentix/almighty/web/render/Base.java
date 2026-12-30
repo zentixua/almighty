@@ -1,0 +1,975 @@
+/*
+ * This file is part of ApricityUI (https://github.com/Tower-of-Sighs/AUI), copyright Tower of Sighs, LGPL-2.1.
+ *
+ * Modified for Almighty, 2026-12-30: relocated, cut and changed by scripts/sync_apricity.py from upstream commit
+ * dc84ad0f444d7b9cde682037f4bdef70d56b260b.
+ */
+package ua.zentix.almighty.web.render;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import ua.zentix.almighty.web.init.Document;
+import ua.zentix.almighty.web.init.Element;
+import ua.zentix.almighty.web.init.Window;
+import ua.zentix.almighty.web.layout.Layout;
+import ua.zentix.almighty.web.spi.AuiRenderService;
+import ua.zentix.almighty.web.spi.AuiServices;
+import ua.zentix.almighty.web.spi.MeshBuilder;
+import ua.zentix.almighty.web.task.FrameScheduler;
+import ua.zentix.almighty.web.style.StyleFrameCache;
+import ua.zentix.almighty.web.viewport.ApricityViewport;
+import ua.zentix.almighty.web.layout.Box;
+import ua.zentix.almighty.web.layout.LayoutMeasureCache;
+import ua.zentix.almighty.web.layout.Size;
+import ua.zentix.almighty.web.style.*;
+import net.minecraft.client.Minecraft;
+import org.joml.Matrix3f;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+import org.lwjgl.opengl.GL11;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+import ua.zentix.almighty.web.style.Transform;
+
+import static ua.zentix.almighty.web.spi.DeveloperTools.TOOLS;
+
+public class Base {
+    private static final float DEFAULT_DEPTH_STEP = 0.005f;
+    private static final float GLOBAL_DOCUMENT_Z_OFFSET = 1.0f;
+    private static final float GUI_ITEM_MODEL_Z_OFFSET = GuiItemDepths.SCREEN_ITEM_MODEL_Z;
+    private static final float GUI_ITEM_DECORATION_Z_OFFSET = GuiItemDepths.SCREEN_ITEM_DECORATION_Z;
+    private static final float GUI_ITEM_FOREGROUND_Z_OFFSET = GuiItemDepths.SCREEN_ITEM_FOREGROUND_Z;
+    private static final float GUI_FLOATING_ITEM_MODEL_Z_OFFSET = GuiItemDepths.SCREEN_FLOATING_ITEM_MODEL_Z;
+    private static final float GUI_FLOATING_ITEM_DECORATION_Z_OFFSET = GuiItemDepths.SCREEN_FLOATING_ITEM_DECORATION_Z;
+    private static final float FLAT_DOCUMENT_LAYER_STEP = GuiItemDepths.FLAT_DOCUMENT_LAYER_STEP;
+    private static final ArrayDeque<Float> DOCUMENT_Z_OFFSET_STACK = new ArrayDeque<>();
+    private static final ArrayDeque<GuiItemZ> GUI_ITEM_Z_STACK = new ArrayDeque<>();
+
+    private static final ArrayDeque<PoseSnapshot> POSE_SNAPSHOT_POOL = new ArrayDeque<>();
+    private static final ArrayDeque<Float> DEPTH_STEP_STACK = new ArrayDeque<>();
+    private static final ArrayDeque<Boolean> DEPTH_MODE_STACK = new ArrayDeque<>();
+    private static final ArrayDeque<Float> DEPTH_CURSOR_STACK = new ArrayDeque<>();
+    private static final ArrayDeque<Boolean> DEPTH_TEST_STACK = new ArrayDeque<>();
+    /**
+     * Draws a document while its document context is active. Keeping this
+     * boundary inside Base makes standalone surfaces behave like overlays.
+     */
+
+    private static final ArrayDeque<Set<Element>> ENTERED_SUBTREES_POOL = new ArrayDeque<>();
+    private static float guiItemModelZ = GUI_ITEM_MODEL_Z_OFFSET;
+    private static float guiItemDecorationZ = GUI_ITEM_DECORATION_Z_OFFSET;
+    private static float depthStep = DEFAULT_DEPTH_STEP;
+    private static boolean accumulateDepth = false;
+    private static float depthCursor = 0.0f;
+    private static boolean depthTestEnabled = true;
+    private static float documentZOffset = GLOBAL_DOCUMENT_Z_OFFSET;
+    private static MeshBuilder currentMesh;
+
+    private static PoseSnapshot savePose(PoseStack poseStack) {
+        PoseSnapshot snapshot = POSE_SNAPSHOT_POOL.pollLast();
+        if (snapshot == null) snapshot = new PoseSnapshot();
+        snapshot.pose.set(PoseMatrices.of(poseStack));
+        snapshot.normal.set(PoseMatrices.normal(poseStack));
+        return snapshot;
+    }
+
+    private static void restorePose(PoseStack poseStack, PoseSnapshot snapshot) {
+        PoseMatrices.set(poseStack, snapshot.pose);
+        PoseMatrices.setNormal(poseStack, snapshot.normal);
+        POSE_SNAPSHOT_POOL.addLast(snapshot);
+    }
+
+    /**
+     * Composites persistent documents over a screen. A null owner denotes a native screen:
+     * finish its queued draws and discard its depth once, retaining its color beneath AUI.
+     * AUI-owned screens retain their document depth so their overlays share the same layers.
+     */
+    public static void drawPersistentScreenDocuments(PoseStack poseStack, Document owner) {
+        boolean nativeDepthPending = owner == null;
+
+        FlatLayerPlan flatLayers = planFlatLayers();
+        for (Document document : flatLayers.orderedDocuments()) {
+            if (document == owner || !document.isReloadPersistent()) continue;
+            if (nativeDepthPending) {
+                commitDraws();
+                AuiServices.render().clearDepthBuffer();
+                nativeDepthPending = false;
+            }
+            drawOverlayDocument(poseStack, document, flatLayers.baseZOf(document));
+        }
+    }
+
+    public static void drawOverlayDocument(PoseStack poseStack, Document document) {
+        drawOverlayDocument(poseStack, document, resolveFlatDocumentBaseZ(document));
+    }
+
+    /**
+     * Draws a flat screen overlay document at a caller-supplied base Z.
+     *
+     * <p>Composite loops should build one {@link FlatLayerPlan} for the pass and pass
+     * {@link FlatLayerPlan#baseZOf(Document)} here, instead of letting every document
+     * re-sort the whole registry through {@link #resolveFlatDocumentBaseZ(Document)}.</p>
+     */
+    public static void drawOverlayDocument(PoseStack poseStack, Document document, float baseZ) {
+        if (document == null) return;
+        try (Document.ContextScope ignored = Document.withContext(document)) {
+            ApricityViewport viewport = document.getViewport();
+            Mask.resetDepth();
+            poseStack.pushPose();
+            try {
+                PoseMatrices.scale2D(poseStack, viewport.renderScale(), viewport.renderScale());
+
+                Mask.pushScissorScale(viewport.scissorScale(), poseStack);
+                try {
+                    drawFlatDocumentAtZInContext(poseStack, document, List.of(), baseZ,
+                            DocumentPaintCache.forDocument(document));
+                } finally {
+                    Mask.popScissorScale();
+                }
+            } finally {
+                poseStack.popPose();
+            }
+        }
+    }
+
+    public static FlatLayerPlan planFlatLayers() {
+        List<Document> flat = new ArrayList<>();
+        for (Document candidate : DocumentLayerOrder.backToFront(Document.getAll())) {
+            if (isFlatDocument(candidate)) flat.add(candidate);
+        }
+        return new FlatLayerPlan(flat);
+    }
+
+    public static void drawScreenDocument(PoseStack poseStack, Document document) {
+        drawScreenDocument(poseStack, document, List.of(), null);
+    }
+
+    public static void drawScreenDocument(
+            PoseStack poseStack,
+            Document document,
+            DocumentPaintCache paintCache
+    ) {
+        drawScreenDocument(poseStack, document, List.of(), paintCache);
+    }
+
+    public static void drawScreenDocument(
+            PoseStack poseStack,
+            Document document,
+            List<? extends RenderNode> overlayNodes
+    ) {
+        drawScreenDocument(poseStack, document, overlayNodes, null);
+    }
+
+    private static void drawScreenDocument(
+            PoseStack poseStack,
+            Document document,
+            List<? extends RenderNode> overlayNodes,
+            DocumentPaintCache paintCache
+    ) {
+        if (document == null) return;
+        try (Document.ContextScope ignored = Document.withContext(document)) {
+            Mask.resetDepth();
+            drawFlatDocumentInContext(poseStack, document, overlayNodes, paintCache);
+        }
+    }
+
+    public static void drawDocument(PoseStack poseStack, Document document) {
+        if (document == null) return;
+        try (Document.ContextScope ignored = Document.withContext(document)) {
+            drawDocumentInContext(poseStack, document, List.of());
+        }
+    }
+
+    /**
+     * Draws a manually managed screen document on the same flat layer as its owner.
+     * The caller remains responsible for positioning and clipping the embedded surface.
+     */
+    public static void drawEmbeddedDocument(PoseStack poseStack, Document document, Document ownerDocument) {
+        if (document == null) return;
+        try (Document.ContextScope ignored = Document.withContext(document)) {
+            drawFlatDocumentAtZInContext(
+                    poseStack,
+                    document,
+                    List.of(),
+                    resolveEmbeddedDocumentBaseZ(ownerDocument)
+            );
+        }
+    }
+
+    private static void drawFlatDocumentInContext(
+            PoseStack poseStack,
+            Document document,
+            List<? extends RenderNode> overlayNodes,
+            DocumentPaintCache paintCache
+    ) {
+        pushDocumentZOffset(resolveFlatDocumentBaseZ(document));
+        pushGuiItemZ(GUI_ITEM_MODEL_Z_OFFSET, GUI_ITEM_DECORATION_Z_OFFSET);
+        try {
+            drawDocumentInContext(poseStack, document, overlayNodes, paintCache);
+        } finally {
+            popGuiItemZ();
+            popDocumentZOffset();
+        }
+    }
+
+    private static void drawFlatDocumentAtZInContext(
+            PoseStack poseStack,
+            Document document,
+            List<? extends RenderNode> overlayNodes,
+            float baseZ
+    ) {
+        drawFlatDocumentAtZInContext(poseStack, document, overlayNodes, baseZ, null);
+    }
+
+    private static void drawFlatDocumentAtZInContext(
+            PoseStack poseStack,
+            Document document,
+            List<? extends RenderNode> overlayNodes,
+            float baseZ,
+            DocumentPaintCache paintCache
+    ) {
+        pushDocumentZOffset(baseZ);
+        // Item Z values are relative to the already translated document plane.
+        // Adding baseZ again would make later documents' items jump two layers.
+        pushGuiItemZ(GUI_ITEM_MODEL_Z_OFFSET, GUI_ITEM_DECORATION_Z_OFFSET);
+        try {
+            drawDocumentInContext(poseStack, document, overlayNodes, paintCache);
+        } finally {
+            popGuiItemZ();
+            popDocumentZOffset();
+        }
+    }
+
+    static float resolveFlatDocumentBaseZ(Document document) {
+        int layer = 0;
+        for (Document candidate : DocumentLayerOrder.backToFront(Document.getAll())) {
+            if (!isFlatDocument(candidate)) continue;
+            if (candidate == document) {
+                return GLOBAL_DOCUMENT_Z_OFFSET + layer * FLAT_DOCUMENT_LAYER_STEP;
+            }
+            layer++;
+        }
+        return GLOBAL_DOCUMENT_Z_OFFSET;
+    }
+
+    static float resolveEmbeddedDocumentBaseZ(Document ownerDocument) {
+        return resolveFlatDocumentBaseZ(ownerDocument);
+    }
+
+    public static float getFlatOverlayZ() {
+        int layerCount = 0;
+        for (Document candidate : Document.getAll()) {
+            if (isFlatDocument(candidate)) layerCount++;
+        }
+        return GLOBAL_DOCUMENT_Z_OFFSET + layerCount * FLAT_DOCUMENT_LAYER_STEP;
+    }
+
+    /**
+     * Draws a native tooltip above flat documents without depending on GuiGraphics.
+     */
+    public static void drawFlatTooltip(PoseStack poseStack, Runnable drawTooltip) {
+        commitDraws();
+        poseStack.pushPose();
+        try {
+            // Native tooltip depth is relative to this foreground plane, not the screen origin.
+            poseStack.translate(0.0F, 0.0F, getFlatOverlayZ());
+            drawTooltip.run();
+        } finally {
+            try {
+                commitDraws();
+            } finally {
+                poseStack.popPose();
+            }
+        }
+    }
+
+    private static boolean isFlatDocument(Document document) {
+        return document != null && !document.inWorld && !document.isManuallyRendered();
+    }
+
+    private static Set<Element> obtainEnteredSubtrees() {
+        Set<Element> set = ENTERED_SUBTREES_POOL.poll();
+        return set != null ? set : Collections.newSetFromMap(new IdentityHashMap<>());
+    }
+
+    private static void releaseEnteredSubtrees(Set<Element> set) {
+        set.clear();
+        if (ENTERED_SUBTREES_POOL.size() < 4) ENTERED_SUBTREES_POOL.push(set);
+    }
+
+    private static void drawDocumentInContext(
+            PoseStack poseStack,
+            Document document,
+            List<? extends RenderNode> overlayNodes
+    ) {
+        drawDocumentInContext(poseStack, document, overlayNodes, null);
+    }
+
+    private static void drawDocumentInContext(
+            PoseStack poseStack,
+            Document document,
+            List<? extends RenderNode> overlayNodes,
+            DocumentPaintCache paintCache
+    ) {
+        long startNs = System.nanoTime();
+        var opening = document.activePageOpenTiming();
+        long openingGeneration = document.getRefreshGeneration();
+        boolean contentPainted = false;
+        AuiRenderService.RenderStateScope renderState = AuiServices.render().pushFilterRenderState();
+        if (renderState == null) renderState = AuiRenderService.RenderStateScope.NOOP;
+        try {
+            // World-window rendering calls drawDocument directly, so drain
+            // fenced render tasks (such as texture uploads) at this boundary.
+            FrameScheduler.renderBegin();
+            RenderBatchStats.beginDocument();
+
+            FontDrawer.beginFrame();
+            RectFrameCache.begin();
+            TransformFrameCache.begin();
+            LayoutMeasureCache.begin();
+            StyleFrameCache.begin();
+            FilterRenderer.beginFrame();
+            poseStack.pushPose();
+            FontDrawer.pushDocumentPixelScale(document.getViewport().scissorScale());
+            try {
+                boolean initialCommitIncomplete = !document.prepareRender();
+                if (TOOLS.prepareRender(document)) {
+                    document.commitPendingStyleRecalcForRender();
+                    document.commitRenderState();
+                }
+                poseStack.translate(0, 0, documentZOffset);
+
+                if (!initialCommitIncomplete) {
+                    Runnable paint = () -> paintDocumentNodes(poseStack, document);
+                    if (paintCache == null && overlayNodes.isEmpty()) {
+                        paintCache = DocumentPaintCache.forDocument(document);
+                    }
+                    if (paintCache != null && overlayNodes.isEmpty()) {
+                        contentPainted = paintCache.render(document, poseStack, paint);
+                    } else {
+                        paint.run();
+                        contentPainted = true;
+                    }
+                }
+                // Sample after all render-frame motion/scroll geometry is committed;
+                // callbacks are queued and delivered by the next logical tick.
+                Window.window.sampleIntersectionObservers(document);
+                pushGuiItemZ(GUI_FLOATING_ITEM_MODEL_Z_OFFSET, GUI_FLOATING_ITEM_DECORATION_Z_OFFSET);
+                try {
+                    for (RenderNode overlayNode : overlayNodes) {
+                        if (overlayNode == null) continue;
+                        PoseSnapshot snapshot = savePose(poseStack);
+                        try {
+                            resolvePaintOffset(poseStack, overlayNode);
+                            overlayNode.render(poseStack);
+                        } finally {
+                            restorePose(poseStack, snapshot);
+                        }
+                    }
+                } finally {
+                    popGuiItemZ();
+                }
+            } finally {
+                FontDrawer.popDocumentPixelScale();
+                poseStack.popPose();
+                StyleFrameCache.end();
+                LayoutMeasureCache.end();
+                TransformFrameCache.end();
+                RectFrameCache.end();
+                Base.commitDraws();
+                FilterRenderer.endFrame();
+                RenderBatchStats.endDocument();
+                long elapsed = System.nanoTime() - startNs;
+                if (opening != null) document.recordOpenPaint(opening, openingGeneration, contentPainted, elapsed);
+                FrameTimingHud.record(elapsed);
+            }
+        } finally {
+            renderState.close();
+        }
+    }
+
+    private static void paintDocumentNodes(PoseStack poseStack, Document document) {
+        Element skippedSubtree = null;
+        Set<Element> enteredSubtrees = obtainEnteredSubtrees();
+        Element activeTopLayerRoot = null;
+        TopLayerDepthScope topLayerDepthScope = null;
+        try {
+            List<? extends RenderNode> paintNodes = document.getPaintList();
+            for (int pi = 0; pi < paintNodes.size(); pi++) {
+                RenderNode node = paintNodes.get(pi);
+                Element target = RenderNode.getRenderNodeTarget(node);
+                if (skippedSubtree != null) {
+                    if (target != null && RenderNode.isSameOrDescendant(target, skippedSubtree)) {
+                        continue;
+                    }
+                    skippedSubtree = null;
+                }
+                // Clip/filter pushes precede an element's SHADOW node. Cull at
+                // the first node so a skipped subtree cannot leave either stack unbalanced.
+                if (target != null && enteredSubtrees.add(target) && shouldSkipSubtree(target)) {
+                    skippedSubtree = target;
+                    continue;
+                }
+
+                // A top-layer element is a separate browser surface in both
+                // screen/PIP and world-window renders. It must not compete
+                // with the depth written by the document beneath it.
+                Element topLayerRoot = findTopLayerRoot(target);
+                if (topLayerRoot != activeTopLayerRoot) {
+                    if (topLayerDepthScope != null) topLayerDepthScope.close();
+                    topLayerDepthScope = null;
+                    activeTopLayerRoot = topLayerRoot;
+                    if (topLayerRoot != null) {
+                        topLayerDepthScope = TopLayerDepthScope.open();
+                    }
+                }
+
+                PoseSnapshot snapshot = savePose(poseStack);
+                try {
+                    resolvePaintOffset(poseStack, node);
+                    node.render(poseStack);
+                } finally {
+                    restorePose(poseStack, snapshot);
+                }
+            }
+        } finally {
+            if (topLayerDepthScope != null) topLayerDepthScope.close();
+            releaseEnteredSubtrees(enteredSubtrees);
+        }
+        if (topLayerDepthScope != null) {
+            topLayerDepthScope.close();
+        }
+    }
+
+    private static Element findTopLayerRoot(Element target) {
+        Element current = target;
+        while (current != null) {
+            if (current.isTopLayer()) return current;
+            current = current.parentElement;
+        }
+        return null;
+    }
+
+    private static boolean shouldSkipSubtree(Element target) {
+        if (target == null || target.document == null
+                || target == target.document.documentElement
+                || target == target.document.body) return false;
+        if (RenderNode.shouldSkip(target)) return true;
+
+        AABB currentClip = Mask.getCurrentClip();
+        if (!currentClip.isValid()) return false;
+        Rect cachedRect = RectFrameCache.get(target);
+        if (cachedRect == null) return false;
+        return RenderNode.isFullyCulled(cachedRect, currentClip);
+    }
+
+    /**
+     * Flushes every deferred draw backend before a render-state change, including the
+     * loader's shared buffer source. Use this whenever geometry queued after the flush
+     * must not be reordered relative to geometry queued before it: clip/mask limits,
+     * depth-test toggles and document teardown all depend on that ordering.
+     */
+    public static void commitDraws() {
+        Graph.endBatch();
+        ImageDrawer.flushBatch();
+        AuiServices.render().flushSharedBuffers();
+    }
+
+    /**
+     * Flushes only the batches AUI owns (the deferred graph mesh and the texture queue)
+     * and leaves the loader's shared buffer source untouched. Callers must guarantee
+     * that anything already queued there is either flushed by whatever runs next or
+     * carries no ordering requirement. The item paint path is the canonical case: the
+     * item backend ends on {@code BufferSource.endBatch()} (shared batches first, then
+     * fixed ones), so it preserves paint order without a redundant flush here.
+     */
+    public static void commitLocalDraws() {
+        Graph.endBatch();
+        ImageDrawer.flushBatch();
+    }
+
+    public static void beginRendering() {
+        if (depthTestEnabled) {
+            AuiServices.render().enableDepthTest();
+            AuiServices.render().setDepthMask(true);
+        } else {
+            AuiServices.render().disableDepthTest();
+            AuiServices.render().setDepthMask(false);
+        }
+        AuiServices.render().disableCull();
+        AuiServices.render().enableBlend();
+        AuiServices.render().setBlendFuncSeparate(
+                GL11.GL_SRC_ALPHA,
+                GL11.GL_ONE_MINUS_SRC_ALPHA,
+                GL11.GL_ONE,
+                GL11.GL_ONE_MINUS_SRC_ALPHA
+        );
+        setPositionColorShader();
+    }
+
+    public static void finishRendering() {
+        AuiServices.render().enableCull();
+        AuiServices.render().disableBlend();
+    }
+
+    /**
+     * Returns the active vertex mesh (set by the batch/immediate draw contexts).
+     */
+    public static MeshBuilder getMesh() {
+        return currentMesh;
+    }
+
+    public static void setMesh(MeshBuilder mesh) {
+        currentMesh = mesh;
+    }
+
+    public static void applyTransform(PoseStack poseStack, Element element) {
+        Matrix4f matrix = prepareWorldTransform(element);
+
+        PoseMatrices.mulPoseMatrix(poseStack, matrix);
+    }
+
+    public static Matrix4f prepareWorldTransform(Element element) {
+        // A committed transform may have been produced by a normal screen
+        // layout pass. WorldWindow has different translateZ semantics, so it
+        // may only reuse transforms computed inside the current flat scope.
+        Matrix4f cached = WorldPaintDepth.canReuseCommittedTransforms()
+                ? TransformFrameCache.get(element)
+                : TransformFrameCache.getFrame(element);
+        if (cached != null) return cached;
+        Matrix4f matrix = computeWorldTransform(element);
+        TransformFrameCache.put(element, matrix);
+        return matrix;
+    }
+
+    public static Matrix4f createAndCacheWorldTransform(Element element) {
+        Matrix4f matrix = computeWorldTransform(element);
+        TransformFrameCache.put(element, matrix);
+        return matrix;
+    }
+
+    public static double[] visualBounds(Element element, double x, double y, double width, double height) {
+        if (!hasVisualTransform(element)) return null;
+
+        return projectBounds(prepareWorldTransform(element), x, y, width, height);
+    }
+
+    static double[] projectBounds(Matrix4f matrix, double x, double y, double width, double height) {
+        Vector3f point = new Vector3f();
+        double minX = Double.POSITIVE_INFINITY;
+        double minY = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY;
+        double maxY = Double.NEGATIVE_INFINITY;
+        for (int corner = 0; corner < 4; corner++) {
+            point.set((float) (x + ((corner & 1) == 0 ? 0 : width)),
+                    (float) (y + ((corner & 2) == 0 ? 0 : height)), 0f);
+            matrix.transformProject(point);
+            minX = Math.min(minX, point.x);
+            minY = Math.min(minY, point.y);
+            maxX = Math.max(maxX, point.x);
+            maxY = Math.max(maxY, point.y);
+        }
+        return new double[]{minX, minY, Math.max(0, maxX - minX), Math.max(0, maxY - minY)};
+    }
+
+    public static boolean hasVisualTransform(Element element) {
+        for (Element current = element; current != null; current = current.parentElement) {
+            List<Transform> cached = current.getRenderer().transform.get();
+            if (cached != null) {
+                if (!cached.isEmpty()) return true;
+                continue;
+            }
+            Style committed = current.getRenderer().computedStyle.get();
+            if (committed == null) continue;
+            String raw = committed.transform;
+            if (raw == null || raw.isBlank() || "unset".equalsIgnoreCase(raw.trim())
+                    || "none".equalsIgnoreCase(raw.trim())) {
+                continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    public static double[] toLocalPoint(Element element, double x, double y) {
+        if (element == null || !hasVisualTransform(element)) return new double[]{x, y};
+        return unprojectPoint(prepareWorldTransform(element), x, y);
+    }
+
+    static double[] unprojectPoint(Matrix4f matrix, double x, double y) {
+        if (matrix == null || (matrix.properties() & Matrix4f.PROPERTY_IDENTITY) != 0) return new double[]{x, y};
+        Matrix4f inverse = new Matrix4f(matrix);
+        if (!inverse.isAffine()) {
+            inverse.m02(0).m12(0).m22(1).m32(0).m20(0).m21(0).m23(0);
+        }
+        try {
+            inverse.invert();
+        } catch (RuntimeException singular) {
+            return new double[]{x, y};
+        }
+        Vector3f point = new Vector3f((float) x, (float) y, 0f);
+        inverse.transformProject(point);
+        if (!Float.isFinite(point.x) || !Float.isFinite(point.y)) return new double[]{x, y};
+        return new double[]{point.x, point.y};
+    }
+
+    private static Matrix4f computeWorldTransform(Element element) {
+        Element[] route = element.getRouteArray();
+        int routeSize = route.length;
+
+        Matrix4f matrix = new Matrix4f();
+        for (int i = routeSize - 1; i >= 0; i--) {
+            Element e = route[i];
+            Rect rect = Rect.of(e);
+            double posX = rect.position.x;
+            double posY = rect.position.y;
+            Box box = rect.box;
+            Size size = rect.getShadowSize();
+
+            double currentAbsX = posX + box.getMarginLeft();
+            double currentAbsY = posY + box.getMarginTop();
+
+            List<Transform> functions = prepareTransform(e, size);
+
+            if (!functions.isEmpty()) {
+                double w = size.width();
+                double h = size.height();
+
+                float[] origin = resolveTransformOrigin(e.getComputedStyle().transformOrigin, w, h);
+                float originX = origin[0];
+                float originY = origin[1];
+
+                matrix.translate((float) currentAbsX + originX, (float) currentAbsY + originY, 0);
+                for (int fi = 0; fi < functions.size(); fi++) {
+                    Transform transform = functions.get(fi);
+                    if (transform instanceof Transform.Translate t) {
+                        matrix.translate((float) t.x(), (float) t.y(), WorldPaintDepth.effectiveTranslateZ(t.z()));
+                    } else if (transform instanceof Transform.Perspective p) {
+                        matrix.mul(new Matrix4f().m23((float) (-1.0 / p.distance())));
+                    } else if (transform instanceof Transform.Rotate r) {
+                        if (r.x() != 0) matrix.rotate(new Quaternionf().rotationX((float) Math.toRadians(r.x())));
+                        if (r.y() != 0) matrix.rotate(new Quaternionf().rotationY((float) Math.toRadians(r.y())));
+                        if (r.z() != 0) matrix.rotate(new Quaternionf().rotationZ((float) Math.toRadians(r.z())));
+                    } else if (transform instanceof Transform.Scale s) {
+                        matrix.scale((float) s.x(), (float) s.y(), 1.0f);
+                    }
+                }
+                matrix.translate(-((float) currentAbsX + originX), -((float) currentAbsY + originY), 0);
+            }
+        }
+        return matrix;
+    }
+
+    public static List<Transform> prepareTransform(Element element, Size size) {
+        List<Transform> functions = element.getRenderer().transform.get();
+        if (functions != null) return functions;
+        String cssTransform = element.getComputedStyle().transform;
+        functions = Transform.parse(cssTransform, size.width(), size.height());
+        element.getRenderer().transform.set(functions);
+        return functions;
+    }
+
+    private static float[] resolveTransformOrigin(String value, double width, double height) {
+        if (value == null || value.isBlank() || "unset".equalsIgnoreCase(value)) {
+            return new float[]{(float) (width / 2.0), (float) (height / 2.0)};
+        }
+
+        String[] raw = Layout.splitTopLevelWhitespace(
+                value.trim().toLowerCase(Locale.ROOT)).toArray(String[]::new);
+        String xToken = "50%";
+        String yToken = "50%";
+        if (raw.length == 1) {
+            if (isVerticalOrigin(raw[0])) yToken = raw[0];
+            else xToken = raw[0];
+        } else {
+            xToken = raw[0];
+            yToken = raw[1];
+            if (isVerticalOrigin(xToken) && !isVerticalOrigin(yToken)) {
+                String tmp = xToken;
+                xToken = yToken;
+                yToken = tmp;
+            }
+        }
+
+        return new float[]{
+                (float) resolveOriginToken(xToken, width, true),
+                (float) resolveOriginToken(yToken, height, false)
+        };
+    }
+
+    private static boolean isVerticalOrigin(String token) {
+        return "top".equals(token) || "bottom".equals(token);
+    }
+
+    private static double resolveOriginToken(String token, double basis, boolean horizontal) {
+        if (token == null || token.isBlank()) return basis / 2.0;
+        return switch (token) {
+            case "left" -> horizontal ? 0 : basis / 2.0;
+            case "right" -> horizontal ? basis : basis / 2.0;
+            case "top" -> horizontal ? basis / 2.0 : 0;
+            case "bottom" -> horizontal ? basis / 2.0 : basis;
+            case "center" -> basis / 2.0;
+            default -> Size.resolveLength(token, basis, basis / 2.0);
+        };
+    }
+
+    private static void resolvePaintOffset(PoseStack poseStack, RenderNode node) {
+        if (!accumulateDepth) {
+            poseStack.translate(0, 0, depthStep);
+            return;
+        }
+        poseStack.translate(0, 0, advancePaintDepth(node));
+    }
+
+    private static float advancePaintDepth(RenderNode node) {
+        depthCursor = WorldPaintDepth.advance(
+                depthCursor,
+                depthStep,
+                node == null || node.advancesPaintDepth()
+        );
+        return depthCursor;
+    }
+
+    /**
+     * Moves within the current world paint layer without consuming another paint-list slot.
+     */
+    public static void offsetPaintDepth(PoseStack poseStack, float fraction) {
+        if (!accumulateDepth || poseStack == null || !Float.isFinite(fraction)) return;
+        poseStack.translate(0, 0, depthStep * fraction);
+    }
+
+    /**
+     * Maps an item z-index into its own paint-node interval rather than treating
+     * it as an absolute PoseStack depth. This preserves paint-list ordering
+     * while still allowing slots in the same node to opt into a local offset.
+     */
+    public static void offsetLocalPaintDepth(PoseStack poseStack, int zIndex) {
+        if (poseStack == null || zIndex == 0) return;
+        float fraction = Math.max(-0.45F, Math.min(0.45F, zIndex / 1000.0F));
+        poseStack.translate(0.0F, 0.0F, depthStep * fraction);
+    }
+
+    public static void pushDepthStep(float step) {
+        DEPTH_STEP_STACK.push(depthStep);
+        depthStep = step;
+    }
+
+    public static void popDepthStep() {
+        if (!DEPTH_STEP_STACK.isEmpty()) {
+            depthStep = DEPTH_STEP_STACK.pop();
+        } else {
+            depthStep = DEFAULT_DEPTH_STEP;
+        }
+    }
+
+    public static void pushDepthMode(boolean accumulate) {
+        DEPTH_MODE_STACK.push(accumulateDepth);
+        DEPTH_CURSOR_STACK.push(depthCursor);
+        accumulateDepth = accumulate;
+        depthCursor = 0.0f;
+    }
+
+    /**
+     * Overrides the document-level Z offset for a nested render surface.
+     */
+    public static void pushDocumentZOffset(float offset) {
+        DOCUMENT_Z_OFFSET_STACK.push(documentZOffset);
+        documentZOffset = Float.isFinite(offset) ? offset : GLOBAL_DOCUMENT_Z_OFFSET;
+    }
+
+    public static void popDocumentZOffset() {
+        documentZOffset = DOCUMENT_Z_OFFSET_STACK.isEmpty()
+                ? GLOBAL_DOCUMENT_Z_OFFSET
+                : DOCUMENT_Z_OFFSET_STACK.pop();
+    }
+
+    public static void pushDepthTest(boolean enabled) {
+        DEPTH_TEST_STACK.push(depthTestEnabled);
+        depthTestEnabled = enabled;
+    }
+
+    public static void popDepthTest() {
+        depthTestEnabled = DEPTH_TEST_STACK.isEmpty() ? true : DEPTH_TEST_STACK.pop();
+    }
+
+    public static boolean isDepthTestEnabled() {
+        return depthTestEnabled;
+    }
+
+    public static float getGuiItemModelZ() {
+        return guiItemModelZ;
+    }
+
+    public static float getGuiItemDecorationZ() {
+        return guiItemDecorationZ;
+    }
+
+    /**
+     * Returns the depth reserved for document foreground overlays above item decorations.
+     * World documents already place foreground nodes after child item nodes in their
+     * accumulated paint interval, so they must not add a screen-space GUI depth bias.
+     */
+    public static float getGuiItemForegroundZ() {
+        return GuiItemDepths.foregroundZ(guiItemDecorationZ, accumulateDepth);
+    }
+
+    public static void pushGuiItemZ(float modelZ, float decorationZ) {
+        GUI_ITEM_Z_STACK.push(new GuiItemZ(guiItemModelZ, guiItemDecorationZ));
+        guiItemModelZ = Float.isFinite(modelZ) ? modelZ : GUI_ITEM_MODEL_Z_OFFSET;
+        guiItemDecorationZ = Float.isFinite(decorationZ) ? decorationZ : GUI_ITEM_DECORATION_Z_OFFSET;
+    }
+
+    public static void popGuiItemZ() {
+        GuiItemZ previous = GUI_ITEM_Z_STACK.poll();
+        guiItemModelZ = previous == null ? GUI_ITEM_MODEL_Z_OFFSET : previous.modelZ();
+        guiItemDecorationZ = previous == null ? GUI_ITEM_DECORATION_Z_OFFSET : previous.decorationZ();
+    }
+
+    public static void popDepthMode() {
+        if (!DEPTH_MODE_STACK.isEmpty()) {
+            accumulateDepth = DEPTH_MODE_STACK.pop();
+        } else {
+            accumulateDepth = false;
+        }
+        if (!DEPTH_CURSOR_STACK.isEmpty()) {
+            depthCursor = DEPTH_CURSOR_STACK.pop();
+        } else {
+            depthCursor = 0.0f;
+        }
+    }
+
+    public static Matrix4f getProjectionMatrix() {
+        return AuiServices.render().getProjectionMatrix();
+    }
+
+    public static void setProjectionMatrix(Matrix4f matrix) {
+        AuiServices.render().setProjectionMatrix(matrix);
+    }
+
+    /**
+     * Binds the given shader program (loader's ShaderInstance/ShaderProgram).
+     */
+    public static void setShader(Object shader) {
+        AuiServices.render().setShader(shader);
+    }
+
+    public static void setPositionColorShader() {
+        AuiServices.render().setPositionColorShader();
+    }
+
+    public static void setShaderColor(float a, float r, float g, float b) {
+        AuiServices.render().setShaderColor(a, r, g, b);
+    }
+
+    /**
+     * Returns the system clipboard text, or an empty string when unavailable.
+     */
+    public static String getClipboardText() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null || minecraft.keyboardHandler == null) return "";
+        String text = minecraft.keyboardHandler.getClipboard();
+        return text == null ? "" : text;
+    }
+
+    /**
+     * Copies text to the system clipboard (no-op when unavailable).
+     */
+    public static void setClipboardText(String text) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null || minecraft.keyboardHandler == null) return;
+        minecraft.keyboardHandler.setClipboard(text == null ? "" : text);
+    }
+
+    public enum RenderPhase {
+        SHADOW,
+        BODY,
+        BORDER,
+
+        OUTLINE
+    }
+
+    private static final class PoseSnapshot {
+        final Matrix4f pose = new Matrix4f();
+        final Matrix3f normal = new Matrix3f();
+    }
+
+    public static final class FlatLayerPlan {
+        private final List<Document> orderedDocuments;
+        private final Map<Document, Float> baseZByDocument;
+
+        private FlatLayerPlan(List<Document> orderedDocuments) {
+            this.orderedDocuments = orderedDocuments;
+            this.baseZByDocument = new IdentityHashMap<>(orderedDocuments.size() * 2);
+            for (int layer = 0; layer < orderedDocuments.size(); layer++) {
+                baseZByDocument.put(
+                        orderedDocuments.get(layer),
+                        GLOBAL_DOCUMENT_Z_OFFSET + layer * FLAT_DOCUMENT_LAYER_STEP
+                );
+            }
+        }
+
+        public List<Document> orderedDocuments() {
+            return orderedDocuments;
+        }
+
+        public float baseZOf(Document document) {
+            Float baseZ = baseZByDocument.get(document);
+            return baseZ != null ? baseZ : GLOBAL_DOCUMENT_Z_OFFSET;
+        }
+
+        public float overlayZ() {
+            return GLOBAL_DOCUMENT_Z_OFFSET + orderedDocuments.size() * FLAT_DOCUMENT_LAYER_STEP;
+        }
+    }
+
+    /**
+     * World-space documents use depth testing to occlude normal content. A
+     * top-layer popup is a separate browser surface, however, so leaving the
+     * depth test enabled makes it compete with the document plane at far
+     * distances. Isolate its batches and paint it in DOM order instead.
+     */
+    private static final class TopLayerDepthScope {
+        private final boolean previousDepthTest;
+        private final boolean previousDepthMask;
+        private boolean closed;
+
+        private TopLayerDepthScope(boolean previousDepthTest, boolean previousDepthMask) {
+            this.previousDepthTest = previousDepthTest;
+            this.previousDepthMask = previousDepthMask;
+        }
+
+        private static TopLayerDepthScope open() {
+            if (!Base.isDepthTestEnabled()) return null;
+            Base.commitDraws();
+
+            boolean previousDepthTest = AuiServices.render().isDepthTestEnabled();
+            boolean previousDepthMask = AuiServices.render().isDepthMaskEnabled();
+            Base.pushDepthTest(false);
+            AuiServices.render().disableDepthTest();
+            AuiServices.render().setDepthMask(false);
+            return new TopLayerDepthScope(previousDepthTest, previousDepthMask);
+        }
+
+        private void close() {
+            if (closed) return;
+            closed = true;
+            Base.commitDraws();
+            Base.popDepthTest();
+            if (previousDepthTest) AuiServices.render().enableDepthTest();
+            else AuiServices.render().disableDepthTest();
+            AuiServices.render().setDepthMask(previousDepthMask);
+        }
+    }
+
+    private record GuiItemZ(float modelZ, float decorationZ) {
+    }
+
+}

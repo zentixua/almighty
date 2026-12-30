@@ -7,7 +7,8 @@ Short answers to questions people ask before installing Almighty, each with a li
 ## Do players need to install anything?
 
 No. Almighty adds no blocks, items or entities, so vanilla clients join as usual. Its one packet channel
-(`almighty:ui`) serves only the optional client part for voice, which players may install or not.
+(`almighty:ui`) serves only the optional client part, for [voice](../players/voice.md) and [client
+programs](../features/client-programs.md), which players may install or not.
 
 ## Which Minecraft versions and loaders?
 
@@ -37,7 +38,8 @@ hardware.
 
 ## Can I use it in a modpack?
 
-Yes, under the GPL-3.0 license. It needs no other mod and is server-side only.
+Yes, under the GPL-3.0 license. It needs no other mod, and players need it only for the optional client
+part ([Ship Almighty in a modpack](../install/modpacks.md)).
 
 ## Can several agents work at once?
 

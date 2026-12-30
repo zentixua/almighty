@@ -13,12 +13,19 @@ version = "${mod_version}+${minecraft_version}-neoforge"
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(java_version as int)
 apply from: rootProject.file('gradle/adventure.gradle')
+apply from: rootProject.file('gradle/web.gradle')
 
 // GameTest is for Gradle runs only; not included in the jar.
+// slowmod: a planted slow mod, a mod of its own (diagnose/).
 sourceSets {
+    slowmod
     devtest {
-        compileClasspath += sourceSets.main.output
+        compileClasspath += sourceSets.main.output + sourceSets.slowmod.output
         runtimeClasspath += sourceSets.main.output
+    }
+    // Tests on a real client (a mod of its own): compiled against the mod, run beside its jar.
+    clienttest {
+        compileClasspath += sourceSets.main.output
     }
 }
 configurations {
@@ -64,6 +71,12 @@ neoForge {
             sourceSet(sourceSets.main)
             sourceSet(sourceSets.devtest)
         }
+        almightyClientTest {
+            sourceSet(sourceSets.clienttest)
+        }
+        slowmod {
+            sourceSet(sourceSets.slowmod)
+        }
     }
     // Parameter names on 1.21.1; the game ships unobfuscated with its own names from 26.1.
     if (project.hasProperty('parchment_mappings_version')) {
@@ -84,14 +97,29 @@ neoForge {
             client()
             gameDirectory = rootProject.file("run/${project.name}/client")
             if (project.hasProperty('quickPlay')) programArguments.addAll('--quickPlayMultiplayer', project.quickPlay)
+            // -Pslow=IN_MIXIN: with the planted slow mod, slow in that way (slowmod/SlowMod).
+            if (project.hasProperty('slow')) {
+                loadedMods = [mods.almighty, mods.slowmod]
+                systemProperty 'slowmod', project.slow
+            }
         }
         gameTestServer {
             type = 'gameTestServer'
-            loadedMods = [mods.almightyWithGameTests]
+            loadedMods = [mods.almightyWithGameTests, mods.slowmod]
             // Companion mods (IA planes) come from devtestRuntimeOnly.
             sourceSet = sourceSets.devtest
             gameDirectory = rootProject.file("run/${project.name}/gametest")
             systemProperty 'neoforge.enabledGameTestNamespaces', 'almighty'
+        }
+        // Programs, the door and its guard on a real client, with the jar players get: scripts/check_client.sh starts it
+        // into a running server.
+        clientTest {
+            client()
+            sourceSet = sourceSets.clienttest
+            loadedMods = [mods.almightyClientTest]
+            gameDirectory = rootProject.file("run/${project.name}/clienttest")
+            programArguments.addAll('--accessToken', '<test-token>-e2f7c9a0-almighty-client-test', '--username', 'Tester')
+            if (project.hasProperty('quickPlay')) programArguments.addAll('--quickPlayMultiplayer', project.quickPlay)
         }
         configureEach {
             loadedMods.convention([mods.almighty])
@@ -100,6 +128,17 @@ neoForge {
     }
 }
 neoForge.addModdingDependenciesTo(sourceSets.devtest)
+neoForge.addModdingDependenciesTo(sourceSets.clienttest)
+// The jar brings its own libraries: those of the development runs must not stand beside them.
+configurations.matching { it.name == 'clientTestLegacyClasspath' }.configureEach { c ->
+    (['org.apache.groovy:groovy'] + client_programs.split(',').toList()).each { c.exclude group: it.split(':')[0], module: it.split(':')[1] }
+}
+def clientTestMods = tasks.register('clientTestMods', Sync) {
+    from tasks.named('jar')
+    into rootProject.file("run/${project.name}/clienttest/mods")
+}
+tasks.matching { it.name == 'runClientTest' }.configureEach { dependsOn clientTestMods }
+neoForge.addModdingDependenciesTo(sourceSets.slowmod)
 // 26.x game classes read the loader while initializing (SharedConstants asks FMLEnvironment): unit tests there run
 // with FML loaded, as moddev's unit-test support sets it up. 1.21.1 classes need no loader in plain JUnit.
 if (!minecraft_version.startsWith('1.21.1')) {
@@ -129,6 +168,12 @@ dependencies {
     // Gradle runs before 1.21.9 put the game on its own layer and need Groovy there too; from 1.21.9 FML has no
     // extra run classpath and the implementation dependency above is enough.
     if (minecraft_version.startsWith('1.21.1')) additionalRuntimeClasspath "org.apache.groovy:groovy:${groovy_version}"
+
+    // Client programs (client/program): nested jars too, and on the game's layer before 1.21.9.
+    client_programs.split(',').each {
+        jarJar(implementation(it)) { transitive = false }
+        if (minecraft_version.startsWith('1.21.1')) additionalRuntimeClasspath(it) { transitive = false }
+    }
 
     // Mod compatibility (compat/<mod>), compile only and absent from the jar and mods.toml; a node without the
     // property has no such module (Stonecutter disables it, stonecutter.gradle). Versions: versions/<node>/gradle.properties.
@@ -197,11 +242,12 @@ neoForge.ideSyncTask generateModMetadata
 
 // GPL: include a license copy in every jar shipped to servers.
 tasks.named('jar', Jar) {
-    // LICENSE is the mod's (GPL-3.0), the other two are for Baritone's walking core in engine/ (LGPL-3.0).
-    from(rootProject.files('LICENSE', 'LICENSE.LGPL-3.0', 'NOTICE.md'))
+    // LICENSE is the mod's (GPL-3.0), the others are for Baritone's walking core in engine/ (LGPL-3.0) and for ApricityUI in web/ (LGPL-2.1).
+    from(rootProject.files('LICENSE', 'LICENSE.LGPL-3.0', 'LICENSE.LGPL-2.1', 'NOTICE.md'))
 }
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
-    options.compilerArgs += ['-Xlint:all,-processing,-serial,-classfile,-this-escape', '-Xmaxerrs', '1000']
+    // The web engine is upstream's (gradle/web.gradle).
+    if (name != 'compileWebJava') options.compilerArgs += ['-Xlint:all,-processing,-serial,-classfile,-this-escape', '-Xmaxerrs', '1000']
 }

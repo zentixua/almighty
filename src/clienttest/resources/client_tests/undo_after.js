@@ -1,0 +1,11 @@
+same('a setting is back', game.setting('fov'), before.fov);
+same('a switch is back', game.setting('bobView'), before.bob);
+same('a field is back', mc.options.smoothCamera, before.camera);
+check('a field written twice is back at its first value', !['one', 'two'].includes(mc.options.lastMpIp), mc.options.lastMpIp);
+same('a setting changed without the helper is back', mc.options.sensitivity().get(), before.mouse);
+same('a list of settings is back', mc.options.resourcePacks.size(), before.packs);
+same('the language is back', mc.options.languageCode, before.language);
+same('a setting written past its setter is back', mc.options.gamma().get(), before.gamma);
+same('a key is back', mc.options.keyJump.saveString(), before.jump);
+same('a key with its modifier is back', String(mc.options.keySprint.key), before.sprint);
+same('a part of the skin is back', mc.options.isModelPartEnabled('HAT'), before.hat);

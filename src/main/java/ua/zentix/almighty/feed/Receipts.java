@@ -35,7 +35,9 @@ public final class Receipts {
             "scopes", "scope.open", "scope.use", "scope.pause", "scope.resume", "scope.stop",
             // WP5: the game masters' files (memory, game state, notes) are their notebook, not an act for the player; a
             // grant through the owner's tables has its own receipt (Decisions.grantReceipt).
-            "file");
+            "file",
+            // Run once on a client: its answer is the game master's, and nothing of it is kept to undo.
+            "client.run");
 
     public static boolean bookkeeping(String method) {
         return BOOKKEEPING.contains(method);

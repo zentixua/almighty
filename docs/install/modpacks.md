@@ -2,8 +2,8 @@
 
 English · [Русский](../ru/install/modpacks.md)
 
-Put Almighty in a modpack's server files, optionally on players' clients for voice, and know what the pack cannot
-carry. For modpack makers.
+Put Almighty in a modpack's server files, optionally on players' clients for voice and client programs, and know what
+the pack cannot carry. For modpack makers.
 
 ## Before you begin
 
@@ -25,9 +25,10 @@ Almighty runs on the server; mark it server-only so launchers do not download it
 The jar's own metadata loads on both sides: a client with it joins servers without Almighty, and a server with it
 accepts clients without it.
 
-## Voice on players' clients (optional)
+## The client part (optional)
 
-The same jar on a player's client adds [voice](../players/voice.md) to the game master. To offer it, ship the jar on
+The same jar on a player's client adds [voice](../players/voice.md) and lets the game master run
+[programs](../features/client-programs.md) in that player's game. To offer it, ship the jar on
 the client side too (packwiz `side = "both"`, or `overrides/mods/` in a `.mrpack`); players without it lose nothing.
 Voice works only where the server owner has set an ElevenLabs key ([Voice](../features/voice.md)).
 

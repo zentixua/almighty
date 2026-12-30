@@ -98,9 +98,10 @@ public final class FeedListeners {
     public static void onLogout(ServerPlayer p) {
         ua.zentix.almighty.ui.UiChannel.left(p);
         Logins.left(p);
+        GmServer gm = GmServer.of(Mc.server(p));
+        if (gm != null) gm.clients().left(p);
         if (!Logins.here(p)) return;
         add(p, "leave", where(p));
-        GmServer gm = GmServer.of(Mc.server(p));
         if (gm != null) gm.inbox().left(p);
         if (gm != null) gm.packs().left(p);
         if (gm != null) gm.lifted().left(p);
@@ -129,6 +130,14 @@ public final class FeedListeners {
         d.addProperty("from", Mc.id(from).toString());
         d.addProperty("to", Mc.id(to).toString());
         add(p, "dimension", d);
+    }
+
+    /** A player's client has loaded a pack of the game master's, or declined it, or failed to. */
+    public static void onPack(ServerPlayer p, String pack, String state) {
+        JsonObject d = who(p);
+        d.addProperty("pack", pack);
+        d.addProperty("state", state);
+        add(p, "pack", d);
     }
 
     /** A command about to run (the loader's command event, before execution). */

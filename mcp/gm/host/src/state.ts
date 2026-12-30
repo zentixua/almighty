@@ -8,6 +8,8 @@ import type { Stop, Task } from './protocol.js';
 
 export interface MindState {
   session_id?: string;
+  /** {@link MindInfo.opened} of the mind this state is about. */
+  opened?: number;
   /** Live background tasks as last reported by the process. */
   tasks: Task[];
   /** Tasks a host restart ended; kept until the mind's turn that read the notice ends. */

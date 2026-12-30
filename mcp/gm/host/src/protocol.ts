@@ -14,6 +14,8 @@ export interface MindInfo {
   delivery?: 'live' | 'batch';
   batch_s?: number;
   session_id?: string | null;
+  /** When it was opened (epoch ms): tells a mind from an earlier one of its name, as after a change of the world. */
+  opened?: number;
   scope?: string;
   /** Of `workspace`, `web` and `engine`: what the mind holds, computed by the mod like every right (its opener's
    * rights capped by the persons it serves, minus `drop`). `workspace`: a box with the full toolset; `web`: the web

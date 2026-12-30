@@ -251,6 +251,27 @@ test('restart: unacked deliveries come back from the mod, the session resumes by
   await second.stopAll();
 });
 
+test('another world: a mind opened under the name of an earlier one does not go on with its conversation', async () => {
+  const first = await setup({ minds: [info('alex', { opened: 1 })] });
+  first.bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => first.bridge.of('host.session').length === 1, 'session');
+  await first.halt();
+
+  // The same world: the session goes on, also when the mod did not hear of it before the end.
+  const again = await setup({ bridge: first.bridge, dir: first.dir });
+  first.bridge.push(line('alex', 'd2', 'still there?'));
+  await waitFor(() => again.claude.last('alex')?.seen.length >= 1, 'line');
+  assert.equal(again.claude.last('alex').options.resume, first.claude.last('alex').sessionId);
+  await again.halt();
+
+  first.bridge.minds = [info('alex', { opened: 2 })];
+  const other = await setup({ bridge: first.bridge, dir: first.dir });
+  first.bridge.push(line('alex', 'd3', 'a new map'));
+  await waitFor(() => other.claude.last('alex')?.seen.length >= 1, 'line in the new world');
+  assert.equal(other.claude.last('alex').options.resume, undefined);
+  await other.stopAll();
+});
+
 test('a delivery the mind already holds is not handed over twice; one acked here is acked again', async () => {
   const { bridge, claude, stopAll } = await setup();
   claude.manual = true;

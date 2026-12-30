@@ -16,7 +16,8 @@ the deliveries; the host (`mcp/gm/host`) runs the sessions. Code: `mind/` (`Mind
   delivery (`live` or `batch` every `batch_s`), the scope it was opened in, the host's session id and its live tasks.
 - Tokens: each mind has one bearer token (256 random bits), minted at open, revoked at close. Only its SHA-256 is kept
   (in memory and on disk); `Minds.authenticate` looks the hash up. At a restart every live mind gets a new token: the
-  host reads it from `host.minds` or from a `set` item with `token`. The bridge (`Bridge.MindTokens`) maps a mind's
+  host reads it from `host.minds` or from a `set` item with `token`. `opened` beside it tells the host a mind from an
+  earlier one of its name (another world was started while the host was cut off): that one's session is not resumed. The bridge (`Bridge.MindTokens`) maps a mind's
   token to `Caller(host agent, address, null, null, mind)`: the host agent is `[minds] host_agent` (`gm`).
 - `mind.open/set/close` and `minds` (the `mind` tool). `open` counts against the opener's `minds.open` row (rights
   table "max" row: guest `[minds] open_guest` 0, member 1, builder 3, admin and owner unlimited; a call `for` a person

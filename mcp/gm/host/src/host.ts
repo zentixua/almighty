@@ -274,6 +274,11 @@ export class Host implements MindEvents {
   }
 
   private register(info: MindInfo) {
+    // A mind is that one mind until it closes: another one opened under its name while the host was cut off (the server
+    // started another world) begins a conversation of its own.
+    const known = this.store.s.minds[info.name]?.opened;
+    if (known !== undefined && info.opened !== undefined && known !== info.opened) this.closeMind(info.name, 'another mind was opened under its name');
+    if (info.opened !== undefined) this.store.mind(info.name).opened = info.opened;
     const m = this.minds.get(info.name);
     if (m) return this.update(m, info);
     this.minds.set(info.name, new Mind({ ...info }, this.cfg, this.store, this.queryFn, this));

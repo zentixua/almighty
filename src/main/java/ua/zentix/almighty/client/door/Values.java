@@ -1,5 +1,6 @@
 package ua.zentix.almighty.client.door;
 
+import net.minecraft.util.ArrayListDeque;
 import ua.zentix.almighty.client.program.BoxFunction;
 import ua.zentix.almighty.client.program.BoxPart;
 
@@ -118,6 +119,8 @@ final class Values {
         if (o == null) return null;
         if (Reach.secret(o)) return HIDDEN;
         if (o instanceof String s) o = hide(s);
+        // The lines typed before, which the player's arrow brings back: a program reads them, and what it writes stays with it.
+        if (o instanceof ArrayListDeque<?> lines) o = new ArrayList<>(lines);
         for (Object k; (k = gone.poll()) != null; ) if (refs.get(((Known) k).of) == k) refs.remove(((Known) k).of);
         Object key = o instanceof Class<?> c ? statics.computeIfAbsent(c, Static::new) : o instanceof Static s ? statics.computeIfAbsent(s.of, c -> s) : o;
         Known known = refs.get(key);

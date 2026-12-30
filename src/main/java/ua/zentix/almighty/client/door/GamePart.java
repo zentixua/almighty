@@ -2,6 +2,7 @@ package ua.zentix.almighty.client.door;
 
 import com.google.gson.JsonPrimitive;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.client.ClientMc;
@@ -10,6 +11,7 @@ import ua.zentix.almighty.client.program.BoxPart;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -49,8 +51,23 @@ public final class GamePart implements BoxPart {
         Guard.readable = List.copyOf(readable);
         Guard.open = Reach::open;
         Guard.window = () -> ClientMc.screen(Minecraft.getInstance());
+        Guard.fields = Windows::fields;
+        Guard.unsent = GamePart::unsent;
         ready = true;
         LOG.info("The guard for client programs stands: {}", Rewriter.cost());
+    }
+
+    private static WeakReference<Object> told = new WeakReference<>(null);
+
+    /** Once for each window. A packet may be on its way from another thread. */
+    private static void unsent() {
+        Minecraft mc = Minecraft.getInstance();
+        mc.execute(() -> {
+            Object window = ClientMc.screen(mc);
+            if (mc.player == null || window != null && told.get() == window) return;
+            told = new WeakReference<>(window);
+            ClientMc.overlay(mc.player, Component.translatable("almighty.client.not_sent"));
+        });
     }
 
     @Override

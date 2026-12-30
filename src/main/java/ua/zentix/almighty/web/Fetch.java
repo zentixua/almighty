@@ -19,10 +19,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
- * The mod's outbound HTTPS guard for every request the server makes to an address it was handed (today sign-in's
- * client metadata documents): HTTPS only, no user info or fragment, no private, loopback, link-local, unique-local,
+ * The mod's outbound HTTPS guard for every request the server makes to an address it was handed (sign-in's client
+ * metadata documents, a file under {@code media/}): HTTPS only, no user info or fragment, no private, loopback, link-local, unique-local,
  * carrier-NAT, multicast or wildcard address (no reaching into the owner's network), a byte cap (a longer body is
- * refused) and one deadline for the whole answer (a server that drips its body cannot hold a thread), no redirects.
+ * refused) and one deadline for the whole answer (a server that drips its body cannot hold a thread), no redirects unless
+ * {@link Limits} allow some, and then each address on the way is held to the same rules.
  * Java's own {@link HttpClient}: no library needed.
  * The name is checked before the request and the HTTP client resolves it again, so a DNS answer that changes in
  * between could still reach a private address, but only over HTTPS with a valid certificate for that name.
@@ -45,8 +46,20 @@ public final class Fetch {
     /** An answer: status, content type (may be null) and body. */
     public record Page(int status, String contentType, byte[] body) {}
 
-    /** How a fetch behaves: byte cap (a longer body is refused) and the whole-answer deadline. */
-    public record Limits(int maxBytes, Duration deadline) {}
+    /** How a fetch behaves: byte cap (a longer body is refused), the deadline of all of it and how many redirects it follows. */
+    public record Limits(int maxBytes, Duration deadline, int redirects) {
+        public Limits(int maxBytes, Duration deadline) {
+            this(maxBytes, deadline, 0);
+        }
+    }
+
+    /** One request of a fetch: what came and, of a redirect, where to (else null). */
+    record Answer(Page page, String location) {}
+
+    @FunctionalInterface
+    interface Hop {
+        Answer get(URI uri) throws Refused;
+    }
 
     /** Resolves a host name (replaced in tests). */
     @FunctionalInterface
@@ -128,16 +141,35 @@ public final class Fetch {
         }
     }
 
-    /** GET {@code url} within {@code limits}, no redirects. Blocks the calling thread (never the server's). */
+    /** GET {@code url} within {@code limits}. Blocks the calling thread (never the server's). */
     public static Page get(String url, String accept, Limits limits) throws Refused {
+        long end = System.nanoTime() + limits.deadline().toNanos();
+        return follow(url, limits.redirects(), uri -> send(uri, accept, limits, Math.max(1, end - System.nanoTime())));
+    }
+
+    /** Every address, the first and those it is sent on to, is checked before anything is asked of it. */
+    static Page follow(String url, int redirects, Hop hop) throws Refused {
         URI uri = https(url);
-        publicHost(uri.getHost());
-        HttpRequest req = HttpRequest.newBuilder(uri).timeout(limits.deadline()).header("Accept", accept)
+        for (int left = redirects; ; left--) {
+            publicHost(uri.getHost());
+            Answer a = hop.get(uri);
+            if (a.location() == null || redirects == 0) return a.page();
+            if (left == 0) throw new Refused("it is redirected more than " + redirects + " times");
+            try {
+                uri = https(uri.resolve(a.location()).toString());
+            } catch (IllegalArgumentException e) {
+                throw new Refused("it is redirected to what is not a URL");
+            }
+        }
+    }
+
+    private static Answer send(URI uri, String accept, Limits limits, long nanos) throws Refused {
+        HttpRequest req = HttpRequest.newBuilder(uri).timeout(Duration.ofNanos(nanos)).header("Accept", accept)
                 .header("User-Agent", "Almighty-Minecraft-mod").GET().build();
         CompletableFuture<HttpResponse<byte[]>> f = HTTP.sendAsync(req, info -> new Limited(limits.maxBytes()));
         HttpResponse<byte[]> resp;
         try {
-            resp = f.get(limits.deadline().toNanos(), TimeUnit.NANOSECONDS);
+            resp = f.get(nanos, TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
             f.cancel(true);
             throw new Refused("no answer within " + limits.deadline().toSeconds() + " s");
@@ -148,7 +180,9 @@ public final class Fetch {
             Thread.currentThread().interrupt();
             throw new Refused("interrupted");
         }
-        return new Page(resp.statusCode(), resp.headers().firstValue("Content-Type").orElse(null), resp.body());
+        boolean moved = List.of(301, 302, 303, 307, 308).contains(resp.statusCode());
+        return new Answer(new Page(resp.statusCode(), resp.headers().firstValue("Content-Type").orElse(null), resp.body()),
+                moved ? resp.headers().firstValue("Location").orElse(null) : null);
     }
 
     /** Collects at most {@code max} bytes; a longer body fails and the download stops. */

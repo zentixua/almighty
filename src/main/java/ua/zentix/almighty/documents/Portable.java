@@ -41,8 +41,8 @@ public final class Portable {
     public static final int FORMAT = 2;
     static final String MANIFEST = "manifest.json";
 
-    /** Files that travel as bytes, not through a document store: resource packs, named by their SHA-1. */
-    static final Pattern BINARY = Pattern.compile("packs/[0-9a-f]{40}\\.zip");
+    /** Files that travel as bytes, not through a document store: resource packs, named by their SHA-1, and {@link Media}, by SHA-256. */
+    static final Pattern BINARY = Pattern.compile("packs/[0-9a-f]{40}\\.zip|media/[0-9a-f]{64}");
     /** A GM datapack's document; its name as {@code DataPacks.NAME}. */
     static final Pattern DATAPACK = Pattern.compile("datapacks/almighty-[a-z0-9_-]{1,40}\\.json");
     /** What goes: paths under each root, as regular expressions over the path with {@code /}. */
@@ -99,6 +99,11 @@ public final class Portable {
         return new com.electronwill.nightconfig.toml.TomlWriter().writeToString(c);
     }
 
+    /** The hash a {@link #BINARY} file is named by. */
+    private static String sum(String rel, byte[] bytes) {
+        return rel.startsWith("packs/") ? ua.zentix.almighty.packs.Packs.sha1(bytes) : com.google.common.hash.Hashing.sha256().hashBytes(bytes).toString();
+    }
+
     /** Never, whatever the patterns say: secrets, sign-in state, the journal, histories. */
     static final Pattern NEVER = Pattern.compile("(^|/)(token|voice\\.key|agents|oauth|changes)(/|$)|\\.token$|\\.key$|\\.history/|(^|/)undone/");
 
@@ -141,7 +146,7 @@ public final class Portable {
                     JsonObject f = new JsonObject();
                     f.addProperty("root", root.getKey());
                     f.addProperty("path", rel);
-                    f.addProperty("sha", BINARY.matcher(rel).matches() ? ua.zentix.almighty.packs.Packs.sha1(bytes) : DocumentStore.sha(new String(bytes, StandardCharsets.UTF_8)));
+                    f.addProperty("sha", BINARY.matcher(rel).matches() ? sum(rel, bytes) : DocumentStore.sha(new String(bytes, StandardCharsets.UTF_8)));
                     files.add(f);
                 }
             }
@@ -225,8 +230,8 @@ public final class Portable {
             byte[] bytes = entries.get(root + "/" + rel);
             if (bytes == null) continue;
             if (BINARY.matcher(rel).matches()) {
-                // Content-addressed: the bytes must be the pack the name says, or a hand-made archive could swap one in.
-                if (!rel.equals("packs/" + ua.zentix.almighty.packs.Packs.sha1(bytes) + ".zip")) throw new Refused(root + "/" + rel + " in the export does not match its SHA-1; nothing was imported");
+                // Content-addressed: the bytes must be what the name says, or a hand-made archive could swap one in.
+                if (!rel.contains(sum(rel, bytes))) throw new Refused(root + "/" + rel + " in the export does not match its SHA-1 or SHA-256; nothing was imported");
                 binaries.add(new Object[] {roots.get(root).resolve(rel), bytes, root + "/" + rel});
                 continue;
             }

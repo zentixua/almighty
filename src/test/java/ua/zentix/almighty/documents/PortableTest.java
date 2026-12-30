@@ -205,7 +205,7 @@ class PortableTest {
         // The world's documents: norms, the profile choice, the file tree and its metadata, rules, mutes, the GM's datapacks and packs.
         for (String w : java.util.List.of("norms.md", "world.toml", "files/world/x.md", "files/games/ann/a/b/c/d/e/f/g.json", "rules.json", "mutes.json",
                 "files.meta/games/raid/state.json.json", "datapacks/almighty-x.json", "packs.json",
-                "packs/" + "a".repeat(40) + ".zip")) {
+                "packs/" + "a".repeat(40) + ".zip", "media/" + "a".repeat(64))) {
             assertTrue(Portable.travels("world", w), "<world>/almighty/" + w + " must travel");
         }
         for (String c : java.util.List.of("files/notes/x.md", "files/memory/ann/a/b/c/d/e/f/g.json", "files.meta/skills/raid.md.json", "rules.json")) {

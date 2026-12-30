@@ -128,6 +128,7 @@ public final class Clients implements UiChannel.Programs {
     private final Map<UUID, Allowance> rates = new HashMap<>();
     private final Map<Long, Run> runs = new HashMap<>();
     private final List<Starting> starting = new ArrayList<>();
+    private final MediaParts media;
     private long revs, starts, ids;
     /** The program being written: its document need not be read again. */
     private Program writing;
@@ -139,6 +140,7 @@ public final class Clients implements UiChannel.Programs {
     public Clients(GmServer gm, Path worldAlmighty) {
         this.gm = gm;
         this.store = DocumentStore.at(worldAlmighty);
+        this.media = new MediaParts(gm);
         try {
             // Removed ones too: an undo after a restart puts them back through this reloader.
             List<String> docs = new ArrayList<>(store.removed(Program.DIR));
@@ -216,6 +218,13 @@ public final class Clients implements UiChannel.Programs {
     /** Every tick: what did not fit into the last one goes on. */
     public void tick() {
         if (more) sync();
+        media.tick();
+    }
+
+    /** The file under {@code media/} is another now (null: any may be). Every client hears of it, also one that runs nothing just now and keeps what it was given. */
+    public void mediaChanged(String path) {
+        String word = Wire.mediaChanged(path);
+        for (ServerPlayer p : Logins.players(gm.server())) if (clients.containsKey(p.getUUID())) UiChannel.send(p, word);
     }
 
     /** Once a second: a pause, a resume or a changed right takes programs off the clients or puts them on again. */
@@ -292,6 +301,7 @@ public final class Clients implements UiChannel.Programs {
     public void left(ServerPlayer p) {
         forget(p.getUUID(), "the player left");
         rates.remove(p.getUUID());
+        media.left(p.getUUID());
         started();
     }
 
@@ -305,6 +315,11 @@ public final class Clients implements UiChannel.Programs {
     public void receive(ServerPlayer p, UiProtocol.Message m) {
         Map<String, Sent> sent = clients.get(p.getUUID());
         if (sent == null) return;
+        if (m.type().equals(UiProtocol.MEDIA_GET)) {
+            // For a program's sake, never for a client that runs none.
+            if (sent.values().stream().anyMatch(s -> s.state != State.ENDED) || runs.values().stream().anyMatch(r -> r.player().equals(p.getUUID()))) media.ask(p, m);
+            return;
+        }
         if (m.type().equals(UiProtocol.PROGRAM_RESULT)) {
             Run r = runs.get((long) m.number("id", -1));
             if (r == null || !r.player().equals(p.getUUID())) return;
@@ -425,7 +440,7 @@ public final class Clients implements UiChannel.Programs {
             if (before != null) own(who, before);
         }
         if (was == null && code == null) throw RpcException.notFound("No program client/" + name + ": a new one needs code");
-        if (code != null && code.length() > Program.MAX_CODE) throw RpcException.badRequest("code: at most " + Program.MAX_CODE / 1024 + " KB");
+        if (code != null && code.length() > Program.MAX_CODE) throw RpcException.badRequest("code: at most " + Program.MAX_CODE / 1024 + " KB; a picture or other large data goes by name: write it as a file under media/ (note client_programs)");
         List<Program.Person> to = all ? null : players != null ? players : was != null ? was.players() : null;
         if (!all && players == null && was == null) {
             if (me.player() == null) throw RpcException.badRequest("players: \"all\" or names (without a request there is no one asking)");
@@ -434,7 +449,7 @@ public final class Clients implements UiChannel.Programs {
         if (Program.deeper(data, Program.MAX_DEPTH)) throw RpcException.badRequest("data: nested deeper than " + Program.MAX_DEPTH + " levels");
         JsonObject now = data == null ? was == null ? new JsonObject() : was.data()
                 : MergePatch.apply(code != null || was == null ? new JsonObject() : was.data(), data);
-        if (now.toString().length() > Program.MAX_DATA) throw RpcException.badRequest("data: at most " + Program.MAX_DATA / 1024 + " KB together");
+        if (now.toString().length() > Program.MAX_DATA) throw RpcException.badRequest("data: at most " + Program.MAX_DATA / 1024 + " KB together; larger goes by name: write it as a file under media/ (note client_programs)");
         // Data alone leaves the program its maker's; new code or new players make it the writer's.
         Program next = new Program(name, to, code != null ? code : was.code(), now, was != null && code == null && !all && players == null ? was.maker() : me);
         allowed(who, next);

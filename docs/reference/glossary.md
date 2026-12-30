@@ -15,6 +15,8 @@ word for each.
 | ceiling | The most an agent may ever do, whoever asks (`ceiling` in `[agents.<name>]`). |
 | change | What one call with effects did, numbered; undo reverts a change. |
 | change journal | `<world>/almighty/changes/`: what the game master's changes wrote and what was there before, kept for undo. |
+| client part | The Almighty jar on a player's own client, optional: voice and client programs. |
+| client program | JavaScript the game master runs in the game of a player who has the client part, once or kept (`client/<name>`). |
 | companion | A player's own mind, usually `companion-<name>`, opened by their first line to the game master; it acts with that player's rights. |
 | effect kind | What a command does as the server reads it (`self.move`, `others.give`, `world.explosive` …); rights by effect and zones are set in kinds. |
 | floor | What an agent may do unasked; never above its ceiling. |
@@ -33,7 +35,7 @@ word for each.
 | receipt | The line a player gets after a request with an effect, with `[Undo]`. |
 | role | Owner, admin, builder, member or guest; each holds everything below it. |
 | rule | Conditions on a game event and actions (cancel, say, deliver to a mind, write a file, run a command), with or without a script. |
-| scope | The tree of what each mind and agent runs (rules, jobs, bots, areas, forced chunks, other minds); a stop or undo of a scope covers all of it. |
+| scope | The tree of what each mind and agent runs (rules, jobs, bots, areas, forced chunks, client programs, other minds); a stop or undo of a scope covers all of it. |
 | script | Groovy code an agent runs on a thread of its own, acting through the game master's methods; the owner's, or approved by the owner by name. |
 | sign-in | How an agent app connects: the owner types the four-digit code from the app's browser page with `/almighty approve <code>`. |
 | stop | `/gm stop`, `/almighty stop`: ends everything in a scope at once, and its fence refuses any further call in it. |

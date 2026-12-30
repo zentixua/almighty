@@ -204,7 +204,22 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         ("renderFrame(element, style, config.name,", "renderFrame(element, style, frames,", 3),
         ("import com.sighs.apricityui.init.Element;\n", "import com.sighs.apricityui.init.Document;\nimport com.sighs.apricityui.init.Element;\n", 1)],
     "render/Drawer.java": [("Animation.affectsFilter(style)", "Animation.affectsFilter(element.document, style)", 1)],
+    # The semicolon of a data: address ends no declaration, in a sheet as in an element's own style.
+    "style/InlineStyleDeclaration.java": [
+        ("""        List<Entry> entries = new ArrayList<>();
+        if (source == null || source.isBlank()) return entries;
+""", """        List<Entry> entries = new ArrayList<>();
+        for (String raw : split(source)) addEntry(entries, raw);
+        return entries;
+    }
+
+    /** The declarations of a rule: a semicolon in quotes or brackets is part of one. */
+    public static List<String> split(String source) {
+        List<String> entries = new ArrayList<>();
+        if (source == null || source.isBlank()) return entries;
+""", 1), ("                addEntry(entries, declaration.toString());\n", "                entries.add(declaration.toString());\n", 1)],
     "parser/CSS.java": [("Animation.registerKeyframe(", "Animation.found(", 1),
+                        ("            String[] pairs = rules.split(\";\");\n            for (String pair : pairs) {\n", "            for (String pair : com.sighs.apricityui.style.InlineStyleDeclaration.split(rules)) {\n", 1),
                         ("        int ruleCount = Parser.parse(css, rules, debugRules, contextPath, 0, viewport);\n", "        Animation.found();\n        int ruleCount = Parser.parse(css, rules, debugRules, contextPath, 0, viewport);\n        List<Animation.Keyframe> keyframes = Animation.found();\n", 1),
                         ("                Set.copyOf(fontFamilies.keySet())\n", "                Set.copyOf(fontFamilies.keySet()),\n                keyframes\n", 1),
                         ("            Set<String> fontFamilies\n    ) {\n", "            Set<String> fontFamilies,\n            List<Animation.Keyframe> keyframes\n    ) {\n", 1),

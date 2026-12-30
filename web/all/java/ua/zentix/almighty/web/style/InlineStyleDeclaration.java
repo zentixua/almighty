@@ -30,6 +30,13 @@ public final class InlineStyleDeclaration {
 
     public static List<Entry> parseEntries(String source) {
         List<Entry> entries = new ArrayList<>();
+        for (String raw : split(source)) addEntry(entries, raw);
+        return entries;
+    }
+
+    /** The declarations of a rule: a semicolon in quotes or brackets is part of one. */
+    public static List<String> split(String source) {
+        List<String> entries = new ArrayList<>();
         if (source == null || source.isBlank()) return entries;
 
         StringBuilder declaration = new StringBuilder();
@@ -61,7 +68,7 @@ public final class InlineStyleDeclaration {
             if (current == '(') parentheses++;
             if (current == ')' && parentheses > 0) parentheses--;
             if (current == ';' && parentheses == 0) {
-                addEntry(entries, declaration.toString());
+                entries.add(declaration.toString());
                 declaration.setLength(0);
             } else {
                 declaration.append(current);

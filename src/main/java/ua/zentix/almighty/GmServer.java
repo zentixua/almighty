@@ -87,6 +87,7 @@ public final class GmServer {
     private final ua.zentix.almighty.mind.Minds minds;
     /** The game masters' file tree (the server's memory, skills and notes, the world's games and facts) beside the owner's tables. */
     private ua.zentix.almighty.documents.FileTree fileTree;
+    private ua.zentix.almighty.documents.Media media;
     /** People's consent to minds and games ({@code rights/grants/} of the file tree), read live by the gate. */
     private volatile ua.zentix.almighty.policy.Grants grants;
     private final Inbox inbox;
@@ -328,7 +329,9 @@ public final class GmServer {
             });
         });
         ua.zentix.almighty.mind.MindWiring.wire(this);
-        this.fileTree = new ua.zentix.almighty.documents.FileTree(configDir, worldAlmighty, server.getWorldData().getLevelName()).tables(files)
+        this.media = new ua.zentix.almighty.documents.Media(worldAlmighty,
+                a -> gate.require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.WEB, "the server reads a web address"), server::isSameThread);
+        this.fileTree = new ua.zentix.almighty.documents.FileTree(configDir, worldAlmighty, server.getWorldData().getLevelName()).tables(files).media(media)
                 .manual(() -> ua.zentix.almighty.knowledge.Knowledge.manual(this))
                 .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this))
                 .minds(minds::openedAt)
@@ -352,6 +355,10 @@ public final class GmServer {
         fileTree.listen((path, action, version, by, meta) -> {
             ruleActions.fileChanged(path);
             if (ua.zentix.almighty.policy.Grants.isGrant(path)) consent.changed(path);
+            if (path.startsWith(ua.zentix.almighty.documents.Media.DIR)) {
+                server.execute(() -> clients.mediaChanged(path, meta));
+                if (action.equals("purge")) media.sweepLater();
+            }
             JsonObject d = new JsonObject();
             d.addProperty("path", path);
             if (version != null) d.addProperty("version", version);
@@ -565,6 +572,10 @@ public final class GmServer {
 
     public ua.zentix.almighty.documents.FileTree fileTree() {
         return fileTree;
+    }
+
+    public ua.zentix.almighty.documents.Media media() {
+        return media;
     }
 
     public ua.zentix.almighty.policy.Grants grants() {

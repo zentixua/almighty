@@ -61,6 +61,44 @@ final class PageLoaderTest {
         assertThrows(IOException.class, () -> Loader.pack("data:font/ttf;base64,AAEAAA=="));
     }
 
+    /** "A web address stays unread, and its reason names what to do instead"; {@code media/<name>} is the server's file, in the address its version. */
+    @Test
+    void theServersFilesByName() throws IOException {
+        assertTrue(assertThrows(IOException.class, () -> Loader.bytes("https://example.invalid/a.png")).getMessage().contains("path: \"media/<name>\", text: {url:"));
+        List<String> read = new ArrayList<>();
+        Loader.media = new Loader.Media() {
+            @Override
+            public String address(String path) {
+                return path + "#2";
+            }
+
+            @Override
+            public byte[] now(String path) {
+                return null;
+            }
+
+            @Override
+            public byte[] read(String path) {
+                read.add(path);
+                return new byte[]{9};
+            }
+        };
+        try {
+            String address = Loader.resolve("program.html", "/media/Map.png");
+            assertEquals("media/map.png#2", address);
+            assertEquals(address, Loader.resolve("program.html", "/" + address), "as a style names it again");
+            assertEquals("media/b.png#2", Loader.resolve("media/a.css", "b.png"));
+            assertArrayEquals(new byte[]{9}, Loader.bytes(address));
+            assertEquals(List.of("media/map.png"), read);
+            assertNull(Loader.getResourceStream(address), "not here yet: a canvas waits for nothing");
+            assertThrows(IOException.class, () -> Loader.pack("media/font.ttf"));
+            assertThrows(IOException.class, () -> Loader.bytes("media/../../options.txt"));
+            assertTrue(asked.isEmpty(), "no pack is asked for it");
+        } finally {
+            Loader.media = null;
+        }
+    }
+
     @Test
     void addresses() {
         assertEquals("c.png", Loader.resolve("a/b.html", "../../../c.png"));

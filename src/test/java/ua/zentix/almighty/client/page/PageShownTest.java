@@ -32,6 +32,7 @@ import java.lang.reflect.Array;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -185,7 +186,7 @@ final class PageShownTest {
     }
 
     @Test
-    void whyAPictureIsNotShown() throws InterruptedException {
+    void whyAPictureIsNotShown() throws InterruptedException, IOException {
         for (String of : List.of("jpg", "png", "gif", "bmp")) {
             picture("", "'src':'t:20x10." + of + "'");
             assertEquals(Map.of(), failed);
@@ -197,6 +198,17 @@ final class PageShownTest {
             picture("", "'src':'" + e.getKey() + "'");
             assertTrue(failed.getOrDefault(e.getKey(), "nothing").contains(e.getValue()), e.getKey() + ": " + failed);
             assertFalse(Visible.any(tree.document), e.getKey());
+        }
+        // An address with a semicolon in it, bare and in quotes, in a sheet.
+        String jpeg = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(file("t:20x10.jpg").readAllBytes());
+        for (String url : List.of(jpeg, "'" + jpeg + "'")) {
+            write(".a{background-image:url(" + url + ");height:10px}", "a");
+            do {
+                Thread.sleep(5);
+                FrameScheduler.tick();
+                Visible.any(tree.document);
+            } while (Wanted.look(tree.document, failed::put));
+            assertEquals(new Size(800, 10), Visible.size(tree.document), url.substring(0, 5));
         }
         picture(".a{height:10px;background-image:url(t:none)}", "'alt':''");
         assertFalse(Visible.any(tree.document));

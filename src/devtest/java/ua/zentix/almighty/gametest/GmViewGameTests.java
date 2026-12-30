@@ -34,6 +34,7 @@ import ua.zentix.almighty.building.BuildPlan;
 import ua.zentix.almighty.view.BlockCount;
 import ua.zentix.almighty.view.EyeView;
 import ua.zentix.almighty.view.Png;
+import ua.zentix.almighty.world.Observe;
 
 import java.util.Arrays;
 import java.util.List;
@@ -199,7 +200,7 @@ public final class GmViewGameTests {
                 counted = blocks(h, lo, hi.offset(139, 0, 0), ""), unloaded = blocks(h, far, far.offset(159, 0, 0), "");
         h.startSequence().thenWaitUntil(() -> inRealTime(named.isDone() && tagged.isDone() && counted.isDone() && unloaded.isDone(), "the counts are ready")).thenExecute(() -> {
             JsonObject found = found(named), gold = found.getAsJsonObject("minecraft:gold_block");
-            check(gold.get("count").getAsInt() == 2 && gold.getAsJsonArray("at").contains(array(h.absolutePos(lo))) && gold.getAsJsonArray("at").contains(array(h.absolutePos(hi)))
+            check(gold.get("count").getAsInt() == 2 && gold.getAsJsonArray("at").contains(Observe.pos(h.absolutePos(lo))) && gold.getAsJsonArray("at").contains(Observe.pos(h.absolutePos(hi)))
                     && !gold.has("more"), "both ends of the box: " + found);
             check(found.getAsJsonObject("minecraft:oak_log").get("count").getAsInt() == 1, "one log lies along x: " + found);
             check(found(tagged).getAsJsonObject("minecraft:oak_log").get("count").getAsInt() == 2, "a tag takes both: " + tagged.join());
@@ -220,19 +221,11 @@ public final class GmViewGameTests {
         return count.join().getAsJsonObject().getAsJsonObject("blocks");
     }
 
-    private static JsonArray array(BlockPos p) {
-        JsonArray a = new JsonArray();
-        a.add(p.getX());
-        a.add(p.getY());
-        a.add(p.getZ());
-        return a;
-    }
-
     /** Only the water on the way colours what is behind it: from just under the surface a ceiling high above it is hardly blue. */
     @GameTest(template = "floor", batch = "gm_view_water", timeoutTicks = 200, skyAccess = true)
     public static void airAboveWaterIsNotWater(GameTestHelper h) {
         h.setBlock(new BlockPos(6, 2, 6), Blocks.WATER);
-        for (int x = 4; x <= 8; x++) for (int z = 4; z <= 8; z++) h.setBlock(new BlockPos(x, 13, z), Blocks.WHITE_CONCRETE);
+        for (int x = 4; x <= 8; x++) for (int z = 4; z <= 8; z++) h.setBlock(new BlockPos(x, 13, z), Blocks.QUARTZ_BLOCK);
         h.setBlock(new BlockPos(6, 12, 7), Blocks.GLOWSTONE);
         Vec3 eye = Vec3.atCenterOf(h.absolutePos(new BlockPos(6, 2, 6)));
         int c = new EyeView(h.getLevel(), Eye.Camera.of(eye, 0, -90, 30, 1), 16, 16, 32, null, new JsonObject()).drawAll().get(3, 8);

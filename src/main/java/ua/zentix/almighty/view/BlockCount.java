@@ -31,14 +31,13 @@ import java.util.function.Predicate;
 public final class BlockCount extends Job {
     static final int MAX_CHUNKS = 4096, MAX_PLACES = 64;
 
-    /** What was found of one block: where they lie altogether, and the first of them. */
+    /** What was found of one block: how many and, where it was asked for, the box they lie in and the first of them. */
     private static final class Found {
         private long count;
         private final int[] lo = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE}, hi = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
         private final JsonArray places = new JsonArray();
 
         private void at(int... pos) {
-            count++;
             for (int a = 0; a < 3; a++) {
                 lo[a] = Math.min(lo[a], pos[a]);
                 hi[a] = Math.max(hi[a], pos[a]);
@@ -121,7 +120,9 @@ public final class BlockCount extends Job {
                 for (int x = ax; x <= bx; x++) {
                     BlockState state = section.getBlockState(x, y, z);
                     if (wanted == null ? state.isAir() : !wanted.test(state)) continue;
-                    found.computeIfAbsent(state.getBlock(), b -> new Found()).at(x0 + x, y0 + y, z0 + z);
+                    Found f = found.computeIfAbsent(state.getBlock(), b -> new Found());
+                    f.count++;
+                    if (wanted != null) f.at(x0 + x, y0 + y, z0 + z);
                 }
             }
         }

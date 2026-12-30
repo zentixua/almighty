@@ -191,7 +191,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `agent_calls_per_minute` (unset: 20× that), standing feed polls (`Api.standingPoll`: `events` with `wait` whose `after` is the newest event, `Feed.caughtUp`) not counted, the GM host's `host.*` only under the ceiling, and
   `bot_minutes` (240 an hour for bots spawned below owner: spawn refused, a running bot removed). Below owner a
   script runs at most 50 ms. Product numbers are owner defaults (E2.8,
-  principle 2): `policy.toml [defaults]` (`Policy.Defaults`, read live through `Policy.Defaults.live()`, set with the
+  principle 2): `policy.toml [defaults]` (`PolicyNumbers`, one row per number, `[quotas]` too; read live through `PolicyNumbers.live`, set with the
   policy; larger ones are a grant in `PolicyEdits`): `script_ms_below_owner` 50, `rule_budget_ms_below_owner` 2.5,
   `rule_ttl_days_below_owner` 7, `max_rules` 100, `max_areas_per_agent` 16, `conversation_seconds` 180,
   `admin_asks_per_hour` 20, `admin_ask_minutes` 10, `direct_asks_per_admin` 3, `owner_asks_per_hour` 6,

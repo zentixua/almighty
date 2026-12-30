@@ -3,6 +3,7 @@ package ua.zentix.almighty.policy.rights;
 import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Policy;
+import ua.zentix.almighty.policy.PolicyNumbers;
 import ua.zentix.almighty.policy.Profiles;
 import ua.zentix.almighty.policy.Role;
 import ua.zentix.almighty.policy.Roles;
@@ -84,12 +85,11 @@ public final class RightsCompiler {
                 c.through(role -> new ForAgent(agent, role), a.deny(), a.grant(), a.denyIn(), "policy.toml agents." + agent, 0));
         policy.agents().forEach((agent, a) -> a.minds().forEach((mind, m) ->
                 c.through(role -> new ForMind(agent, mind, role), m.deny(), m.grant(), m.denyIn(), "policy.toml agents." + agent + ".minds." + mind, m.until())));
-        Policy.Limits l = policy.limits();
-        c.quota("give.items", l.giveItems());
-        c.quota("build.blocks", l.buildBlocks());
-        c.quota("summons", l.summons());
+        c.quota("give.items", PolicyNumbers.Key.GIVE_ITEMS);
+        c.quota("build.blocks", PolicyNumbers.Key.BUILD_BLOCKS);
+        c.quota("summons", PolicyNumbers.Key.SUMMONS);
         // The agent's bots spawned below owner: online minutes per hour, charged to the agent (Bots.chargeMinute).
-        c.quota("bot_minutes", l.botMinutes());
+        c.quota("bot_minutes", PolicyNumbers.Key.BOT_MINUTES);
         return new RightsTable(c.rows, policy.zones().values(), live);
     }
 
@@ -183,7 +183,7 @@ public final class RightsCompiler {
         rows.add(new Row(who, "*", ANYWHERE, howMuch, null, null, source, 0, false));
     }
 
-    private void quota(String counter, long n) {
-        amount(BELOW_OWNER, new HowMuch("rate", counter, n, HOUR), "policy.toml quotas");
+    private void quota(String counter, PolicyNumbers.Key limit) {
+        amount(BELOW_OWNER, new HowMuch("rate", counter, policy.numbers().get(limit), HOUR), "policy.toml quotas");
     }
 }

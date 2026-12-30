@@ -678,8 +678,11 @@ public final class CommandRecord {
                     if (changed) {
                         change.record(dim, at, Block.stateById(states[i]), now, before);
                         if (be instanceof net.minecraft.world.Container c) change.left(dim, at, Fingerprints.contents(registries, c));
-                    } else if (be != null && !before.equals(be.saveWithFullMetadata(registries)) && !change.covers(dim, at)) {
-                        change.beforeEdit(dim, at, before);
+                    } else if (be != null) {
+                        CompoundTag after = be.saveWithFullMetadata(registries);
+                        if (before.equals(after)) return;
+                        if (!change.covers(dim, at)) change.beforeEdit(dim, at, before);
+                        change.afterEdit(dim, at, after);
                     }
                 } catch (RuntimeException e) {
                     change.unrecorded();

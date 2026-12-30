@@ -140,7 +140,7 @@ public final class FileTree {
     private volatile Catalog catalog;
     private volatile Listener listener;
     private volatile Hide hide = (who, path) -> false;
-    private volatile IntSupplier maxFiles = () -> ua.zentix.almighty.policy.Policy.Defaults.live().maxFiles();
+    private volatile IntSupplier maxFiles = () -> (int) ua.zentix.almighty.policy.PolicyNumbers.live(ua.zentix.almighty.policy.PolicyNumbers.Key.MAX_FILES);
     private volatile FileAccess.Known known = FileAccess.Known.NOBODY;
     /** When each live mind was opened (null when none): a grant to a mind names that mind's generation. */
     private volatile java.util.function.Function<String, Long> minds = name -> 0L;

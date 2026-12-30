@@ -14,8 +14,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (`/almighty log`, `audit {limit, agent?, method?}`), deletes files older than `audit.days` (30); successful reads
   are not logged. GameTest keeps it in memory. A plain writer instead of a log4j2 appender: configuring an appender
   changes the server's global logging, which panels and other mods own. Parameters are clipped to 4 KB on the calling
-  thread (`Dispatch.clipped`); the writer uses a `FileOutputStream` (interrupts cannot close it), stops on an end
-  marker, and reopens after an IO error. `Pause` (kept in `config/almighty/pause.json` across restarts, E0.9; in memory in GameTest; an unreadable file
+  thread (`Dispatch.clipped`); the writer takes one line at a time, at most 10,000 waiting, and opens the file for each;
+  what it cannot take or the disk refuses is counted (`Audit.dropped`). `Pause` (kept in `config/almighty/pause.json` across restarts, E0.9; in memory in GameTest; an unreadable file
   pauses every agent): a paused agent (or all) gets 423 for calls with effects except
   `cancel`, `area.release`, `rule.remove`, `bot.remove` (cleanup); its builds and undos freeze in the queue
   (`Job.effects`, `Jobs.paused`; views and area preparation go on), its bots stop and get no new programs
@@ -214,7 +214,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   Block-entity-only edits (E3.3): a command whose box copy finds a block entity changed under the same state
   (`item replace block`, `data merge|modify block`, `loot insert`) keeps the entity's data before the change's first
   edit there (record type 10, `Change.beforeEdit`; a loot chest before its loot rolls, since the copy saves it whole), and
-  what it holds when the change ends (type 11); an undo
+  what the change's last edit left in it (type 11, read right after that edit: a rule's change stays open for a minute, in
+  which a hopper may empty the chest); an undo
   replaces the entity with the data before (`Journal.replaceBlockEntity`: loading merges, so a name added since would survive;
   `BuildJob`'s own restore replaces too) only while it still holds exactly what the change left, so nothing taken or put in
   since is duplicated or lost; a block the change also wrote keeps the pre-edit data in its write's record; an edit in an

@@ -147,28 +147,28 @@ class PolicyTest {
     /** [defaults] reads each owner default with today's value when absent; mistakes are named; larger is wider. */
     @Test
     void defaultsParse() throws Exception {
-        assertEquals(Policy.Defaults.DEFAULT, Policy.parse("").numbers(), "absent: today's values");
-        assertEquals(Policy.Defaults.DEFAULT, Policy.parse(Policy.template(Policy.Preset.FRIENDS)).numbers(), "the template's lines are comments");
-        Policy.Defaults d = Policy.parse("[defaults]\nscript_ms_below_owner = 200\nrule_budget_ms_below_owner = 5.5\nmax_rules = 10\n"
+        assertEquals(PolicyNumbers.DEFAULT, Policy.parse("").numbers(), "absent: today's values");
+        assertEquals(PolicyNumbers.DEFAULT, Policy.parse(Policy.template(Policy.Preset.FRIENDS)).numbers(), "the template's lines are comments");
+        PolicyNumbers d = Policy.parse("[defaults]\nscript_ms_below_owner = 200\nrule_budget_ms_below_owner = 5.5\nmax_rules = 10\n"
                 + "conversation_seconds = 0\nadmin_asks_per_hour = 2").numbers();
-        assertEquals(200, d.scriptMsBelowOwner());
-        assertEquals(5.5, d.ruleBudgetMsBelowOwner());
-        assertEquals(10, d.maxRules());
-        assertEquals(0, d.conversationMs());
-        assertEquals(2, d.adminAsksPerHour());
-        assertEquals(Policy.Defaults.DEFAULT.maxAreasPerAgent(), d.maxAreasPerAgent(), "unnamed keys keep their default");
-        assertTrue(d.wider(Policy.Defaults.DEFAULT), "longer scripts are wider");
-        assertFalse(Policy.parse("[defaults]\nmax_rules = 10").numbers().wider(Policy.Defaults.DEFAULT), "fewer rules narrow");
-        assertTrue(Policy.parse("[defaults]\ndigest_minutes = 1").numbers().wider(Policy.Defaults.DEFAULT), "a more frequent digest asks more");
+        assertEquals(200, d.get(PolicyNumbers.Key.SCRIPT_MS_BELOW_OWNER));
+        assertEquals(5.5, d.values().get(PolicyNumbers.Key.RULE_BUDGET_MS_BELOW_OWNER));
+        assertEquals(10, d.get(PolicyNumbers.Key.MAX_RULES));
+        assertEquals(0, d.get(PolicyNumbers.Key.CONVERSATION_SECONDS));
+        assertEquals(2, d.get(PolicyNumbers.Key.ADMIN_ASKS_PER_HOUR));
+        assertEquals(PolicyNumbers.DEFAULT.get(PolicyNumbers.Key.MAX_AREAS_PER_AGENT), d.get(PolicyNumbers.Key.MAX_AREAS_PER_AGENT), "unnamed keys keep their default");
+        assertTrue(d.wider(PolicyNumbers.DEFAULT, PolicyNumbers.DEFAULTS), "longer scripts are wider");
+        assertFalse(Policy.parse("[defaults]\nmax_rules = 10").numbers().wider(PolicyNumbers.DEFAULT, PolicyNumbers.DEFAULTS), "fewer rules narrow");
+        assertTrue(Policy.parse("[defaults]\ndigest_minutes = 1").numbers().wider(PolicyNumbers.DEFAULT, PolicyNumbers.DEFAULTS), "a more frequent digest asks more");
         // The norms' length and the world notes are owner defaults; more is a grant, less narrows.
-        Policy.Defaults caps = Policy.parse("[defaults]\nnorms_max_chars = 2000\nmax_files = 50").numbers();
-        assertEquals(2000, caps.normsMaxChars());
-        assertEquals(50, caps.maxFiles());
-        assertEquals(1000, Policy.Defaults.DEFAULT.normsMaxChars());
-        assertEquals(2000, Policy.Defaults.DEFAULT.maxFiles());
-        assertTrue(Policy.parse("[defaults]\nnorms_max_chars = 2000").numbers().wider(Policy.Defaults.DEFAULT), "longer norms are wider");
-        assertTrue(Policy.parse("[defaults]\nmax_files = 2600").numbers().wider(Policy.Defaults.DEFAULT), "more notes are wider");
-        assertFalse(Policy.parse("[defaults]\nmax_files = 50\nnorms_max_chars = 500").numbers().wider(Policy.Defaults.DEFAULT), "fewer narrow");
+        PolicyNumbers caps = Policy.parse("[defaults]\nnorms_max_chars = 2000\nmax_files = 50").numbers();
+        assertEquals(2000, caps.get(PolicyNumbers.Key.NORMS_MAX_CHARS));
+        assertEquals(50, caps.get(PolicyNumbers.Key.MAX_FILES));
+        assertEquals(1000, PolicyNumbers.DEFAULT.get(PolicyNumbers.Key.NORMS_MAX_CHARS));
+        assertEquals(2000, PolicyNumbers.DEFAULT.get(PolicyNumbers.Key.MAX_FILES));
+        assertTrue(Policy.parse("[defaults]\nnorms_max_chars = 2000").numbers().wider(PolicyNumbers.DEFAULT, PolicyNumbers.DEFAULTS), "longer norms are wider");
+        assertTrue(Policy.parse("[defaults]\nmax_files = 2600").numbers().wider(PolicyNumbers.DEFAULT, PolicyNumbers.DEFAULTS), "more notes are wider");
+        assertFalse(Policy.parse("[defaults]\nmax_files = 50\nnorms_max_chars = 500").numbers().wider(PolicyNumbers.DEFAULT, PolicyNumbers.DEFAULTS), "fewer narrow");
         for (String[] bad : new String[][]{{"[defaults]\nscript_ms_below_owner = 20000", "script_ms_below_owner"},
                 {"[defaults]\nnorms_max_chars = 50", "norms_max_chars"}, {"[defaults]\nmax_files = 0", "max_files"},
                 {"[defaults]\nmax_rules = 1.5", "max_rules"}, {"[defaults]\nrule_budget_ms_below_owner = \"x\"", "rule_budget_ms_below_owner"},

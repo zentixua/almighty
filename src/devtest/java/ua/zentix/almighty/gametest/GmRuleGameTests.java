@@ -366,6 +366,9 @@ public final class GmRuleGameTests {
         write.addProperty("action", "write");
         write.addProperty("path", "datapacks/e64");
         write.addProperty("text", pack.toString());
+        // The classifier stops at 50 ms of wall time (cut_short) and the write keeps that answer. The first run in a process
+        // also loads classes and may take longer on a busy machine: warmed up here, since this test is about the kinds.
+        for (int i = 0; i < 20 && gm.dataPacks().classify(pack.toString()).has("cut_short"); i++) GmGameTests.pace(5);
         try {
             JsonObject out = GmGameTests.call(h, "file", write).join().getAsJsonObject();
             JsonObject c = out.getAsJsonObject("classified");

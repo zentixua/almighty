@@ -72,6 +72,7 @@ class ReceiptsTest {
         receipts.onDropped(dropped::add);
         receipts.call("looked", alex, "script", code, null, 90);
         receipts.call("looked", alex, "command", new JsonObject(), null, 91);
+        receipts.call("looked", alex, "script", JsonParser.parseString("{\"path\": \"skills/look/look.groovy\"}").getAsJsonObject(), null, 98);
         receipts.call("built", alex, "script", code, null, 92);
         receipts.call("built", alex, "build", new JsonObject(), null, 93);
         receipts.call("named", alex, "script", JsonParser.parseString("{\"name\": \"arena\"}").getAsJsonObject(), null, 94);

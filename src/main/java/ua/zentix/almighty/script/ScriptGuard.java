@@ -67,6 +67,9 @@ public final class ScriptGuard extends CompilationCustomizer {
      */
     static final String IO = "file reads and writes here hold the server thread past any deadline (rules and gm.sync run on it): do"
             + " them in a script call's own code outside gm.sync, or use the file tool";
+    /** Everywhere: code Groovy compiles with settings of its own passes this guard by and hears no stop. */
+    static final String COMPILE = "code compiled this way has no guard, no stop check and none of the imports: compile text with"
+            + " evaluate(text), which has them";
     /**
      * P2 (06.12 review): a {@code script} call's code runs on its own thread, where touching a game object races the
      * server thread (world corruption, which Paper's {@code AsyncCatcher} exists to catch). Read from the parse, best
@@ -81,6 +84,8 @@ public final class ScriptGuard extends CompilationCustomizer {
             Map.entry("TicketType", TICKETS), Map.entry("Executors", OUTLIVES), Map.entry("ThreadPoolExecutor", OUTLIVES),
             Map.entry("ScheduledThreadPoolExecutor", OUTLIVES), Map.entry("CompletableFuture", THREADS),
             Map.entry("ProcessBuilder", PROCESS), Map.entry("EVENT_BUS", BUS),
+            Map.entry("GroovyShell", COMPILE), Map.entry("GroovyClassLoader", COMPILE), Map.entry("GroovyScriptEngine", COMPILE),
+            Map.entry("Eval", COMPILE),
             Map.entry("Files", IO), Map.entry("Paths", IO), Map.entry("NbtIo", IO), Map.entry("RegionFile", IO),
             Map.entry("RegionFileStorage", IO), Map.entry("RandomAccessFile", IO), Map.entry("FileChannel", IO),
             Map.entry("FileInputStream", IO), Map.entry("FileOutputStream", IO), Map.entry("FileReader", IO), Map.entry("FileWriter", IO),
@@ -103,6 +108,8 @@ public final class ScriptGuard extends CompilationCustomizer {
 
     /** Whether the code runs on its own thread (a {@code script} call): game names only inside {@code gm.sync}. */
     private final boolean offThread;
+    /** Whether any text it saw has a {@code gm.sync}: the script's own and what it evaluates are one script ({@link Visitor#free}). */
+    private boolean syncs;
 
     public ScriptGuard() {
         this(false);
@@ -115,7 +122,8 @@ public final class ScriptGuard extends CompilationCustomizer {
 
     @Override
     public void call(SourceUnit source, GeneratorContext context, ClassNode classNode) throws CompilationFailedException {
-        boolean free = offThread && !syncs(source.getAST().getClasses());
+        syncs |= syncs(source.getAST().getClasses());
+        boolean free = offThread && !syncs;
         Visitor v = new Visitor(source, offThread, free);
         String imported = imports(source.getAST(), free);
         if (imported != null) v.deny(imported, classNode);

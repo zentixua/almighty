@@ -60,6 +60,34 @@ class ScriptThreadsTest {
         }
     }
 
+    /**
+     * On its own thread a script call's evaluated text follows the script's rules: no game class outside {@code gm.sync},
+     * and files only while no {@code gm.sync} was compiled before it.
+     */
+    @Test
+    void evaluatedTextFollowsTheThreadItRunsOn() throws Exception {
+        assertTrue(own("evaluate('Blocks.STONE')").message().contains("gm.sync"), "a game class off the server thread");
+        assertTrue(own("evaluate(\"new File('.').exists()\")").ok(), "a file, on its own thread");
+        assertTrue(own("if (false) gm.sync { 1 }; evaluate(\"new File('.').exists()\")").message().contains("denied: file"), "one gm.sync: the whole script keeps the rules");
+        assertTrue(own("evaluate('if (false) gm.sync { 1 }'); evaluate(\"new File('.').exists()\")").message().contains("denied: file"), "in any part");
+        try (Scripts.Compiled sync = Scripts.compile("test", "evaluate('Vec3.simpleName')", 5000, true)) {
+            assertEquals("Vec3", Scripts.run(sync, Map.of()).value(), "not a script's thread (a gm.sync block): game classes may be named");
+        }
+    }
+
+    /** Run {@code code} on a script's own thread. */
+    private static Scripts.Result own(String code) throws Exception {
+        ScriptWorkers workers = new ScriptWorkers(() -> 1, d -> { });
+        try (Scripts.Compiled script = Scripts.compile("test", code, 50, true)) {
+            Scripts.Result[] result = {null};
+            ScriptJob job = new ScriptJob(null, script, Map.of(), Caller.INTERNAL, () -> false, 50, 0);
+            assertTrue(workers.start(job, () -> result[0] = Scripts.run(script, Map.of(), 0, new Scripts.Output())));
+            job.worker.join(20_000);
+            assertNotNull(result[0], code);
+            return result[0];
+        }
+    }
+
     @Test
     void syncIsReadFromTheParse() {
         assertTrue(ScriptGuard.syncs("gm.sync { server -> 1 }"));
@@ -123,6 +151,47 @@ class ScriptThreadsTest {
             assertTrue(workers.start(second, () -> { }));
         } finally {
             release.countDown();
+        }
+    }
+
+    /** A script that waits takes no slot; one that computes does; a started one goes on whatever computes beside it. */
+    @Test
+    void aWaitingScriptTakesNoSlotAndNeverWaitsForOne() throws Exception {
+        ScriptWorkers workers = new ScriptWorkers(() -> 1, d -> { });
+        CountDownLatch answer = new CountDownLatch(1), end = new CountDownLatch(1), went = new CountDownLatch(1);
+        try (Scripts.Compiled code = Scripts.compile("test", "1", 50, true)) {
+            ScriptJob waits = new ScriptJob(null, code, Map.of(), Caller.INTERNAL, () -> false, 50, 0);
+            ScriptJob computes = new ScriptJob(null, code, Map.of(), Caller.INTERNAL, () -> false, 50, 0);
+            ScriptJob third = new ScriptJob(null, code, Map.of(), Caller.INTERNAL, () -> false, 50, 0);
+            assertTrue(workers.start(waits, () -> {
+                try {
+                    ScriptWorkers.idle(() -> answer.await(30, TimeUnit.SECONDS));
+                    went.countDown();
+                    end.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    // The test is over.
+                }
+            }));
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            boolean started = false;
+            while (!started && System.nanoTime() < deadline) {
+                started = workers.start(computes, () -> {
+                    try {
+                        end.await(30, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        // The test is over.
+                    }
+                });
+                if (!started) Thread.sleep(5);
+            }
+            assertTrue(started, "the one slot is free while the first script waits");
+            assertFalse(workers.start(third, () -> { }), "the second computes: the slot is taken");
+            answer.countDown();
+            assertTrue(went.await(5, TimeUnit.SECONDS), "a started script goes on without waiting for the slot");
+            assertFalse(workers.start(third, () -> { }), "both compute");
+        } finally {
+            answer.countDown();
+            end.countDown();
         }
     }
 

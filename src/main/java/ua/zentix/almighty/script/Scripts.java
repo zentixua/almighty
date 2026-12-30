@@ -62,8 +62,8 @@ public final class Scripts {
 
     private Scripts() {}
 
-    /** Compiled script: a class in its own loader and a deadline for one run. */
-    public record Compiled(Class<? extends Script> type, GroovyClassLoader loader, String file, long timeoutMs) implements AutoCloseable {
+    /** Compiled script: a class in its own loader, a deadline for one run and the guard it passed. */
+    public record Compiled(Class<? extends Script> type, GroovyClassLoader loader, String file, long timeoutMs, ScriptGuard guard) implements AutoCloseable {
         /** Unload script classes (after the final run). */
         @Override
         public void close() {
@@ -105,24 +105,47 @@ public final class Scripts {
      * thread ({@link ScriptWorkers}) and may touch game objects only inside {@code gm.sync} ({@link ScriptGuard}).
      */
     public static Compiled compile(String name, String code, long timeoutMs, boolean offThread) throws CompileError {
+        try {
+            Compiled compiled = parse(Scripts.class.getClassLoader(), name, code, timeoutMs, new ScriptGuard(offThread));
+            if (Script.class.isAssignableFrom(compiled.type())) return compiled;
+            closeQuietly(compiled.loader());
+            throw new CompileError("Expected a script, not a class declaration: " + compiled.type().getName());
+        } catch (CompilationFailedException e) {
+            throw new CompileError(e.getMessage().replaceFirst("^startup failed:\\s*", "").replaceAll(name + "_\\d+\\.groovy: ", "line "));
+        }
+    }
+
+    /**
+     * Text a script compiles while it runs ({@code evaluate}), run in its variables: the same guard, imports and stop
+     * checks as its own code, and its classes in sight. On the server thread (a {@code gm.sync} block) that thread's
+     * rules hold. Its classes go with their loader, as a {@code GroovyShell}'s: what it returns may outlive the call.
+     */
+    static Object evaluate(Compiled by, String text, Binding binding) {
+        boolean ownThread = Thread.currentThread() instanceof ScriptWorkers.Worker;
+        return create(parse(by.loader(), "evaluated", text, by.timeoutMs(), ownThread ? by.guard() : new ScriptGuard()), binding).run();
+    }
+
+    private static Script create(Compiled script, Binding binding) {
+        Script instance = InvokerHelper.createScript(script.type(), binding);
+        if (instance instanceof ScriptBase base) base.compiled(script);
+        return instance;
+    }
+
+    /** The one way script text becomes a class. */
+    @SuppressWarnings("unchecked")
+    private static Compiled parse(ClassLoader parent, String name, String code, long timeoutMs, ScriptGuard guard) {
         CompilerConfiguration config = new CompilerConfiguration();
+        config.setScriptBaseClass(ScriptBase.class.getName());
         ImportCustomizer imports = new ImportCustomizer();
         imports.addImports(IMPORTS);
         // Accident guard (plan 4.11, E2.9): calls known to crash or freeze the server are refused from the parse.
-        config.addCompilationCustomizers(new ScriptGuard(offThread), imports, new ASTTransformationCustomizer(
+        config.addCompilationCustomizers(guard, imports, new ASTTransformationCustomizer(
                 Map.of("value", expiredCondition(), "thrown", TimeoutException.class), ConditionalInterrupt.class));
-        GroovyClassLoader loader = new GroovyClassLoader(Scripts.class.getClassLoader(), config);
+        GroovyClassLoader loader = new GroovyClassLoader(parent, config);
         String file = name + "_" + NEXT.getAndIncrement() + ".groovy";
         try {
-            @SuppressWarnings("unchecked")
-            Class<? extends Script> type = loader.parseClass(new GroovyCodeSource(code, file, "/groovy/almighty"));
-            if (!Script.class.isAssignableFrom(type)) throw new CompileError("Expected a script, not a class declaration: " + type.getName());
-            return new Compiled(type, loader, file, timeoutMs);
+            return new Compiled(loader.parseClass(new GroovyCodeSource(code, file, "/groovy/almighty")), loader, file, timeoutMs, guard);
         } catch (CompilationFailedException e) {
-            closeQuietly(loader);
-            String text = e.getMessage().replaceFirst("^startup failed:\\s*", "");
-            throw new CompileError(text.replace(file + ": ", "line "));
-        } catch (CompileError e) {
             closeQuietly(loader);
             throw e;
         }
@@ -193,8 +216,7 @@ public final class Scripts {
         long own = start + timeoutMs * 1_000_000L;
         deadline[0] = timeoutMs <= 0 ? 0 : own == 0 ? 1 : own;
         try {
-            Script instance = InvokerHelper.createScript(script.type(), binding);
-            Object value = instance.run();
+            Object value = create(script, binding).run();
             return new Result(value, null, null, 0, text.toString(), System.nanoTime() - start);
         } catch (VirtualMachineError e) {
             if (!(e instanceof StackOverflowError)) throw e;

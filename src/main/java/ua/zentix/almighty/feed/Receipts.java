@@ -49,7 +49,7 @@ public final class Receipts {
      * name is the owner's own, asked for by that name: running it is the thing done.
      */
     static boolean mayOnlyLook(Call c) {
-        return CODE.contains(c.method()) && c.change() > 0 && !(c.method().equals("script") && !c.params().has("code"));
+        return CODE.contains(c.method()) && c.change() > 0 && !(c.method().equals("script") && c.params().has("name") && !c.params().has("code"));
     }
 
     /** What a job looks like to the receipts: unknown (gone from history), still going, done, or ended otherwise. */

@@ -50,7 +50,7 @@ public final class Programs {
         final Map<String, Key> keys = new HashMap<>();
         Box box;
         boolean told, tick;
-        long frame = System.nanoTime(), shutUntil;
+        long frame = System.nanoTime(), shutUntil, presses;
 
         Running(String name, JsonElement rev, JsonElement id) {
             this.name = name;
@@ -90,12 +90,13 @@ public final class Programs {
             if (event.startsWith("key:")) keys.put(event, new Key(code(event.substring(4))));
         }
 
-        void state(String state, String reason) {
+        void state(String state, String reason, JsonObject page) {
             JsonObject o = new JsonObject();
             o.addProperty("name", name);
             o.add("rev", rev);
             o.addProperty("state", state);
             if (reason != null) o.addProperty("reason", reason);
+            if (page != null) o.add("page", page);
             send.accept(UiProtocol.emit(UiProtocol.PROGRAM_STATE, o));
         }
 
@@ -196,7 +197,7 @@ public final class Programs {
     }
 
     private static void ended(Running r, String why) {
-        if (r.id == null) r.state(UiProtocol.STATE_ENDED, why);
+        if (r.id == null) r.state(UiProtocol.STATE_ENDED, why, null);
         else r.answer("error", new JsonPrimitive(why.startsWith("error: ") ? why.substring(7) : why));
     }
 
@@ -248,6 +249,20 @@ public final class Programs {
     /** Esc was pressed in a screen (the loader's event before the screen hears of it): a tap shorter than a frame counts too. */
     public static void escapePressed() {
         escaped = true;
+    }
+
+    /** Its window is closed as by the player's Esc: for a while it can open none, unless the player presses one of its keys. */
+    public static void shut(Box box) {
+        if (of(box) instanceof Running r) r.shutUntil = System.currentTimeMillis() + SHUT_MS;
+    }
+
+    public static boolean isShut(Box box) {
+        return of(box) instanceof Running r && System.currentTimeMillis() < r.shutUntil;
+    }
+
+    /** How often the player pressed one of its keys. */
+    public static long presses(Box box) {
+        return of(box) instanceof Running r ? r.presses : 0;
     }
 
     private static Running of(Box box) {
@@ -326,6 +341,7 @@ public final class Programs {
             if (was || !k.down) continue;
             // The player's own hand asks for it: it may open a window again.
             r.shutUntil = 0;
+            r.presses++;
             r.box.event(e.getKey());
         }
         if (!r.box.rested()) return;
@@ -360,9 +376,10 @@ public final class Programs {
             else ended(r, r.box.ended());
         } else if (r.box.ended() != null) {
             stop(r.name, r.box.ended());
-        } else if (!r.told && r.box.running()) {
+        } else if (r.box.running() && (r.told || r.box.settled())) {
+            JsonObject page = r.box.news();
+            if (!r.told || page != null) r.state(UiProtocol.STATE_RUNNING, null, page);
             r.told = true;
-            r.state(UiProtocol.STATE_RUNNING, null);
         }
     }
 }

@@ -76,7 +76,9 @@ public final class ClientTests {
     private static String waiting;
     private static long since;
     private static int passed, skipped, asks;
-    private static boolean started, done;
+    /** Waits until the client says that it closed a page's window. */
+    private static final String CLOSED = "a window that shows nothing closed";
+    private static boolean started, done, closed;
 
     private ClientTests() {}
 
@@ -217,6 +219,39 @@ public final class ClientTests {
             if (SPOKEN.size() == 3) passed++;
             else fail("window", "of the player's own command block, sign and chat line were sent: " + SPOKEN);
         });
+        // A window of blocks that stand by themselves stays; one that shows nothing gives the player the game back without a key.
+        STEPS.add(() -> ClientMc.setScreen(mc, null));
+        STEPS.add(() -> keep("page", "page.style('.a { position: absolute; left: 50%; top: 50%; width: 200px; height: 100px; background: #f00 }'); render(html`<div><div class=\"a\" /></div>`, document.body); page.window();"));
+        for (int i = 0; i < 2; i++) STEPS.add(() -> once("pause", ""));
+        STEPS.add(() -> {
+            if (ClientMc.screen(mc) == null) fail("page", "its window was closed though it shows a block");
+            else passed++;
+        });
+        STEPS.add(() -> stop("page"));
+        // One whose program still computes is not empty, whatever it takes.
+        STEPS.add(() -> keep("page", "page.window(); const busy = (n) => { const to = Date.now() + 1500; while (Date.now() < to); if (n) setTimeout(() => busy(n - 1)); else render(html`<b>done</b>`, document.body); }; busy(2);"));
+        for (int i = 0; i < 4; i++) STEPS.add(() -> once("pause", ""));
+        STEPS.add(() -> {
+            if (ClientMc.screen(mc) == null) fail("page", "its window was closed while its program computed");
+            else passed++;
+        });
+        STEPS.add(() -> stop("page"));
+        STEPS.add(() -> keep("page", "render(html`<div><b></b></div>`, document.body); page.window();"));
+        STEPS.add(() -> {
+            since = System.currentTimeMillis();
+            waiting = closed ? null : CLOSED;
+        });
+        STEPS.add(() -> {
+            if (ClientMc.screen(mc) != null) fail("page", "its window shows nothing and holds the player: " + ClientMc.screen(mc));
+            key(mc, InputConstants.KEY_T);
+        });
+        STEPS.add(() -> once("pause", ""));
+        STEPS.add(() -> {
+            if (ClientMc.screen(mc) instanceof ChatScreen) passed++;
+            else fail("page", "after it the player's key does not open the chat: " + ClientMc.screen(mc));
+            ClientMc.setScreen(mc, null);
+        });
+        STEPS.add(() -> stop("page"));
         // What was left for later has had its time.
         STEPS.add(() -> once("later", ""));
     }
@@ -347,7 +382,9 @@ public final class ClientTests {
             case UiProtocol.PROGRAM_STATE -> {
                 String name = m.get("name").getAsString(), reason = m.has("reason") ? m.get("reason").getAsString() : "";
                 if (!reason.isEmpty() && !reason.equals("stopped")) fail(name, reason);
-                waiting = null;
+                closed |= m.has("page") && m.getAsJsonObject("page").get("state").getAsString().equals("closed");
+                // Word of its page may come long after its start, while another is waited for.
+                if (name.equals(waiting) || closed && CLOSED.equals(waiting)) waiting = null;
             }
             case UiProtocol.PROGRAM_EVENT -> LOG.info("{}: {}", m.get("name").getAsString(), m.get("event"));
             default -> { }

@@ -131,9 +131,9 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   documents or what is held, then runs this step. Every `program.put` has a `rev` of its own, so a late word about an earlier one is not
   taken for this one. A program's message is made once for all its clients, and at most 2M characters of them go out in a tick; the rest
   follow in the next ones (`Clients.tick`). A client gets its programs once in a connection: a repeated `hello` is sent nothing again.
-- **The answer is honest** (`Clients.report`): a write waits up to 5 s for its clients, then says who runs it (`running`), on
+- **The answer is honest** (`Clients.report`): a write waits up to 8 s for its clients, then says who runs it (`running`), on
   whom not and why (`failed`: the client's error, no answer, not online: it starts when they join) and who has no client part
-  (`without`), with `held` when it is on no client now. `read` and `list` say the same at any time.
+  (`without`), whose player sees nothing of its page and why (`not_shown`: `PageSeen`), whose page is `hidden`, with `held` when it is on no client now. `read` and `list` say the same at any time.
 - **A client is never believed** (`Clients.receive`): an event counts only from a player the program was sent to and while it
   runs there, a state only with the `rev` that was sent, a run's result only from the player who was asked. An event or a
   result holds at most 32K characters and 64 levels; one client passes 20 events a second (a burst of 60), and the next
@@ -141,7 +141,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   Before any message is read it is counted (`ui/Incoming`): 128K characters a second and as many at once for one client's
   events, and as much for all the rest, so a talkative program silences neither voice nor states and answers. Past that a message is dropped
   unread and whole, and dropped events are in the next one's `dropped` (`GmClientGameTests.aFloodCostsNextToNothing`).
-- **The stream `client/<name>`**: `running`, `event` (`emit`), `log` (`console.log`, field `text`) and `ended` (`reason`), each
+- **The stream `client/<name>`**: `running` (with `page`: its place, size, what of it is visible), `page` (that again, when it changed after), `event` (`emit`), `log` (`console.log`, field `text`) and `ended` (`reason`), each
   with the player, stamped by the server, and `by`, the maker's principal. Read by the maker, by a mind that serves that
   player and with `observe.lines` (`ApiStreams.reader`); a rule hears it by the same measure (`RuleActions.reads`).
 - **A rule answers a program without a model**: `{"file": {"path": "client/<name>", "set": {"data": {...}}}}` in `then`. The template
@@ -235,9 +235,17 @@ newest version when it changes.
   `PageTree` holds elements, their nesting, all their letters, and weighs each step of a canvas before it is done (`weigh`: lines times height, clips, words), as a step cannot be cut short; `Pictures` the size of a picture, all pages' pictures together, at most half for one page
   (what no page asks for goes; a picture without room is not shown), a page's canvases, shadows and dashes; `PageGuard` the layers of opacity, filters and
   masks. A canvas has no `filter`, no patterns and no way to read pixels.
+- **What the player has of a page** (`Seen`): it is looked at four times a second until something of it was seen (`web/render/Visible`: the boxes and
+  clips the painting goes by), and each change is told with `program.state`; the program's start is told with the first word, a bounded time later.
+  A window in which nothing can be seen for 2 s is closed, whatever the page does: it would hold the player's mouse and keys for nothing. Only time
+  counts in which it was drawn, the program waited and no picture was on its way (`Wanted`); at most 10 s otherwise. Hiding it starts no new count.
+- **Where the copy differs from ApricityUI**: the `html` and `body` of a window are as high as it (the body's margins and padding taken off, `Size.bodyEdges`)
+  and the body's background covers it all (`Root`; over the game and in the world they stay boxes like any other). A box off the screen or of no height takes
+  its children along only where it clips (`Base.shouldSkipSubtree`: a page of `position: absolute` blocks was not drawn at all); one that opens a layer
+  is left out when nothing in it reaches the screen, for a page has 64 layers.
 - **Every way into the engine for a page goes through `PageGuard.run`**: drawing, ticks, the pointer, the keys. What it throws
   ends that page's program, between frames. A new entry needs it too. `@keyframes` belong to the page that wrote them.
 - **Drawing**: on 1.21.1 at once; from 26.1 as one picture among the recorded interface (`ApricityUiPipRenderState`). HUD pages
   under a program's window are drawn with it. World pages: the loader's level event, from 26.3 `PageWorldMixin` on both loaders.
   Vanilla has no stencil on 26.1 and 26.3: there, on Fabric, rounded corners do not clip what is inside them.
-- Tests: `PageLoaderTest`, `PageScriptTest` and the hostile pages `tools/client/attacks/page-*.js` on a real client.
+- Tests: `PageLoaderTest`, `PageShownTest` (what is painted, with the engine's own painting on a screen that draws nothing), `PageScriptTest` and the hostile pages `tools/client/attacks/page-*.js` on a real client.

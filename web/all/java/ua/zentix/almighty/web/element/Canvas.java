@@ -50,6 +50,8 @@ public class Canvas extends Element {
     private NativeImage nativeImage;
     private Object texture;
     private boolean surfaceDirty = true;
+    private int changes, looked = -1;
+    private boolean drawn;
     private boolean repaintMarked;
     private Graphics2D operationGraphics;
     // Accumulated dirty region in device pixels, empty when dirtyX1 <= dirtyX0.
@@ -266,6 +268,7 @@ public class Canvas extends Element {
         dirtyX1 = x1;
         dirtyY1 = y1;
         surfaceDirty = true;
+        changes++;
         if (document != null && !repaintMarked) {
             repaintMarked = true;
             document.markDirty(this, Drawer.REPAINT);
@@ -502,6 +505,7 @@ public class Canvas extends Element {
         dirtyX1 = 0;
         dirtyY1 = 0;
         surfaceDirty = true;
+        changes++;
     }
 
     protected void syncTexture() {
@@ -576,6 +580,15 @@ public class Canvas extends Element {
         destroyTexture();
         surface = null;
         ua.zentix.almighty.web.resource.Pictures.canvas(document, this, 0);
+    }
+
+    /** Whether anything is left on it: a blank one is as good as none. Looked at again only once it has changed. */
+    public boolean drawn() {
+        if (looked == changes || surface == null) return drawn;
+        looked = changes;
+        drawn = false;
+        for (int pixel : ((DataBufferInt) surface.getRaster().getDataBuffer()).getData()) if (pixel >>> 24 != 0) return drawn = true;
+        return false;
     }
 
     private void destroyTexture() {

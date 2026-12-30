@@ -41,7 +41,7 @@ paused, stopped or undone as a whole. Package `scope/`.
   the caller's). So: a rule's creator carries `scope` (`Declarative.Creator.scope`, saved with the rule), a job
   (`Job.scope`, `Jobs.submit`), a bot (`Bot.scope`, at spawn) and a bot program (`Program.scope`), a prepared area
   (`Areas.Lease.scope`), a chat button (`ChatActions.Action.scope`), and a rule's fires record into a change in the
-  rule's scope (`GmServer.ruleChange`), so what a rule makes joins the rule's scope. A button's click acts in the scope
+  rule's scope (`RuleChanges.of`), so what a rule makes joins the rule's scope. A button's click acts in the scope
   the button was minted in (`Scopes.within`). List methods show `scope` (rules, jobs, bots, programs, areas, changes).
   Each kind has a holder (`ScopeHolders`) that lists its live artifacts by their stamp and removes those of a subtree;
   the tree never keeps a second copy that could go stale.
@@ -61,7 +61,7 @@ paused, stopped or undone as a whole. Package `scope/`.
   `knowledge` for list, open, use, pause, resume and stop; `build` for undo. No receipt for the bookkeeping ones.
 - **Stop** (`Scopes.stop`, server thread, one tick): every scope of the subtree turns `stopped` and fenced, then each
   holder removes its artifacts in that tick: rules end (`Rules.removeIn`: listener gone, bots they drove stopped,
-  `rule.off`; their open minute-change closes, `GmServer.closeRuleChanges(in)`), jobs cancel (`Jobs.cancelIn`; their
+  `rule.off`; their open minute-change closes, `RuleChanges.close(in)`), jobs cancel (`Jobs.cancelIn`; their
   changes close), bots leave (`Bots.removeIn`), programs on other bots end (`Bots.cancelProgramsIn`, keys released),
   prepared areas release (`Areas.releaseIn`), chunks the GM forced are unforced (`ForcedChunks.releaseIn`, kind
   `forced`; in memory, so after a restart vanilla still forces them but no scope holds them), buttons expire (`ChatActions.expireIn`); a removed mind's own tree
@@ -71,12 +71,12 @@ paused, stopped or undone as a whole. Package `scope/`.
   `stopped` by a `Dispatch` check (`Scopes.fenced`); (2) a call already in flight is refused when it next reaches the
   server thread (`GmServer.onMain`: its change began at stop count `Change.scopeSeq` before a stop of its scope,
   `Scopes.stoppedSince`), whatever the fence's state since; so a build parsed before the stop and queued after it
-  places nothing. Cleanup, undo and the scope methods pass (`GmServer.FENCE_ALLOWS`), and so does one `say` that only
+  places nothing. Cleanup, undo and the scope methods pass (`Methods.passesFence`), and so does one `say` that only
   speaks to the person whose own stop it was, without buttons (`Scopes.stopper`, `Deliveries.onlyTo`). The fence lifts with
   `Scopes.lift(path)` (the host's `host.stopped`, `MindMethods`), with the person's next line after their `/gm stop` (`Scopes.heard`, from
-  `GmServer.heard`), or at once for `scope stop` and `/almighty stop` (the stopper knows; the in-flight check stays);
+  `PersonLines.heard`), or at once for `scope stop` and `/almighty stop` (the stopper knows; the in-flight check stays);
   `Around.begin` reads the stop count before the acting scope, so a stop between the two fences the call. A bot's
-  login stages are futures with no current change: `Bots.spawn` captures scope and stop count itself and refuses (lease
+  login stages are futures with no current change: `BotLogin.spawn` captures scope and stop count itself and refuses (lease
   released) before preparing chunks and before placing when the scope was stopped since;
   on lift, those acting in a stopped scope move to the nearest live scope above, and a stopped root is live again.
 - **Pause** (`scope pause|resume`): rules of the subtree skip their fires (`Rules.fire`), jobs with effects freeze

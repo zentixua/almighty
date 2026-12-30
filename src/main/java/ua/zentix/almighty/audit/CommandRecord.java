@@ -69,7 +69,7 @@ import java.util.function.Supplier;
  * after it are tagged and recorded (type 7). Nothing ticks between the two, so only the command added them.</li>
  * <li>{@code ITEMS}: the slots of the online players its selectors match (every online player for a random selector)
  * are copied before and after (type 5).</li>
- * <li>{@code SETTINGS}: the global lane records them ({@code world/Consistency}); nothing here but scores.</li>
+ * <li>{@code SETTINGS}: the global lane records them ({@code world/GlobalChanges}); nothing here but scores.</li>
  * <li>{@code PARTIAL}, {@code UNRECORDED}: nothing is recorded and the change says its undo is partial.</li>
  * </ul>
  * Beside these, the scores of whoever a journaled command's score holder arguments name (and those of an {@code execute store

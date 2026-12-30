@@ -1,5 +1,6 @@
 package ua.zentix.almighty.command;
 
+import com.mojang.authlib.GameProfile;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -149,9 +150,9 @@ final class PolicyCommands {
             source.sendFailure(Component.literal("Only admins and owners give roles"));
             return 0;
         }
-        var profile = gm.person(name);
+        var profile = gm.people().person(name);
         if (profile == null) {
-            source.sendFailure(Component.literal(gm.nobody(name)));
+            source.sendFailure(Component.literal(gm.people().nobody(name)));
             return 0;
         }
         Role role = roleName.equals("clear") ? null : Role.parse(roleName);
@@ -173,20 +174,25 @@ final class PolicyCommands {
             source.sendFailure(Component.literal(why));
             return 0;
         }
-        String text = role == null ? Mc.name(profile) + " no longer has a granted role"
-                : Mc.name(profile) + " is " + role.id() + (d == null ? "" : " for " + durationText + ", until "
+        String text = role == null ? who(profile) + " no longer has a granted role"
+                : who(profile) + " is " + role.id() + (d == null ? "" : " for " + durationText + ", until "
                         + AlmightyCommand.until(Instant.now().plus(d), gm.policies().current().timezone()));
         gm.audit().owner(by, "role", text);
         source.sendSuccess(() -> Prompts.line(text), true);
         return 1;
     }
 
+    /** Name and UUID: beside a login mod somebody else may hold the name one meant (#882). */
+    private static String who(GameProfile profile) {
+        return Mc.name(profile) + " (" + Mc.id(profile) + ")";
+    }
+
     /** Owners are UUIDs in policy.toml: added and removed by the owner (level 4), the file validated and reloaded. */
     static int owners(GmServer gm, CommandSourceStack source, String name, boolean add) {
         if (gm.policies().file() == null) return 0;
-        var profile = gm.person(name);
+        var profile = gm.people().person(name);
         if (profile == null) {
-            source.sendFailure(Component.literal(gm.nobody(name)));
+            source.sendFailure(Component.literal(gm.people().nobody(name)));
             return 0;
         }
         Set<UUID> owners = new LinkedHashSet<>(gm.policies().current().owners());
@@ -205,8 +211,8 @@ final class PolicyCommands {
             return 0;
         }
         boolean verified = Identity.verified(Mc.id(profile));
-        gm.audit().owner(source.getTextName(), add ? "owner add" : "owner remove", Mc.name(profile) + " " + Mc.id(profile));
-        source.sendSuccess(() -> Prompts.line((add ? "Owner added: " : "Owner removed: ") + Mc.name(profile)
+        gm.audit().owner(source.getTextName(), add ? "owner add" : "owner remove", who(profile));
+        source.sendSuccess(() -> Prompts.line((add ? "Owner added: " : "Owner removed: ") + who(profile)
                 + (add && !verified ? " (their UUID is not verified on this server, so they act as a guest until it is)" : "")), true);
         return 1;
     }

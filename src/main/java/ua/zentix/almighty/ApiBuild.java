@@ -104,7 +104,7 @@ final class ApiBuild {
         return gm.submit(() -> {
             // Claims: below owner, as the requester (or a stranger, unasked), on the server thread.
             if (limited) {
-                String claimed = gm.claimRefusal(ua.zentix.almighty.policy.Gate.subject(buildRights), requester, level, b[0], b[2], b[3], b[5]);
+                String claimed = gm.claimRights().refusal(ua.zentix.almighty.policy.Gate.subject(buildRights), requester, level, b[0], b[2], b[3], b[5]);
                 if (claimed != null) throw ContentLimits.refusal(ContentLimits.CLAIMS, "Not built: " + claimed);
                 // A plan that fills another player's feet or head with what kills them is harm undo cannot bring
                 // back (shared with setblock, fill and clone): the owner's to decide.
@@ -113,7 +113,7 @@ final class ApiBuild {
                     gm.charges().affords(a.caller().name(), requester, takes, explosiveBlocks, 0);
                     int[] lo = {b[0], b[1], b[2]}, hi = {b[3], b[4], b[5]};
                     java.util.Set<Long> stand = new java.util.HashSet<>();
-                    ua.zentix.almighty.policy.effect.EffectReader.buried(level, requester, gm.bots()::isBotName, lo, hi, q -> stand.add(q.asLong()));
+                    ua.zentix.almighty.policy.effect.Hazards.buried(level, requester, gm.bots()::isBotName, lo, hi, q -> stand.add(q.asLong()));
                     if (!stand.isEmpty()) {
                         // The last op at each such position decides (a room carved out of a fill leaves air), one look per
                         // op and position, never a walk of the plan on the server thread.
@@ -123,7 +123,7 @@ final class ApiBuild {
                             BuildPlan.Placement<Cell> at = plan.finalAt(q.getX(), q.getY(), q.getZ());
                             if (at != null && at.block.kills() && (!at.keep || level.getBlockState(q).isAir())) fills.add(k);
                         }
-                        var hit = ua.zentix.almighty.policy.effect.EffectReader.buried(level, requester, gm.bots()::isBotName, lo, hi,
+                        var hit = ua.zentix.almighty.policy.effect.Hazards.buried(level, requester, gm.bots()::isBotName, lo, hi,
                                 q -> fills.contains(q.asLong()));
                         if (!hit.isEmpty()) {
                             throw new RpcException(403, "policy", "Not built: it would bury or burn " + String.join(", ", hit.values())
@@ -146,7 +146,7 @@ final class ApiBuild {
                 ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
                 if (c != null) c.unrestorable();
             }
-            // Box hold (VISION V22): another request's running or recent work in this box refuses it as busy.
+            // Box hold: another request's running or recent work in this box refuses it as busy.
             gm.consistency().claim(a.caller(), a.raw(), !limited, List.of(new ua.zentix.almighty.world.Consistency.Box("build",
                     Dims.id(level), new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]})));
             // Charged only once nothing refuses it (a busy box charges nothing).

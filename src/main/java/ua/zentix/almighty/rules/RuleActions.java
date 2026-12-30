@@ -1,5 +1,9 @@
 package ua.zentix.almighty.rules;
 
+import ua.zentix.almighty.policy.rights.RightsTable;
+import ua.zentix.almighty.policy.Identity;
+import java.util.Set;
+import java.util.List;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import ua.zentix.almighty.GmServer;
@@ -99,8 +103,8 @@ public final class RuleActions implements Guard {
                     throw e.detail(NOBODY, new com.google.gson.JsonPrimitive("mind"));
                 }
             }
-            String d = gm.minds().line(mind, line.person(), line.name(), line.seq(), line.ticket(), line.text(), line.via(), gm.place(line, mind),
-                    gm.touching(line.person(), line.name(), mind));
+            String d = gm.minds().line(mind, line.person(), line.name(), line.seq(), line.ticket(), line.text(), line.via(), gm.lines().place(line, mind),
+                    gm.lines().touching(line.person(), line.name(), mind));
             if (d == null) throw RpcException.notFound("No live mind " + mind);
             return d;
         }
@@ -174,7 +178,7 @@ public final class RuleActions implements Guard {
         ua.zentix.almighty.mind.Minds.Caps caps = c.mind() == null ? null : gm.minds().caps(c.mind());
         String via = c.mind() != null ? caps == null ? null : caps.capAgent() : c.agent().equals(gm.minds().hostAgent()) ? null : c.agent();
         Actor maker = c.player() != null ? new Actor(c.player(), c.name()) : Actor.FLOOR;
-        // As a note the mind or agent that made the rule writes itself (GmServer#actors).
+        // As a note the mind or agent that made the rule writes itself (PersonLines#actors).
         return java.util.List.of(maker.through(via, caps == null ? java.util.Set.of() : caps.drop()));
     }
 
@@ -211,7 +215,7 @@ public final class RuleActions implements Guard {
         read.addProperty("action", "read");
         read.addProperty("path", clean);
         try {
-            return now(gm.fileTree().call(new ua.zentix.almighty.bridge.Args(read), gm.who(c, owner(c)))).getAsJsonObject().get("text").getAsString();
+            return now(gm.fileTree().call(new ua.zentix.almighty.bridge.Args(read), gm.asker().of(c, owner(c)))).getAsJsonObject().get("text").getAsString();
         } catch (RpcException e) {
             if (e.status() == 404) return null;
             throw e;
@@ -233,7 +237,7 @@ public final class RuleActions implements Guard {
         if (ua.zentix.almighty.documents.FileTree.table(clean) || clean.startsWith("notes/") || clean.startsWith("catalog")) {
             throw new RpcException(403, "policy", "A rule writes the game masters' files, not " + clean + " (the owner's tables, the manual, the catalog)");
         }
-        ua.zentix.almighty.documents.FileAccess.Who who = gm.who(c, owner(c));
+        ua.zentix.almighty.documents.FileAccess.Who who = gm.asker().of(c, owner(c));
         JsonObject write = new JsonObject();
         write.addProperty("action", mode.equals("append") ? "append" : "write");
         write.addProperty("path", clean);
@@ -272,7 +276,7 @@ public final class RuleActions implements Guard {
             case "file" -> {
                 ua.zentix.almighty.documents.FileAccess.Meta meta = event.get("meta") instanceof JsonObject m
                         ? ua.zentix.almighty.documents.FileAccess.Meta.parse(m.toString()) : null;
-                yield gm.fileTree().mayRead(gm.who(c, false), stream.substring(5), meta);
+                yield gm.fileTree().mayRead(gm.asker().of(c, false), stream.substring(5), meta);
             }
             // What a program on a client reported: whoever made it, and the player whose client it is.
             case "client" -> gm.clients().hears(c, stream.substring(7), ua.zentix.almighty.platform.JsonFields.string(event, "uuid"))
@@ -291,7 +295,7 @@ public final class RuleActions implements Guard {
     /** Every fire, a script's included, writes into the rule's minute change. */
     @Override
     public <T> T recorded(Declarative.Creator c, String rule, java.util.function.Supplier<T> work) {
-        return Journal.with(gm.ruleChange(c, rule), work::get);
+        return Journal.with(gm.ruleChanges().of(c, rule), work::get);
     }
 
     @Override
@@ -320,7 +324,7 @@ public final class RuleActions implements Guard {
         String zone = gm.gate().zoneDenies(gm.gate().role(c.agent(), c.player(), c.mind()), c.agent(), c.mind(), Node.BUILD,
                 ua.zentix.almighty.world.Dims.id(at.level()), p, p);
         if (zone != null) return zone;
-        return gm.claimRefusal(gm.creator(c, gm.gate().role(c.agent(), c.player(), c.mind())), c.player(), at.level(), p[0], p[2], p[0], p[2]);
+        return gm.claimRights().refusal(subject(c, gm.gate().role(c.agent(), c.player(), c.mind())), c.player(), at.level(), p[0], p[2], p[0], p[2]);
     }
 
     /**
@@ -380,17 +384,13 @@ public final class RuleActions implements Guard {
         ua.zentix.almighty.act.CommandRunner.As as = gm.effectDecisions().who(c.player(), c.name(), java.util.List.of(command)).at(4);
         if (role == Role.OWNER) gm.effectDecisions().ownersLineOfRule(c, level, pos, command);
         if (role != Role.OWNER) {
-            // The filled command, not only the template: plain-name fills could still complete a forged prefix.
-            String forged = ua.zentix.almighty.policy.Forgery.refusal(ua.zentix.almighty.platform.CommandTree.of(gm.server()),
-                    ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, pos, as), command);
-            if (forged != null) throw new RpcException(403, "policy", forged);
             // By effect the filled command is decided as the creator's own request (allowance
             // by kind, the role's level under the ceiling, content limits), its zones and claims checked, its amounts
             // and owner limits charged; it runs at the decided level.
             ua.zentix.almighty.policy.effect.EffectDecisions.RuleDecision d = gm.effectDecisions().decideRule(c, role, level, pos, command, as);
             net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, pos, d.as());
-            gm.effectDecisions().ruleZones(c, role, source, command);
-            gm.effectDecisions().liveCaps(c.player(), c.agent(), d.effects(), source);
+            gm.effectDecisions().places().rule(c, role, source, command);
+            gm.effectDecisions().liveMobs().check(c.player(), c.agent(), d.effects(), source);
             gm.charges().charge(c.agent(), c.player(), d.takes(), d.explosions(), d.size());
             as = d.as();
         }
@@ -398,7 +398,15 @@ public final class RuleActions implements Guard {
         // The rule's block writes are journaled like a call's, so `changes` lists them and
         // `undo {change}` reverts them. A change collects one rule's writes for up to a minute (a rule may
         // fire every tick; one change per fire would push agents' own changes out of the index).
-        return Journal.with(gm.ruleChange(c, rule), () -> ua.zentix.almighty.policy.Decisions.ranAny(
+        return Journal.with(gm.ruleChanges().of(c, rule), () -> ua.zentix.almighty.policy.Decisions.ranAny(
                 ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), runs)));
+    }
+
+    /** A rule creator as the table's subject: their role under the agent's ceiling (the agent at its floor unasked). */
+    public RightsTable.Subject subject(Declarative.Creator c,
+                                                                          Role role) {
+        return new RightsTable.Subject(role, c.player(),
+                c.player() == null || Identity.verified(c.player()), c.agent(), gm.policies().current().ceiling(c.agent()), 0,
+                Set.of(), List.of(), c.mind());
     }
 }

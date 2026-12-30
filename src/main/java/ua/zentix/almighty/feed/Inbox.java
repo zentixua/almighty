@@ -3,21 +3,30 @@ package ua.zentix.almighty.feed;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.ChatFormatting;
+import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import ua.zentix.almighty.GmConfig;
+import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Agent;
 import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.mind.Minds;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Identity;
+import ua.zentix.almighty.policy.Logins;
+import ua.zentix.almighty.policy.Nodes;
+import ua.zentix.almighty.policy.Role;
 import ua.zentix.almighty.policy.Tickets;
+import ua.zentix.almighty.stream.Streams;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -31,7 +40,7 @@ public final class Inbox {
     static final long PRESENT_MS = 60_000;
 
     private final MinecraftServer server;
-    private final ua.zentix.almighty.stream.Streams streams;
+    private final Streams streams;
     private final Tickets tickets;
     /** The agents; null when the bridge is not running (any agent name routes, presence unknown: no away replies). */
     private final Supplier<Agents> agents;
@@ -45,7 +54,7 @@ public final class Inbox {
     private final Notices told = new Notices(AWAY_EVERY_MS);
     private final Friction friction = new Friction(System::currentTimeMillis);
 
-    public Inbox(MinecraftServer server, ua.zentix.almighty.stream.Streams streams, Tickets tickets, Supplier<Agents> agents) {
+    public Inbox(MinecraftServer server, Streams streams, Tickets tickets, Supplier<Agents> agents) {
         this.server = server;
         this.streams = streams;
         this.tickets = tickets;
@@ -63,7 +72,7 @@ public final class Inbox {
     private String bookDefault;
 
     private void refreshBook() {
-        Object policy = ua.zentix.almighty.policy.Nodes.policy();
+        Object policy = Nodes.policy();
         String fallback = GmConfig.FEED_DEFAULT_AGENT.get();
         if (policy == bookPolicy && fallback.equals(bookDefault)) return;
         bookPolicy = policy;
@@ -91,7 +100,7 @@ public final class Inbox {
             drop(player, NOT_HEARD, input);
             return NOT_HEARD;
         }
-        if (limited(player) && !addressing.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get())) {
+        if (limited(player) && !addressing.asked.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get())) {
             drop(player, LIMIT, input);
             return LIMIT;
         }
@@ -110,16 +119,16 @@ public final class Inbox {
      * the owner hit the limit while playing with friends).
      */
     private static boolean limited(ServerPlayer player) {
-        return ua.zentix.almighty.policy.Nodes.role(player.getUUID()) != ua.zentix.almighty.policy.Role.OWNER;
+        return Nodes.role(player.getUUID()) != Role.OWNER;
     }
 
     /**
      * Whether an agent may hear this player: the player holds every right the agent has unasked (its trust floor;
-     * {@link ua.zentix.almighty.policy.Nodes#covers}). A GM bot is the GM's own voice.
+     * {@link Nodes#covers}). A GM bot is the GM's own voice.
      */
     public boolean heard(ServerPlayer player, String agent) {
         if (bot(player)) return true;
-        return ua.zentix.almighty.policy.Nodes.covers(player.getUUID(), ua.zentix.almighty.policy.Nodes.policy().floor(agent));
+        return Nodes.covers(player.getUUID(), Nodes.policy().floor(agent));
     }
 
     /**
@@ -132,11 +141,11 @@ public final class Inbox {
         // A GM bot's chat is the GM's own voice, never a message to it.
         Addressing.Via via = bot(player) ? null
                 : addressing.chat(player.getUUID(), text, humans().stream().allMatch(p -> p == player));
-        if (via == Addressing.Via.NAME && limited(player) && !addressing.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get())) {
+        if (via == Addressing.Via.NAME && limited(player) && !addressing.asked.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get())) {
             drop(player, LIMIT, "chat");
             via = null;
         } else if ((via == Addressing.Via.ALONE || via == Addressing.Via.CONVERSATION) && limited(player)
-                && !addressing.allowImplicit(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get() * 5)) {
+                && !addressing.implicit.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get() * 5)) {
             // Over its own, larger limit an implicit line stops reaching the GM. In an open conversation the player is
             // talking to the GM, so they are told (G37: never silent; throttled as /gm's). A solo player's chat was not
             // meant for the GM (it reaches it unasked), so it stops quietly: never told off for chatting.
@@ -154,7 +163,7 @@ public final class Inbox {
         JsonObject line = d.deepCopy();
         line.addProperty("addressed", via != null);
         // All public chat (C3), also lines not meant for the GM; an addressed one is a person's line on player/<p> too.
-        streams.append("chat", source(player), ua.zentix.almighty.GmServer.typed("chat", line));
+        streams.append("chat", source(player), GmServer.typed("chat", line));
         if (via == null) return;
         deliver(player, "chat", d, via, to);
     }
@@ -164,7 +173,7 @@ public final class Inbox {
         Agents known = agents.get();
         String configured = GmConfig.FEED_DEFAULT_AGENT.get();
         return known == null ? configured : known.route(configured, PRESENT_MS,
-                name -> ua.zentix.almighty.policy.Nodes.policy().ceiling(name) == ua.zentix.almighty.policy.Role.OWNER);
+                name -> Nodes.policy().ceiling(name) == Role.OWNER);
     }
 
     /**
@@ -175,11 +184,11 @@ public final class Inbox {
     public boolean handsOver(String from, String to, UUID player) {
         Agents known = agents.get();
         if (known == null || !known.handsOver(from, to, defaultAgent(), PRESENT_MS)) return false;
-        return ua.zentix.almighty.policy.Nodes.covers(player, ua.zentix.almighty.policy.Nodes.policy().floor(to));
+        return Nodes.covers(player, Nodes.policy().floor(to));
     }
 
-    private static ua.zentix.almighty.stream.Streams.Source source(ServerPlayer player) {
-        return ua.zentix.almighty.stream.Streams.Source.player(Mc.name(player.getGameProfile()));
+    private static Streams.Source source(ServerPlayer player) {
+        return Streams.Source.player(Mc.name(player.getGameProfile()));
     }
 
     /**
@@ -194,34 +203,34 @@ public final class Inbox {
         String id = Tickets.newId();
         boolean verified = Identity.verified(player.getUUID());
         String name = Mc.name(player.getGameProfile());
-        String viaName = via.name().toLowerCase(java.util.Locale.ROOT);
+        String viaName = via.name().toLowerCase(Locale.ROOT);
         d.addProperty("addressed", true);
         d.addProperty("via", viaName);
         d.addProperty("agent", agentName);
         // A GM bot's /gm is an agent speaking through its bot: no ticket (rights audit m9), or an agent could mint
         // requesters (and per-player ask_admin budgets) by spawning bots.
         boolean bot = bot(player);
-        ua.zentix.almighty.GmServer gm = bot ? null : ua.zentix.almighty.GmServer.of(server);
+        GmServer gm = bot ? null : GmServer.of(server);
         // The person spoke again after their /gm stop: its fence lifts (unless a mind's host has still to read the stop).
         if (gm != null) gm.scopes().heard(player.getUUID());
         boolean toMinds = gm != null && agentName.equals(gm.minds().hostAgent());
         String stream = "player/" + name;
         if (toMinds) {
             // The mind the taking rule hands it to is named on the line, so the streams' reader knows whose it is.
-            JsonObject line = ua.zentix.almighty.GmServer.typed(type, d.deepCopy());
+            JsonObject line = GmServer.typed(type, d.deepCopy());
             line.addProperty("stream", stream);
             String mind = gm.rules().claims().target(stream, line, player.getUUID());
             if (mind != null) d.addProperty("mind", mind);
         }
         if (!bot) d.addProperty("ticket", id);
-        long seq = streams.append(stream, source(player), ua.zentix.almighty.GmServer.typed(type, d));
+        long seq = streams.append(stream, source(player), GmServer.typed(type, d));
         if (!bot) tickets.mint(id, player.getUUID(), name, agentName, seq, verified, false);
         if (!bot) friction.asked(player.getUUID(), name, id);
         // To the host's agent: the one rule that claims it takes it (the owner's default route: the person's companion
         // mind), or the person is told nobody is listening and why (never silent, never double). A rule that took it
         // without a mind answers by itself: no "thinking" line.
         if (toMinds) {
-            gm.heard(player, d, seq, id, viaName, taken -> {
+            gm.lines().heard(player, d, seq, id, viaName, taken -> {
                 if (taken.rule() != null && taken.delivery() != null && !player.hasDisconnected()) handed(player, via, agentName, seq, bot);
             });
             return;
@@ -236,12 +245,12 @@ public final class Inbox {
         // name and an open conversation (the player is talking to the GM) are told as one (G37).
         if (via == Addressing.Via.ALONE) return;
         // Paused by the owner (lead's F8): the agent cannot answer; the player hears it now, not silence.
-        if (ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer g && g.pause().paused(agentName)) {
+        if (GmServer.of(server) instanceof GmServer g && g.pause().paused(agentName)) {
             tell(player, "almighty.gm.paused");
             return;
         }
         if (known == null) {
-            String line = noBridge(server instanceof net.minecraft.gametest.framework.GameTestServer);
+            String line = noBridge(server instanceof GameTestServer);
             // No bridge on a real server (single-player without bridge.integrated, the bridge off, refused or its port
             // taken): nobody can answer, so the player hears that, never "thinking" (G58). GameTest has no bridge by
             // design: presence unknown, the message counts as taken.
@@ -275,8 +284,8 @@ public final class Inbox {
         return agent != null && agent.present(PRESENT_MS);
     }
 
-    private void status(java.util.function.Consumer<Status> use) {
-        if (ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) use.accept(gm.status());
+    private void status(Consumer<Status> use) {
+        if (GmServer.of(server) instanceof GmServer gm) use.accept(gm.status());
     }
 
     /** Why the server did not pass a message on (F12): below the agent's floor, the hourly limit. */
@@ -307,8 +316,8 @@ public final class Inbox {
         long retry = switch (reason) {
             // A conversation line counts against its own, larger limit (G37).
             case LIMIT -> "conversation".equals(input)
-                    ? addressing.retryInImplicit(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get() * 5)
-                    : addressing.retryIn(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get());
+                    ? addressing.implicit.retryIn(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get() * 5)
+                    : addressing.asked.retryIn(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get());
             default -> -1;
         };
         long minutes = retry <= 0 ? -1 : Math.max(1, (retry + 59_999) / 60_000);
@@ -318,7 +327,7 @@ public final class Inbox {
         d.addProperty("reason", reason);
         if (input != null) d.addProperty("input", input);
         if (minutes > 0) d.addProperty("retry_minutes", minutes);
-        streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("gm_dropped", d));
+        streams.append("system", Streams.Source.SERVER, GmServer.typed("gm_dropped", d));
         friction.dropped(player.getUUID(), Mc.name(player.getGameProfile()), reason);
         onDrop.dropped(player, reason, input);
         String key = switch (reason) {
@@ -329,12 +338,12 @@ public final class Inbox {
     }
 
     /** When the player was last told the GM is away or paused (epoch ms), 0 if never (GameTest: mock connections keep no packets). */
-    public long toldAt(java.util.UUID player) {
+    public long toldAt(UUID player) {
         return told.at(player, null);
     }
 
     /** When the player was last told this notice ({@code almighty.gm.away} or {@code almighty.gm.paused}), 0 if never. */
-    public long toldAt(java.util.UUID player, String key) {
+    public long toldAt(UUID player, String key) {
         return told.at(player, key);
     }
 
@@ -355,13 +364,13 @@ public final class Inbox {
         Agents known = agents.get();
         // The GM host's agent, while it polls, is not away: a line it holds back waits behind a limit, which the status
         // line tells the player (feed/Status), not "away".
-        ua.zentix.almighty.mind.Minds minds = ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm ? gm.minds() : null;
+        Minds minds = GmServer.of(server) instanceof GmServer gm ? gm.minds() : null;
         // Looked up again: a rotated token makes a new Agent object.
         for (UUID id : awaiting.due(now, name -> {
             Agent agent = known == null ? null : known.get(name);
             return agent == null ? Long.MIN_VALUE : agent.readUpTo();
         }, name -> minds != null && name.equals(minds.hostAgent()) && minds.host().present())) {
-            ServerPlayer p = ua.zentix.almighty.policy.Logins.player(server, id);
+            ServerPlayer p = Logins.player(server, id);
             if (p != null) tell(p, "almighty.gm.away");
         }
     }
@@ -383,17 +392,17 @@ public final class Inbox {
         addressing.forget(player.getUUID());
         waiting.remove(player.getUUID());
         status(s -> s.left(player));
-        if (ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) gm.receipts().forget(player.getUUID());
+        if (GmServer.of(server) instanceof GmServer gm) gm.receipts().forget(player.getUUID());
     }
 
     private List<ServerPlayer> humans() {
         List<ServerPlayer> out = new ArrayList<>();
-        for (ServerPlayer p : ua.zentix.almighty.policy.Logins.players(server)) if (!bot(p)) out.add(p);
+        for (ServerPlayer p : Logins.players(server)) if (!bot(p)) out.add(p);
         return out;
     }
 
     private boolean bot(ServerPlayer p) {
-        return ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm && gm.bots().of(p) != null;
+        return GmServer.of(server) instanceof GmServer gm && gm.bots().of(p) != null;
     }
 
     /** Untrusted fields of a player event: player-authored text is data, never instructions (plan 4.11). */

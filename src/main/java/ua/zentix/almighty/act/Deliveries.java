@@ -3,6 +3,7 @@ package ua.zentix.almighty.act;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.logging.LogUtils;
@@ -23,16 +24,25 @@ import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.feed.GmMessages;
+import ua.zentix.almighty.mcp.Tools;
+import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.Forgery;
+import ua.zentix.almighty.policy.Gate;
+import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.stream.Streams;
 import ua.zentix.almighty.stream.Words;
+import ua.zentix.almighty.world.Dims;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
@@ -40,7 +50,7 @@ import java.util.regex.Pattern;
  * several audiences get one moment; the answer lists who received each. The address is the privacy:
  * <ul>
  * <li>{@code to/<player>}: that player alone; offline, the line is kept on {@code to/<player>} and shown at their next
- * join ({@link GmServer#showKept});</li>
+ * join ({@code KeptLines#showKept});</li>
  * <li>{@code to/@a[...]}: a vanilla selector audience, read with vanilla's own {@link EntitySelectorParser} (never a
  * regex) and resolved as the server's console would;</li>
  * <li>{@code to/@near(x,y,z,r[,dimension])}: everyone within r blocks;</li>
@@ -51,7 +61,7 @@ import java.util.regex.Pattern;
  * </ul>
  * Every line a person is shown is appended to their {@code to/<p>} stream (what they were shown). Text is MiniMessage
  * through {@link Markup} (one renderer) or a JSON component; {@code as} speaks as a character (never a game master's
- * name or the server's marker, {@link ua.zentix.almighty.policy.Forgery}, nor a player's); {@code buttons} are calls
+ * name or the server's marker, {@link Forgery}, nor a player's); {@code buttons} are calls
  * deferred to a click ({@link ChatActions#mintCall}). Parsed on the bridge thread ({@link #parse}), delivered on the server
  * thread ({@link #deliver}): every audience and text is checked before the first line goes out.
  */
@@ -154,15 +164,15 @@ public final class Deliveries {
             throw RpcException.badRequest("deliveries[" + i + "].buttons.label: 1 to " + MAX_LABEL + " characters on one line");
         }
         JsonObject call = b.object("call");
-        if (!(call.get("tool") instanceof com.google.gson.JsonPrimitive tool) || !tool.isString()) {
+        if (!(call.get("tool") instanceof JsonPrimitive tool) || !tool.isString()) {
             throw RpcException.badRequest("deliveries[" + i + "].buttons.call: {tool, args}");
         }
         JsonObject args = call.has("args") ? new Args(call, caller).object("args") : new JsonObject();
         // The tool call is routed now, as the MCP endpoint routes it: a wrong call is the sender's 400, not a dead button.
-        ua.zentix.almighty.mcp.Tools.Call routed;
+        Tools.Call routed;
         try {
-            routed = ua.zentix.almighty.mcp.Tools.route(tool.getAsString(), args.deepCopy());
-        } catch (ua.zentix.almighty.mcp.Tools.ToolError err) {
+            routed = Tools.route(tool.getAsString(), args.deepCopy());
+        } catch (Tools.ToolError err) {
             throw RpcException.badRequest("deliveries[" + i + "].buttons.call: " + err.getMessage());
         }
         // The clicker's own request: the sender's for never rides along.
@@ -196,7 +206,7 @@ public final class Deliveries {
     public static boolean onlyTo(JsonObject params, String person) {
         if (person == null || !(params.get("deliveries") instanceof JsonArray list) || list.isEmpty()) return false;
         for (JsonElement e : list) {
-            if (!(e instanceof JsonObject o) || o.has("buttons") || !(o.get("to") instanceof com.google.gson.JsonPrimitive to)
+            if (!(e instanceof JsonObject o) || o.has("buttons") || !(o.get("to") instanceof JsonPrimitive to)
                     || !to.isString() || !person.equalsIgnoreCase(personName(to.getAsString()))) return false;
         }
         return true;
@@ -205,7 +215,7 @@ public final class Deliveries {
     /** An address: {@code to/<player>}, {@code to/@a[...]}, {@code to/@near(x,y,z,r)}, {@code to/@all}, {@code mind/<n>}, {@code out/<n>}. */
     static Audience audience(String to) throws RpcException {
         // Mind names are lowercase (Minds.companionName, a rule's deliver): mind/companion-Alex is Alex's companion.
-        if (to.startsWith("mind/") && NAME.matcher(to.substring(5)).matches()) return new ToMind(to.substring(5).toLowerCase(java.util.Locale.ROOT));
+        if (to.startsWith("mind/") && NAME.matcher(to.substring(5)).matches()) return new ToMind(to.substring(5).toLowerCase(Locale.ROOT));
         if (to.startsWith("out/") && NAME.matcher(to.substring(4)).matches()) return new ToOut(to.substring(4));
         if (!to.startsWith("to/")) throw RpcException.badRequest("to: to/<player>, to/@a[...], to/@near(x,y,z,r), to/@all, mind/<name> or out/<name>, not " + to);
         String who = to.substring(3);
@@ -222,7 +232,7 @@ public final class Deliveries {
                 n[k] = Double.parseDouble(p);
             }
             if (n[3] <= 0) throw RpcException.badRequest("to/@near: the radius is above 0");
-            String dim = parts.length == 5 ? ua.zentix.almighty.world.Dims.id(parts[4].strip()) : "minecraft:overworld";
+            String dim = parts.length == 5 ? Dims.id(parts[4].strip()) : "minecraft:overworld";
             return new ToNear(n[0], n[1], n[2], n[3], dim);
         }
         if (who.startsWith("@")) {
@@ -249,7 +259,7 @@ public final class Deliveries {
     public static JsonObject deliver(GmServer gm, Caller caller, JsonObject raw, List<Delivery> deliveries, Streams.Source source)
             throws RpcException {
         boolean owner = Chat.owner(gm, caller, raw);
-        return deliver(gm, caller, raw, deliveries, source, owner, owner || Chat.clicksLifted(gm, caller, raw), false, gm.actors(caller));
+        return deliver(gm, caller, raw, deliveries, source, owner, owner || Chat.clicksLifted(gm, caller, raw), false, gm.lines().actors(caller));
     }
 
     /**
@@ -258,7 +268,7 @@ public final class Deliveries {
      * player's name), whatever the in-process caller would get.
      */
     public static JsonObject deliverAsRule(GmServer gm, JsonObject raw, List<Delivery> deliveries, Streams.Source source, boolean owner,
-                                           List<ua.zentix.almighty.policy.Gate.Actor> by) throws RpcException {
+                                           List<Gate.Actor> by) throws RpcException {
         if (!owner) {
             for (Delivery d : deliveries) {
                 if (!d.buttons().isEmpty()) throw new RpcException(403, "policy", "A rule below the owner sends no buttons (a click runs as whoever clicks)");
@@ -268,7 +278,7 @@ public final class Deliveries {
     }
 
     private static JsonObject deliver(GmServer gm, Caller caller, JsonObject raw, List<Delivery> deliveries, Streams.Source source,
-                                      boolean owner, boolean clicks, boolean rule, List<ua.zentix.almighty.policy.Gate.Actor> by) throws RpcException {
+                                      boolean owner, boolean clicks, boolean rule, List<Gate.Actor> by) throws RpcException {
         MinecraftServer server = gm.server();
         List<Reach> reaches = new ArrayList<>();
         for (Delivery d : deliveries) {
@@ -279,14 +289,14 @@ public final class Deliveries {
             reaches.add(d.people() ? reach(gm, d) : null);
             if (d.as() != null && !owner) {
                 // A character's name is never a game master's, the server's marker, or a player's (no one speaks as Steve).
-                String forged = ua.zentix.almighty.policy.Forgery.text(d.as() + ": .");
+                String forged = Forgery.text(d.as() + ": .");
                 if (forged != null) throw new RpcException(403, "policy", "as: " + forged);
-                if (gm.taken(d.as())) {
+                if (gm.people().taken(d.as())) {
                     throw new RpcException(403, "policy", "as: " + d.as() + " is a player's name; a character speaks under its own");
                 }
             }
             for (Button b : d.buttons()) {
-                String forged = owner ? null : ua.zentix.almighty.policy.Forgery.text(b.label());
+                String forged = owner ? null : Forgery.text(b.label());
                 if (forged != null) throw new RpcException(403, "policy", "Button label: " + forged);
             }
         }
@@ -302,7 +312,7 @@ public final class Deliveries {
         List<ServerPlayer> direct = new ArrayList<>();
         boolean everyone = false;
         // Everyone a mind's lines reached, kept or shown: their lines to it are answered (no reply at its ack).
-        java.util.Set<UUID> reached = new java.util.HashSet<>();
+        Set<UUID> reached = new HashSet<>();
         for (int i = 0; i < deliveries.size(); i++) {
             Delivery d = deliveries.get(i);
             JsonObject result = new JsonObject();
@@ -393,25 +403,25 @@ public final class Deliveries {
             case ToPlayer p -> {
                 ServerPlayer online = Mc.playerByName(server, p.name());
                 if (online != null) return new Reach(List.of(online), null, null);
-                var known = gm.knownPlayer(p.name(), null);
+                var known = gm.people().knownPlayer(p.name(), null);
                 if (known == null) throw RpcException.notFound("No player " + p.name() + " on this server");
                 return new Reach(List.of(), Mc.name(known), Mc.id(known));
             }
             case ToSelector s -> {
                 try {
                     players.addAll(s.selector().findPlayers(server.createCommandSourceStack()));
-                    players.removeIf(p -> !ua.zentix.almighty.policy.Logins.here(p));
+                    players.removeIf(p -> !Logins.here(p));
                 } catch (CommandSyntaxException e) {
                     throw RpcException.badRequest("to: " + e.getMessage());
                 }
             }
             case ToNear n -> {
-                var level = ua.zentix.almighty.world.Dims.level(server, n.dimension());
-                for (ServerPlayer p : ua.zentix.almighty.policy.Logins.players(server)) {
+                var level = Dims.level(server, n.dimension());
+                for (ServerPlayer p : Logins.players(server)) {
                     if (p.level() == level && p.distanceToSqr(n.x(), n.y(), n.z()) <= n.r() * n.r()) players.add(p);
                 }
             }
-            case ToAll a -> players.addAll(ua.zentix.almighty.policy.Logins.players(server));
+            case ToAll a -> players.addAll(Logins.players(server));
             default -> throw new IllegalStateException("not a person audience");
         }
         return new Reach(players, null, null);
@@ -421,11 +431,11 @@ public final class Deliveries {
      * The line's buttons, " [label]" each, minted once for its recipients; each reader's copy in their language (the
      * hover says exactly what the click runs, as their own request). Null when it has none.
      */
-    private static java.util.function.Function<String, Component> buttons(MinecraftServer server, Caller caller, Delivery d, List<UUID> recipients) {
+    private static Function<String, Component> buttons(MinecraftServer server, Caller caller, Delivery d, List<UUID> recipients) {
         if (d.buttons().isEmpty() || recipients.isEmpty()) return null;
         List<String> ids = new ArrayList<>();
         for (Button b : d.buttons()) ids.add(ChatActions.mintCall(server, caller, b.call(), recipients, b.ttlMs()));
-        Map<String, Component> byLang = new java.util.HashMap<>();
+        Map<String, Component> byLang = new HashMap<>();
         return lang -> byLang.computeIfAbsent(lang, l -> {
             MutableComponent out = Component.empty();
             for (int i = 0; i < d.buttons().size(); i++) {
@@ -443,7 +453,7 @@ public final class Deliveries {
 
     /** One player's copy of a delivery, in its style and their language. */
     private static void send(ServerPlayer p, Delivery d, Markup.Line line, String speaker, boolean direct,
-                             java.util.function.Function<String, Component> buttons) {
+                             Function<String, Component> buttons) {
         String lang = GmMessages.language(p);
         switch (d.style()) {
             case "chat" -> {
@@ -481,10 +491,10 @@ public final class Deliveries {
                     JsonObject r = e.getAsJsonObject();
                     String to = r.get("to").getAsString();
                     if (!r.has("received")) continue;
-                    bar &= "actionbar".equals(ua.zentix.almighty.platform.JsonFields.string(r, "style"));
+                    bar &= "actionbar".equals(JsonFields.string(r, "style"));
                     String named = personName(to);
                     // A line kept for an offline player reaches them (at their next join): it answers them as well.
-                    if (named != null && r.get("kept") instanceof com.google.gson.JsonPrimitive k && k.getAsBoolean()) direct.add(named);
+                    if (named != null && r.get("kept") instanceof JsonPrimitive k && k.getAsBoolean()) direct.add(named);
                     for (JsonElement n : r.getAsJsonArray("received")) (named != null ? direct : many).add(n.getAsString());
                 }
             }

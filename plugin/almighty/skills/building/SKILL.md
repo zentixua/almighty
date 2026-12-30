@@ -3,7 +3,7 @@ name: building
 description: "Building in the world with Almighty - build ops (fill, set, layers, save, template), saving a place and putting it back, undo, loading distant places and reading blocks back."
 ---
 
-<!-- Generated from src/main/resources/data/almighty/almighty/notes/building.md by scripts/export_skills.py; edit the note, not this file. -->
+<!-- The same text as the file notes/almighty/building.md on the server. Generated: scripts/export_skills.py. -->
 
 # Building
 

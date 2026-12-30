@@ -170,10 +170,10 @@ public final class GmStreamsGameTests {
                     + parts + "\"end\"]}}]}")).join();
             check(heard.size() == 2, "the longest line and a long component are said: " + heard.size());
             JsonObject notice = params("{\"key\": \"almighty.receipt.done\", \"args\": [\"" + most + most + "\"]}");
-            gm.keep(id, notice);
+            gm.kept().keep(id, notice);
             gm.streams().append("to/wp1-long", ua.zentix.almighty.stream.Streams.Source.SERVER,
                     params("{\"type\": \"line\", \"uuid\": \"" + id + "\", \"kept\": true, \"text\": \"" + most + most + "\"}"));
-            gm.showKept(p);
+            gm.kept().showKept(p);
             check(heard.size() == 4, "both kept lines are shown: " + heard.size());
             for (Component line : heard) GmGameTests.encode(h, line);
         } finally {
@@ -341,6 +341,21 @@ public final class GmStreamsGameTests {
             check(scoutFiles.equals(List.of("file/games/wp1-secret.md", "file/games/wp1-open.md")), "its reader sees both: " + scoutFiles);
             JsonObject page = gm.dispatch().invoke(SPY, "events", params(ask)).join().getAsJsonObject();
             check(page.get("next").getAsLong() == gm.streams().last(), "the cursor still passes what was hidden: " + page);
+            // Without a cursor: the latest events, the older ones counted (those the caller may read: both files above, for the scout);
+            // after 0 reads the log from its start.
+            JsonObject latest = gm.dispatch().invoke(scout, "events", params("{\"streams\": [\"file/*\"], \"limit\": 1}")).join().getAsJsonObject();
+            check(latest.getAsJsonArray("events").size() == 1 && latest.get("earlier").getAsInt() >= 1 && latest.get("next").getAsLong() == gm.streams().last()
+                    && latest.getAsJsonArray("events").get(0).getAsJsonObject().get("seq").getAsLong() > beforeFiles, "the latest: " + latest);
+            JsonObject first = gm.dispatch().invoke(scout, "events", params("{\"streams\": [\"file/*\"], \"after\": 0, \"limit\": 1}")).join().getAsJsonObject();
+            check(!first.has("earlier") && first.get("next").getAsLong() < latest.get("next").getAsLong(), "from the start: " + first);
+            // A line to the agent that the page leaves out is named, and does not count as read.
+            JsonObject addressed = line.deepCopy();
+            addressed.addProperty("addressed", true);
+            long mine = gm.streams().append("player/wp1-alice", Streams.Source.player("wp1-alice"), addressed);
+            gm.streams().append("player/wp1-alice", Streams.Source.player("wp1-alice"), line);
+            JsonObject cut = gm.dispatch().invoke(GM, "events", params("{\"streams\": [\"player/*\"], \"limit\": 1}")).join().getAsJsonObject();
+            check(cut.has("earlier_lines_after") && cut.get("earlier_lines_after").getAsLong() < mine, "the line is named: " + cut);
+            check(GM.agent().readUpTo() < mine, "and not read: " + GM.agent().readUpTo() + ", the line " + mine);
         } finally {
             gm.policies().set(before);
             Nodes.refresh(server);
@@ -554,17 +569,17 @@ public final class GmStreamsGameTests {
             ua.zentix.almighty.policy.Logins.check(ua.zentix.almighty.policy.Logins.Check.WORKS);
             server.getPlayerList().remove(player(h, "Names-Ann", ann));
             server.getPlayerList().remove(player(h, "names-ann", twin));
-            check(ann.equals(ua.zentix.almighty.platform.Mc.id(gm.person("Names-Ann"))), "the one of this very name, though the other came last");
-            check(gm.person("NAMES-ANN") == null, "no one of a name in another case");
-            check(gm.knownPlayer("names-ann", null) != null && twin.equals(ua.zentix.almighty.platform.Mc.id(gm.knownPlayer("names-ann", null))), "a line is kept for whom it names");
-            check(gm.taken("NAMES-ANN"), "nobody speaks as somebody in another case");
+            check(ann.equals(ua.zentix.almighty.platform.Mc.id(gm.people().person("Names-Ann"))), "the one of this very name, though the other came last");
+            check(gm.people().person("NAMES-ANN") == null, "no one of a name in another case");
+            check(gm.people().knownPlayer("names-ann", null) != null && twin.equals(ua.zentix.almighty.platform.Mc.id(gm.people().knownPlayer("names-ann", null))), "a line is kept for whom it names");
+            check(gm.people().taken("NAMES-ANN"), "nobody speaks as somebody in another case");
             server.getPlayerList().remove(player(h, "Names-Ann", namesake));
-            check(gm.person("Names-Ann") == null && ann.equals(ua.zentix.almighty.platform.Mc.id(gm.person(ann.toString()))), "two of one name: only a UUID says who");
+            check(gm.people().person("Names-Ann") == null && ann.equals(ua.zentix.almighty.platform.Mc.id(gm.people().person(ann.toString()))), "two of one name: only a UUID says who");
             Gt.LOGIN_PENDING.add(late);
             ServerPlayer stranger = player(h, "Names-Late", late);
-            check(gm.person("Names-Late") == null, "a stranger who stands there is nobody");
+            check(gm.people().person("Names-Late") == null, "a stranger who stands there is nobody");
             server.getPlayerList().remove(stranger);
-            check(gm.person("Names-Late") == null, "nor is one who left without a login");
+            check(gm.people().person("Names-Late") == null, "nor is one who left without a login");
         } finally {
             ua.zentix.almighty.policy.Logins.check(ua.zentix.almighty.policy.Logins.Check.NONE);
             Gt.LOGIN_PENDING.remove(late);

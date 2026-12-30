@@ -120,7 +120,7 @@ The GM host's own settings (models, the hourly budget): [GM host settings](../re
 ## Limits
 
 - One mind takes each line; when no rule takes it, the player is told why.
-- `events` waits at most 60 seconds per call.
+- `events` waits at most 50 seconds per call.
 - A companion's spend stops at `minds.person_budget_usd`; past it the player's lines wait and they see that the
   budget is used.
 

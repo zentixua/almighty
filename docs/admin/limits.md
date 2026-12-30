@@ -49,12 +49,13 @@ quota; each agent's own unasked builds share one budget per agent. LuckPerms met
 More keys in `[quotas]` limit each agent: `calls_per_minute` (1200; 0 for no limit; more calls get 429) counts each of
 its workers apart, so one token can serve many conversations at once (a client names its worker with the header
 `X-Almighty-Worker`, or `?worker=<name>` on the MCP address; a call without a name counts in the scope it acts in, so
-each helper of a GM mind has its own count, and calls with neither share one); `agent_calls_per_minute` (unset: 20 times
-`calls_per_minute`, 24000; 0 for no limit) caps all its workers together; a standing `events` poll (`events` with `wait`
-and the newest `after`, so it waits) is not counted, and cleaning up (`cancel`, releasing an area, removing a rule or a
-bot) counts only toward `agent_calls_per_minute`, never its own count, so a looping helper can always be stopped.
-`bot_minutes` (240): how many minutes per hour the bots it spawned below the owner may be online; then a running bot is
-removed and new ones are refused.
+each GM mind and each of its helpers has its own count, and calls with neither share one); `agent_calls_per_minute`
+(unset: 20 times `calls_per_minute`, 24000; 0 for no limit) caps all its workers together; a standing `events` poll
+(`events` with `wait` and the newest `after`, so it waits) is not counted, and cleaning up (`cancel`, releasing an
+area, removing a rule or a bot) counts only toward `agent_calls_per_minute`, never its own count, so a looping helper
+can always be stopped. The GM host's own calls (`host.*`), which carry the lines of all players, count the same way.
+`bot_minutes` (240): how many minutes per hour the bots it spawned below the owner may be online; then a running bot
+is removed and new ones are refused.
 
 ### Limits on profile worlds
 
@@ -106,7 +107,11 @@ Below the owner, unless your own profile lifts a limit by name (see the end of t
   (`hotbar.0`, `hotbar.*`), since it can reach another player's slots;
 - a command whose inline value makes the game roll a number more than 1,000,000 times (`minecraft:binomial`, random
   dyes) needs the owner: the server stands still while it rolls. Every entity and slot it runs for counts, and a
-  number known only when it runs, such as a score, counts as the largest there is;
+  number known only when it runs, such as a score, counts as the largest there is. The same holds for a data pack's
+  file that a command could name;
+- an item function that makes an explorer map (`minecraft:exploration_map`) needs the owner, in a command and in a data
+  pack: the server stands still while it searches, for minutes if the structure is not there. `locate structure` in a
+  command finds the place without that;
 - the hourly quotas (`[quotas]`: `build_blocks`, `give_items`, `summons`) are charged whichever way the work is
   done: the `build` method, `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`, each counted
   once per entity an `execute as|at` runs it for. An item a creative bot picks or clones in a menu is checked and counted

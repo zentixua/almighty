@@ -9,6 +9,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Mob;
 import org.slf4j.Logger;
+import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.platform.Reflect;
 import ua.zentix.almighty.policy.Policy;
@@ -59,6 +60,7 @@ final class SharedState implements GameTestBatchListener {
             ((org.apache.logging.log4j.core.Logger) org.apache.logging.log4j.LogManager.getLogger(net.minecraft.gametest.framework.GameTestServer.class))
                     .addFilter(org.apache.logging.log4j.core.filter.RegexFilter.createFilter("\\[[ +_xX]*\\]", null, false,
                             org.apache.logging.log4j.core.Filter.Result.DENY, org.apache.logging.log4j.core.Filter.Result.NEUTRAL));
+            GmConfig.HOLD_SECONDS.set(0);
         } catch (java.io.IOException | IllegalAccessException e) {
             throw new IllegalStateException(e);
         }
@@ -101,10 +103,14 @@ final class SharedState implements GameTestBatchListener {
         // Stand-ins, each back to the mod's own.
         Claims.testSource(null);
         gm.undo().queuingForTests(null);
-        gm.consistency().testReset();
+        // Tests share one agent and nearby places: work of one holds no box against the next, unless its test turns holds on.
+        if (GmConfig.HOLD_SECONDS.get() != 0) GmConfig.HOLD_SECONDS.set(0);
+        gm.consistency().holds().clear();
+        gm.globalChanges().lane().clear();
+        gm.globalChanges().testUnsettled = false;
         gm.grants().clock(null);
         gm.bots().testCost(null);
-        ua.zentix.almighty.bot.Bots.testLoginWait(0);
+        ua.zentix.almighty.bot.BotLogin.testLoginWait(0);
         if (server.getWorldData().getDifficulty() != DIFFICULTY) left.add("difficulty " + server.getWorldData().getDifficulty());
         server.setDifficulty(DIFFICULTY, true);
         Gt.quietWorld(server);

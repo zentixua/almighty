@@ -6,7 +6,6 @@ import com.google.gson.JsonObject;
 import net.minecraft.server.MinecraftServer;
 import ua.zentix.almighty.act.Begun;
 import ua.zentix.almighty.act.CommandRunner;
-import ua.zentix.almighty.act.CommandVolume;
 import ua.zentix.almighty.act.Landings;
 import ua.zentix.almighty.act.ProfileNames;
 import ua.zentix.almighty.act.Searches;
@@ -57,8 +56,8 @@ final class ApiCommands {
                 // GameTest) nothing is decided or charged: level 4.
                 EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), lines, true);
                 CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
-                gm.effectDecisions().commandZone(a, as, false);
                 if (decided != null) {
+                    gm.effectDecisions().places().call(a, decided);
                     searches.admit(decided.effects());
                     Landings.loaded(gm, begun, decided.effects());
                 }
@@ -75,7 +74,9 @@ final class ApiCommands {
             }
             Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             List<String> lines = Confirmations.commands("function", a.raw());
-            return settled(gm, a, ProfileNames.known(gm, Begun.here(server), lines, () -> r == null || r.owner() ? functionWhole(gm, a, r, lines) : functionByLine(gm, a, r, lines)));
+            Begun begun = Begun.here(server);
+            return settled(gm, a, ProfileNames.known(gm, begun, lines, () -> r == null || r.owner() ? CompletableFuture.completedFuture(functionWhole(gm, a, r, lines))
+                    : FunctionRun.run(gm, begun, a, r, commands(lines))).thenCompose(out -> out));
         });
     }
 
@@ -84,11 +85,11 @@ final class ApiCommands {
      * (the bridge) may wait for it; one on the server thread (GameTest, in-process) answers at once, or a join there would deadlock.
      */
     private static CompletableFuture<JsonElement> settled(GmServer gm, Args a, CompletableFuture<JsonElement> out) {
-        return gm.server().isSameThread() ? out : out.thenCompose(done -> gm.consistency().settle(a.caller(), done));
+        return gm.server().isSameThread() ? out : out.thenCompose(done -> gm.globalChanges().settle(a.caller(), done));
     }
 
     /** Takes what a decided call or line takes from the quotas and keeps what it was decided on, just before it runs. */
-    private static void charge(GmServer gm, Args a, EffectDecisions.ByEffect decided) throws RpcException {
+    static void charge(GmServer gm, Args a, EffectDecisions.ByEffect decided) throws RpcException {
         gm.charges().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
         gm.effectDecisions().record(decided);
     }
@@ -103,32 +104,22 @@ final class ApiCommands {
             throw RpcException.badRequest("commands: 1 to " + CommandRunner.MAX_COMMANDS + " commands");
         }
         CommandRunner runner = CommandRunner.call(gm.server(), a, as, searches);
-        JsonArray out = gm.consistency().runRecorded(a.caller(), a.raw(), shapes, lines, i -> one(runner.run(lines.get(i))));
+        JsonArray out = gm.globalChanges().runRecorded(a.caller(), a.raw(), shapes, lines, i -> one(runner.run(lines.get(i))));
         searches.submit();
         return out;
     }
 
-    private static JsonArray one(JsonObject result) {
+    static JsonArray one(JsonObject result) {
         JsonArray out = new JsonArray();
         out.add(result);
         return out;
-    }
-
-    /** The call's parameters with {@code commands} set to one line (a function's line-by-line run): the rest is shared, not copied. */
-    private static Args oneLine(Args a, String line) {
-        JsonObject call = new JsonObject();
-        for (var e : a.raw().entrySet()) if (!e.getKey().equals("lines") && !e.getKey().equals("args")) call.add(e.getKey(), e.getValue());
-        JsonArray commands = new JsonArray();
-        commands.add(line);
-        call.add("commands", commands);
-        return new Args(call, a.caller());
     }
 
     /**
      * Each command's result says what an undo of its change can bring back, its effect's table value
      * ({@code journal|partial|none}); a result that is not one per command (the owner's function) gets the weakest.
      */
-    private static JsonElement undoable(List<Effect> effects, JsonElement out) {
+    static JsonElement undoable(List<Effect> effects, JsonElement out) {
         markUnrestorable(effects, out);
         if (out instanceof JsonArray list) {
             Map<String, String> by = new java.util.HashMap<>();
@@ -189,80 +180,17 @@ final class ApiCommands {
     private static JsonElement functionWhole(GmServer gm, Args a, Gate.Rights r, List<String> lines) throws RpcException {
         EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), commands(lines), true);
         CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
-        gm.effectDecisions().commandZone(a, as, true);
         // Box holds (VISION V22), of the lines whose edit box is known before they run (no macro, no moving execute). The
         // owner's own work holds its boxes too; it is not refused by others'.
         var source = CommandRunner.sourceFor(gm.server(), a, as);
         var shapes = gm.consistency().commands(a.caller(), a.raw(), source, lines, true);
         if (decided != null) gm.effectDecisions().record(decided);
-        JsonElement out = gm.consistency().recordAround(shapes, () -> gm.commandRecord().around(source, lines, () -> CommandRunner.function(gm.server(), a, as)));
+        JsonElement out = gm.globalChanges().recordAround(shapes, () -> gm.commandRecord().around(source, lines, () -> CommandRunner.function(gm.server(), a, as)));
         return decided == null ? out : undoable(decided.effects(), out);
     }
 
     /** The lines of a function that run a command, without the rest (comments, blank lines). */
     private static List<String> commands(List<String> lines) {
         return lines.stream().map(FunctionLines::command).filter(java.util.Objects::nonNull).toList();
-    }
-
-    /**
-     * A function below the owner. Its lines (macros filled in, continuations joined) run as a sequence of
-     * commands, each decided by effect at its turn in this one task, since a line's targets depend on the lines before
-     * it. A refusal of the first line is the call's (403); a later refused line stops the rest, and the call answers with
-     * what ran ({@code ok: false}, {@code stopped}: the line, its refusal and {@code ran_lines}), so the requester's
-     * receipt and [Undo] cover the lines that ran and a retry under the same key does not run them again. A map reset
-     * asks before any line runs: one after earlier lines is refused (a yes would run them twice). Lost: {@code return
-     * run} across lines.
-     */
-    private static JsonElement functionByLine(GmServer gm, Args a, Gate.Rights r, List<String> all) throws RpcException {
-        MinecraftServer server = gm.server();
-        List<String> lines = commands(all);
-        if (lines.size() > CommandRunner.MAX_LINES) throw RpcException.badRequest("lines: at most " + CommandRunner.MAX_LINES + " lines");
-        JsonArray results = new JsonArray();
-        boolean ok = true;
-        int ran = 0;
-        long volume = 0;
-        for (String line : lines) {
-            EffectDecisions.ByEffect decided;
-            Args lineArgs = oneLine(a, line);
-            List<CommandZones.Shape> shapes;
-            try {
-                decided = gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), List.of(line), ran == 0);
-                // The call's volume bound over its lines so far: a line that would pass it stops here.
-                volume += CommandVolume.of(decided.effects());
-                CommandVolume.check(volume);
-                // Box holds (VISION V22): a line meeting another request's held box stops here as a refusal would.
-                shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, lineArgs, decided.as()),
-                        List.of(line), false);
-            } catch (RpcException e) {
-                e.detail("ran_lines", new com.google.gson.JsonPrimitive(ran));
-                e.detail("line", new com.google.gson.JsonPrimitive(line));
-                if (ran == 0) throw e;
-                JsonObject stopped = e.details().deepCopy();
-                stopped.addProperty("status", e.status());
-                stopped.addProperty("error", e.getMessage());
-                JsonObject out = new JsonObject();
-                out.addProperty("function", lines.size() + " lines");
-                out.addProperty("ok", false);
-                out.add("results", results);
-                out.add("stopped", stopped);
-                return out;
-            }
-            gm.effectDecisions().commandZone(lineArgs, decided.as(), false);
-            // The global lane (VISION V22): this line's setting is recorded once it ran.
-            charge(gm, a, decided);
-            CommandRunner runner = CommandRunner.call(server, lineArgs, decided.as(), null);
-            // The lane and the journal: the line's global setting is numbered and recorded once it ran.
-            for (JsonElement res : undoable(decided.effects(), gm.consistency().runRecorded(a.caller(), a.raw(), shapes, List.of(line),
-                    i -> one(runner.run(line)))).getAsJsonArray()) {
-                results.add(res);
-                if (res.isJsonObject() && !res.getAsJsonObject().get("ok").getAsBoolean()) ok = false;
-            }
-            ran++;
-        }
-        JsonObject out = new JsonObject();
-        out.addProperty("function", lines.size() + " lines");
-        out.addProperty("ok", ok);
-        out.add("results", results);
-        return out;
     }
 }

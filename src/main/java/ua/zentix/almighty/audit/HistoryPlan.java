@@ -5,7 +5,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import ua.zentix.almighty.policy.ContentLimits;
-import ua.zentix.almighty.policy.effect.EffectReader;
+import ua.zentix.almighty.policy.effect.Hazards;
 import ua.zentix.almighty.world.WorldHistory;
 
 import java.util.ArrayList;
@@ -90,6 +90,6 @@ public record HistoryPlan(List<WorldHistory.BlockStep> blocks, List<WorldHistory
     }
 
     static boolean spreads(BlockState s) {
-        return s.is(EffectReader.EXPLOSIVE_BLOCK) || EffectReader.spreads(s);
+        return s.is(Hazards.EXPLOSIVE_BLOCK) || Hazards.spreads(s);
     }
 }

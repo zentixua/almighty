@@ -3,7 +3,7 @@ name: client-pages
 description: "Interfaces on players' own clients in Almighty as web pages - the part page of a client program, HTML and CSS with Preact, htm and Chart.js as a window, in the HUD or standing in the world, with item slots, drag and drop and live data."
 ---
 
-<!-- Generated from src/main/resources/data/almighty/almighty/notes/client_pages.md by scripts/export_skills.py; edit the note, not this file. -->
+<!-- The same text as the file notes/almighty/client_pages.md on the server. Generated: scripts/export_skills.py. -->
 
 # Interfaces as web pages
 

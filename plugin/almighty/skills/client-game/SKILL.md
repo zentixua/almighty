@@ -3,7 +3,7 @@ name: client-game
 description: "What a client program (file client/<name>, script {on}) can do with the running game through `game` - any class, field and method by name, events, settings, screens and keys of a player's own client."
 ---
 
-<!-- Generated from src/main/resources/data/almighty/almighty/notes/client_game.md by scripts/export_skills.py; edit the note, not this file. -->
+<!-- The same text as the file notes/almighty/client_game.md on the server. Generated: scripts/export_skills.py. -->
 
 # The player's running game, from a program
 

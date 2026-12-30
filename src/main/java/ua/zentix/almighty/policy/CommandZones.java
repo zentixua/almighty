@@ -10,6 +10,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.coordinates.Coordinates;
 import net.minecraft.world.phys.Vec3;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.effect.EffectTable;
 import ua.zentix.almighty.world.Dims;
 
 import java.util.ArrayList;
@@ -17,7 +18,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Zones for commands (plan 4.7): a command below owner is checked where it runs and at every coordinate it names,
+ * Zones for commands: a command below owner is checked where it runs and at every coordinate it names,
  * parsed by vanilla's own dispatcher with the source it will run with. A command that changes blocks there
  * ({@code fill}, {@code setblock}, {@code clone}, {@code place}, {@code fillbiome}, block data and loot, {@code execute
  * store … block}) is checked as {@code build} over its whole box. A command that moves where it runs ({@code execute
@@ -45,7 +46,7 @@ public final class CommandZones {
      * One command as vanilla's dispatcher parses it with its source: the literal path (execute's included), whether an
      * execute modifier moves where it runs, the box it edits blocks in ({@code lo}/{@code hi}, null if it edits none),
      * every coordinate it names, the global setting it changes ({@code global}: null if none) and the box it holds for
-     * its request ({@code hold}: null if none), both read from the effect tables (E8.6, ADR-12). Null as a whole if the
+     * its request ({@code hold}: null if none), both read from the effect tables. Null as a whole if the
      * command does not parse (vanilla refuses it when it runs).
      */
     public record Shape(List<String> literals, boolean moved, String dim, int[] here, List<int[]> points, int[] lo, int[] hi, String global,
@@ -71,11 +72,17 @@ public final class CommandZones {
      * The command's shape; {@code table} decides what it holds and whether it is a shared setting (an empty table: neither).
      */
     public static Shape shape(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command,
-                              ua.zentix.almighty.policy.effect.EffectTable table) {
-        String text = CommandWalk.unslash(command);
+                              EffectTable table) {
+        return shape(dispatcher, dispatcher.parse(CommandWalk.unslash(command), source), table);
+    }
+
+    /** As above of a line already parsed, from where its source stands. */
+    public static Shape shape(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed,
+                              EffectTable table) {
+        CommandSourceStack source = parsed.getContext().getSource();
+        String text = parsed.getReader().getString();
         Vec3 at = source.getPosition();
         int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
-        ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, source);
         if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return null;
         List<String> literals = new ArrayList<>();
         List<int[]> points = new ArrayList<>();
@@ -150,10 +157,11 @@ public final class CommandZones {
         return new Shape(List.copyOf(literals), moved, Dims.id(source.getLevel()), here, points, lo, hi, global, hold);
     }
 
-    /** Check one command (with or without {@code /}). Unparseable commands pass: vanilla refuses them when they run. */
-    public static void check(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Check check)
+    /** Check one line ({@link CommandWalk#parse}). One that does not parse passes: vanilla refuses it when it runs. */
+    public static void check(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed, Check check)
             throws RpcException {
-        Shape shape = shape(dispatcher, source, command, ua.zentix.almighty.policy.effect.EffectTable.EMPTY);
+        CommandSourceStack source = parsed.getContext().getSource();
+        Shape shape = shape(dispatcher, parsed, EffectTable.EMPTY);
         String dim = Dims.id(source.getLevel());
         Vec3 at = source.getPosition();
         int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};

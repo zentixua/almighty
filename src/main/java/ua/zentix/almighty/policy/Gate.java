@@ -41,12 +41,6 @@ import java.util.function.Predicate;
 public final class Gate implements Dispatch.Check {
     // Every lookup the gate makes runs on bridge threads: bot names, ops and online players come from snapshots that
     // the server thread refreshes ({@link Nodes#refresh}), never from the server's own unsynchronized lists.
-    /** Whether a player (UUID; online or not) holds a node: the permission API, or the role ladder without a plugin. */
-    @FunctionalInterface
-    public interface Holder {
-        boolean holds(UUID player, Node node);
-    }
-
     /** Shows a waiting confirmation to the people who may decide (in game, on the server thread). */
     @FunctionalInterface
     public interface Prompter {
@@ -60,12 +54,12 @@ public final class Gate implements Dispatch.Check {
     private Prompter prompter = p -> {};
     private final OwnerAsks asks = new OwnerAsks(this);
 
-    public Gate(Policies policies, Tickets tickets, Holder holder, Predicate<String> isBot) {
+    public Gate(Policies policies, Tickets tickets, Predicate<String> isBot) {
         this.policies = policies;
         this.isBot = isBot;
         this.authority = new Authority(policies, tickets);
-        // Methods only (no profile, no grants) until the server sets its own table; the holder is the per-player source.
-        this.table = new LiveTable(policies::current, () -> null, List::of, Nodes.live(holder::holds));
+        // Methods only (no profile, no grants) until the server sets its own table.
+        this.table = new LiveTable(policies::current, () -> null, List::of, Nodes.live());
     }
 
     /** Turn on human confirmation: irreversible requests wait for their requester, {@code ask_admin} kinds for an admin. */
@@ -95,7 +89,7 @@ public final class Gate implements Dispatch.Check {
 
     /**
      * The rights table the gate decides with (the server's: its profile and grants). The gate's own, until set,
-     * reads the policy and the holder alone.
+     * reads the policy and the plugin alone.
      */
     public void table(LiveTable table) {
         this.table = table;
@@ -189,22 +183,6 @@ public final class Gate implements Dispatch.Check {
         var s = subject(r);
         long now = now();
         return n -> t.holds(s, n.kind(), null, now);
-    }
-
-    /** Content limits of a call's commands before anyone is asked (server's check; nothing in tests). */
-    public interface ContentCheck {
-        void check(Caller caller, String method, JsonObject params, Rights r) throws RpcException;
-    }
-
-    private ContentCheck contentCheck = (c, m, p, r) -> {};
-
-    public void contentCheck(ContentCheck check) {
-        this.contentCheck = check;
-    }
-
-    /** Commands beyond the content limits are refused before a question: an Allow would only meet the refusal. */
-    private void contentFirst(Caller caller, String method, JsonObject params, Rights r) throws RpcException {
-        if ((method.equals("command") || method.equals("function")) && !r.owner()) contentCheck.check(caller, method, params, r);
     }
 
     /**
@@ -476,7 +454,7 @@ public final class Gate implements Dispatch.Check {
         // Only the gate sets this marker: whatever the agent sent under the name is dropped.
         params.remove(ZONE_ONLY);
         params.remove(ZONE_GRANT);
-        Node node = MethodNodes.node(method, params, isBot);
+        Node node = Methods.node(method, params, isBot);
         if (node == null) throw RpcException.hard("No permission node for " + method + ": refused by default");
         Rights r = rights(caller, params);
         if (method.equals("say") && MethodNodes.replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
@@ -515,7 +493,6 @@ public final class Gate implements Dispatch.Check {
             Set<String> ask = asks.askAdmin();
             // A command or function is asked by its effect kinds where it is decided (EffectDecisions.decide); a method by its name.
             if (!method.equals("command") && !method.equals("function") && ask.contains(method)) {
-                contentFirst(caller, method, params, r);
                 asks.askAdmins(caller, method, params, r, node, null);
             }
         }
@@ -642,7 +619,17 @@ public final class Gate implements Dispatch.Check {
 
     /** The node a call needs (for methods that check zones themselves). */
     public Node nodeOf(String method, JsonObject params) throws RpcException {
-        return MethodNodes.node(method, params, isBot);
+        return Methods.node(method, params, isBot);
+    }
+
+    /** Whether the call's rights hold {@code node}, for a read that leaves out what it may not see; a call no rights are found for holds nothing. */
+    public boolean holds(Caller caller, JsonObject params, Node node) {
+        if (caller.agent() == null) return true;
+        try {
+            return holds(rights(caller, params), node, null);
+        } catch (RpcException e) {
+            return false;
+        }
     }
 
     /** Refuse unless the call's rights hold {@code node} (checks made inside a method, e.g. another agent's job). */

@@ -128,7 +128,7 @@ Own cron parser (`Cron`): no 5-field parser on the classpath, and cron-utils or 
 150 lines it needs.
 
 A person's line to the host agent has exactly one taker. `Inbox.deliver` asks `LineClaims.target` which mind the line
-goes to (it is named on the `player/<p>` event as `mind`), appends it, mints the ticket and calls `GmServer.heard`,
+goes to (it is named on the `player/<p>` event as `mind`), appends it, mints the ticket and calls `PersonLines.heard`,
 which calls `LineClaims.take` in the same tick: the claiming rules (`claim: true`, only on `player/...`) matching the
 stream, highest `priority` first, ties to the newest, skipping those the person released; the first whose `when`
 holds and whose actions all succeed takes it, and its `deliver` hands it on as the person's own line (origin

@@ -81,7 +81,7 @@ records who asked; what those people may do is read live at each check, from the
 
 - Every delivery records whose authority it carries (`Mind.Delivery.by`, `Gate.Actor`): a line its speaker; a note
   its writer (a `say` to the mind: whom the call acts for, or the agent's ticket person, else the agent at its
-  floor, `GmServer.actors`; a rule's `deliver` and `say`: its creator, plus whoever's words the firing event holds,
+  floor, `PersonLines.actors`; a rule's `deliver` and `say`: its creator, plus whoever's words the firing event holds,
   `RuleActions.noteBy`; a refused click: the clicker and whoever the button was made for; a confirmation's outcome: whom the asked call
   acted as; the server's own change to the mind's work: nobody). A writer's limits travel with its words (`Gate.Actor.via`, `drop`: another agent's ceiling and floor, a
   writing mind's opener agent and drops). An actor's identity is `(person, via, drop)`; its name is only a label, so
@@ -159,7 +159,7 @@ to everyone it serves; a line tells it when the speaker lacks one (`lacks`, belo
   origin: human` (its delivery id is `d<seq>`; its ticket only keys the line's receipts, `Minds.lineTicket`), and the
   `player/<p>` event names the `mind`. A say to `mind/<m>` and a rule's `deliver` to it are `note`s on its inbox,
   each carrying its writer (Rights, above). Each line also carries `touching` (`mind/Touching`,
-  `GmServer.touching`): the claiming rules on the person's lines (not the owner's route) and the live scopes serving
+  `PersonLines.touching`): the claiming rules on the person's lines (not the owner's route) and the live scopes serving
   them or reached by their live grants (path, owner mind, paused), the receiving mind's own root left out, at most 6
   entries then `{more}`. It names games, not their fragments: a scope the server made by itself (a subagent's, a
   `for-<name>` child) is told as the nearest opened scope above it (`Scopes.opened`), a scope below another entry is
@@ -167,7 +167,7 @@ to everyone it serves; a line tells it when the speaker lacks one (`lacks`, belo
   1,807 of 2,008 entries were `for-` children, each under another parent);
   the host renders it as `in: …` in the envelope, so a mind sees which games run for the
   person without asking (`TouchingTest`, `ScopesTest`, `GmClaimGameTests`, the host's `config.test`).
-- Each line carries where its person stood and what was under their crosshair as it came (`GmServer.place`: `dimension`,
+- Each line carries where its person stood and what was under their crosshair as it came (`PersonLines.place`: `dimension`,
   `x`, `y`, `z`, `looking_at`, the same `Observe.crosshair` as `status {player}`; an entity with the `scope` of the bot
   or of the change that summoned it). Only what the mind could read by its own call: nothing without `observe.self` for
   that person (a mind's drop counts), no other player without `observe.players` (as `see`), no scope

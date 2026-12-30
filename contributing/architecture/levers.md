@@ -44,7 +44,7 @@ The levers that act on the server as a whole.
   a rule's command is that rule's error. A script's line on the server thread (`gm.command` in a rule's script or
   `gm.sync`) is in the middle of its work: it answers with a job of kind `command` that runs it once its names are
   known, unless the rule or the script may no longer act. Our own lookups on the server thread (`Mc.cachedProfile`,
-  `GmServer.knownPlayer`) read the cache's map and never ask. Not covered: a pack's function (level 2 by default, too
+  `People.knownPlayer`) read the cache's map and never ask. Not covered: a pack's function (level 2 by default, too
   low for these commands), a bot's or a player's own typed command, which vanilla runs (`GmProfileNamesGameTests`).
 
 - Teleports (`act/Landings`): on NeoForge an entity moved into a chunk that is not loaded loads it there and then
@@ -91,7 +91,7 @@ The levers that act on the server as a whole.
   What a pack defines is classified from its document (E6.4, ADR-8, `packs/PackKinds`; on the server thread through
   `DataPacks.classifier`), so the kinds exist before anyone lifts the pack row: recipe results and loot item entries
   decoded by `ItemStack.CODEC` and read by `ContentLimits.item` (a loot function writing components or data is
-  `items.custom`), each function line read by the effect reader and by `ContentLimits.check` at the owner's level
+  `items.custom`), each function line read by the effect reader (content limits included) at the owner's level
   with every content kind named (one collect pass finds every kind), a macro line `content.unchecked`,
   and the `#minecraft:tick`/`#minecraft:load` tags it joins and advancement reward functions (`runs`: `tick`, `load`,
   `reward`). A function runs as whoever calls it, so `@s` in a function line may be a player. Independent of who is online: a function line takes every

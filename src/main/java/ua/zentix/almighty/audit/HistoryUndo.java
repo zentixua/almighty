@@ -17,6 +17,7 @@ import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.building.BuildJob;
+import ua.zentix.almighty.building.RevertPlan;
 import ua.zentix.almighty.policy.ContentLimits;
 import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Node;
@@ -98,7 +99,7 @@ public final class HistoryUndo {
         return main.run(() -> {
             saving();
             if (limited) {
-                String claimed = gm.claimRefusal(Gate.subject(rights), caller.requester(), level, lo[0], lo[2], hi[0], hi[2]);
+                String claimed = gm.claimRights().refusal(Gate.subject(rights), caller.requester(), level, lo[0], lo[2], hi[0], hi[2]);
                 if (claimed != null) throw ContentLimits.refusal(ContentLimits.CLAIMS, "Not rolled back: " + claimed);
             }
             gm.consistency().claim(caller, params, !limited, List.of(new Consistency.Box("undo", q.dim(), lo, hi)));
@@ -325,15 +326,15 @@ public final class HistoryUndo {
     }
 
     /** Everything the jobs need, worked out off the server thread: a rollback may hold millions of rows. */
-    private record Ready(WorldHistory.Taken taken, HistoryPlan plan, List<BuildJob.Snapshot> blocks, List<IntList> items, boolean spreads) {
+    private record Ready(WorldHistory.Taken taken, HistoryPlan plan, List<RevertPlan> blocks, List<IntList> items, boolean spreads) {
         static Ready of(WorldHistory.Taken t, boolean limited) {
             HistoryPlan plan = HistoryPlan.of(t, limited);
-            List<BuildJob.Snapshot> blocks = new ArrayList<>();
+            List<RevertPlan> blocks = new ArrayList<>();
             for (IntList piece : plan.blockPieces()) blocks.add(piece(plan.blocks(), piece));
             return new Ready(t, plan, blocks, HistoryItems.pieces(plan), plan.blocks().stream().anyMatch(s -> HistoryPlan.spreads(s.before())));
         }
 
-        private static BuildJob.Snapshot piece(List<WorldHistory.BlockStep> steps, IntList piece) {
+        private static RevertPlan piece(List<WorldHistory.BlockStep> steps, IntList piece) {
             int n = piece.size();
             long[] pos = new long[n];
             BlockState[] before = new BlockState[n], after = new BlockState[n];
@@ -345,7 +346,7 @@ public final class HistoryUndo {
                 after[k] = s.after();
                 data[k] = s.data();
             }
-            return BuildJob.Snapshot.of(pos, before, after, data, n, null);
+            return new RevertPlan(pos, before, after, data, n, null);
         }
     }
 
@@ -355,7 +356,7 @@ public final class HistoryUndo {
         List<BuildJob> pieces = new ArrayList<>();
         try {
             gm.jobs().admit();
-            for (BuildJob.Snapshot p : r.blocks()) {
+            for (RevertPlan p : r.blocks()) {
                 BuildJob job = BuildJob.revert(level, gm.areas(), 0, p).strict();
                 if (!pieces.isEmpty()) job.after(pieces.getLast());
                 pieces.add(gm.jobs().submit(job));

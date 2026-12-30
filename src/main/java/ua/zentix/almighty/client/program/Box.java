@@ -5,7 +5,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
-import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import io.roastedroot.quickjs4j.core.Builtins;
 import io.roastedroot.quickjs4j.core.Engine;
@@ -60,9 +59,13 @@ public final class Box {
     public static final int MAX_HANDLES = 16_384;
     /** Longest question, characters. */
     static final int MAX_ASK = 1 << 20;
-    /** Longest value one {@code emit} sends, and how many go out a second. */
+    /** Longest value one {@code emit} sends, and how many emits and log lines together go out a second. */
     static final int MAX_EMIT = 32_000, EMITS = 20;
-    static final int MAX_EVENTS = 256, MAX_CALLS_DEEP = 8;
+    static final int MAX_EVENTS = 256, MAX_CALLS_DEEP = 8, MAX_HEARD = 100;
+    /** Changes of its data that wait for it, characters. */
+    static final int MAX_PATCHES = 1 << 20;
+    /** Longest BigInt in digits: reading one takes the square of its length. */
+    static final int MAX_DIGITS = 400;
 
     private static final Logger LOG = LoggerFactory.getLogger("almighty");
 
@@ -71,6 +74,9 @@ public final class Box {
         void emit(JsonElement value);
 
         void log(String line);
+
+        /** The program listens to this event from now on; an exception refuses it. */
+        default void hears(String event) {}
     }
 
     private final String name;
@@ -91,7 +97,11 @@ public final class Box {
     private boolean running, closed;
     private JsonElement result;
     private long wakeAt = Long.MAX_VALUE, held, heldAt = System.nanoTime(), rested, turnAt, emitSecond;
-    private int deep, serving, emitted;
+    /** The arguments of the {@link What#CALL} that waits, read as it came; or why they could not be. */
+    private List<Object> args;
+    private RuntimeException refused;
+    private int deep, serving, emitted, dropped;
+    private long patches;
     private final Set<String> events = new HashSet<>();
     private final Queue<Object[]> queue = new ConcurrentLinkedQueue<>();
 
@@ -110,7 +120,7 @@ public final class Box {
                 parts.put(p.name(), p);
                 js.add("__box.part(" + new JsonPrimitive(p.name()) + ", (call) => {" + p.js() + "\n});\n");
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             stop("error: " + e);
         }
         String prelude = PRELUDE + String.join("", js);
@@ -189,7 +199,10 @@ public final class Box {
     /** New live data: a JSON Merge Patch. */
     void patch(JsonElement patch) {
         // Never dropped: the program's data would silently differ from the server's.
-        if (ended == null) queue.add(new Object[]{"data", patch});
+        if (ended != null) return;
+        String text = patch.toString();
+        if ((patches += text.length()) > MAX_PATCHES) stop("error: its data changed faster than it read the changes");
+        else queue.add(new Object[]{"data", text});
     }
 
     /** Whether it waits for an event and none is on its way. */
@@ -226,8 +239,9 @@ public final class Box {
 
     // ---- the client thread's side
 
-    /** Answers the program for at most {@code budget} nanoseconds (one call may overrun it). Returns the time it took. */
+    /** Answers the program for at most {@code budget} nanoseconds (one call may overrun it). Returns the time it took. Nothing within its own call. */
     long serve(long budget) {
+        if (serving > 0) return 0;
         long start = System.nanoTime();
         serving++;
         try {
@@ -260,14 +274,26 @@ public final class Box {
     }
 
     private long computing() {
-        long s = since;
-        return computed + (s == 0 ? 0 : System.nanoTime() - s);
+        // In this order: the program's thread first says it waits, then adds what it computed.
+        long c = computed, s = since;
+        return c + (s == 0 ? 0 : System.nanoTime() - s);
     }
 
     /** A question arrived. */
     private void take(Ask a) {
         waiting = a;
-        if (a.what == What.DEAD) {
+        args = null;
+        refused = null;
+        if (a.what == What.CALL) {
+            // At once: until it is answered, a function or an object it names could be let go.
+            try {
+                List<Object> l = new ArrayList<>(a.args.size());
+                for (JsonElement x : a.args) l.add(decode(x));
+                args = l;
+            } catch (RuntimeException e) {
+                refused = e;
+            }
+        } else if (a.what == What.DEAD) {
             stop(a.text);
         } else if (a.what == What.NEXT) {
             running = true;
@@ -285,8 +311,25 @@ public final class Box {
         for (Object[] e; ev.size() < MAX_EVENTS && (e = queue.poll()) != null; ) {
             JsonArray one = new JsonArray();
             one.add((String) e[0]);
-            if (e[1] instanceof JsonElement patch) one.add(patch.toString());
-            else for (Object x : (Object[]) e[1]) one.add(encode(x, 0));
+            if (e[1] instanceof String patch) {
+                patches -= patch.length();
+                one.add(patch);
+            } else {
+                Object[] with = (Object[]) e[1];
+                try {
+                    for (Object x : with) one.add(encode(x, 0));
+                } catch (RuntimeException | StackOverflowError x) {
+                    if (!e[0].equals("promise")) {
+                        stop("error: event " + e[0] + ": " + said(x));
+                        return true;
+                    }
+                    one = new JsonArray();
+                    one.add("promise");
+                    one.add((Long) with[0]);
+                    one.add(JsonNull.INSTANCE);
+                    one.add(said(x));
+                }
+            }
             ev.add(one);
         }
         JsonObject o = new JsonObject();
@@ -309,9 +352,13 @@ public final class Box {
         JsonObject o = new JsonObject();
         try {
             switch (a.what) {
-                case ON -> events.add(a.text);
+                case ON -> {
+                    if (events.size() >= MAX_HEARD) throw new IllegalArgumentException("at most " + MAX_HEARD + " events");
+                    out.hears(a.text);
+                    events.add(a.text);
+                }
                 case EMIT -> o.addProperty("v", emit(a));
-                case LOG -> out.log(a.text);
+                case LOG -> log(a.text);
                 case DONE -> result = a.value;
                 case END -> {
                     stop("error: " + a.text);
@@ -320,8 +367,7 @@ public final class Box {
                 case CALL -> {
                     BoxPart p = parts.get(a.text);
                     if (p == null) throw new IllegalArgumentException("no part " + a.text);
-                    List<Object> args = new ArrayList<>(a.args.size());
-                    for (JsonElement x : a.args) args.add(decode(x));
+                    if (refused != null) throw refused;
                     Box before = active;
                     active = this;
                     try {
@@ -339,17 +385,32 @@ public final class Box {
         if (ended == null) reply(o);
     }
 
-    private boolean emit(Ask a) {
+    /** Whether one more message may go out this second. */
+    private boolean may() {
         long now = System.nanoTime();
         if (now - emitSecond > 1_000_000_000L) {
             emitSecond = now;
             emitted = 0;
         }
-        // Too many: the program hears false and may say it later.
         if (emitted >= EMITS) return false;
         emitted++;
+        return true;
+    }
+
+    private boolean emit(Ask a) {
+        // Too many: the program hears false and may say it later.
+        if (!may()) return false;
         out.emit(a.value);
         return true;
+    }
+
+    private void log(String line) {
+        if (!may()) {
+            dropped++;
+            return;
+        }
+        out.log(dropped == 0 ? line : "[" + dropped + " lines dropped] " + line);
+        dropped = 0;
     }
 
     /** {@link BoxFunction#call}. */
@@ -367,6 +428,8 @@ public final class Box {
             while (waiting == null) await(from);
             if (ended != null) return null;
             Ask before = waiting;
+            List<Object> beforeArgs = this.args;
+            RuntimeException beforeRefused = refused;
             boolean fresh = before.what == What.NEXT;
             if (fresh) computed = 0;
             JsonObject o = new JsonObject();
@@ -384,11 +447,18 @@ public final class Box {
             }
             Ask got = waiting;
             waiting = before;
+            this.args = beforeArgs;
+            refused = beforeRefused;
             // Promises it left run in a turn of their own.
             if (fresh) wakeAt = Math.min(wakeAt, System.nanoTime());
             if (got.what == What.RET) return decode(got.value);
             if (own) throw new IllegalStateException(got.text);
             stop("error: " + got.text);
+            return null;
+        } catch (IllegalArgumentException e) {
+            // Its answer, or what it was called with, is no value.
+            if (own) throw e;
+            stop("error: " + said(e));
             return null;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -472,11 +542,13 @@ public final class Box {
             return l;
         }
         JsonObject o = e.getAsJsonObject();
-        if (o.get("h") != null) return handles.get(o.get("h").getAsLong());
-        if (o.get("f") != null) return functions.of(o.get("f").getAsLong());
+        if (o.get("h") != null) return handles.get((long) o.get("h").getAsDouble());
+        if (o.get("f") != null) return functions.of((long) o.get("f").getAsDouble());
         if (o.get("n") != null) return Double.valueOf(o.get("n").getAsString());
         if (o.get("i") != null) {
-            BigInteger i = new BigInteger(o.get("i").getAsString());
+            String digits = o.get("i").getAsString();
+            if (digits.length() > MAX_DIGITS) throw new IllegalArgumentException("a BigInt over " + MAX_DIGITS + " digits");
+            BigInteger i = new BigInteger(digits);
             return i.bitLength() < 64 ? (Object) i.longValue() : i;
         }
         if (!(o.get("o") instanceof JsonObject m)) throw new IllegalArgumentException("not a value");
@@ -597,7 +669,8 @@ public final class Box {
             e.exec(e.compileRaw(prelude.getBytes(StandardCharsets.UTF_8)));
             since = System.nanoTime();
             e.exec(e.compileRaw(program.getBytes(StandardCharsets.UTF_8)));
-            why = "ended";
+            // Its run never ends by itself: it broke what the box's own words stand on.
+            why = "error: the program broke the box it runs in";
         } catch (Throwable t) {
             why = "error: " + engineSaid(t);
         }
@@ -616,7 +689,7 @@ public final class Box {
             answer = answers.take();
         } catch (InterruptedException e) {
             throw new IllegalStateException("stopped");
-        } catch (IllegalArgumentException | JsonParseException | IllegalStateException | ClassCastException | NullPointerException e) {
+        } catch (UiProtocol.Malformed | IllegalArgumentException | JsonParseException | IllegalStateException | ClassCastException | NullPointerException e) {
             answer = new JsonObject();
             answer.addProperty("err", said(e));
         }
@@ -624,7 +697,7 @@ public final class Box {
         return answer;
     }
 
-    private static Ask read(String json) {
+    private static Ask read(String json) throws UiProtocol.Malformed {
         JsonObject o = json(json, MAX_ASK).getAsJsonObject();
         if (o.has("part")) return new Ask(What.CALL, o.get("part").getAsString(), o.get("op").getAsString(), o.getAsJsonArray("a"), null, 0);
         if (o.has("next")) return new Ask(What.NEXT, null, null, null, null, o.get("next").getAsDouble());
@@ -638,10 +711,9 @@ public final class Box {
         throw new IllegalArgumentException("not a question");
     }
 
-    private static JsonElement json(String text, int max) {
+    private static JsonElement json(String text, int max) throws UiProtocol.Malformed {
         if (text.length() > max) throw new IllegalArgumentException("too long: " + text.length() + " characters, at most " + max);
-        if (UiProtocol.tooDeep(text)) throw new IllegalArgumentException("nested too deep");
-        return JsonParser.parseString(text);
+        return UiProtocol.json(text);
     }
 
     private static String cut(String s, int max) {

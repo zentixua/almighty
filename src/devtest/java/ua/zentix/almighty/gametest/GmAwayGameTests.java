@@ -479,6 +479,40 @@ public final class GmAwayGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * Below the owner a rule reaches a block event's place by its whole coordinates, as docs/develop/scripts.md tells; one
+     * that moves its command there is refused at each fire (zones and claims are read from the command itself).
+     */
+    @GameTest(template = "floor", batch = "gm_away_event_place", timeoutTicks = 200)
+    public static void belowTheOwnerABlockEventsPlaceIsItsCoordinates(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        BlockPos block = h.absolutePos(new BlockPos(3, 2, 4));
+        ServerPlayer cat = player(h, "aw-cat", UUID.randomUUID());
+        Mc.teleport(cat, h.getLevel(), block.getX() + 1.5, block.getY(), block.getZ() + 0.5, 0, 0);
+        try {
+            byEffect(h, gm, "creative-friends", UUID.randomUUID(), "[defaults]\nrule_budget_ms_below_owner = 50\n[agents.gm]\nceiling = \"admin\"");
+            GmGameTests.call(h, "role", params("{\"player\":\"aw-cat\",\"role\":\"admin\"}")).join();
+            String t = ticket(h, gm, cat, "rules");
+            String add = "{\"for\":\"%s\",\"on\":\"" + Gt.BREAK_EVENT + "\",\"budget_ms\":50,\"name\":\"%s\",\"when\":{\"pos.0\":" + block.getX() + ",\"pos.2\":" + block.getZ() + "},\"then\":[{\"command\":\"%s\"}]}";
+            run(gm, "rule.add", params(add, t, "aw-plain", "setblock {pos.0} {pos.1} {pos.2} minecraft:glass"));
+            run(gm, "rule.add", params(add, t, "aw-moves", "execute positioned {pos.0} {pos.1} {pos.2} run setblock ~ ~ ~ minecraft:glass"));
+            h.getLevel().setBlockAndUpdate(block, Blocks.STONE.defaultBlockState());
+            cat.gameMode.destroyBlock(block);
+            JsonObject plain = rule(gm, "aw-plain"), moves = rule(gm, "aw-moves");
+            check(plain.get("fired").getAsLong() == 1 && plain.get("errors").getAsInt() == 0, "at its coordinates: " + plain);
+            check(moves.get("errors").getAsInt() == 1 && moves.toString().contains("moves where the command runs"), "moved there: " + moves);
+        } finally {
+            for (String n : List.of("aw-plain", "aw-moves")) {
+                if (gm.rules().describe().toString().contains("\"" + n + "\"")) GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", n)).join();
+            }
+            h.getLevel().setBlockAndUpdate(block, Blocks.AIR.defaultBlockState());
+            restore(h, gm, before);
+            leave(h, cat);
+        }
+        h.succeed();
+    }
+
     private static JsonObject rule(GmServer gm, String name) {
         for (JsonElement e : gm.rules().describe()) if (e.getAsJsonObject().get("name") != null && e.getAsJsonObject().get("name").getAsString().equals(name)) return e.getAsJsonObject();
         throw new GameTestAssertException("rule " + name + " is gone: " + gm.rules().describe());

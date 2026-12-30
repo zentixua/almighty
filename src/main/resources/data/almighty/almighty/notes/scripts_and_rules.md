@@ -90,7 +90,9 @@ rules until the server stops (lasting game state belongs in files); `event` and 
   `@s` are them. To act at the event, put its dimension and place before the command, from its fields (read one event
   first): `execute in {level} positioned {pos.0} {pos.1} {pos.2} run setblock ~ ~ ~ ...` on a block event,
   `{entity.dimension}` and `{entity.pos.0}` ... on an entity's (decimals: only `positioned` takes them), `{dimension}`
-  and `{x} {y} {z}` on a line. Only a rule nobody asked for runs at the event's place.
+  and `{x} {y} {z}` on a line. Below the owner a rule's `execute in|positioned|at|as` is refused: write
+  `setblock {pos.0} {pos.1} {pos.2} ...`, in the dimension its player is in. Only a rule nobody asked for runs at the
+  event's place.
 - `every` (ticks between fires), `limit` (fires, then removed), `name` (replaces the rule with that name), `persist`
   (survives restarts, stays with this world; default true), `budget_ms`. `rule {action: "list"}` shows your rules and every claiming rule.
 - A rule turns itself off (`rule.off` on `system`, with the reason) when its average time per tick goes over

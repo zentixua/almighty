@@ -198,7 +198,9 @@ execute in {level} positioned {pos.0} {pos.1} {pos.2} run setblock ~ ~ ~ minecra
 That is a block event. An event about an entity has `{entity.dimension}` and `{entity.pos.0}`, `{entity.pos.1}`,
 `{entity.pos.2}`; a player's line has `{dimension}` and `{x} {y} {z}`. Keep `positioned`: an entity's place has
 decimals, which `setblock` itself does not take. Field names differ between loaders and events: read one event first.
-The commands of a rule file, or of a rule nobody asked for, run at the event's place.
+A rule made below the owner may not move its command with `execute in` or `positioned` (zones and claims are read from
+the command itself): on a block event it writes `setblock {pos.0} {pos.1} {pos.2} minecraft:glass`, in the dimension
+its player is in. The commands of a rule file, or of a rule nobody asked for, run at the event's place.
 
 ### A rule's script
 

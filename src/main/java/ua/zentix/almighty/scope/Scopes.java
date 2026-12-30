@@ -179,6 +179,7 @@ public final class Scopes {
             }
             child.state = Scope.State.LIVE;
             child.joined.clear();
+            child.adopters.clear();
             child.serves = person;
             child.servesName = name;
             recount();

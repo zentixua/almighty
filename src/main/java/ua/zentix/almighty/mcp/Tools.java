@@ -253,7 +253,7 @@ public final class Tools {
             case "script" -> {
                 a.allow("on", "code", "path", "version", "name", "args", "wait", "timeout_s", "sync_ms");
                 if (a.has("on")) {
-                    a.only("script on", "path", "version", "name", "args", "wait", "timeout_s", "sync_ms");
+                    a.only("script on", "path", "version", "name", "args", "timeout_s", "sync_ms");
                     a.need("code");
                     yield call("client.run", "player", a.get("on"), "code", a.get("code"));
                 }

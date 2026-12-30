@@ -55,7 +55,7 @@ Ask in your own words:
 
 - "Show everyone a panel with the arena's score and update it as teams win."
 - "Alex's game stutters. Find out which mod does it."
-- "Open a shop when a player presses B: bread for 4 gold, and take the gold on the server."
+- "Open a shop when a player presses F8: bread for 4 gold, and take the gold on the server."
 
 A player can ask for their own game: "my game lags, try a shorter render distance and tell me if it helps".
 
@@ -114,6 +114,8 @@ saved and run again when you switch it back on.
   seconds without a pause is ended.
 - What the game itself waits for counts apart: a program's answer to a game event may hold it for up to 2 seconds at
   once, a page's layout for 1 second, and each for a quarter of the time in the long run. A program past that is ended.
+- A key that the player's game or another mod already uses stays the player's: a program does not hear it, and the game
+  master is told whose it is and which keys near it are free.
 - A program's window that shows nothing for 2 seconds closes by itself, so the player is not stuck in it. While the
   program still computes or its pictures load, it has 10 seconds.
 - One client sends the server at most 20 program events a second; more are dropped and counted.

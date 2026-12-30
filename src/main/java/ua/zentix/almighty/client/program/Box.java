@@ -34,6 +34,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -56,8 +57,11 @@ public final class Box {
     /** The game's time a program may hold with functions the game waits for: this much at once, a {@value #HOLD_SHARE}th of it lasting. */
     static final long HOLD_NS = 2_000_000_000L;
     static final int HOLD_SHARE = 4;
-    /** Objects of the game a program holds; past it the one longest unused is let go. */
-    public static final int MAX_HANDLES = 16_384;
+    /**
+     * Objects of the game a program holds; past it the one longest unused is let go. One takes 400 to 700 bytes in the box, and
+     * a program that hears every frame always has this many: about 10 of its 16 MiB stay its own.
+     */
+    public static final int MAX_HANDLES = 8192;
     /** Longest question, characters. */
     static final int MAX_ASK = 1 << 20;
     /** Longest value one {@code emit} sends, and how many emits and log lines together go out a second. */
@@ -93,6 +97,8 @@ public final class Box {
     private final LinkedBlockingQueue<Ask> asks = new LinkedBlockingQueue<>();
     private final LinkedBlockingQueue<JsonObject> answers = new LinkedBlockingQueue<>();
     private volatile String ended;
+    /** The engine's, while it runs: up to 16 MiB, and a listener the game never lets go of holds this box. */
+    volatile ByteArrayMemory memory;
     private static Box active;
 
     // The program's clock: computed this turn, and since when it computes now (0: it waits).
@@ -155,7 +161,7 @@ public final class Box {
                 JsonObject o = new JsonObject();
                 o.add("v", special("h", ++n[0]));
                 return o;
-            })) {
+            }, m -> { })) {
                 script(e, PRELUDE);
                 for (String s : scripts) script(e, s);
                 e.exec(e.compileRaw(WARM.getBytes(StandardCharsets.UTF_8)));
@@ -534,7 +540,7 @@ public final class Box {
         } else if (overtime()) {
             stop(timeout());
         } else if (System.nanoTime() - from + held >= HOLD_NS) {
-            stop("timeout: the game waited too long for its functions, over a " + HOLD_SHARE + "th of the time");
+            stop("timeout: the game waited too long for its functions, over a " + HOLD_SHARE + "th of the time: hear fewer of its events, or do less in each");
         }
         if (ended != null && waiting == null) waiting = Ask.dead(ended);
     }
@@ -625,7 +631,7 @@ public final class Box {
 
         Object get(long id) {
             Object v = byId.get(id);
-            if (v == null) throw new IllegalArgumentException("this object was let go, " + MAX_HANDLES + " others were used since: get it again");
+            if (v == null) throw new IllegalArgumentException("this object was let go, " + MAX_HANDLES + " others were used since: get it again. Of a long list use each object as you come to it, by its iterator(), or take values alone, by game.table");
             return v;
         }
 
@@ -728,7 +734,7 @@ public final class Box {
 
     private void run(List<String> scripts, String prelude, String program) {
         String why;
-        try (Engine e = engine(this::ask)) {
+        try (Engine e = engine(this::ask, m -> memory = m)) {
             Thread w = warm;
             if (w != null) w.join();
             script(e, PRELUDE);
@@ -737,13 +743,29 @@ public final class Box {
             since = System.nanoTime();
             e.exec(e.compileRaw(prelude.getBytes(StandardCharsets.UTF_8)));
             e.exec(e.compileRaw(program.getBytes(StandardCharsets.UTF_8)));
-            // Its run never ends by itself: it broke what the box's own words stand on.
-            why = "error: the program broke the box it runs in";
+            // Its run never ends by itself: no memory was left for the next turn, or it broke what the box's own words stand on.
+            why = full() ? FULL : "the program broke the box it runs in";
         } catch (Throwable t) {
-            why = "error: " + engineSaid(t);
+            why = reason(engineSaid(t));
+        } finally {
+            memory = null;
         }
         since = 0;
-        asks.add(Ask.dead(why));
+        asks.add(Ask.dead("error: " + why));
+    }
+
+    private static final String FULL = "out of memory: the program and what it holds are over the box's " + PAGES / 16 + " MiB";
+
+    /** Whether the engine took all the memory it may: it gives none back, so a program that got that far has run out. */
+    private boolean full() {
+        ByteArrayMemory m = memory;
+        return m != null && m.pages() >= PAGES;
+    }
+
+    /** What the program threw. Out of memory, the engine has none left for an error that says so, and throws null. */
+    private String reason(String thrown) {
+        if (!thrown.equals("null") && !thrown.equals("undefined")) return thrown;
+        return full() ? FULL : "the program threw " + thrown + ", not an Error";
     }
 
     /** The program asks: hands it over and waits for the answer. A Java exception here unwinds the whole program: only for its end. */
@@ -765,17 +787,17 @@ public final class Box {
         return answer;
     }
 
-    private static Ask read(String json) throws UiProtocol.Malformed {
+    private Ask read(String json) throws UiProtocol.Malformed {
         JsonObject o = json(json, MAX_ASK).getAsJsonObject();
         if (o.has("part")) return new Ask(What.CALL, o.get("part").getAsString(), o.get("op").getAsString(), o.getAsJsonArray("a"), null, 0);
         if (o.has("next")) return new Ask(What.NEXT, null, null, null, null, o.get("next").getAsDouble());
         if (o.has("ret")) return Ask.value(What.RET, o.get("ret"));
-        if (o.has("err")) return Ask.text(What.ERR, cut(o.get("err").getAsString(), 2000));
+        if (o.has("err")) return Ask.text(What.ERR, cut(reason(o.get("err").getAsString()), 2000));
         if (o.has("emit")) return Ask.value(What.EMIT, json(o.get("emit").getAsString(), MAX_EMIT));
         if (o.has("log")) return Ask.text(What.LOG, cut(o.get("log").getAsString(), 2000));
         if (o.has("on")) return Ask.text(What.ON, cut(o.get("on").getAsString(), 100));
         if (o.has("done")) return Ask.value(What.DONE, json(o.get("done").getAsString(), MAX_ASK));
-        if (o.has("end")) return Ask.text(What.END, cut(o.get("end").getAsString(), 2000));
+        if (o.has("end")) return Ask.text(What.END, cut(reason(o.get("end").getAsString()), 2000));
         throw new IllegalArgumentException("not a question");
     }
 
@@ -803,11 +825,15 @@ public final class Box {
         return cut(m.strip().replace("function.mjs:", "line "), 2000);
     }
 
-    private static Engine engine(Function<String, JsonObject> ask) {
+    private static Engine engine(Function<String, JsonObject> ask, Consumer<ByteArrayMemory> made) {
         return Engine.builder()
                 .withJsonCodec(RAW)
                 .withStdout(new Capped()).withStderr(new Capped())
-                .withMemoryFactory(l -> new ByteArrayMemory(new MemoryLimits(l.initialPages(), PAGES)))
+                .withMemoryFactory(l -> {
+                    ByteArrayMemory m = new ByteArrayMemory(new MemoryLimits(l.initialPages(), PAGES));
+                    made.accept(m);
+                    return m;
+                })
                 .addBuiltins(Builtins.builder("box").add(new HostFunction("ask", List.of(String.class), String.class,
                         a -> ask.apply((String) a.get(0)).toString())).build())
                 .build();

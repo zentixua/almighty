@@ -245,6 +245,18 @@ public final class GmClientGameTests {
             w.state(cid, w.one(cid, "program.put"), "running", null);
             check(done(asked).get("running").getAsJsonArray().size() == 2, "a new start is a new chance");
 
+            // A key that is the player's own: said in the answer and on the stream, again only when it is another.
+            after = gm.streams().last();
+            String runs = "{'name':'shop','state':'running','rev':" + put.get("rev");
+            w.says(ann, "program.state", runs + "}");
+            for (int i = 0; i < 2; i++) w.says(ann, "program.state", runs + ",'note':'key:J is not heard'}");
+            told = stream(gm, "shop", after);
+            check(told.size() == 1 && told.get(0).get("note").getAsString().equals("key:J is not heard") && told.get(0).get("untrusted").toString().equals("[\"note\"]"), "told once: " + told);
+            r = done(tool(gm, GM, "file", "{'action':'read','path':'client/shop'}"));
+            check(r.get("notes").toString().equals("[{\"player\":\"cl-ann\",\"note\":\"key:J is not heard\"}]") && r.get("running").getAsJsonArray().size() == 2, "beside running: " + r);
+            w.says(ann, "program.state", runs + "}");
+            check(!done(tool(gm, GM, "file", "{'action':'read','path':'client/shop'}")).has("notes"), "free again");
+
             JsonObject read = done(tool(gm, GM, "file", "{'action':'read','path':'client/shop'}"));
             check(read.get("code").getAsString().equals("emit(1)") && read.get("data").equals(put.get("data")) && read.get("players").getAsJsonArray().size() == 3, "read: " + read);
             check(done(tool(gm, GM, "file", "{'path':'client'}")).toString().contains("\"name\":\"shop\""), "listed");
@@ -323,6 +335,9 @@ public final class GmClientGameTests {
             for (int i = 0; i < 200; i++) w.says(ann, "program.event", "{'name':'quiz','event':" + i + "}");
             int kept = stream(gm, "quiz", after).size();
             check(kept > 20 && kept < 150 && stream(gm, "quiz", after).get(0).get("dropped").getAsInt() == 1, "bounded: " + kept);
+            // What it says once is kept all the same.
+            w.says(ann, "program.state", "{'name':'quiz','state':'running','rev':" + put.get("rev") + ",'note':'key:J'}");
+            check(done(tool(gm, GM, "file", "{'action':'read','path':'client/quiz'}")).has("notes"), "a note in a flood");
 
             // Nothing after it ended there, nor once it is gone.
             w.state(ann, put, "ended", "closed");

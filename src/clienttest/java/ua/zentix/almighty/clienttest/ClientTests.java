@@ -9,6 +9,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
@@ -73,6 +74,8 @@ public final class ClientTests {
     private static final AtomicInteger KNOCKS = new AtomicInteger();
     private static Map<String, String> files;
     private static JsonElement remembered;
+    /** What a kept program's last state noted. */
+    private static String note;
     private static String waiting;
     private static long since;
     private static int passed, skipped, asks;
@@ -219,6 +222,30 @@ public final class ClientTests {
             if (SPOKEN.size() == 3) passed++;
             else fail("window", "of the player's own command block, sign and chat line were sent: " + SPOKEN);
         });
+        // A key the player has bound is theirs: the server is told whose it is, and anew after the player binds it elsewhere.
+        KeyMapping mapping = mc.options.keyAdvancements;
+        InputConstants.Key before = mapping.getDefaultKey();
+        STEPS.add(() -> {
+            bind(mapping, InputConstants.getKey("key.keyboard.j"));
+            keep("keys", "on('key:J', () => 0); on('key:F8', () => 0); on('key:F3', () => 0)");
+        });
+        STEPS.add(() -> {
+            if (note != null && note.startsWith("key:J is not heard: ") && note.contains("(" + mapping.getName() + "); free: ") && !note.contains("key:F8") && note.contains("key:F3 is not heard: ")) passed++;
+            else fail("keys", "a key of the player's: " + note);
+            ClientMc.setScreen(mc, chat());
+        });
+        STEPS.add(() -> once("pause", ""));
+        STEPS.add(() -> {
+            bind(mapping, before);
+            waiting = "keys";
+            since = System.currentTimeMillis();
+            ClientMc.setScreen(mc, null);
+        });
+        STEPS.add(() -> {
+            if (note != null && !note.contains("key:J")) passed++;
+            else fail("keys", "a key that is free again: " + note);
+        });
+        STEPS.add(() -> stop("keys"));
         // A window of blocks that stand by themselves stays; one that shows nothing gives the player the game back without a key.
         STEPS.add(() -> ClientMc.setScreen(mc, null));
         STEPS.add(() -> keep("page", "page.style('.a { position: absolute; left: 50%; top: 50%; width: 200px; height: 100px; background: #f00 }'); render(html`<div><div class=\"a\" /></div>`, document.body); page.window();"));
@@ -254,6 +281,11 @@ public final class ClientTests {
         STEPS.add(() -> stop("page"));
         // What was left for later has had its time.
         STEPS.add(() -> once("later", ""));
+    }
+
+    private static void bind(KeyMapping mapping, InputConstants.Key key) {
+        mapping.setKey(key);
+        KeyMapping.resetMapping();
     }
 
     /** The player's click on a line of the chat. */
@@ -381,6 +413,7 @@ public final class ClientTests {
             }
             case UiProtocol.PROGRAM_STATE -> {
                 String name = m.get("name").getAsString(), reason = m.has("reason") ? m.get("reason").getAsString() : "";
+                note = m.has("note") ? m.get("note").getAsString() : null;
                 if (!reason.isEmpty() && !reason.equals("stopped")) fail(name, reason);
                 closed |= m.has("page") && m.getAsJsonObject("page").get("state").getAsString().equals("closed");
                 // Word of its page may come long after its start, while another is waited for.

@@ -1,5 +1,7 @@
 package ua.zentix.almighty.neoforge;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.neoforged.api.distmarker.Dist;
@@ -13,6 +15,8 @@ import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
+import net.neoforged.neoforge.client.settings.KeyConflictContext;
+import net.neoforged.neoforge.client.settings.KeyModifier;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 //? if <26.1
@@ -54,6 +58,13 @@ public final class AlmightyNeoForgeClient {
                 /*net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new UiPayload(message));
                 *///?} else
                 PacketDistributor.sendToServer(new UiPayload(message));
+            }
+
+            @Override
+            public boolean takes(KeyMapping mapping, InputConstants.Key key, boolean now) {
+                var context = mapping.getKeyConflictContext();
+                return key.equals(mapping.getKey()) && context != KeyConflictContext.GUI
+                        && (mapping.getKeyModifier() == KeyModifier.NONE || now && mapping.getKeyModifier().isActive(context));
             }
         });
         modBus.addListener((RegisterKeyMappingsEvent e) -> {

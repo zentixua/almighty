@@ -333,6 +333,55 @@ final class BoxTest {
     void memoryEndsAtItsLimit() {
         ends("out of memory", "const a = []; for (;;) a.push(new Array(1000).fill(1.5))");
         ends("out of memory", "'x'.repeat(1 << 24) + 'y'.repeat(1 << 24)");
+        // Little by little, until not even an error fits.
+        for (String what : new String[]{"[i]", "() => i", "new Map()", "Promise.resolve(i)"}) {
+            ends("out of memory", "const a = []; setInterval(() => { for (let i = 0; i < 1000; i++) a.push(" + what + ") }, 1)");
+        }
+        ends("the program threw null, not an Error", "throw null");
+        // And none of it is kept: on Fabric the game holds an ended program's listeners, and they its box, for the session.
+        Run r = new Run("on('x', () => 0)");
+        r.until(r.box::running);
+        assertTrue(r.box.memory != null);
+        r.box.stop("stopped");
+        r.until(() -> r.box.memory == null);
+    }
+
+    /** A program that hears every frame gets an object with each: those not let go yet leave room for the program's own. */
+    @Test
+    void theObjectsOfEveryFrameFit() throws Exception {
+        String js;
+        try (var in = Box.class.getResourceAsStream("/assets/almighty/client/game.js")) {
+            js = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String code = """
+                const own = new Uint8Array(6 << 20)
+                let n = 0
+                const i = setInterval(() => {
+                  for (let k = 0; k < 50; k++) { const e = game('x'); e.a(); e.b(); e.c(); e.d(); e.e(); e.f() }
+                  if ((n += 50) > %d) { clearInterval(i); emit(own.length) }
+                }, 1)""".formatted(2 * Box.MAX_HANDLES);
+        Run r = new Run(code, List.of(b -> new BoxPart() {
+            @Override
+            public String name() {
+                return "game";
+            }
+
+            @Override
+            public String js() {
+                return js;
+            }
+
+            @Override
+            public Object call(String op, List<Object> args) {
+                return op.equals("get") ? java.util.Map.of("method", true) : op.equals("class") ? new Object() : null;
+            }
+
+            @Override
+            public void close() {}
+        }));
+        r.until(() -> !r.emitted.isEmpty() || r.box.ended() != null);
+        assertNull(r.box.ended());
+        r.box.stop("stopped");
     }
 
     @Test
@@ -386,6 +435,11 @@ final class BoxTest {
         }
         assertTrue(slow.box.ended().contains("waited too long"), slow.box.ended());
         assertNull(f.call(), "after its end a function answers nothing");
+    }
+
+    @Test
+    void aProgramWithoutAPageMeasuresTime() {
+        assertEquals("true", new Run("const t = performance.now(); await new Promise(ok => setTimeout(ok, 20)); return t >= 0 && performance.now() - t >= 19").result());
     }
 
     @Test

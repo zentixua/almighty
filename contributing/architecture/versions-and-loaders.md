@@ -50,20 +50,20 @@ with the number of failed tests, as NeoForge's.
 CI (GitHub Actions, `build.yml`) has a short build and a full one. The **short** one checks every PR, draft or not, and every push to
 `main`: first the plan with the toolkit's quick checks, then side by side the GM host's build and tests on Linux, two nodes with
 unit tests and GameTests (the oldest NeoForge and the newest Fabric), and the job "Other nodes", which compiles the other five
-with their GameTests and runs their unit tests. The plan leaves out what the change cannot touch: the nodes, when it changes only files the Gradle
+with their GameTests and runs their unit tests, but the slow ones tagged `same-everywhere`. The plan leaves out what the change cannot touch: the nodes, when it changes only files the Gradle
 build never reads (the pattern in `plan` is the list: docs but not the reference pages, `mcp/`, `plugin/`, `tools/`, `scripts/`,
 `.claude/`, top-level `*.md` but not `NOTICE.md`, issue and PR templates, `.github/scripts/`, the publish workflow; renames count
 both paths); the host, when it changes nothing the host reads (`mcp/`, `plugin/`, its docs page, the licence, `gradle.properties`,
-the workflow); the real clients of the two nodes (`scripts/check_dev_runs.sh`), unless it changes the client part, its web engine
-or their tests. The required check is "Сборка и тесты", which waits for all of them.
+the workflow); the real clients of the two nodes (`scripts/check_dev_runs.sh`), unless it changes the client part, its web engine, their tests,
+a mixin or a Gradle file. The required check is "Сборка и тесты", which waits for all of them.
 The **full** one checks every node with GameTests and real clients, and the GM host packed, installed and on Windows and macOS: every night
-when `main` changed (a red night opens the issue "The nightly build failed"), for a release, and by a manual run of `build` on any
+(a red night opens the issue "The nightly build failed"), for a release, and by a manual run of `build` on any
 branch: run it by hand before merging a change that a game version or a loader answers differently (platform code, mixins, a new node).
 Only it leaves artifacts, `almighty-<node>` with each node's jar. What a PR therefore does not see: a GameTest that fails on another node alone,
 a client broken by a change outside the client part, a host fault on Windows or macOS alone, a broken package of the host.
 The account's runners are few and shared with its other repositories, so a job that others wait for costs a wait of its own.
 Gradle's caches (one for each of the two nodes, one for the others together) and the game's assets per game version are written by a
-push to `main` or a full build that finds none for its Gradle files, and read by PRs; a branch with PRs of its own gets them by a manual run.
+push to `main` that finds none for its Gradle files, and read by PRs; a full build writes them too, all but the one for the others together.
 All must fit GitHub's 10 GB per repository, or they evict each other. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge
 into `main` and manually run `build` on `main` with `release=true`; after the checks the load gate runs (job
 "Нагрузочный тест": the release's NeoForge 1.21.1 jar on a real server, the GM host with stub minds, 10/50/100 bot

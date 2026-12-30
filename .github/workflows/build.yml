@@ -25,9 +25,10 @@ on:
         type: boolean
         default: false
 
-# A push cancels the previous build of that branch; a full build has its own group, unaffected by pushes to main.
+# A push cancels the previous build of its pull request. Every push to main is built to its end: the short build looks at
+# that push's own changes only, so a later one does not stand in for it.
 concurrency:
-  group: ${{ contains(fromJSON('["push", "pull_request"]'), github.event_name) && format('build-{0}', github.ref) || format('full-{0}', github.run_id) }}
+  group: ${{ github.event_name == 'pull_request' && format('build-{0}', github.ref) || format('run-{0}', github.run_id) }}
   cancel-in-progress: true
 
 permissions:
@@ -35,8 +36,8 @@ permissions:
 
 jobs:
   # What to build. A change of files the Gradle build never reads (docs, the Python and Node tools, the plugin, agent
-  # files) skips the nodes, one of nothing the host reads skips the host; a manual run builds everything, and so does the
-  # night unless main stood still. The quick checks of the Python tools and generated files follow in the same job: the
+  # files) skips the nodes, one of nothing the host reads skips the host; a night, a manual run and a release build
+  # everything. The quick checks of the Python tools and generated files follow in the same job: the
   # account's runners are few and shared, so each job in a row is one more wait for one.
   plan:
     name: Plan and toolkit
@@ -66,9 +67,7 @@ jobs:
           nodes=$(ls versions | sort -V)
           own=$(grep -m1 neoforge <<< "$nodes"; grep fabric <<< "$nodes" | tail -n1)
           touch "$RUNNER_TEMP/changed"
-          if [ "$EVENT" = schedule ]; then
-            if [ $(($(date +%s) - $(git log -1 --format=%ct))) -gt 90000 ]; then mod=false host=false; fi
-          elif [ "$EVENT" != workflow_dispatch ]; then
+          if [ "$EVENT" = push ] || [ "$EVENT" = pull_request ]; then
             full=false
             others=$(grep -vxF "$own" <<< "$nodes" | paste -sd ' ')
             nodes=$own
@@ -83,8 +82,9 @@ jobs:
             # script that starts the development server and client in the node jobs, with the programs it runs there.
             outside='^(docs/|contributing/|publish/|mcp/|plugin/|tools/|scripts/|\.claude/|\.github/scripts/|\.github/ISSUE_TEMPLATE/|\.github/PULL_REQUEST_TEMPLATE\.md$|\.github/workflows/(publish|docs)\.yml$|\.markdownlint-cli2\.jsonc$|lychee\.toml$|[^/]+\.md$)'
             inside='^(docs/(ru/)?reference/|NOTICE\.md$|scripts/check_dev_runs\.sh$|tools/client/)'
-            # The client part, its web engine and their tests on a real client.
-            clients='^(src/main/java/ua/zentix/almighty/client/|src/clienttest/|web/|scripts/check_dev_runs\.sh$|tools/client/)'
+            # The client part, its web engine and their tests on a real client; every mixin, as GameTest applies none of the
+            # client's; the Gradle files, which choose the libraries a client gets.
+            clients='^(src/.*([Cc]lient|[Mm]ixin)|web/|scripts/check_dev_runs\.sh$|tools/client/|[^/]+\.gradle$|gradle|versions/)'
             # What the host's build and tests read: its folder, the plugin and the licence it packs, the version, and the
             # owner's page whose commands the box check runs.
             hosts='^(mcp/|plugin/|LICENSE$|gradle\.properties$|docs/install/gm-host\.md$|\.github/workflows/build\.yml$)'
@@ -250,8 +250,8 @@ jobs:
       # Gradle's cache (dependencies, the prepared game, the build cache): one for each node a pull request runs GameTest
       # on, one for all the others together, which the full build reads too. The game's assets, for real clients alone: one
       # for both loaders of a version, which NeoForm Runtime and Loom keep in folders of their own (links to one here).
-      # Written only when their keys are new, by a push to main or a full build; a pull request reads those of its base
-      # and of main. All must stay inside the repository's 10 GB, or they evict each other: so setup-gradle's own, 3 GB a
+      # Written only when their keys are new, by a push to main or a full build (the others' by a push to main alone); a pull
+      # request reads those of its base and of main. All must stay inside the repository's 10 GB, or they evict each other: so setup-gradle's own, 3 GB a
       # node and written anew on every push, stays off.
       - uses: gradle/actions/setup-gradle@v5
         with:
@@ -310,8 +310,9 @@ jobs:
         if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         run: |
           if [ ${{ steps.keys.outputs.gradle }} != others ] && ls versions/${{ matrix.node }}/build/libs/*.jar; then echo "gradle=true" >> "$GITHUB_OUTPUT"; fi
-          cd ~/mc-assets && jq -r '.objects[].hash | "objects/\(.[0:2])/\(.)"' indexes/*.json | xargs ls > /dev/null
+          cd ~/mc-assets && ls indexes/*.json && jq -r '.objects[].hash | "objects/\(.[0:2])/\(.)"' indexes/*.json | xargs ls > /dev/null
           echo "assets=true" >> "$GITHUB_OUTPUT"
+        shell: bash
         continue-on-error: true
       - uses: actions/cache/save@v5
         if: ${{ !cancelled() && steps.whole.outputs.gradle == 'true' && steps.gradle.outputs.cache-hit != 'true' }}
@@ -347,8 +348,9 @@ jobs:
           if-no-files-found: ignore
 
   # The nodes without a GameTest of their own in the short build: what one source gets wrong for a game version or a loader
-  # shows when it is compiled there (-Xlint:all, the GameTests too) and in the unit tests. All on one runner: each alone
-  # would spend more on waiting for a runner, its caches and Gradle's start than on the node.
+  # shows when it is compiled there (-Xlint:all, the GameTests too) and in the unit tests (but the few slow ones tagged
+  # "same-everywhere", which touch no game class). All on one runner: each alone would spend more on waiting for a runner,
+  # its caches and Gradle's start than on the node.
   others:
     name: Other nodes
     needs: plan
@@ -375,7 +377,7 @@ jobs:
       - name: Build and unit tests
         run: |
           tasks=(); for n in ${{ needs.plan.outputs.others }}; do tasks+=(":$n:build" ":$n:devtestClasses"); done
-          ./gradlew "${tasks[@]}" --continue --configuration-cache -Dorg.gradle.configureondemand=true --console=plain
+          ./gradlew "${tasks[@]}" -Pshort --continue --configuration-cache -Dorg.gradle.configureondemand=true --console=plain
       - uses: actions/cache/save@v5
         if: ${{ github.event_name != 'pull_request' && steps.gradle.outputs.cache-hit != 'true' }}
         with:
@@ -390,14 +392,12 @@ jobs:
           if-no-files-found: ignore
 
   # One required check for branch protection, whatever was built: a job may be skipped only when the plan says so. macOS is
-  # left out, see there. A red night goes into an issue: nobody watches it.
+  # left out, see there.
   checks:
     name: Сборка и тесты
     needs: [plan, host, windows, build, others]
     if: always()
     runs-on: ubuntu-latest
-    permissions:
-      issues: write
     steps:
       - env:
           FULL: ${{ needs.plan.outputs.full }}
@@ -414,15 +414,23 @@ jobs:
           }
           short=true; [ "$FULL" = false ] || short=false
           ran plan && ran host "$HOST" && ran windows "$HOST" "$FULL" && ran build "$MOD" && ran others "$MOD" "$short"
-      - name: Open the night's issue
-        if: failure() && github.event_name == 'schedule'
-        env:
+
+  # A red night goes into an issue: nobody watches it.
+  night:
+    name: Night's issue
+    needs: [checks, macos]
+    if: ${{ always() && github.event_name == 'schedule' && (needs.checks.result != 'success' || needs.macos.result != 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           title="The nightly build failed"
-          [ -n "$(gh issue list --state open --search "in:title \"$title\"" --json number -q '.[0].number // empty')" ] ||
-            gh issue create --title "$title" --body "https://github.com/$GH_REPO/actions/runs/${{ github.run_id }}"
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number -q '.[0].number // empty')
+          [ -n "$open" ] || gh issue create --title "$title" --body "https://github.com/$GH_REPO/actions/runs/${{ github.run_id }}"
 
   # The release load gate (VISION: a load test with bot players on every release measures the scale axis against the
   # last release; tools/live/README.md, "Release load gate"): the release's own NeoForge 1.21.1 jar on a real dedicated

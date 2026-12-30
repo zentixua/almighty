@@ -21,14 +21,14 @@ class CatalogTest {
         List<Catalog.Entry> out = Catalog.configEntries(values);
         assertEquals(3, out.size());
         for (Catalog.Entry e : out) {
-            String value = e.show().get("value").getAsString();
+            String value = e.show(true).get("value").getAsString();
             switch (e.id()) {
                 case "mymod:discord.bot_token" -> assertEquals("(hidden: looks like a secret)", value);
                 case "mymod:discord.channel" -> assertEquals("general", value);
                 case "mymod:port" -> assertEquals("25565", value);
                 default -> throw new AssertionError(e.id());
             }
-            assertFalse(e.show().toString().contains("s3cr3t"));
+            assertFalse(e.show(true).toString().contains("s3cr3t"));
         }
     }
 

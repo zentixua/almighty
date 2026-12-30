@@ -219,7 +219,7 @@ final class PolicyCommands {
 
     /** {@code /almighty script approve|revoke <name>}: pin the file's hash (it runs by name until it changes) or drop it. */
     static int script(GmServer gm, CommandSourceStack source, String name, boolean approve) {
-        String why = gm.files().approve(name, approve);
+        String why = gm.files().scripts().approve(name, approve);
         gm.audit().owner(source.getTextName(), approve ? "script approve" : "script revoke", name + (why == null ? "" : ": " + why));
         if (why != null) {
             source.sendFailure(Component.literal(why));
@@ -232,7 +232,7 @@ final class PolicyCommands {
 
     static int scripts(GmServer gm, CommandSourceStack source) {
         try {
-            var list = gm.files().approvedList();
+            var list = gm.files().scripts().list();
             source.sendSuccess(() -> Component.literal(list.isEmpty() ? "No approved scripts" : "Approved scripts: " + list), false);
             return list.size();
         } catch (IOException e) {

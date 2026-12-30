@@ -17,6 +17,7 @@ import java.util.List;
 public final class ProgramsScreen extends Screen {
     private static final int BUTTON = 150, STEP = 22;
     private final Screen parent;
+    private List<String> shown = List.of();
 
     private ProgramsScreen(Screen parent) {
         super(Component.translatable("almighty.programs.title"));
@@ -40,18 +41,21 @@ public final class ProgramsScreen extends Screen {
                     ClientConfig.PROGRAMS.set(on);
                     ClientConfig.save.run();
                 }));
-        List<String> names = Programs.names();
+        List<String> names = shown = Programs.names();
         for (int i = 0; i < names.size(); i++) {
             String name = names.get(i);
-            Button stop = Button.builder(Component.translatable("almighty.programs.stop", name), b -> {
-                Programs.stopped(name);
-                rebuildWidgets();
-            }).bounds(x + i % 2 * (BUTTON + 4), y + STEP * (1 + i / 2), BUTTON, 20).build();
+            Button stop = Button.builder(Component.translatable("almighty.programs.stop", name), b -> Programs.stopped(name)).bounds(x + i % 2 * (BUTTON + 4), y + STEP * (1 + i / 2), BUTTON, 20).build();
             stop.setTooltip(Tooltip.create(Component.literal(name)));
             addRenderableWidget(stop);
         }
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose())
                 .bounds(width / 2 - BUTTON / 2, y + STEP * (1 + Programs.MAX / 2) + 4, BUTTON, 20).build());
+    }
+
+    /** A program started or ended meanwhile: the list says so. */
+    @Override
+    public void tick() {
+        if (!shown.equals(Programs.names())) rebuildWidgets();
     }
 
     @Override

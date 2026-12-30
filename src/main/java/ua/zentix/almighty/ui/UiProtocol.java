@@ -69,7 +69,7 @@ public final class UiProtocol {
     public static final String STATE_RUNNING = "running", STATE_ENDED = "ended";
     /** Longest message in pieces, characters: a program with its data to a client, and what a client may send back. */
     public static final int MAX_TO_CLIENT = 1 << 20, MAX_TO_SERVER = 1 << 18;
-    /** Deepest nesting of a message: Gson writes and copies by recursion, so a deeper one could end the thread that handles it. */
+    /** Deepest nesting of what is read ({@link #json}): Gson writes and copies by recursion, so a deeper one could end the thread that handles it. */
     public static final int MAX_DEPTH = 100;
     /** {@code ask}'s {@code via}: spoken (voice) or written in the long-text box. */
     public static final String VIA_VOICE = "voice", VIA_BOX = "box";
@@ -111,13 +111,7 @@ public final class UiProtocol {
     }
 
     private static Message read(String text) throws Malformed {
-        if (tooDeep(text)) throw new Malformed("nested too deep");
-        JsonElement root;
-        try {
-            root = JsonParser.parseString(text);
-        } catch (JsonParseException | IllegalStateException e) {
-            throw new Malformed("not JSON");
-        }
+        JsonElement root = json(text);
         if (root == null || !root.isJsonObject()) throw new Malformed("not an object");
         JsonObject o = root.getAsJsonObject();
         JsonElement type = o.get("type");
@@ -127,23 +121,43 @@ public final class UiProtocol {
         return new Message(type.getAsString(), o);
     }
 
-    /** Whether brackets in this JSON text nest over {@link #MAX_DEPTH} deep. */
-    public static boolean tooDeep(String json) {
-        boolean quoted = false;
-        for (int i = 0, depth = 0; i < json.length(); i++) {
-            char c = json.charAt(i);
-            if (quoted) {
-                if (c == '\\') i++;
-                else if (c == '"') quoted = false;
-            } else if (c == '"') {
-                quoted = true;
-            } else if (c == '[' || c == '{') {
-                if (++depth > MAX_DEPTH) return true;
-            } else if (c == ']' || c == '}') {
-                depth--;
-            }
+    /**
+     * Reads JSON that may come from a hostile side: strictly, and nested at most {@link #MAX_DEPTH} deep. The depth is counted
+     * on the parser's own tokens before anything is built; {@link JsonParser} alone is lenient and has no bound.
+     */
+    public static JsonElement json(String text) throws Malformed {
+        try (com.google.gson.stream.JsonReader in = new com.google.gson.stream.JsonReader(new java.io.StringReader(text))) {
+            int depth = 0;
+            do {
+                switch (in.peek()) {
+                    case BEGIN_ARRAY -> {
+                        in.beginArray();
+                        depth++;
+                    }
+                    case BEGIN_OBJECT -> {
+                        in.beginObject();
+                        depth++;
+                    }
+                    case END_ARRAY -> {
+                        in.endArray();
+                        depth--;
+                    }
+                    case END_OBJECT -> {
+                        in.endObject();
+                        depth--;
+                    }
+                    case NAME -> in.nextName();
+                    case BOOLEAN -> in.nextBoolean();
+                    case NULL -> in.nextNull();
+                    default -> in.nextString();
+                }
+                if (depth > MAX_DEPTH) throw new Malformed("nested too deep");
+            } while (depth > 0);
+            if (in.peek() != com.google.gson.stream.JsonToken.END_DOCUMENT) throw new Malformed("not JSON");
+            return JsonParser.parseString(text);
+        } catch (java.io.IOException | JsonParseException | IllegalStateException e) {
+            throw new Malformed("not JSON");
         }
-        return false;
     }
 
     /** A piece with more to come, and the last piece: a payload's first character. A whole message begins with its brace. */

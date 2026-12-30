@@ -81,7 +81,13 @@ public final class AlmightyNeoForgeClient {
         bus.addListener((ClientPlayerNetworkEvent.LoggingIn e) -> AlmightyClient.joined());
         bus.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> AlmightyClient.left());
         bus.addListener((net.neoforged.neoforge.client.event.RenderFrameEvent.Pre e) -> Programs.frame());
-        bus.addListener((ScreenEvent.Init.Pre e) -> Programs.opening(e.getScreen()));
+        bus.addListener((ScreenEvent.Opening e) -> Programs.opening(e.getNewScreen()));
+        //? if <26.1 {
+        // The first to hear it, and also when another listener stops it.
+        bus.addListener(net.neoforged.bus.api.EventPriority.HIGHEST, true, (ScreenEvent.KeyPressed.Pre e) -> {
+            if (e.getKeyCode() == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE) Programs.escapePressed();
+        });
+        //?}
         bus.addListener((ScreenEvent.Init.Post e) -> {
             if (!(e.getScreen() instanceof PauseScreen)) return;
             var button = ProgramsScreen.button(e.getScreen());

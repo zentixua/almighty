@@ -9,7 +9,7 @@ import { query, type Options, type SpawnedProcess } from '@anthropic-ai/claude-a
 import { Bridge } from '../src/bridge.js';
 import { askClaudeCode, mindSettings, readable } from '../src/claude-code.js';
 import { defaults, type Config } from '../src/config.js';
-import { boxEnv, prepareDirs } from '../src/box.js';
+import { boxEnv } from '../src/box.js';
 import { Host, type Boxes } from '../src/host.js';
 import type { QueryFn } from '../src/mind.js';
 import type { Delivery } from '../src/protocol.js';
@@ -48,7 +48,7 @@ async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Reco
     const host = new Host({ ...defaults(), url: bridge.url, state_dir: store.dir, poll_wait_s: 1, plugin_dir: PLUGIN, ...cfg }, new Bridge(bridge.url, 'host-token'), claude, store,
       Date.now, boxes?.(model));
     const loop = host.run();
-    return { host, stop: async () => { await host.shutdown(); await loop.catch(() => {}); await store.close(); } };
+    return { host, stop: async () => { await host.shutdown(); bridge.wake(); await loop.catch(() => {}); await store.close(); } };
   };
   let running = start(store);
   cleanup.push(async () => {
@@ -227,26 +227,39 @@ test('a mind moved from Sonnet to an overloaded model gets Sonnet as its stand-i
   assert.equal(log(dir).filter(e => e.kind === 'mind_start').length, 1);
 });
 
-test('a new connection to the bridge waits for the calls that run, a subagent\'s too', async () => {
-  for (const sub of [false, true]) {
-    const say = { tools: [{ name: 'mcp__almighty__say', input: { text: 'x' } }] };
-    const { model, bridge, host, dir, acked } = await setup(r => {
-      if (results(r).length) return { text: 'ok' };
-      return sub && said(r).includes('delivery d1') ? { tools: [{ name: 'Agent', input: { description: 'h', prompt: 'help', subagent_type: 'general-purpose', run_in_background: true } }] } : say;
-    });
-    bridge.callMs = 1500;
-    bridge.push(line('d1', 'work'));
-    await waitFor(() => bridge.of('tools/call').length === 1, 'the call', SLOW);
-    const before = bridge.of('initialize').length;
-    assert.equal(await host.minds.get('alex')!.reconnect(), true);
-    assert.equal(bridge.of('initialize').length, before + 1, 'connected again');
-    await acked('d1');
-    await waitFor(() => host.minds.get('alex')!.idle && !host.minds.get('alex')!.busy, 'rest', SLOW);
-    const all = model.requests.flatMap(results).join(' ');
-    assert.doesNotMatch(all, /connection closed/i, sub ? 'a subagent\'s call' : 'the mind\'s call');
-    assert.equal(bridge.of('tools/call').length, 1);
-    assert.ok(!log(dir).some(e => e.kind === 'reconnect_error'));
-  }
+// Claude Code calls a server that came back by itself, but keeps the list of tools it read when it connected. When it
+// reads the list anew by itself, `Mind.reconnect` can go (#849).
+test('after a restart of the server a session has the tools it now offers, in the same process', async () => {
+  const { model, bridge, dir, acked } = await setup(r => (said(r).includes('delivery d2') && !results(r).length ? { tools: [{ name: 'mcp__almighty__fresh', input: {} }] } : undefined));
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  await bridge.gap(() => bridge.tools.push('fresh'));
+  bridge.push(line('d2', 'use the new one'));
+  await acked('d2');
+  assert.deepEqual(model.requests.at(-1)!.tools!.map(t => t.name).filter(n => n.startsWith('mcp__')).sort(), ['mcp__almighty__fresh', 'mcp__almighty__say']);
+  assert.equal(bridge.of('tools/call')[0].name, 'fresh');
+  assert.equal(log(dir).filter(e => e.kind === 'mind_start').length, 1);
+});
+
+test('big work handed to a fork: it knows the conversation, acts in a scope of its own, and the next line is answered while it thinks', async () => {
+  const { model, bridge, host, acked } = await setup(r => {
+    const fork = said(r).includes('Your directive: Build it.');
+    if (fork) return results(r).length > 1 ? { text: 'built' } : { tools: [{ name: 'mcp__almighty__say', input: { text: 'plan' } }], delay: 4000 };
+    if (said(r).includes('delivery d2')) return { text: 'evening' };
+    return results(r).length ? { text: 'on it' } : { tools: [{ name: 'Agent', input: { description: 'a tower', prompt: 'Build it.', subagent_type: 'fork' } }] };
+  });
+  bridge.push(line('d1', 'a tower of birch'));
+  await acked('d1');
+  assert.match(JSON.stringify(model.requests[0].system), /subagent_type: \\"fork\\"/, 'the mind is told of it');
+  assert.ok(host.minds.get('alex')!.tasks.length, 'the fork works');
+  bridge.push(line('d2', 'what time is it?'));
+  await acked('d2');
+  assert.equal(bridge.of('host.ack')[1].reply, 'evening');
+  assert.equal(bridge.of('tools/call').length, 0, 'answered while the fork still thought');
+  await waitFor(() => bridge.of('tools/call').length === 1, 'the fork\'s call', SLOW);
+  assert.match(bridge.of('tools/call')[0].arguments.scope, /^mind:alex\/fork-/);
+  assert.ok(said(model.holding('Your directive: Build it.')[0]).includes('a tower of birch'), 'the person\'s own words, with no brief');
+  await waitFor(() => !host.minds.get('alex')!.busy, 'rest', SLOW);
 });
 
 test('a new model, effort and token reach the running session', async () => {
@@ -267,7 +280,7 @@ test('a new model, effort and token reach the running session', async () => {
 const unwalled = (env: NodeJS.ProcessEnv) => (model: FakeModel): Boxes => ({
   ok: true, auth: modelAuth({ ...env, ANTHROPIC_BASE_URL: model.url }),
   spawner: b => o => spawn(o.command, o.args, { cwd: o.cwd, signal: o.signal, stdio: ['pipe', 'pipe', 'pipe'],
-    env: boxEnv(prepareDirs(b.cfg.state_dir, b.mind), b.relayPort, b.relayKey, b.credential, o.env) }) as unknown as SpawnedProcess,
+    env: boxEnv(b.dirs, b.relayPort, b.relayKey, b.credential, o.env) }) as unknown as SpawnedProcess,
 });
 
 test('the owner\'s chain of stand-ins is the one used, in its order, boxed or not; the mind\'s own model in it is passed over', async () => {

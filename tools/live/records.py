@@ -53,9 +53,10 @@ def iso_ms(s):
 
 
 def mind_of(cwd):
-    """The mind a working directory belongs to: state_dir/minds/<mind>/work."""
+    """The mind a working directory belongs to: state_dir/minds/<mind>.<id>/work."""
     cwd = (cwd or "").rstrip("/")
-    return os.path.basename(os.path.dirname(cwd)) if os.path.basename(cwd) == "work" else os.path.basename(cwd)
+    folder = os.path.dirname(cwd) if os.path.basename(cwd) == "work" else cwd
+    return os.path.basename(folder).split(".")[0]
 
 
 def project_key(path):

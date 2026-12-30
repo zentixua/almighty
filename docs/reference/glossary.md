@@ -43,7 +43,7 @@ word for each.
 | undo | Reverting a change: only positions that still hold what it put there go back (`/gm undo`, `/almighty undo`). |
 | verified player | A player whose identity the server trusts (`identity` in `policy.toml`): by default a Mojang account on an online-mode server. |
 | worker | One parallel run on an agent's token, named by `X-Almighty-Worker`; call limits count per worker. |
-| worker helper | The Almighty plugin's background subagent `worker` that a mind hands long work to. |
+| worker helper | The Almighty plugin's background subagent `worker`: a mind hands it long work that wants another model or effort; other long work goes to a fork, a background copy of the mind that knows the conversation. |
 | zone | A box of the world in `policy.toml` (`[zones.<name>]`) where capabilities are refused, or the agent allowed more. |
 
 See also: [Commands](commands.md) · [Configuration](configuration.md) · [`policy.toml`](policy.md) ·

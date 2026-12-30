@@ -1,4 +1,4 @@
-// A scope per subagent (game 07.12): a mind's subagents call the bridge with the mind's one token, so for the server
+// A scope per subagent: a mind's subagents call the bridge with the mind's one token, so for the server
 // they are one principal with one current scope. Workers that each `scope open` moved it for all of them, and
 // stopping one worker (`TaskStop`) left its server work running. The host knows each subagent (the SDK's hooks carry
 // `agent_id`), so it stamps each subagent's bridge call with a scope of its own, a child of the mind's current scope,
@@ -155,7 +155,7 @@ export class Subscopes {
         if (!path) this.log('subagent_scope_shared', { agent: agentId, scope: current, why: `${MAX_DEPTH} levels deep` });
         return path;
       }).catch(e => {
-        // Without its own scope the subagent acts in the mind's current one (as before game 07.12); said in the log.
+        // Without its own scope the subagent acts in the mind's current one; said in the log.
         this.log('subagent_scope_unknown', { agent: agentId, error: String(e).slice(0, 300) });
         this.paths.delete(agentId);
         return undefined;

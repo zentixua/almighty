@@ -63,6 +63,18 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Undo takes back what `/place template` built, chests that stood there included. The template's entities stay.
 - A chest nobody has opened yet spills no loot when the game master's `fill`, `setblock` or `/place template` replaces
   it, so after an undo its loot is there once, not twice.
+- **The owner's rules mean the same while the owner is away.** A rule made at an owner's request runs its commands as
+  that owner from where they left, as everyone else's rules do; it used to run them as the game master at the event's
+  place or the world spawn. Check your existing rules: one that counted on `~` being the event's place, which was so
+  only while you were offline, now needs the event's own dimension and coordinates in the command
+  ([how](../develop/scripts.md#rules)). One that would act on someone else in your stead (`@p`) waits until you are
+  back; with a permission plugin, your rules' commands wait after every restart until you have joined once, so keep a
+  nightly restart or an announcement in a rule file. Rule files, and rules nobody asked for, run as the game master at
+  the event's place as before ([While the player is away](../features/scripts-and-rules.md#while-the-player-is-away)).
+- A player can no longer have the game master stop, pause or resume what it runs for somebody else, or change its
+  budget, by naming its scope: that needs `almighty.undo.any`, as removing one job, rule or bot does. Whoever a game
+  was opened for still ends all of it, and so does the agent that opened it ([Who may use
+  it](../features/games.md#who-may-use-it)).
 - **A script can be a file.** The game master writes a script once and runs it by its path (`script {path, version,
   args}`) with other values each time, instead of sending the whole text again. A file somebody changed since that version
   does not run. The audit names the file and its version.
@@ -89,3 +101,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   for longer than that, undoing an old change of a file may say that its earlier text is gone. Changing only who may
   read a file keeps the note that it was written in another world.
 - After a crash that left the newest file of the server's log unreadable, new events no longer go into that file.
+- A rule that fills an event's place into its command works beyond ten million blocks too: `{entity.pos.0}` no longer
+  comes out as `1.2E7`, which no command takes.

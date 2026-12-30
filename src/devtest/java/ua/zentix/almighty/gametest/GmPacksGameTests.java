@@ -396,13 +396,13 @@ public final class GmPacksGameTests {
         java.nio.file.Files.createDirectories(file.getParent());
         java.nio.file.Files.writeString(file, "[gm.call('file', [action: 'write', path: 'packs/e66-approved', "
                 + "text: '{\"players\":\"all\",\"required\":true,\"files\":{\"a.txt\":\"x\"}}']).name, requester]");
-        check(gm.files().approve("e66-approved", true) == null, "approved");
+        check(gm.files().scripts().approve("e66-approved", true) == null, "approved");
         String at = ticket(h, gm, admin, "run it");
         check(status(gm, params("{\"action\":\"add\",\"name\":\"e66-no\",\"players\":\"all\",\"required\":true,\"files\":{\"a.txt\":\"x\"},\"for\":\"" + at + "\"}")) == 403,
                 "the admin alone may not require a pack");
         var run = gm.dispatch().invoke(GM, "script", params("{\"name\":\"e66-approved\",\"for\":\"" + at + "\"}"));
         Runnable restore = () -> {
-            gm.files().approve("e66-approved", false);
+            gm.files().scripts().approve("e66-approved", false);
             gm.roles().set(id, "pk-approved", null, null, Role.OWNER, "test");
             try {
                 java.nio.file.Files.deleteIfExists(file);

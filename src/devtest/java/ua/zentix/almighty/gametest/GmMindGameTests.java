@@ -240,7 +240,7 @@ public final class GmMindGameTests {
      * with the job named; one a call waited for gives none, a script's crowd of builds gives the script's end and at most
      * the last build that outlived it, and a mind that was stopped or closed while its build ran gets none.
      */
-    @GameTest(template = "floor", batch = "gm_mind_job_end", timeoutTicks = 30_000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_mind_job_end", timeoutTicks = 30_000, skyAccess = true)
     public static void aJobThatEndsUnheardTellsItsMind(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         String[] names = {"mt-unheard", "mt-heard", "mt-crowd", "mt-halted", "mt-gone"};

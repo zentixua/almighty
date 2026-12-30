@@ -1,17 +1,19 @@
-# GM toolkit (Python, Node) and, side by side, for every Stonecutter node (versions/<node>: game version and loader)
-# the mod build, unit tests and GameTest; one jar per node in the artifacts. Manual run on main with release=true: the checks, the
+# The quick checks (Python tools, generated files), then side by side the GM host and, for every Stonecutter node
+# (versions/<node>: game version and loader), the mod build, unit tests and GameTest; one jar per node in the artifacts. Manual run on main with release=true: the checks, the
 # load gate (stub minds, 10/50/100 bot players and 10 with the host killed; against the last release's gate file),
 # then a GitHub release v<mod_version> with every node's jar, the GM host (the npm package
-# almighty-gm-host-<mod_version>.tgz, packed by the toolkit job), the gate file and notes from
+# almighty-gm-host-<mod_version>.tgz, packed by the host job), the gate file and notes from
 # docs/releases/<mod_version>.md followed by the gate's table. The live measurement with real models (tools/live
 # checks 1-6) is a manual release step, not a job: it costs money.
 name: build
 
-# Each commit is checked once: branches via pull_request (which decides merging), main via push.
+# Each commit is checked once: branches via pull_request (which decides merging), main via push. A draft builds one node
+# per loader, the oldest and the newest game; marking it ready builds every node, and only then the required check exists.
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       release:
@@ -28,16 +30,19 @@ permissions:
   contents: read
 
 jobs:
-  # What to build: the node list, and whether the mod needs building at all. A pull request that touches only files
-  # the Gradle build never reads (docs, the Python and Node tools, the plugin, agent files) skips the node jobs, and
-  # "Сборка и тесты" passes on the toolkit alone; any other file, a push to main and a manual run build every node.
+  # What to build: the node list, and whether the mod and the GM host need building at all. A pull request that touches
+  # only files the Gradle build never reads (docs, the Python and Node tools, the plugin, agent files) skips the node
+  # jobs, one that touches nothing the host reads skips the host's; a push to main and a manual run build everything.
+  # The quick checks of the Python tools and generated files follow in the same job: the account's runners are few and shared,
+  # so each job in a row is one more wait for one.
   plan:
-    name: Plan
+    name: Plan and toolkit
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       nodes: ${{ steps.plan.outputs.nodes }}
       mod: ${{ steps.plan.outputs.mod }}
+      host: ${{ steps.plan.outputs.host }}
     steps:
       # Depth 2: a pull request's merge commit and its first parent, the base it merges into.
       - uses: actions/checkout@v5
@@ -47,9 +52,12 @@ jobs:
         id: plan
         env:
           EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
-          echo "nodes=$(ls versions | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
-          mod=true
+          nodes=$(ls versions | sort -V)
+          if [ "$DRAFT" = true ]; then nodes=$(grep -m1 neoforge <<< "$nodes"; grep fabric <<< "$nodes" | tail -n1); fi
+          echo "nodes=$(jq -R . <<< "$nodes" | jq -sc .)" >> "$GITHUB_OUTPUT"
+          mod=true host=true
           if [ "$EVENT" = pull_request ]; then
             # Paths the Gradle build never reads (it reads settings.gradle, stonecutter.gradle, build.*.gradle,
             # gradle*, gradle/, src/, versions/ and LICENSE, which goes into the jar). Any other path builds, so a new
@@ -61,16 +69,15 @@ jobs:
             git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
             if [ -s "$RUNNER_TEMP/changed" ] && ! grep -Evq "$outside" "$RUNNER_TEMP/changed" \
               && ! grep -Eq "$inside" "$RUNNER_TEMP/changed"; then mod=false; fi
-            { echo "Mod build: $mod. Changed files:"; sed 's/^/- /' "$RUNNER_TEMP/changed"; } >> "$GITHUB_STEP_SUMMARY"
+            # What the host's build, tests and package read: its folder, the plugin and the licence it packs, the
+            # version, and the owner's page whose commands the box check runs.
+            if [ -s "$RUNNER_TEMP/changed" ] && ! grep -Eq \
+              '^(mcp/|plugin/|LICENSE$|gradle\.properties$|docs/install/gm-host\.md$|\.github/workflows/build\.yml$)' \
+              "$RUNNER_TEMP/changed"; then host=false; fi
+            { echo "Nodes: ${nodes//$'\n'/ }. Mod build: $mod. GM host: $host. Changed files:"; sed 's/^/- /' "$RUNNER_TEMP/changed"; } >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "mod=$mod" >> "$GITHUB_OUTPUT"
-
-  toolkit:
-    name: GM toolkit
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v5
+          echo "host=$host" >> "$GITHUB_OUTPUT"
 
       - name: Live measurement scores (tools/live)
         run: python3 -m unittest discover -s tools/live/tests
@@ -99,6 +106,14 @@ jobs:
       - name: MCP adapter syntax
         run: python3 -m py_compile mcp/almighty.py
 
+  host:
+    name: GM host
+    needs: plan
+    if: needs.plan.outputs.host == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -145,10 +160,10 @@ jobs:
           if-no-files-found: error
 
   # The GM host on Windows and macOS: its tests (what does not exist there, such as a box, is skipped with the reason
-  # beside it), then the very file the toolkit job packed, its first run in a real terminal included.
+  # beside it), then the very file the host job packed, its first run in a real terminal included.
   windows:
     name: GM host on Windows
-    needs: toolkit
+    needs: host
     runs-on: windows-latest
     timeout-minutes: 15
     defaults: &host-defaults
@@ -174,13 +189,14 @@ jobs:
   # red run here is still a fault to fix. Intel queued less, and the host has no code that depends on the processor.
   macos:
     name: GM host on macOS
-    needs: toolkit
+    needs: host
     runs-on: macos-15-intel
     timeout-minutes: 15
     defaults: *host-defaults
     steps: *host-steps
 
-  # Starts beside the toolkit, not after it: the nodes need only the plan.
+  # A node a job: both loaders of a game version on one runner took as long as on two, and starved the tests that count
+  # real time.
   build:
     name: ${{ matrix.node }}
     needs: plan
@@ -202,8 +218,34 @@ jobs:
             21
             25
 
-      # ~/.gradle (dependencies, the build cache, NeoForm's and Loom's Minecraft artifacts): written by main, read by PRs.
+      # Two caches per node, small enough for all seven to stay inside the repository's 10 GB: Gradle's (dependencies, the
+      # prepared game, the build cache) and the game's assets, one for both loaders of a version, which NeoForm Runtime
+      # and Loom keep in folders of their own (links to one here). Written only when their keys are new, by a push to main
+      # or a manual run on another branch; a pull request reads those of its base and of main. setup-gradle's own cache
+      # stays off: 3 GB a node, written anew on every push, they evicted each other, and a node was handed another's.
       - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-disabled: true
+      - name: Cache keys
+        id: keys
+        run: |
+          mkdir -p ~/mc-assets ~/.gradle/caches/neoformruntime ~/.gradle/caches/fabric-loom
+          ln -s ~/mc-assets ~/.gradle/caches/neoformruntime/assets
+          ln -s ~/mc-assets ~/.gradle/caches/fabric-loom/assets
+          echo "game=$(sed -n 's/^minecraft_version=//p' versions/${{ matrix.node }}/gradle.properties)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v5
+        id: gradle
+        with:
+          path: &gradle-cache |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ matrix.node }}-${{ hashFiles('*.gradle', 'gradle/**', 'gradle.properties', format('versions/{0}/gradle.properties', matrix.node)) }}
+          restore-keys: gradle-${{ matrix.node }}-
+      - uses: actions/cache/restore@v5
+        id: assets
+        with:
+          path: ~/mc-assets
+          key: mc-assets-${{ steps.keys.outputs.game }}
 
       # One Gradle run for the jar, the unit tests and GameTest: configured once, and with the configuration cache
       # Gradle runs independent tasks of one project side by side, so the unit tests run while the GameTest server
@@ -216,7 +258,7 @@ jobs:
         run: |
           ref=main
           if [ "$RELEASE" = true ]; then ref="v$(sed -n 's/^mod_version=//p' gradle.properties)"; fi
-          ./gradlew :${{ matrix.node }}:build :${{ matrix.node }}:runGameTestServer -Pdocs_ref="$ref" \
+          ./gradlew :${{ matrix.node }}:build :${{ matrix.node }}:runGameTestServer :${{ matrix.node }}:downloadAssets -Pdocs_ref="$ref" \
             --configuration-cache -Dorg.gradle.configureondemand=true --console=plain
           grep -E 'All [0-9]+ required tests passed' run/${{ matrix.node }}/gametest/logs/latest.log
 
@@ -226,6 +268,27 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libegl1 libgl1-mesa-dri
           scripts/check_dev_runs.sh ${{ matrix.node }}
+
+      # What is whole is saved, whatever the tests said, since a key is never written twice: Gradle's once the jar is built (what
+      # only the development runs resolve may be missing after a red test), the assets once every file of their index is there.
+      - name: What to cache
+        id: whole
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        run: |
+          if ls versions/${{ matrix.node }}/build/libs/*.jar; then echo "gradle=true" >> "$GITHUB_OUTPUT"; fi
+          cd ~/mc-assets && jq -r '.objects[].hash | "objects/\(.[0:2])/\(.)"' indexes/*.json | xargs ls > /dev/null
+          echo "assets=true" >> "$GITHUB_OUTPUT"
+        continue-on-error: true
+      - uses: actions/cache/save@v5
+        if: ${{ !cancelled() && steps.whole.outputs.gradle == 'true' && steps.gradle.outputs.cache-hit != 'true' }}
+        with:
+          path: *gradle-cache
+          key: ${{ steps.gradle.outputs.cache-primary-key }}
+      - uses: actions/cache/save@v5
+        if: ${{ !cancelled() && steps.whole.outputs.assets == 'true' && steps.assets.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/mc-assets
+          key: ${{ steps.assets.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@v6
         with:
@@ -248,24 +311,27 @@ jobs:
             run/${{ matrix.node }}/clienttest/crash-reports/
           if-no-files-found: ignore
 
-  # One required check for branch protection, whatever the node list: the plan, the toolkit, the host on Windows and
-  # every node (not macOS, see there; the nodes skipped only when the plan found nothing the Gradle build reads).
+  # One required check for branch protection, whatever the node list: the plan with the toolkit, the host on Linux and Windows
+  # and every node (not macOS, see there; the nodes and the host skipped only when the plan found nothing they read). On a
+  # draft, which checks fewer nodes, it has another name, so that the required one is never green without them all.
   checks:
-    name: Сборка и тесты
-    needs: [plan, toolkit, windows, build]
+    name: ${{ github.event.pull_request.draft && 'Черновик' || 'Сборка и тесты' }}
+    needs: [plan, host, windows, build]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - env:
           PLAN: ${{ needs.plan.result }}
           MOD: ${{ needs.plan.outputs.mod }}
-          TOOLKIT: ${{ needs.toolkit.result }}
+          HOST_READ: ${{ needs.plan.outputs.host }}
+          HOST: ${{ needs.host.result }}
           WINDOWS: ${{ needs.windows.result }}
           BUILD: ${{ needs.build.result }}
         run: |
-          echo "plan=$PLAN mod=$MOD toolkit=$TOOLKIT windows=$WINDOWS build=$BUILD"
-          [ "$PLAN" = success ] && [ "$TOOLKIT" = success ] && [ "$WINDOWS" = success ] &&
-            { [ "$BUILD" = success ] || { [ "$MOD" = false ] && [ "$BUILD" = skipped ]; }; }
+          echo "plan=$PLAN mod=$MOD host=$HOST_READ/$HOST windows=$WINDOWS build=$BUILD"
+          ran() { if [ "$1" = false ]; then [ "$2" = skipped ]; else [ "$2" = success ]; fi; }
+          [ "$PLAN" = success ] && ran "$MOD" "$BUILD" &&
+            ran "$HOST_READ" "$HOST" && ran "$HOST_READ" "$WINDOWS"
 
   # The release load gate (VISION: a load test with bot players on every release measures the scale axis against the
   # last release; tools/live/README.md, "Release load gate"): the release's own NeoForge 1.21.1 jar on a real dedicated

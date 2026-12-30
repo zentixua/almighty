@@ -1,0 +1,40 @@
+# What Almighty costs a server
+
+One command starts a real NeoForge 1.21.1 server from a built jar, plays fixed scenes on it and writes what belongs to
+Almighty: time and allocations per tick by package, and how long calls take. No model, no cost. It reuses the live
+measurement's server, simulated players and load gate ([tools/live](../live/README.md)).
+
+```sh
+./gradlew :1.21.1-neoforge:build -x test
+(cd tools/live && npm ci); (cd mcp/gm/host && npm ci && npm run build)
+python3 tools/perf/perf.py run --jar versions/1.21.1-neoforge/build/libs/almighty-<version>+1.21.1-neoforge.jar \
+    --installer neoforge-21.1.268-installer.jar --out ~/runs/before           # all scenes, about 10 minutes
+python3 tools/perf/perf.py run ... --out ~/runs/after --scenes walk,game      # only some
+python3 tools/perf/perf.py table ~/runs/before ~/runs/after                   # both, with the change
+python3 tools/perf/perf.py hot ~/runs/after game                              # the methods behind a scene's numbers
+```
+
+Python 3.11+, Node 22, and a JDK 21 as `java` or in `LIVE_JAVA`. `--install-from <server directory>` takes an installed server's
+`libraries` instead of the installer. With four or more cores the server has two of its own. Run nothing else beside it.
+
+| Scene | What goes on |
+|---|---|
+| `idle` | The mod alone, no players |
+| `walk` | 20 players walking about |
+| `game` | The same with 10 rules, 3 running scripts, chat and an agent that follows the streams |
+| `bots` | 30 of our own bots among 120 mobs: ten walk and dig, ten stand, ten fight |
+| `calls` | 20 players; four agents, together 16 tool calls a second, in the mix of the real game of 29.12.2026 |
+| `build` | 131,072 blocks and their undo, every 12 s |
+| `minds` | The load gate: 50 players, 3 lines each, the real host with stub minds |
+
+## Reading the numbers
+
+- Every scene has its load for 15 s before it is recorded, then 60 s (`--seconds`) under the JDK's flight recorder. `<scene>.jfr` stays in the
+  run directory for a closer look (`jfr view hot-methods`, JDK Mission Control).
+- A moment belongs to the **innermost** Almighty method on the stack, with everything vanilla, Groovy or the JDK does
+  for it. So `bot` holds the vanilla player tick a bot runs, and a package that only passes a call on holds nothing.
+- Shares of the samples are scaled by the tick time the server measured itself and by the bytes the JVM counted for its
+  thread. Almighty's share is on top of the tick where its work runs between ticks.
+- "Other threads" are the bridge, scripts and writers: they cost a core, not the tick.
+- The pace of every scene is fixed, so a faster build shows a smaller number, not more work done.
+- `/mcp` calls are timed at the agent's end; characters are the text the model reads (about four to a token).

@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The box of a client program: its words, its parts, its limits. The test's thread is the client's. */
+@org.junit.jupiter.api.Tag("same-everywhere")
 final class BoxTest {
     /** As on joining a server. */
     @org.junit.jupiter.api.BeforeAll

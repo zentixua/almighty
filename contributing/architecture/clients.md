@@ -86,7 +86,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   that starts a fixed program of its own from a planted number, or a fault in a graphics driver, is outside it.
 - **Tests**: `GuardTest` (the rewriting, on a class like a mod's, and on every class of 1.21.1 as Mojang ships it: a development client runs other bytes, so only this shows a
   class that no longer loads for players); `src/clienttest`, a mod that runs programs beside the packaged jar
-  with its Groovy, on a real client of every node in CI (`scripts/check_dev_runs.sh <node> tests`): what must work, what must be
+  with its Groovy, on a real client in CI's full build, and in a PR that changes the client part (`scripts/check_dev_runs.sh <node> tests`): what must work, what must be
   refused, and from outside the game's folder and a port nobody may knock on. An attack is a line `refused('name', () => ...)`.
 
 

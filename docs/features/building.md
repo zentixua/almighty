@@ -37,11 +37,12 @@ change, so it can be undone.
 
 ### Hang a picture
 
-"Hang our logo over the gate", "put this photo on my wall": the game master hangs a PNG, JPEG, GIF (its first frame) or
-BMP as maps in item frames. Every player sees it, whatever they have installed, and nothing has to be accepted or loaded.
-The maps belong to the world, so the picture stays across restarts; nobody can take or turn it, and one undo takes it
-down (the maps' small files stay in the world folder). It has 128 pixels a block in the colours vanilla maps have, so large words read well and small ones do not. Where
-a block would hide it, it is not hung and the game master is told so.
+"Hang our logo over the gate", "put this photo on my wall": the game master hangs a PNG, JPEG, GIF (its first frame)
+or BMP as maps in item frames. Every player sees it, whatever they have installed, and nothing has to be accepted or
+loaded. The maps belong to the world, so the picture stays across restarts; nobody can take or turn it, and one undo
+takes it down (the maps' small files stay in the world folder). It has 128 pixels a block in the colours vanilla maps
+have, so large words read well and small ones do not. Where a block would hide it, it is not hung and the game master
+is told so.
 
 ### Undo
 

@@ -35,7 +35,9 @@ TAKE += [MAIN + p for p in (
     "pathing/calc/**/*.java", "pathing/movement/**/*.java", "pathing/path/*.java", "pathing/precompute/*.java",
     "utils/ToolSet.java", "utils/BlockStateInterfaceAccessWrapper.java", "utils/pathing/*.java",
     "utils/accessor/IBlockStateFlags.java")]
-SKIP = {"IPathingControlManager.java", "PathingCommandContext.java"}
+SKIP = {"IPathingControlManager.java", "PathingCommandContext.java",
+        # An open set upstream itself no longer uses, and the block kinds of its chunk cache, which is not taken.
+        "LinkedListOpenSet.java", "PathingBlockType.java"}
 
 # 26.x names (upstream) and the 1.21.1 names of the committed source: the same pairs as in stonecutter.gradle.
 NAMES = [("Enderman", "EnderMan"), ("monster.spider.Spider", "monster.Spider"),

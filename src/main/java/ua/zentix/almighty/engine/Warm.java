@@ -49,7 +49,6 @@ public final class Warm {
             "pathing.calc.PathNode",
             "pathing.calc.openset.BinaryHeapOpenSet",
             "pathing.calc.openset.IOpenSet",
-            "pathing.calc.openset.LinkedListOpenSet",
             "pathing.movement.CalculationContext",
             "pathing.movement.Movement",
             "pathing.movement.MovementHelper",
@@ -79,8 +78,7 @@ public final class Warm {
             "utils.pathing.BetterWorldBorder",
             "utils.pathing.Favoring",
             "utils.pathing.MutableMoveResult",
-            "utils.pathing.PathBase",
-            "utils.pathing.PathingBlockType"};
+            "utils.pathing.PathBase"};
 
     private Warm() {}
 

@@ -99,7 +99,7 @@ final class ApiViews {
         if (!image) return gm.onMain(() -> (JsonObject) look.run()[3]);
         return view(gm, a, () -> {
             Object[] l = look.run();
-            // The picture hides players as the text does.
+            // The picture hides players as the text does (boxes drew every entity).
             return new EyeView((ServerLevel) l[0], (Eye.Camera) l[1], width, height, distance, (Entity) l[2], (JsonObject) l[3],
                     hide ? e -> !(e instanceof ServerPlayer sp) || gm.bots().of(sp) != null : e -> true);
         });

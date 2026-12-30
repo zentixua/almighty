@@ -179,6 +179,7 @@ public final class ModelRenderService implements AuiModelRenderService {
             } else {
                 if (entity == null) {
                     entity = entityType.create(level, EntitySpawnReason.COMMAND);
+                    if (entity != null) entity.setId(1);
                     if (!(entity instanceof LivingEntity) && !source.type().equals("gecko"))
                         throw new IllegalArgumentException("Not a living entity: " + source.source());
                     entity.setCustomName(null);

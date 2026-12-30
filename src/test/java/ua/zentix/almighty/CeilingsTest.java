@@ -232,6 +232,8 @@ class CeilingsTest {
             Map.entry("client/page/PageTree.MAX_DEEP", BOX + " (elements of a page one inside another, which the engine walks by recursion)"),
             Map.entry("client/page/PageTree.MAX_PATH", BOX + " (lines of one path of a canvas)"),
             Map.entry("client/page/PageTree.MAX_CLIP", BOX + " (lines of a path a canvas is clipped by)"),
+            Map.entry("client/page/PageTree.MAX_STROKE", BOX + " (lines of a path times the canvas's height)"),
+            Map.entry("client/page/PageTree.MAX_PROPERTY", BOX + " (letters of a canvas's font or colour)"),
             Map.entry("client/page/PageTree.MAX_WRITTEN", BOX + " (letters a canvas writes at once)"),
             Map.entry("client/page/PageTree.MAX_CHARS", BOX + " (letters of a page's attributes and texts)"),
             Map.entry("client/program/Programs.MAX", BOX + " (programs at once, 16 MiB each)"),

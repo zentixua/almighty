@@ -278,6 +278,20 @@ public final class EyeView extends View {
                         water += t - waterFrom;
                         waterFrom = -1;
                     }
+                    if (chunks.empty()) {
+                        // Nothing but air to the end of the section: to its last cell on the way at once, the step below leaves it.
+                        int nx = left(x, stepX), ny = left(y, stepY), nz = left(z, stepZ);
+                        double end = Math.min(crossing(tx, dx, nx), Math.min(crossing(ty, dy, ny), crossing(tz, dz, nz)));
+                        nx = before(end, tx, dx, nx);
+                        ny = before(end, ty, dy, ny);
+                        nz = before(end, tz, dz, nz);
+                        x += stepX * nx;
+                        y += stepY * ny;
+                        z += stepZ * nz;
+                        if (nx > 0) tx += nx * dx;
+                        if (ny > 0) ty += ny * dy;
+                        if (nz > 0) tz += nz * dz;
+                    }
                 } else {
                     pos.set(x, y, z);
                     LevelChunk chunk = chunks.at(x, z);
@@ -341,6 +355,21 @@ public final class EyeView extends View {
             return surface(entityColour, entityAxis, stepY, lit, entityT, glass, water);
         }
         return tone(sky, distance, glass, water);
+    }
+
+    /** Cells after this one in its section, the way the ray goes. */
+    private static int left(int at, int step) {
+        return step > 0 ? 15 - (at & 15) : at & 15;
+    }
+
+    /** Where the ray crosses its {@code n}th border from the next one ({@code first}) on; never, along an axis it does not move on. */
+    private static double crossing(double first, double apart, int n) {
+        return Double.isInfinite(apart) ? Double.POSITIVE_INFINITY : first + n * apart;
+    }
+
+    /** How many of the next {@code most} borders it crosses before {@code end}. */
+    private static int before(double end, double first, double apart, int most) {
+        return Double.isInfinite(apart) || first >= end ? 0 : Math.min(most, (int) Math.ceil((end - first) / apart));
     }
 
     /** Light at the face: in the cell from which the ray entered the block. */

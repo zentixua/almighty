@@ -374,7 +374,7 @@ public final class Tools {
     }
 
     private static Call rule(A a) throws ToolError {
-        List<String> adds = List.of("on", "when", "then", "script", "claim", "priority", "every", "limit", "missed", "budget_ms", "persist",
+        List<String> adds = List.of("on", "when", "then", "files", "script", "claim", "priority", "every", "limit", "missed", "budget_ms", "persist",
                 "ttl_hours", "name");
         List<String> all = new ArrayList<>(adds);
         all.add("query");

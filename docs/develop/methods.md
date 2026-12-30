@@ -76,7 +76,7 @@ How bots move and see: [Tools: bot](../reference/tools.md#bot).
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
 | `events` | `streams?` (1 to 64 names or patterns; default `player/*`, `chat`, `game/*`), `after?`, `wait?` (0, up to 50), `limit?` (100, up to 1000) | `events` and `next`, the cursor for the next read | `events` | `knowledge` |
-| `rule.add` | `on`, `when?`, `then?`, `script?`, `name?`, `claim?`, `priority?`, `every?`, `limit?`, `missed?`, `budget_ms?`, `persist?`, `ttl_hours?` | The rule | `rule {action: "add"}` | `rules` (`engine` with a script) |
+| `rule.add` | `on`, `when?`, `then?`, `files?`, `script?`, `name?`, `claim?`, `priority?`, `every?`, `limit?`, `missed?`, `budget_ms?`, `persist?`, `ttl_hours?` | The rule, and `kept`: how long it lasts | `rule {action: "add"}` | `rules` (`engine` with a script, `rules.server` with `persist: "server"`) |
 | `rule.remove` | `id` \| `name` | What was removed | `rule {action: "remove"}` | `rules` |
 | `rules` | `query?`, `detail?` | Your rules and every rule that claims people's lines | `rule {action: "list"}` | `observe.world` |
 | `event.types` | `query`, `limit?` (50, up to 500) | Loader event names for `on` | `rule {action: "types"}` | `knowledge` |

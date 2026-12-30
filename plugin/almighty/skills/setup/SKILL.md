@@ -46,7 +46,8 @@ The owner changes the norms with one sentence at any time (the character says ho
   alone ("on this map no building") write `world/norms.md` or `world/world.toml`: it holds here instead of the
   server's, so put the server's norms that still apply into the text. An empty text returns this world to the server's.
   The answer's `kept` says how long the write lasts: tell the owner that, not more.
-- Your skills, notes and memory of people are the server's too; `games/`, `world/` and your rules stay with their world.
+- Your skills, notes and memory of people are the server's too; `games/` and `world/` stay with their world, and so do
+  your rules, unless you add one with `persist: "server"` (the owner's right by default).
   What must hold on every map is a norm that says it in full: a `world/` file it points at is not on the next map.
 - When the owner's words lift a right for a while ("members may use TNT tonight"), propose it as one row with the
   owner's `for`: `file {action: "write", path: "rights/lifts/<kind>", text: "{\"role\": \"member\", \"until\":

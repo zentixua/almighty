@@ -1,0 +1,209 @@
+package ua.zentix.almighty.rules;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import ua.zentix.almighty.bridge.Args;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.stream.Streams;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The rule tool: "persist: true (this world), \"server\" (every map) or false (this run)", and what a rule sees of its files. */
+class KeptRulesTest {
+    private static JsonObject json(String s) {
+        return JsonParser.parseString(s).getAsJsonObject();
+    }
+
+    /** The rules of one map, on the server whose folder is {@code server}. */
+    private static Rules on(Path server, Path world) {
+        Rules r = new Rules(null, null, new Streams(), new HashMap<>(), world.resolve("rules.json"), server.resolve("rules.json"));
+        r.load();
+        return r;
+    }
+
+    private static JsonObject add(Rules r, String name, String persist) throws RpcException {
+        return r.add(Rules.parse(new Args(json("{\"on\":\"player/{p}\",\"claim\":true,\"name\":\"" + name + "\",\"persist\":" + persist
+                + ",\"then\":[{\"deliver\":\"mind/" + name + "\"}]}"))));
+    }
+
+    private static String states(Rules r) {
+        StringBuilder out = new StringBuilder();
+        for (JsonElement e : r.describe()) out.append(e.getAsJsonObject().get("name").getAsString()).append(':').append(e.getAsJsonObject().get("state").getAsString()).append(' ');
+        return out.toString().strip();
+    }
+
+    private static void remove(Rules r, String name) throws RpcException {
+        r.remove(new Args(json("{\"name\":\"" + name + "\"}")));
+    }
+
+    @Test
+    void aServersRuleIsOnEveryMap(@TempDir Path tmp) throws Exception {
+        Path server = tmp.resolve("config"), one = tmp.resolve("one"), two = tmp.resolve("two");
+        UUID ann = UUID.randomUUID();
+        Rules first = on(server, one);
+        try {
+            assertTrue(add(first, "run", "false").get("kept").getAsString().contains("until the server restarts"));
+            assertTrue(add(first, "here", "true").get("kept").getAsString().contains("a new map starts without it"));
+            assertFalse(Files.exists(server.resolve("rules.json")), "no file for a server that keeps none");
+            JsonObject kept = add(first, "always", "\"server\"");
+            assertTrue(kept.get("kept").getAsString().contains("every new one") && kept.get("persist").getAsString().equals("server"), kept.toString());
+            assertTrue(first.release("always", ann, "ann"));
+        } finally {
+            first.stop();
+        }
+        Rules next = on(server, two);
+        try {
+            assertEquals("always:on", states(next));
+            assertFalse(next.release("always", ann, "ann"), "who took their lines back stays heard on the next map");
+        } finally {
+            next.stop();
+        }
+        Rules back = on(server, one);
+        try {
+            assertEquals("always:on here:on", states(back));
+            remove(back, "always");
+        } finally {
+            back.stop();
+        }
+        Rules after = on(server, two);
+        try {
+            assertEquals("", states(after), "removed on one map, gone on every one");
+        } finally {
+            after.stop();
+        }
+    }
+
+    @Test
+    void aWorldsOwnRuleOfTheNameLeavesTheServers(@TempDir Path tmp) throws Exception {
+        Path server = tmp.resolve("config"), one = tmp.resolve("one"), two = tmp.resolve("two");
+        Rules first = on(server, one);
+        add(first, "greet", "true");
+        first.stop();
+        Rules next = on(server, two);
+        add(next, "greet", "\"server\"");
+        next.stop();
+        Rules back = on(server, one);
+        try {
+            assertEquals("greet:on greet:unloaded", states(back));
+            // Changing this world's own never deletes the one the other maps use.
+            add(back, "greet", "true");
+            assertEquals("greet:on greet:unloaded", states(back));
+        } finally {
+            back.stop();
+        }
+        Rules other = on(server, two);
+        try {
+            assertEquals("greet:on", states(other));
+        } finally {
+            other.stop();
+        }
+    }
+
+    @Test
+    void aTakeBackGoesWithARuleKeptLonger(@TempDir Path tmp) throws Exception {
+        Rules r = on(tmp.resolve("config"), tmp.resolve("one"));
+        UUID ann = UUID.randomUUID();
+        try {
+            add(r, "duel", "true");
+            assertTrue(r.release("duel", ann, "ann"));
+            add(r, "duel", "\"server\"");
+            assertFalse(r.release("duel", ann, "ann"), "her lines stay hers");
+            assertEquals("duel:on", states(r));
+        } finally {
+            r.stop();
+        }
+    }
+
+    /** What the change of {@code id} did is put back as {@code RuleUndo} does it. */
+    private static void undone(Rules r, JsonObject added, JsonObject replaced, JsonObject unloaded) {
+        assertEquals(Rules.Back.DONE, r.takeBack(added.get("rule").getAsLong(), added.get("name").getAsString(), r.spec(added.get("rule").getAsLong())));
+        if (replaced != null) assertEquals(null, r.putBack(replaced));
+        if (unloaded != null) assertEquals(null, r.putBackUnloaded(unloaded));
+    }
+
+    @Test
+    void anUndoPutsBothHomesBack(@TempDir Path tmp) throws Exception {
+        Path server = tmp.resolve("config"), one = tmp.resolve("one"), two = tmp.resolve("two");
+        UUID ann = UUID.randomUUID();
+        Rules first = on(server, one);
+        add(first, "greet", "true");
+        first.stop();
+        Rules next = on(server, two);
+        add(next, "greet", "\"server\"");
+        // Never replaced by one that lasts less: it would be gone on every other map.
+        for (String less : new String[] {"true", "false"}) assertEquals(409, assertThrows(RpcException.class, () -> add(next, "greet", less)).status());
+        next.stop();
+        Rules back = on(server, one);
+        try {
+            JsonObject own = back.spec(1);
+            JsonObject waits = null;
+            for (JsonElement e : back.describe()) if (e.getAsJsonObject().get("state").getAsString().equals("unloaded")) waits = e.getAsJsonObject();
+            JsonObject entry = new JsonObject();
+            entry.add("spec", waits.get("spec"));
+            entry.add("error", waits.get("error"));
+            undone(back, add(back, "greet", "true"), own, null);
+            assertEquals("greet:on greet:unloaded", states(back), "an edit of the world's own");
+            assertTrue(back.release("greet", ann, "ann"));
+            undone(back, add(back, "greet", "\"server\""), own, entry);
+            assertEquals("greet:on greet:unloaded", states(back), "made the server's and undone");
+            assertFalse(back.release("greet", ann, "ann"), "Ann's lines stay hers through it");
+            // Somebody who may not touch the owner's rules replaces none that only waits.
+            assertThrows(RpcException.class, () -> back.add(Rules.parse(new Args(json("{\"on\":\"chat\",\"name\":\"greet\",\"persist\":\"server\",\"then\":[{\"command\":\"list\"}]}")),
+                    new Declarative.Creator("gm", ann, "ann"), true, 0), c -> c != Declarative.Creator.OWNER));
+        } finally {
+            back.stop();
+        }
+        Rules other = on(server, two);
+        assertEquals("greet:on", states(other), "the other map's is untouched");
+        other.stop();
+    }
+
+    @Test
+    void persistSaysHowLong() {
+        assertThrows(RpcException.class, () -> Rules.parse(new Args(json("{\"on\":\"chat\",\"name\":\"x\",\"persist\":\"forever\",\"then\":[{\"command\":\"list\"}]}"))));
+        assertThrows(RpcException.class, () -> Rules.parse(new Args(json("{\"on\":\"chat\",\"persist\":\"server\",\"then\":[{\"command\":\"list\"}]}"))),
+                "one without a name could not be removed on another map");
+    }
+
+    @Test
+    void whatARuleSeesOfItsFiles() throws Exception {
+        assertEquals("3", Declarative.fill("{files.s.red}", files("{\"red\":3}", "games/war/s.json"), true));
+        assertEquals("a plan", Declarative.fill("{files.s}", files("a plan", "notes/plan.md"), false));
+        assertTrue(Declarative.matches(json("{\"files.s\":{\"exists\":false}}"), files(null, "games/none.json")), "none, or not theirs to read");
+        assertThrows(IllegalStateException.class, () -> Declarative.content("games/war/s.json", "{red"));
+        // Read, copied and written as text on the server thread: one that would overflow its stack is refused.
+        assertThrows(IllegalStateException.class, () -> Declarative.content("games/war/s.json", "[".repeat(1000) + "]".repeat(1000)));
+        // A mind reads a file itself, and sees who wrote it: its text never comes as the rule's own words.
+        for (String then : new String[] {"{\"deliver\":\"mind/judge\",\"note\":\"{files.s}\"}", "{\"say\":[{\"to\":\"mind/judge\",\"text\":\"{files.s.red}\"}]}"}) {
+            assertThrows(RpcException.class, () -> parse(then, "games/war/s.json"), then);
+        }
+        for (String path : new String[] {"policy.toml", "norms.md", "catalog/blocks", "../x.json"}) {
+            assertThrows(RpcException.class, () -> parse("{\"command\":\"list\"}", path), path);
+        }
+        // What a file holds is no player's place: it needs no right to look at players; the event's own fields do.
+        assertFalse(parse("{\"command\":\"say {files.s.pos}\"}", "games/war/s.json").fillsFields());
+        assertTrue(parse("{\"command\":\"say {files.s.pos} {x}\"}", "games/war/s.json").fillsFields());
+    }
+
+    private static Declarative.Decl parse(String then, String path) throws RpcException {
+        return Declarative.parse(null, JsonParser.parseString("[" + then + "]"), json("{\"s\":\"" + path + "\"}"));
+    }
+
+    private static JsonObject files(String text, String path) {
+        JsonObject read = new JsonObject(), f = new JsonObject();
+        read.add("s", Declarative.content(path, text));
+        f.add(Declarative.FILES, read);
+        return f;
+    }
+}

@@ -830,6 +830,10 @@ public final class FileTree {
 
     /** Why a text cannot be this file, or null: a skill needs its front matter (name and description). */
     static String check(String path, String text) {
+        if (path.startsWith("rules/") && path.endsWith(".json") && !text.isEmpty()) {
+            return path + ": a file here never becomes a rule. rule {action: \"add\", name, on, then, persist} makes one: persist true keeps it with this"
+                    + " world, \"server\" on every map (a rule's text to read later: another folder, such as notes/)";
+        }
         if (path.startsWith("skills/") && path.endsWith(".md") && !text.isEmpty()) {
             Frontmatter f = Frontmatter.parse(text);
             if (f.get("name") == null || f.get("name").isBlank() || f.get("description") == null || f.get("description").isBlank()) {

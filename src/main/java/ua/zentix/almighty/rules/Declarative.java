@@ -33,6 +33,9 @@ public final class Declarative {
 
     static final int MAX_ACTIONS = 8;
     static final int MAX_CONDITIONS = 16;
+    static final int MAX_FILES = 8;
+    /** Levels of a file's JSON a rule sees, as many as any value a call is given ({@code Json#exact}). */
+    static final int MAX_DEPTH = 64;
     static final int MAX_TEXT = 256;
     /** A note, a file's text and a say's text may be longer than a command. */
     static final int MAX_NOTE = 4000;
@@ -103,7 +106,27 @@ public final class Declarative {
         }
     }
 
-    public record Decl(JsonObject when, List<Action> then) {
+    /** {@code files}: what a fire reads, the name it goes by ({@code {files.<name>}}) and its path. */
+    public record Decl(JsonObject when, List<Action> then, java.util.Map<String, String> files, JsonObject whenEvent, JsonObject whenFiles) {
+        Decl(JsonObject when, List<Action> then, java.util.Map<String, String> files) {
+            this(when, then, files, part(when, false), part(when, true));
+        }
+
+        Decl with(List<Action> actions) {
+            return new Decl(when, actions, files, whenEvent, whenFiles);
+        }
+
+        private static JsonObject part(JsonObject when, boolean ofFiles) {
+            JsonObject out = new JsonObject();
+            for (var e : when.entrySet()) if (ofFile(e.getKey()) == ofFiles) out.add(e.getKey(), e.getValue());
+            return out;
+        }
+
+        /** The conditions on what its files hold, or those on the event. */
+        JsonObject whenOf(boolean ofFiles) {
+            return ofFiles ? whenFiles : whenEvent;
+        }
+
         public boolean cancels() {
             return then.stream().anyMatch(a -> a.kind.equals("cancel"));
         }
@@ -138,14 +161,14 @@ public final class Declarative {
             for (Action a : then) {
                 boolean fills = switch (a.kind) {
                     case "deliver" -> true;
-                    case "command" -> observes(a.text);
-                    case "file" -> observes(a.text) || observes(a.target);
+                    case "command" -> observes(a.text, !files.isEmpty());
+                    case "file" -> observes(a.text, !files.isEmpty()) || observes(a.target, !files.isEmpty());
                     case "say" -> {
                         boolean any = false;
                         for (JsonElement d : a.deliveries) {
                             JsonObject o = d.getAsJsonObject();
                             String text = o.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
-                            any |= observes(text) && !hasFields(o.get("to").getAsString());
+                            any |= observes(text, !files.isEmpty()) && !hasFields(o.get("to").getAsString());
                         }
                         yield any;
                     }
@@ -163,7 +186,7 @@ public final class Declarative {
 
         /** Whether a fire needs the event's fields: conditions, or an action that reads them (not a script alone). */
         public boolean needsFields() {
-            return !when.isEmpty() || then.stream().anyMatch(a -> !a.kind.equals("script"));
+            return !when.isEmpty() || !files.isEmpty() || then.stream().anyMatch(a -> !a.kind.equals("script"));
         }
     }
 
@@ -185,8 +208,73 @@ public final class Declarative {
         return ua.zentix.almighty.platform.Platform.get().events().placed(type);
     }
 
-    /** {@code when} and {@code then} as given; no {@code then} is a 400 (a rule does something). */
+    /** The field a rule's files are under. */
+    static final String FILES = "files";
+
+    static boolean ofFile(String field) {
+        return field.startsWith(FILES + ".");
+    }
+
+    static final String FILE_TO_MIND = "a note to a mind carries no file's text: name the file, and the mind reads it and sees who wrote it";
+
+    /** Whether {@code text} would hand a file's words to a mind as the rule's own. */
+    static boolean fileToMind(String to, String text) {
+        if (to == null || text == null || !to.startsWith("mind/")) return false;
+        Matcher m = FIELD.matcher(text);
+        while (m.find()) if (m.group(1).equals(FILES) || ofFile(m.group(1))) return true;
+        return false;
+    }
+
+    /** What a rule sees of a file: a {@code .json} by its fields, any other as its text; nothing (null) when there is none. */
+    static JsonElement content(String path, String text) {
+        if (text == null) return com.google.gson.JsonNull.INSTANCE;
+        if (!path.toLowerCase(Locale.ROOT).endsWith(".json")) return new com.google.gson.JsonPrimitive(text);
+        JsonElement read;
+        try {
+            read = com.google.gson.JsonParser.parseString(text);
+        } catch (com.google.gson.JsonParseException e) {
+            throw new IllegalStateException(path + " is not JSON: " + e.getMessage());
+        }
+        if (deeper(read, MAX_DEPTH)) throw new IllegalStateException(path + ": nested deeper than " + MAX_DEPTH + " levels");
+        return read;
+    }
+
+    /** Whether {@code e} nests past {@code levels}: writing it as text or copying it would overflow the server thread's stack. */
+    private static boolean deeper(JsonElement e, int levels) {
+        if (e.isJsonPrimitive() || e.isJsonNull()) return false;
+        if (levels == 0) return true;
+        for (JsonElement x : e.isJsonArray() ? e.getAsJsonArray().asList() : e.getAsJsonObject().asMap().values()) if (deeper(x, levels - 1)) return true;
+        return false;
+    }
+
+    /** {@code files} as given: {@code {name: path}}. */
+    private static java.util.Map<String, String> files(JsonElement given) throws RpcException {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        if (given == null || given.isJsonNull()) return out;
+        String form = "files: {\"<name>\": \"<path>\"}, at most " + MAX_FILES + " files the rule reads, each then the field {files.<name>} (more data: one .json with a field for each)";
+        if (!(given instanceof JsonObject o) || o.size() > MAX_FILES) throw RpcException.badRequest(form);
+        for (var e : o.entrySet()) {
+            if (!e.getKey().matches("[A-Za-z0-9_]{1,32}")) throw RpcException.badRequest(form + "; a name is letters, digits and _");
+            String path = string(o, e.getKey(), MAX_TEXT);
+            // A path filled from the event is checked as it is read.
+            if (!hasFields(path)) {
+                String clean = ua.zentix.almighty.documents.FileTree.clean(path, false);
+                if (ua.zentix.almighty.documents.FileTree.table(clean) || clean.startsWith(ua.zentix.almighty.documents.FileTree.CATALOG)) {
+                    throw RpcException.badRequest("files: " + clean + ": a rule reads the game masters' files, not the owner's tables or the catalog");
+                }
+            }
+            out.put(e.getKey(), path);
+        }
+        return out;
+    }
+
+    /** {@code when} and {@code then} without files. */
     public static Decl parse(JsonElement when, JsonElement then) throws RpcException {
+        return parse(when, then, null);
+    }
+
+    /** {@code when}, {@code then} and {@code files} as given; no {@code then} is a 400 (a rule does something). */
+    public static Decl parse(JsonElement when, JsonElement then, JsonElement read) throws RpcException {
         JsonObject w = new JsonObject();
         if (when != null) {
             if (!when.isJsonObject()) throw RpcException.badRequest("when: an object of field conditions, such as {\"entity.name\": \"Steve\"}");
@@ -213,7 +301,20 @@ public final class Declarative {
         if (list.isEmpty() || list.size() > MAX_ACTIONS) throw RpcException.badRequest("then: 1 to " + MAX_ACTIONS + " actions");
         List<Action> actions = new ArrayList<>();
         for (JsonElement a : list) actions.add(action(a));
-        return new Decl(w, List.copyOf(actions));
+        java.util.Map<String, String> files = files(read);
+        if (!files.isEmpty()) {
+            for (Action a : actions) {
+                boolean mind = fileToMind(a.target, a.text);
+                if (a.deliveries != null) {
+                    for (JsonElement d : a.deliveries) {
+                        JsonObject o = d.getAsJsonObject();
+                        mind |= fileToMind(o.get("to").getAsString(), ua.zentix.almighty.platform.JsonFields.string(o, "text"));
+                    }
+                }
+                if (mind) throw RpcException.badRequest("then: " + FILE_TO_MIND);
+            }
+        }
+        return new Decl(w, List.copyOf(actions), java.util.Collections.unmodifiableMap(files));
     }
 
     private static Action action(JsonElement a) throws RpcException {
@@ -388,12 +489,16 @@ public final class Declarative {
     /** Field names that say who, not where or with what (G78). */
     private static final java.util.Set<String> WHO = java.util.Set.of("name", "uuid", "id", "type", "player", "entity", "from", "p");
 
-    /** Whether a template fills in a field beyond who it is (a place, a dimension, an inventory, health, …). */
-    static boolean observes(String template) {
+    /**
+     * Whether a template fills in a field of the event beyond who it is (a place, a dimension, an inventory, health, …).
+     * {@code files}: the rule reads files, and what they hold is no event's.
+     */
+    static boolean observes(String template, boolean files) {
         if (template == null) return false;
         Matcher m = FIELD.matcher(template);
         while (m.find()) {
             String path = m.group(1);
+            if (files && ofFile(path)) continue;
             String last = path.substring(path.lastIndexOf('.') + 1);
             if (!WHO.contains(last)) return true;
         }

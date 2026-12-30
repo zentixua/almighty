@@ -88,4 +88,15 @@ class TimeBudgetTest {
     void aCoarseCpuClockNeverChargesMoreThanTheWallClock() {
         for (int tick = 0; tick < 2000; tick++) assertNull(fire(tick, 1, 16), "tick " + tick);
     }
+
+    /** A guard stays on past its budget, but not when it alone fills every tick of the window. */
+    @Test
+    void wholeTicksAreFarPastABudget() {
+        TimeBudget b = new TimeBudget(5);
+        b.window(0);
+        b.charge(400_000_000L, 400_000_000L, true);
+        assertTrue(b.over(1) != null && !b.wholeTicks());
+        b.charge(600_000_000L, 600_000_000L, true);
+        assertTrue(b.wholeTicks());
+    }
 }

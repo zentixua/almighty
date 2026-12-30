@@ -200,6 +200,11 @@ public final class ProfileNames {
         }
 
         @Override
+        protected java.util.List<String> quotes() {
+            return java.util.List.of("command", "result");
+        }
+
+        @Override
         protected void details(JsonObject out) {
             out.addProperty("command", command);
             if (result != null) out.add("result", result);

@@ -278,6 +278,7 @@ public final class GmConsistencyGameTests {
                         JsonObject o = e.getAsJsonObject();
                         // Any of the overridden entries: other tests' global changes (no player) can sit in the lane too.
                         if (o.get("type").getAsString().equals("global") && o.has("overrides")) {
+                            check(o.toString().contains("\"untrusted\":[\"command\",\"overrides\"]"), "the commands are somebody's words: " + o);
                             for (JsonElement over : o.getAsJsonArray("overrides")) {
                                 if (over.getAsJsonObject().get("player") instanceof com.google.gson.JsonPrimitive who && who.getAsString().equals(first[0])) {
                                     overrides = true;

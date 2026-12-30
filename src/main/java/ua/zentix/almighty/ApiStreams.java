@@ -149,7 +149,9 @@ final class ApiStreams {
                 default -> {
                 }
             }
-            return placeHidden(e, self, me, moved, players);
+            JsonObject placed = placeHidden(e, self, me, moved, players), shown = ua.zentix.almighty.stream.Words.shown(placed);
+            if (shown != placed && moved.containsKey(placed)) moved.put(shown, moved.get(placed));
+            return shown;
         };
     }
 

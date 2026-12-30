@@ -109,8 +109,8 @@ public final class FeedListeners {
     public static void onDeath(ServerPlayer p, DamageSource source) {
         JsonObject d = where(p);
         d.addProperty("message", source.getLocalizedDeathMessage(p).getString());
-        // Death messages carry names, which players choose (an item or a named mob).
-        d.add("untrusted", Inbox.untrusted("message", "killer"));
+        // Death messages carry names, which players choose (an item or a named mob): anybody's words, not those of who died.
+        ua.zentix.almighty.stream.Words.unknown(d, "message", "killer");
         Entity killer = source.getEntity();
         if (killer != null && killer != p) d.addProperty("killer", killer.getName().getString());
         add(p, "death", d);

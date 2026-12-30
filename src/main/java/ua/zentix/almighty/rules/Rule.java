@@ -10,6 +10,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.script.Json;
 import ua.zentix.almighty.script.ScriptApi;
 import ua.zentix.almighty.script.Scripts;
+import ua.zentix.almighty.stream.Words;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -179,19 +180,72 @@ final class Rule {
 
     /**
      * Whether {@code when} holds for {@code f}, the event's fields, to which the rule's files are added as {@code files}. They
-     * are read only once the conditions on the event itself hold: a rule on a frequent event reads for those it is about.
+     * are read only once the conditions on the event itself hold: a rule on a frequent event reads for those it is about,
+     * and at most once a second, however many of them come ({@link #files}).
      */
     boolean sees(JsonObject f) throws RpcException, Declarative.Unsafe {
         Declarative.Decl d = spec.decl();
         if (d.files().isEmpty()) return Declarative.matches(d.when(), f);
         if (!Declarative.matches(d.whenOf(false), f)) return false;
-        JsonObject read = new JsonObject();
-        for (var e : d.files().entrySet()) {
-            String path = Declarative.fill(e.getValue(), f, true);
-            read.add(e.getKey(), Declarative.content(path, rules.guard.read(spec.creator(), path)));
+        Map<String, String> paths = new java.util.LinkedHashMap<>();
+        for (var e : d.files().entrySet()) paths.put(e.getKey(), Declarative.fill(e.getValue(), f, true));
+        Files files = this.files.get(paths);
+        if (files == null || stale(files)) this.files.put(paths, files = files(paths));
+        if (files.failed() instanceof RpcException e) throw e;
+        if (files.failed() instanceof RuntimeException e) throw e;
+        f.add(Declarative.FILES, files.read().get(Declarative.FILES));
+        return files.holds();
+    }
+
+    /** What the rule's files held ({@code files}, as its conditions see it) and whether its conditions on them hold, or why they could not be read. */
+    private record Files(JsonObject read, boolean holds, Exception failed, List<String> paths, long version, long policy, long tick) {}
+
+    /**
+     * What it read, by the paths a fire filled in: a file may be long (milliseconds to read) and
+     * its event frequent. Kept until one of those files or the policy changes, else for a second, as the creator's rights are
+     * ({@link #creatorLacks}): only what passes the file tool by (an edit on the disk, an import, the undo of a change) waits
+     * for that. A guard past its budget keeps it for the whole second, as nothing else holds down what it reads.
+     */
+    private final Map<Map<String, String>, Files> files = new java.util.HashMap<>();
+    /** When a guard was last past its budget. */
+    private long pastTick = -Rules.WINDOW;
+
+    private boolean stale(Files f) {
+        long tick = rules.server.getTickCount();
+        if (tick - f.tick() >= Rules.WINDOW) return true;
+        return tick - pastTick >= Rules.WINDOW && (f.version() != version(f.paths()) || f.policy() != ua.zentix.almighty.policy.Policies.CHANGES.get());
+    }
+
+    private long version(List<String> paths) {
+        long sum = 0;
+        for (String p : paths) sum += rules.guard.fileVersion(p);
+        return sum;
+    }
+
+    /** Each tick: nothing stale stays in memory, a purged file's text above all. */
+    void forgetStaleFiles() {
+        if (!files.isEmpty()) files.values().removeIf(this::stale);
+    }
+
+    private Files files(Map<String, String> paths) {
+        JsonObject read = new JsonObject(), whole = new JsonObject();
+        // Before the read: a write in between is seen as one after it.
+        List<String> names = new ArrayList<>();
+        for (String p : paths.values()) {
+            try {
+                names.add(ua.zentix.almighty.documents.FileTree.clean(p, false));
+            } catch (RpcException noPath) {
+                // The read says so.
+            }
         }
-        f.add(Declarative.FILES, read);
-        return Declarative.matches(d.whenOf(true), f);
+        long version = version(names), policy = ua.zentix.almighty.policy.Policies.CHANGES.get(), tick = rules.server.getTickCount();
+        try {
+            for (var e : paths.entrySet()) read.add(e.getKey(), Declarative.content(e.getValue(), rules.guard.read(spec.creator(), e.getValue())));
+        } catch (RpcException | RuntimeException e) {
+            return new Files(null, false, e, names, version, policy, tick);
+        }
+        whole.add(Declarative.FILES, read);
+        return new Files(whole, Declarative.matches(spec.decl().whenOf(true), whole), null, names, version, policy, tick);
     }
 
     /** The {@link #error} brief of a failed {@link #sees}: a refusal and an unsafe field name only plain names, any other error may quote what a file holds. */
@@ -353,18 +407,30 @@ final class Rule {
      * policy, as the settings are, and the default route among them carries every person's line to their companion: a
      * burst of lines (one player flooding /gm) must not switch the game master off for everyone. Past its budget such a
      * file stays on and is told once a minute ({@code system} {@code rule.slow}, the log). A file with a script is code
-     * that can hold the tick: it turns off as any rule does.
+     * that can hold the tick: it turns off as any rule does. A rule that only cancels protects
+     * something, so it stays on too, until it alone would take whole ticks: a server it stops protects nobody.
      */
     private boolean overBudget(long tick) {
         String reason = time.over(tick);
         if (reason == null) return false;
-        if (spec.file() != null && !spec.scripts()) {
+        if (spec.decl().guards()) {
+            pastTick = tick;
+            if (time.wholeTicks()) {
+                turnOff(reason + "; a rule that only cancels stays on past its budget, but this one alone takes every tick whole: give it a narrower on or when");
+                return true;
+            }
+        }
+        if (spec.file() != null && !spec.scripts() || spec.decl().guards()) {
             if (tick - slowTick >= SLOW_EVERY) {
-                slowTick = tick;
-                LOG.warn("GM rule {} (the owner's file {}) is slow: {}; it stays on (edit or remove the file to change it)", label(), spec.file(), reason);
+                String stays = "it stays on" + (spec.file() != null ? ": edit or remove " + spec.file() + " to change it"
+                        : ", as it only cancels: a narrower on or when makes it cheaper");
+                LOG.warn("GM rule {} is slow: {}; {}", label(), reason, stays);
                 JsonObject d = who();
-                d.addProperty("reason", reason + "; it stays on: edit or remove " + spec.file() + " to change it");
-                d.addProperty("file", spec.file());
+                d.addProperty("reason", reason + "; " + stays);
+                if (spec.file() != null) d.addProperty("file", spec.file());
+                // Its owning mind may have made it too wide: it hears so once, not every minute.
+                if (slowTick < 0) d.addProperty("unasked", true);
+                slowTick = tick;
                 post("system", "rule.slow", d);
             }
             return false;
@@ -480,7 +546,8 @@ final class Rule {
                         rules.bus.cancel(event);
                         canceled = true;
                     }
-                    case "say" -> guard.say(c, label(), filled(a.deliveries(), fields, !spec.decl().files().isEmpty()), fields);
+                    case "say" -> guard.say(c, label(), filled(a.deliveries(), fields, !spec.decl().files().isEmpty()),
+                            spec.decl().saysFile() ? Words.withUnknown(fields) : fields);
                     case "command" -> instead |= guard.command(c, event, fields, Declarative.fill(a.text(), fields, true), label());
                     case "deliver" -> {
                         String mind = Declarative.fill(a.target(), fields, true).substring(5).toLowerCase(Locale.ROOT);
@@ -577,7 +644,7 @@ final class Rule {
         Set<Bot> outer = Bot.driving(driven);
         Scripts.Result r;
         try {
-            Object e = event instanceof JsonObject o ? new com.google.gson.Gson().fromJson(o, Map.class) : event;
+            Object e = event instanceof JsonObject o ? new com.google.gson.Gson().fromJson(Words.shown(o), Map.class) : event;
             Object files = spec.decl().files().isEmpty() ? Map.of() : new com.google.gson.Gson().fromJson(fields.get(Declarative.FILES), Map.class);
             r = Scripts.run(script, Map.of("event", e == null ? Map.of() : e, "server", rules.server, "gm", api, "state", rules.state, "rule", id,
                     Declarative.FILES, files));
@@ -588,7 +655,7 @@ final class Rule {
         }
         if (!r.ok()) {
             failure = r.message();
-            error(r.message(), r.timedOut() ? null : r.error().getClass().getSimpleName(), r.line(), r.computedTooLong(), tick);
+            error(r.message(), r.brief(), r.line(), r.computedTooLong(), tick);
         }
         return r.ok();
     }
@@ -607,7 +674,8 @@ final class Rule {
         errors++;
         errorsInRow++;
         if (errorsInRow == 1) toldThis = false;
-        if (errorsInRow >= Rules.ERRORS_OFF) {
+        // A guard stays on, as past its budget, and says so below.
+        if (errorsInRow >= Rules.ERRORS_OFF && !spec.decl().guards()) {
             String last = Rules.ERRORS_OFF + " errors in a row, last: ", at = line > 0 ? " (line " + line + ")" : "";
             turnOff(last + message + at, brief == null ? null : last + brief + at);
             return;
@@ -627,7 +695,7 @@ final class Rule {
         d.addProperty("errors", errors);
         if (brief != null) {
             d.addProperty("reason", brief);
-            d.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("error"));
+            Words.unknown(d, "error");
         }
         // The rule goes on, but what it was to do is not done, and nobody waits for its answer: its owning mind hears it
         // (Minds.unasked) when the rule begins to fail or fails in another way; the next time after a minute, then ten, up to
@@ -646,7 +714,7 @@ final class Rule {
     }
 
     /** A script's {@code gm.emit}: a {@code game/emit} event with the rule as its source. */
-    void emit(JsonElement data) {
+    void emit(Json.Read data) {
         long tick = rules.server.getTickCount();
         if (tick - emitTick >= Rules.WINDOW) {
             emitTick = tick;
@@ -658,8 +726,7 @@ final class Rule {
         }
         emitted++;
         JsonObject d = who();
-        d.add("data", data);
-        post("game/emit", "emit", d);
+        post("game/emit", "emit", Words.emitted(d, data, rules.guard.authors(spec.creator())));
     }
 
     /** Why it is held (its creator lost a right it needs), or null; {@link Rules#held}. */
@@ -704,6 +771,8 @@ final class Rule {
         spec = new Rules.Spec(params, spec.trigger(), spec.name(), spec.every(), spec.limit(), spec.priority(), spec.budgetMs(),
                 spec.keep(), spec.claim(), spec.decl(), creator, spec.expires(), spec.file());
         ownerChecked = false;
+        // What it reads is what the new one may.
+        files.clear();
         String lacks = ownerMade() ? null : lacking;
         if (lacks != null) {
             spec = old;
@@ -732,7 +801,7 @@ final class Rule {
         d.addProperty("reason", brief != null ? brief : reason);
         if (brief != null) {
             d.addProperty("error", reason);
-            d.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("error"));
+            Words.unknown(d, "error");
         }
         JsonArray stopped = stopDriven(reason);
         if (!stopped.isEmpty()) d.add("bots_stopped", stopped);

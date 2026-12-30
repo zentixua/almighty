@@ -70,9 +70,8 @@ public final class Decisions {
         e.addProperty("origin", "note");
         e.addProperty("text", outcomeText(p.id, p.requesterName, outcome, p.text));
         e.add("confirmation", outcome);
-        long seq = streams.append("mind/" + mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e);
         // The outcome continues the request it answers: the turn reading it acts as whom that call did (P1).
-        m.noted(mind, seq, p.caller.acts() != null ? p.caller.acts() : java.util.List.of(p.requester == null ? Gate.Actor.FLOOR : new Gate.Actor(p.requester, p.requesterName)));
+        m.note(mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e, p.caller.acts() != null ? p.caller.acts() : java.util.List.of(p.requester == null ? Gate.Actor.FLOOR : new Gate.Actor(p.requester, p.requesterName)));
     }
 
     /**
@@ -382,7 +381,9 @@ public final class Decisions {
     }
 
     private void event(Confirmations.Pending p) {
-        streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("confirmation", p.describe()));
+        // The call as the asker's work wrote it, and what it answered: both may quote anybody.
+        streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.stream.Words.unknown(
+                ua.zentix.almighty.GmServer.typed("confirmation", p.describe()), "call", "shown", "summary", "result"));
     }
 
     /** Once a second: expiries; the digest when new admin requests wait and the last digest is old enough. */

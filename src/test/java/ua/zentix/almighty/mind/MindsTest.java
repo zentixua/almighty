@@ -138,12 +138,12 @@ class MindsTest {
         m.open(opening("judge", List.of(), 0));
         poll(m, null);
         UUID q = UUID.randomUUID();
-        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of(new Gate.Actor(alex, "Alex"), new Gate.Actor(q, "Q")));
+        m.note("judge", Streams.Source.SERVER, note(), List.of(new Gate.Actor(alex, "Alex"), new Gate.Actor(q, "Q")));
         JsonObject n = kind(poll(m, null), "note").getFirst();
         assertEquals(List.of("Artem", "Alex", "Q"), acting(m, "judge"), "both, and its owner: the turn acts as all of them");
         m.host().report("judge", new JsonArray(), 0, false);
         m.host().ack("judge", List.of(n.get("delivery").getAsString()));
-        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of());
+        m.note("judge", Streams.Source.SERVER, note(), List.of());
         poll(m, null);
         assertEquals(List.of("Artem"), acting(m, "judge"), "a timer's note: its owner");
     }
@@ -163,14 +163,14 @@ class MindsTest {
         line(m, "judge", "start");
         poll(m, null);
         m.host().report("judge", new JsonArray(), 0, true);
-        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), from);
-        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of());
+        m.note("judge", Streams.Source.SERVER, note(), from);
+        m.note("judge", Streams.Source.SERVER, note(), List.of());
         poll(m, null);
         assertEquals(List.of("Artem", "Alex"), acting(m, "judge"));
         assertEquals(List.of(new Gate.Request(Gate.Request.Kind.LINE, List.of(new Gate.Actor(alex, "Alex"))), new Gate.Request(Gate.Request.Kind.NOTE, from)), m.work("judge"),
                 "side by side; the server's note is nobody's");
         assertTrue(m.serves("judge", q));
-        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of(new Gate.Actor(ARTEM, "Artem")), true);
+        m.note("judge", Streams.Source.SERVER, note(), List.of(new Gate.Actor(ARTEM, "Artem")), true);
         poll(m, null);
         assertEquals(Gate.Request.Kind.RULE, m.work("judge").getLast().kind(), "a rule's note is nobody asking now");
         List<Gate.Request> held = m.work("judge");
@@ -184,11 +184,11 @@ class MindsTest {
         Minds m = minds(null);
         m.open(opening("judge", List.of(), 0));
         poll(m, null);
-        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of());
+        m.note("judge", Streams.Source.SERVER, note(), List.of());
         poll(m, null);
         m.host().report("judge", new JsonArray(), 0, true);
         assertEquals(List.of("Artem"), acting(m, "judge"));
-        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of(new Gate.Actor(alex, "Alex")));
+        m.note("judge", Streams.Source.SERVER, note(), List.of(new Gate.Actor(alex, "Alex")));
         poll(m, null);
         assertEquals(List.of("Artem", "Alex"), acting(m, "judge"), "a newcomer's note never runs as the owner's own turn");
     }
@@ -205,7 +205,7 @@ class MindsTest {
         Minds m = minds(null);
         m.open(opening("judge", List.of(), 0));
         poll(m, null);
-        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of(new Gate.Actor(ARTEM, "the owner")));
+        m.note("judge", Streams.Source.SERVER, note(), List.of(new Gate.Actor(ARTEM, "the owner")));
         poll(m, null);
         assertEquals(1, m.acting("judge").size(), "its owner once, not twice: " + acting(m, "judge"));
     }

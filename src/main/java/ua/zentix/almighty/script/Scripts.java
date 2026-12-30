@@ -5,6 +5,9 @@ import groovy.lang.GroovyClassLoader;
 import groovy.lang.GroovyCodeSource;
 import groovy.lang.Script;
 import groovy.transform.ConditionalInterrupt;
+import net.minecraft.server.ServerScoreboard;
+import net.minecraft.server.dedicated.DedicatedServer;
+import net.minecraft.server.players.PlayerList;
 import org.codehaus.groovy.ast.ClassHelper;
 import org.codehaus.groovy.ast.Parameter;
 import org.codehaus.groovy.ast.VariableScope;
@@ -24,6 +27,8 @@ import ua.zentix.almighty.work.CpuTime;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.Writer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeoutException;
@@ -91,10 +96,6 @@ public final class Scripts {
             "net.minecraft.world.level.block.Block", "net.minecraft.world.level.block.Blocks",
             "net.minecraft.world.level.block.state.BlockState", "net.minecraft.world.phys.AABB", "net.minecraft.world.phys.Vec3",
     };
-
-    static {
-        ScriptMetaClasses.install();
-    }
 
     private Scripts() {}
 
@@ -185,9 +186,44 @@ public final class Scripts {
         return instance;
     }
 
+    private static volatile boolean ready;
+
+    /**
+     * Before the first compile: Groovy reads what nearly every script touches and runs once, on a bridge thread. Left to the first
+     * {@code gm.sync} after a start, that held the server thread for some 200 ms, and the block was cut at its cap.
+     */
+    private static synchronized void ready() {
+        if (ready) return;
+        ScriptMetaClasses.install();
+        for (Class<?> c : List.of(DedicatedServer.class, PlayerList.class, ServerScoreboard.class, String.class, Integer.class, ArrayList.class)) read(c);
+        for (String name : IMPORTS) {
+            try {
+                read(Class.forName(name, false, Scripts.class.getClassLoader()));
+            } catch (ClassNotFoundException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        ready = true;
+        // The rest is Groovy's own way through a loop, a closure and a call, which its first run loads.
+        try (Compiled first = parse(Scripts.class.getClassLoader(), "first", "int n = 0; for (i in 0..2) n += [i].collect { it + 1 }.size()\n\"${new BlockPos(n, 0, 0).above().y}\"",
+                1000, new ScriptGuard())) {
+            run(first, Map.of());
+        }
+    }
+
+    private static void read(Class<?> c) {
+        try {
+            InvokerHelper.getMetaClass(c);
+        } catch (RuntimeException | Error e) {
+            // The run that needs it says so (Mixin answers some lookups with a plain Error); the JVM's trouble goes on.
+            if (e instanceof VirtualMachineError) throw e;
+        }
+    }
+
     /** The one way script text becomes a class. */
     @SuppressWarnings("unchecked")
     private static Compiled parse(ClassLoader parent, String name, String code, long timeoutMs, ScriptGuard guard) {
+        if (!ready) ready();
         CompilerConfiguration config = new CompilerConfiguration();
         config.setScriptBaseClass(ScriptBase.class.getName());
         // Call sites that link by themselves: Groovy's invokedynamic ones settle after thousands of calls each, which a script that
@@ -204,12 +240,7 @@ public final class Scripts {
         try {
             Class<? extends Script> type = loader.parseClass(new GroovyCodeSource(code, file, "/groovy/almighty"));
             // What Groovy reads of the script and its closures before their first call, here and not on the server thread.
-            try {
-                for (Class<?> c : loader.getLoadedClasses()) InvokerHelper.getMetaClass(c);
-            } catch (RuntimeException | Error e) {
-                // The run that needs it says so (Mixin answers some lookups with a plain Error); the JVM's trouble goes on.
-                if (e instanceof VirtualMachineError) throw e;
-            }
+            for (Class<?> c : loader.getLoadedClasses()) read(c);
             return new Compiled(type, loader, file, timeoutMs, guard);
         } catch (CompilationFailedException e) {
             closeQuietly(loader);

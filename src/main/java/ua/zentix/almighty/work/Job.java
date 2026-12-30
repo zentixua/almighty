@@ -207,6 +207,14 @@ public abstract class Job {
         return true;
     }
 
+    /**
+     * Of a job that only looks ({@link #working} false): whether what it waits for has come, so its next step need not wait
+     * for the tick's end. After that step it is due no more: it is asked again at once.
+     */
+    protected boolean due() {
+        return false;
+    }
+
     /** Work while time remains (at least one work unit). State changes use {@link #running}, {@link #finish}, {@link #fail}. */
     protected abstract void step(Budget budget);
 

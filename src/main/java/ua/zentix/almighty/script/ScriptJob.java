@@ -85,6 +85,12 @@ public final class ScriptJob extends Job {
         return false;
     }
 
+    /** A slot is free for it to start, or it ended: its call is answered then, not a tick later each time. */
+    @Override
+    protected boolean due() {
+        return worker == null ? gm.scriptWorkers().free() : result != null;
+    }
+
     @Override
     protected void step(Budget budget) {
         if (worker == null) {

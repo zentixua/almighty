@@ -228,12 +228,19 @@ public final class Jobs {
     }
 
     /**
-     * The jobs that have work go on for no more than {@code nanos}; false: none has any. One agent: its jobs in submission
+     * Those whose wait is over take their look ({@link Job#due}), then the jobs that have work go on for no more than
+     * {@code nanos}; false: there was neither. One agent: its jobs in submission
      * order, the first at least one unit. Several agents: each gets an equal share and at least one unit for
      * its first job, the first turn rotating, so one agent's huge build never starves another's; time a share leaves
      * unused goes to the jobs in order.
      */
     public boolean work(long nanos) {
+        boolean looked = false;
+        for (Job job : List.copyOf(active)) {
+            if (job.state().finished() || frozen(job) || job.working() || !job.due()) continue;
+            run(job, new Budget(clock, 0));
+            looked = true;
+        }
         List<Job> working = new ArrayList<>();
         java.util.LinkedHashSet<String> agents = new java.util.LinkedHashSet<>();
         for (Job job : active) {
@@ -272,7 +279,7 @@ public final class Jobs {
             ended(job);
             return true;
         });
-        return !working.isEmpty();
+        return looked || !working.isEmpty();
     }
 
     /** Whether there is any job; a frozen build too, whose chunks are held all the while. */

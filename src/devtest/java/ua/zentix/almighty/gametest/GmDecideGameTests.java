@@ -816,6 +816,41 @@ public final class GmDecideGameTests {
         h.succeed();
     }
 
+    /** A later line over a quota, or in a place a zone closes, ends a function as any refused line does: the call says which lines ran. */
+    @GameTest(template = "floor", batch = "gm_decide_function_later")
+    public static void aLaterLineOverAQuotaOrInAZoneSaysWhatRan(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-later", UUID.randomUUID());
+        BlockPos in = h.absolutePos(new BlockPos(2, 2, 2));
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[quotas]\ngive_items = 3");
+            JsonObject quota = stoppedAtSecond(h, gm, alex, "give @s minecraft:bread 2", "give @s minecraft:bread 2");
+            check(quota.get("status").getAsInt() == 429 && alex.getInventory().countItem(Items.BREAD) == 2, "the first gift only: " + quota);
+            byEffect(h, gm, "survival-friends", UUID.randomUUID(), String.format(java.util.Locale.ROOT,
+                    "[zones.arena]\nfrom = [%d, %d, %d]\nto = [%d, %d, %d]\ndeny = [\"command\"]", in.getX(), in.getY(), in.getZ(), in.getX(), in.getY(), in.getZ()));
+            JsonObject zone = stoppedAtSecond(h, gm, alex, "give @s minecraft:stick", "tp @s " + xyz(in));
+            check(zone.get("status").getAsInt() == 403 && alex.getInventory().countItem(Items.STICK) == 1 && !alex.blockPosition().equals(in), "not into the zone: " + zone);
+        } finally {
+            restore(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
+
+    private static JsonObject stoppedAtSecond(GameTestHelper h, GmServer gm, ServerPlayer p, String first, String second) throws Exception {
+        JsonObject call = commands(ticket(h, gm, p, "two things"));
+        call.remove("commands");
+        JsonArray lines = new JsonArray();
+        lines.add(first);
+        lines.add(second);
+        call.add("lines", lines);
+        JsonObject out = run(gm, "function", call).getAsJsonObject(), stopped = out.getAsJsonObject("stopped");
+        check(!out.get("ok").getAsBoolean() && out.getAsJsonArray("results").size() == 1 && stopped.get("ran_lines").getAsInt() == 1
+                && stopped.get("line").getAsString().equals(second), "one line ran, the second is named: " + out);
+        return stopped;
+    }
+
     /** #856: a plan the quota refuses is refused before anyone it would bury is looked for, a walk of the plan on the tick. */
     @GameTest(template = "floor", batch = "gm_decide_quota_first")
     public static void aBuildOverItsQuotaIsRefusedFirst(GameTestHelper h) throws Exception {

@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
  * UUIDs, names, tokens or coordinates; people live in {@code policy.toml}. The owner picks one for the server in
  * {@code config/almighty/world.toml} ({@code profile = "<name>"}), or for one world in
  * {@code <world>/almighty/world.toml}, which wins there ({@link Setup.World#over}); without either it is
- * {@link #DEFAULT} (the server writes setup's suggestion at start, {@code GmServer.setupFresh}).
+ * {@link #DEFAULT} (the server writes setup's suggestion at start, {@code WorldSetup.fresh}).
  * <p>
  * What a profile decides today: where replies belong ({@code [style]}, told to the agent in {@code status}: {@code say}
  * names every audience itself) and what {@code status} names.

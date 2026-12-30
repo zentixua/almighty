@@ -150,9 +150,9 @@ final class PolicyCommands {
             source.sendFailure(Component.literal("Only admins and owners give roles"));
             return 0;
         }
-        var profile = gm.person(name);
+        var profile = gm.people().person(name);
         if (profile == null) {
-            source.sendFailure(Component.literal(gm.nobody(name)));
+            source.sendFailure(Component.literal(gm.people().nobody(name)));
             return 0;
         }
         Role role = roleName.equals("clear") ? null : Role.parse(roleName);
@@ -190,9 +190,9 @@ final class PolicyCommands {
     /** Owners are UUIDs in policy.toml: added and removed by the owner (level 4), the file validated and reloaded. */
     static int owners(GmServer gm, CommandSourceStack source, String name, boolean add) {
         if (gm.policies().file() == null) return 0;
-        var profile = gm.person(name);
+        var profile = gm.people().person(name);
         if (profile == null) {
-            source.sendFailure(Component.literal(gm.nobody(name)));
+            source.sendFailure(Component.literal(gm.people().nobody(name)));
             return 0;
         }
         Set<UUID> owners = new LinkedHashSet<>(gm.policies().current().owners());

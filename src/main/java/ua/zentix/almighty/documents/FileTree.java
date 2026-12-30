@@ -291,7 +291,7 @@ public final class FileTree {
         if (inside > 0) {
             if (p.length() > 400) throw RpcException.badRequest("path: at most 400 characters inside a datapack");
             if (slash && !folder) throw RpcException.badRequest("path: a file, not a folder (" + given + ")");
-            // The same for a folder: the gate reads a path in that form to choose the right it needs (MethodNodes).
+            // The same for a folder: the gate reads a path in that form to choose the right it needs (Methods).
             return clean(p.substring(0, inside), false) + p.substring(inside) + (slash ? "/" : "");
         }
         if (p.length() > 200) throw RpcException.badRequest("path: at most 200 characters");

@@ -82,7 +82,7 @@ public final class Undo {
         // G4: every open minute-change of rules and GM datapacks closes now, any agent's (harmless: the next fire
         // opens a new one), so their writes so far are reverted, not skipped; what is still open after that (a running
         // job or call) is named.
-        gm.closeRuleChanges();
+        gm.ruleChanges().close();
         // G82 review: an undo whose target was made in the window cancels out with it (the target is undone, so it is
         // skipped): reverting the undo alone would redo the target. An undo of older work, or of work outside the
         // agents concerned, is the GM's work like any other and is reverted.
@@ -115,7 +115,7 @@ public final class Undo {
     public CompletableFuture<JsonObject> undoScope(String scope, Caller caller,
                                                    Predicate<JsonObject> select) {
         Predicate<String> in = p -> ScopePaths.within(p, scope);
-        gm.closeRuleChanges(in);
+        gm.ruleChanges().close(in);
         Predicate<JsonObject> concerned = e -> e.get("scope") instanceof JsonPrimitive sp
                 && in.test(sp.getAsString()) && !e.has("undone_by") && !Journal.isUndo(e) && select.test(e);
         JsonObject summary = new JsonObject();
@@ -412,7 +412,7 @@ public final class Undo {
         }
         // The game masters' files (WP5) come back only for a caller who may change each now: an undo never widens a file's
         // readers, nor reverts a private file, for someone outside its writers (a mind included).
-        if (!tree.isEmpty()) gm.fileTree().mayRevert(id, tree, gm.who(new Args(params == null ? new JsonObject() : params, caller)));
+        if (!tree.isEmpty()) gm.fileTree().mayRevert(id, tree, gm.asker().of(new Args(params == null ? new JsonObject() : params, caller)));
     }
 
     /**

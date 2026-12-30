@@ -117,7 +117,7 @@ public final class Places {
 
     /** A rule's zones and claims: its commands' boxes where the creator's role is denied, or a claim they may not build in. */
     public void rule(Declarative.Creator c, Role role, CommandSourceStack source, String command) throws RpcException {
-        var subject = gm.creator(c, role);
+        var subject = gm.ruleActions().subject(c, role);
         var dispatcher = CommandTree.of(server);
         CommandZones.check(dispatcher, CommandWalk.parse(dispatcher, source, command), (node, dim, lo, hi) -> {
             String d = gm.gate().zoneDenies(role, c.agent(), c.mind(), node, dim, lo, hi);
@@ -144,7 +144,7 @@ public final class Places {
         if (rights.owner()) return;
         CommandSourceStack source = CommandRunner.sourceFor(server, a, decided.as());
         var subject = Gate.subject(rights);
-        boolean claimed = gm.claims().active() && !gm.claimsLifted(subject);
+        boolean claimed = gm.claims().active() && !gm.claimRights().lifted(subject);
         UUID requester = a.caller().requester();
         CommandZones.Check check = (node, dim, lo, hi) -> {
             gm.gate().zone(a.caller(), a.raw(), node, dim, lo, hi);
@@ -213,7 +213,7 @@ public final class Places {
 
     private void claim(RightsTable.Subject subject, UUID requester, String dim, int x1, int z1, int x2, int z2)
             throws RpcException {
-        String refusal = gm.claimRefusal(subject, requester, Dims.level(server, dim), x1, z1, x2, z2);
+        String refusal = gm.claimRights().refusal(subject, requester, Dims.level(server, dim), x1, z1, x2, z2);
         if (refusal != null) throw ContentLimits.refusal(ContentLimits.CLAIMS, "Not run: " + refusal);
     }
 }

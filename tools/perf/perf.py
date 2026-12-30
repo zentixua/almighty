@@ -127,16 +127,15 @@ class Rig:
                 sum(b.get("programs_queued", 0) > 0 for b in self.listed("bots")))
 
     def clear(self):
-        """Nothing of a scene goes on in the next one."""
-        online = list(self.bots.online())
-        self.bots.quit(online)
+        """Nothing of a scene goes on in the next one. The scripts first: one that asks for a player ends when they leave."""
+        for j in self.listed("jobs"):
+            if j.get("state") in ("queued", "running"):
+                self.rpc.call("cancel", {"id": j["id"]})
+        self.bots.quit(list(self.bots.online()))
         self.common.close_minds(self.rpc)
         for r in self.listed("rules"):
             if r["name"].startswith("perf-"):      # never the server's own, which bring people's lines to their minds
                 self.rpc.call("rule.remove", {"name": r["name"]})
-        for j in self.listed("jobs"):
-            if j.get("state") in ("queued", "running"):
-                self.rpc.call("cancel", {"id": j["id"]})
         for b in self.listed("bots"):
             self.rpc.call("bot.remove", {"name": b["name"]})
         self.common.clear_world_files(self.rpc)

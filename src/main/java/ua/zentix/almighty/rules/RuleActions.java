@@ -307,10 +307,10 @@ public final class RuleActions implements Guard {
         net.minecraft.server.level.ServerLevel level = at == null ? gm.server().overworld() : (net.minecraft.server.level.ServerLevel) at[0];
         net.minecraft.world.phys.Vec3 pos = net.minecraft.world.phys.Vec3.atBottomCenterOf(at == null ? Mc.spawnPos(level) : (net.minecraft.core.BlockPos) at[1]);
         Role role = c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
-        // The owner's rule: as the GM, or as the owner's own player at level 4 while they are online. Below the
-        // owner the decision by effect picks the source and level (decideRule).
-        ua.zentix.almighty.act.CommandRunner.As as = c.player() == null || gm.server().getPlayerList().getPlayer(c.player()) == null
-                ? ua.zentix.almighty.act.CommandRunner.As.GM : new ua.zentix.almighty.act.CommandRunner.As(4, gm.server().getPlayerList().getPlayer(c.player()));
+        // A person's rule means the same whether they are here or away (#754, act/Absent): it runs as them, from where they
+        // stand or left. Nobody's (the console's, a rule file, an agent unasked): as the GM, at the event's place. The
+        // owner's at level 4; below the owner the decision by effect picks the level (decideRule).
+        ua.zentix.almighty.act.CommandRunner.As as = gm.effectDecisions().who(c.player(), c.name(), java.util.List.of(command)).at(4);
         if (role == Role.OWNER) gm.effectDecisions().ownersLineOfRule(c, level, pos, command);
         if (role != Role.OWNER) {
             // The filled command, not only the template: plain-name fills could still complete a forged prefix.
@@ -335,9 +335,8 @@ public final class RuleActions implements Guard {
         // Stability M9: the rule's block writes are journaled like a call's, so `changes` lists them and
         // `undo {change}` reverts them. A change collects one rule's writes for up to a minute (a rule may
         // fire every tick; one change per fire would push agents' own changes out of the index).
-        final ua.zentix.almighty.act.CommandRunner.As runAs = as;
         Journal.with(gm.ruleChange(c, rule), () -> {
-            ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), runAs);
+            ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), as);
             return null;
         });
     }

@@ -449,6 +449,53 @@ public final class Scopes {
         return s;
     }
 
+    // ---- whose it is ----
+
+    /** Whether work at {@code path} made for {@code person} (null: nobody asked) is the caller's: {@code Gate.own}. */
+    public interface Whose {
+        boolean own(UUID person, String path);
+    }
+
+    /** A scope and the person it serves (null: nobody). */
+    public record Served(String path, UUID person) {}
+
+    /**
+     * The first scope a stop or pause of {@code path} would reach that is not the caller's, or null when all of it is
+     * (#755). A scope is whose it serves (its adopters' too), and so is all that lies below it: whoever a game was
+     * opened for ends it with everybody's part in it. A principal's root passes nothing on: under it lies the work of
+     * everyone it serves, each piece judged by itself. What is stopped holds nothing and is nobody's concern. 404 when
+     * there is no such scope and no work of a pruned one. Server thread (the holders are read).
+     */
+    public Served others(String path, Whose whose) throws RpcException {
+        if (!exists(path) && !holdsWork(path)) throw RpcException.notFound("No scope " + path);
+        synchronized (this) {
+            if (!owned(path, whose)) return served(path);
+            for (Scope s : subtree(path)) {
+                if (s.state != Scope.State.STOPPED && !owned(s.path, whose)) return served(s.path);
+            }
+            return null;
+        }
+    }
+
+    /** Under the lock. A pruned scope is judged as the nearest one above it, whose person it served. */
+    private boolean owned(String path, Whose whose) {
+        boolean nearest = true;
+        for (String p = path; p != null; p = ScopePaths.parent(p)) {
+            Scope s = tree.get(p);
+            if (s == null) continue;
+            if ((nearest || !ScopePaths.isRoot(p))
+                    && (whose.own(s.serves, path) || s.adopters.stream().anyMatch(a -> whose.own(a, path)))) return true;
+            nearest = false;
+        }
+        return false;
+    }
+
+    private Served served(String path) {
+        Scope s = null;
+        for (String p = path; p != null && s == null; p = ScopePaths.parent(p)) s = tree.get(p);
+        return new Served(path, s == null ? null : s.serves);
+    }
+
     // ---- stop and lift ----
 
     /**

@@ -299,6 +299,86 @@ public final class GmScopeGameTests {
                 .thenSucceed();
     }
 
+    /** The refusal of a call made for {@code ticket}'s player, or null when it ran. */
+    private static RpcException refusal(GmServer gm, Caller c, String method, String scope, String ticket) {
+        try {
+            GmGameTests.now(gm.dispatch().invoke(c, method, params("{\"name\":\"%s\",\"for\":\"%s\"}", scope, ticket)));
+            return null;
+        } catch (RpcException e) {
+            return e;
+        } catch (java.util.concurrent.CompletionException e) {
+            if (e.getCause() instanceof RpcException r) return r;
+            throw e;
+        }
+    }
+
+    /**
+     * #755: whose a scope is, by the rule of cancel, undo and bot.remove: in one agent's tree nobody has another person's
+     * work stopped, paused or resumed without {@code undo.any}; who a game was opened for stops all of it, others' part
+     * included. {@code scope undo} asks it of each change.
+     */
+    @GameTest(template = "floor", batch = "gm_scope_whose", timeoutTicks = 200)
+    public static void aScopeIsStoppedByWhomItServes(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        Caller c = new Caller(AGENTS.get("gm"), "test");
+        ServerPlayer ann = player(h, "ws-ann", UUID.randomUUID()), bob = player(h, "ws-bob", UUID.randomUUID());
+        BlockPos block = h.absolutePos(new BlockPos(2, 2, 2));
+        loadNow(h, 0, 0, 6, 6);
+        try {
+            GmDecideGameTests.byEffect(h, gm, "creative-friends", UUID.randomUUID(), "[agents.gm]\nceiling = \"admin\"");
+            for (String n : List.of("ws-ann", "ws-bob")) GmGameTests.call(h, "role", params("{\"player\":\"%s\",\"role\":\"builder\"}", n)).join();
+            String a = ticket(h, gm, ann, "a rule"), b = ticket(h, gm, bob, "a rule");
+            String add = "{\"on\":\"tick\",\"every\":1000,\"name\":\"%s\",\"for\":\"%s\",\"scope\":\"%s\",\"then\":[{\"command\":\"say hi\"}]}";
+            now(as(gm, c, "rule.add", add, "ws-hers", a, "ws-task"));
+            as(gm, c, "build", "{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:gold_block\"}],\"for\":\"%s\",\"scope\":\"ws-task\",\"wait\":0}", at(h, 2, 2, 2), a);
+            String hers = "agent:gm/ws-task/for-ws-ann";
+            check(hers.equals(rule(gm, "ws-hers").get("scope").getAsString()), "her work sits in her scope: " + rule(gm, "ws-hers"));
+            for (String scope : List.of(hers, "ws-task", "ws-task/for-ws-ann")) {
+                for (String method : List.of("scope.pause", "scope.resume", "scope.stop")) {
+                    RpcException e = refusal(gm, c, method, scope, b);
+                    check(e != null && e.status() == 403 && e.details().get("node").getAsString().equals("almighty.undo.any"), method + " " + scope + " for Bob: " + e);
+                }
+            }
+            RpcException none = refusal(gm, c, "scope.stop", "ws-nothing", b);
+            check(none != null && none.status() == 404, "no such scope: " + none);
+            check(rule(gm, "ws-hers") != null && !gm.scopes().paused(hers), "her rule goes on");
+            check(refusal(gm, c, "scope.pause", hers, a) == null && refusal(gm, c, "scope.resume", hers, a) == null
+                    && refusal(gm, c, "scope.stop", hers, a) == null && rule(gm, "ws-hers") == null, "her own work she stops");
+            // A game opened for her, a player's work in it: she ends all of it, the player only their own part.
+            now(as(gm, c, "scope.open", "{\"name\":\"ws-game\",\"for\":\"%s\",\"scope\":\"ws-task\"}", a));
+            now(as(gm, c, "rule.add", add, "ws-game-hers", a, "ws-game"));
+            now(as(gm, c, "rule.add", add, "ws-game-his", b, "ws-game"));
+            RpcException e = refusal(gm, c, "scope.stop", "ws-game", b);
+            check(e != null && e.status() == 403, "a player does not end her game: " + e);
+            check(refusal(gm, c, "scope.pause", "ws-game/for-ws-bob", b) == null && refusal(gm, c, "scope.resume", "ws-game/for-ws-bob", a) == null, "his part is his, and hers as the game's");
+            check(refusal(gm, c, "scope.stop", "ws-game", a) == null && rule(gm, "ws-game-hers") == null && rule(gm, "ws-game-his") == null, "she ends her game, his part included");
+        } catch (RuntimeException | Error failed) {
+            whoseOver(h, gm, before, ann, bob);
+            throw failed;
+        }
+        AtomicReference<CompletableFuture<JsonElement>> undo = new AtomicReference<>();
+        String b = ticket(h, gm, bob, "undo it");
+        h.startSequence()
+                .thenWaitUntil(() -> check(h.getLevel().getBlockState(block).is(Blocks.GOLD_BLOCK) && gm.jobs().active().stream().noneMatch(j -> "agent:gm/ws-task/for-ws-ann".equals(j.scope())), "built"))
+                .thenExecute(() -> undo.set(as(gm, c, "scope.undo", "{\"name\":\"ws-task\",\"for\":\"%s\"}", b)))
+                .thenWaitUntil(() -> check(undo.get() != null && undo.get().isDone(), "undo answered"))
+                .thenExecute(() -> {
+                    JsonObject r = undo.get().join().getAsJsonObject();
+                    boolean stays = h.getLevel().getBlockState(block).is(Blocks.GOLD_BLOCK);
+                    h.getLevel().setBlockAndUpdate(block, Blocks.AIR.defaultBlockState());
+                    whoseOver(h, gm, before, ann, bob);
+                    check(stays && r.getAsJsonArray("reverted").isEmpty() && r.getAsJsonArray("failed").toString().contains("made for someone else"), "her change stays: " + r);
+                })
+                .thenSucceed();
+    }
+
+    private static void whoseOver(GameTestHelper h, GmServer gm, Policy before, ServerPlayer... players) {
+        for (String n : List.of("ws-hers", "ws-game-hers", "ws-game-his")) if (rule(gm, n) != null) GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", n));
+        GmDecideGameTests.restore(h, gm, before);
+        for (ServerPlayer p : players) h.getLevel().getServer().getPlayerList().remove(p);
+    }
+
     /** "undo reverts the scope's recorded changes": one scope's build goes back, its sibling's stays. */
     @GameTest(template = "floor", batch = "gm_scope_undo", timeoutTicks = 400)
     public static void undoOfAScopeRevertsOnlyItsChanges(GameTestHelper h) {

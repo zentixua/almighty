@@ -181,6 +181,8 @@ a last `{"script"}` action.
 
 The two limits below the owner are `rule_budget_ms_below_owner` and `rule_ttl_days_below_owner` under `[defaults]` in
 `policy.toml`. Every rule joins the creator's current scope, so `scope stop` removes it.
+Its commands run as the player it was made for, an owner too, online or away: `~` is where they stand or left. Fill in the
+event's fields to act at its place. A rule file, or a rule nobody asked for, runs at the event's place.
 
 ### A rule's script
 

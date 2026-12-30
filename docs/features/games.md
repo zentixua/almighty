@@ -73,6 +73,8 @@ held piece your own rights cover to you: it acts with your rights from then on, 
   rules `almighty.rules` (builder), keeping areas loaded `almighty.area` (builder), acting on players who have not
   joined the effect kinds of the world's profile. A claim on everyone's lines needs `almighty.observe.lines`
   (admin).
+- **Stopping, pausing or resuming a scope:** whoever it was opened for, with everybody's part in it; a player may also
+  stop their own part. Someone else's needs `almighty.undo.any` (admin).
 - **Undoing a scope's changes:** `almighty.build` (member) for one's own; another's changes need `almighty.undo.any`
   (admin).
 - **`/gm adopt`:** anyone whose rights cover the held work.

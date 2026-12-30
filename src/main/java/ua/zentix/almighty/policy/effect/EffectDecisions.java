@@ -64,7 +64,7 @@ public final class EffectDecisions {
      * (#693, {@link ua.zentix.almighty.act.Absent#acting}); nobody ({@code id} null): the GM. The level is
      * decided later ({@link ua.zentix.almighty.act.CommandRunner.As#at}). Before anything is decided or run.
      */
-    private ua.zentix.almighty.act.CommandRunner.As who(java.util.UUID id, String name, java.util.List<String> commands) throws RpcException {
+    public ua.zentix.almighty.act.CommandRunner.As who(java.util.UUID id, String name, java.util.List<String> commands) throws RpcException {
         net.minecraft.server.level.ServerPlayer p = id == null ? null : server.getPlayerList().getPlayer(id);
         return new ua.zentix.almighty.act.CommandRunner.As(0, p, id == null || p != null ? null
                 : gm.absent().acting(id, name, commands));

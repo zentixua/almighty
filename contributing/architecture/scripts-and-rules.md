@@ -174,7 +174,8 @@ the creator's rights (`Guard.TURNS_OFF`) holds it until the policy or roles chan
 because the creator is away (detail `away`, [policy-gate](policy-gate.md)) skips the fire and is no error (#693); a cancel only
 where the creator may build (`build`, zones, claims; an event without a block or entity place needs the owner at
 add time); say with `speak.reply` or `speak.all`; commands as the creator (their own source and level under the
-ceiling, the agent at its floor's level at the event's place), through the deny list and `CommandZones`; on a
+ceiling, from where they stand or, away, where they left; the agent at its floor's level at the event's place; the same at the owner's
+level, #754: a person's rule is theirs online and away, the console's, a rule file's and an unasked agent's run as the GM at the event's place), through the deny list and `CommandZones`; on a
 by-effect world the filled command is decided by effect as the creator (`EffectDecisions.decideRule`; G126: what it does to another player is unrestorable, a rule keeps no player; kinds in the profile
 with the owner's grants, the role's level, content limits, amounts read at that level; what undo cannot restore is refused, an owner's question at each fire), and a
 refusal for rights turns the rule off at that fire (`Guard.TURNS_OFF`; E1.2, `GmRuleGameTests.ruleCommandsAreDecidedByEffect`). Without

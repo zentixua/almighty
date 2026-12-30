@@ -58,6 +58,49 @@ class ScopesTest {
         return new Scopes(null, () -> 1000L);
     }
 
+    /** The first scope of {@code path} that is not {@code c}'s, by the rule every method shares ({@code Gate.own}). */
+    private static String others(Scopes s, Caller c, String path) throws RpcException {
+        Scopes.Served o = s.others(path, (person, at) -> ua.zentix.almighty.policy.Gate.own(c, c.name(), person, at));
+        return o == null ? null : o.path();
+    }
+
+    /**
+     * #755: a scope is whose it serves, with all that was opened below it; an agent's root passes nothing on, so nobody
+     * ends the work of everyone at once; an adopter's work is theirs too; a mind's tree is its own.
+     */
+    @Test
+    void whoseAScopeIs() throws RpcException {
+        Scopes s = scopes();
+        s.names(u -> null);
+        UUID ann = UUID.randomUUID(), bob = UUID.randomUUID();
+        Caller forAnn = GM.withRequester(ann), forBob = GM.withRequester(bob);
+        s.open(GM, "agent:gm/omen", null, null);
+        assertNull(others(s, GM, "agent:gm"), "its root, with nobody's work in it");
+        assertEquals("agent:gm/omen", others(s, forAnn, "agent:gm/omen"), "what nobody asked for is not Ann's, as with cancel");
+        s.open(GM, "agent:gm/war", ann, "Ann");
+        String his = s.acting(forBob);
+        assertEquals("agent:gm/war", ScopePaths.parent(his), "Bob's part of Ann's war");
+        assertNull(others(s, forAnn, "agent:gm/war"), "she ends her game, Bob's part included");
+        assertNull(others(s, forAnn, his), "and his part alone");
+        assertNull(others(s, forBob, his), "which is his too");
+        assertEquals("agent:gm/war", others(s, forBob, "agent:gm/war"));
+        assertEquals("agent:gm/war", others(s, GM, "agent:gm"), "the agent unasked does not end them all through its root");
+        s.stop("agent:gm/war", ann, "Ann", false);
+        assertNull(others(s, GM, "agent:gm"), "stopped work is nobody's concern");
+        s.open(GM, "agent:gm/duel", ann, "Ann");
+        s.adopt("agent:gm/duel", bob);
+        assertNull(others(s, forBob, "agent:gm/duel"), "adopted work is the adopter's too");
+        assertNull(others(s, forAnn, "agent:gm/duel"));
+        s.open(MIND, "mind:companion-Alex/war", ann, "Ann");
+        assertNull(others(s, MIND.withRequester(bob), "mind:companion-Alex"), "a mind's own tree, whoever it works for");
+        assertEquals(404, assertThrows(RpcException.class, () -> others(s, forBob, "agent:gm/typo")).status());
+        Fake rules = new Fake();
+        s.hold(Scopes.Kind.RULE, rules);
+        rules.live.put("late", "agent:gm/duel/pruned");
+        assertNull(others(s, forAnn, "agent:gm/duel/pruned"), "a pruned scope is whose the one above it is");
+        assertEquals("agent:gm/omen/pruned", others(s, forAnn, rules.live.compute("late", (k, v) -> "agent:gm/omen/pruned")));
+    }
+
     /** "Your root scope is mind:<you>; open makes a child and makes it your current scope; use switches it." */
     @Test
     void rootsChildrenAndTheCurrentScope() throws RpcException {

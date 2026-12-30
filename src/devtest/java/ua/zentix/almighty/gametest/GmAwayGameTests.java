@@ -429,6 +429,43 @@ public final class GmAwayGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * #754: a rule the owner asked for acts as the owner, online or not: {@code ~} is where they stand, then where they left,
+     * never the world spawn; one that would act on a bystander in their stead waits for them, without an error.
+     */
+    @GameTest(template = "floor", batch = "gm_away_owner_rule", timeoutTicks = 400)
+    public static void anOwnersRuleMeansTheSameWhileAway(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID id = UUID.randomUUID();
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3)), far = h.absolutePos(new BlockPos(6, 2, 6));
+        byEffect(h, gm, "creative-friends", id, "[agents.gm]\nceiling = \"owner\"");
+        ServerPlayer ann = player(h, "aw-ownr", id), bob = player(h, "aw-ownb", UUID.randomUUID());
+        Mc.teleport(ann, h.getLevel(), at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);
+        Mc.teleport(bob, h.getLevel(), far.getX() + 0.5, far.getY(), far.getZ() + 0.5, 0, 0);
+        String t = ticket(h, gm, ann, "rules");
+        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"budget_ms\":50,\"name\":\"aw-owner-here\",\"then\":[{\"command\":\"setblock ~ ~ ~ minecraft:gold_block\"}]}", t));
+        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"budget_ms\":50,\"name\":\"aw-owner-near\",\"then\":[{\"command\":\"tag @p add aw_owner_near\"}]}", t));
+        h.startSequence()
+                .thenWaitUntil(() -> check(h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK) && Mc.tags(ann).contains("aw_owner_near"), "online: where they stand, themself"))
+                .thenExecute(() -> {
+                    leave(h, ann);
+                    h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+                })
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    JsonObject here = rule(gm, "aw-owner-here"), near = rule(gm, "aw-owner-near");
+                    boolean gold = h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), other = Mc.tags(bob).contains("aw_owner_near");
+                    for (String n : List.of("aw-owner-here", "aw-owner-near")) GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", n)).join();
+                    leave(h, bob);
+                    restore(h, gm, before);
+                    check(gold, "away: where they left: " + here);
+                    check(!other, "a bystander was taken for them: " + near);
+                    for (JsonObject r : List.of(here, near)) check(r.get("state").getAsString().equals("on") && r.get("errors").getAsInt() == 0, "on, no errors: " + r);
+                })
+                .thenSucceed();
+    }
+
     private static JsonObject rule(GmServer gm, String name) {
         for (JsonElement e : gm.rules().describe()) if (e.getAsJsonObject().get("name") != null && e.getAsJsonObject().get("name").getAsString().equals(name)) return e.getAsJsonObject();
         throw new GameTestAssertException("rule " + name + " is gone: " + gm.rules().describe());

@@ -8,6 +8,7 @@ import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Method;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Node;
 
 import java.util.HashMap;
@@ -18,8 +19,8 @@ import java.util.function.Predicate;
 /**
  * The bridge methods of the ownership tree, behind the {@code scope} tool: {@code scope.open}, {@code scope.use},
  * {@code scopes} (the list), {@code scope.pause}, {@code scope.resume}, {@code scope.stop} and {@code scope.undo}.
- * Names resolve below the caller's root; another principal's scope needs {@code undo.any} (an admin's), as acting on
- * another's change does.
+ * Names resolve below the caller's root; another principal's scope, and work in one's own tree that was made for someone
+ * else, need {@code undo.any} (an admin's), as acting on another's change does.
  */
 public final class ScopeMethods {
     private ScopeMethods() {}
@@ -33,6 +34,8 @@ public final class ScopeMethods {
                     ? t.name() : null;
             // A game's budget (gm-sessions WP3): set at open, or changed by opening the open scope again with another one.
             Double budget = a.has("budget_usd") ? a.number("budget_usd", 0, 0, 1_000_000) : null;
+            // The budget of a scope that runs already holds back its minds, as a pause does.
+            if (budget != null && scopes.exists(path) && !scopes.isStopped(path)) requireOwn(gm, a, path);
             return CompletableFuture.completedFuture(scopes.open(a.caller(), path, person, name, budget));
         });
         m.put("scope.use", a -> {
@@ -41,11 +44,17 @@ public final class ScopeMethods {
         });
         m.put("scope.pause", a -> {
             String path = mine(gm, a);
-            return gm.onMain(() -> scopes.pause(path));
+            return gm.onMain(() -> {
+                requireOwn(gm, a, path);
+                return scopes.pause(path);
+            });
         });
         m.put("scope.resume", a -> {
             String path = mine(gm, a);
-            return gm.onMain(() -> scopes.resume(path));
+            return gm.onMain(() -> {
+                requireOwn(gm, a, path);
+                return scopes.resume(path);
+            });
         });
         m.put("scope.stop", a -> {
             String path = mine(gm, a);
@@ -53,9 +62,13 @@ public final class ScopeMethods {
             // The fence goes up. The stopper knowing it, it lifts at once (new calls move to the scope above; calls already
             // in flight in the stopped scope stay refused, onMain), unless the scope is in another mind's tree: that mind's
             // host must read the stop first, and the fence lifts on its host.stopped (gm-sessions C5).
-            return gm.onMain(() -> scopes.stop(path, null, by, gm.minds().reaches(path, by)));
+            return gm.onMain(() -> {
+                requireOwn(gm, a, path);
+                return scopes.stop(path, null, by, gm.minds().reaches(path, by));
+            });
         });
         m.put("scope.undo", a -> {
+            // Each change is asked whose it is when it is reverted (Undo.revert): a scope never widens rights.
             String path = mine(gm, a);
             Predicate<JsonObject> select = select(a);
             Caller caller = a.caller();
@@ -86,6 +99,17 @@ public final class ScopeMethods {
         String path = ScopePaths.resolve(a.caller().principal(), a.string("name"));
         may(gm, a, path);
         return path;
+    }
+
+    /**
+     * Whose the running work in {@code path} is, by the rule of {@code cancel}, {@code undo} and {@code bot.remove}
+     * ({@code Gate.requireOwn}, #755). In the caller's own tree only: another's was asked for {@code undo.any} above.
+     */
+    private static void requireOwn(GmServer gm, Args a, String path) throws RpcException {
+        Caller c = a.caller();
+        if (!ScopePaths.root(path).equals(c.principal())) return;
+        Scopes.Served other = gm.scopes().others(path, (person, at) -> Gate.own(c, c.name(), person, at));
+        if (other != null) gm.gate().requireOwn(c, a.raw(), c.name(), other.person(), other.path(), "scope " + other.path());
     }
 
     private static void may(GmServer gm, Args a, String path) throws RpcException {

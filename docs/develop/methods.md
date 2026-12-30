@@ -98,7 +98,7 @@ Rules in full: [Scripts and rules](scripts.md#rules).
 | `scopes` | `name?` | Your scopes and what runs in them | `scope {action: "list"}` | `knowledge` |
 | `scope.open` | `name`, `budget_usd?` | The scope | `scope {action: "open"}` | `knowledge` |
 | `scope.use` | `name` | The scope your calls now act in | `scope {action: "use"}` | `knowledge` |
-| `scope.pause`, `scope.resume`, `scope.stop` | `name` | What was paused, resumed or stopped | `scope {action: …}` | `knowledge` |
+| `scope.pause`, `scope.resume`, `scope.stop` | `name` | What was paused, resumed or stopped | `scope {action: …}` | `knowledge` (`undo.any` for work made for someone else) |
 | `scope.undo` | `name`, `select?` | What was reverted | `scope {action: "undo"}` | `build` |
 | `minds` | none | Minds you opened (every mind with `undo.any`) | `mind {action: "list"}` | `knowledge` |
 | `mind.open` | `name`, `brief`, `model?`, `effort?`, `drop?`, `budget_usd?`, `ttl_hours?`, `delivery?`, `batch_s?` | The mind | `mind {action: "open"}` | `minds` |

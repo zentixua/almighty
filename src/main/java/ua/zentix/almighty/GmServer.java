@@ -746,7 +746,7 @@ public final class GmServer {
 
     /**
      * A person's line to the GM's host agent (server thread, just appended at {@code lineSeq}): the one rule that claims
-     * it takes it ({@code Rules#take}: a claiming rule, else the owner's default route to the person's companion mind,
+     * it takes it ({@code LineClaims#take}: a claiming rule, else the owner's default route to the person's companion mind,
      * whose turn then acts as them, P1). Nobody: the person is told, in their
      * language, that nobody is listening and why (never silent). Not for a GM bot's lines. {@code then}: told who took it, at
      * once unless the rule that claims it first waits for a player's name.

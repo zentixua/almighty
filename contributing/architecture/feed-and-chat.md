@@ -140,7 +140,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   below the agent's floor is a `gm_dropped` told to the player (input `conversation`), and one to a paused or away agent
   gets the paused or away notice, as `/gm` lines do; a solo player's unaddressed chat stays quiet: it was not
   meant for the GM; `GmInboxGameTests.aConversationLineIsNeverSilent`), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), hands the line to
-  `feed.default_agent` (the host; which mind takes it is the rules', `Rules.take`, in the same tick: a line nobody
+  `feed.default_agent` (the host; which mind takes it is the rules', `LineClaims.take`, in the same tick: a line nobody
   takes is told why, `almighty.gm.nobody.*`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event;
   10 minutes from its message, never extended; rights are evaluated live at each call; a mind never acts on a ticket:
   its turn acts as whom its delivery carries, minds.md#rights). Addressed events: `addressed`, `via` (gm, name, conversation, alone), `agent`,

@@ -46,11 +46,11 @@ Details: [scripts-and-rules.md](../../contributing/architecture/scripts-and-rule
 - Beside a login mod a loader event with somebody who has not arrived (`Logins.here`) fires no rule (`Rule.early`): only its
   plain cancel holds, and the join's event waits for the login. `Logins.here` is "their arrival was handled", never "the
   login mod is waiting": `EntityJoinLevelEvent` and early `PlayerLoggedInEvent` listeners run before it knows that it waits.
-- A person's line is claimed synchronously (`Inbox.deliver` → `GmServer.heard` → `Rules.take`), in the tick it was
+- A person's line is claimed synchronously (`Inbox.deliver` → `GmServer.heard` → `LineClaims.take`), in the tick it was
   said, unless its rule's command waits for a player's name (then `take` answers late, once): the status line and "nobody
   is listening" hang on its answer. Only copies to non-claiming rules go through the
   stream queue (next tick). Do not move claims onto the queue.
-- Exactly one taker: every path that hands a person's line to a mind goes through `Rules.take`; the default route is
+- Exactly one taker: every path that hands a person's line to a mind goes through `LineClaims.take`; the default route is
   a rule file (`data/almighty/almighty/rules/default-route.json`), not code. Rule files are the owner's, re-read on
   change, never written to `rules.json`.
 - A `Rules` copy (tests) keeps its clock state in `rules.state.json` beside its store: give it its own folder, not

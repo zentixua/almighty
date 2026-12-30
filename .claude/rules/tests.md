@@ -34,7 +34,7 @@ report and adding a test class: the `gametest` skill.
 - A test takes back its rules, bots, players and policy at its end. When it fails half-way, `SharedState` does that before the next batch;
   only a test whose batch holds others needs its own clean-up on every way out (`h.runAtTickTime` just before the timeout).
 - A call's own change is not always the newest: rule fires during it open rule changes; find it by method and agent after a mark (`GmUndoGameTests.commandChange`).
-- Platform: the GameTest structure block is below the `almighty:floor` template; `absolutePos` counts from it, so floor
+- Platform: the GameTest structure block is below the template (`floor`, 16×16 blocks inside barriers, or `field`, 64×64); `absolutePos` counts from it, so floor
   stone is at y=1 and standing height at 2.
 - Mock players are an anonymous `ServerPlayer` subclass (`GmGameTests.player`); they need all mod channels
   (`Platform.configureMockConnection`). On 26.x they report their level loaded as a client would

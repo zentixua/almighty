@@ -578,10 +578,48 @@ class FileTreeTest {
         assertEquals("Spiders.", act(t, renamed, "read", "memory/steve/fear.md").get("text").getAsString());
         JsonObject listed = act(t, renamed, "list", "memory/").getAsJsonArray("files").get(0).getAsJsonObject();
         assertTrue(listed.get("path").getAsString().endsWith("fear.md") && listed.get("subject").getAsString().equals("Bob"), "a renamed player finds what is about them: " + listed);
+        assertTrue(act(t, HOST, "read", "memory/steve/likes.md").get("subject").getAsString().equals("steve")
+                && !act(t, HOST, "read", "memory/steve/likes.md").has("subject_note"));
         // Whom an open file is about does not pass to the namesake by writing the same name again.
         call(t, renamed, with("memory/steve/fear.md", "Spiders.", ",\"readers\":[\"all\"]"));
-        assertEquals(403, refused(t, later, with("memory/steve/fear.md", "x", ",\"subject\":\"Steve\"")).status());
+        assertEquals(409, refused(t, later, with("memory/steve/fear.md", "x", ",\"subject\":\"Steve\"")).status());
+        assertTrue(act(t, later, "read", "memory/steve/fear.md").get("subject_note").getAsString().contains("an earlier player called"));
         assertEquals("purged", act(t, renamed, "purge", "memory/steve/fear.md").get("done").getAsString());
+    }
+
+    /** Whoever writes a file back repeats the names they read: that changes nobody, though the name is another's now or unknown. */
+    @Test
+    void repeatingANameKeepsWhomItMeant() throws Exception {
+        java.util.Map<String, Object> names = new java.util.HashMap<>(java.util.Map.of("steve", STEVE));
+        FileTree t = on("a").known(known(names));
+        String p = "memory/steve/fear.md", same = ",\"subject\":\"Steve\",\"readers\":[\"Steve\",\"raid-host\"]";
+        FileAccess.Who later = serving("Steve", LATER, "member"), renamed = serving("Bob", STEVE, "member");
+        call(t, HOST, with(p, "Spiders.", same));
+        names.put("steve", LATER);
+        call(t, renamed, with(p, "Spiders and heights.", same));
+        assertEquals(404, refused(t, later, "{\"action\":\"read\",\"path\":\"" + p + "\"}").status());
+        names.remove("steve");
+        call(t, HOST, with(p, "Heights.", same));
+        assertEquals(404, refused(t, later, "{\"action\":\"purge\",\"path\":\"" + p + "\"}").status());
+        assertEquals("purged", act(t, renamed, "purge", p).get("done").getAsString());
+    }
+
+    /** What is learned of the player who has a name now never joins the earlier one's file, which they could not erase. */
+    @Test
+    void anEarlierPlayersFileTakesNothingAboutTheLaterOne() throws Exception {
+        java.util.Map<String, Object> names = new java.util.HashMap<>(java.util.Map.of("steve", STEVE));
+        FileTree t = on("a").known(known(names));
+        call(t, HOST, with("memory/steve/likes.md", "Boats.", ""));
+        names.put("steve", LATER);
+        FileAccess.Who later = serving("Steve", LATER, "member");
+        for (FileAccess.Who who : List.of(later, HOST)) {
+            RpcException e = refused(t, who, with("memory/steve/likes.md", "Boats. Trains.", ""));
+            assertTrue(e.status() == 409 && e.getMessage().contains("an earlier player called"), e.getMessage());
+        }
+        assertTrue(refused(t, later, "{\"action\":\"purge\",\"path\":\"memory/steve/likes.md\"}").getMessage().contains("an earlier player called"));
+        call(t, later, with("memory/steve/likes-2.md", "Trains.", ""));
+        assertEquals("purged", act(t, later, "purge", "memory/steve/likes-2.md").get("done").getAsString());
+        call(t, serving("Bob", STEVE, "member"), with("memory/steve/likes.md", "Boats, still.", ""));
     }
 
     /** Where nobody is verified, a UUID says no more than the name: the name goes on deciding, so "forget me" works there. */
@@ -593,6 +631,10 @@ class FileTreeTest {
         FileAccess.Who other = serving("steve", java.util.UUID.nameUUIDFromBytes(new byte[] {1}), "guest");
         assertEquals("Spiders.", act(t, other, "read", "memory/steve/fear.md").get("text").getAsString());
         assertEquals("purged", act(t, other, "purge", "memory/steve/fear.md").get("done").getAsString());
+        // Also when a mind has the name: the player is not left out.
+        FileTree both = on("c").known(known(java.util.Map.of("steve", offline, "mind:steve", "steve@1")));
+        call(both, HOST, with("notes/a.md", "x", ",\"readers\":[\"steve\"]"));
+        assertEquals("x", act(both, other, "read", "notes/a.md").get("text").getAsString());
         // Nor does an unverified UUID pass for the verified player a file names.
         FileTree online = on("b").known(known(java.util.Map.of("steve", STEVE)));
         call(online, HOST, with("memory/steve/fear.md", "Spiders.", ",\"readers\":[\"Steve\"]"));

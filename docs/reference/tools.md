@@ -204,7 +204,7 @@ Open another mind: a separate Claude Code session with its own brief, model and 
 | Parameter | Type | Notes |
 |---|---|---|
 | `action` | string | one of `open`, `set`, `close`, `list`; default `"list"` |
-| `name` | string | 1-48 lowercase letters, digits, - and _; unique among live minds (a person's companion is companion-\<their name in lowercase>) |
+| `name` | string | 1-48 lowercase letters, digits, - and _; unique among live minds (a person's companion is usually companion-\<their name in lowercase>; list says whose each is) |
 | `brief` | string | open/set: who it is, what it does, how it talks, the files it keeps, what is agreed: all it will know |
 | `model` | string | A Claude Code model alias (opus, sonnet, haiku) or a full model id, passed to Claude Code as it is (default: yours, else Claude Code's default) |
 | `effort` | string | one of `low`, `medium`, `high`, `xhigh`, `max`; How long it thinks before acting (default: the host's) |

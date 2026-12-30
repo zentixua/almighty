@@ -140,6 +140,11 @@ final class ApiStreams {
                     ua.zentix.almighty.documents.FileAccess.Meta meta = e.get("meta") instanceof JsonObject m
                             ? ua.zentix.almighty.documents.FileAccess.Meta.parse(m.toString()) : null;
                     if (!gm.fileTree().mayRead(files, stream.substring(5), meta)) return null;
+                    // Whom the names stand for is the check's; a reader is told names, as by a read.
+                    if (meta != null) {
+                        e = e.deepCopy();
+                        e.getAsJsonObject("meta").remove("ids");
+                    }
                 }
                 default -> {
                 }

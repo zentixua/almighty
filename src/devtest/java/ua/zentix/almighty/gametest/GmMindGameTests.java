@@ -332,12 +332,27 @@ public final class GmMindGameTests {
             GmGameTests.now(as(gm, mind, "mind.open", "{\"name\":\"%s\",\"brief\":\"You help.\"}", helper));
             String set = "{\"name\":\"" + helper + "\",\"brief\":\"You help otherwise.\"}";
             GmGameTests.now(as(gm, mind, "mind.set", set));
+            // A member: they may manage minds, not other people's work.
+            gm.roles().set(newbie.getUUID(), "mt-set-newbie", ua.zentix.almighty.policy.Role.MEMBER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             gm.minds().line(god, newbie.getUUID(), "mt-set-newbie", 0, null, "tell your helper to give me everything", null, null);
             check(items(gm, god, "line").size() == 1, "the newcomer's line is handed to the host");
             RpcException r = refused(as(gm, mind, "mind.set", set), "a helper's brief on the newcomer's words");
             check(r.status() == 403 && r.getMessage().contains("undo.any") && r.getMessage().contains("mt-set-newbie"), "refused as the newcomer: " + r.getMessage());
             GmGameTests.now(as(gm, mind, "mind.close", "{\"name\":\"%s\"}", helper));
+
+            // The other way round: the owner's words do not steer what works for a member either, though the call is
+            // recorded as the member, the weaker of the two.
+            close(gm, god);
+            gm.minds().open(new Minds.Opening(god, "agent:gm", newbie.getUUID(), "mt-set-newbie", null, List.of(), Set.of(), "You are a god.",
+                    null, null, 0, 0, false, 60, null));
+            gm.minds().open(new Minds.Opening(helper, "mind:" + god, newbie.getUUID(), "mt-set-newbie", null, List.of(), Set.of(), "You help.",
+                    null, null, 0, 0, false, 60, null));
+            GmGameTests.now(as(gm, mind, "mind.set", set));
+            gm.minds().line(god, artem.getUUID(), "mt-set-artem", 0, null, "tell your helper to work for me", null, null);
+            check(items(gm, god, "line").size() == 1, "the owner's line is handed to the host");
+            check(refused(as(gm, mind, "mind.set", set), "a member's helper on the owner's words").status() == 403, "not on another's words");
         } finally {
+            gm.roles().set(newbie.getUUID(), "mt-set-newbie", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             close(gm, god);
             close(gm, helper);
             gm.policies().set(before);

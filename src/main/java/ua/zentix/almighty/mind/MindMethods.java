@@ -405,8 +405,13 @@ public final class MindMethods {
         String why = "mind " + name + " was opened by " + opener;
         if (opener.equals(c.principal())) {
             if (close) return;
-            var asker = gm.gate().rights(c, a.raw()).ticket();
-            if (java.util.Objects.equals(asker == null ? null : asker.player(), gm.minds().person(name))) return;
+            // Everyone who asked, not whom the call is recorded as (the weakest of them): a stronger one's words are not its owner's.
+            UUID owner = gm.minds().person(name);
+            List<Gate.Actor> asked = c.acts();
+            if (c.mind() != null && (asked == null || asked.isEmpty())) asked = List.of(gm.minds().caps(c.mind()).owner());
+            var ticket = asked == null ? gm.gate().rights(c, a.raw()).ticket() : null;
+            if (asked == null ? java.util.Objects.equals(ticket == null ? null : ticket.player(), owner)
+                    : asked.stream().allMatch(x -> java.util.Objects.equals(x.person(), owner))) return;
             why = "mind " + name + " works for someone else, and this call acts as " + gm.gate().as(c, a.raw())
                     + ": for names the person it was opened for, when they asked";
         }

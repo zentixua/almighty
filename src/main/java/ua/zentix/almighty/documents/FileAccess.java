@@ -99,16 +99,19 @@ public final class FileAccess {
             if (name.equals(ALL) || name.equals(OWNER) || name.startsWith("agent:")) return new Name(name);
             boolean mindOnly = name.startsWith("mind:");
             String mind = known.mind(mindOnly ? name.substring(5) : name);
-            return mindOnly ? new Name(name, mind, null) : new Name(name, mind, personOf(name, known, asked));
+            if (mindOnly) return new Name(name, mind, null);
+            UUID person = personOf(name, known, asked);
+            // A player's name too, and nobody can prove whose: the name decides, or that player would be left out.
+            return person != null && proven(person) == null ? new Name(name) : new Name(name, mind, person);
         }
 
         /** The same for a name that can only be a player's (a subject). */
         static Name person(String name, Known known, Who asked) {
-            return new Name(name, null, personOf(name, known, asked));
+            return new Name(name, null, proven(personOf(name, known, asked)));
         }
 
         private static UUID personOf(String name, Known known, Who asked) {
-            return proven(name.equalsIgnoreCase(asked.person) ? asked.personId : known.person(name));
+            return name.equalsIgnoreCase(asked.person) ? asked.personId : known.person(name);
         }
 
         /**
@@ -121,6 +124,21 @@ public final class FileAccess {
 
         private boolean bound() {
             return mind != null || person != null;
+        }
+
+        /**
+         * This name given where {@code before} stood under the same name: still whom it was, since whoever writes a file
+         * back repeats the names they read. Only a mind that may have ended gives way to the one that has its name now.
+         */
+        Name over(Name before) {
+            if (before == null || !before.bound() || !before.name.equalsIgnoreCase(name)) return this;
+            return mind != null && before.person == null && before.mind.contains("@") ? this : before;
+        }
+
+        /** Whether somebody else, whom the server knows, has this player's name now. */
+        boolean passedOn(Known known, Who asked) {
+            UUID now = person == null ? null : proven(personOf(name, known, asked));
+            return now != null && !now.equals(person);
         }
 
         /** Bound to whom {@code known} knows by it now, unless it is bound already. */
@@ -148,10 +166,10 @@ public final class FileAccess {
             return who.person != null && (bound() ? person != null && person.equals(proven(who.personId)) : who.person.equalsIgnoreCase(name));
         }
 
-        /** Whether both name one player: by whom they are bound to, by name while either is bound to nobody. Null: nobody. */
-        static boolean samePerson(Name a, Name b) {
-            if (a == null || b == null) return a == b;
-            return a.person != null && b.person != null ? a.person.equals(b.person) : a.name.equalsIgnoreCase(b.name);
+        /** Whether {@code next} is still the player {@code was} is (null: nobody): a bound one only by the same UUID, never by the name alone. */
+        static boolean samePerson(Name was, Name next) {
+            if (was == null || next == null) return was == next;
+            return was.person != null ? was.person.equals(next.person) : was.name.equalsIgnoreCase(next.name);
         }
 
         JsonObject id() {

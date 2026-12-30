@@ -978,8 +978,10 @@ public final class Bots {
      * and let the bot log in as is.
      */
     static final class ProfileCache {
-        private static Field byNameField, byUuidField, profileField;
-        private static boolean broken;
+        /** Set last, once the others are: read from any thread. */
+        private static volatile Field byNameField;
+        private static Field byUuidField, profileField;
+        private static volatile boolean broken;
 
         record Snapshot(GameProfileCache cache, String name, UUID uuid, Object byName, Object byUuid) {
             @SuppressWarnings("unchecked")
@@ -1003,7 +1005,6 @@ public final class Bots {
             if (broken) return false;
             if (byNameField != null) return true;
             try {
-                byNameField = ua.zentix.almighty.platform.Reflect.field(GameProfileCache.class, "profilesByName");
                 byUuidField = ua.zentix.almighty.platform.Reflect.field(GameProfileCache.class, "profilesByUUID");
                 Class<?> info = Class.forName(GameProfileCache.class.getName() + "$GameProfileInfo");
                 //? if >=26.1 {
@@ -1011,6 +1012,7 @@ public final class Bots {
                 *///?} else {
                 profileField = ua.zentix.almighty.platform.Reflect.field(info, "profile");
                 //?}
+                byNameField = ua.zentix.almighty.platform.Reflect.field(GameProfileCache.class, "profilesByName");
                 return true;
             } catch (ReflectiveOperationException | RuntimeException e) {
                 broken = true;

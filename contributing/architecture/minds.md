@@ -21,8 +21,8 @@ the deliveries; the host (`mcp/gm/host`) runs the sessions. Code: `mind/` (`Mind
 - `mind.open/set/close` and `minds` (the `mind` tool). `open` counts against the opener's `minds.open` row (rights
   table "max" row: guest `[minds] open_guest` 0, member 1, builder 3, admin and owner unlimited; a call `for` a person
   counts that person's minds); past it 429 `limit` naming the row. `set` changes brief, model, effort, budget, end time,
-  delivery and drop (drop only grows). `set` is the opener's, and only while its call acts for the person the mind was
-  opened for: a brief says what is done with that person's rights (#793, `MindMethods.mayChange`). `close` is the
+  delivery and drop (drop only grows). `set` is the opener's, and only while everyone who asked for the call is the person the mind
+  was opened for (not whom it is recorded as, the weakest): a brief says what is done with that person's rights (#793, `MindMethods.mayChange`). `close` is the
   opener's or the mind's own whoever it serves, as a scope stop is. A holder of `undo.any` does both. `minds` lists what the caller opened (everything for `undo.any`). Close revokes the token, tells each
   person whose line it never read (`almighty.gm.unheard`), sends the host a `close` item and stops `mind:<name>`
   (its rules, jobs, bots and the minds it opened). A mind past its `ttl_hours` closes the same way (`GmServer.tickEnd`).

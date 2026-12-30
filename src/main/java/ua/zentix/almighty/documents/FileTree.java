@@ -479,6 +479,21 @@ public final class FileTree {
         return names == null ? null : names.stream().map(n -> FileAccess.Name.of(n, known, who)).toList();
     }
 
+    /** The list as given ({@code before} when it was not), each name that stood there already still whom it was ({@link FileAccess.Name#over}). */
+    private static List<FileAccess.Name> again(List<FileAccess.Name> given, List<FileAccess.Name> before) {
+        if (given == null || before == null) return given == null ? before : given;
+        return given.stream().map(n -> {
+            FileAccess.Name out = n;
+            for (FileAccess.Name b : before) if (out == n) out = n.over(b);
+            return out;
+        }).toList();
+    }
+
+    /** A file's subject in words: its name, or that it was an earlier player's when somebody else has the name now. */
+    private String whose(FileAccess.Name subject, FileAccess.Who who) {
+        return subject.passedOn(known, who) ? "an earlier player called " + subject.name() : subject.name();
+    }
+
     /** Whether {@code who} may make an existing file, with the metadata {@code was}, about {@code subject} (null: nobody). */
     private static boolean mayChangeSubject(FileAccess.Who who, FileAccess.Meta was, FileAccess.Name subject) {
         return FileAccess.Name.samePerson(was == null ? null : was.subject(), subject) || FileAccess.maySetSubject(who, was);
@@ -525,6 +540,9 @@ public final class FileTree {
         out.addProperty("version", version(text));
         out.addProperty("text", text);
         if (meta != null) meta.of(null, meta.writtenFor()).shown().entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
+        if (meta != null && meta.subject() != null && !FileAccess.subject(who, meta) && meta.subject().passedOn(known, who)) {
+            out.addProperty("subject_note", whose(meta.subject(), who) + ", not who has the name now");
+        }
         String other = elsewhere(meta);
         if (other != null) {
             out.addProperty("world", other);
@@ -615,10 +633,9 @@ public final class FileTree {
                         + "merge or remove some first").detail("limit", new JsonPrimitive(max));
             }
             FileAccess.Meta was = known(path);
+            if (!grant && about != null && was != null) about = about.over(was.subject());
             if (!grant && subject != null && (exists || was != null) && !mayChangeSubject(who, was, about)) {
-                boolean namesake = was != null && was.subject() != null && was.subject().name().equalsIgnoreCase(subject);
-                String may = namesake ? "the earlier player of that name, whom it is about (with for)"
-                        : was != null && was.subject() != null ? was.subject().name() + " (with for)"
+                String may = was != null && was.subject() != null ? whose(was.subject(), who) + " (with for)"
                         : was != null && was.createdBy() != null ? "its creator, " + was.createdBy().name() : null;
                 throw new RpcException(403, "policy", "subject: its subject may erase " + path + ", so whom it is about is changed only by "
                         + (may == null ? "" : may + ", or ") + "the owner").detail("who_can_allow", (may == null ? "" : may + ", or ") + "the owner");
@@ -635,8 +652,15 @@ public final class FileTree {
                 next = new FileAccess.Meta(readBy, writtenBy, about, new FileAccess.Name(who.principal(), who.mindId(), null),
                         Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(), null, null);
             } else if (meta != null) {
-                next = meta.with(readBy != null ? readBy : meta.readers(), writtenBy != null ? writtenBy : meta.writers(),
+                next = meta.with(again(readBy, meta.readers()), again(writtenBy, meta.writers()),
                         subject != null ? about : meta.subject()).bind(known, who);
+            }
+            if (!grant && next != null && next.subject() != null && !text.isEmpty() && !text.equals(now) && !who.server()
+                    && !FileAccess.subject(who, next) && next.subject().passedOn(known, who)) {
+                // What is learned of the player who has the name now would be the earlier one's to read and erase.
+                String name = next.subject().name();
+                throw RpcException.conflict(path + " is about " + whose(next.subject(), who) + ": not written; what you know of the "
+                        + name + " of now goes into another file (in memory/" + name.toLowerCase(Locale.ROOT) + "/ under another name)");
             }
             if (next != null && !text.isEmpty() && !text.equals(now)) next = next.of(ofWorld(path) ? null : here(), who.acting());
             try {
@@ -776,7 +800,7 @@ public final class FileTree {
             }
             if (!may) {
                 throw new RpcException(403, "policy", path + " is purged only by its subject" + (meta != null && meta.subject() != null
-                        ? " (" + meta.subject().name() + ", with for)" : "") + " or the owner").detail("who_can_allow", "the owner");
+                        ? " (" + whose(meta.subject(), who) + ", with for)" : "") + " or the owner").detail("who_can_allow", "the owner");
             }
             any = store.purge(doc(path));
             any |= store.purge(metaDoc(path));

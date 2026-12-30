@@ -402,6 +402,42 @@ public final class GmHistoryUndoGameTests {
                 .thenSucceed();
     }
 
+    /** An unopened chest in one piece and a vine whose wall is in another: rolled back, undone and rolled back again, whole each time. */
+    @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
+    public static void lootAndVinesGoBackAndForthAcrossPieces(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        Log log = log(h);
+        BlockPos wall = h.absolutePos(new BlockPos(3, 3, 3)), vine = wall.west(), chest = wall.south(3), far = wall.offset(300, 0, 0);
+        for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) level.getChunk((far.getX() >> 4) + i, (far.getZ() >> 4) + j);
+        BlockState air = Blocks.AIR.defaultBlockState(), planks = Blocks.OAK_PLANKS.defaultBlockState(), box = Blocks.CHEST.defaultBlockState();
+        BlockState hung = Blocks.VINE.defaultBlockState().setValue(net.minecraft.world.level.block.VineBlock.EAST, true);
+        CompoundTag loot = new CompoundTag();
+        loot.putString("id", "minecraft:chest");
+        loot.putString("LootTable", "minecraft:chests/simple_dungeon");
+        loot.putLong("LootTableSeed", 7);
+        log.block(wall, planks, air, null);
+        log.block(far, planks, air, null);
+        log.block(chest, box, air, loot);
+        log.block(vine, hung, air, null);
+        BlockPos hi = new BlockPos(far.getX(), log.hi.getY(), log.hi.getZ());
+        Runnable stands = () -> check(level.getBlockState(wall) == planks && level.getBlockState(vine) == hung && level.getBlockEntity(chest) != null
+                && level.getBlockEntity(chest).saveWithFullMetadata(level.registryAccess()).toString().contains("simple_dungeon"),
+                "whole and unopened: " + level.getBlockState(vine) + (level.getBlockEntity(chest) == null ? "no chest" : level.getBlockEntity(chest).saveWithFullMetadata(level.registryAccess())));
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        f.add(rollback(gm, log.lo, hi, 50));
+        h.startSequence().thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            stands.run();
+            f.add(undoChange(gm, done(f.getLast()).get("change").getAsLong()));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(level.getBlockState(wall).isAir() && level.getBlockState(vine).isAir() && level.getBlockState(chest).isAir() && level.getBlockState(far).isAir(), "undone: " + f.getLast().join());
+            check(log.standing() == 4, "the rows stand again: " + log.standing());
+            var items = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(wall).inflate(5));
+            check(items.isEmpty(), "nothing spilled: " + items);
+            f.add(rollback(gm, log.lo, hi, 50));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(stands).thenSucceed();
+    }
+
     /** Rule 7: the logger fills a double chest from its first slot, so the undo must know both halves. */
     @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
     public static void bothHalvesOfADoubleChestAreUndone(GameTestHelper h) {

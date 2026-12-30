@@ -648,6 +648,16 @@ public final class BuildJob extends Job {
         if (between || cell != null && cell.state() != null) flags |= Block.UPDATE_KNOWN_SHAPE;
         if (plan != null && cell.state() == null) {
             changed = cell.block().place(level, pos, flags);
+            //? if <26.1 {
+            // Vanilla hands the data only to a block whose state changed (26.x: always): the same chest, emptied above,
+            // would stay empty, the same sign keep its old text.
+            if (!changed && cell.data() != null && level.getBlockEntity(pos) instanceof BlockEntity same) {
+                Mc.loadBlockEntity(same, cell.data(), level.registryAccess());
+                same.setChanged();
+                level.sendBlockUpdated(pos, old, old, Block.UPDATE_CLIENTS);
+                changed = true;
+            }
+            //?}
             record(pos, old, oldTag);
         } else {
             BlockState target = plan == null ? Block.stateById(restore.state[restoreAt]) : cell.state();

@@ -87,6 +87,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A chest nobody has opened yet spills no loot when the game master's build, `fill`, `setblock` or `/place template`
   replaces it, so after an undo its loot is there once, not twice. It comes back unopened, from a saved place too, and a
   loot chest the game master sets out stays unopened: the loot is rolled for whoever opens it.
+- On Minecraft 1.21.1 a build that puts a block where the same block already stands gives it the contents the plan names:
+  building a house a second time no longer leaves its chests empty or its signs with their old text.
 - Undoing a summoned chest minecart or chest boat takes what it was summoned with along, instead of dropping it.
 - **The owner's rules mean the same while the owner is away.** A rule made at an owner's request runs its commands as
   that owner from where they left, as everyone else's rules do; it used to run them as the game master at the event's

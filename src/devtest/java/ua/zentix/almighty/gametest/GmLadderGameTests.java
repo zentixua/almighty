@@ -168,7 +168,7 @@ public final class GmLadderGameTests {
      * Plan 4.3 with a permission plugin: a grant scoped by the context almighty:zone lets a guest build inside that
      * zone only; the integer node almighty.quota.build_blocks sets that player's hourly limit.
      */
-    @GameTest(template = "floor", batch = "gm_ladder_lp")
+    @GameTest(template = "field", batch = "gm_ladder_lp")
     public static void zoneScopedGrantsAndQuotaNodes(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();

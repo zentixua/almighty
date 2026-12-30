@@ -73,13 +73,13 @@ final class FabricConfig {
         }
     }
 
+    /** The last reload failed: the file on disk is the owner's to fix; nothing is saved over it until it loads. */
+    private static volatile boolean unreadable;
+
     /**
      * Server thread, now and then: an owner's edit of the file applies without a restart, as NeoForge's config watcher
      * does (the emergency switch {@code scripts.enabled} included). An invalid value keeps the current one.
      */
-    /** The last reload failed: the file on disk is the owner's to fix; nothing is saved over it until it loads. */
-    private static volatile boolean unreadable;
-
     static void reloadIfChanged() {
         if (file == null) return;
         long now = lastModified();

@@ -33,8 +33,6 @@ import java.util.UUID;
 public final class Mc {
     private Mc() {}
 
-    // Profiles (authlib's GameProfile is a record on 26.x).
-
     /** Ids of the server's loot tables (reloadable data; server thread). */
     public static java.util.List<ResourceLocation> lootTableIds(net.minecraft.server.MinecraftServer server) {
         //? if >=26.1 {
@@ -48,7 +46,7 @@ public final class Mc {
     /**
      * The weather a level is set to ({@code thunder}, {@code rain}, {@code clear}): the target the weather command or
      * cycle set, not {@code Level.isRaining}/{@code isThundering}, which follow the rain and thunder levels as they fade
-     * in over seconds (E0.12: a result right after {@code /weather thunder} said clear).
+     * in over seconds (a result right after {@code /weather thunder} said clear).
      */
     public static String weather(net.minecraft.server.level.ServerLevel level) {
         //? if >=26.1 {
@@ -59,17 +57,8 @@ public final class Mc {
         return w.isThundering() && w.isRaining() ? "thunder" : w.isRaining() ? "rain" : "clear";
     }
 
-    /** An advancement's shown title. */
-    public static String advancementTitle(net.minecraft.advancements.DisplayInfo d) {
-        //? if >=26.3 {
-        /*return d.title().getString();
-        *///?} else {
-        return d.getTitle().getString();
-        //?}
-    }
-
     /**
-     * G133: the player of this name who is online and logged in ({@link ua.zentix.almighty.policy.Logins}): an exact match, else the only one matching in another case; null if none or
+     * The player of this name who is online and logged in ({@link ua.zentix.almighty.policy.Logins}): an exact match, else the only one matching in another case; null if none or
      * several. Checks that must weigh every case twin a name may mean ({@code Nodes.isSelf}, {@code Nodes.online},
      * {@code EffectReader}'s targets, {@code Bots.known}, which skips bots) loop over the players themselves.
      */
@@ -451,15 +440,6 @@ public final class Mc {
         //?}
     }
 
-    /** Seat {@code rider} on {@code vehicle} whatever either would allow (as {@code /ride}, forced). */
-    public static void ride(Entity rider, Entity vehicle) {
-        //? if >=26.1 {
-        /*rider.startRiding(vehicle, true, false);
-        *///?} else {
-        rider.startRiding(vehicle, true);
-        //?}
-    }
-
     /** Scoreboard tags of an entity ({@code /tag}). */
     public static java.util.Set<String> tags(Entity entity) {
         //? if >=26.1 {
@@ -522,7 +502,7 @@ public final class Mc {
 
     /**
      * Put back a block entity from saved data by replacing it, never by loading into the live one: loading merges, so a
-     * name or item added since would survive an undo (E3.3). Its data now is kept in a running change first (an undo of
+     * name or item added since would survive an undo. Its data now is kept in a running change first (an undo of
      * the undo). False when the block holds no such entity any more (another block stands there).
      */
     public static boolean replaceBlockEntity(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos,
@@ -1025,7 +1005,7 @@ public final class Mc {
         //?}
     }
 
-    /** Whether an advancement's display announces it in chat, and its title. */
+    /** Whether an advancement's display announces it in chat. */
     public static boolean announces(net.minecraft.advancements.DisplayInfo d) {
         //? if >=26.3 {
         /*return d.announceToChat();
@@ -1034,6 +1014,7 @@ public final class Mc {
         //?}
     }
 
+    /** An advancement's shown title. */
     public static net.minecraft.network.chat.Component title(net.minecraft.advancements.DisplayInfo d) {
         //? if >=26.3 {
         /*return d.title();
@@ -1055,7 +1036,7 @@ public final class Mc {
     }
 
     /**
-     * G111: whether using this block here explodes: a bed where beds do not work, a respawn anchor where anchors do
+     * Whether using this block here explodes: a bed where beds do not work, a respawn anchor where anchors do
      * not (the Nether's beds, the Overworld's anchors). 1.21.1 reads the dimension type, 26.x its environment attributes.
      */
     public static boolean explodesWhenUsed(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos,

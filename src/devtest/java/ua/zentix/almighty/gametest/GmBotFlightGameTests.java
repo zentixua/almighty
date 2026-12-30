@@ -68,7 +68,7 @@ public final class GmBotFlightGameTests {
             // Whole numbers name a block: its middle, feet on the floor below.
             new Leg("onto the floor, whole numbers", "", new double[] {30, 2, 30}, true, new Vec3(30.5, 2, 30.5)));
 
-    @GameTest(template = "floor", batch = "gm_bot_flight", timeoutTicks = 4000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_flight", timeoutTicks = 4000, skyAccess = true)
     public static void flightEndsAtRestWhereTold(GameTestHelper h) {
         Bot bot = spawn(h, "GmFlyExact");
         CompletableFuture<JsonElement> up = act(h, "GmFlyExact", "{\"fly\":true},{\"hold\":\"jump\",\"ticks\":8},{\"wait\":30}");
@@ -116,7 +116,7 @@ public final class GmBotFlightGameTests {
     }
 
     /** A wall in the way ends in {@code stuck}, a short time limit says so; both are read at rest, and nothing stays held. */
-    @GameTest(template = "floor", batch = "gm_bot_flight_ends", timeoutTicks = 2000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_flight_ends", timeoutTicks = 2000, skyAccess = true)
     public static void flightThatCannotArriveSaysWhy(GameTestHelper h) {
         for (int y = 2; y <= 11; y++) for (int z = 2; z <= 18; z++) h.setBlock(new BlockPos(20, y, z), Blocks.STONE);
         Bot bot = spawn(h, "GmFlyStuck");
@@ -165,7 +165,7 @@ public final class GmBotFlightGameTests {
      * To someone in flight (#770), who flies, turns, walks and stops: one who follows stays close and does not fly into
      * them, one plain {@code walk_to} ends once it is there though they move on, and both come to rest beside them.
      */
-    @GameTest(template = "floor", batch = "gm_bot_flight_follow", timeoutTicks = 6000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_flight_follow", timeoutTicks = 6000, skyAccess = true)
     public static void fliesAlongWithSomeone(GameTestHelper h) {
         Bot lead = spawn(h, "GmFlyLead", 12.5, 10.5), friend = spawn(h, "GmFlyFriend", 5.5, 10.5), late = spawn(h, "GmFlyLate", 5.5, 14.5);
         String up = "{\"fly\":true},{\"hold\":\"jump\",\"ticks\":4},{\"wait\":20},";
@@ -202,7 +202,7 @@ public final class GmBotFlightGameTests {
      * After someone as fast as flight without sprint whose moves come unevenly, as a client's packets do: now and then none
      * in a tick and two in the next. The bot stays close and never flies into them, even {@code within} 1.
      */
-    @GameTest(template = "floor", batch = "gm_bot_flight_uneven", timeoutTicks = 1500, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_flight_uneven", timeoutTicks = 1500, skyAccess = true)
     public static void alongWithSomeoneWhoMovesUnevenly(GameTestHelper h) {
         Bot bot = spawn(h, "GmFlyUneven", 45.5, 32.5);
         var lead = h.spawn(Gt.ARMOR_STAND, new BlockPos(52, 8, 32));
@@ -236,7 +236,7 @@ public final class GmBotFlightGameTests {
     }
 
     /** Someone behind a wall, the bot itself, nobody, someone who leaves: each ends with its reason, at rest. */
-    @GameTest(template = "floor", batch = "gm_bot_flight_whom", timeoutTicks = 3000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_flight_whom", timeoutTicks = 3000, skyAccess = true)
     public static void flightToNobodySaysWhy(GameTestHelper h) {
         for (int y = 2; y <= 11; y++) for (int z = 2; z <= 18; z++) h.setBlock(new BlockPos(20, y, z), Blocks.STONE);
         Bot bot = spawn(h, "GmFlyWhom", 5.5, 10.5);
@@ -260,7 +260,7 @@ public final class GmBotFlightGameTests {
     }
 
     /** Someone who keeps moving behind a wall: the bot that gets no further says so, though the goal is a new one each tick. */
-    @GameTest(template = "floor", batch = "gm_bot_flight_held", timeoutTicks = 3000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_flight_held", timeoutTicks = 3000, skyAccess = true)
     public static void heldBackFromSomeoneOnTheMove(GameTestHelper h) {
         for (int y = 2; y <= 11; y++) for (int z = 2; z <= 18; z++) h.setBlock(new BlockPos(20, y, z), Blocks.STONE);
         spawn(h, "GmFlyHeld", 5.5, 10.5);
@@ -284,7 +284,7 @@ public final class GmBotFlightGameTests {
      * What stops a flight and is not being stuck (#757): its scope paused, when the keys go up and it glides out, and
      * chunks ahead that are not ready, when it hangs in the air as a client does. It flies on after both and arrives.
      */
-    @GameTest(template = "floor", batch = "gm_bot_flight_waits", timeoutTicks = 40000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_flight_waits", timeoutTicks = 40000, skyAccess = true)
     public static void flightWaitsOutAPauseAndMissingChunks(GameTestHelper h) throws Exception {
         Caller who = new Caller(Agents.of(Map.of("gm-fly", "p".repeat(32), "gm", "g".repeat(32))).get("gm-fly"), "test");
         invoke(h, who, "scope.open", "{\"name\":\"fly\"}");
@@ -327,7 +327,7 @@ public final class GmBotFlightGameTests {
      * At rest a hair inside of where its physics would read the next chunk, which is still being made: the key pressed in
      * this very tick carries it over that line, and the bot waits instead of holding the server up for the chunk.
      */
-    @GameTest(template = "floor", batch = "gm_bot_flight_border", timeoutTicks = 20000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_flight_border", timeoutTicks = 20000, skyAccess = true)
     public static void startingAtABorderLoadsNothing(GameTestHelper h) {
         Bot bot = spawn(h, "GmFlyBorder");
         ServerLevel level = h.getLevel();

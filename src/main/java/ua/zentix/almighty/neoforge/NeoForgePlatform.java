@@ -50,17 +50,17 @@ public final class NeoForgePlatform implements Platform {
     /** The {@link Node}s as NeoForge permission nodes; the default resolver is the role ladder. */
     private final Map<Node, PermissionNode<Boolean>> nodes = new EnumMap<>(Node.class);
 
-    /** The dynamic context {@code almighty:zone}: a grant scoped to one policy zone (plan 4.3). */
+    /** The dynamic context {@code almighty:zone}: a grant scoped to one policy zone. */
     static final net.neoforged.neoforge.server.permission.nodes.PermissionDynamicContextKey<String> ZONE =
             new net.neoforged.neoforge.server.permission.nodes.PermissionDynamicContextKey<>(String.class, "almighty:zone", z -> z);
     /** Per-player hourly limits as integer nodes {@code almighty.quota.<counter>}; the default is the policy's. */
     static final List<String> QUOTAS = List.of("build_blocks", "give_items", "summons");
     private final Map<String, PermissionNode<Integer>> quotas = new java.util.HashMap<>();
-    /** F15: {@code almighty.role} (STRING; LuckPerms reads it from meta), unset = empty. */
+    /** {@code almighty.role} (STRING; LuckPerms reads it from meta), unset = empty. */
     private final PermissionNode<String> role = new PermissionNode<>(Almighty.ID, "role", PermissionTypes.STRING, (player, id, context) -> "");
-    /** F15: {@code almighty.max_level} (INTEGER, meta), unset = -1. */
+    /** {@code almighty.max_level} (INTEGER, meta), unset = -1. */
     private final PermissionNode<Integer> maxLevel = new PermissionNode<>(Almighty.ID, "max_level", PermissionTypes.INTEGER, (player, id, context) -> -1);
-    /** F15: each effect kind as {@code almighty.kind.<kind>}; the default is the world's profile at the player's role. */
+    /** Each effect kind as {@code almighty.kind.<kind>}; the default is the world's profile at the player's role. */
     private final Map<String, PermissionNode<Boolean>> kinds = new java.util.LinkedHashMap<>();
 
     NeoForgePlatform() {
@@ -95,16 +95,8 @@ public final class NeoForgePlatform implements Platform {
     @Override
     public Boolean permissionIn(UUID player, ServerPlayer online, Node node, String zone) {
         // Only a real permission plugin scopes grants; NeoForge's own handler is the ladder, which has no zones.
-        if (net.neoforged.neoforge.server.permission.handler.DefaultPermissionHandler.IDENTIFIER.equals(PermissionAPI.getActivePermissionHandler())) {
-            return null;
-        }
-        try {
-            return Boolean.TRUE.equals(PermissionAPI.getPermission(online, nodes.get(node), ZONE.createContext(zone)));
-        } catch (UnregisteredPermissionException | IllegalStateException e) {
-            return null;
-        } catch (LinkageError e) {
-            return broken(e);
-        }
+        if (!pluginActive()) return null;
+        return answered(online, () -> Boolean.TRUE.equals(PermissionAPI.getPermission(online, nodes.get(node), ZONE.createContext(zone))));
     }
 
     /**
@@ -133,20 +125,23 @@ public final class NeoForgePlatform implements Platform {
     @Override
     public Integer quota(UUID player, ServerPlayer online, String counter) {
         PermissionNode<Integer> pn = quotas.get(counter);
-        if (pn == null) return null;
-        try {
-            return ask(player, online, pn);
-        } catch (UnregisteredPermissionException | IllegalStateException e) {
-            return unanswered(online, e);
-        } catch (LinkageError e) {
-            return broken(e);
-        }
+        return pn == null ? null : answered(online, () -> ask(player, online, pn));
     }
 
-    /** No answer is "nothing set" for a player who is here; for one who is away it is thrown, never taken for one. */
-    private static <T> T unanswered(ServerPlayer online, RuntimeException e) {
-        if (online == null) throw e;
-        return null;
+    /**
+     * What the handler answers; null: nothing (no handler yet, a node not gathered, a plugin that is {@link #broken}). No
+     * answer is "nothing set" for a player who is here; for one who is away it is thrown, never taken for one.
+     */
+    private <T> T answered(ServerPlayer online, java.util.function.Supplier<T> question) {
+        try {
+            return question.get();
+        } catch (UnregisteredPermissionException | IllegalStateException e) {
+            if (online == null) throw e;
+            return null;
+        } catch (LinkageError e) {
+            broken(e);
+            return null;
+        }
     }
 
     /** NeoForge's own handler answers every node with its default: only a real plugin has anything to say here. */
@@ -166,13 +161,11 @@ public final class NeoForgePlatform implements Platform {
      * decides. Owners come from the policy and keep their rights. The same for a player who is away
      * (#693): leaving makes nobody more than a guest. Logged once per handler.
      */
-    private <T> T broken(LinkageError e) {
+    private void broken(LinkageError e) {
         String handler = String.valueOf(PermissionAPI.getActivePermissionHandler());
-        if (!handler.equals(brokenHandler)) {
-            brokenHandler = handler;
-            LOG.error("The permission plugin {} does not fit this NeoForge version and cannot answer: until it is updated or removed, every player who is not an owner has only a guest's rights with the game master", handler, e);
-        }
-        return null;
+        if (handler.equals(brokenHandler)) return;
+        brokenHandler = handler;
+        LOG.error("The permission plugin {} does not fit this NeoForge version and cannot answer: until it is updated or removed, every player who is not an owner has only a guest's rights with the game master", handler, e);
     }
 
     @Override
@@ -183,32 +176,19 @@ public final class NeoForgePlatform implements Platform {
     @Override
     public String option(UUID player, ServerPlayer online, String key) {
         if (!pluginActive()) return null;
-        try {
-            if (key.equals("role")) return ask(player, online, role);
-            if (key.equals("max_level")) {
-                Integer v = ask(player, online, maxLevel);
-                return v == null || v < 0 ? null : Integer.toString(v);
-            }
-            return null;
-        } catch (UnregisteredPermissionException | IllegalStateException e) {
-            return unanswered(online, e);
-        } catch (LinkageError e) {
-            broken(e);
-            return key.equals("role") ? "guest" : null;
+        if (key.equals("role")) {
+            String set = answered(online, () -> ask(player, online, role));
+            return set == null && String.valueOf(PermissionAPI.getActivePermissionHandler()).equals(brokenHandler) ? "guest" : set;
         }
+        if (!key.equals("max_level")) return null;
+        Integer level = answered(online, () -> ask(player, online, maxLevel));
+        return level == null || level < 0 ? null : level.toString();
     }
 
     @Override
     public Boolean kind(UUID player, ServerPlayer online, String kind) {
         PermissionNode<Boolean> pn = kinds.get(kind);
-        if (pn == null || !pluginActive()) return null;
-        try {
-            return own(ask(player, online, pn));
-        } catch (UnregisteredPermissionException | IllegalStateException e) {
-            return unanswered(online, e);
-        } catch (LinkageError e) {
-            return broken(e);
-        }
+        return pn == null || !pluginActive() ? null : own(answered(online, () -> ask(player, online, pn)));
     }
 
     @Override
@@ -300,17 +280,10 @@ public final class NeoForgePlatform implements Platform {
     @Override
     public Boolean permission(UUID player, ServerPlayer online, Node node) {
         if (!pluginActive()) return null;
+        Boolean answer = answered(online, () -> ask(player, online, nodes.get(node)));
         // What a plugin that cannot answer would have refused is unknown, so the ladder's answer stands for its own and no
         // grant of the owner's goes above it.
-        try {
-            return own(ask(player, online, nodes.get(node)));
-        } catch (UnregisteredPermissionException | IllegalStateException e) {
-            unanswered(online, e);
-            return Nodes.byDefault(player, node);
-        } catch (LinkageError e) {
-            broken(e);
-            return Nodes.byDefault(player, node);
-        }
+        return answer == null ? Boolean.valueOf(Nodes.byDefault(player, node)) : own(answer);
     }
 
     @Override

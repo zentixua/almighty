@@ -10,7 +10,7 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * The stability wrapper on vanilla {@code stop} (E6.1, ADR-8; the vision plan's spike Q10): a countdown line to every
+ * The stability wrapper on vanilla {@code stop}: a countdown line to every
  * player, then vanilla's own stop ({@code halt(false)}: the tick loop ends and {@code stopServer} saves players, levels
  * and chunks and fires the stopping and stopped events, so {@code GmServer.stop} closes rules, requests and the journal
  * as at any stop), then, when the owner says a supervisor restarts the server ({@code [restart] supervised}), the JVM
@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class Restart {
     private static final Logger LOG = LoggerFactory.getLogger("Almighty");
     private static final AtomicBoolean SCHEDULED = new AtomicBoolean();
-    /** The running countdown, so the owner's stop can call it off (G84). */
+    /** The running countdown, so the owner's stop can call it off. */
     private static final java.util.concurrent.atomic.AtomicReference<Thread> COUNTDOWN = new java.util.concurrent.atomic.AtomicReference<>();
 
     private Restart() {}
@@ -95,7 +95,7 @@ public final class Restart {
     }
 
     /**
-     * G84: the owner's {@code /almighty stop} calls off a stop still counting down (the countdown tells players it is
+     * The owner's {@code /almighty stop} calls off a stop still counting down (the countdown tells players it is
      * off). True when one was pending. Any thread.
      */
     public static boolean cancel() {

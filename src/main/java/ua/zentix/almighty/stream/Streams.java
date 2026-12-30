@@ -5,6 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import ua.zentix.almighty.GmConfig;
+import ua.zentix.almighty.bridge.Caller;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -12,12 +14,16 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /**
  * The world's streams (contract C3): one durable, append-only log of everything that happened, each event on a named
@@ -42,14 +48,14 @@ public final class Streams {
     /** The owner's default for {@code streams.days}. */
     public static final int DAYS = 7;
     /** Fields the mod stamps on every event: never taken from the caller's fields. */
-    static final java.util.Set<String> STAMPED = java.util.Set.of("seq", "time", "stream", "source");
+    static final Set<String> STAMPED = Set.of("seq", "time", "stream", "source");
 
     /** Who caused an event: kind player, agent, mind, rule, server or out, and its name. */
     public record Source(String kind, String name) {
         public static final Source SERVER = new Source("server", "server");
 
         public Source {
-            if (!java.util.Set.of("player", "agent", "mind", "rule", "server", "out").contains(kind)) {
+            if (!Set.of("player", "agent", "mind", "rule", "server", "out").contains(kind)) {
                 throw new IllegalArgumentException("source kind: " + kind);
             }
             if (name == null || name.isEmpty()) throw new IllegalArgumentException("source name");
@@ -67,7 +73,7 @@ public final class Streams {
          * The authenticated caller: its mind, else its agent; {@code server} for an in-process call (the server's own
          * work, GameTest).
          */
-        public static Source of(ua.zentix.almighty.bridge.Caller caller) {
+        public static Source of(Caller caller) {
             if (caller.mind() != null) return new Source("mind", caller.mind());
             if (caller.agent() == null) return SERVER;
             return new Source("agent", caller.agent().name());
@@ -96,7 +102,7 @@ public final class Streams {
     /** The owner's retention: events kept by count and by age. */
     public record Retention(int maxEvents, long maxAgeMs) {
         public static Retention live() {
-            return new Retention(ua.zentix.almighty.GmConfig.STREAMS_MAX_EVENTS.get(), ua.zentix.almighty.GmConfig.STREAMS_DAYS.get() * 86_400_000L);
+            return new Retention(GmConfig.STREAMS_MAX_EVENTS.get(), GmConfig.STREAMS_DAYS.get() * 86_400_000L);
         }
     }
 
@@ -111,14 +117,14 @@ public final class Streams {
             Comparator.<TreeMap<Long, Event>>comparingInt(TreeMap::size).thenComparing(TreeMap::firstKey, Comparator.reverseOrder()));
     private final StreamFiles files;
     /** Told every appended event after the append (rules: {@code Rules#appended}); must not wait on the server thread. */
-    private final java.util.List<java.util.function.Consumer<JsonObject>> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
-    private final java.util.function.Supplier<Retention> retention;
+    private final List<Consumer<JsonObject>> listeners = new CopyOnWriteArrayList<>();
+    private final Supplier<Retention> retention;
     private final LongSupplier clock;
     /** The newest event's seq; 0 before the first. Written under the lock, read without it by {@link #caughtUp}. */
     private volatile long last;
 
     /** {@code dir} null: memory only (GameTest, unit tests). */
-    public Streams(Path dir, java.util.function.Supplier<Retention> retention, LongSupplier clock) {
+    public Streams(Path dir, Supplier<Retention> retention, LongSupplier clock) {
         this.retention = retention;
         this.clock = clock;
         this.files = dir == null ? null : new StreamFiles(dir, this::between);
@@ -176,7 +182,7 @@ public final class Streams {
         } finally {
             lock.unlock();
         }
-        for (java.util.function.Consumer<JsonObject> l : listeners) l.accept(appended);
+        for (Consumer<JsonObject> l : listeners) l.accept(appended);
         return appended.get("seq").getAsLong();
     }
 
@@ -186,12 +192,12 @@ public final class Streams {
      * server thread. It may append ({@code mind/News} routes the server's own changes to a mind as a note; that append tells every
      * listener again, so a listener ignores what it appended itself).
      */
-    public void listen(java.util.function.Consumer<JsonObject> l) {
+    public void listen(Consumer<JsonObject> l) {
         listeners.add(l);
     }
 
     /** Tell {@code l} of the kept events on {@code pattern}, oldest first, then of each one appended to it, as {@link #listen}. */
-    public void follow(String pattern, java.util.function.Consumer<JsonObject> l) {
+    public void follow(String pattern, Consumer<JsonObject> l) {
         Patterns match = Patterns.of(List.of(pattern));
         between(0, Long.MAX_VALUE).stream().filter(e -> match.test(e.stream())).map(Event::read).forEach(l);
         listen(e -> {
@@ -200,7 +206,7 @@ public final class Streams {
     }
 
     /** Stop telling {@code l} (the same instance {@link #listen} was given). */
-    public void unlisten(java.util.function.Consumer<JsonObject> l) {
+    public void unlisten(Consumer<JsonObject> l) {
         listeners.remove(l);
     }
 

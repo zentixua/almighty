@@ -96,9 +96,9 @@ def bots_prepare(p):
             for lap in range(28):
                 steps += [{"walk_to": [x + dx, z], "sprint": lap % 2 == 0} for dx, z in ((12, 408), (12, 416), (0, 416), (0, 404))]
                 steps += [{"look": [90, 80]}, {"hold": "attack", "ticks": 30}, {"wait": 31}]
-        elif i >= 20:    # strikes and steps to and fro
+        elif i >= 20:    # strikes and steps to and fro, for two minutes
             steps = [{"slot": 0}] + [s for k in range(60) for s in (
-                {"look": [k * 90 % 360, 0]}, {"hold": "forward", "ticks": 10}, {"click": "attack"}, {"wait": 20})]
+                {"look": [k * 90 % 360, 0]}, {"hold": "forward", "ticks": 10}, {"click": "attack"}, {"wait": 40})]
         else:
             continue
         p.rpc.call("command", {"commands": [f"item replace entity {n} weapon.mainhand with minecraft:{'diamond_shovel' if i < 10 else 'diamond_sword'}",

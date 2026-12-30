@@ -45,14 +45,14 @@ public final class BotPlayer extends ServerPlayer {
      */
     @Override
     public net.minecraft.network.chat.Component getDisplayName() {
-        return Bots.displayName(this, super.getDisplayName());
+        return BotLabels.displayName(this, super.getDisplayName());
     }
     //? if fabric {
     /*// Fabric has no event for the tab line: the bot marks its own (NeoForge: AlmightyNeoForge).
     @Override
     public net.minecraft.network.chat.Component getTabListDisplayName() {
         net.minecraft.network.chat.Component current = super.getTabListDisplayName();
-        net.minecraft.network.chat.Component marked = Bots.tabName(this, current);
+        net.minecraft.network.chat.Component marked = BotLabels.tabName(this, current);
         return marked != null ? marked : current;
     }
     *///?}

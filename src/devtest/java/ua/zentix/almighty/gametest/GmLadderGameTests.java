@@ -484,6 +484,65 @@ public final class GmLadderGameTests {
 
     //? if neoforge {
     /**
+     * What a permission plugin leaves unset is no answer of its own, though NeoForge's API then gives the node's default:
+     * a right the owner gives members through this agent reaches a member, for a method and for an effect kind, and the
+     * plugin's own "no" stands above it, also when the handler asks for the default first; so does a failure to answer. A right
+     * given to a role ([Tonight]) is no refusal's either. The handler asks the real one and sets a single node.
+     */
+    @GameTest(template = "floor", batch = "gm_ladder_unset_plugin")
+    public static void whatAPluginLeavesUnsetIsNoRefusal(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        boolean[] fails = {false};
+        ServerPlayer ann = player(h, "unset-ann", UUID.randomUUID()), bob = player(h, "unset-bob", UUID.randomUUID());
+        var active = ua.zentix.almighty.platform.Reflect.field(net.neoforged.neoforge.server.permission.PermissionAPI.class, "activeHandler");
+        Object real = active.get(null);
+        Thread here = Thread.currentThread();
+        var api = net.neoforged.neoforge.server.permission.handler.IPermissionHandler.class;
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm.grant]\nmember = [\"bots.admin\", \"server.admin\"]"));
+            Nodes.refresh(h.getLevel().getServer());
+            active.set(null, java.lang.reflect.Proxy.newProxyInstance(api.getClassLoader(), new Class<?>[] {api}, (proxy, method, args) -> {
+                if (Thread.currentThread() == here) {
+                    if (method.getName().equals("getIdentifier")) return net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("almighty_test", "unset");
+                    if (method.getName().equals("getPermission") && args[0] == bob
+                            && ((net.neoforged.neoforge.server.permission.nodes.PermissionNode<?>) args[1]).getNodeName().equals(Node.BOTS_ADMIN.key())) {
+                        if (fails[0]) throw new IllegalStateException("not loaded");
+                        method.invoke(real, args);
+                        return false;
+                    }
+                }
+                try {
+                    return method.invoke(real, args);
+                } catch (java.lang.reflect.InvocationTargetException e) {
+                    throw e.getCause();
+                }
+            }));
+            check(Nodes.kindValue(ann.getUUID(), "server.admin") == null, "the plugin says nothing of her");
+            check(Nodes.holds(ann.getUUID(), Node.BUILD) && !Nodes.holds(ann.getUUID(), Node.BOTS_ADMIN), "the ladder answers for herself");
+            check(gm.gate().holds("gm", ann.getUUID(), Node.BOTS_ADMIN), "the owner's grant of a method through gm");
+            var rights = gm.rights();
+            check(rights.table().holds(gm.gate().subject("gm", ann.getUUID()), "server.admin", null, rights.now()), "and of an effect kind");
+            // An explicit refusal is what a person's consent never reaches past (EffectDecisions.consented): here there is none.
+            check(rights.table().deniedBy(gm.gate().subject("gm", ann.getUUID()), "others.harm", null, rights.now()) == null, "no refusal where the plugin says nothing");
+            check(!gm.gate().holds("gm", bob.getUUID(), Node.BOTS_ADMIN), "the plugin's own no stands above it");
+            fails[0] = true;
+            check(!gm.gate().holds("gm", bob.getUUID(), Node.BOTS_ADMIN), "nor does the grant reach one it fails to answer for");
+            check(!rights.table().holds(gm.gate().subject("other", ann.getUUID()), "others.take", null, rights.now()), "a member has no such right");
+            check(gm.roles().grantEffect("others.take", Role.MEMBER, 0, "test") == null, "given to members");
+            check(rights.table().holds(gm.gate().subject("other", ann.getUUID()), "others.take", null, rights.now()), "and theirs beside a plugin");
+        } finally {
+            active.set(null, real);
+            gm.roles().clearKey(ua.zentix.almighty.policy.Roles.EFFECT + "others.take");
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(ann);
+            h.getLevel().getServer().getPlayerList().remove(bob);
+            Nodes.refresh(h.getLevel().getServer());
+        }
+        h.succeed();
+    }
+
+    /**
      * A permission plugin built for another version of NeoForge's permission API (LuckPerms 5.5.95 on 26.4.1) throws a
      * {@link LinkageError} on every question: the server goes on, a player who is not an owner has a guest's rights
      * whatever the preset and their granted role give, and an owner keeps theirs. The real handler is swapped for one

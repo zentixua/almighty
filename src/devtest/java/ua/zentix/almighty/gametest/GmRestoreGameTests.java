@@ -44,6 +44,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.newest;
 import static ua.zentix.almighty.gametest.GmGameTests.count;
 import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
+import static ua.zentix.almighty.gametest.GmGameTests.xyz;
 
 /**
  * "What was done to me" (feedback F7): the victim lists the changes that touched them, their things, their builds or
@@ -123,10 +124,6 @@ public final class GmRestoreGameTests {
         } catch (Policy.Invalid e) {
             throw new GameTestAssertException("policy: " + e.getMessage());
         }
-    }
-
-    private static String xyz(BlockPos p) {
-        return String.format(Locale.ROOT, "%d %d %d", p.getX(), p.getY(), p.getZ());
     }
 
     /**

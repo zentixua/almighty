@@ -104,7 +104,7 @@ final class SharedState implements GameTestBatchListener {
         gm.consistency().testReset();
         gm.grants().clock(null);
         gm.bots().testCost(null);
-        ua.zentix.almighty.bot.Bots.testLoginWait(0);
+        ua.zentix.almighty.bot.BotLogin.testLoginWait(0);
         if (server.getWorldData().getDifficulty() != DIFFICULTY) left.add("difficulty " + server.getWorldData().getDifficulty());
         server.setDifficulty(DIFFICULTY, true);
         Gt.quietWorld(server);

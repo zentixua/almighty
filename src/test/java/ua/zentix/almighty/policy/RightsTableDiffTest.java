@@ -146,16 +146,11 @@ class RightsTableDiffTest {
             Map.of("give_items", 10, "build_blocks", 500),
             3);
 
-    /**
-     * The permission plugin ({@code on}): explicit values for player LP only. Every node it leaves unset is answered with
-     * the ladder ({@link Nodes#roleHolds}), as the default resolver would: on 26.x unit tests run under FML, where an
-     * unanswered node would ask NeoForge's permission API, which has no handler outside a server.
-     */
+    /** The permission plugin ({@code on}): explicit values for player LP only; null for what it leaves unset, as a platform gives it. */
     static Nodes.Handler handler(boolean on) {
         return new Nodes.Handler() {
             public Boolean get(UUID p, Node n) {
-                Boolean v = on && p.equals(LP) ? LP_VALUES.nodes().get(n) : null;
-                return v != null ? v : Nodes.roleHolds(Nodes.role(p), n);
+                return on && p.equals(LP) ? LP_VALUES.nodes().get(n) : null;
             }
 
             public Boolean getIn(UUID p, Node n, String zone) {
@@ -238,13 +233,13 @@ class RightsTableDiffTest {
             setup(policy, roles, sc.plugin());
             Tickets tickets = new Tickets(clock::get);
             // The rights the oracle reads (a gate's own table is never asked by BeforeTable).
-            Gate gate = new Gate(Policies.of(policy), tickets, Nodes::holds, n -> n.equals("Robo"));
+            Gate gate = new Gate(Policies.of(policy), tickets, n -> n.equals("Robo"));
             // E2.2: the gate deciding with the live table (the plugin read per player through Nodes, as on a server).
-            Gate wired = new Gate(Policies.of(policy), tickets, Nodes::holds, n -> n.equals("Robo"));
+            Gate wired = new Gate(Policies.of(policy), tickets, n -> n.equals("Robo"));
             ua.zentix.almighty.policy.rights.LiveTable live = new ua.zentix.almighty.policy.rights.LiveTable(() -> policy, () -> null,
-                    roles::kindGrants, Nodes.live(Nodes::holds), clock::get);
+                    roles::kindGrants, Nodes.live(), clock::get);
             wired.table(live);
-            RightsTable nodeTable = RightsCompiler.compile(policy, null, roles.kindGrants(), Nodes.live(Nodes::holds));
+            RightsTable nodeTable = RightsCompiler.compile(policy, null, roles.kindGrants(), Nodes.live());
             Role ceiling = policy.ceiling("gm");
             for (UUID p : players) {
                 String name = p == null ? "nobody" : NAMES.get(p);
@@ -296,7 +291,7 @@ class RightsTableDiffTest {
                 // ---- Effect kinds (Decide), per profile ----
                 for (String prof : PROFILES) {
                     Profiles.Profile profile = template(prof);
-                    RightsTable table = RightsCompiler.compile(policy, profile, roles.kindGrants(), Nodes.live(Nodes::holds));
+                    RightsTable table = RightsCompiler.compile(policy, profile, roles.kindGrants(), Nodes.live());
                     Role effective = p == null ? policy.floor("gm") : Role.min(Nodes.role(p), ceiling);
                     // E2.2: the allowance a command call runs with, before (Effects.allowance by profile, grants and plugin)
                     // and from the live table, compared whole.
@@ -304,7 +299,7 @@ class RightsTableDiffTest {
                             ? BeforeTable.allowance(profile, effective, op(p), ceiling, 0, roles.effectKinds(effective))
                             : BeforeTable.allowance(profile, effective, op(p), ceiling, 0, roles.effectKinds(effective), p);
                     Decide.Allowance after = Effects.allowance(live.table(profile), profile,
-                            new RightsTable.Subject(effective, p, p == null || Identity.verified(p), "gm", ceiling, op(p)), 0, clock.get());
+                            new RightsTable.Subject(effective, p, p == null || Identity.verified(p), "gm", ceiling, op(p)), Effects.ALL, 0, clock.get());
                     allowanceCases++;
                     if (!before.equals(after)) {
                         diff("allowance differs: profile=" + prof, sc + " who=" + (p == null ? "unasked" : name) + " " + before + " vs " + after);
@@ -329,7 +324,7 @@ class RightsTableDiffTest {
                     // ---- Quotas and owner limits: the same 6 charges in a row, old vs table ----
                     if (effective != Role.OWNER && !prof.equals("rp") && !prof.equals("minigames") && !prof.equals("skyblock")) {
                         quotaCases += quotas(policy, table, s, p, profile, sc);
-                        wired.table(new ua.zentix.almighty.policy.rights.LiveTable(() -> policy, () -> profile, roles::kindGrants, Nodes.live(Nodes::holds), clock::get));
+                        wired.table(new ua.zentix.almighty.policy.rights.LiveTable(() -> policy, () -> profile, roles::kindGrants, Nodes.live(), clock::get));
                         quotaCases += charges(policy, wired, p, profile, sc);
                         wired.table(live);
                     }

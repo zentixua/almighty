@@ -311,7 +311,9 @@ public abstract class Job {
     final void run(Budget budget) {
         try {
             step(budget);
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
+            // Never into the tick loop (GmServer.onMain does the same): a mod's broken command ends the job, not the server.
+            if (e instanceof VirtualMachineError fatal && !(e instanceof StackOverflowError)) throw fatal;
             LOG.warn("GM job {} #{} failed", kind, id, e);
             fail(e.getClass().getSimpleName(), e.getClass().getSimpleName() + ": " + e.getMessage());
         }

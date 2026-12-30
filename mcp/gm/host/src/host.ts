@@ -3,6 +3,7 @@
 // them, hands each delivery to its mind's session, says when the turn that read it ended (ack), what runs in the
 // background and what it cost (report), and carries out a stop (interrupt, stopTask, the stop line, stopped).
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import { why } from './bridge.js';
@@ -53,6 +54,9 @@ function removeTree(dir: string) {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+/** Between a closed mind's name and what tells its folder from others: no mind's name holds it (`Minds.NAME`). */
+const ASIDE = '.closed-';
+
 /** Whether this machine builds boxes (the probe, box.ts) and what a box needs from the host. */
 export interface Boxes {
   ok: boolean;
@@ -82,6 +86,8 @@ export class Host implements MindEvents {
   /** The first disk check of this process ran (it clears a limit an earlier process left, `diskHeld` being lost). */
   private diskSwept = false;
   private recent = new Set<string>();
+  /** The folders set aside that are waited for or being removed. */
+  private going = new Set<string>();
   private baseText?: string;
   private stopping = false;
   private gap = false;
@@ -269,11 +275,19 @@ export class Host implements MindEvents {
     // Workspaces of minds that closed while the host was away go with them.
     let dirs: string[] = [];
     try { dirs = fs.readdirSync(path.join(this.store.dir, 'minds')); } catch { /* none yet */ }
-    for (const name of dirs) if (!live.has(name)) this.removeWorkspaceLater(name, 0);
+    for (const name of dirs) {
+      if (name.includes(ASIDE)) { if (!this.going.has(name)) this.removeAside(name, []); }
+      else if (!live.has(name)) this.dropWorkspace(name);
+    }
     for (const info of infos) this.register(info);
   }
 
   private register(info: MindInfo) {
+    // A mind is that one mind until it closes: another one opened under its name while the host was cut off (the server
+    // started another world) begins a conversation of its own.
+    const known = this.store.s.minds[info.name]?.opened;
+    if (known !== undefined && info.opened !== undefined && known !== info.opened) this.closeMind(info.name, 'another mind was opened under its name');
+    if (info.opened !== undefined) this.store.mind(info.name).opened = info.opened;
     const m = this.minds.get(info.name);
     if (m) return this.update(m, info);
     this.minds.set(info.name, new Mind({ ...info }, this.cfg, this.store, this.queryFn, this));
@@ -317,13 +331,14 @@ export class Host implements MindEvents {
     this.diskHeld.delete(name);
     this.refusedModels.delete(name);
     this.charged.delete(name);
+    // Delivery ids are counted per world: a line in the next one may carry the id of a line read here.
+    for (const k of [...this.recent]) if (k.startsWith(`${name}/`)) this.recent.delete(k);
     for (const k of [...this.told]) if (k.endsWith(`:${name}`)) this.told.delete(k);
     const relay = this.relays.get(name);
     this.relays.delete(name);
     if (m && this.egress.has(name)) this.flushEgressOnClose(name);
     void relay?.close();
-    // The workspace lives as long as the mind (FINAL §3.4); it goes once the box's last process has ended.
-    this.removeWorkspaceLater(name, 0);
+    this.dropWorkspace(name);
     // A closed mind has nothing left to fence.
     for (const rec of Object.values(this.store.s.stops)) if (rec.stop.mind === name) this.confirmStop(name, rec.stop.stop);
     this.dropWaiting(name);
@@ -640,25 +655,45 @@ export class Host implements MindEvents {
     }
   }
 
-  /** Removes a closed mind's folder once nothing of its box runs (the runner ends the box within 3 s); tries for
-   * a minute, then leaves it to the next start's reconcile. */
-  private removeWorkspaceLater(name: string, tries: number) {
-    const t = setTimeout(() => {
-      this.timers.delete(t);
-      if (this.minds.has(name)) return;
-      if (boxProcesses(mindDirs(this.store.dir, name).root).length && tries < 60) return this.removeWorkspaceLater(name, tries + 1);
-      this.removeWorkspace(name);
-    }, 1000);
-    this.timers.add(t);
+  /** The workspace lives as long as the mind (FINAL §3.4). Its name may be another mind's the next moment, so the folder
+   * gives up the name at once: that one starts with a new folder. A box that is still ending keeps what it has open. */
+  private dropWorkspace(name: string, tries = 0) {
+    const root = mindDirs(this.store.dir, name).root;
+    if (!fs.existsSync(root)) return;
+    const ending = boxProcesses(root).map(p => p.pid);   // found by the folder's name, so before it changes
+    const aside = name + ASIDE + randomUUID();
+    try {
+      fs.renameSync(root, mindDirs(this.store.dir, aside).root);
+    } catch (e) {
+      // Windows moves no folder a process still works in: again once it has ended, unless the name is taken by then.
+      this.store.ev('workspace_error', { mind: name, err: String(e).slice(0, 300) });
+      if (tries < 60) this.later(() => { if (!this.minds.has(name)) this.dropWorkspace(name, tries + 1); });
+      return;
+    }
+    this.removeAside(aside, ending);
   }
 
-  private removeWorkspace(name: string) {
-    const d = mindDirs(this.store.dir, name);
-    const tried = (f: () => void) => {
-      try { f(); } catch (e) { this.store.ev('workspace_error', { mind: name, err: String(e).slice(0, 300) }); }
-    };
-    tried(() => this.keepTranscripts(name, path.join(d.claude, 'projects')));
-    tried(() => removeTree(d.root));
+  /** Removes a folder set aside once nothing of its box runs (the runner ends the box within 3 s); tries for a minute,
+   * then leaves it to the next start's reconcile. */
+  private removeAside(aside: string, ending: number[], tries = 0) {
+    this.going.add(aside);
+    this.later(() => {
+      const left = ending.filter(pid => fs.existsSync(`/proc/${pid}`));
+      if (left.length) { if (tries < 60) this.removeAside(aside, left, tries + 1); return; }
+      const d = mindDirs(this.store.dir, aside), name = aside.slice(0, aside.indexOf(ASIDE));
+      try {
+        this.keepTranscripts(name, path.join(d.claude, 'projects'));
+        removeTree(d.root);
+      } catch (e) {   // what could not be kept is not removed: the next start tries again
+        this.store.ev('workspace_error', { mind: name, err: String(e).slice(0, 300) });
+      }
+      this.going.delete(aside);
+    });
+  }
+
+  private later(f: () => void) {
+    const t = setTimeout(() => { this.timers.delete(t); f(); }, 1000);
+    this.timers.add(t);
   }
 
   /** A closed mind's transcripts (Claude Code's `projects` folder) outlive its workspace, so a complaint can be looked

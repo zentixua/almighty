@@ -312,6 +312,7 @@ final class Mind {
         o.addProperty("delivery", batch ? "batch" : "live");
         o.addProperty("batch_s", batchS);
         if (sessionId != null) o.addProperty("session_id", sessionId);
+        o.addProperty("opened", opened);
         o.addProperty("scope", scope != null ? scope : root());
         return o;
     }

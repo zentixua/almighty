@@ -39,10 +39,16 @@ public final class GmRuleGameTests {
     private GmRuleGameTests() {}
 
     /*
-     * Ticks for a test that waits for reloads, which run in wall time: an idle 26.x GameTest tick is about 0.1 ms, so one
-     * reload of about a second burns some 10 000 ticks (26.3 CI: two reloads took 19 400, 20 600 timed a test out).
+     * Ticks for a test that waits for reloads, which run in wall time while GameTest ticks run back to back: an idle one on
+     * 26.x takes some 10 microseconds, so no number of ticks alone is long enough for the 2 s between two looks at the rules
+     * folder (26.4.1 CI ran 200 000 in them). Each tick of such a wait gives the clock a millisecond (letTheClockRun).
      */
-    private static final int RELOAD_TICKS = 200_000;
+    private static final int RELOAD_TICKS = 60_000;
+
+    /** First in a wait for what runs in wall time. */
+    private static void letTheClockRun() {
+        java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);
+    }
 
     /** A tellraw component with a run_command click, JSON-escaped for a rule's command (26.x reads SNBT with click_event). */
     private static final String CLICK =
@@ -146,6 +152,7 @@ public final class GmRuleGameTests {
         check(started.get("ok").getAsBoolean() && started.get("reload").getAsString().equals("started"), "answered at once, off the tick: " + started);
         int[] stage = {0};
         h.succeedWhen(() -> {
+            letTheClockRun();
             try {
                 if (stage[0] == 0) {
                     // The reload runs in wall time (hundreds of ms); a GameTest tick on 26.x is much shorter.
@@ -295,6 +302,7 @@ public final class GmRuleGameTests {
         long change = writeChange;
         int[] stage = {0};
         h.succeedWhen(() -> {
+            letTheClockRun();
             try {
                 if (stage[0] == 0) {
                     // The reload runs in wall time; the pack's #load runs once it applied.
@@ -756,6 +764,7 @@ public final class GmRuleGameTests {
         };
         h.startSequence()
                 .thenWaitUntil(() -> {
+                    letTheClockRun();
                     boolean slow = gm.streams().stream("system", after).stream()
                             .anyMatch(o -> o.get("type").getAsString().equals("rule.slow") && o.toString().contains("slow-file"));
                     check(slow, "no rule.slow yet");
@@ -769,7 +778,10 @@ public final class GmRuleGameTests {
                         cleanup.run();
                     }
                 })
-                .thenWaitUntil(() -> check(!gm.rules().describe().toString().contains("slow-file"), "the file's rule is gone with the file"))
+                .thenWaitUntil(() -> {
+                    letTheClockRun();
+                    check(!gm.rules().describe().toString().contains("slow-file"), "the file's rule is gone with the file");
+                })
                 .thenSucceed();
     }
 

@@ -374,10 +374,11 @@ jobs:
           path: *gradle-cache
           key: gradle-others-${{ hashFiles('*.gradle', 'gradle/**', 'gradle.properties', 'versions/*/gradle.properties') }}
           restore-keys: gradle-others-
+      # Three at a time on the runner's four cores: with four, tests that count real time run late.
       - name: Build and unit tests
         run: |
           tasks=(); for n in ${{ needs.plan.outputs.others }}; do tasks+=(":$n:build" ":$n:devtestClasses"); done
-          ./gradlew "${tasks[@]}" -Pshort --continue --configuration-cache -Dorg.gradle.configureondemand=true --console=plain
+          ./gradlew "${tasks[@]}" -Pshort --max-workers=3 --continue --configuration-cache -Dorg.gradle.configureondemand=true --console=plain
       - uses: actions/cache/save@v5
         if: ${{ github.event_name != 'pull_request' && steps.gradle.outputs.cache-hit != 'true' }}
         with:

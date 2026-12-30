@@ -79,8 +79,6 @@ public final class Nodes {
 
     /** The plugin's last answer for a player who is away; its value null: none, or no plugin. Never waits. */
     private static OfflineAnswers.Answer<PluginValues> away(UUID id) {
-        PluginValues reading = PluginValues.reading(id);
-        if (reading != null) return new OfflineAnswers.Answer<>(reading, true);
         if (!plugin()) return new OfflineAnswers.Answer<>(null, true);
         return AWAY.get(id, Policies.CHANGES.get(), () -> PluginValues.ask(id, null));
     }
@@ -465,15 +463,14 @@ public final class Nodes {
 
     /**
      * The permission handler's answers as the rights table's per-player rows (LuckPerms stays a source):
-     * a node is {@code holds} (the handler, the offline query, else the ladder: the same answer the gate read before),
-     * an effect kind its node's explicit value, {@code almighty:zone} grants, quotas and {@code max_level}.
+     * what the plugin itself says of a node or an effect kind (null where it says nothing: the table's rows, the defaults
+     * and the owner's grants, decide), {@code almighty:zone} grants, quotas and {@code max_level}.
      */
-    public static RightsTable.Live live(BiPredicate<UUID, Node> holds) {
+    public static RightsTable.Live live() {
         return new RightsTable.Live() {
             public Boolean value(UUID player, String kind) {
                 Node n = Node.byKind(kind);
-                if (n != null) return holds.test(player, n);
-                return kindValue(player, kind);
+                return n != null ? nodeValue(player, n) : kindValue(player, kind);
             }
 
             public boolean valueIn(UUID player, String kind, String zone) {
@@ -558,14 +555,23 @@ public final class Nodes {
         if (ladder == Role.OWNER) return true;
         // Kind grants never reach an unverified name: the owner gave the right to people, not to claims.
         if (!Identity.verified(id)) return Role.GUEST.atLeast(node.defaultRole());
+        Boolean v = said(id, node);
+        return v != null ? v : roleHolds(ladder, node);
+    }
+
+    /** The plugin's own value of a node for a verified player below owner, or null: unset, an owner, an unverified player. */
+    static Boolean nodeValue(UUID id, Node node) {
+        Boolean v = Identity.verified(id) ? said(id, node) : null;
+        return v == null || role(id) == Role.OWNER ? null : v;
+    }
+
+    /** What the plugin says of a node, for one who is away the last it said; null: nothing. */
+    private static Boolean said(UUID id, Node node) {
         Handler h = handler;
         Boolean forced = h == null ? null : h.get(id, node);
         if (forced != null) return forced;
         ServerPlayer player = server == null ? null : online.get(id);
-        Boolean v = null;
-        // No platform (unit tests), no handler yet, or nodes not gathered: the ladder answers.
-        if (player != null) v = Platform.present() ? Platform.get().permission(id, player, node) : null;
-        else v = away(id, a -> a.nodes().get(node));
-        return v != null ? v : roleHolds(ladder, node);
+        if (player == null) return away(id, a -> a.nodes().get(node));
+        return Platform.present() ? Platform.get().permission(id, player, node) : null;
     }
 }

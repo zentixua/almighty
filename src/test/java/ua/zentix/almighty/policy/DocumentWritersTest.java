@@ -35,7 +35,7 @@ class DocumentWritersTest {
         Files.writeString(dir.resolve("policy.toml"), "preset = \"friends\"\nowners = [\"" + OWNER + "\"]\n");
         Policies p = new Policies(dir.resolve("policy.toml"));
         assertNull(p.reload());
-        Gate gate = new Gate(p, new ua.zentix.almighty.policy.Tickets(System::currentTimeMillis), (id, node) -> false, name -> false);
+        Gate gate = GateTest.gate(p, new ua.zentix.almighty.policy.Tickets(System::currentTimeMillis), (id, node) -> false, name -> false);
         return new ConfigFiles(dir, p, gate, (a, grants) -> new RpcException(202, "pending", grants));
     }
 

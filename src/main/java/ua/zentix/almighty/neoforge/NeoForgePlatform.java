@@ -66,20 +66,20 @@ public final class NeoForgePlatform implements Platform {
     NeoForgePlatform() {
         for (Node n : Node.values()) {
             nodes.put(n, new PermissionNode<>(Almighty.ID, n.nodeName(), PermissionTypes.BOOLEAN,
-                    (player, id, context) -> Nodes.byDefault(id, n), ZONE));
+                    (player, id, context) -> unset(false, () -> Nodes.byDefault(id, n)), ZONE));
         }
         for (String q : QUOTAS) {
-            quotas.put(q, new PermissionNode<>(Almighty.ID, "quota." + q, PermissionTypes.INTEGER, (player, id, context) -> {
+            quotas.put(q, new PermissionNode<>(Almighty.ID, "quota." + q, PermissionTypes.INTEGER, (player, id, context) -> unset(0, () -> {
                 var limits = Nodes.policy().limits();
                 return (int) Math.min(Integer.MAX_VALUE, switch (q) {
                     case "build_blocks" -> limits.buildBlocks();
                     case "summons" -> limits.summons();
                     default -> limits.giveItems();
                 });
-            }));
+            })));
         }
         for (String k : Nodes.KIND_NODES) {
-            kinds.put(k, new PermissionNode<>(Almighty.ID, "kind." + k, PermissionTypes.BOOLEAN, (player, id, context) -> Nodes.kindByDefault(id, k)));
+            kinds.put(k, new PermissionNode<>(Almighty.ID, "kind." + k, PermissionTypes.BOOLEAN, (player, id, context) -> unset(false, () -> Nodes.kindByDefault(id, k))));
         }
     }
 
@@ -94,12 +94,9 @@ public final class NeoForgePlatform implements Platform {
 
     @Override
     public Boolean permissionIn(UUID player, ServerPlayer online, Node node, String zone) {
-        // Only a real permission plugin scopes grants; NeoForge's own handler is the ladder, which has no zones.
-        if (net.neoforged.neoforge.server.permission.handler.DefaultPermissionHandler.IDENTIFIER.equals(PermissionAPI.getActivePermissionHandler())) {
-            return null;
-        }
+        if (!pluginActive()) return null;
         try {
-            return Boolean.TRUE.equals(PermissionAPI.getPermission(online, nodes.get(node), ZONE.createContext(zone)));
+            return ask(player, online, nodes.get(node), ZONE.createContext(zone));
         } catch (UnregisteredPermissionException | IllegalStateException e) {
             return null;
         } catch (LinkageError e) {
@@ -107,15 +104,35 @@ public final class NeoForgePlatform implements Platform {
         }
     }
 
-    /** The handler's answer for a player, loaded from its storage when they are offline. */
-    private static <T> T ask(UUID player, ServerPlayer online, PermissionNode<T> node) {
-        return online != null ? PermissionAPI.getPermission(online, node) : PermissionAPI.getOfflinePermission(player, node);
+    /**
+     * Whether a node's default resolver answered what this thread is asking ({@link #ask}); null: this thread asks nothing.
+     * The API gives a node's default for what the plugin leaves unset and does not say so; the resolvers are ours, so they do.
+     */
+    private static final ThreadLocal<Boolean> DEFAULTED = new ThreadLocal<>();
+
+    /** A default resolver's answer: the default for whoever else asks; for {@link #ask} that the plugin has no value. */
+    private static <T> T unset(T none, java.util.function.Supplier<T> byDefault) {
+        if (DEFAULTED.get() == null) return byDefault.get();
+        DEFAULTED.set(true);
+        return none;
+    }
+
+    /** The plugin's own value for a player, loaded from its storage when they are offline; null: it has none. */
+    @SafeVarargs
+    private static <T> T ask(UUID player, ServerPlayer online, PermissionNode<T> node, net.neoforged.neoforge.server.permission.nodes.PermissionDynamicContext<?>... context) {
+        DEFAULTED.set(false);
+        try {
+            T v = online != null ? PermissionAPI.getPermission(online, node, context) : PermissionAPI.getOfflinePermission(player, node, context);
+            return DEFAULTED.get() ? null : v;
+        } finally {
+            DEFAULTED.remove();
+        }
     }
 
     @Override
     public Integer quota(UUID player, ServerPlayer online, String counter) {
         PermissionNode<Integer> pn = quotas.get(counter);
-        if (pn == null) return null;
+        if (pn == null || !pluginActive()) return null;
         try {
             return ask(player, online, pn);
         } catch (UnregisteredPermissionException | IllegalStateException e) {
@@ -185,7 +202,6 @@ public final class NeoForgePlatform implements Platform {
         PermissionNode<Boolean> pn = kinds.get(kind);
         if (pn == null || !pluginActive()) return null;
         try {
-            // Unset in the plugin, the node's default resolver answers: the profile's default, the same as no answer.
             return ask(player, online, pn);
         } catch (UnregisteredPermissionException | IllegalStateException e) {
             return unanswered(online, e);
@@ -282,9 +298,9 @@ public final class NeoForgePlatform implements Platform {
 
     @Override
     public Boolean permission(UUID player, ServerPlayer online, Node node) {
-        PermissionNode<Boolean> pn = nodes.get(node);
+        if (!pluginActive()) return null;
         try {
-            return Boolean.TRUE.equals(ask(player, online, pn));
+            return ask(player, online, nodes.get(node));
         } catch (UnregisteredPermissionException | IllegalStateException e) {
             // No handler yet or nodes not gathered: the ladder answers.
             return unanswered(online, e);

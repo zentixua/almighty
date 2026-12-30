@@ -487,6 +487,51 @@ public final class GmLadderGameTests {
 
     //? if neoforge {
     /**
+     * What a permission plugin leaves unset is no answer of its own, though NeoForge's API then gives the node's default:
+     * a right the owner gives members through this agent reaches a member, for a method and for an effect kind, and the
+     * plugin's own "no" stands above it. The handler asks the real one and sets a single node.
+     */
+    @GameTest(template = "floor", batch = "gm_ladder_unset_plugin")
+    public static void whatAPluginLeavesUnsetIsNoRefusal(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer ann = player(h, "unset-ann", UUID.randomUUID()), bob = player(h, "unset-bob", UUID.randomUUID());
+        var active = ua.zentix.almighty.platform.Reflect.field(net.neoforged.neoforge.server.permission.PermissionAPI.class, "activeHandler");
+        Object real = active.get(null);
+        Thread here = Thread.currentThread();
+        var api = net.neoforged.neoforge.server.permission.handler.IPermissionHandler.class;
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm.grant]\nmember = [\"bots.admin\", \"server.admin\"]"));
+            Nodes.refresh(h.getLevel().getServer());
+            active.set(null, java.lang.reflect.Proxy.newProxyInstance(api.getClassLoader(), new Class<?>[] {api}, (proxy, method, args) -> {
+                if (Thread.currentThread() == here) {
+                    if (method.getName().equals("getIdentifier")) return net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("almighty_test", "unset");
+                    if (method.getName().equals("getPermission") && args[0] == bob
+                            && ((net.neoforged.neoforge.server.permission.nodes.PermissionNode<?>) args[1]).getNodeName().equals(Node.BOTS_ADMIN.key())) return false;
+                }
+                try {
+                    return method.invoke(real, args);
+                } catch (java.lang.reflect.InvocationTargetException e) {
+                    throw e.getCause();
+                }
+            }));
+            check(Nodes.kindValue(ann.getUUID(), "server.admin") == null && Nodes.quotaValue(ann.getUUID(), "build_blocks") == null, "the plugin says nothing of her");
+            check(Nodes.holds(ann.getUUID(), Node.BUILD) && !Nodes.holds(ann.getUUID(), Node.BOTS_ADMIN), "the ladder answers for herself");
+            check(gm.gate().holds("gm", ann.getUUID(), Node.BOTS_ADMIN), "the owner's grant of a method through gm");
+            var rights = gm.rights();
+            check(rights.table().holds(gm.gate().subject("gm", ann.getUUID()), "server.admin", null, rights.now()), "and of an effect kind");
+            check(!gm.gate().holds("gm", bob.getUUID(), Node.BOTS_ADMIN), "the plugin's own no stands above it");
+        } finally {
+            active.set(null, real);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(ann);
+            h.getLevel().getServer().getPlayerList().remove(bob);
+            Nodes.refresh(h.getLevel().getServer());
+        }
+        h.succeed();
+    }
+
+    /**
      * A permission plugin built for another version of NeoForge's permission API (LuckPerms 5.5.95 on 26.4.1) throws a
      * {@link LinkageError} on every question: the server goes on, a player who is not an owner has a guest's rights
      * whatever the preset and their granted role give, and an owner keeps theirs. The real handler is swapped for one

@@ -147,7 +147,8 @@ floor = "builder"
   From anywhere else the token is refused and counts as a wrong token. Without it, any address.
 - **deny**, **grant** and **deny_in** give one game master its own rights, beside the others':
   `deny = ["world.explosive"]` refuses explosives through this agent for everyone below you; `[agents.<name>.grant]`
-  with `member = ["self.creative"]` lets members do that through this agent only; `[agents.<name>.deny_in]` with
+  with `member = ["self.creative"]` lets members do that through this agent only (a "no" your permission plugin itself
+  sets for a player stands above it); `[agents.<name>.deny_in]` with
   `spawn = ["blocks"]` refuses building through it in the zone `spawn`. If the agent edits its own policy to refuse less
   or give more, the change waits for your approval.
 - **minds** give rights through one mind of this game master only, for example for an event: the minds a game master

@@ -276,7 +276,7 @@ public final class GmServer {
         this.policies = new Policies(GmServer.configDir == null ? null : GmServer.configDir.resolve("policy.toml"));
         audit.zone(() -> policies.current().timezone());
         // Bot names from a thread-safe set the bots keep (the gate runs on bridge threads).
-        this.gate = new Gate(policies, tickets, Nodes::holds, bots::isBotName);
+        this.gate = new Gate(policies, tickets, bots::isBotName);
         this.charges = new ua.zentix.almighty.policy.Charges(gate, usage);
         // F5: every world decides by effect, one path, from its profile.
         // F15: a kind node's default (what a permission plugin falls back to) is the world's profile at the player's role.
@@ -368,7 +368,7 @@ public final class GmServer {
         // E2.2, ADR-1: one rights table decides nodes, zones, kinds, levels and amounts; a permission plugin is read per
         // player at evaluation. Rebuilt when the policy, a role, a grant or the profile changes.
         this.rights = new ua.zentix.almighty.policy.rights.LiveTable(policies::current, profiles::active, roles::kindGrants,
-                Nodes.live(Nodes::holds));
+                Nodes.live());
         gate.table(rights);
         // E2.9: the places installed mods declare unsafe (Sable's plots), for the deny list; none without such a mod.
         ua.zentix.almighty.world.UnsafeRegions.set(ua.zentix.almighty.compat.Compat.unsafeRegions());

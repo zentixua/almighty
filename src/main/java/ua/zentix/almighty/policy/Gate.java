@@ -41,12 +41,6 @@ import java.util.function.Predicate;
 public final class Gate implements Dispatch.Check {
     // Every lookup the gate makes runs on bridge threads: bot names, ops and online players come from snapshots that
     // the server thread refreshes ({@link Nodes#refresh}), never from the server's own unsynchronized lists.
-    /** Whether a player (UUID; online or not) holds a node: the permission API, or the role ladder without a plugin. */
-    @FunctionalInterface
-    public interface Holder {
-        boolean holds(UUID player, Node node);
-    }
-
     /** Shows a waiting confirmation to the people who may decide (in game, on the server thread). */
     @FunctionalInterface
     public interface Prompter {
@@ -60,12 +54,12 @@ public final class Gate implements Dispatch.Check {
     private Prompter prompter = p -> {};
     private final OwnerAsks asks = new OwnerAsks(this);
 
-    public Gate(Policies policies, Tickets tickets, Holder holder, Predicate<String> isBot) {
+    public Gate(Policies policies, Tickets tickets, Predicate<String> isBot) {
         this.policies = policies;
         this.isBot = isBot;
         this.authority = new Authority(policies, tickets);
-        // Methods only (no profile, no grants) until the server sets its own table; the holder is the per-player source.
-        this.table = new LiveTable(policies::current, () -> null, List::of, Nodes.live(holder::holds));
+        // Methods only (no profile, no grants) until the server sets its own table.
+        this.table = new LiveTable(policies::current, () -> null, List::of, Nodes.live());
     }
 
     /** Turn on human confirmation: irreversible requests wait for their requester, {@code ask_admin} kinds for an admin. */
@@ -95,7 +89,7 @@ public final class Gate implements Dispatch.Check {
 
     /**
      * The rights table the gate decides with (the server's: its profile and grants). The gate's own, until set,
-     * reads the policy and the holder alone.
+     * reads the policy and the plugin alone.
      */
     public void table(LiveTable table) {
         this.table = table;

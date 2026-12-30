@@ -32,7 +32,7 @@ class PolicyFilesTest {
         Files.writeString(dir.resolve("policy.toml"), toml);
         Policies p = new Policies(dir.resolve("policy.toml"));
         assertNull(p.reload());
-        Gate gate = new Gate(p, new Tickets(System::currentTimeMillis), (id, node) -> false, name -> false);
+        Gate gate = GateTest.gate(p, new Tickets(System::currentTimeMillis), (id, node) -> false, name -> false);
         return new ConfigFiles(dir, p, gate, new ConfigFiles.Asker() {
             @Override
             public RpcException ask(Args a, String grants) {

@@ -119,11 +119,14 @@ final class FabricPlatform implements Platform {
     @Override
     public Boolean permission(UUID player, ServerPlayer online, Node node) {
         if (!permissionPlugin()) return null;
-        String name = Almighty.ID + "." + node.nodeName();
-        boolean fallback = Nodes.byDefault(player, node);
-        if (online == null) return loaded(me.lucko.fabric.api.permissions.v0.Permissions.check(player, name, fallback));
+        return value(player, online, Almighty.ID + "." + node.nodeName());
+    }
+
+    /** The plugin's own value of a permission; null: it has none (the API's DEFAULT). */
+    private static Boolean value(UUID player, ServerPlayer online, String name) {
+        if (online == null) return explicit(loaded(me.lucko.fabric.api.permissions.v0.Permissions.getPermissionValue(player, name)));
         try {
-            return me.lucko.fabric.api.permissions.v0.Permissions.check(online, name, fallback);
+            return explicit(me.lucko.fabric.api.permissions.v0.Permissions.getPermissionValue(online, name));
         } catch (RuntimeException | LinkageError e) {
             return null;
         }
@@ -152,16 +155,9 @@ final class FabricPlatform implements Platform {
         }
     }
 
-    /** {@code almighty.kind.<kind>}: an explicit value only (the API's DEFAULT is unset: the profile decides). */
     @Override
     public Boolean kind(UUID player, ServerPlayer online, String kind) {
-        if (!permissionPlugin()) return null;
-        if (online == null) return explicit(loaded(me.lucko.fabric.api.permissions.v0.Permissions.getPermissionValue(player, "almighty.kind." + kind)));
-        try {
-            return explicit(me.lucko.fabric.api.permissions.v0.Permissions.getPermissionValue(online, "almighty.kind." + kind));
-        } catch (RuntimeException | LinkageError e) {
-            return null;
-        }
+        return permissionPlugin() ? value(player, online, "almighty.kind." + kind) : null;
     }
 
     private static Boolean explicit(net.fabricmc.fabric.api.util.TriState v) {

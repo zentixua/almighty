@@ -59,8 +59,8 @@ public interface Platform {
     boolean containerClick(ServerPlayer player, net.minecraft.core.BlockPos pos, net.minecraft.world.inventory.Slot slot, Mc.ContainerClick click);
 
     /**
-     * The server's permission handler for a player and node: {@code true}/{@code false}, or null when no handler
-     * answers (the node is unregistered or there is no handler); the caller then uses the role ladder. {@code online}
+     * A permission plugin's own value for a player and node; null when it has none, there is no plugin or it cannot answer:
+     * the rights table's rows then decide ({@code policy/Nodes}), and a value of its own stands above them. {@code online}
      * null, here and below: the player is offline, and a plugin may load them from its storage first, so this waits (never
      * call it so on the server thread) and throws when no answer comes in time.
      */
@@ -76,7 +76,7 @@ public interface Platform {
         return false;
     }
 
-    /** The integer node {@code almighty.quota.<counter>}; null: no handler answers. */
+    /** The integer node {@code almighty.quota.<counter>}; null: the plugin has no value of its own. */
     default Integer quota(UUID player, ServerPlayer online, String counter) {
         return null;
     }
@@ -90,8 +90,7 @@ public interface Platform {
     }
 
     /**
-     * The node {@code almighty.kind.<kind>} (F15): the plugin's value, or the profile's default
-     * where the plugin falls back to it; null when no plugin answers.
+     * As {@link #permission} for the node {@code almighty.kind.<kind>} of an effect kind.
      */
     default Boolean kind(UUID player, ServerPlayer online, String kind) {
         return null;

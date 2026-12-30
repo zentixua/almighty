@@ -43,7 +43,7 @@ class GmRolesTest {
         Files.writeString(dir.resolve("policy.toml"), "preset = \"friends\"\nowners = [\"" + OWNER + "\"]\n");
         Policies p = new Policies(dir.resolve("policy.toml"));
         assertNull(p.reload());
-        ConfigFiles f = new ConfigFiles(dir, p, new Gate(p, new ua.zentix.almighty.policy.Tickets(System::currentTimeMillis), (id, node) -> false,
+        ConfigFiles f = new ConfigFiles(dir, p, ua.zentix.almighty.policy.GateTest.gate(p, new ua.zentix.almighty.policy.Tickets(System::currentTimeMillis), (id, node) -> false,
                 name -> false), (a, grants) -> new RpcException(202, "pending", grants));
         assertEquals(GmRoles.template("companion").strip(), GmRoles.text(dir, "chaos"), "no copy: the Companion");
         write(f, console, GmRoles.template("chaos"));

@@ -291,7 +291,7 @@ public final class CommandRunner {
         }
         if (search != null && search.reached()) return searches.add(search);
         if (!ran(result)) hint(result, source, text);
-        else if (!laneRecords && change != null && gm.consistency().unrecordedGlobal(source, text)) change.unrecorded();
+        else if (!laneRecords && change != null && gm.globalChanges().unrecordedGlobal(source, text)) change.unrecorded();
         return result;
     }
 

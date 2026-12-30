@@ -85,7 +85,7 @@ final class ApiCommands {
      * (the bridge) may wait for it; one on the server thread (GameTest, in-process) answers at once, or a join there would deadlock.
      */
     private static CompletableFuture<JsonElement> settled(GmServer gm, Args a, CompletableFuture<JsonElement> out) {
-        return gm.server().isSameThread() ? out : out.thenCompose(done -> gm.consistency().settle(a.caller(), done));
+        return gm.server().isSameThread() ? out : out.thenCompose(done -> gm.globalChanges().settle(a.caller(), done));
     }
 
     /** Takes what a decided call or line takes from the quotas and keeps what it was decided on, just before it runs. */
@@ -104,7 +104,7 @@ final class ApiCommands {
             throw RpcException.badRequest("commands: 1 to " + CommandRunner.MAX_COMMANDS + " commands");
         }
         CommandRunner runner = CommandRunner.call(gm.server(), a, as, searches);
-        JsonArray out = gm.consistency().runRecorded(a.caller(), a.raw(), shapes, lines, i -> one(runner.run(lines.get(i))));
+        JsonArray out = gm.globalChanges().runRecorded(a.caller(), a.raw(), shapes, lines, i -> one(runner.run(lines.get(i))));
         searches.submit();
         return out;
     }
@@ -185,7 +185,7 @@ final class ApiCommands {
         var source = CommandRunner.sourceFor(gm.server(), a, as);
         var shapes = gm.consistency().commands(a.caller(), a.raw(), source, lines, true);
         if (decided != null) gm.effectDecisions().record(decided);
-        JsonElement out = gm.consistency().recordAround(shapes, () -> gm.commandRecord().around(source, lines, () -> CommandRunner.function(gm.server(), a, as)));
+        JsonElement out = gm.globalChanges().recordAround(shapes, () -> gm.commandRecord().around(source, lines, () -> CommandRunner.function(gm.server(), a, as)));
         return decided == null ? out : undoable(decided.effects(), out);
     }
 

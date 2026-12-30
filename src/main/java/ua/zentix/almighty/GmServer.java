@@ -57,6 +57,8 @@ public final class GmServer {
     private final MinecraftServer server;
     /** The world's streams (C3): durable, one seq across restarts; in memory on a GameTest server. */
     private final ua.zentix.almighty.stream.Streams streams;
+    private final ua.zentix.almighty.feed.Joined joined;
+    private final ua.zentix.almighty.feed.Kept waiting;
     private final Jobs jobs;
     private final ua.zentix.almighty.scope.Held held = new ua.zentix.almighty.scope.Held();
     /** The threads {@code script} calls run on, off the server thread (P2, 06.12 review). */
@@ -164,6 +166,8 @@ public final class GmServer {
                 ua.zentix.almighty.stream.Streams.Retention::live, System::currentTimeMillis);
         this.ticks = new Ticks(this, server);
         this.effectDecisions = new ua.zentix.almighty.policy.effect.EffectDecisions(this, server);
+        this.joined = new ua.zentix.almighty.feed.Joined(streams);
+        this.waiting = new ua.zentix.almighty.feed.Kept(streams);
         this.jobs = new Jobs(streams, Ticks::jobNanos);
         this.scriptWorkers = new ua.zentix.almighty.script.ScriptWorkers(GmConfig.SCRIPTS_THREADS::get,
                 d -> streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("script_abandoned", d)));
@@ -670,7 +674,7 @@ public final class GmServer {
                 server.execute(() -> {
                     var p = ua.zentix.almighty.policy.Logins.player(server, person);
                     status.end(person, true);
-                    if (p != null) inbox.noticeAlways(p, "almighty.gm.unanswered");
+                    if (p != null) ua.zentix.almighty.feed.GmMessages.tell(p, "almighty.gm.unanswered");
                 });
             }
 
@@ -679,7 +683,7 @@ public final class GmServer {
                 server.execute(() -> {
                     var p = ua.zentix.almighty.policy.Logins.player(server, person);
                     status.end(person, true);
-                    if (p != null) inbox.noticeAlways(p, "almighty.gm.unheard");
+                    if (p != null) ua.zentix.almighty.feed.GmMessages.tell(p, "almighty.gm.unheard");
                 });
             }
         });
@@ -760,7 +764,7 @@ public final class GmServer {
         java.util.function.Consumer<ua.zentix.almighty.rules.Rules.Taken> told = taken -> {
             if (taken.rule() == null) {
                 status.end(player.getUUID(), true);
-                inbox.noticeAlways(player, "almighty.gm.nobody." + taken.nobody());
+                ua.zentix.almighty.feed.GmMessages.tell(player, "almighty.gm.nobody." + taken.nobody());
                 LOG.info("Almighty: nobody took {}'s line ({}{})", name, taken.nobody(), taken.error() != null ? ": " + taken.error() : "");
             } else if (taken.delivery() == null) {
                 status.end(player.getUUID(), true);
@@ -791,7 +795,7 @@ public final class GmServer {
     }
 
     /**
-     * A player this server has seen, by name or by id (the other null): the newest kept {@code game/join}, else the
+     * A player this server has seen, by name or by id (the other null): who joined ({@link ua.zentix.almighty.feed.Joined}), else the
      * game's name resolver when the player it names has data in this world. The resolver alone is not proof: on a
      * real server it looks an unknown name up (or makes an offline profile for it), and GameTest's 26.x resolver
      * answers every name. Null for someone never seen.
@@ -830,8 +834,7 @@ public final class GmServer {
     /** Whether a name reads as that of somebody who plays here, in any case: nobody else speaks under it. */
     public boolean taken(String name) {
         for (var p : server.getPlayerList().getPlayers()) if (Mc.name(p.getGameProfile()).equalsIgnoreCase(name)) return true;
-        for (JsonObject j : streams.stream("game/join", 0)) if (name.equalsIgnoreCase(ua.zentix.almighty.platform.JsonFields.string(j, "player"))) return true;
-        return knownPlayer(name, null) != null;
+        return joined.byName(name) != null || knownPlayer(name, null) != null;
     }
 
     /** What to answer when {@link #person} finds nobody. */
@@ -841,31 +844,20 @@ public final class GmServer {
     }
 
     /**
-     * The one player of exactly this name who has logged in here, as far as the server and the kept {@code game/join} events know: beside a
+     * The one player of exactly this name who has logged in here, as far as the server and {@link ua.zentix.almighty.feed.Joined} know: beside a
      * login mod {@code Ann} and {@code ann} are two people, and even {@code Ann} may be two (a licence and a password).
      */
     private com.mojang.authlib.GameProfile only(String name) {
         java.util.Set<java.util.UUID> ids = new java.util.HashSet<>(Nodes.seenAs(name));
-        for (JsonObject j : streams.stream("game/join", 0)) {
-            java.util.UUID u = ua.zentix.almighty.platform.Uuids.parse(ua.zentix.almighty.platform.JsonFields.string(j, "uuid"));
-            if (u != null && name.equals(ua.zentix.almighty.platform.JsonFields.string(j, "player"))) ids.add(u);
-        }
+        ids.addAll(joined.under(name));
         ids.remove(ua.zentix.almighty.bot.Bots.uuid(name));
         return ids.size() == 1 ? new com.mojang.authlib.GameProfile(ids.iterator().next(), name) : null;
     }
 
-    /** The newest kept {@code game/join} of a player by name or by id (the other null), or null. Any thread. */
+    /** Who joined last under a name, or the player of an id (the other null), or null. Any thread. */
     private com.mojang.authlib.GameProfile joined(String name, java.util.UUID id) {
         if (name != null && LOGIN_MOD.getAsBoolean()) return only(name);
-        List<JsonObject> joins = streams.stream("game/join", 0);
-        for (int i = joins.size() - 1; i >= 0; i--) {
-            JsonObject j = joins.get(i);
-            String n = ua.zentix.almighty.platform.JsonFields.string(j, "player");
-            String u = ua.zentix.almighty.platform.JsonFields.string(j, "uuid");
-            if (n == null || u == null) continue;
-            if (name != null ? n.equalsIgnoreCase(name) : u.equals(id.toString())) return new com.mojang.authlib.GameProfile(java.util.UUID.fromString(u), n);
-        }
-        return null;
+        return name != null ? joined.byName(name) : joined.byId(id);
     }
 
     /** Whether this world keeps data for the player (vanilla writes it at every leave and save). */
@@ -883,18 +875,7 @@ public final class GmServer {
      */
     public void showKept(net.minecraft.server.level.ServerPlayer p) {
         String name = Mc.name(p.getGameProfile());
-        // A notice for a player whose name the server never saw is on to/<uuid> (keep): read with the name's, by seq.
-        List<JsonObject> events = new java.util.ArrayList<>(streams.stream("to/" + name, 0));
-        events.addAll(streams.stream("to/" + p.getUUID(), 0));
-        events.sort(java.util.Comparator.comparingLong(e -> e.get("seq").getAsLong()));
-        List<JsonObject> kept = new java.util.ArrayList<>();
-        for (JsonObject e : events) {
-            // Two people may have one name (a login mod lets a password player use a licensed account's): each reads their own.
-            String whose = ua.zentix.almighty.platform.JsonFields.string(e, "uuid");
-            if (whose != null && !whose.equals(p.getUUID().toString())) continue;
-            if ("shown_at_join".equals(ua.zentix.almighty.platform.JsonFields.string(e, "type"))) kept.clear();
-            else if (e.get("kept") instanceof com.google.gson.JsonPrimitive k && k.isBoolean() && k.getAsBoolean()) kept.add(e);
-        }
+        List<JsonObject> kept = waiting.take(p.getUUID());
         if (kept.isEmpty()) return;
         String lang = ua.zentix.almighty.feed.GmMessages.language(p);
         int max = GmConfig.KEPT_LINES.get();

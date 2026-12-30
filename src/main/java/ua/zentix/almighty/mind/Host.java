@@ -232,20 +232,18 @@ public final class Host {
 
     /** The item for a delivery: the event's own words and source, what was done for it already when it goes again. */
     private JsonObject item(Mind m, Mind.Delivery d) {
-        JsonObject e = null;
-        for (JsonObject x : minds.streams.stream("mind/" + m.name, d.seq - 1)) {
-            if (x.get("seq").getAsLong() == d.seq) e = x;
-            break;
-        }
+        JsonObject e = minds.streams.get(d.seq);
+        // Another world's streams (a copied minds.json) number other events the same.
+        if (e != null && !e.get("stream").getAsString().equals("mind/" + m.name)) e = null;
         JsonObject o = new JsonObject();
         o.addProperty("kind", d.kind);
         o.addProperty("mind", m.name);
         o.addProperty("delivery", d.id);
         if (e != null) {
-            o.add("source", e.get("source").deepCopy());
+            o.add("source", e.get("source"));
             if (e.has("via")) o.add("via", e.get("via"));
             // As they spoke, so also on a redelivery: it says what "here" and "this" in the text were.
-            for (String k : Minds.PLACE) if (e.has(k)) o.add(k, e.get(k).deepCopy());
+            for (String k : Minds.PLACE) if (e.has(k)) o.add(k, e.get(k));
             // What touched the person when the line came; after a restart it may be stale, so a redelivery leaves it out.
             if (e.has("touching") && !d.redelivered) o.add("touching", e.get("touching"));
             // Which of the mind's lent powers the speaker lacks (#618): kept on a redelivery, a warning is never dropped.

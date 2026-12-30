@@ -123,7 +123,7 @@ public final class GmClaimGameTests {
             gm.minds().open(opening("cl-arena"));
             gm.minds().open(opening("cl-judge"));
             call(gm, "rule.add", "{\"on\":\"player/cl-alex\",\"name\":\"cl-arena\",\"claim\":true,\"priority\":10,\"then\":[{\"deliver\":\"mind/cl-arena\"}]}");
-            check(gm.inbox().gm(alex, "to the arena", "gm", () -> {}), "accepted");
+            check(gm.inbox().gm(alex, "to the arena", "gm", () -> {}) == null, "accepted");
             List<JsonObject> arena = lines(gm, "cl-arena");
             check(arena.size() == 1 && arena.getFirst().get("text").getAsString().equals("to the arena"), "the claim took it: " + arena);
             check(gm.minds().serves("cl-arena", alex.getUUID()), "the line came with Alex's ticket: the mind may act for them");
@@ -131,11 +131,11 @@ public final class GmClaimGameTests {
             // A second claimer of higher priority takes the next line; the first gets nothing more.
             call(gm, "rule.add", "{\"on\":\"player/{p}\",\"name\":\"cl-judge\",\"claim\":true,\"priority\":50,"
                     + "\"when\":{\"text\":{\"contains\":\"duel\"}},\"then\":[{\"deliver\":\"mind/cl-judge\"}]}");
-            check(gm.inbox().gm(alex, "a duel!", "gm", () -> {}), "accepted");
+            check(gm.inbox().gm(alex, "a duel!", "gm", () -> {}) == null, "accepted");
             check(lines(gm, "cl-judge").size() == 1, "the higher claim took it: " + lines(gm, "cl-judge"));
             check(lines(gm, "cl-arena").size() == 1, "the lower one did not: " + lines(gm, "cl-arena"));
             // Its when does not hold: the next claimer takes it.
-            check(gm.inbox().gm(alex, "hello", "gm", () -> {}), "accepted");
+            check(gm.inbox().gm(alex, "hello", "gm", () -> {}) == null, "accepted");
             check(lines(gm, "cl-arena").size() == 2 && lines(gm, "cl-judge").size() == 1, "a claim whose when fails passes it on");
             // The line says what touches Alex now (the claims on their lines), so the mind need not guess what runs.
             String touching = String.valueOf(lines(gm, "cl-arena").get(1).get("touching"));
@@ -144,13 +144,13 @@ public final class GmClaimGameTests {
             // A claimer that handed the line on and then failed (a file it may not write) has still taken it: nobody else gets it.
             call(gm, "rule.add", "{\"on\":\"player/cl-alex\",\"name\":\"cl-half\",\"claim\":true,\"priority\":70,"
                     + "\"then\":[{\"deliver\":\"mind/cl-arena\"},{\"file\":{\"path\":\"notes/cl-half.md\",\"set\":\"x\"}}]}");
-            check(gm.inbox().gm(alex, "half a duel", "gm", () -> {}), "accepted");
+            check(gm.inbox().gm(alex, "half a duel", "gm", () -> {}) == null, "accepted");
             check(lines(gm, "cl-arena").size() == 3 && lines(gm, "cl-judge").size() == 1, "taken once, by the half-failed claimer");
             check(!gm.minds().isLive(companion) || lines(gm, companion).isEmpty(), "the companion got nothing");
             remove(gm, "cl-half");
             // No claim left: the default route opens the companion.
             remove(gm, "cl-arena", "cl-judge");
-            check(gm.inbox().gm(alex, "anyone?", "gm", () -> {}), "accepted");
+            check(gm.inbox().gm(alex, "anyone?", "gm", () -> {}) == null, "accepted");
             check(gm.minds().isLive(companion) && lines(gm, companion).size() == 1, "the default route reached the companion");
             check(!lines(gm, companion).getFirst().has("touching"), "nothing touches Alex but their companion: no touching");
         } finally {
@@ -183,7 +183,7 @@ public final class GmClaimGameTests {
             alex.setYHeadRot(0);
             alex.setXRot(0);
             call(gm, "rule.add", "{\"on\":\"player/pl-alex\",\"name\":\"pl-host\",\"claim\":true,\"priority\":10,\"then\":[{\"deliver\":\"mind/pl-host\"}]}");
-            check(gm.inbox().gm(alex, "paint this", "gm", () -> {}), "accepted");
+            check(gm.inbox().gm(alex, "paint this", "gm", () -> {}) == null, "accepted");
             JsonObject line = lines(gm, "pl-host").getFirst();
             check(line.get("x").getAsInt() == feet.getX() && line.get("y").getAsInt() == feet.getY() && line.get("z").getAsInt() == feet.getZ()
                     && line.has("dimension"), "where they stand: " + line);
@@ -197,7 +197,7 @@ public final class GmClaimGameTests {
             var change = gm.journal().begin("gm", "command", null, "mind:pl-host/zoo");
             change.summoned(line.get("dimension").getAsString(), pig, false);
             change.release();
-            check(gm.inbox().gm(alex, "feed this", "gm", () -> {}), "accepted");
+            check(gm.inbox().gm(alex, "feed this", "gm", () -> {}) == null, "accepted");
             look = lines(gm, "pl-host").get(1).getAsJsonObject("looking_at");
             check(look != null && look.has("entity") && look.getAsJsonObject("entity").get("uuid").getAsString().equals(pig.getUUID().toString())
                     && "mind:pl-host/zoo".equals(look.get("scope").getAsString()), "the entity before the block, with its scope: " + look);
@@ -206,7 +206,7 @@ public final class GmClaimGameTests {
             // A mind that may not look at people is not told where they are.
             remove(gm, "pl-host");
             call(gm, "rule.add", "{\"on\":\"player/pl-alex\",\"name\":\"pl-blind\",\"claim\":true,\"priority\":10,\"then\":[{\"deliver\":\"mind/pl-blind\"}]}");
-            check(gm.inbox().gm(alex, "where am I?", "gm", () -> {}), "accepted");
+            check(gm.inbox().gm(alex, "where am I?", "gm", () -> {}) == null, "accepted");
             JsonObject blind = lines(gm, "pl-blind").getFirst();
             check(!blind.has("x") && !blind.has("dimension") && !blind.has("looking_at"), "no place, no look: " + blind);
         } finally {
@@ -261,7 +261,7 @@ public final class GmClaimGameTests {
             check(said.contains("cl-watch") && said.contains("default-route"), "both claims listed: " + said);
             commands.performPrefixedCommand(alex.createCommandSourceStack(), "gm who release cl-watch");
             check(gm.rules().claiming(alex.getUUID(), "cl-who").stream().noneMatch(c -> c[0].equals("cl-watch")), "released");
-            check(gm.inbox().gm(alex, "just me", "gm", () -> {}), "accepted");
+            check(gm.inbox().gm(alex, "just me", "gm", () -> {}) == null, "accepted");
             check(lines(gm, "cl-watch").isEmpty(), "the released claim took nothing");
             check(gm.minds().isLive(companion) && lines(gm, companion).size() == 1, "the line went on to the companion");
             check(gm.rules().claiming(UUID.randomUUID(), "cl-other").stream().anyMatch(c -> c[0].equals("cl-watch")), "others' lines stay claimed");

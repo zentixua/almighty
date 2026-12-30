@@ -267,7 +267,7 @@ public final class GmConsentGameTests {
     }
 
     private static void say(GmServer gm, ServerPlayer p, String text) {
-        check(gm.inbox().gm(p, text, "gm", () -> {}), ua.zentix.almighty.platform.Mc.name(p.getGameProfile()) + "'s line accepted");
+        check(gm.inbox().gm(p, text, "gm", () -> {}) == null, ua.zentix.almighty.platform.Mc.name(p.getGameProfile()) + "'s line accepted");
     }
 
     /**

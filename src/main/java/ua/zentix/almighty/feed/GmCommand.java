@@ -10,11 +10,12 @@ import net.minecraft.server.level.ServerPlayer;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.platform.Mc;
 
+import static ua.zentix.almighty.feed.GmMessages.tell;
+
 /**
  * A player's private channel to the game master: any player can use {@code /gm <text>}. The text enters the feed
  * as a {@code gm} event (player, location, text), hidden from other players and operators; the sender sees a gray
  * line "You → Almighty: ..." ({@link #echo}). The game master can reply privately with {@code say} and {@code to}.
- * {@code /gm @<agent> <text>} addresses another agent ({@link Inbox}).
  */
 public final class GmCommand {
     static final String NAME = "gm";
@@ -57,10 +58,8 @@ public final class GmCommand {
                 if (role == ua.zentix.almighty.policy.Role.OWNER) refused.clear();
                 if (may.isEmpty() && refused.isEmpty()) continue;
                 String until = r.until() == 0 ? "" : at.format(java.time.Instant.ofEpochMilli(r.until()));
-                if (!may.isEmpty()) player.sendSystemMessage(t(until.isEmpty() ? "almighty.gm.who.mind_may" : "almighty.gm.who.mind_may_until",
-                        player, m.getKey(), String.join(", ", may), until).copy().withStyle(ChatFormatting.GRAY));
-                if (!refused.isEmpty()) player.sendSystemMessage(t(until.isEmpty() ? "almighty.gm.who.mind_refuses" : "almighty.gm.who.mind_refuses_until",
-                        player, m.getKey(), String.join(", ", refused), until).copy().withStyle(ChatFormatting.GRAY));
+                if (!may.isEmpty()) tell(player, until.isEmpty() ? "almighty.gm.who.mind_may" : "almighty.gm.who.mind_may_until", m.getKey(), String.join(", ", may), until);
+                if (!refused.isEmpty()) tell(player, until.isEmpty() ? "almighty.gm.who.mind_refuses" : "almighty.gm.who.mind_refuses_until", m.getKey(), String.join(", ", refused), until);
             }
         }
     }
@@ -156,11 +155,8 @@ public final class GmCommand {
             player.sendSystemMessage(GmMessages.unavailable(GmMessages.language(player)));
             return "unavailable";
         }
-        String lang = GmMessages.language(player);
         // Only the sender, never broadcast to operators. The "received" acknowledgement, before any notice.
-        if (gm.inbox().gm(player, text, via, () -> player.sendSystemMessage(echo(text, lang)))) return null;
-        String why = gm.inbox().lastDrop(player.getUUID());
-        return why == null ? "refused" : why;
+        return gm.inbox().gm(player, text, via, () -> player.sendSystemMessage(echo(text, GmMessages.language(player))));
     }
 
     /** The game master's name as players read it; one place, so the configured display name can replace it. */
@@ -169,7 +165,7 @@ public final class GmCommand {
     }
 
     private static Component t(String key, ServerPlayer player, Object... args) {
-        return GmMessages.get(key, GmMessages.language(player), args);
+        return GmMessages.get(key, player, args);
     }
 
     /**
@@ -193,17 +189,22 @@ public final class GmCommand {
         return 1;
     }
 
+    /** One of the player's own controls on the menu: its label's lang key (its hint's: {@code _hint} after it) and its command. */
+    record MenuItem(String key, String command) {}
+
+    /** The menu's controls, in the chat line and in the 26.x dialog alike. */
+    static java.util.List<MenuItem> menuItems(boolean muted) {
+        return java.util.List.of(new MenuItem("almighty.gm.menu.stop", "gm stop"), new MenuItem("almighty.gm.menu.undo", "gm undo"),
+                new MenuItem("almighty.gm.menu.done_to_me", "gm restore"),
+                muted ? new MenuItem("almighty.gm.menu.unmute", "gm unmute") : new MenuItem("almighty.gm.menu.mute", "gm mute"));
+    }
+
     /** The menu line for this player (muted: [Unmute] in place of [Mute]). */
     public static Component menu(ServerPlayer player, boolean muted) {
         net.minecraft.network.chat.MutableComponent line = Component.literal(name()).withStyle(ChatFormatting.AQUA)
                 .append(Component.literal(" ·").withStyle(ChatFormatting.GRAY));
         line.append(button(t("almighty.gm.menu.ask", player), t("almighty.gm.menu.ask_hint", player, name()), Mc.suggestCommand("/gm ")));
-        line.append(button(t("almighty.gm.menu.stop", player), t("almighty.gm.menu.stop_hint", player, name()), Mc.runCommand("/gm stop")));
-        line.append(button(t("almighty.gm.menu.undo", player), t("almighty.gm.menu.undo_hint", player), Mc.runCommand("/gm undo")));
-        line.append(button(t("almighty.gm.menu.done_to_me", player), t("almighty.gm.menu.done_to_me_hint", player), Mc.runCommand("/gm restore")));
-        line.append(muted
-                ? button(t("almighty.gm.menu.unmute", player), t("almighty.gm.menu.unmute_hint", player, name()), Mc.runCommand("/gm unmute"))
-                : button(t("almighty.gm.menu.mute", player), t("almighty.gm.menu.mute_hint", player, name()), Mc.runCommand("/gm mute")));
+        for (MenuItem i : menuItems(muted)) line.append(button(t(i.key(), player), t(i.key() + "_hint", player, name()), Mc.runCommand("/" + i.command())));
         return line;
     }
 
@@ -246,8 +247,7 @@ public final class GmCommand {
         d.add("removed", removed);
         // The person's own control, a line of theirs (C3): player/<p>, type gm_stop.
         gm.streams().append("player/" + who, ua.zentix.almighty.stream.Streams.Source.player(who), GmServer.typed("gm_stop", d));
-        player.sendSystemMessage(t(any ? "almighty.gm.stopped" : "almighty.gm.stopped_none", player, name())
-                .copy().withStyle(ChatFormatting.GRAY));
+        tell(player, any ? "almighty.gm.stopped" : "almighty.gm.stopped_none", name());
         return any ? 1 : 0;
     }
 
@@ -262,10 +262,10 @@ public final class GmCommand {
         mindRows(gm, player);
         doing(gm, player);
         if (claims.isEmpty()) {
-            player.sendSystemMessage(t("almighty.gm.who.none", player).copy().withStyle(ChatFormatting.GRAY));
+            tell(player, "almighty.gm.who.none");
             return 0;
         }
-        player.sendSystemMessage(t("almighty.gm.who.head", player).copy().withStyle(ChatFormatting.GRAY));
+        tell(player, "almighty.gm.who.head");
         for (String[] c : claims) {
             net.minecraft.network.chat.MutableComponent line = t("almighty.gm.who.rule", player, c[0], c[3], c[2]).copy().withStyle(ChatFormatting.GRAY);
             // The owner's default route has no [Take back]: without it nobody would hear the person, with no way back.
@@ -284,16 +284,16 @@ public final class GmCommand {
     private static void doing(GmServer gm, ServerPlayer player) {
         ua.zentix.almighty.mind.Minds.Background all = gm.minds().doing(player.getUUID(), MAX_DOING);
         for (var d : all.shown()) {
-            player.sendSystemMessage((d.text() == null ? t("almighty.gm.who.working", player, d.mind()) : t("almighty.gm.who.doing", player, d.mind(), d.text()))
-                    .copy().withStyle(ChatFormatting.GRAY));
+            if (d.text() == null) tell(player, "almighty.gm.who.working", d.mind());
+            else tell(player, "almighty.gm.who.doing", d.mind(), d.text());
         }
-        if (all.more() > 0) player.sendSystemMessage(t("almighty.gm.who.doing_more", player, all.more()).copy().withStyle(ChatFormatting.GRAY));
+        if (all.more() > 0) tell(player, "almighty.gm.who.doing_more", all.more());
     }
 
     /** {@code /gm who release <rule>}: that rule no longer takes this player's lines (theirs only). */
     static int release(GmServer gm, ServerPlayer player, String rule) {
         boolean done = gm.rules().release(rule, player.getUUID(), Mc.name(player.getGameProfile()));
-        player.sendSystemMessage(t(done ? "almighty.gm.who.released" : "almighty.gm.who.not_found", player, rule).copy().withStyle(ChatFormatting.GRAY));
+        tell(player, done ? "almighty.gm.who.released" : "almighty.gm.who.not_found", rule);
         return done ? 1 : 0;
     }
 
@@ -304,11 +304,11 @@ public final class GmCommand {
     static int undo(GmServer gm, CommandSourceStack source, ServerPlayer player) {
         com.google.gson.JsonObject c = gm.journal().latestFor(player.getUUID());
         if (c == null) {
-            player.sendSystemMessage(t("almighty.gm.undo_none", player).copy().withStyle(ChatFormatting.GRAY));
+            tell(player, "almighty.gm.undo_none");
             return 0;
         }
         if (c.has("open")) {
-            player.sendSystemMessage(t("almighty.gm.undo_running", player).copy().withStyle(ChatFormatting.GRAY));
+            tell(player, "almighty.gm.undo_running");
             return 0;
         }
         return ua.zentix.almighty.command.UndoCommands.undo(source, (int) c.get("id").getAsLong(), GmMessages.language(player));
@@ -367,7 +367,7 @@ public final class GmCommand {
         // The person's own control, a line of theirs (C3): player/<p>, type gm_leave.
         gm.streams().append("player/" + name, ua.zentix.almighty.stream.Streams.Source.player(name), GmServer.typed("gm_leave", d));
         String key = what == null ? "almighty.gm.left_all" : paths.isEmpty() ? "almighty.gm.left_none" : "almighty.gm.left";
-        player.sendSystemMessage(t(key, player, what == null ? "" : what).copy().withStyle(ChatFormatting.GRAY));
+        tell(player, key, what == null ? "" : what);
         return paths.isEmpty() ? 0 : 1;
     }
 
@@ -392,7 +392,7 @@ public final class GmCommand {
         gm.streams().append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, GmServer.typed("work.held", d));
         for (ServerPlayer p : ua.zentix.almighty.policy.Logins.players(gm.server())) {
             if (p.getUUID().equals(item.person())) {
-                p.sendSystemMessage(t("almighty.gm.held_yours", p, scope).copy().withStyle(ChatFormatting.GRAY));
+                tell(p, "almighty.gm.held_yours", scope);
             } else if (ua.zentix.almighty.policy.Nodes.role(p.getUUID()).atLeast(ua.zentix.almighty.policy.Role.ADMIN)) {
                 net.minecraft.network.chat.MutableComponent line = t("almighty.gm.held", p, who, scope).copy().withStyle(ChatFormatting.GRAY);
                 if (item.scope() != null) {
@@ -412,14 +412,14 @@ public final class GmCommand {
         com.google.gson.JsonObject r = gm.adopt(path, player.getUUID(), Mc.name(player.getGameProfile()));
         int adopted = r.getAsJsonArray("adopted").size(), refused = r.getAsJsonArray("refused").size();
         String key = adopted == 0 ? "almighty.gm.adopt_none" : refused == 0 ? "almighty.gm.adopted" : "almighty.gm.adopted_some";
-        player.sendSystemMessage(t(key, player, path, adopted, refused).copy().withStyle(ChatFormatting.GRAY));
+        tell(player, key, path, adopted, refused);
         return adopted > 0 ? 1 : 0;
     }
 
     /** {@code /gm mute|unmute}: the GM's lines to everyone stop or start reaching this player (kept with the world). */
     static int mute(GmServer gm, ServerPlayer player, boolean mute) {
         gm.mutes().set(player.getUUID(), mute);
-        player.sendSystemMessage(t(mute ? "almighty.gm.muted" : "almighty.gm.unmuted", player, name()).copy().withStyle(ChatFormatting.GRAY));
+        tell(player, mute ? "almighty.gm.muted" : "almighty.gm.unmuted", name());
         return 1;
     }
 

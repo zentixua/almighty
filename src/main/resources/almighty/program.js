@@ -43,7 +43,7 @@
     return o;
   };
   // An error for whoever wrote the program: its text and its own lines, without this file's (one engine, one file name).
-  const ours = /^\s*at (ask|raw|enc|dec|emit|log|on|timer|event|due|run|part|p?\.?call|native|anonymous)\b|\(native\)|\(function\.mjs:1:48\)$/;
+  const ours = /^\s*at (ask|raw|enc|dec|plain|emit|log|on|timer|setTimeout|setInterval|event|due|run|part|call|native)\b|\(native\)|\(function\.mjs:1:48\)$/;
   const text = (e) => e instanceof Error ? [`${e.name}: ${e.message}`,
     ...String(e.stack ?? '').split('\n').filter((l) => l.trim() && !ours.test(l)).slice(0, 8)].join('\n').replaceAll('function.mjs:', 'line ') : String(e);
   // A value on its way to the server: JSON, an object of the game as its text.
@@ -85,23 +85,24 @@
     for (const [k, v] of Object.entries(p)) if (v === null) delete t[k]; else t[k] = merge(t[k], v);
     return t;
   };
-  globalThis.on = (event, fn) => {
+  const on = (event, fn) => {
     if (typeof fn !== 'function') throw new TypeError('on(event, fn): fn is not a function');
     event = String(event);
     if (!handlers.has(event)) { ask({ on: event }); handlers.set(event, []); }
     handlers.get(event).push(fn);
   };
-  globalThis.emit = (v) => ask({ emit: plain(v) }).v;
+  const emit = (v) => ask({ emit: plain(v) }).v;
   const log = (...a) => { ask({ log: a.map((x) => typeof x === 'string' ? x : plain(x)).join(' ') }); };
-  globalThis.console = { log, info: log, warn: log, error: log, debug: log };
+  const console = { log, info: log, warn: log, error: log, debug: log };
   const timer = (fn, ms, args, every) => {
     ms = Math.max(0, Number(ms) || 0);
     timers.set(nextId, { fn, args, at: Date.now() + ms, every: every ? Math.max(1, ms) : 0 });
     return nextId++;
   };
-  globalThis.setTimeout = (fn, ms, ...args) => timer(fn, ms, args, false);
-  globalThis.setInterval = (fn, ms, ...args) => timer(fn, ms, args, true);
-  globalThis.clearTimeout = globalThis.clearInterval = (id) => { timers.delete(id); };
+  const setTimeout = (fn, ms, ...args) => timer(fn, ms, args, false);
+  const setInterval = (fn, ms, ...args) => timer(fn, ms, args, true);
+  const clearTimeout = (id) => { timers.delete(id); }, clearInterval = clearTimeout;
+  Object.assign(globalThis, { on, emit, console, setTimeout, setInterval, clearTimeout, clearInterval });
 
   const event = ([name, ...args]) => {
     if (name === 'promise') {
@@ -127,7 +128,8 @@
 
   const part = (name) => {
     const p = { functions: new Map() };
-    p.call = (op, ...args) => dec(ask({ part: name, op: String(op), a: args.map((x) => enc(x, p)) }).v, p);
+    const call = (op, ...args) => dec(ask({ part: name, op: String(op), a: args.map((x) => enc(x, p)) }).v, p);
+    p.call = call;
     return p;
   };
   const host = part('');

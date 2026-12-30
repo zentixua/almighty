@@ -32,17 +32,19 @@ journal, so undoing that change puts the file back; a file can also be walked ba
 
 A file with readers is private: only its creator, its subject and the names listed read it (a player, a mind, an
 agent, `owner` or `all`), another mind included. For anyone else it does not exist: it is missing from lists and
-searches. Only readers who are also its writers change it. An earlier version keeps the readers it had: only they see it
-in the file's history and put it back, also after the file was opened to others. A private file that was removed, or
-whose creation was undone, stays private: nobody else can write in its place until it is erased.
+searches. Only readers who are also its writers change it. An earlier version keeps the readers it had: only they see
+it in the file's history and put it back, also after the file was opened to others. A private file that was removed,
+or whose creation was undone, stays private: nobody else can write in its place until the owner, or the player it is
+about, erases it.
 
 ### What a player can do about their own
 
 A player may ask the game master what it keeps about them and have it read to them, and may have it erased. Erasing
 (purge) removes the file and its history, and cannot be undone, on this map or any other. A player's subject files are
-theirs to read and erase; the owner may erase any file. Only that player or the owner changes whom a file is about. A
-file about a player that was removed but not erased keeps its versions; the player and the owner still find it in the
-list, marked as removed, so "forget everything about me" reaches it.
+theirs to read and erase; the owner may erase any file. Only that player or the owner changes whom a file is about;
+while it is about nobody, its creator may name someone. A file about a player that was removed but not erased keeps
+its versions; the player and the owner still find it in the list, marked as removed, so "forget everything about me"
+reaches it.
 
 ### Notes
 

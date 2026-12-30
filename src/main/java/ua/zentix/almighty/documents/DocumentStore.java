@@ -343,6 +343,7 @@ public final class DocumentStore {
             }
             Files.deleteIfExists(historyDir(path).resolve("last." + ext + ".sha"));
             Files.deleteIfExists(f);
+            ua.zentix.almighty.platform.AtomicFiles.removeLeftovers(f);
             deleteIfEmpty(historyDir(path));
             return any;
         }
@@ -356,7 +357,7 @@ public final class DocumentStore {
     /** The removed documents under {@code folder} (a path ending in {@code /}, or empty) of which the store still keeps texts. */
     List<String> removed(String folder) throws IOException {
         List<String> out = new ArrayList<>();
-        histories(file(folder), h -> {
+        walk(file(folder), f -> {}, h -> {
             String name = h.getFileName().toString();
             try (DirectoryStream<Path> marks = Files.newDirectoryStream(h, "last.*.sha")) {
                 for (Path mark : marks) {
@@ -371,23 +372,29 @@ public final class DocumentStore {
         return out;
     }
 
-    private interface OnHistory {
-        void at(Path dir) throws IOException;
+    interface At {
+        void at(Path found) throws IOException;
     }
 
-    /** Every history folder under {@code start}, without looking inside; what is purged meanwhile is passed over (no lock is held). */
-    private static void histories(Path start, OnHistory each) throws IOException {
+    /** Every file and every history folder under {@code start}, without looking inside the latter; what goes meanwhile is passed over (no lock is held). */
+    static void walk(Path start, At file, At history) throws IOException {
         if (!Files.isDirectory(start)) return;
         Files.walkFileTree(start, new java.nio.file.SimpleFileVisitor<>() {
             @Override
             public java.nio.file.FileVisitResult preVisitDirectory(Path dir, java.nio.file.attribute.BasicFileAttributes a) throws IOException {
                 if (!dir.getFileName().toString().endsWith(".history")) return java.nio.file.FileVisitResult.CONTINUE;
                 try {
-                    each.at(dir);
+                    history.at(dir);
                 } catch (java.nio.file.NoSuchFileException gone) {
                     // Purged meanwhile.
                 }
                 return java.nio.file.FileVisitResult.SKIP_SUBTREE;
+            }
+
+            @Override
+            public java.nio.file.FileVisitResult visitFile(Path f, java.nio.file.attribute.BasicFileAttributes a) throws IOException {
+                if (a.isRegularFile()) file.at(f);
+                return java.nio.file.FileVisitResult.CONTINUE;
             }
 
             @Override
@@ -415,7 +422,7 @@ public final class DocumentStore {
      * history is not touched.
      */
     void forget(long time, java.util.Set<String> named) throws IOException {
-        histories(root, h -> {
+        walk(root, f -> {}, h -> {
             Path dir = h.resolve("texts");
             if (!Files.isDirectory(dir)) return;
             try (DirectoryStream<Path> texts = Files.newDirectoryStream(dir)) {

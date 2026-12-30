@@ -4,6 +4,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.Policies;
+import ua.zentix.almighty.policy.Prompts;
+import ua.zentix.almighty.policy.effect.Effect;
 
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -35,7 +38,7 @@ public final class LiftedNotices {
 
     /** Once a second: after a policy, role or grant change, each online player hears the rows lifted for them since. */
     public void tick(GmServer gm, Iterable<ServerPlayer> online) {
-        long now = ua.zentix.almighty.policy.Policies.CHANGES.get();
+        long now = Policies.CHANGES.get();
         if (now == seen) return;
         seen = now;
         for (ServerPlayer p : online) {
@@ -60,9 +63,9 @@ public final class LiftedNotices {
     static Component line(ServerPlayer p, List<String[]> rows) {
         if (rows.isEmpty()) return null;
         Set<String> parts = new LinkedHashSet<>();
-        for (String[] r : rows) parts.add(ua.zentix.almighty.policy.effect.Effect.words(r[0]) + " (" + r[1] + ")");
+        for (String[] r : rows) parts.add(Effect.words(r[0]) + " (" + r[1] + ")");
         String lang = GmMessages.language(p);
-        return ua.zentix.almighty.policy.Prompts.line(GmMessages.get("almighty.gm.lifted", lang, String.join(", ", parts)).copy()
+        return Prompts.line(GmMessages.get("almighty.gm.lifted", lang, String.join(", ", parts)).copy()
                 .withStyle(s -> s.withClickEvent(Mc.suggestCommand("/almighty whoami"))));
     }
 

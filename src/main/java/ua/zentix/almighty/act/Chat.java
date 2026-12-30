@@ -1,5 +1,6 @@
 package ua.zentix.almighty.act;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.serialization.JsonOps;
@@ -10,9 +11,17 @@ import net.minecraft.server.MinecraftServer;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.feed.GmCommand;
+import ua.zentix.almighty.feed.GmMessages;
+import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.PlainText;
+import ua.zentix.almighty.policy.ContentLimits;
+import ua.zentix.almighty.policy.Forgery;
+import ua.zentix.almighty.policy.Prompts;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -20,7 +29,7 @@ import java.util.UUID;
  * (MiniMessage, {@link Markup}) or a JSON text component (as in {@code /tellraw}).
  *
  * <p>Chat has two shapes (Artem, 29.11), the speaker's own speech, apart from the server's marked lines
- * ({@link ua.zentix.almighty.policy.Prompts}): to many "Almighty: text" (the name in a calm accent colour, not bold,
+ * ({@link Prompts}): to many "Almighty: text" (the name in a calm accent colour, not bold,
  * the text plain white), and to one player "Almighty → you: text", the same name and white text with a gray "→ you"
  * that marks it private. Neither shape is one a player's chat ({@code <Name> text}) or {@code /msg} produces. A
  * character's line ({@code as}) has the same shapes under its own name, in another colour.
@@ -28,7 +37,7 @@ import java.util.UUID;
  * <p>Not vanilla's whisper style (all gray italic), Artem 08.12: a conversation with the game master is mostly private
  * lines, and whole paragraphs in gray italic read badly (low contrast on the chat background, the slanted pixel font)
  * and hide a new answer among the player's own lines. The answer is white like any chat text; the player's own echo
- * ({@link ua.zentix.almighty.feed.GmCommand#echo}) stays gray, so answers stand out. Only vanilla colours, no fonts:
+ * ({@link GmCommand#echo}) stays gray, so answers stand out. Only vanilla colours, no fonts:
  * any resource pack and every node read it the same.
  */
 public final class Chat {
@@ -61,7 +70,7 @@ public final class Chat {
         String name = as != null ? as : speaker;
         ChatFormatting color = as != null ? CHARACTER_COLOR : NAME_COLOR;
         return Component.empty()
-                .append(ua.zentix.almighty.feed.GmMessages.get("almighty.say.to_you", lang, Component.literal(name).withStyle(color))
+                .append(GmMessages.get("almighty.say.to_you", lang, Component.literal(name).withStyle(color))
                         .copy().withStyle(ChatFormatting.GRAY))
                 .append(text);
     }
@@ -97,7 +106,7 @@ public final class Chat {
         // A component (or MiniMessage with translated parts) is read strictly: its shown form here is the server's
         // language, and another client's translation may put a part where the shape check would not see it (review of B12).
         boolean strict = component != null || text != null && (text.contains("<lang") || text.contains("<tr") || text.contains("<key"));
-        String forged = owner ? null : ua.zentix.almighty.policy.Forgery.text(line.shown().getString(), strict);
+        String forged = owner ? null : Forgery.text(line.shown().getString(), strict);
         if (forged != null) throw new RpcException(403, "policy", forged);
         return line;
     }
@@ -109,20 +118,20 @@ public final class Chat {
 
     /** Whether a row of the rights table lifts {@code speak.clicks} for this call's speaker (G36). */
     static boolean clicksLifted(GmServer gm, Caller caller, JsonObject raw) throws RpcException {
-        return gm.gate().contentLifted(gm.gate().rights(caller, raw)).test(ua.zentix.almighty.policy.ContentLimits.CLICKS);
+        return gm.gate().contentLifted(gm.gate().rights(caller, raw)).test(ContentLimits.CLICKS);
     }
 
     /** Click actions that never act as whoever clicks: everything else (run_command, suggest_command, show_dialog, custom) goes. */
-    static final java.util.Set<String> SAFE_CLICKS = java.util.Set.of("open_url", "copy_to_clipboard", "change_page");
+    static final Set<String> SAFE_CLICKS = Set.of("open_url", "copy_to_clipboard", "change_page");
 
     /** Remove click events that act as whoever clicks, at any depth of a JSON text component (plan 4.8). */
     static void strip(JsonElement e) {
-        if (e instanceof com.google.gson.JsonArray a) {
+        if (e instanceof JsonArray a) {
             for (JsonElement x : a) strip(x);
         } else if (e instanceof JsonObject o) {
             for (String key : new String[]{"clickEvent", "click_event"}) {
                 if (!o.has(key)) continue;
-                String id = ua.zentix.almighty.platform.JsonFields.string(ua.zentix.almighty.platform.JsonFields.object(o, key), "action", "").toLowerCase(java.util.Locale.ROOT);
+                String id = JsonFields.string(JsonFields.object(o, key), "action", "").toLowerCase(Locale.ROOT);
                 if (id.startsWith("minecraft:")) id = id.substring("minecraft:".length());
                 if (!SAFE_CLICKS.contains(id)) o.remove(key);
             }

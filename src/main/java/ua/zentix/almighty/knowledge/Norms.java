@@ -28,7 +28,7 @@ import java.util.List;
 public final class Norms {
     /** The norms' length, an owner default ({@code policy.toml [defaults] norms_max_chars}). */
     public static int maxChars() {
-        return ua.zentix.almighty.policy.Policy.Defaults.live().normsMaxChars();
+        return (int) ua.zentix.almighty.policy.PolicyNumbers.live(ua.zentix.almighty.policy.PolicyNumbers.Key.NORMS_MAX_CHARS);
     }
 
     private static String tooLong() {

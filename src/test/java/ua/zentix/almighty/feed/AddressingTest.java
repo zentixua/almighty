@@ -42,7 +42,7 @@ class AddressingTest {
         now.set(300_000);
         assertNull(a.chat(sam, "ещё", false));
         a.replied(List.of(sam));
-        now.set(300_000 + ua.zentix.almighty.policy.Policy.Defaults.DEFAULT.conversationMs() - 1);
+        now.set(300_000 + ua.zentix.almighty.policy.PolicyNumbers.DEFAULT.get(ua.zentix.almighty.policy.PolicyNumbers.Key.CONVERSATION_SECONDS) * 1000 - 1);
         assertEquals(Addressing.Via.CONVERSATION, a.chat(sam, "спасибо", false), "a reply opens a conversation");
         a.forget(sam);
         assertNull(a.chat(sam, "пока", false), "leaving ends it");

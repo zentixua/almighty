@@ -2,23 +2,28 @@
 
 English · [Русский](../ru/features/memory.md)
 
-A mind's session may end at any time, so everything the game master keeps is a file in the world: what it knows about
+A mind's session may end at any time, so everything the game master keeps is a file on the server: what it knows about
 players, games in progress, saved modes and procedures, facts about places. Any later session, another mind or
 another app reads them, and every version can be undone.
 
 ## What it can do
 
-### The world's files
+### Its files
 
-The game master writes files under `<world>/almighty/files/`, by convention in these folders:
+The game master writes files by convention in these folders. A file belongs to the server and stays when you change the
+map, unless its folder is about one world:
 
-| Folder | What it holds |
-|---|---|
-| `memory/<player>/` | What it knows about one player; that player is the file's subject |
-| `games/<name>/` | A game's state: players, scores, plots |
-| `skills/<name>.md` | A saved mode or procedure, with a name and a description, that any mind finds and runs again |
-| `world/` | Facts about places |
-| `notes/` | Anything else it learned about this server |
+| Folder | What it holds | Kept |
+|---|---|---|
+| `memory/<player>/` | What it knows about one player; that player is the file's subject | On every map |
+| `skills/<name>.md` | A saved mode or procedure, with a name and a description, that any mind finds and runs again | On every map |
+| `notes/` and any other folder | Anything else it learned about this server | On every map |
+| `games/<name>/` | A game's state: players, scores, plots | With its world |
+| `world/` | Facts about places | With its world |
+
+The server's files are in `config/almighty/files/`, a world's in `<world>/almighty/files/`. A server's file may still
+mention a place of the map it was written on, so on another map the game master is told which world it was last written
+in.
 
 Every version of a file is kept, and the server records who created it. A write is part of its call's change in the
 journal, so undoing that change puts the file back; a file can also be walked back one version at a time.
@@ -32,8 +37,8 @@ searches. Only readers who are also its writers change it.
 ### What a player can do about their own
 
 A player may ask the game master what it keeps about them and have it read to them, and may have it erased. Erasing
-(purge) removes the file, its history and the journal's copies of its text, and cannot be undone. A player's
-subject files are theirs to read and erase; the owner may erase any file.
+(purge) removes the file and its history, and cannot be undone, on this map or any other. A player's subject files are
+theirs to read and erase; the owner may erase any file.
 
 ### Notes
 
@@ -70,12 +75,12 @@ All nodes: [Permission nodes](../reference/permission-nodes.md).
 
 | Key | Default | Meaning |
 |---|---|---|
-| [`max_files`](../reference/policy.md#defaults) | `2000` | Files the game masters may keep in the world |
+| [`max_files`](../reference/policy.md#defaults) | `2000` | Files the game masters may keep, the server's and this world's together |
 | [`journal.max_days`](../reference/configuration.md#configalmighty-commontoml) | `30` | Days a file write stays undoable with its change |
 
 ## Limits
 
-- At most `max_files` (2000) files in the world.
+- At most `max_files` (2000) files, the server's and this world's together.
 - 50 earlier versions kept per file.
 - A path: lowercase, at most 8 folders deep and 200 characters, each part at most 64 characters, and a file name
   needs an extension.

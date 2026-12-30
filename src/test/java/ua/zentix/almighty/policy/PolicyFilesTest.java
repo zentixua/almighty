@@ -200,7 +200,7 @@ class PolicyFilesTest {
     void theOwnersTablesAreFilesOfTheTree(@TempDir Path dir) throws Exception {
         ConfigFiles f = files(dir, friends(""));
         Path world = Files.createDirectories(dir.resolve("world"));
-        var tree = new ua.zentix.almighty.documents.FileTree(world).tables(f);
+        var tree = new ua.zentix.almighty.documents.FileTree(dir, world, "world").tables(f);
         var agent = new ua.zentix.almighty.documents.FileAccess.Who(false, null, "gm", null, false);
         Caller console = new Caller(null, "console", null);
         String table = "{\"defaults\": {\"build\": \"guest\"}}";
@@ -228,7 +228,7 @@ class PolicyFilesTest {
         assertEquals(ua.zentix.almighty.documents.FileTree.version(table), hist.get("version").getAsString());
         assertTrue(file(tree, gm, agent, "{\"action\":\"list\",\"path\":\"rights/\"}").toString().contains("rights/mine.json"));
         file(tree, gm, agent, "{\"action\":\"write\",\"path\":\"notes/arena.md\",\"text\":\"The arena is at 5000 70 5000.\"}");
-        assertTrue(Files.exists(world.resolve("files/notes/arena.md")) && !Files.exists(dir.resolve("notes/arena.md")), "notes/ is the world's tree now");
+        assertTrue(Files.exists(dir.resolve("files/notes/arena.md")), "the game masters' files lie beside the owner's tables, never among them");
         assertEquals(400, assertThrows(RpcException.class, () -> file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER,
                 "{\"action\":\"purge\",\"path\":\"policy.toml\"}")).status(), "a table is never purged");
     }

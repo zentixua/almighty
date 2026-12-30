@@ -12,6 +12,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -22,8 +23,13 @@ import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.Policy;
+import ua.zentix.almighty.policy.effect.EffectTable;
+import ua.zentix.almighty.world.Claims;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -186,5 +192,168 @@ public final class GmSummonGameTests {
         Gt.click(bob, all.get("mounted"));
         check(bob.getVehicle() == all.get("mounted"), "Ben sits on the horse");
         bob.stopRiding();
+    }
+
+    /** The effect of a command for {@code p} is on somebody else's thing or on a mob they may ask for. */
+    private static void whose(GameTestHelper h, GmServer gm, ServerPlayer p, Entity e, EffectTable.Target want, String what) {
+        for (String c : new String[] {"kill %s", "data merge entity %s {Glowing:1b}"}) {
+            var effect = gm.effects().read(h.getLevel().getServer().createCommandSourceStack(), List.of(String.format(Locale.ROOT, c, e.getStringUUID())), p.getUUID()).get(0);
+            check(effect.target() == want, what + ": " + effect.command() + " is on " + effect.target() + ", not " + want);
+        }
+    }
+
+    /**
+     * A named mob a change summoned for a person is theirs to remove or change ({@link Journal#summonedFor}) until somebody
+     * changes it; one summoned for another, one only tagged as theirs and one whose UUID the command chose are not.
+     */
+    @GameTest(template = "floor", batch = "gm_summon_theirs", timeoutTicks = 100)
+    public static void aNamedSummonIsItsRequesters(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        ServerPlayer alex = player(h, "s7-alex", UUID.randomUUID()), bob = player(h, "s7-bob", UUID.randomUUID());
+        Mc.teleport(bob, h.getLevel(), at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);
+        List<Entity> all = new ArrayList<>();
+        try {
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            String t = GmDecideGameTests.ticket(h, gm, alex, "guests"), other = GmDecideGameTests.ticket(h, gm, bob, "a guest");
+            Entity guest = guest(h, gm, t, at, "guest", "", all), pet = guest(h, gm, t, at, "pet", "", all), bobs = guest(h, gm, other, at, "bobs", "", all);
+            Entity chosen = guest(h, gm, t, at, "chosen", ",UUID:[I;7,7,7,7]", all);
+            Entity carrier = guest(h, gm, t, at, "carrier", ",Passengers:[{id:\"minecraft:chicken\",UUID:[I;7,7,7,8],Tags:[\"s7_rider\"],CustomName:'\"Rider\"'}]", all);
+            whose(h, gm, alex, guest, EffectTable.Target.ENTITIES, "summoned for her");
+            whose(h, gm, bob, guest, EffectTable.Target.OTHERS, "summoned for Alex");
+            whose(h, gm, alex, bobs, EffectTable.Target.OTHERS, "summoned for Bob");
+            whose(h, gm, alex, chosen, EffectTable.Target.OTHERS, "a UUID the command chose is no proof");
+            whose(h, gm, alex, carrier.getPassengers().get(0), EffectTable.Target.OTHERS, "nor a passenger's");
+            all.add(carrier.getPassengers().get(0));
+
+            // Anyone may write the tag on a wild animal before somebody names it: the change's own list decides.
+            Entity wild = h.spawn(Gt.PIG, new BlockPos(6, 2, 6));
+            all.add(wild);
+            String forged = "tag " + wild.getStringUUID() + " add " + Journal.summonTag(Journal.changeOf(guest));
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(t, forged))), "a member may tag a wild pig");
+            wild.setCustomName(Component.literal("Babe"));
+            whose(h, gm, alex, wild, EffectTable.Target.OTHERS, "a written tag is no proof");
+
+            // Bob's click changes the other one: it is no longer only hers.
+            hold(h, bob, "name_tag");
+            bob.getMainHandItem().set(DataComponents.CUSTOM_NAME, Component.literal("Bessie"));
+            Gt.click(bob, pet);
+            whose(h, gm, alex, pet, EffectTable.Target.OTHERS, "renamed by Bob");
+            // Whatever the requester did to its tags before: all 1024 taken, or the change's own tag gone.
+            StringBuilder tags = new StringBuilder();
+            for (int i = 0; i < 1022; i++) tags.append(",\"").append(i).append('"');
+            Entity full = guest(h, gm, t, at, "full\"" + tags + ",\"s7_last", "", all), bare = guest(h, gm, t, at, "bare", "", all);
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(t, "tag " + bare.getStringUUID() + " remove "
+                    + Journal.summonTag(Journal.changeOf(bare))))), "she may untag her own");
+            for (Entity e : new Entity[] {full, bare}) {
+                whose(h, gm, alex, e, EffectTable.Target.ENTITIES, "still hers");
+                Gt.click(bob, e);
+                check(e.getCustomName().getString().equals("Bessie"), "renamed: " + e.getCustomName());
+                whose(h, gm, alex, e, EffectTable.Target.OTHERS, "renamed by Bob whatever its tags");
+            }
+            // Other items on it than at first, and a name that came after the summon.
+            Entity dressed = guest(h, gm, t, at, "dressed", "", all), late = guest(h, gm, t, at, "late", "", all, false);
+            console(h, "item replace entity " + dressed.getStringUUID() + " weapon.mainhand with minecraft:diamond");
+            whose(h, gm, alex, dressed, EffectTable.Target.OTHERS, "it holds somebody's diamond");
+            whose(h, gm, alex, late, EffectTable.Target.ENTITIES, "nobody named it");
+            late.setCustomName(Component.literal("Late"));
+            whose(h, gm, alex, late, EffectTable.Target.OTHERS, "named after its summon");
+
+            // The list is on disk with the change, and no listing shows it.
+            check(gm.journal().list(1000).toString().indexOf("\"named\"") < 0, "the list stays the server's");
+            gm.journal().saveIndex();
+            check(new Journal(h.getLevel().getServer().getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes")).summonedFor(guest, alex.getUUID()),
+                    "after a restart too");
+
+            check(GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(t, "kill " + bobs.getStringUUID())).status() != 200 && bobs.isAlive(),
+                    "Bob's stays");
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(t, "kill " + guest.getStringUUID()))) && !guest.isAlive(),
+                    "her guest goes home without a question");
+        } finally {
+            all.forEach(Entity::discard);
+            GmDecideGameTests.restore(h, gm, before);
+            for (ServerPlayer p : List.of(alex, bob)) h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /** A named cow a member's request summons. */
+    private static Entity guest(GameTestHelper h, GmServer gm, String ticket, BlockPos at, String name, String nbt, List<Entity> all) throws Exception {
+        return guest(h, gm, ticket, at, name, nbt, all, true);
+    }
+
+    private static Entity guest(GameTestHelper h, GmServer gm, String ticket, BlockPos at, String name, String nbt, List<Entity> all, boolean named) throws Exception {
+        String line = String.format(Locale.ROOT, "summon minecraft:cow %d %d %d {NoAI:1b,Tags:[\"s7_%s\"]%s%s}", at.getX(), at.getY(), at.getZ(), name,
+                named ? ",CustomName:'\"Guest\"'" : "", nbt);
+        check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(ticket, line))), "summoned " + name);
+        var found = h.getLevel().getEntities((Entity) null, new AABB(at).inflate(3), e -> Mc.tags(e).contains("s7_" + name.split("\"")[0]));
+        check(found.size() == 1, name + ": " + found);
+        all.add(found.get(0));
+        return found.get(0);
+    }
+
+    /** The right ends when the change leaves the journal: the mob is somebody's again. */
+    @GameTest(template = "floor", batch = "gm_summon_dropped")
+    public static void aNamedSummonOutlivesItsChangeAsSomebodys(GameTestHelper h) throws Exception {
+        UUID alex = UUID.randomUUID();
+        Entity cow = h.spawn(Gt.PIG, new BlockPos(4, 2, 4));
+        cow.setCustomName(Component.literal("Guest"));
+        var dir = java.nio.file.Files.createTempDirectory("almighty-s7");
+        Journal journal = new Journal(dir);
+        var change = journal.begin("gm", "command", alex);
+        change.summoned("minecraft:overworld", cow, false);
+        change.release();
+        var newer = journal.begin("gm", "command", alex);
+        newer.keep();
+        newer.release();
+        journal.saveIndex();
+        check(new Journal(dir).summonedFor(cow, alex), "listed while the change is kept");
+        Thread.sleep(5);
+        check(!new Journal(dir, 1L << 20, 1).summonedFor(cow, alex), "not once it is dropped by age");
+        cow.discard();
+        h.succeed();
+    }
+
+    /** Named or not, her summon meets other people's claims: neither sent into one nor changed inside it. */
+    @GameTest(template = "floor", batch = "gm_summon_claims")
+    public static void aNamedSummonMeetsClaims(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        ServerPlayer alex = player(h, "s7-claims", UUID.randomUUID());
+        List<Entity> all = new ArrayList<>();
+        boolean[] everywhere = {false};
+        try {
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID());
+            Claims.testSource(new Claims.Source() {
+                public String name() {
+                    return "test claims";
+                }
+
+                public boolean mayBuild(UUID player, net.minecraft.server.level.ServerLevel level, int cx, int cz) {
+                    return !everywhere[0] && cx == at.getX() >> 4 && cz == at.getZ() >> 4;
+                }
+            });
+            String t = GmDecideGameTests.ticket(h, gm, alex, "a guest");
+            Entity guest = guest(h, gm, t, at, "claims", "", all);
+            claimed(gm, t, String.format(Locale.ROOT, "tp %s %d %d %d", guest.getStringUUID(), at.getX() + 32, at.getY(), at.getZ()));
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(t, "data merge entity " + guest.getStringUUID() + " {Glowing:1b}"))),
+                    "changed where she may build");
+            everywhere[0] = true;
+            claimed(gm, t, "data merge entity " + guest.getStringUUID() + " {Glowing:0b}");
+        } finally {
+            Claims.testSource(null);
+            all.forEach(Entity::discard);
+            GmDecideGameTests.restore(h, gm, before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    private static void claimed(GmServer gm, String ticket, String command) {
+        var e = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(ticket, command));
+        check(e.details() != null && e.details().has("content_kind") && e.details().get("content_kind").getAsString().equals("others.claims"),
+                command + " meets the claim: " + e.getMessage());
     }
 }

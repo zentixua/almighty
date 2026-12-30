@@ -77,7 +77,7 @@ final class Aim {
         Vec3 eye = p.getEyePosition();
         // A mob made of parts (an ender dragon) is clicked by its parts; the nearest first.
         List<Entity> bodies = new ArrayList<>(Mc.level(p).getEntities(p, target.getBoundingBox().inflate(PARTS),
-                e -> Controls.PICKABLE.test(e) && Platform.get().whole(e) == target));
+                e -> Rays.PICKABLE.test(e) && Platform.get().whole(e) == target));
         bodies.sort(Comparator.comparingDouble(e -> e.getBoundingBox().distanceToSqr(eye)));
         for (Entity body : bodies) {
             Vec3 middle = body.getBoundingBox().getCenter();

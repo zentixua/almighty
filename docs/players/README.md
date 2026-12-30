@@ -87,8 +87,9 @@ world, players' names, positions and inventories, and commands players type. Pri
 (`/msg`, `/tell`, `/w`, `/teammsg`) never reach it.
 
 What it reads goes to the AI model the server owner uses, and from there to that model's provider. With voice, your
-speech goes to ElevenLabs on the owner's account. The game master may keep notes about you in the world's files
-(what you like, your games); you may ask it to show or erase them. The server's owners can see what it does.
+speech goes to ElevenLabs on the owner's account. The game master may keep notes about you on the server (what you
+like, your games), also after the map changes; you may ask it to show or erase them. The server's owners can see what
+it does.
 
 ## Who to ask
 

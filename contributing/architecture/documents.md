@@ -49,8 +49,8 @@ Which files agents may change, friction by origin, the document store with histo
   any of them back, owner only (a step back may grant); `world.toml` changes go through its profile choice. A
   document's `<name>.history/` is never served as a note (`DocumentStoreTest`, `DocumentWritersTest`). Change records
   point at document history (E4.3, `documents/DocumentChanges`): every document write the store makes inside a journal
-  change is listed in `changes/<id>.files.json` (`root`, `path`, `before`/`after` hashes; texts once each in
-  `changes/files/<sha>.txt`) and keeps the change though it wrote no block; a write outside any change (the console, an
+  change is listed in `changes/<id>.files.json` (`root`, `path`, `before`/`after` hashes; the texts once
+  each beside the document, `<name>.history/texts/<sha>.<ext>`, `DocumentStore.keep`, where its purge reaches them) and keeps the change though it wrote no block; a write outside any change (the console, an
   owner command) opens a change of its own. `undo {change}` restores its files newest first through the store, each
   only while it still holds that change's text (else `files.conflicts`: a hand edit or a later write stays), and the
   reloaders run (`rules.json`, written by an import: the persisted rules re-created on the server thread, declared by
@@ -60,7 +60,7 @@ Which files agents may change, friction by origin, the document store with histo
   else (the policy, the profile, approvals, granted roles, grants to roles, the rights tables, settings, the GM's
   datapacks, a path the list does not name) only for the owner: a step back may grant and cannot wait for the owner as
   a granting write does.
-  Others restore world notes and `rules.json` under the usual undo rules. Rules are lever state, not documents (ADR-5, E5.2, `rules/RuleUndo`): `rules.json` saves are unrecorded
+  Others restore the game masters' files and `rules.json` under the usual undo rules. Rules are lever state, not documents (ADR-5, E5.2, `rules/RuleUndo`): `rules.json` saves are unrecorded
   (`DocumentStore.unrecorded`: history, no pointer); each rule a change adds or removes is listed in
   `changes/<id>.rules.json` (the saved spec with creator and expiry, and the rule a same-named add replaced), and
   `undo {change}` applies the inverses newest first (`rules {removed, restored, conflicts}`): an added rule goes while
@@ -75,11 +75,11 @@ Which files agents may change, friction by origin, the document store with histo
   server (E4.4, `documents/Portable`): `/almighty export` (console or a true owner) writes `almighty-export-<time>.zip`
   in the server folder: a manifest (format, the agents' names, the server's UUID kind `online|offline`, each file's
   hash) and the documents of `config/almighty` (policy, roles, grants, owner notes, scripts (never their approvals: imported scripts wait for this owner), profiles,
-  effect tables, roles, norms, world.toml) and `<world>/almighty` (the world's own world.toml and norms, rules, world notes, memory, mutes, the GM's datapack documents, which arrive disabled, and
+  effect tables, roles, norms, world.toml, the server's part of the file tree) and `<world>/almighty` (the world's own world.toml and norms, rules, its part of the file tree, mutes, the GM's datapack documents, which arrive disabled, and
   `packs.json` with its `packs/<sha1>.zip` files, copied as bytes and refused unless the SHA-1 matches the name, G6), `config/almighty-common.toml` without the
   machine's own keys and the target owner's switches (bridge address, port, TLS files, origins, public URLs, restart
   supervision, bridge, scripts and pack hosting on or off; NightConfig strips them, an import keeps the target's, G16, `PortableTest.theSettingsFileTravelsWithoutTheMachinesKeys`), never a token,
-  key, sign-in state, the journal or histories; `/almighty import <file>` refuses a different UUID kind (owners, roles
+  key, sign-in state, the journal or histories; `/almighty import <file>` refuses another format and a different UUID kind (owners, roles
   and creators would point at others), writes each file through the store (the replaced text keeps history), marks
   rules of an agent without a token here `unloaded` (`Rules.load` keeps them, removable by name), reloads the policy
   and asks for a restart for rules and memory (`PortableTest`).
@@ -91,9 +91,16 @@ subject?, query?, offset?}` is everything that outlives a conversation: memory a
 agreements, game state, saved games and skills, notes, and the owner's tables. `documents/FileTree` routes a path;
 `documents/FileAccess` holds who may read, change and purge.
 
-- **Where.** World files live under `<world>/almighty/files/<path>` in a `DocumentStore` (atomic write, history of 50
-  in `<name>.history/`, undo), their metadata in `files.meta/<path>.json` (`readers`, `writers`, `subject`,
-  `created_by`, `created`). Paths are lowercased; segments `[a-z0-9_-][a-z0-9_.-]{0,63}`, at most 8 deep and 200
+- **Where.** A file is the server's (`config/almighty/files/<path>`) and outlives a world, unless its path says it is
+  about this world (`FileTree.ofWorld`: `world/`, `games/`, `rights/grants/`), then it is in
+  `<world>/almighty/files/<path>`. One home per path, not two layers as for the norms: layers would need merged reading,
+  listing, search, history and undo. Each root is a `DocumentStore` (atomic write, history of 50
+  in `<name>.history/`, undo), the metadata in its `files.meta/<path>.json` (`readers`, `writers`, `subject`,
+  `created_by`, `created`, `world`). `world` (server files only) is the world the text was last written in, its name and
+  the id in `<world>/almighty/world.id` (names repeat: a new map is "world" again); in another world `read` adds
+  `world` and a `note`, `list` and `search` add `world`. `file undo` puts back the world of the text it puts back,
+  never its readers (`FileTreeTest.whatIsNotAboutAWorldOutlivesItAndSaysWhereItWasWritten`,
+  `anUndoAcrossWorldsKeepsTheReadersOfNow`; `GmDocumentsGameTests.theServersFilesOutliveAWorld`). Paths are lowercased; segments `[a-z0-9_-][a-z0-9_.-]{0,63}`, at most 8 deep and 200
   characters, no `..`, no `.history`, no Windows device names (`FileTree.clean`); a file's name needs an extension
   (`FileTree.named`: the store keeps history per extension and reads a bare name as `.txt`, so `plan` and `plan.txt`
   would share one; `FileTreeTest.aFileNeedsAnExtensionSoTwinsNeverShareAHistory`). Conventional folders: `notes/`,
@@ -105,7 +112,7 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   `base` (checked before the write, not atomically with it), `history` reads the table's store (`ConfigFiles.stored`;
   none for `world.toml` and `datapacks/`). `world/norms.md` and `world/world.toml` are this world's own of the two
   ([knowledge](knowledge.md)). `readers`/`writers`/`subject` and `purge` are 400 on a table.
-- **Grants are world files under `rights/`.** `rights/grants/` is no owner table (`FileTree.table` leaves it out): a
+- **Grants are this world's files under `rights/`.** `rights/grants/` is no owner table (`FileTree.table` leaves it out): a
   person's consent ([policy-gate](policy-gate.md#consent-grants)) is a world file
   `rights/grants/<person>/<name>.json`. A person's write of `rights/grants/<name>.json` is filed under their own
   folder (`FileTree.grantPath`), so one join button gives every clicker their own file; the text is checked and
@@ -123,29 +130,30 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
 - **Search covers what list shows.** `search` reads the owner's tables first (`FileTables.search`, on the bridge
   thread, each through the tables' own `read` as the caller, so their rows decide; a refused one, one a mind's `file:`
   drop hides, or one past `MAX_CHARS` by its listed size gives no hit; GM datapacks are not read, since reading one
-  classifies the pack on the server thread), then the manual, then the world's tree; tables get at least half of the
+  classifies the pack on the server thread), then the manual, then the game masters' files; tables get at least half of the
   `MAX_FOUND` answers, so a broad word never crowds the rest out. A search whose path is one table searches it. A
   mind's `file:` drop hides a table from `read`, the root `list` and `search` alike. The root `list` names the
   tables (`settings.toml`, the mod's settings file, among them), so "search, else list" never answers a false
   "nowhere" (game 07.12: the GM searched for a setting and concluded it was out of reach).
 - **Versions.** A version is the first 10 hex characters of the text's SHA-256 (`new` for no file); `base` (6+
   characters of it, or `new`) makes a write compare-and-set: a stale one is 409 `conflict` with the current text and
-  version. Empty `text` removes the file (history kept). At most `max_files` world files (policy, 2000; 429 `limit`).
+  version. Empty `text` removes the file (history kept). At most `max_files` files in both roots together (policy, 2000; 429 `limit`).
 - **Access** (`FileAccess`). The caller's `Who` comes from the request (`GmServer.who`: its mind, agent, the ticket's
   person and whether they are an owner); the console and in-process calls are the server. With no metadata limits
   every mind and agent reads and writes, a person only as subject. With `readers`, only its creator, its subject and
   the names listed read it (`all`, `owner`, `mind:<n>`, `agent:<n>`, or a bare name matching a mind, agent or person;
   the agent a mind runs under is not its mind). `writers` must be readers; the creator keeps write. An unreadable
-  file is 404 like a missing one, and `list`/`search` never show its name. `purge` (file, history, metadata and the
-  journal's text copies; `undoable: none`) is for the subject, an owner or the server. `FileTree.hide` is the hook for
+  file is 404 like a missing one, and `list`/`search` never show its name. `purge` (file, history and metadata,
+  from any world, since the texts lie beside the file; `undoable: none`) is for the subject, an owner or the server. `FileTree.hide` is the hook for
   per-mind hiding (a mind's drop `file:<path>`, [minds](minds.md)).
-- **Journal and announcements.** Every world write is declared to the store's listener, so `DocumentChanges` lists it
+- **Journal and announcements.** Every write is declared to the store's listener, so `DocumentChanges` lists it
   in the call's change and `undo {change}` restores it (`GmDocumentsGameTests.aFileWriteIsUndoneWithItsChange`);
-  `file undo` walks back one version. A journal undo by an agent or mind puts world files back only when the caller
+  `file undo` walks back one version. A journal undo by an agent or mind puts files back only when the caller
   may change each now (`DocumentChanges.treeFiles`, `FileTree.mayRevert`, checked in `Undo.revert`): an earlier,
   public metadata never comes back for someone outside the file's writers (403;
-  `GmDocumentsGameTests.anUndoNeverOpensAPrivateFile`). A purge deletes the journal's copy of a text only when no other
-  document's change points at it (texts live once by hash; `aPurgeKeepsTextsOtherFilesStillNeed`). A `file` call's
+  `GmDocumentsGameTests.anUndoNeverOpensAPrivateFile`). Since a journal only names a
+  document's texts by hash, a purge leaves nothing for an undo to bring back, in this world or another
+  (`FileTreeTest.aPurgeOnAnyMapLeavesNoTextAnywhere`). A `file` call's
   `text` never reaches the dispatch listeners (audit, its files, receipts): they see its length (`Dispatch.UNHEARD`,
   `DispatchTest.aFilesTextNeverReachesTheListeners`). `FileTree.listen` announces each change as `file/<path>` with action, version,
   who and metadata (`GmServer` appends it to the stream). Rights: `file` reads are node `knowledge`; world writes,

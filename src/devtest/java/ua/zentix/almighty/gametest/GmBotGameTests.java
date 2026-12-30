@@ -24,6 +24,7 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
@@ -74,6 +75,7 @@ import java.util.Base64;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -843,6 +845,68 @@ public final class GmBotGameTests {
                 .thenWaitUntil(() -> check(bot.player().level() == nether && !bot.player().isChangingDimension(), "still changing dimension"))
                 .thenExecute(() -> leave(h, "GmTestTraveler"))
                 .thenSucceed();
+    }
+
+    /**
+     * Someone comes to the Nether and is gone again before the worker threads have written down the first of it: the next
+     * one to come to that place still gets its chunks ({@code PlayerTicketTrackerMixin}), and lands on the roof. The block
+     * it stood on in the Overworld, a chunk nobody has loaded here, is not read in its tick (#778).
+     */
+    @GameTest(template = "floor", batch = "gm_bot_next_there", timeoutTicks = 40000, skyAccess = true)
+    public static void chunksComeForTheNextOneToo(GameTestHelper h) {
+        ServerLevel nether = h.getLevel().getServer().getLevel(Level.NETHER);
+        BlockPos at = h.absolutePos(new BlockPos(8, 0, 8)).offset(0, 0, 4000);
+        int cx = at.getX() >> 4, cz = at.getZ() >> 4, roof = 128;
+        String go = "execute in minecraft:the_nether run tp %s " + at.getX() + " " + (roof + 20) + " " + at.getZ();
+        Bot next = spawn(h, "GmTestNext", 10.5, 10.5, ",\"gamemode\":\"creative\"");
+        spawn(h, "GmTestBrief", 12.5, 10.5, ",\"gamemode\":\"creative\"");
+        ScriptApi console = new ScriptApi(nether.getServer(), true, d -> {});
+        int[] waited = {0};
+        h.startSequence().thenWaitUntil(() -> check(next.player().onGround() && next.player().mainSupportingBlockPos.isPresent(), "stands"))
+                .thenExecute(() -> {
+                    ServerChunkCache chunks = nether.getChunkSource();
+                    for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) nether.getChunk(cx + x, cz + z);
+                    whileWorkersAreBusy(() -> {
+                        console.command(String.format(Locale.ROOT, go, "GmTestBrief"));
+                        chunks.tick(() -> true, false);
+                        leave(h, "GmTestBrief");
+                        chunks.tick(() -> true, false);
+                    });
+                })
+                // The workers write it down now. Too short a wait would only miss the fault, never fail the test.
+                .thenWaitUntil(() -> GmGameTests.inRealTime(++waited[0] > 200 && nether.getChunkSource().getChunkNow(cx, cz) == null, "the place is still loaded"))
+                .thenExecute(() -> {
+                    ChunkLoads.reset();
+                    console.command(String.format(Locale.ROOT, go, "GmTestNext"));
+                })
+                .thenWaitUntil(() -> GmGameTests.inRealTime(next.player().level() == nether && next.player().getY() < roof + 0.01, "no ground under it, at " + next.player().position()))
+                .thenExecute(() -> {
+                    leave(h, "GmTestNext");
+                    ChunkLoads.none();
+                })
+                .thenSucceed();
+    }
+
+    /** Runs {@code work} on the server thread while every worker thread of the game is held. */
+    private static void whileWorkersAreBusy(Runnable work) {
+        int workers = Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
+        CountDownLatch held = new CountDownLatch(workers), done = new CountDownLatch(1);
+        for (int i = 0; i < workers; i++) CompletableFuture.runAsync(() -> {
+            held.countDown();
+            try {
+                done.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, Gt.workers());
+        try {
+            check(held.await(10, TimeUnit.SECONDS), "the workers are not free");
+            work.run();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            done.countDown();
+        }
     }
 
     /**

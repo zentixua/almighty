@@ -53,7 +53,8 @@ with one sentence at any time. They change no right: rights stay the server's.
 They are kept in `config/almighty/norms.md` and outlive a world: change the map, and they still hold. Say that a norm
 is for this world only ("on this map nobody builds") and it goes into `<world>/almighty/norms.md`, which holds there
 instead of the server's. Norms you give the server later replace it in the world you are in. The game master's answer
-says which of the two it wrote. Its memory, files and rules stay with their world.
+says which of the two it wrote. Its memory, skills and notes outlive a world too; its rules, games and facts about places
+stay with their world ([Memory, notes and files](memory.md)).
 
 ### Reply style
 

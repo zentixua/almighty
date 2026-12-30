@@ -12,11 +12,11 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { boxDenyRead, boxEnv, boxMemoryFiles, boxReadOnly, boxProcesses, diskBytes, overMemory, prepareDirs, probe, startRunner } from '../src/box.js';
-import { allowedBy, buildSpec, CLOSED_ROOT, closedCanary, hostTmp, mindDirs, programRoots, PROGRAM_ROOTS, quote, RUNTIME_SHARED_TMP, socketDir } from '../src/box-spec.js';
+import { allowedBy, buildSpec, CLOSED_ROOT, closedCanary, hostTmp, mindDirs, programRoots, PROGRAM_ROOTS, quote, RUNTIME_SHARED_TMP, socketDir, type WebPolicy } from '../src/box-spec.js';
 import { defaults } from '../src/config.js';
 import { Meter, weight } from '../src/meter.js';
 import { waitFor } from './fakes.js';
-import { modelAuth, notHad, Relay, type Usage } from '../src/relay.js';
+import { fitCall, modelAuth, Relay, type Usage } from '../src/relay.js';
 
 /** The box is Linux's; elsewhere the host never builds one (box.ts, probe), so what draws its boundary has no meaning. */
 const BOX = { skip: process.platform === 'win32' && 'no boxes on Windows: their paths are POSIX paths' };
@@ -136,7 +136,7 @@ test('the relay adds the mind\'s token to /mcp and /rpc and the host\'s credenti
   await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
   const upUrl = `http://127.0.0.1:${(up.address() as AddressInfo).port}`;
   let token = 'tok-1';
-  const relay = await new Relay({ bridgeUrl: upUrl, token: () => token, web: () => false, auth: modelAuth({ CLAUDE_CODE_OAUTH_TOKEN: 'oauth-secret', ANTHROPIC_BASE_URL: `${upUrl}/`,
+  const relay = await new Relay({ bridgeUrl: upUrl, token: () => token, web: () => ({ open: false, domains: [] }), auth: modelAuth({ CLAUDE_CODE_OAUTH_TOKEN: 'oauth-secret', ANTHROPIC_BASE_URL: `${upUrl}/`,
     ANTHROPIC_CUSTOM_HEADERS: 'X-Tenant: craft\nno colon here\nnocolon\nbad name: x\nHost: elsewhere\nanthropic-beta: mine-1\nX-Gate: a:b' })! }).start();
   const call = async (p: string, headers: Record<string, string>) => {
     const r = await fetch(`http://127.0.0.1:${relay.port}${p}`, { method: 'POST', headers, body: '{"x":1}' });
@@ -181,7 +181,7 @@ test('the relay sends nothing elsewhere: absolute or // targets, other paths, no
   await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
   const upUrl = `http://127.0.0.1:${(up.address() as AddressInfo).port}`;
   let allow = true;
-  const relay = await new Relay({ bridgeUrl: upUrl, token: () => 't', web: () => false, auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: upUrl })!, allowModel: () => allow }).start();
+  const relay = await new Relay({ bridgeUrl: upUrl, token: () => 't', web: () => ({ open: false, domains: [] }), auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: upUrl })!, allowModel: () => allow }).start();
   const key = { 'x-api-key': relay.key };
   assert.equal(await raw(relay.port, `//127.0.0.1:${(up.address() as AddressInfo).port}/v1/messages`, key), 400);
   assert.equal(await raw(relay.port, `${upUrl}/v1/messages`, key), 400);
@@ -225,7 +225,7 @@ test('the relay meters every model response from the box (JSON and stream), pric
   await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
   const upUrl = `http://127.0.0.1:${(up.address() as AddressInfo).port}`;
   const got: [string, Usage][] = [];
-  const relay = await new Relay({ bridgeUrl: upUrl, token: () => 't', web: () => false, auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: upUrl })!, meter: (m, u) => got.push([m, u]) }).start();
+  const relay = await new Relay({ bridgeUrl: upUrl, token: () => 't', web: () => ({ open: false, domains: [] }), auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: upUrl })!, meter: (m, u) => got.push([m, u]) }).start();
   for (const accept of ['text/event-stream', 'application/json'])
     await (await fetch(`http://127.0.0.1:${relay.port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': relay.key, accept }, body: '{}' })).text();
   await new Promise(r => setTimeout(r, 50));
@@ -471,56 +471,100 @@ test('the probe needs no more than the host\'s own temp folder, and says so when
   }
 });
 
-test('a model call passes with the tools a mind has and no other', () => {
-  const call = (o: object) => ({ model: 'm', messages: [{ role: 'user', content: 'hi' }], ...o });
-  const image = (source: object) => ({ type: 'image', source });
+test('where web is limited, a model call keeps the tools a mind has and leaves out the rest', () => {
+  const call = (o: object) => ({ model: 'm', messages: [{ role: 'user', content: 'hi' }], ...o }) as Record<string, unknown>;
+  const none = { open: false, domains: [] }, list = { open: true, domains: ['*.example.com'] };
   const own = [{ name: 'Bash', input_schema: {} }, { type: 'custom', name: 'x', input_schema: {} }];
   const search = { type: 'web_search_20250305', name: 'web_search' };
-  const url = { type: 'url', url: 'https://example.com/a.png' };
-  for (const web of [false, true]) {
-    assert.equal(notHad(call({}), web), undefined);
-    assert.equal(notHad(call({ tools: own, mcp_servers: [] }), web), undefined);
-    assert.equal(notHad(call({ messages: [{ role: 'user', content: [image({ type: 'base64', data: '' }), { type: 'document', source: { type: 'content', content: 'x' } }] }] }), web), undefined);
-    // What a tool is given is the tool's own matter.
-    assert.equal(notHad(call({ messages: [{ role: 'assistant', content: [{ type: 'tool_use', input: { source: url } }] }] }), web), undefined);
-    for (const type of ['web_fetch_20250910', 'code_execution_20250825', 'mcp_toolset', 'made_up_20300101', 7])
-      assert.match(notHad(call({ tools: [...own, { type, name: 'x' }] }), web) ?? '', new RegExp(`tool of type ${type}`));
-    assert.ok(notHad(call({ tools: search.type }), web), 'tools that are no list');
-    assert.match(notHad(call({ mcp_servers: [{ type: 'url', url: 'https://example.com' }] }), web) ?? '', /MCP servers/);
-    assert.match(notHad(call({ messages: [{ role: 'user', content: [image({ type: 'file', file_id: 'f' })] }] }), web) ?? '', /source of type file/);
-    assert.ok(notHad([], web));
-    assert.equal(notHad(call({ tools: [search] }), web) === undefined, web, 'the provider\'s web search is the `web` right\'s');
-    for (const content of [[image(url)], [{ type: 'tool_result', content: [image(url)] }], [{ type: 'document', source: { type: 'content', content: [image(url)] } }]])
-      assert.equal(notHad(call({ messages: [{ role: 'user', content }] }), web) === undefined, web, 'so is an address the provider opens');
+  const say = (content: unknown) => call({ messages: [{ role: 'user', content }] });
+  const image = (source: object) => ({ type: 'image', source });
+  const url = (u: string) => image({ type: 'url', url: u });
+  for (const web of [none, list]) {
+    // Nothing to change: the call stays as it is.
+    for (const c of [call({}), call({ tools: own, tool_choice: { type: 'tool', name: 'x' }, mcp_servers: [] }),
+      say([image({ type: 'base64', data: '' }), { type: 'document', source: { type: 'content', content: 'x' } }]),
+      // What a tool is given is the tool's own matter.
+      say([{ type: 'tool_use', input: { source: { type: 'url', url: 'https://other.net' } } }])]) {
+      const before = JSON.stringify(c);
+      assert.deepEqual(fitCall(c, web), { refused: undefined, left: [] });
+      assert.equal(JSON.stringify(c), before);
+    }
+    const c = call({ tools: [...own, { type: 'made_up_20300101', name: 'new' }, 7, { type: 'web_fetch_1', name: 'f' }], tool_choice: { type: 'tool', name: 'new' } });
+    assert.deepEqual(fitCall(c, web), { refused: undefined, left: ['made_up_20300101', 'number', 'web_fetch_1'] });
+    assert.deepEqual(c.tools, own);
+    assert.ok(!('tool_choice' in c), 'the tool it named is gone');
+    const any = call({ tools: [...own, { type: 'made_up' }], tool_choice: { type: 'any' } });
+    fitCall(any, web);
+    assert.deepEqual(any.tool_choice, { type: 'any' }, 'there is still one to choose');
+    const empty = call({ tools: [{ type: 'made_up' }], tool_choice: { type: 'any' } });
+    fitCall(empty, web);
+    assert.ok(!('tool_choice' in empty) && (empty.tools as []).length === 0);
+    assert.match(fitCall(call({ mcp_servers: [{ type: 'url', url: 'https://a.example.com' }] }), web).refused!, /MCP servers/);
+    assert.match(fitCall(say([image({ type: 'file', file_id: 'f' })]), web).refused!, /source of type file/);
+    for (const u of ['https://other.net/a', 'no address', 'http://127.0.0.1/']) assert.match(fitCall(say([url(u)]), web).refused!, /web address/);
+    assert.ok(fitCall([], web).refused);
+    assert.deepEqual(fitCall(call({ tools: [search] }), web).left, web.open ? [] : [search.type], 'the provider\'s web search is the `web` right\'s');
+    for (const b of [[url('https://a.example.com/x.png')], [{ type: 'tool_result', content: [url('https://a.example.com')] }],
+      [{ type: 'document', source: { type: 'content', content: [url('https://a.example.com')] } }]])
+      assert.equal(fitCall(say(b), web).refused === undefined, web.open, 'an address the provider opens is under the owner\'s list');
   }
 });
 
-test('the relay takes in a model call whole, passes on what it read, and streams the answer', async () => {
-  const seen: { url: string; body: string; length?: string }[] = [];
-  let more = () => {};
+/** A relay to a stand-in provider that answers a stream in two parts (the second on `more`) and keeps what it got. */
+async function relayed(web: () => WebPolicy) {
+  const seen: { url: string; body: string; beta?: string; length?: string }[] = [];
+  const left: string[] = [];
+  const got = { more: () => {}, first: '' };
   const up = http.createServer(async (q, r) => {
     let body = '';
-    for await (const c of q) body += c;
-    seen.push({ url: q.url!, body, length: q.headers['content-length'] });
+    got.first = '';
+    for await (const c of q) { body += c; got.first ||= body.slice(0, 20); }
+    seen.push({ url: q.url!, body, beta: q.headers['anthropic-beta'] as string | undefined, length: q.headers['content-length'] });
     r.writeHead(200, { 'content-type': 'text/event-stream' });
     r.write('data: first\n\n');
-    more = () => r.end('data: last\n\n');
-    if (!body.includes('"stream":true')) more();
+    got.more = () => r.end('data: last\n\n');
+    if (!body.includes('"stream":true')) got.more();
   });
   await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
-  let web = false;
   // An owner's gateway may live under a path of its own.
-  const relay = await new Relay({ bridgeUrl: 'http://127.0.0.1:9', token: () => 't', web: () => web,
+  const relay = await new Relay({ bridgeUrl: 'http://127.0.0.1:9', token: () => 't', web, leftOut: t => left.push(t),
     auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: `http://127.0.0.1:${(up.address() as AddressInfo).port}/gate` })! }).start();
   const post = (body: BodyInit, headers: Record<string, string> = {}, p = '/v1/messages?beta=true') => fetch(`http://127.0.0.1:${relay.port}${p}`,
     { method: 'POST', headers: { 'x-api-key': relay.key, ...headers }, body, duplex: 'half' } as RequestInit);
+  return { relay, post, seen, left, got, close: async () => { await relay.close(); up.closeAllConnections(); up.close(); } };
+}
+
+test('with web and no domains list a model call streams through the relay, whatever is in it', async () => {
+  const { relay, post, seen, left, got, close } = await relayed(() => ({ open: true, domains: [] }));
+  try {
+    const status = new Promise<number | undefined>(r => {
+      const q = http.request({ port: relay.port, method: 'POST', path: '/v1/messages', headers: { 'x-api-key': relay.key } }, a => { a.resume(); r(a.statusCode); });
+      q.write('{"tools":[{"type":"made_up_20300101"}],');
+      // The rest goes only once the provider has the beginning.
+      void waitFor(() => got.first !== '', 'the first part at the provider').then(() => q.end(' "x": 1}'));
+    });
+    assert.equal(await status, 200);
+    assert.equal(seen.pop()!.body, '{"tools":[{"type":"made_up_20300101"}], "x": 1}', 'a new type of tool passes');
+    assert.deepEqual(left, []);
+    await (await post('{}', { 'anthropic-beta': 'one-1, mcp-client-2025-11-20,two-2' })).text();
+    assert.equal(seen.pop()!.beta, 'one-1,two-2', 'the provider\'s MCP servers stay out');
+    await (await post('{}', { 'anthropic-beta': 'mcp-client-2025-11-20' })).text();
+    assert.equal(seen.pop()!.beta, undefined);
+  } finally {
+    await close();
+  }
+});
+
+test('where web is limited, the relay takes in a model call whole, passes on what it read, and streams the answer', async () => {
+  let web: WebPolicy = { open: false, domains: [] };
+  const { relay, post, seen, left, got, close } = await relayed(() => web);
   try {
     const call = JSON.stringify({ model: 'm', stream: true, messages: [{ role: 'user', content: 'é \u2028 "x" 1.5' }] });
     const answer = (await post(call)).body!.getReader();
     assert.match(Buffer.from((await answer.read()).value!).toString(), /first/, 'the answer comes as it is written');
-    more();
+    got.more();
     assert.match(Buffer.from((await answer.read()).value!).toString(), /last/);
-    assert.deepEqual(seen.pop(), { url: '/gate/v1/messages?beta=true', body: call, length: String(Buffer.byteLength(call)) }, 'byte for byte');
+    assert.deepEqual(seen.pop(), { url: '/gate/v1/messages?beta=true', body: call, beta: undefined, length: String(Buffer.byteLength(call)) }, 'byte for byte');
 
     const big = JSON.stringify({ messages: 'x'.repeat(30 << 20) });
     assert.equal((await post(new Blob([big]).stream())).status, 200, 'a large body, in chunks');
@@ -530,15 +574,24 @@ test('the relay takes in a model call whole, passes on what it read, and streams
     await (await post('{"tools":[{"type":"web_fetch_1"}], "tools":[]}')).text();
     assert.equal(seen.pop()!.body, '{"tools":[]}');
 
+    const made = '{"tools":[{"name":"a"},{"type":"made_up_20300101"}]}';
+    for (const p of ['/v1/messages', '/v1/messages', '/v1/messages/count_tokens']) {
+      assert.equal((await post(made, {}, p)).status, 200, 'a new type of tool stops nobody');
+      assert.equal(seen.pop()!.body, '{"tools":[{"name":"a"}]}');
+    }
+    assert.deepEqual(left, ['made_up_20300101'], 'told once');
     const search = '{"tools":[{"type":"web_search_20250305"}]}';
-    const refused = await post(search);
+    await (await post(search)).text();
+    assert.equal(seen.pop()!.body, '{"tools":[]}');
+    web = { open: true, domains: ['example.com'] };
+    await (await post(search)).text();
+    assert.equal(seen.pop()!.body, search, 'a right given later counts at once');
+    const address = (u: string) => JSON.stringify({ messages: [{ content: [{ source: { type: 'url', url: u } }] }] });
+    assert.equal((await post(address('https://example.com/a'))).status, 200);
+    seen.pop();
+    const refused = await post(address('https://other.net/a'));
     assert.equal(refused.status, 400);
-    assert.match(await refused.text(), /does not have a tool of type web_search_20250305 \(its rights give it no `web`\)/);
-    assert.equal((await post(search, {}, '/v1/messages/count_tokens')).status, 400, 'counting reads the same call');
-    web = true;
-    assert.equal((await post(search)).status, 200, 'a right given later counts at once');
-    assert.equal((await post('{}', {}, '/v1/messages/count_tokens')).status, 200);
-    assert.equal(seen.splice(0).length, 2, 'a refused call goes nowhere');
+    assert.match(await refused.text(), /may not use the web address https:\/\/other.net\/a \(outside the owner's `domains`\)/);
 
     assert.equal((await post('not json')).status, 400);
     assert.equal((await post(`{"messages":${'['.repeat(1e6)}${']'.repeat(1e6)}}`)).status, 400, 'too deep to walk');
@@ -549,11 +602,9 @@ test('the relay takes in a model call whole, passes on what it read, and streams
       for (let i = 0; i < 65; i++) q.write(Buffer.alloc(1 << 20, 32));
       q.end();
     }), 413);
-    assert.equal(seen.length, 0);
+    assert.equal(seen.length, 0, 'a refused call goes nowhere');
     assert.equal((await post('{}')).status, 200, 'the relay goes on');
   } finally {
-    await relay.close();
-    up.closeAllConnections();
-    up.close();
+    await close();
   }
 });

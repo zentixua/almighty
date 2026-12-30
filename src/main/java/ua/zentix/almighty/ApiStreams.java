@@ -170,7 +170,7 @@ final class ApiStreams {
         String to = moved.containsKey(e) ? moved.get(e) : e.get("agent") == null ? null : e.get("agent").getAsString();
         if (me != null && e.has("ticket") && me.equals(to)) return e;
         JsonObject copy = e.deepCopy();
-        for (String k : new String[]{"dimension", "x", "y", "z"}) copy.remove(k);
+        for (String k : new String[]{"dimension", "x", "y", "z", "looking_at"}) copy.remove(k);
         copy.addProperty("place_hidden", true);
         if (moved.containsKey(e)) moved.put(copy, moved.get(e));
         return copy;

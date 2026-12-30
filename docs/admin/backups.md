@@ -11,8 +11,8 @@ Every file, with whether it is a secret and whether to back it up, is in [Files]
 
 | What | Holds |
 |---|---|
-| The world folder, with `<world>/almighty/` inside it | Rules, a profile and house norms of the world's own, the game masters' files and memory, minds, the change journal, packs |
-| `config/almighty/` | The profile and house norms, the policy and its history, roles, grants, rules, approved scripts, agents' tokens, signed-in apps, the voice key |
+| The world folder, with `<world>/almighty/` inside it | Rules, a profile and house norms of the world's own, the game masters' games and facts about places, minds, the change journal, packs |
+| `config/almighty/` | The profile and house norms, the game masters' memory, skills and notes, the policy and its history, roles, grants, rules, approved scripts, agents' tokens, signed-in apps, the voice key |
 | `config/almighty-common.toml` | The mod's settings |
 | The GM host's `host.toml` and its credential file (`/etc/almighty/host.env` under the systemd unit) | The host's settings and its model credential |
 | The GM host's `state_dir` (optional) | The cursor, each mind's session id, cost totals and the hour's spend |

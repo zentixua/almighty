@@ -10,6 +10,7 @@ import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import zlib from 'node:zlib';
+import { allowedBy, type WebPolicy } from './box-spec.js';
 
 /** The credential the relay adds to model calls, read from the host's own environment (Claude Code's order). */
 export interface ModelAuth {
@@ -89,40 +90,63 @@ export interface RelayOptions {
   /** Read on every request, so a new token from the mod (`set`) applies at once. */
   token: () => string;
   auth: ModelAuth;
-  /** Whether the mind has `web`, read on every call. */
-  web: () => boolean;
+  /** The web the mind has, read on every call. */
+  web: () => WebPolicy;
+  /** A tool of this type was left out of a call (`fitCall`): told once per type. */
+  leftOut?: (type: string) => void;
   /** Each model response's usage, for the host's meter (every call from the box, Claude Code's or a script's). */
   meter?: (model: string, u: Usage) => void;
   /** False while the owner's hourly budget is spent: model calls get 429 until it frees. */
   allowModel?: () => boolean;
 }
 
+/** The beta that lets a model call name MCP servers for the provider to call. */
+const PROVIDER_MCP = /^mcp-client-/;
+/** How many types of left-out tools a relay reports. */
+const TOLD = 50;
+
 /**
- * What in a model call the mind does not have, or undefined when the call may pass. The provider can act for a caller by
- * itself, so a call passes with the tools a mind has and no other: its own (`custom`, run by whoever sent the call) and,
- * with `web`, the provider's web search (Claude Code's WebSearch). The same goes for what a message points at: content
- * sent along, and with `web` an address the provider opens. A type not named here needs a line here first.
+ * Fits a model call to `web` where that is limited (no `web`, or a `domains` list), because the provider can reach the web
+ * for a caller by itself. The call keeps the tools whoever sent it runs (`custom`) and, with `web`, the provider's web
+ * search (Claude Code's WebSearch, which no list limits); a tool of another type is left out, so that one Claude Code is
+ * new to never stops a mind. An address for the provider to open passes when the box itself may reach its host.
+ * Changes `call`; `refused` names what cannot be left out.
  */
-export function notHad(call: unknown, web: boolean): string | undefined {
-  if (!isObject(call)) return 'a call that is not a JSON object';
-  for (const t of Array.isArray(call.tools) ? call.tools : call.tools == null ? [] : [call.tools]) {
-    const type = isObject(t) ? t.type ?? 'custom' : typeof t;
-    if (type !== 'custom' && !(web && typeof type === 'string' && type.startsWith('web_search_'))) return `a tool of type ${name(type)}`;
+export function fitCall(call: unknown, web: WebPolicy): { refused?: string; left: string[] } {
+  const left: string[] = [];
+  if (!isObject(call)) return { refused: 'a call that is not a JSON object', left };
+  if (call.tools != null) {
+    const had = (Array.isArray(call.tools) ? call.tools : [call.tools]) as unknown[];
+    const kept = had.filter(t => {
+      const type = isObject(t) ? t.type ?? 'custom' : typeof t;
+      if (type === 'custom' || (web.open && typeof type === 'string' && type.startsWith('web_search_'))) return true;
+      left.push(name(type));
+      return false;
+    });
+    if (left.length) {
+      call.tools = kept;
+      // A choice needs a tool to choose, and the one it names.
+      const choice = call.tool_choice;
+      if (!kept.length || (isObject(choice) && choice.type === 'tool' && !kept.some(t => isObject(t) && t.name === choice.name))) delete call.tool_choice;
+    }
   }
-  if (Array.isArray(call.mcp_servers) ? call.mcp_servers.length : call.mcp_servers != null) return 'MCP servers of the provider';
-  const sources = new Set(['base64', 'text', 'content', ...(web ? ['url'] : [])]);
+  if (Array.isArray(call.mcp_servers) ? call.mcp_servers.length : call.mcp_servers != null) return { refused: 'MCP servers of the provider', left };
   // Content blocks lie in the system prompt, the messages, and the results and documents inside them.
   const content = (c: unknown): string | undefined => {
     for (const b of Array.isArray(c) ? c : [c]) {
       if (!isObject(b)) continue;
       const s = b.source;
-      if (isObject(s) && !sources.has(s.type as string)) return `a source of type ${name(s.type)}`;
+      if (isObject(s) && !['base64', 'text', 'content'].includes(s.type as string)) {
+        if (s.type !== 'url') return `a source of type ${name(s.type)}`;
+        const host = typeof s.url === 'string' && URL.canParse(s.url) ? new URL(s.url).hostname : '';
+        if (!host || !allowedBy(web, host)) return `the web address ${name(s.url)}`;
+      }
       const inner = content(b.content) ?? (isObject(s) ? content(s.content) : undefined);
       if (inner) return inner;
     }
     return undefined;
   };
-  return content(call.system) ?? content(call.messages);
+  return { refused: content(call.system) ?? content(call.messages), left };
 }
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -134,6 +158,7 @@ export class Relay {
    * it another process on the host machine could use the relay's credentials through its loopback port. */
   readonly key = randomBytes(24).toString('base64url');
   private server: http.Server;
+  private readonly told = new Set<string>();
 
   constructor(private o: RelayOptions) {
     this.server = http.createServer((req, res) => this.forward(req, res));
@@ -182,7 +207,9 @@ export class Relay {
     if (BODYLESS.has(method) && body) return this.refuse(res, 400, `${method} with a body`);
     if (!bridge && this.o.allowModel && !this.o.allowModel()) 
       return this.refuse(res, 429, "the owner's hourly budget is spent", { 'x-should-retry': 'false' });
-    if (!bridge && method === 'POST') return this.takeCall(req, res, call => this.send(req, res, call));
+    // Any public host is the mind's to reach: nothing to look at, so the call streams through.
+    const web = this.o.web();
+    if (!bridge && method === 'POST' && !(web.open && !web.domains.length)) return this.takeCall(req, res, call => this.send(req, res, call));
     this.send(req, res);
   }
 
@@ -195,7 +222,11 @@ export class Relay {
     const target = new URL(base.href.replace(/\/+$/, '') + url);
     if (target.origin !== base.origin) return this.refuse(res, 400, 'target outside the upstream');
     const headers: http.OutgoingHttpHeaders = bridge ? {} : { ...this.o.auth.own };
-    for (const [k, v] of Object.entries(req.headers)) if (!DROP.has(k) && v !== undefined) headers[k] = v;
+    const sent = { ...req.headers };
+    // The provider's MCP servers need a beta, which only the owner's own headers may ask for.
+    if (!bridge && typeof sent['anthropic-beta'] === 'string')
+      sent['anthropic-beta'] = sent['anthropic-beta'].split(',').map(b => b.trim()).filter(b => b && !PROVIDER_MCP.test(b)).join(',') || undefined;
+    for (const [k, v] of Object.entries(sent)) if (!DROP.has(k) && v !== undefined) headers[k] = v;
     if (bridge) headers.authorization = `Bearer ${this.o.token()}`;
     else Object.assign(headers, this.o.auth.headers);
     if (call) headers['content-length'] = call.length;
@@ -216,8 +247,8 @@ export class Relay {
     if (call === undefined) req.pipe(up); else up.end(call);
   }
 
-  /** Takes in a model call, passes it on when the mind has all it asks for, and keeps nothing of it. What goes on is the
-   * call as it was read (Claude Code's own comes out byte for byte the same), so the provider reads what was looked at. */
+  /** Takes in a model call, fits it to the mind's web (`fitCall`), passes it on and keeps nothing of it. What goes on is
+   * the call as it was read (Claude Code's own comes out byte for byte the same), so the provider reads what was looked at. */
   private takeCall(req: http.IncomingMessage, res: http.ServerResponse, pass: (call: Buffer) => void) {
     if ((req.headers['content-encoding'] ?? 'identity') !== 'identity') return this.refuse(res, 415, 'a model call is plain JSON');
     let parts: Buffer[] = [];
@@ -231,14 +262,15 @@ export class Relay {
     req.on('end', () => {
       if (size > MAX_CALL) return;
       // The box is not trusted: a call too deep to walk or write again is refused like one that is no JSON.
-      let body: Buffer, lacks: string | undefined;
+      let body: Buffer, fit: ReturnType<typeof fitCall>;
       try {
         const call: unknown = JSON.parse(Buffer.concat(parts).toString('utf8'));
         parts = [];
-        lacks = notHad(call, this.o.web());
+        fit = fitCall(call, this.o.web());
         body = Buffer.from(JSON.stringify(call));
       } catch { return this.refuse(res, 400, 'a model call is JSON'); }
-      if (lacks) return this.refuse(res, 400, `this mind does not have ${lacks}${this.o.web() ? '' : ' (its rights give it no `web`)'}`);
+      if (fit.refused) return this.refuse(res, 400, `this mind may not use ${fit.refused} (${this.o.web().open ? "outside the owner's `domains`" : 'its rights give it no `web`'})`);
+      for (const type of fit.left) if (this.told.size < TOLD && !this.told.has(type)) { this.told.add(type); this.o.leftOut?.(type); }
       pass(body);
     });
   }

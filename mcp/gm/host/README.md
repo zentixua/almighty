@@ -59,7 +59,9 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   base instruction describes: `[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule dusk · …]`, `[mind
   judge · …]`, `[event server restart · …]`, `[host · 10:02:15] …`. A person's line names what touches them now when
   anything does (the mod's `touching`): `[player Alex · via chat · 10:02:15 · delivery d7 · in: scope
-  mind:raid-host/raid (paused), claim raid-join→raid-host] text`. The host acks a delivery (`host.ack`) with
+  mind:raid-host/raid (paused), claim raid-join→raid-host] text`, and before it where they stood and what their
+  crosshair was on (`at 12 64 -30 minecraft:overworld · looking at minecraft:chest 13 64 -31`).
+  The host acks a delivery (`host.ack`) with
   the turn that read it: Claude Code says of every message when a turn took it and when it is done with
   (`command_lifecycle`), and the turn is over once its result is here and nothing it read is open. A Claude Code that
   does not say it is told in `host.jsonl` (`no_message_frames`); there each result's own list says what its turn read. When
@@ -172,9 +174,13 @@ unattended runs.
 - **The door:** a relay per mind on `127.0.0.1` (`relay.ts`; the port is the mind's identity). `/mcp` and `/rpc` go
   to the bridge with the mind's token added; the model API's own paths (`/v1/messages`, `count_tokens`, `/v1/models`)
   go there with the host's credential and the owner's `ANTHROPIC_CUSTOM_HEADERS` added; anything else, an absolute target or a call without the box's key is
-  refused. A model call passes with the tools the mind has: its own (`custom`) and, with `web`, the provider's web search and
-  addresses the provider opens; another type of tool or source, or the provider's MCP servers, is refused with its name
-  (`notHad`: a new type needs a line there first). The relay takes the call in whole (64 MiB at most) and streams the answer. The box holds neither secret: `ALMIGHTY_TOKEN` and the owner's credential variable (`ANTHROPIC_API_KEY`,
+  refused. With `web` and no
+  `domains` list, model calls stream through, the provider's own tools included (they run there, as WebSearch does, and the
+  egress audit does not see them); only the beta for the provider's MCP servers is taken off. Without `web`, or with a
+  `domains` list, the relay takes each call in whole (64 MiB at most; the answer still streams) and fits it to that
+  (`fitCall`): the mind's own tools (`custom`) stay and, with `web`, the provider's web search; a tool of another type is
+  left out, and `host.jsonl` says so once per type (`tool_left_out`); a web address for the provider to open passes when
+  the box itself may reach its host, else the call is refused, as one with the provider's MCP servers is. The box holds neither secret: `ALMIGHTY_TOKEN` and the owner's credential variable (`ANTHROPIC_API_KEY`,
   `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN`, whichever pays: Claude Code treats each its own way) hold the relay's random key inside,
   which the relay checks (so no other process on the machine can use the relay) and replaces. From the shell
   a mind calls the tools it knows, with the same names and arguments, through `$ALMIGHTY_URL/mcp` (`tools/call`; `/rpc`

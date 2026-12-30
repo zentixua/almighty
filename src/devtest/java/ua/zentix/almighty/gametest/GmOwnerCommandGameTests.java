@@ -194,6 +194,7 @@ public final class GmOwnerCommandGameTests {
                     "execute if function almighty_test:plain run almighty grants")) {
                 // "rule": where a rule's or a script's command ends up, past the call's own deny check.
                 for (String method : List.of("command", "function", "rule")) {
+                    java.util.Set<UUID> stood = stands(h);
                     var p = GmDecideGameTests.commands(t, line);
                     if (method.equals("function")) p.add("lines", p.remove("commands"));
                     try {
@@ -210,9 +211,7 @@ public final class GmOwnerCommandGameTests {
                     } catch (ua.zentix.almighty.bridge.RpcException e) {
                         // Refused: what this test wants, as long as nothing ran.
                     }
-                    boolean stand = false;
-                    for (var e : h.getLevel().getAllEntities()) stand |= e instanceof net.minecraft.world.entity.decoration.ArmorStand && e.tickCount == 0;
-                    if (stand) ran.add(method + ": summon");
+                    if (!stood.containsAll(stands(h))) ran.add(method + ": summon");
                     if (!server.getCommandStorage().get(stored).isEmpty()) ran.add(method + ": store");
                     if (server.getScoreboard().getObjective("oc_ran") != null) ran.add(method + ": the condition's function");
                     clear(server, stored);
@@ -235,6 +234,13 @@ public final class GmOwnerCommandGameTests {
             server.getPlayerList().remove(artem);
         }
         h.succeed();
+    }
+
+    /** Every armor stand of the level, other tests' too: one in a chunk that does not tick looks new for good. */
+    private static java.util.Set<UUID> stands(GameTestHelper h) {
+        java.util.Set<UUID> out = new java.util.HashSet<>();
+        for (var e : h.getLevel().getAllEntities()) if (e instanceof net.minecraft.world.entity.decoration.ArmorStand) out.add(e.getUUID());
+        return out;
     }
 
     private static void clear(net.minecraft.server.MinecraftServer server, ResourceLocation stored) {

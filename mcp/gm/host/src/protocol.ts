@@ -51,6 +51,13 @@ export interface Delivery {
   source: Source;
   /** How a person's line came in: chat, gm, voice, click. */
   via?: string;
+  /** On a person's line: where they stood when they spoke. Absent, as `looking_at`, when the mind may not look at them. */
+  dimension?: string;
+  x?: number;
+  y?: number;
+  z?: number;
+  /** On a person's line: what was under their crosshair then, a block or an entity. Absent when nothing was. */
+  looking_at?: Look;
   /** Server time of the event, epoch ms. */
   time: number;
   text: string;
@@ -64,6 +71,14 @@ export interface Delivery {
   /** With `lacks`: who can give the person each power they lack, as a refusal's last sentence. */
   allow?: Record<string, string>;
   effects?: Effect[];
+}
+
+/** What a person's crosshair is on ({@link Delivery.looking_at}): `block` at `pos`, or `entity`, with the scope that made it. */
+export interface Look {
+  block?: string;
+  pos?: number[];
+  entity?: { type: string; uuid: string; name?: string };
+  scope?: string;
 }
 
 /** One thing touching a person ({@link Delivery.touching}); `more` alone: how many more were left out. */

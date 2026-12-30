@@ -518,9 +518,10 @@ public final class Journal {
 
         /**
          * An entity this change's command spawned ({@code CommandRecord}): tagged {@link #summonTag} (a vanilla scoreboard tag,
-         * saved with the entity) and recorded, so an undo can discard it. Server thread.
+         * saved with the entity) and recorded, so an undo can discard it; one summoned with a name is listed in the index
+         * too ({@link #summonedFor}), unless the command chose its UUID ({@code ownId}). Server thread.
          */
-        public void summoned(String dim, net.minecraft.world.entity.Entity entity) {
+        public void summoned(String dim, net.minecraft.world.entity.Entity entity, boolean ownId) {
             if (closed || failed) return;
             try {
                 open();
@@ -528,7 +529,9 @@ public final class Journal {
                 int d = dim(dim);
                 // The player it was summoned at (nearest within Part.NEAR, not a bot): theirs to restore (F7).
                 UUID at = nearest(entity);
-                JournalFiles.summoned(out, d, entity.getUUID(), Fingerprints.held(entity), at);
+                int held = Fingerprints.held(entity);
+                JournalFiles.summoned(out, d, entity.getUUID(), held, at);
+                if (requester != null && entity.hasCustomName() && !ownId) list(id, entity.getUUID(), held);
                 if (at != null && near.size() < 64) near.add(at);
                 count++;
                 entities++;
@@ -1009,8 +1012,9 @@ public final class Journal {
         for (int i = all.size() - 1; i >= 0 && out.size() < limit; i--) {
             if (!which.test(all.get(i))) continue;
             JsonObject e = all.get(i).deepCopy();
-            // Where it wrote is for the server's own lookups (F7), not for agents' listings.
+            // Where it wrote and whom it named is for the server's own lookups (F7), not for agents' listings.
             e.remove("area");
+            e.remove("named");
             out.add(e);
         }
         return out;
@@ -1035,6 +1039,55 @@ public final class Journal {
             if (ours) out.add(summonTag(c.get("id").getAsLong()));
         }
         return out;
+    }
+
+    /**
+     * Entities listed changes summoned with a name for a requester, by UUID: the change, whose index entry holds what
+     * each had then ({@code named}). About 50 bytes each, counted in the journal's size as the rest of the entry is.
+     */
+    private final Map<UUID, Long> named = new java.util.HashMap<>();
+
+    private synchronized void list(long id, UUID entity, int held) {
+        JsonObject e = index.get(id);
+        if (e == null) return;
+        if (!e.has("named")) e.add("named", new JsonObject());
+        e.getAsJsonObject("named").addProperty(entity.toString(), held);
+        named.put(entity, id);
+        touch(id);
+    }
+
+    /** Whether a change lists {@code entity} as summoned with a name ({@link #summonedFor}). */
+    synchronized boolean lists(UUID entity) {
+        return named.containsKey(entity);
+    }
+
+    /** A player changed {@code entity} ({@link Fingerprints#touching}): from now on it is someone's, as any named mob. */
+    synchronized void unlist(UUID entity) {
+        Long id = named.remove(entity);
+        if (id == null) return;
+        index.get(id).getAsJsonObject("named").remove(entity.toString());
+        touch(id);
+    }
+
+    /** A change left the index: what it listed is someone's again. */
+    private void unlistAll(JsonObject change) {
+        if (change != null && change.get("named") instanceof JsonObject n) for (String u : n.keySet()) named.remove(UUID.fromString(u));
+    }
+
+    /**
+     * Whether a change made for {@code requester} summoned {@code e} with a name, and no player's click and no other items
+     * changed it since. The index alone decides, by UUID, never the entity's tags: anyone who may {@code /tag} a mob can
+     * write or remove those. Costs a map lookup, and for an entity
+     * that is listed one {@link Fingerprints#held} (0.5 µs measured on a villager with empty hands).
+     */
+    public boolean summonedFor(net.minecraft.world.entity.Entity e, UUID requester) {
+        int held;
+        synchronized (this) {
+            Long id = requester == null ? null : named.get(e.getUUID());
+            if (id == null || !madeFor(index.get(id), requester)) return false;
+            held = index.get(id).getAsJsonObject("named").get(e.getUUID().toString()).getAsInt();
+        }
+        return !Fingerprints.changed(e, held);
     }
 
     /**
@@ -1132,7 +1185,7 @@ public final class Journal {
 
     /** Take a change off the list, with its file. */
     private void drop(long id) {
-        index.remove(id);
+        unlistAll(index.remove(id));
         lines.remove(id);
         try {
             Files.deleteIfExists(dir.resolve(id + ".bin"));
@@ -1232,6 +1285,7 @@ public final class Journal {
             if (!old && !over && !many) break;
             if (e.has("open") || id == ending || id == newest) continue;
             it.remove();
+            unlistAll(e);
             lines.remove(id);
             bytes -= bytesOf(e);
             if (old) byAge++;
@@ -1286,6 +1340,7 @@ public final class Journal {
                     LOG.warn("Almighty: a rollback of the world's history was cut off when the server stopped, and is half done: {}", HistoryUndo.halfDone(id));
                 }
                 index.put(id, e);
+                if (e.get("named") instanceof JsonObject n) for (String u : n.keySet()) named.put(UUID.fromString(u), id);
                 next = Math.max(next, id + 1);
             }
         } catch (IOException | RuntimeException e) {

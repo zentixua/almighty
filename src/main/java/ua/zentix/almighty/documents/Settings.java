@@ -21,7 +21,7 @@ public final class Settings {
 
     /** Why {@code text} is not a settings file the mod would read as written, or null. */
     public static String error(String text, List<Setting<?>> declared) {
-        Map<String, Object> values;
+        Map<List<String>, Object> values;
         try {
             values = flat(text);
         } catch (RuntimeException e) {
@@ -30,9 +30,9 @@ public final class Settings {
         List<String> errs = new ArrayList<>();
         values.forEach((key, value) -> {
             Setting<?> s = null;
-            for (Setting<?> d : declared) if (key.equals(d.section() + "." + d.key())) s = d;
-            String why = !key.contains(".") ? "settings live in sections ([bridge], [feed] …)" : s == null ? "no such setting" : wrong(s, value);
-            if (why != null) errs.add(key + ": " + why);
+            for (Setting<?> d : declared) if (key.equals(List.of(d.section(), d.key()))) s = d;
+            String why = key.size() == 1 ? "settings live in sections ([bridge], [feed] …)" : s == null ? "no such setting" : wrong(s, value);
+            if (why != null) errs.add(String.join(".", key) + ": " + why);
         });
         return errs.isEmpty() ? null : String.join("; ", errs);
     }
@@ -46,8 +46,7 @@ public final class Settings {
         com.electronwill.nightconfig.core.CommentedConfig now = current == null || current.isBlank()
                 ? com.electronwill.nightconfig.core.CommentedConfig.inMemory()
                 : new com.electronwill.nightconfig.toml.TomlParser().parse(current);
-        flat(text).forEach((k, value) -> {
-            List<String> key = List.of(k.split("\\.", 2));
+        flat(text).forEach((key, value) -> {
             if (!Portable.MACHINE_KEYS.contains(key)) now.set(key, value);
         });
         return new com.electronwill.nightconfig.toml.TomlWriter().writeToString(now);
@@ -59,26 +58,26 @@ public final class Settings {
      * settings it moved, not only "applied" (game 08.12: a clipped text moved bots.max and was answered "applied").
      */
     public static List<String> changes(String before, String after) {
-        Map<String, Object> was = flat(before), now = flat(after);
+        Map<List<String>, Object> was = flat(before), now = flat(after);
         List<String> out = new ArrayList<>();
-        java.util.Set<String> keys = new java.util.LinkedHashSet<>(now.keySet());
+        java.util.Set<List<String>> keys = new java.util.LinkedHashSet<>(now.keySet());
         keys.addAll(was.keySet());
-        for (String k : keys) {
+        for (List<String> k : keys) {
             Object a = was.get(k), b = now.get(k);
-            if (!java.util.Objects.equals(a, b)) out.add(k + ": " + shown(a) + " -> " + shown(b));
+            if (!java.util.Objects.equals(a, b)) out.add(String.join(".", k) + ": " + shown(a) + " -> " + shown(b));
         }
         return out;
     }
 
-    /** Every value of a settings file by {@code section.key}; one outside a section by its name alone. */
-    private static Map<String, Object> flat(String text) {
-        Map<String, Object> out = new java.util.LinkedHashMap<>();
+    /** Every value of a settings file by its section and key; one outside a section by its name alone. */
+    private static Map<List<String>, Object> flat(String text) {
+        Map<List<String>, Object> out = new java.util.LinkedHashMap<>();
         if (text == null || text.isBlank()) return out;
         for (Map.Entry<String, Object> section : new com.electronwill.nightconfig.toml.TomlParser().parse(text).valueMap().entrySet()) {
             if (section.getValue() instanceof com.electronwill.nightconfig.core.Config inner) {
-                for (Map.Entry<String, Object> e : inner.valueMap().entrySet()) out.put(section.getKey() + "." + e.getKey(), e.getValue());
+                for (Map.Entry<String, Object> e : inner.valueMap().entrySet()) out.put(List.of(section.getKey(), e.getKey()), e.getValue());
             } else {
-                out.put(section.getKey(), section.getValue());
+                out.put(List.of(section.getKey()), section.getValue());
             }
         }
         return out;
@@ -91,7 +90,7 @@ public final class Settings {
     /** The machine's own keys ({@link Portable#MACHINE_KEYS}) a written text names: kept, so its answer says so. */
     public static List<String> machineKeys(String text) {
         List<String> out = new ArrayList<>();
-        for (String k : flat(text).keySet()) if (Portable.MACHINE_KEYS.contains(List.of(k.split("\\.", 2)))) out.add(k);
+        for (List<String> k : flat(text).keySet()) if (Portable.MACHINE_KEYS.contains(k)) out.add(String.join(".", k));
         return out;
     }
 

@@ -211,7 +211,6 @@ final class Values {
         if (!as.isAssignableFrom(String.class)) return NO;
         if (PLACE.matcher(s).find()) throw new SecurityException("a text that names a file's place: " + s);
         Words.add(s);
-        Guard.brought(s);
         return s;
     }
 

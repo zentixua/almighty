@@ -121,7 +121,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   request kept in the owners' inbox (an ask only an owner decides) and the player told, their request closed
   (`OwnerAsks.ownerDecidesOffline`; `GmDecideGameTests.whatUndoCannotRestoreAsksTheOwner`, `CheckCommandTest`). The owner's own tables `config/almighty/effects/*.json` load after the data ones and win (read again when a
   file changes). Every world decides by effect from its profile (ADR-4); a world without one gets setup's suggestion
-  at start (`GmServer.setupFresh`), and an unreadable or unknown profile is the built-in `locked` one (only the owner
+  at start (`WorldSetup.fresh`), and an unreadable or unknown profile is the built-in `locked` one (only the owner
   acts). A command above the decided level is refused before it runs (403 with `needs_level`). The `legacy` template, policy.toml's `version`, `[compat]`, the migration offer and the v1 replay
   gate are deleted (PURGE-345: the mod is in alpha, no compatibility paths). One path (E1.6): an agent's `command`/`function` call is
   always decided by effect (the `BY_EFFECT` marker, `Gate.byEffect`, `askAdmin` and the shadow log are deleted; an

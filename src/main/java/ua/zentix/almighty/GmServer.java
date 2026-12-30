@@ -7,7 +7,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import ua.zentix.almighty.bot.Bots;
-import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Bridge;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
@@ -33,7 +32,6 @@ import ua.zentix.almighty.work.Ticks;
 import ua.zentix.almighty.world.Areas;
 
 import java.nio.file.Path;
-import com.google.gson.JsonArray;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;

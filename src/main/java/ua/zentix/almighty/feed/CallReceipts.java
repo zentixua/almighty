@@ -5,7 +5,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.server.MinecraftServer;
-import ua.zentix.almighty.Api;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.act.Deliveries;
 import ua.zentix.almighty.bridge.Caller;

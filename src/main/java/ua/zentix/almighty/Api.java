@@ -13,10 +13,8 @@ import ua.zentix.almighty.bot.Bots;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Method;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.building.BuildJob;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.rules.RuleSpec;
-import ua.zentix.almighty.rules.Rules;
 import ua.zentix.almighty.script.Json;
 import ua.zentix.almighty.script.Scripts;
 import ua.zentix.almighty.view.LookView;
@@ -315,13 +313,10 @@ public final class Api {
             }
             return gm.onMain(() -> {
                 // By effect, each command template is decided as the creator now (a kind they lack is refused at add).
-                try {
-                    if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
-                } catch (RpcException | RuntimeException e) {
-                    spec.close();
-                    throw e;
-                }
+                if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
                 return gm.rules().add(spec, c -> admin || sameCreator(c, mine, a.caller().mind()));
+            }).whenComplete((added, refused) -> {
+                if (refused != null) spec.close();
             });
         });
         m.put("rule.remove", a -> {

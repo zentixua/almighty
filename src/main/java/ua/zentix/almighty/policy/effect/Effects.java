@@ -123,7 +123,7 @@ public final class Effects {
         List<ua.zentix.almighty.policy.Roles.KindGrant> grants = new ArrayList<>();
         for (String k : granted) grants.add(new ua.zentix.almighty.policy.Roles.KindGrant(ua.zentix.almighty.policy.Roles.EFFECT + k, role, 0, "granted"));
         var t = ua.zentix.almighty.policy.rights.RightsCompiler.compile(ua.zentix.almighty.policy.Policy.defaults(), profile, grants,
-                player == null ? ua.zentix.almighty.policy.rights.RightsTable.Live.NONE : ua.zentix.almighty.policy.Nodes.live(ua.zentix.almighty.policy.Nodes::holds));
+                player == null ? ua.zentix.almighty.policy.rights.RightsTable.Live.NONE : ua.zentix.almighty.policy.Nodes.live());
         var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, player,
                 player == null || ua.zentix.almighty.policy.Identity.verified(player), null, ceiling, opLevel);
         return allowance(t, profile, s, levelNeeded, System.currentTimeMillis());

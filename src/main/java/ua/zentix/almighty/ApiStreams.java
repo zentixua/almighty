@@ -104,7 +104,7 @@ final class ApiStreams {
         UUID self = a.caller().requester();
         java.util.function.Predicate<UUID> heard = heardBy(gm, a.caller());
         java.util.function.Predicate<JsonObject> mine = holders(gm, me, moved);
-        boolean lines = holds(gm, a, Node.OBSERVE_LINES);
+        boolean lines = gm.gate().holds(a.caller(), a.raw(), Node.OBSERVE_LINES);
         // Asked once, before the read.
         boolean players = Api.seesPlayers(gm, a, "where other players are in the streams");
         // A mind serves the people whose lines reached it (asked once per person, before nothing waits).
@@ -221,15 +221,5 @@ final class ApiStreams {
         // Once per author per read, never waiting on a permission plugin: this runs for every event a stream read examines.
         Map<UUID, Boolean> seen = new java.util.HashMap<>();
         return id -> seen.computeIfAbsent(id, x -> ua.zentix.almighty.policy.Nodes.covers(x, floor));
-    }
-
-    /** Whether this call's rights hold {@code node} (no refusal: a read leaves out what it may not see). */
-    private static boolean holds(GmServer gm, Args a, Node node) {
-        try {
-            gm.gate().require(a.caller(), a.raw(), node, "read");
-            return true;
-        } catch (RpcException e) {
-            return false;
-        }
     }
 }

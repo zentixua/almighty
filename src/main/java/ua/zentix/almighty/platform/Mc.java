@@ -151,8 +151,40 @@ public final class Mc {
         //?}
     }
 
-    /** A player's profile (name and UUID, no properties) from the profile cache by name; null if not there. */
+    /**
+     * The profile (name and UUID, no properties) of the player the profile cache holds under this name, however long ago
+     * they came; null if not there. Never asks Mojang, so any thread may call it.
+     */
     public static GameProfile cachedProfile(MinecraftServer server, String name) {
+        if (profileCache(server) == null) return askProfile(server, name);
+        var entry = profileEntry(server, name);
+        if (entry == null) return null;
+        //? if >=26.1 {
+        /*return new GameProfile(entry.almighty$profile().id(), entry.almighty$profile().name());
+        *///?} else {
+        return entry.almighty$profile();
+        //?}
+    }
+
+    /** As {@link #cachedProfile}, asking Mojang for a name that is not there, which takes long: on the server thread it does not ask. */
+    public static GameProfile findProfile(MinecraftServer server, String name) {
+        return server.isSameThread() ? cachedProfile(server, name) : askProfile(server, name);
+    }
+
+    /** Whether vanilla answers who has this name from memory: its cache holds it and the entry has not expired. */
+    public static boolean knowsProfile(MinecraftServer server, String name) {
+        if (profileCache(server) == null) return true;
+        var entry = profileEntry(server, name);
+        return entry != null && System.currentTimeMillis() < entry.almighty$expires().getTime();
+    }
+
+    private static ua.zentix.almighty.mixin.ProfileEntryAccess profileEntry(MinecraftServer server, String name) {
+        return (ua.zentix.almighty.mixin.ProfileEntryAccess) ((ua.zentix.almighty.mixin.ProfilesAccess) profileCache(server))
+                .almighty$byName().get(name.toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /** Vanilla's own answer: from its cache, else from Mojang on this thread (GameTest's resolver on 26.x answers from memory). */
+    private static GameProfile askProfile(MinecraftServer server, String name) {
         //? if >=26.1 {
         /*return server.services().nameToIdCache().get(name).map(n -> new GameProfile(n.id(), n.name())).orElse(null);
         *///?} else {

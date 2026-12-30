@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import net.minecraft.server.MinecraftServer;
 import ua.zentix.almighty.act.CommandRunner;
 import ua.zentix.almighty.act.CommandVolume;
+import ua.zentix.almighty.act.ProfileNames;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Method;
 import ua.zentix.almighty.bridge.RpcException;
@@ -32,7 +33,7 @@ final class ApiCommands {
             boolean settles = !server.isSameThread();
             // What its lines search for is found off the tick; the call answers once it is.
             var searches = gm.searches().call(gm);
-            return gm.onMain(() -> {
+            return ProfileNames.known(gm, a.strings("commands"), () -> {
                 java.util.List<String> cmds = ua.zentix.almighty.policy.Confirmations.commands("command", a.raw());
                 // E6.1: stop alone runs through the restart wrapper, decided as any command (kind server.restart, the
                 // owner's by default); the deny list lets it through only as a call of its own.
@@ -73,12 +74,13 @@ final class ApiCommands {
             }
             ua.zentix.almighty.policy.Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             boolean settles = !server.isSameThread();
+            List<String> commands = ua.zentix.almighty.policy.Confirmations.commands("function", a.raw());
             if (r != null) {
                 // Line by line, so each line's global setting reaches the lane (VISION V22) and the result settles.
-                return gm.onMain(() -> functionByEffect(gm, a, r))
+                return ProfileNames.known(gm, commands, () -> functionByEffect(gm, a, r))
                         .thenCompose(out -> settles ? gm.consistency().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
             }
-            return gm.onMain(() -> {
+            return ProfileNames.known(gm, commands, () -> {
                 // In-process: level 4, the whole function at once.
                 CommandRunner.As as = gm.effectDecisions().commandAs(null);
                 gm.effectDecisions().commandZone(a, as, true);

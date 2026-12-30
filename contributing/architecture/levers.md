@@ -31,6 +31,18 @@ The levers that act on the server as a whole.
   server, so 60 s reach some 18 000 or some 400); a biome search under way runs its few seconds to the end, as
   vanilla's loop has no way out (`GmSearchGameTests`).
 
+- Player names (`act/ProfileNames`): a game profile argument (`whitelist`, `op`, `ban`, `pardon`, a mod's own; read from
+  vanilla's parse by its type) asks the server's name cache as the command runs, and that asks Mojang for a name it does
+  not hold, on the thread that runs it: 0.1 s at best, about 30 s while Mojang does not answer (authlib: three tries of 5 s to
+  connect and 5 s to read). A `command` or `function` call from another thread (the bridge, a script) first asks for such
+  names on an IO thread through the same cache, then runs as ever and finds them there, an offline-mode server's own
+  profiles too; nothing changes for a call whose names are known. A name nobody has is not cached, so vanilla would ask
+  again: the call is a 404 and nothing of it ran (503 past 30 s). What runs on the server thread cannot wait (a rule,
+  `gm.sync`, a click): its line answers with a job of kind `command` that runs it once the names are known, and a whole
+  function is refused (409). Our own lookups on the server thread (`Mc.cachedProfile`, `GmServer.knownPlayer`) read the
+  cache's map and never ask. Not covered: a pack's function (level 2 by default, too low for these commands), a bot's or a
+  player's own typed command, which vanilla runs (`GmProfileNamesGameTests`).
+
 - Restart wrapper (E6.1, ADR-8, `work/Restart`): an agent's `command` call whose only line is `stop` is decided as any
   command (kind `server.restart`, in no template: the owner's, liftable by an owner's profile copy; never given by a
   click) and then runs `GmServer.stopServer`, not vanilla's `stop` at once: a translated countdown line to every player

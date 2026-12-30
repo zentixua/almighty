@@ -44,7 +44,7 @@ The mod sends no telemetry and checks for no updates. The server connects out in
 | When | To | What |
 |---|---|---|
 | An app signs in whose client id is a web address (for example Claude Code or Codex) | That address, over HTTPS | A request for the app's public sign-in description; only port 443, only public addresses, no redirects |
-| A player is looked up by name and is not in the server's cache (a bot with an account's skin, a role or owner change, `/almighty approve … owner <player>`, `/almighty log <name>`) | Mojang, through the server's own profile lookup | The name |
+| The game master names a player who is not in the server's cache (a bot with an account's skin, a role it gives, whose blocks to look up in the history, `whitelist`, `op`, `ban` and `pardon`) | Mojang, through the server's own profile lookup | The name |
 | A player sends a voice message, with your ElevenLabs key set | ElevenLabs (`api.elevenlabs.io`) | Your key, to get a single-use token for that message |
 
 With voice, the player's client streams the speech to ElevenLabs with that token; the audio never passes through the

@@ -28,7 +28,7 @@ import java.util.Arrays;
  *
  * <p>Place each position as {@code /fill} does ({@code FillCommand}): first {@code getBlockEntity} initializes a
  * fresh chunk's pending block entity (otherwise replacement would leave its data under the new block), snapshot
- * the old block and block entity data, {@code Clearable.tryClear} (chest contents do not spill),
+ * the old block and block entity data, {@code Clearable.tryClear} (chest contents do not spill, nor loot nobody has rolled yet),
  * {@code BlockInput.place} with {@code UPDATE_CLIENTS}; after the portion, call {@code blockUpdated} for its
  * positions (26.x, as its {@code /fill}: also {@code UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS}, then
  * {@code updateNeighboursOnBlockSet} with the old state, which also runs the old block's removal updates).
@@ -70,8 +70,11 @@ public final class BuildJob extends Job {
 
     static final int UNIT = 32;
 
-    /** A revert's positions: previous states and block entity data in change order (from the journal). */
-    static final class Snapshot {
+    /**
+     * A revert's positions: previous states and block entity data in change order (from the journal), and the order they go
+     * back in. Made off the server thread ({@link #of}): two million positions take a third of a second.
+     */
+    public static final class Snapshot {
         private long[] pos = new long[256];
         private int[] state = new int[256];
         private final Int2ObjectOpenHashMap<CompoundTag> nbt = new Int2ObjectOpenHashMap<>();
@@ -81,6 +84,54 @@ public final class BuildJob extends Job {
 
         /** The contents (hash) each write left in a container, by index, from the journal's records; absent: left none. */
         private final it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap contents = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
+
+        private final int[] bounds = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        /** The write order ({@link #bottomUp}). */
+        private int[] order;
+        /**
+         * By position: the index of the next write there, or, once the last one is done, {@link BuildJob#BACK} less its index.
+         * Kept until the revert's last piece ends ({@link BuildJob#release}).
+         */
+        private it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap pending;
+        /** By index: the write at the same position that follows it (an earlier one of the change); -1: none. */
+        private int[] following;
+
+        private Snapshot() {}
+
+        /**
+         * One piece of a change: the first {@code n} of its writes, oldest first: what each position held {@code before} (with
+         * its block entity's data, {@code tags}) and {@code after} it. {@code contents}: what the last write at a position left
+         * in a container there, by position; null: none. Any thread.
+         */
+        public static Snapshot of(long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tags, int n,
+                                  it.unimi.dsi.fastutil.longs.Long2IntMap contents) {
+            Snapshot s = new Snapshot();
+            BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+            // What a write left in a container belongs to the last write at that position only (a change may write a
+            // position twice: an earlier write's revert must not expect the last write's contents).
+            it.unimi.dsi.fastutil.longs.LongOpenHashSet lastAt = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+            boolean[] last = new boolean[n];
+            for (int i = n - 1; i >= 0; i--) last[i] = lastAt.add(pos[i]);
+            for (int i = 0; i < n; i++) {
+                p.set(pos[i]);
+                if (last[i] && contents != null && contents.containsKey(pos[i])) s.contents.put(s.size, contents.get(pos[i]));
+                // No new block (its mod is gone, the owner forced the revert): the world loads it as air, so air is what the
+                // change left there; anything built since is a conflict as usual.
+                s.add(p, before[i], tags[i], Block.getId(after[i] == null ? net.minecraft.world.level.block.Blocks.AIR.defaultBlockState() : after[i]));
+                int[] c = {p.getX(), p.getY(), p.getZ()};
+                for (int a = 0; a < 3; a++) {
+                    s.bounds[a] = Math.min(s.bounds[a], c[a]);
+                    s.bounds[a + 3] = Math.max(s.bounds[a + 3], c[a]);
+                }
+            }
+            s.order = s.bottomUp();
+            s.pending = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap(n);
+            s.pending.defaultReturnValue(NONE);
+            s.following = new int[n];
+            // A position written twice goes back through its latest write first (bottomUp).
+            for (int i = 0; i < n; i++) s.following[i] = s.pending.put(s.pos[i], i);
+            return s;
+        }
 
         /** {@code s} and {@code tag}: what the position held before; {@code now}: the state id the write left there. */
         void add(BlockPos p, BlockState s, CompoundTag tag, int now) {
@@ -153,16 +204,8 @@ public final class BuildJob extends Job {
         this.first = job.first;
         job.next = this;
     }
-    /** The snapshot index being written now, and the revert's write order ({@link Snapshot#bottomUp}). */
+    /** The snapshot index being written now, and how far the revert's write order has come ({@link Snapshot#bottomUp}). */
     private int restoreAt, step;
-    private int[] order;
-    /**
-     * By position: the snapshot index of the next write there, or, once the last one is done, {@code BACK - } its index.
-     * Kept until the last piece ends ({@link #release}).
-     */
-    private it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap pending;
-    /** By snapshot index: the write at the same position that follows it (an earlier one of the change); -1: none. */
-    private int[] following;
     private static final int NONE = -1, BACK = -2;
     /** What each place of this piece did not hear ({@link #holdsBack}): a bit per side its shape follows, and {@link #NEIGHBOUR}. */
     private final it.unimi.dsi.fastutil.longs.Long2ByteLinkedOpenHashMap missed = new it.unimi.dsi.fastutil.longs.Long2ByteLinkedOpenHashMap();
@@ -182,14 +225,6 @@ public final class BuildJob extends Job {
         this.plan = plan;
         this.restore = restore;
         this.total = plan != null ? plan.size() : restore.size;
-        this.order = restore != null ? restore.bottomUp() : null;
-        if (restore != null) {
-            pending = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap(restore.size);
-            pending.defaultReturnValue(NONE);
-            following = new int[restore.size];
-            // A position written twice goes back through its latest write first (Snapshot.bottomUp).
-            for (int i = 0; i < restore.size; i++) following[i] = pending.put(restore.pos[i], i);
-        }
     }
 
     /** The structure templates this build saves, and the file work once every position is read. */
@@ -216,29 +251,8 @@ public final class BuildJob extends Job {
      * power, a door opened), and a container only while it holds what the change's write left in it
      * ({@code contents}, the journal's record by position; null: none), otherwise it is a conflict and left.
      */
-    public static BuildJob revert(ServerLevel level, Areas areas, long change, long[] pos, BlockState[] before, BlockState[] after,
-                                  CompoundTag[] tags, int n, it.unimi.dsi.fastutil.longs.Long2IntMap contents) throws RpcException {
-        Snapshot s = new Snapshot();
-        int[] b = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
-        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-        // What a write left in a container belongs to the last write at that position only (a change may write a
-        // position twice: an earlier write's revert must not expect the last write's contents).
-        it.unimi.dsi.fastutil.longs.LongOpenHashSet lastAt = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
-        boolean[] last = new boolean[n];
-        for (int i = n - 1; i >= 0; i--) last[i] = lastAt.add(pos[i]);
-        for (int i = 0; i < n; i++) {
-            p.set(pos[i]);
-            if (last[i] && contents != null && contents.containsKey(pos[i])) s.contents.put(s.size, contents.get(pos[i]));
-            // No new block (its mod is gone, the owner forced the revert): the world loads it as air, so air is what the
-            // change left there; anything built since is a conflict as usual.
-            s.add(p, before[i], tags[i], Block.getId(after[i] == null ? net.minecraft.world.level.block.Blocks.AIR.defaultBlockState() : after[i]));
-            int[] c = {p.getX(), p.getY(), p.getZ()};
-            for (int a = 0; a < 3; a++) {
-                b[a] = Math.min(b[a], c[a]);
-                b[a + 3] = Math.max(b[a + 3], c[a]);
-            }
-        }
-        BuildJob job = new BuildJob("revert", level, areas, b, null, s);
+    public static BuildJob revert(ServerLevel level, Areas areas, long change, Snapshot s) throws RpcException {
+        BuildJob job = new BuildJob("revert", level, areas, s.bounds, null, s);
         job.revertOf = change;
         job.lease(areas);
         return job;
@@ -418,10 +432,10 @@ public final class BuildJob extends Job {
         return null;
     }
 
-    /** What {@link #pending} says of {@code pos}; {@link #NONE}: this piece does not write there. */
+    /** What {@link Snapshot#pending} says of {@code pos}; {@link #NONE}: this piece does not write there. */
     private int nextWrite(ServerLevel at, BlockPos pos) {
         int x = pos.getX(), z = pos.getZ();
-        return at != level || pending == null || x < bounds[0] || x > bounds[3] || z < bounds[2] || z > bounds[5] ? NONE : pending.get(pos.asLong());
+        return at != level || restore == null || x < bounds[0] || x > bounds[3] || z < bounds[2] || z > bounds[5] ? NONE : restore.pending.get(pos.asLong());
     }
 
     /** Every place of the whole revert hears what it missed, in portions; the job ends with the last one. */
@@ -522,10 +536,10 @@ public final class BuildJob extends Job {
             pos.set(cursor.x, cursor.y, cursor.z);
             return true;
         }
-        if (step == order.length) return false;
-        restoreAt = order[step++];
+        if (step == restore.order.length) return false;
+        restoreAt = restore.order[step++];
         pos.set(restore.pos[restoreAt]);
-        pending.put(restore.pos[restoreAt], following[restoreAt] < 0 ? BACK - restoreAt : following[restoreAt]);
+        restore.pending.put(restore.pos[restoreAt], restore.following[restoreAt] < 0 ? BACK - restoreAt : restore.following[restoreAt]);
         return true;
     }
 
@@ -593,6 +607,8 @@ public final class BuildJob extends Job {
         CompoundTag oldTag = be != null ? be.saveWithFullMetadata(level.registryAccess()) : null;
         if (strict && be instanceof net.minecraft.world.Container) boxesBack.add(pos.asLong());
         if (be instanceof Clearable container) container.clearContent();
+        // Clearing leaves the loot of a chest nobody opened to be rolled, which would spill as it is replaced.
+        if (be instanceof net.minecraft.world.RandomizableContainer unopened) unopened.setLootTable(null);
         boolean changed;
         int flags = FLAGS;
         boolean between = plan == null && between(pos);
@@ -700,9 +716,6 @@ public final class BuildJob extends Job {
         // Undo lives in the journal (E3.1): nothing of a finished job is kept for it.
         plan = null;
         restore = null;
-        order = null;
-        pending = null;
-        following = null;
         popped = null;
         missed.clear();
         missed.trim();

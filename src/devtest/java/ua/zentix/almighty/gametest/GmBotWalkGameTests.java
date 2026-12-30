@@ -509,10 +509,9 @@ public final class GmBotWalkGameTests {
         Bot bot = gm(h).bots().find("GmWalkPause");
         var f = gm(h).dispatch().invoke(who, "bot.act", params("{\"name\":\"GmWalkPause\",\"actions\":[%s],\"wait\":50}", to(h, 45, 2, 10, "")));
         double[] x = new double[3];
-        var seq = h.startSequence().thenIdle(60).thenExecute(() -> {
-            check(bot.player().getX() > h.absoluteVec(new Vec3(7, 2, 10)).x, "it walks before the pause");
-            invoke(h, who, "scope.pause", "{\"name\":\"walk\"}");
-        }).thenIdle(20).thenExecute(() -> x[0] = bot.player().getX()).thenIdle(20).thenExecute(() -> {
+        // Its path is searched in real time, which a busy machine's ticks do not wait for.
+        var seq = h.startSequence().thenWaitUntil(() -> GmGameTests.inRealTime(bot.player().getX() > h.absoluteVec(new Vec3(7, 2, 10)).x, "it walks before the pause"))
+                .thenExecute(() -> invoke(h, who, "scope.pause", "{\"name\":\"walk\"}")).thenIdle(20).thenExecute(() -> x[0] = bot.player().getX()).thenIdle(20).thenExecute(() -> {
             x[1] = bot.player().getX();
             invoke(h, who, "scope.resume", "{\"name\":\"walk\"}");
         }).thenIdle(10).thenExecute(() -> {

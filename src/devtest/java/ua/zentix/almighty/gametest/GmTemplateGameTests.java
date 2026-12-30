@@ -266,7 +266,7 @@ public final class GmTemplateGameTests {
                 .thenWaitUntil(undone::get)
                 .thenExecute(() -> {
                     unopened(h, chest, "a command over it undone");
-                    items(h, chest).forEach(net.minecraft.world.entity.Entity::discard);
+                    check(items(h, chest).isEmpty(), "no loot spilt: " + items(h, chest));
                     delete(h, name);
                 })
                 .thenSucceed();

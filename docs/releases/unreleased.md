@@ -77,8 +77,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   changed since. `/almighty check` names the online players whose scores a command changes
   ([what undo puts back](../features/building.md#what-undo-puts-back-and-what-it-cannot)).
 - Undo takes back what `/place template` built, chests that stood there included. The template's entities stay.
-- A chest nobody has opened yet spills no loot when the game master's `fill`, `setblock` or `/place template` replaces
-  it, so after an undo its loot is there once, not twice.
+- A chest nobody has opened yet spills no loot when the game master's build, `fill`, `setblock` or `/place template`
+  replaces it, so after an undo its loot is there once, not twice.
 - **The owner's rules mean the same while the owner is away.** A rule made at an owner's request runs its commands as
   that owner from where they left, as everyone else's rules do; it used to run them as the game master at the event's
   place or the world spawn. Check your existing rules: one that counted on `~` being the event's place, which was so
@@ -120,7 +120,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ([Whose words a file holds](../features/memory.md#whose-words-a-file-holds)).
 - A companion belongs to one player: two players whose names read alike no longer share one, and a player who changes
   their name keeps theirs. A helper mind's brief and settings are changed only for the player it works for, or by someone
-  with rights over others' work.
+  with rights over others' work; a player's request closes a game's mind under the same rule.
 - "Forget everything about me" also finds files that were removed but not erased. If files of an older version still lie
   in the world's folder, the server log names it at start and the game master says so instead of "no such file"; what to
   do with several maps is in [Before you update](../install/updating.md#before-you-update).

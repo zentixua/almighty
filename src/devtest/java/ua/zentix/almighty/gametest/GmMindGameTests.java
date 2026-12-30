@@ -420,6 +420,45 @@ public final class GmMindGameTests {
     }
 
     /**
+     * A mind's close stops its whole tree, so for an agent without a mind it asks whose that is, as {@code scope.stop} does
+     * (#755): on another player's words it is refused (undo.any); its owner, and the agent that opened it unasked, close it.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_close_whose", timeoutTicks = 100)
+    public static void aHelperIsClosedOnlyForThePersonItWorksFor(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer ann = player(h, "mt-close-ann", UUID.randomUUID()), bob = player(h, "mt-close-bob", UUID.randomUUID());
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        String game = "mt-close-game";
+        Runnable open = () -> {
+            try {
+                gm.minds().open(new Minds.Opening(game, "agent:gm", ann.getUUID(), "mt-close-ann", null, List.of(), Set.of(), "You host Ann's game.",
+                        null, null, 0, 0, false, 60, null));
+            } catch (RpcException e) {
+                throw new GameTestAssertException("open: " + e.getMessage());
+            }
+        };
+        try {
+            GmDecideGameTests.byEffect(h, gm, "creative-friends", UUID.randomUUID(), "[agents.gm]\nceiling = \"admin\"");
+            for (String n : List.of("mt-close-ann", "mt-close-bob")) GmGameTests.call(h, "role", GmGameTests.params("{\"player\":\"%s\",\"role\":\"builder\"}", n)).join();
+            String a = GmDecideGameTests.ticket(h, gm, ann, "a game"), b = GmDecideGameTests.ticket(h, gm, bob, "a game");
+            open.run();
+            String close = "{\"name\":\"" + game + "\",\"for\":\"%s\"}";
+            RpcException r = refused(as(gm, GM, "mind.close", close, b), "Ann's game closed on Bob's words");
+            check(r.status() == 403 && r.getMessage().contains("undo.any") && gm.minds().isLive(game), "refused, and it goes on: " + r.getMessage());
+            GmGameTests.now(as(gm, GM, "mind.close", close, a));
+            check(!gm.minds().isLive(game), "Ann ends her game");
+            open.run();
+            GmGameTests.now(as(gm, GM, "mind.close", "{\"name\":\"%s\"}", game));
+            check(!gm.minds().isLive(game), "the agent that opened it ends it, unasked");
+        } finally {
+            close(gm, game);
+            GmDecideGameTests.restore(h, gm, before);
+            for (ServerPlayer p : List.of(ann, bob)) h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /**
      * file: "a name means whoever has it now": a mind opened later under the name does not read an earlier one's private
      * file, a companion opened again does, and a read says for whom the text was written.
      */

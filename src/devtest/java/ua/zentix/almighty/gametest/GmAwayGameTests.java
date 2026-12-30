@@ -480,6 +480,48 @@ public final class GmAwayGameTests {
     }
 
     /**
+     * What a rule did in place of the act it stopped is told as it was: the owner's command ran while they are here; away,
+     * it waits for them, and the line says only that the rule stopped it.
+     */
+    @GameTest(template = "floor", batch = "gm_away_owner_instead", timeoutTicks = 100)
+    public static void anOwnersRuleThatWaitsSaysOnlyThatItStopped(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID id = UUID.randomUUID();
+        BlockPos block = h.absolutePos(new BlockPos(3, 2, 4));
+        List<String> heard = new ArrayList<>();
+        ServerPlayer ann = player(h, "aw-insta", id), bob = player(h, "aw-instb", UUID.randomUUID(), c -> heard.add(GmConfirmGameTests.fallbacks(c)));
+        Mc.teleport(ann, h.getLevel(), block.getX() + 0.5, block.getY(), block.getZ() + 0.5, 0, 0);
+        Mc.teleport(bob, h.getLevel(), block.getX() + 3.5, block.getY(), block.getZ() + 0.5, 0, 0);
+        try {
+            byEffect(h, gm, "creative-friends", id, "[agents.gm]\nceiling = \"owner\"");
+            String t = ticket(h, gm, ann, "a rule");
+            String add = "{\"for\":\"%s\",\"on\":\"" + Gt.BREAK_EVENT + "\",\"budget_ms\":50,\"name\":\"%s\",\"when\":{\"pos.0\":" + block.getX() + ",\"pos.2\":" + block.getZ()
+                    + "},\"then\":[\"cancel\",{\"command\":\"tag @p add aw_instead\"}]}";
+            for (String name : List.of("aw-inst-here", "aw-inst-away")) {
+                boolean away = name.endsWith("away");
+                run(gm, "rule.add", params(add, t, name));
+                if (away) leave(h, ann);
+                heard.clear();
+                boolean broke = Gt.breaks(h.getLevel(), block, Blocks.STONE.defaultBlockState(), bob);
+                JsonObject r = rule(gm, name);
+                GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", name)).join();
+                check(!broke && r.get("errors").getAsInt() == 0, "stopped, no error: " + r);
+                check(heard.size() == 1 && heard.getFirst().startsWith(away ? "A rule stopped that: " + name : "Instead of that, the rule " + name + " ran"), name + ": " + heard);
+            }
+            check(!Mc.tags(bob).contains("aw_instead"), "a bystander is not taken for the owner");
+        } finally {
+            for (String n : List.of("aw-inst-here", "aw-inst-away")) {
+                if (gm.rules().describe().toString().contains("\"" + n + "\"")) GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", n)).join();
+            }
+            restore(h, gm, before);
+            if (h.getLevel().getServer().getPlayerList().getPlayer(id) != null) leave(h, ann);
+            leave(h, bob);
+        }
+        h.succeed();
+    }
+
+    /**
      * Below the owner a rule reaches a block event's place by its whole coordinates, as docs/develop/scripts.md tells; one
      * that moves its command there is refused at each fire (zones and claims are read from the command itself).
      */

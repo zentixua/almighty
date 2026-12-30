@@ -269,6 +269,9 @@ public final class Undo {
         return Mc.replaceBlockEntity(level, pos, e.before()) ? 1 : 0;
     }
 
+    /** One piece of a revert, ready to run: its dimension, its blocks and how many positions they are. */
+    private record Piece(String dim, ua.zentix.almighty.building.BuildJob.Snapshot blocks, int positions) {}
+
     /** Changes whose revert is running: a second revert of one is refused until the first ends. */
     private final java.util.Set<Long> reverting = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -384,7 +387,7 @@ public final class Undo {
         // Claimed before the file is read (final audit: parallel undos of one large change each read it whole).
         if (!reverting.add(id)) throw RpcException.conflict("Change " + id + " is being undone already");
         final JournalFiles.Records rec;
-        final List<Object[]> pieces;
+        final List<Piece> pieces;
         // Positions skipped for a block whose mod is gone: the change is then not wholly undone and stays revertible
         // (the owner may force it later, or revert again once the mod is back).
         int missingSkipped;
@@ -435,8 +438,8 @@ public final class Undo {
                 throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
             }
             List<List<Integer>> groups = RevertPieces.of(kept, i -> rec.dim()[i], i -> rec.pos()[i]);
-            // The pieces' arrays too, here (a bridge thread, or a background one for /almighty undo), not on the server
-            // thread: a 2-million-position change is grouped without holding a tick (stability audit M2).
+            // The pieces too, here (a bridge thread, or a background one for /almighty undo), not on the server
+            // thread: a 2-million-position change is made ready without holding a tick (stability audit M2).
             pieces = new ArrayList<>();
             for (List<Integer> idx : groups) {
                 int n = idx.size();
@@ -451,7 +454,8 @@ public final class Undo {
                     after[k] = rec.after()[i];
                     tags[k] = rec.tag()[i];
                 }
-                pieces.add(new Object[] {rec.dims().get(rec.dim()[idx.get(0)]), pos, before, after, tags, n});
+                String dim = rec.dims().get(rec.dim()[idx.get(0)]);
+                pieces.add(new Piece(dim, ua.zentix.almighty.building.BuildJob.Snapshot.of(pos, before, after, tags, n, rec.contents().get(dim)), n));
             }
         } catch (RpcException | RuntimeException | Error e) {
             reverting.remove(id);
@@ -484,15 +488,13 @@ public final class Undo {
             List<Job> started = new ArrayList<>();
             ua.zentix.almighty.building.BuildJob last = null;
             try {
-                for (Object[] part : pieces) {
-                    String dim = (String) part[0];
+                for (Piece part : pieces) {
+                    String dim = part.dim();
                     var key = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
                             net.minecraft.resources.ResourceLocation.parse(dim));
                     net.minecraft.server.level.ServerLevel level = server.getLevel(key);
                     if (level == null) throw RpcException.notFound("Change " + id + " touched dimension " + dim + ", which is not loaded");
-                    ua.zentix.almighty.building.BuildJob job = ua.zentix.almighty.building.BuildJob.revert(level, areas, id, (long[]) part[1],
-                            (net.minecraft.world.level.block.state.BlockState[]) part[2], (net.minecraft.world.level.block.state.BlockState[]) part[3],
-                            (net.minecraft.nbt.CompoundTag[]) part[4], (int) part[5], rec.contents().get(dim));
+                    ua.zentix.almighty.building.BuildJob job = ua.zentix.almighty.building.BuildJob.revert(level, areas, id, part.blocks());
                     if (history != null) job.strict();
                     if (last != null) job.after(last);
                     started.add(last = jobs.submit(job));
@@ -580,7 +582,7 @@ public final class Undo {
             JsonObject out = new JsonObject();
             out.addProperty("change", id);
             out.add("jobs", jobs);
-            out.addProperty("positions", pieces.stream().mapToInt(p -> (int) p[5]).sum());
+            out.addProperty("positions", pieces.stream().mapToInt(Piece::positions).sum());
             if (only != null) out.addProperty("part_of", only.player().toString());
             if (skippedFinal > 0) {
                 // Positions skipped because their block's mod is gone, by block name (hole 8, E0.10); the change stays

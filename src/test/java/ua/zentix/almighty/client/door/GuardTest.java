@@ -390,6 +390,69 @@ final class GuardTest {
         }
     }
 
+    /** A program sets the scale of the interface: the display is laid out anew, and a mod answers with a library nobody has rewritten. */
+    @Test
+    void layingTheDisplayOutIsTheGamesOwn() throws Exception {
+        ClassWriter game = new ClassWriter(0);
+        game.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "net/minecraft/client/Minecraft", null, "java/lang/Object", null);
+        for (String name : new String[]{"<init>", "resizeDisplay", "resizeGui", "other"}) {
+            MethodVisitor m = game.visitMethod(Opcodes.ACC_PUBLIC, name, "()V", null, null);
+            if (name.equals("<init>")) {
+                m.visitVarInsn(Opcodes.ALOAD, 0);
+                m.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+            } else {
+                m.visitMethodInsn(Opcodes.INVOKESTATIC, "java/util/logging/LogManager", "getLogManager", "()Ljava/util/logging/LogManager;", false);
+                m.visitInsn(Opcodes.POP);
+            }
+            m.visitInsn(Opcodes.RETURN);
+            m.visitMaxs(1, 1);
+        }
+        try {
+            ClassNode node = new ClassNode();
+            new ClassReader(game.toByteArray()).accept(node, 0);
+            assertTrue(Rewriter.rewrite(node));
+            ClassWriter w = new ClassWriter(0);
+            node.accept(w);
+            Class<?> made = new ClassLoader(GuardTest.class.getClassLoader()) {
+                Class<?> define(byte[] b) {
+                    return defineClass("net.minecraft.client.Minecraft", b, 0, b.length);
+                }
+            }.define(w.toByteArray());
+            Object mc = made.getConstructor().newInstance();
+            Guard.hold();
+            try {
+                made.getMethod("resizeDisplay").invoke(mc);
+                made.getMethod("resizeGui").invoke(mc);
+                assertTrue(Guard.held(), "the program is held again");
+                assertThrows(InvocationTargetException.class, () -> made.getMethod("other").invoke(mc));
+            } finally {
+                Guard.release();
+            }
+        } finally {
+            Rewriter.forget();
+        }
+    }
+
+    /** Within it, a program's own window is laid out held, and what is refused there ends there. */
+    @Test
+    void aProgramsWindowIsLaidOutHeld() {
+        Object window = new Object();
+        Guard.hold();
+        Guard.mark(window);
+        int own = Guard.own(null);
+        assertFalse(Guard.held());
+        int entered = Guard.rebuild(window);
+        assertTrue(Guard.held());
+        Throwable refusal = assertThrows(Throwable.class, () -> Guard.out("closed", "a library"));
+        Guard.unlaid(refusal, entered);
+        assertFalse(Guard.held());
+        assertEquals(0, Guard.rebuild(new Object()), "the player's window is not");
+        Guard.sent(own);
+        assertTrue(Guard.held());
+        Guard.release();
+        assertFalse(Guard.held());
+    }
+
     /** A key in a program's window: a refusal ends there, since the game above would end with it; a fault of the game goes on. */
     @Test
     void aRefusedKeyDoesNotEndTheGame() {

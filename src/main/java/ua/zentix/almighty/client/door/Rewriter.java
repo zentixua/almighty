@@ -49,14 +49,14 @@ public final class Rewriter implements Opcodes {
             TASK_CLASS = Pattern.compile("java/lang/Thread|java/util/TimerTask|java/util/concurrent/(ForkJoinTask|Recursive.*|FutureTask|CountedCompleter)|kotlin/jvm/internal/Lambda"),
             TASK_RUNS = Pattern.compile("run|call|get(As.*)?|accept|apply(As.*)?|test|invoke|compute|exec");
     private static final Pattern INPUT = Pattern.compile("net/minecraft/client/(MouseHandler\\.(onPress|onButton|onScroll|onMove|handleAccumulatedMovement)"
-            + "|KeyboardHandler\\.(keyPress|charTyped|textEditing|preedit\\w*)|Minecraft\\.(resizeDisplay|framebufferSizeChanged|resizeGui))");
+            + "|KeyboardHandler\\.(keyPress|charTyped|textEditing|preedit\\w*))");
     /** Where a mod learns who wrote to its socket. A packet it made itself names a place it was let to already. */
     private static final Pattern HEARD = Pattern.compile("java/net/DatagramPacket\\.get(Socket)?Address|java/nio/channels/DatagramChannel\\.receive");
     /**
      * Whole works of the game that a program may start and that start threads or read files of their own ({@link Guard#own}). A
      * Fabric event makes the one function that calls all its listeners anew at each new listener: made held, it would hold every mod's.
      */
-    private static final Pattern OWN = Pattern.compile("net/minecraft/client/(Minecraft\\.reloadResourcePacks|sounds/SoundEngine\\.(stopAll|reload))"
+    private static final Pattern OWN = Pattern.compile("net/minecraft/client/(Minecraft\\.(reloadResourcePacks|resizeDisplay|resizeGui|framebufferSizeChanged)|sounds/SoundEngine\\.(stopAll|reload))"
             + "|net/fabricmc/fabric/impl/base/event/ArrayBackedEvent\\.update");
     /** Where a window makes its widgets anew; the last one every window may have of its own. */
     private static final Pattern REBUILDS = Pattern.compile("(rebuildWidgets|repositionElements)\\(\\)V|(init|resize)\\((Lnet/minecraft/client/Minecraft;)?II\\)V");
@@ -426,8 +426,8 @@ public final class Rewriter implements Opcodes {
         outer.visitLabel(thrown);
         outer.visitFrame(F_NEW, locals.size(), locals.toArray(), 1, new Object[]{"java/lang/Throwable"});
         outer.visitVarInsn(ILOAD, entered);
-        if (before.equals("screen")) { // a key or a click: nobody above it would handle a refusal, and the game would end
-            outer.visitMethodInsn(INVOKESTATIC, GUARD, "refused", "(Ljava/lang/Throwable;I)V", false);
+        if (before.equals("screen") || before.equals("rebuild")) { // nobody above a key, a click or a layout would handle a refusal, and the game would end
+            outer.visitMethodInsn(INVOKESTATIC, GUARD, before.equals("screen") ? "refused" : "unlaid", "(Ljava/lang/Throwable;I)V", false);
             outer.visitInsn(RETURN);
         } else {
             outer.visitMethodInsn(INVOKESTATIC, GUARD, after, "(I)V", false);

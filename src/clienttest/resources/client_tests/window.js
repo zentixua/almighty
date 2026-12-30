@@ -15,6 +15,8 @@ const ready = (s) => first(() => s.init(mc, 400, 240), () => s.init(400, 240));
   // A window of the program's over the player's own, which the player's key then brings back.
   back: () => { const O = first(() => game('net.minecraft.client.gui.screens.options.OptionsScreen')), own = game.screen; game.show(first(() => new O(own, mc.options), () => new O(own, mc.options, true))); },
   resized: () => game.screen.commandEdit.setValue(words), // and then the window gets another size
+  // The program's own window, laid out anew by the scale it sets.
+  scaled: () => { game.show(make()); game.setting('guiScale', game.setting('guiScale') === 1 ? 2 : 1); },
   // Every widget of the player's window is made anew by it, and once more as the program ends.
   scale: () => game.setting('guiScale', game.setting('guiScale') === 1 ? 2 : 1),
   // The colour of the player's field is no word in it.

@@ -17,6 +17,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The box of a client program: its words, its parts, its limits. The test's thread is the client's. */
 final class BoxTest {
+    /** As on joining a server. */
+    @org.junit.jupiter.api.BeforeAll
+    static void warm() {
+        Box.warm();
+    }
+
     /** A program of the test, served as the frames of a game would, and what it said. */
     private static final class Run implements Box.Out {
         final List<String> emitted = new ArrayList<>(), logged = new ArrayList<>();
@@ -101,6 +107,12 @@ final class BoxTest {
                     BoxFunction f = (BoxFunction) args.get(0);
                     yield List.of(f.call(1), f.call(2));
                 }
+                case "cyclic" -> {
+                    List<Object> l = new ArrayList<>();
+                    l.add(l);
+                    yield CompletableFuture.completedFuture(l);
+                }
+                case "again" -> box.serve(1_000_000);
                 case "refuse" -> throw new IllegalArgumentException("not this one");
                 default -> null;
             };
@@ -309,7 +321,7 @@ final class BoxTest {
             if (i > 50) worst = Math.max(worst, took);
         }
         assertNull(r.box.ended());
-        assertTrue(r.emitted.size() <= 60, "20 a second go out: " + r.emitted.size());
+        assertTrue(r.emitted.size() + r.logged.size() <= 60, "20 a second go out, lines too: " + r.emitted.size() + " + " + r.logged.size());
         assertTrue(worst < 100_000_000, "one frame gave " + worst / 1e6 + " ms");
         assertEquals("0", r.emitted.get(0));
         ends("too long", "emit('x'.repeat(40000))");
@@ -373,5 +385,70 @@ final class BoxTest {
         assertEquals(new java.util.TreeSet<>(List.of("endive.invoke", w + "random_get", w + "environ_get", w + "environ_sizes_get", w + "clock_time_get",
                 w + "fd_close", w + "fd_fdstat_get", w + "fd_prestat_get", w + "fd_prestat_dir_name", w + "fd_read", w + "fd_seek", w + "fd_write",
                 w + "proc_exit")), names);
+    }
+
+    @Test
+    void whatIsNoValueHarmsItsProgramAlone() {
+        Probe[] p = probe();
+        assertEquals("\"nested too deep\"", withProbe("try { await probe.cyclic() } catch (e) { return e.message }", p).result());
+        Run r = withProbe("on('x', () => 0)", p);
+        r.until(() -> r.box.hears("x"));
+        List<Object> cyclic = new ArrayList<>();
+        cyclic.add(cyclic);
+        r.box.event("x", cyclic);
+        assertTrue(r.end().contains("nested too deep"), r.box.ended());
+        // An object let go meanwhile, answered to the game.
+        Run late = withProbe("const t = probe.fresh(); probe.keep(() => t); let n = 0; const i = setInterval(() => { for (let k = 0; k < 1000; k++) probe.fresh(); if (++n === 18) { clearInterval(i); emit(1) } }, 1)", p);
+        late.until(() -> !late.emitted.isEmpty());
+        assertNull(((BoxFunction) p[0].kept.get(0)).call());
+        assertTrue(late.box.ended().contains("let go"), late.box.ended());
+        // An answer forged past the box's own words.
+        for (String forged : new String[]{"{h: {}}", "{h: []}", "{i: {}}", "{i: [1, 2]}", "{f: null}", "{o: 1}"}) {
+            Run f = withProbe("probe.keep(() => 1); emit(1); setTimeout(() => { Object.prototype.toJSON = function () { return 'ret' in this ? {ret: " + forged + "} : this } }, 1)", p);
+            f.until(() -> !f.emitted.isEmpty());
+            for (int i = 0; i < 50; i++) f.box.serve(1_000_000);
+            assertNull(((BoxFunction) p[0].kept.get(0)).call(), forged);
+            assertTrue(f.box.ended() != null && f.box.ended().startsWith("error"), forged + ": " + f.box.ended());
+        }
+    }
+
+    @Test
+    void aProgramCannotForgeWhatIsRead() {
+        ends("error", "Object.prototype.toJSON = () => 0; probe.nop()", probe());
+        ends("error", "const deep = '['.repeat(300) + ']'.repeat(300); Object.prototype.toJSON = () => ({emit: deep}); emit(1)", probe());
+        assertEquals("true", withProbe("globalThis.String = () => '9'.repeat(400000); return probe.echo(1n) == 1", probe()).result());
+        ends("a BigInt over", "probe.echo(10n ** 2500n)", probe());
+    }
+
+    @Test
+    void aFunctionOnItsWayIsNotLetGo() {
+        Probe[] p = probe();
+        Run r = withProbe("const f = () => 7; probe.keep(() => 1); probe.nop(f); on('go', () => emit(probe.twice(f)))", p);
+        r.until(() -> r.box.running() && !p[0].kept.isEmpty());
+        BoxFunction other = (BoxFunction) p[0].kept.get(0);
+        for (int i = 0; i < 20; i++) {
+            System.gc();
+            int had = r.emitted.size();
+            r.box.event("go");
+            r.box.serve(1);
+            other.call();
+            long until = System.nanoTime() + 1_100_000_000L;
+            r.until(() -> r.emitted.size() > had || System.nanoTime() > until);
+            assertNull(r.box.ended());
+        }
+        assertEquals("[7,7]", r.emitted.get(0));
+    }
+
+    @Test
+    void aFrameWithinACallAnswersNothing() {
+        assertEquals("0", withProbe("return probe.again()", probe()).result());
+    }
+
+    @Test
+    void changesOfItsDataAreBounded() {
+        Run r = new Run("for (;;);");
+        JsonElement patch = JsonParser.parseString("{\"a\": \"" + "x".repeat(300_000) + "\"}");
+        for (int i = 0; i < 4; i++) r.box.patch(patch);
+        assertTrue(r.box.ended().contains("faster"), r.box.ended());
     }
 }

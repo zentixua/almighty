@@ -35,6 +35,10 @@ public final class Programs {
     /** After the player closed a program's window, how long it can open none. */
     static final long SHUT_MS = 2000;
     static final int MAX_LOG = 50;
+    /** Longest name, run id or {@code rev} of the server's: they go back in every message. */
+    static final int MAX_ID = 200;
+
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("almighty");
 
     private static final class Running implements Box.Out {
         final String name;
@@ -43,7 +47,7 @@ public final class Programs {
         final JsonElement id;
         final long since = System.currentTimeMillis();
         final JsonArray lines = new JsonArray();
-        final Map<String, Boolean> keys = new HashMap<>();
+        final Map<String, Key> keys = new HashMap<>();
         Box box;
         boolean told, tick;
         long frame = System.nanoTime(), shutUntil;
@@ -74,6 +78,18 @@ public final class Programs {
             emit(o);
         }
 
+        /** A one-time run keeps its lines for the answer. */
+        @Override
+        public boolean limited() {
+            return id == null;
+        }
+
+        /** A key is looked up once, as the program names it. */
+        @Override
+        public void hears(String event) {
+            if (event.startsWith("key:")) keys.put(event, new Key(code(event.substring(4))));
+        }
+
         void state(String state, String reason) {
             JsonObject o = new JsonObject();
             o.addProperty("name", name);
@@ -97,6 +113,15 @@ public final class Programs {
         }
     }
 
+    private static final class Key {
+        final int code;
+        boolean down;
+
+        Key(int code) {
+            this.code = code;
+        }
+    }
+
     /** Kept programs by name, then one-time runs under names of their own. */
     private static final Map<String, Running> ALL = new LinkedHashMap<>();
     /** Windows a program opened, and whose they are. */
@@ -104,7 +129,7 @@ public final class Programs {
     private static Consumer<String> send = m -> { };
     /** The window of a program that was open at the last frame. */
     private static Screen window;
-    private static boolean escape;
+    private static boolean escape, escaped, framing;
     private static long lastFrame = System.nanoTime();
     private static int turn;
 
@@ -136,6 +161,7 @@ public final class Programs {
     public static void receive(UiProtocol.Message m) {
         if (!allowed()) return;
         String name = m.string("name"), code = m.string("code");
+        for (String key : new String[]{"name", "id", "rev"}) if (m.body().has(key) && m.body().get(key).toString().length() > MAX_ID) return;
         switch (m.type()) {
             case UiProtocol.PROGRAM_PUT -> {
                 if (name == null || code == null) return;
@@ -164,8 +190,8 @@ public final class Programs {
             ended(r, "error: " + MAX + " programs run on this client already");
             return;
         }
-        ALL.put(r.name, r);
         r.box = new Box(r.id == null ? r.name : "run", code, data, BoxParts.ALL, r);
+        ALL.put(r.name, r);
     }
 
     private static void ended(Running r, String why) {
@@ -210,12 +236,16 @@ public final class Programs {
         for (Running r : ALL.values()) r.tick = true;
     }
 
-    /** A screen is about to open (the loader's event, inside the game's own call to open it). */
+    /** A screen opens, or is laid out anew after a resize (the loader's event, inside the game's own call): whose it is stays. */
     public static void opening(Screen screen) {
         Box by = Box.active();
         Running r = by == null ? null : of(by);
-        if (r == null) WINDOWS.remove(screen);
-        else WINDOWS.put(screen, r);
+        if (r != null && screen != null) WINDOWS.putIfAbsent(screen, r);
+    }
+
+    /** Esc was pressed in a screen (the loader's event before the screen hears of it): a tap shorter than a frame counts too. */
+    public static void escapePressed() {
+        escaped = true;
     }
 
     private static Running of(Box box) {
@@ -225,10 +255,23 @@ public final class Programs {
 
     /** Once a frame, before anything is drawn: keys, windows, then the programs' share of this frame. */
     public static void frame() {
+        // The game draws a frame of its own within some calls: the programs wait for the outer one.
+        if (framing) return;
+        ua.zentix.almighty.diagnose.Profile.FRAMES.next();
+        framing = true;
+        try {
+            serve();
+        } finally {
+            framing = false;
+        }
+    }
+
+    private static void serve() {
         long now = System.nanoTime(), took = now - lastFrame;
         lastFrame = now;
-        boolean down = ClientMc.escapeDown(), pressed = down && !escape;
+        boolean down = ClientMc.escapeDown(), pressed = escaped || down && !escape;
         escape = down;
+        escaped = false;
         if (ALL.isEmpty()) return;
         windows(pressed);
         List<Running> all = new ArrayList<>(ALL.values());
@@ -239,9 +282,15 @@ public final class Programs {
             Running r = all.get((turn + i) % all.size());
             // A program can end another's box only through the game; then it is gone from the list already.
             if (ALL.get(r.name) != r) continue;
-            events(r, now);
-            left -= r.box.serve(Math.max(left / (all.size() - i), 100_000));
-            report(r);
+            try {
+                events(r, now);
+                left -= r.box.serve(Math.max(left / (all.size() - i), 100_000));
+                report(r);
+            } catch (RuntimeException | LinkageError | StackOverflowError e) {
+                // Whatever it is, it is this program's alone: the game goes on without it.
+                LOG.warn("Almighty: program {} ended with an error of its host", r.name, e);
+                stop(r.name, "error: " + e);
+            }
         }
     }
 
@@ -268,13 +317,14 @@ public final class Programs {
     private static void events(Running r, long now) {
         // Only the keys a program named, and only in the world: what the player types anywhere is none of its business.
         boolean world = ClientMc.screen(Minecraft.getInstance()) == null;
-        for (String e : r.box.events()) {
-            if (!e.startsWith("key:")) continue;
-            boolean down = world && down(e.substring(4));
-            if (Boolean.TRUE.equals(r.keys.put(e, down)) || !down) continue;
+        for (Map.Entry<String, Key> e : r.keys.entrySet()) {
+            Key k = e.getValue();
+            boolean was = k.down;
+            k.down = world && ClientMc.keyDown(k.code);
+            if (was || !k.down) continue;
             // The player's own hand asks for it: it may open a window again.
             r.shutUntil = 0;
-            r.box.event(e);
+            r.box.event(e.getKey());
         }
         if (!r.box.rested()) return;
         if (r.tick && r.box.hears("tick")) r.box.event("tick");
@@ -283,14 +333,19 @@ public final class Programs {
         r.frame = now;
     }
 
-    /** Whether this key is held: {@code G}, {@code F6}, {@code SPACE}, {@code LEFT_SHIFT}, {@code KEYPAD_1}, as the game names its keys. */
-    private static boolean down(String key) {
-        try {
-            InputConstants.Key k = InputConstants.getKey("key.keyboard." + key.toLowerCase(java.util.Locale.ROOT).replace('_', '.'));
-            return ClientMc.keyDown(k.getValue());
-        } catch (IllegalArgumentException e) {
-            return false;
+    /** The key of this name: {@code G}, {@code F6}, {@code SPACE}, {@code LEFT_SHIFT}, {@code KEYPAD_1}, as the game names its keys. */
+    private static int code(String key) {
+        if (key.equals("ESCAPE")) throw new IllegalArgumentException("Esc is the player's: it closes your window; on('close') tells you");
+        // A name, never a number: the game takes any number for a key, there or not.
+        if (key.matches("[A-Z0-9]|[A-Z][A-Z0-9_]{1,30}")) {
+            try {
+                int code = InputConstants.getKey("key.keyboard." + key.toLowerCase(java.util.Locale.ROOT).replace('_', '.')).getValue();
+                if (code > 0) return code;
+            } catch (IllegalArgumentException e) {
+                // Said below.
+            }
         }
+        throw new IllegalArgumentException("no key " + key + ": name it as G, F6, SPACE, LEFT_SHIFT or KEYPAD_1");
     }
 
     private static void report(Running r) {

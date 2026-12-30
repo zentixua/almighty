@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -142,10 +141,12 @@ class UiProtocolTest {
     }
 
     @Test
-    void deepNestingIsRefused() {
+    void deepNestingIsRefused() throws Exception {
         for (String open : new String[]{"[", "{\"a\":"}) {
             assertThrows(UiProtocol.Malformed.class, () -> UiProtocol.parse("{\"type\":\"program.event\",\"event\":" + open.repeat(1000)));
         }
-        assertFalse(UiProtocol.tooDeep("[\"" + "[\\\"".repeat(1000) + "\"]"), "brackets in a string are text");
+        assertThrows(UiProtocol.Malformed.class, () -> UiProtocol.parse("{'\"':1,\"type\":\"a\",\"event\":" + "[".repeat(1000) + "]".repeat(1000) + "}"),
+                "nothing the parser reads otherwise than the count does");
+        assertEquals("a", UiProtocol.parse("{\"type\":\"a\",\"b\":\"" + "[\\\"".repeat(1000) + "\"}").type(), "brackets in a string are text");
     }
 }

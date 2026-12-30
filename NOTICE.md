@@ -16,3 +16,9 @@ later version ([LICENSE.LGPL-3.0](LICENSE.LGPL-3.0)).
   read there. Almighty's source, this folder included, is at <https://github.com/zentixua/almighty>.
 
 Almighty is not affiliated with or endorsed by the Baritone project.
+
+## QuickJs4J, Endive and QuickJS
+
+The jar carries, unchanged, [QuickJs4J](https://github.com/roastedroot/quickjs4j) 0.2.0 and
+[Endive](https://github.com/bytecodealliance/endive) 1.3.0 (Apache License 2.0), and in QuickJs4J the QuickJS engine (MIT
+License). They run the game master's programs on players' clients.

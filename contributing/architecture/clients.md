@@ -17,8 +17,8 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
   `Box.serve`, once a frame, before anything is drawn. The game waits at most 0.2 ms for the next question, so a program that
   only computes costs it nothing, and one that asks a lot goes on in the next frame. The other direction, a function of the
   program the game waits for (`BoxFunction.call`), is the only wait that can be long, so it is counted.
-- **Limits.** A turn computes for 2 s at most; its waits do not count. Together the programs get a fifth of a frame's time, 1 to
-  10 ms. Functions the game waits for: 2 s at once, a quarter of the time lasting. 20 events a second go out. At most 16
+- **Limits.** A turn computes for 2 s at most; the processor counts it, waits do not. Together the programs get a fifth of a frame's time, 1 to
+  10 ms. Functions the game waits for: 2 s at once, a quarter of the time lasting. 20 events and log lines a second go out. At most 16
   programs. The one past a limit ends, with the reason in `program.state`; an uncaught error ends a program too, with its own lines.
 - **One run for life.** A run of the engine for each turn leaves about 1.8 KB behind, and 16 MiB were full after 8,700 to
   14,388 turns. So a program is one run that asks for its turns. What crosses between Java and the box is let go as well: an
@@ -33,7 +33,7 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
 - **The player's say**: `programs.from_servers` in `almighty-client.toml`. Off, the client's `hello` leaves out `program` and
   everything ends. The pause menu lists what runs, each with a Stop (`ProgramsScreen`).
 - **Messages in pieces.** A payload holds 8192 characters; a longer message travels in several (`UiProtocol.pieces`, `Pieces`), up to
-  1 MiB to a client and 256 KiB to the server. Nesting over 100 deep is refused before it is parsed: Gson writes and copies by recursion.
+  1 MiB to a client and 256 KiB to the server. `UiProtocol.json` reads both directions strictly and refuses nesting over 100 deep: Gson writes and copies by recursion.
 - **Tests.** `BoxTest` has every promise of the box, without the game. `tools/client/programs.py` runs the hostile programs of
   `tools/client/attacks/` on a real client in CI, beside a witness program that measures its frames. An attack of your part is one
   more file there; its first comments say how it must end.
@@ -72,6 +72,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **Tests**: `GuardTest` (the rewriting, on a class like a mod's); `src/clienttest`, a mod that runs programs beside the packaged jar
   with its Groovy, on a real client of every node in CI (`scripts/check_dev_runs.sh <node> tests`): what must work, what must be
   refused, and from outside the game's folder and a port nobody may knock on. An attack is a line `refused('name', () => ...)`.
+
 
 ## The server's side
 

@@ -362,7 +362,9 @@ public final class GmMindGameTests {
                     && own.getAsJsonArray("dropped").toString().equals("[\"observe.players\"]"), "own_turns names the dropped node: " + own);
             String token = null;
             for (JsonElement e : GmGameTests.now(as(gm, GM, "host.minds", "{}")).getAsJsonObject().getAsJsonArray("minds")) {
-                if (e.getAsJsonObject().get("name").getAsString().equals(name)) token = e.getAsJsonObject().get("token").getAsString();
+                if (!e.getAsJsonObject().get("name").getAsString().equals(name)) continue;
+                token = e.getAsJsonObject().get("token").getAsString();
+                check(e.getAsJsonObject().get("opened").getAsLong() > 0, "and when it was opened, which tells it from an earlier mind of its name");
             }
             check(token != null, "host.minds gives the host the mind's token");
             check(name.equals(gm.minds().authenticate("Bearer " + token)), "the token is the mind's");

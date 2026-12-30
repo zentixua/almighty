@@ -3,6 +3,7 @@
 // max_live, the hourly budget, the provider's limit, crash recovery, options of a mind's session).
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -11,7 +12,7 @@ import { serveControl } from '../src/control.js';
 import { defaults, type Config } from '../src/config.js';
 import { Host, type Boxes } from '../src/host.js';
 import { timing } from '../src/mind.js';
-import type { BoxStart, Egress } from '../src/box.js';
+import { boxProcesses, RUNNER, type BoxStart, type Egress } from '../src/box.js';
 import type { Delivery, MindInfo, Stop } from '../src/protocol.js';
 import { Relay } from '../src/relay.js';
 import { Store } from '../src/state.js';
@@ -249,6 +250,58 @@ test('restart: unacked deliveries come back from the mod, the session resumes by
   await waitFor(() => bridge.of('host.ack').length === 1, 'ack after the resumed turn');
   assert.deepEqual(second.store.s.minds.alex.lost, [], 'the notice was read');
   await second.stopAll();
+});
+
+test('another world: a mind opened under the name of an earlier one does not go on with its conversation', async () => {
+  const first = await setup({ minds: [info('alex', { opened: 1 })] });
+  first.bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => first.bridge.of('host.session').length === 1, 'session');
+  await first.halt();
+
+  // The same world: the session goes on, also when the mod did not hear of it before the end.
+  const again = await setup({ bridge: first.bridge, dir: first.dir });
+  first.bridge.push(line('alex', 'd2', 'still there?'));
+  await waitFor(() => again.claude.last('alex')?.seen.length >= 1, 'line');
+  assert.equal(again.claude.last('alex').options.resume, first.claude.last('alex').sessionId);
+  await again.halt();
+
+  first.bridge.minds = [info('alex', { opened: 2 })];
+  const other = await setup({ bridge: first.bridge, dir: first.dir });
+  first.bridge.push(line('alex', 'd3', 'a new map'));
+  await waitFor(() => other.claude.last('alex')?.seen.length >= 1, 'line in the new world');
+  assert.equal(other.claude.last('alex').options.resume, undefined);
+  await other.stopAll();
+});
+
+test('another world while the host runs: a line there is read though it carries the id of one read before', async () => {
+  const { bridge, claude, stopAll } = await setup({ minds: [info('alex', { opened: 1 })] });
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'read');
+  bridge.push({ kind: 'close', mind: 'alex' }, { kind: 'open', ...info('alex', { opened: 2 }) }, line('alex', 'd1', 'a new map'));
+  await waitFor(() => claude.last('alex')?.seen.some(s => s.text.includes('a new map')), 'read in the new world too');
+  await stopAll();
+});
+
+test('back in an earlier world: a mind resumes its session, and what that had cost is not spent again', async () => {
+  const first = await setup({ minds: [info('alex', { opened: 1 })] });
+  first.bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => first.store.s.minds.alex?.cost_total !== undefined && first.store.s.minds.alex.cost_total > 0, 'a turn paid');
+  const session = first.claude.last('alex').sessionId;
+  await first.halt();
+
+  first.bridge.minds = [];   // another world: nobody has spoken there yet
+  const away = await setup({ bridge: first.bridge, dir: first.dir });
+  await waitFor(() => away.store.s.minds.alex === undefined, 'closed there');
+  await away.halt();
+
+  first.bridge.minds = [info('alex', { opened: 1, session_id: session })];
+  const back = await setup({ bridge: first.bridge, dir: first.dir });
+  first.bridge.push(line('alex', 'd2', 'back again'));
+  await waitFor(() => first.bridge.of('host.ack').some(x => x.delivery === 'd2'), 'answered');
+  assert.equal(back.claude.last('alex').options.resume, session);
+  await back.stopAll();
+  const spent = first.bridge.of('host.report').reduce((s, r) => s + r.spend_usd, 0);
+  assert.ok(Math.abs(spent - 0.02) < 1e-9, `2 turns at 0.01, reported ${spent}`);
 });
 
 test('a delivery the mind already holds is not handed over twice; one acked here is acked again', async () => {
@@ -1241,12 +1294,88 @@ test('new powers restart the mind once idle in its new shape; egress is reported
   fs.chmodSync(path.join(root, 'work', 'shut'), 0o500);
   fs.chmodSync(path.join(root, 'claude', 'projects'), 0o500);
   bridge.push({ kind: 'close', mind: 'alex' });
-  await waitFor(() => !fs.existsSync(root), 'workspace removed', 6000);
+  await waitFor(() => fs.readdirSync(path.join(dir, 'minds')).length === 0, 'workspace removed', 6000);
   // What the mind thought outlives it (game 29.12: the first world's transcripts were gone when they were needed).
   const kept = fs.readdirSync(path.join(dir, 'transcripts'));
   assert.equal(kept.length, 1);
   assert.match(kept[0], /^alex-20/);
   assert.equal(fs.readFileSync(path.join(dir, 'transcripts', kept[0], 'w', 's1.jsonl'), 'utf8'), 'said');
+  await stopAll();
+});
+
+test('a mind opened under the name of a closed one gets a folder of its own, however the earlier one closed', async () => {
+  const work = (dir: string) => path.join(dir, 'minds', 'alex', 'work');
+  const spoke = async (s: Awaited<ReturnType<typeof setup>>, id: string) => {
+    s.bridge.push(line('alex', id, 'hi'));
+    await waitFor(() => s.bridge.of('host.ack').some(x => x.delivery === id), id);
+  };
+  const leave = (dir: string, whose: string) => {
+    fs.writeFileSync(path.join(work(dir), whose), whose);
+    const said = path.join(dir, 'minds', 'alex', 'claude', 'projects', 'w');
+    fs.mkdirSync(said, { recursive: true });
+    fs.writeFileSync(path.join(said, whose), whose);
+  };
+  const { boxes } = fakeBoxes();
+  const powers = ['workspace'];
+  const first = await setup({ boxes, minds: [info('alex', { opened: 1, powers })] });
+  const { bridge, dir } = first;
+  await spoke(first, 'd1');
+  leave(dir, 'one');
+
+  // Closed and opened again at once.
+  bridge.push({ kind: 'close', mind: 'alex' }, { kind: 'open', ...info('alex', { opened: 2, powers }) });
+  await spoke(first, 'd2');
+  assert.deepEqual(fs.readdirSync(work(dir)), []);
+  leave(dir, 'two');
+
+  // Another world while the host runs: it hears of the new mind from the list, never of a close.
+  bridge.minds = [info('alex', { opened: 3, powers })];
+  await gap(bridge);
+  await spoke(first, 'd3');
+  assert.deepEqual(fs.readdirSync(work(dir)), []);
+  leave(dir, 'three');
+
+  // Another world while the host is away.
+  bridge.minds = [info('alex', { opened: 4, powers })];
+  await first.halt();
+  const second = await setup({ boxes, bridge, dir });
+  await spoke(second, 'd4');
+  assert.deepEqual(fs.readdirSync(work(dir)), []);
+  leave(dir, 'four');
+
+  // The same mind keeps its folder over a restart.
+  await second.halt();
+  const third = await setup({ boxes, bridge, dir });
+  await spoke(third, 'd5');
+  assert.deepEqual(fs.readdirSync(work(dir)), ['four']);
+
+  // The folders set aside go, those a host left behind too, and each mind's transcripts are kept on their own.
+  await waitFor(() => fs.readdirSync(path.join(dir, 'minds')).length === 1, 'set aside and removed', 6000);
+  const kept = fs.readdirSync(path.join(dir, 'transcripts')).map(t => fs.readdirSync(path.join(dir, 'transcripts', t, 'w')).join());
+  assert.deepEqual(kept.sort(), ['one', 'three', 'two']);
+  await third.stopAll();
+});
+
+test('a folder set aside waits for its box to end, also when the minds are read again meanwhile', { skip: !fs.existsSync('/proc/self') }, async () => {
+  const { boxes } = fakeBoxes();
+  const { bridge, dir, stopAll } = await setup({ boxes, minds: [info('alex', { opened: 1, powers: ['workspace'] })] });
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'first turn');
+  const minds = path.join(dir, 'minds');
+  // Told as a box's runner is: by its script and its spec file.
+  const runner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', RUNNER, path.join(fs.realpathSync(minds), 'alex', 'box.json')]);
+  try {
+    await waitFor(() => boxProcesses(path.join(minds, 'alex')).length > 0, 'the box runs');
+    bridge.minds = [];
+    await gap(bridge);   // another world: closed there
+    await waitFor(() => fs.readdirSync(minds)[0]?.startsWith('alex.'), 'set aside', 5000);
+    await gap(bridge);   // and the list read once more
+    await new Promise(r => setTimeout(r, 1500));
+    assert.equal(fs.readdirSync(minds).length, 1, 'its box still runs');
+  } finally {
+    runner.kill('SIGKILL');
+  }
+  await waitFor(() => fs.readdirSync(minds).length === 0, 'removed once it ended', 6000);
   await stopAll();
 });
 

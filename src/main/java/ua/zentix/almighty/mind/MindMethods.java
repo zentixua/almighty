@@ -395,7 +395,8 @@ public final class MindMethods {
     /**
      * Only the mind's opener changes or closes it, or someone who may act on others' work ({@code undo.any}). A change
      * says what the mind does with its owner's rights, so the opener makes it only for that same person ({@code for}, P1),
-     * never on the words of another it serves (#793); closing one's own helper only ends work, as a scope stop does.
+     * never on the words of another it serves (#793). A close stops the mind's tree, so it asks whose that is as {@code
+     * scope.stop} does (#755): a mind closes any helper of its own; an agent without one, unasked or for its person.
      */
     private static void mayChange(GmServer gm, Args a, String name, boolean close) throws RpcException {
         Caller c = a.caller();
@@ -404,7 +405,7 @@ public final class MindMethods {
         if (opener == null) throw RpcException.notFound("No mind " + name);
         String why = "mind " + name + " was opened by " + opener;
         if (opener.equals(c.principal())) {
-            if (close) return;
+            if (close && (c.mind() != null || c.requester() == null || c.requester().equals(gm.minds().person(name)))) return;
             // Everyone who asked, not whom the call is recorded as (the weakest of them): a stronger one's words are not its owner's.
             UUID owner = gm.minds().person(name);
             List<Gate.Actor> asked = c.acts();

@@ -100,7 +100,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ([Whose words a file holds](../features/memory.md#whose-words-a-file-holds)).
 - A companion belongs to one player: two players whose names read alike no longer share one, and a player who changes
   their name keeps theirs. A helper mind's brief and settings are changed only for the player it works for, or by someone
-  with rights over others' work.
+  with rights over others' work; a player's request closes a game's mind under the same rule.
 - "Forget everything about me" also finds files that were removed but not erased. If files of an older version still lie
   in the world's folder, the server log names it at start and the game master says so instead of "no such file"; what to
   do with several maps is in [Before you update](../install/updating.md#before-you-update).

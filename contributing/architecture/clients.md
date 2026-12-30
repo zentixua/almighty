@@ -22,8 +22,11 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
   programs. The one past a limit ends, with the reason in `program.state`; an uncaught error ends a program too, with its own lines.
 - **One run for life.** A run of the engine for each turn leaves about 1.8 KB behind, and 16 MiB were full after 8,700 to
   14,388 turns. So a program is one run that asks for its turns. What crosses between Java and the box is let go as well: an
-  object once 16,384 others were used since, a function once Java's garbage collector took it. The engine has no
-  `FinalizationRegistry`, hence the count.
+  object once 8192 others were used since, a function once Java's garbage collector took it. The engine has neither
+  `FinalizationRegistry` nor `WeakRef`, hence the count: a listener that gets an object with every frame fills it within seconds, so all of them
+  must fit beside the program's own (`BoxTest.theObjectsOfEveryFrameFit`).
+- **Out of memory** the engine has none left for an error either: it throws `null`, or its run just ends. Java sees that the memory is full
+  and says so (`Box.reason`).
 - **The host** (`Programs`): starts, feeds and ends boxes as `program.*` messages say. A `put` replaces what runs under its name,
   whatever its `rev`. All of it ends with the connection, and each part's `close` puts back what it changed. The engine starts at
   joining, off the render thread: cold, it takes up to 2 s.

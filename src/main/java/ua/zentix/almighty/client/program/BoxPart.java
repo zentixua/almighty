@@ -30,7 +30,7 @@ public interface BoxPart extends AutoCloseable {
     /**
      * Its JavaScript side, run before the program: the body of a function with one parameter, {@code call}, whose result
      * becomes the global object. {@code call(op, ...args)} asks {@link #call}; {@code call.wrap = handle => object} says
-     * what the program sees of this part's handles (a Proxy, say). Empty: {@code name.fn(...args)} is {@code call('fn', ...args)}.
+     * what the program sees of this part's handles (a Proxy, say), {@code call.Handle}, their class, may be replaced by one that extends it. Empty: {@code name.fn(...args)} is {@code call('fn', ...args)}.
      * It shares the box with the program, which can change it: what must hold is checked in {@link #call}.
      */
     String js();

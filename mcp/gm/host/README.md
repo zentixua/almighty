@@ -44,8 +44,8 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   bridge's `/mcp` with the mind's own token from the mod, so every call it and its subagents make is the mind's,
   with the mind's rights. Each subagent's bridge calls act in a scope of its own (`subscopes.ts`, the SDK's hooks):
   at its start the host fixes `<mind's current scope>/<type>-<first 8 of its id>` (at the depth limit it shares the
-  current one), stamps `scope` on each of its `mcp__almighty__*` calls (replacing one the model gave), and when the
-  mind stops it (`TaskStop`) stops that scope as the mind, so its jobs, rules and bots end with it. A subagent's raw
+  current one), stamps `scope` on each of its `mcp__almighty__*` calls (replacing one the model gave), and when it
+  is stopped (by the mind, the budget or an interrupt) stops that scope as the mind, so its jobs, rules and bots end with it. A subagent's raw
   `curl` to `/rpc` is not stamped. Its system prompt is Claude Code's own with the mod's base instruction and the mind's brief
   appended (`systemPrompt` preset, not recorded, so a new base or brief applies to the next start).
 - **Deliveries.** A person's line goes in as human input (`origin: {kind: "human"}`); a note from a rule, another
@@ -61,8 +61,10 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   anything does (the mod's `touching`): `[player Alex · via chat · 10:02:15 · delivery d7 · in: scope
   mind:raid-host/raid (paused), claim raid-join→raid-host] text`, and before it where they stood and what their
   crosshair was on (`at 12 64 -30 minecraft:overworld · looking at minecraft:chest 13 64 -31`).
-  The host acks a delivery (`host.ack`) when the
-  result of the turn that read it arrives: the result names the uuid of every message its turn read, notes too. When
+  The host acks a delivery (`host.ack`) with
+  the turn that read it: Claude Code says of every message when a turn took it and when it is done with
+  (`command_lifecycle`), and the turn is over once its result is here and nothing it read is open. A Claude Code that
+  does not say it is told in `host.jsonl` (`no_message_frames`); there each result's own list says what its turn read. When
   `now` cannot move the call cleanly (a note was queued first, the call had just ended), Claude Code cuts the turn
   off: that turn acks nothing, the line gets a turn of its own, and a short host note then sends the mind back to the
   unfinished request, which is acked by the turn that read that note. A turn that read one person's line alone sends
@@ -71,8 +73,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   mod then tells the person the mind did not answer). A delivery handed over twice (a redelivery while the mind still
   holds it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit,
   overload) acks nothing: Claude Code keeps what it read, so after a pause one short host note starts the turn again
-  and the next turn that runs takes the delivery by position (handing it over again added a copy per retry, game
-  08.12). A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
+  and that note's turn takes the delivery (handing it over again added a copy per retry, game 08.12). A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
   or comes back from the mod after a restart.
 - **Stop.** A `stop` item comes after the mod has fenced the mind's scopes and turned their work off. The host
   interrupts the running turn, calls `stopTask` for every live background task (a task stopped this way does not
@@ -120,8 +121,8 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   | no box can be built | anything | Almighty's tools, subagents, skills; with `web`, WebSearch (it runs at the model provider, so it reaches no host). Not WebFetch. The mod hears `host.limit workspace` once, with the reason and the fix, and each mind's instruction says why |
   | `isolation = "none"` (the owner's choice) | `engine` | the full toolset without a box: host access as this user, which is what `engine` already means |
 
-  Always denied, each for its reason: `CronCreate`, `CronDelete`, `CronList`, `ScheduleWakeup` (a durable timer is a
-  mod rule; these die with the process), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile` (they act on
+  Always denied, each for its reason: `ScheduleWakeup`, with the cron tools and `/loop`
+  (`CLAUDE_CODE_DISABLE_CRON`; a durable timer is a mod rule, these die with the process), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile` (they act on
   a claude.ai account or a desktop the server does not own), the `schedule` skill for the same reason, `AskUserQuestion` (nobody answers it; people are reached
   with `say`), `ListAgents` (minds reach each other through the mod; `SendMessage` goes to a mind's own subagents only,
   and messages from the user's other Claude Code sessions are refused). A subagent runs in the mind's process or a

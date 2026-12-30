@@ -176,7 +176,10 @@ public final class ScriptJob extends Job {
             if (w != null && w.stopped) throw new ScriptCalls.Stopped();
             if (!held) return;
             try {
-                Thread.sleep(50);
+                ScriptWorkers.idle(() -> {
+                    Thread.sleep(50);
+                    return null;
+                });
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new ScriptCalls.Stopped();
@@ -233,7 +236,7 @@ public final class ScriptJob extends Job {
             if (worker != null) out.addProperty("ms", Math.round((System.nanoTime() - started) / 1e4) / 100.0);
             ScriptWorkers.Worker w = worker;
             if (w != null && w.abandoned) out.addProperty("abandoned", "its thread did not stop and was given up; it keeps a script slot until its Java call returns");
-            if (worker == null && !state().finished()) out.addProperty("waiting", "every script slot (scripts.threads) is in use");
+            if (worker == null && !state().finished()) out.addProperty("waiting", "every script slot (scripts.threads) is taken by a script that computes");
         }
         if (syncMaxNanos > 0) out.addProperty("sync_ms_max", Math.round(syncMaxNanos / 1e4) / 100.0);
         Journal.Change c = change;

@@ -165,7 +165,10 @@ public final class Dispatch {
         return delivery.of(caller, params);
     }
 
-    /** What a call's {@code for} means, settled before anything else reads it. Returns the parameters to run with. */
+    /**
+     * What a call's {@code for} means and which text a script's {@code path} names, settled before anything else reads
+     * them. Returns the parameters to run with.
+     */
     @FunctionalInterface
     public interface Binder {
         JsonObject bind(Caller caller, String method, JsonObject params) throws RpcException;
@@ -222,8 +225,10 @@ public final class Dispatch {
 
     /** {@code params} as listeners see them: {@link #UNHEARD} values replaced by their length. */
     static JsonObject heard(String method, JsonObject params) {
-        java.util.Set<String> hidden = UNHEARD.get(method);
-        if (hidden == null || params == null || hidden.stream().noneMatch(params::has)) return params;
+        if (params == null) return null;
+        // A script read from a file: its path and version say which text ran, and the file's history keeps it.
+        java.util.Set<String> hidden = method.equals("script") && params.has("path") ? java.util.Set.of("code") : UNHEARD.get(method);
+        if (hidden == null || hidden.stream().noneMatch(params::has)) return params;
         JsonObject out = params.deepCopy();
         for (String k : hidden) {
             if (out.get(k) instanceof com.google.gson.JsonPrimitive v && v.isString()) {

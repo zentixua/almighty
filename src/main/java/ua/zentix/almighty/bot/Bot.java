@@ -547,7 +547,7 @@ public final class Bot {
     }
 
     /**
-     * Acknowledge a teleport once the destination chunk is ready: acknowledgment moves the player
+     * Acknowledge a teleport once the destination's chunks are ready: acknowledgment moves the player
      * ({@code absMoveTo}), and NeoForge teleports load the destination chunk immediately. This occurs when a bot
      * logs in at a distant saved position (login teleport is acknowledged after adding it to the world);
      * a client loading the world also replies later. The player ticket loads the chunk.
@@ -555,7 +555,8 @@ public final class Bot {
     private void acceptTeleport() {
         if (!teleportPending) return;
         ServerPlayer p = player();
-        if (Mc.level(p).getChunkSource().getChunkNow(p.getBlockX() >> 4, p.getBlockZ() >> 4) == null) return;
+        // Not only the chunk under its middle: from 26.3 the server checks the whole box for collisions as it moves the player.
+        if (!Controls.ready(p)) return;
         teleportPending = false;
         // A client in a new place looks for the ground anew. The server's player still names the block it stood on before,
         // and the next step of its physics would read that place, whose chunk nothing keeps here (#778).

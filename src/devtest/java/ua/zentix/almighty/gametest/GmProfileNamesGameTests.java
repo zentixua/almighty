@@ -308,6 +308,58 @@ public final class GmProfileNamesGameTests {
         });
     }
 
+    /**
+     * A long call (parsed off the server thread) an admin allowed waits for its name; the admin stops being one meanwhile: it is
+     * decided anew by the rights they have then, so nothing of it runs, and nobody is asked a second time.
+     */
+    @GameTest(template = "floor", batch = "gm_names_allowed_lost", timeoutTicks = LONG)
+    public static void aLongAllowedCallIsDecidedByTheRightsOfThen(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var before = gm.policies().current();
+        Mojang asking = new Mojang(h, true);
+        ua.zentix.almighty.platform.Mc.profileCache(gm.server()).add(profile("known_x"));
+        var admin = GmGameTests.player(h, "names-admin2", UUID.randomUUID());
+        var guest = GmGameTests.player(h, "names-guest3", UUID.randomUUID());
+        ua.zentix.almighty.policy.Confirmations.Pending p = null;
+        gm.decisions().confirmations().forgetHourForTests();
+        gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\"\nidentity = \"proxy\"\nowners = [\"" + UUID.randomUUID() + "\"]\n[safety]\nask_admin = [\"server.admin\"]"));
+        Gt.op(gm.server(), admin.getGameProfile(), 3);
+        ua.zentix.almighty.policy.Nodes.refresh(gm.server());
+        String ticket = GmConfirmGameTests.ticket(h, gm, guest, "let my friend in");
+        try {
+            gm.dispatch().invoke(AGENT, "command", params("{\"commands\": [\"tag @s add gm_names_lost\", \"whitelist add known_x\", \"say " + "a long line ".repeat(100) + "\"], \"for\": \"" + ticket + "\"}")).join();
+        } catch (CompletionException e) {
+            p = gm.decisions().confirmations().get(((RpcException) e.getCause()).details().get("id").getAsString());
+        }
+        asking.close();
+        check(p != null && p.pages > 1, "asked: " + p);
+        var asked = p;
+        Mojang answering = new Mojang(h, true);
+        answering.silent = true;
+        int waiting = gm.decisions().confirmations().waiting().size();
+        gm.decisions().decide(p.nonce(), admin, true);
+        Runnable end = () -> allowedEnds(h, gm, before, admin, List.of(guest));
+        h.runAtTickTime(LONG - 1, end);
+        boolean[] taken = {false};
+        when(h, answering, () -> {
+            if (!taken[0] && answering.asked.size() == 1) {
+                taken[0] = true;
+                Gt.deop(gm.server(), admin.getGameProfile());
+                ua.zentix.almighty.policy.Nodes.refresh(gm.server());
+                answering.answers.countDown();
+            }
+            return asked.state() == DONE || asked.state() == FAILED || asked.state() == ASKED_AGAIN;
+        }, () -> {
+            String said = asked.describe().toString();
+            int now = gm.decisions().confirmations().waiting().size();
+            boolean tagged = ua.zentix.almighty.platform.Mc.tags(guest).contains("gm_names_lost");
+            end.run();
+            check(taken[0] && asked.state() == FAILED, "refused: " + said);
+            check(whitelisted(h).isEmpty() && !tagged, "nothing ran: " + whitelisted(h) + said);
+            check(now == waiting - 1, "no second question: " + waiting + " " + now);
+        });
+    }
+
     private static void allowedEnds(GameTestHelper h, GmServer gm, ua.zentix.almighty.policy.Policy before,
                                     net.minecraft.server.level.ServerPlayer admin, List<net.minecraft.server.level.ServerPlayer> guests) {
         Gt.deop(gm.server(), admin.getGameProfile());

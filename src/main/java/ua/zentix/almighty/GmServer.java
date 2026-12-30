@@ -110,8 +110,9 @@ public final class GmServer {
     private final ua.zentix.almighty.audit.HistoryUndo historyUndo;
     private final ua.zentix.almighty.audit.Undo undo;
     private final ua.zentix.almighty.documents.DocumentChanges documents;
-    /** Box holds and the global lane (VISION V22): requests never silently overwrite each other. */
+    /** Requests never silently overwrite each other: whose work holds which box, and settings the whole server shares. */
     private final ua.zentix.almighty.world.Consistency consistency;
+    private final ua.zentix.almighty.world.GlobalChanges globalChanges;
     private final Policies policies;
     private final Gate gate;
     private final Decisions decisions;
@@ -221,8 +222,9 @@ public final class GmServer {
             return level != null && claims.claimed(level, Mc.chunkX(cp), Mc.chunkZ(cp));
         });
         this.consistency = new ua.zentix.almighty.world.Consistency(this);
+        this.globalChanges = new ua.zentix.almighty.world.GlobalChanges(this);
         // A request that leaves without a receipt (stopped, expired, nothing left) is answered all the same.
-        receipts.onDropped(consistency::answered);
+        receipts.onDropped(globalChanges::answered);
         // GameTest keeps the audit in memory: no files in the test run directory.
         this.audit = new Audit(gametest ? null
                 : server.getServerDirectory().resolve("logs").resolve("almighty"),
@@ -447,7 +449,7 @@ public final class GmServer {
         inbox.tick(tick);
         status.tick(tick, jobs.active());
         // Settled global changes answer before receipts are due (VISION V22).
-        consistency.tick();
+        globalChanges.tick();
         receiptSender.tick();
         decisions.tick(tick);
         if (tick % 20 == 0) everySecond();
@@ -491,7 +493,7 @@ public final class GmServer {
      * that only reads is answered in a paused server's idle time and wakes nothing. Server thread, once per tick.
      */
     public boolean awake() {
-        boolean now = acted || ticks.waiting() || jobs.goingOn() || bots.arriving() || consistency.settling() || areas.ticketed() > 0;
+        boolean now = acted || ticks.waiting() || jobs.goingOn() || bots.arriving() || globalChanges.settling() || areas.ticketed() > 0;
         acted = false;
         return now;
     }
@@ -525,7 +527,7 @@ public final class GmServer {
         scriptWorkers.stopAll();
         status.stop();
         ruleChanges.close();
-        consistency.stop();
+        globalChanges.stop();
         journal.stop();
         audit.stop();
         streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("stop", new JsonObject()));
@@ -792,6 +794,10 @@ public final class GmServer {
 
     public ua.zentix.almighty.world.Consistency consistency() {
         return consistency;
+    }
+
+    public ua.zentix.almighty.world.GlobalChanges globalChanges() {
+        return globalChanges;
     }
 
     public Audit audit() {

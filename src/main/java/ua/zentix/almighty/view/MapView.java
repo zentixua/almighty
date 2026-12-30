@@ -15,6 +15,7 @@ import net.minecraft.world.level.material.MapColor;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.world.Dims;
+import ua.zentix.almighty.world.Observe;
 import ua.zentix.almighty.world.Rays;
 
 import java.util.List;
@@ -140,10 +141,7 @@ public final class MapView extends View {
 
     private void complete() {
         legend.addProperty("dimension", Dims.id(level));
-        JsonArray origin = new JsonArray();
-        origin.add(x0);
-        origin.add(z0);
-        legend.add("top_left_block", origin);
+        legend.add("top_left_block", Observe.ints(x0, z0));
         legend.addProperty("blocks_per_cell", step);
         legend.addProperty("cells", width + "×" + height);
         legend.addProperty("axes", "north up, east right; cell (i, j) is block x = x0 + i·blocks_per_cell, z = z0 + j·blocks_per_cell");

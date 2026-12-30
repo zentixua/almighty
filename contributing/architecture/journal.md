@@ -205,9 +205,9 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   effect whose table `undoable` is none or partial (not a read or chat) marks its change partial too (`effects`, G59, `ApiCommands.markUnrestorable`;
   the receipt then says "not fully undoable"; `GmJournalGameTests.anUnrestorableEffectLeavesItsChangePartial`). Rules' commands
   and a `gm.sync` block's are not recorded, and one that changes a lane setting, objective, team or boss bar marks its change `unrecorded` (G51,
-  `Consistency.unrecordedGlobal` on the lane's parse); a `script` call's commands are command calls (`gm.call`), so the
+  `GlobalChanges.unrecordedGlobal` on the lane's parse); a `script` call's commands are command calls (`gm.call`), so the
   lane records them (`GmJournalGameTests.aScriptsGlobalSettingIsRecordedByTheLane`); a function the owner runs in one go records the settings its lines name, read around the whole run
-  (`Consistency.recordAround`); the border is per dimension on 26.x (`worldborder <dim>`), its size the target it moves to
+  (`GlobalChanges.recordAround`); the border is per dimension on 26.x (`worldborder <dim>`), its size the target it moves to
   (`GmJournalGameTests.undoRestoresGlobalSettings`, `undoRestoresAFunctionsGlobalSettings`).
   Block-entity-only edits (E3.3): a command whose box copy finds a block entity changed under the same state
   (`item replace block`, `data merge|modify block`, `loot insert`) keeps the entity's data before the change's first
@@ -223,7 +223,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (tick end), one line per change, each serialized again only when touched, written by its own thread (50 000 changes:
   under a millisecond of the server thread); a change still running cannot be reverted; a revert is split into
   pieces of consecutive writes within 128×128 blocks (so spread-out changes stay within the chunk budget) that run
-  one after another from the last writes back (`BuildJob.after`: pieces in reverse write order, each bottom up, `BuildJob.Snapshot.bottomUp`;
+  one after another from the last writes back (`BuildJob.after`: pieces in reverse write order, each bottom up, `RevertPlan.bottomUp`;
   over 64 such pieces, as when writes alternate between far places, pieces are 128×128-block regions instead),
   all or nothing, and the change is marked undone only when every piece finished. A block whose mod is gone is never written as air: its positions
   are skipped as conflicts named in `missing_mod` and the rest reverts (E0.10, `JournalFiles.Records.missing`); the owner's
@@ -272,7 +272,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   make them stand again.
   (`GmHistoryUndoGameTests`, `HistoryJournalTest`, `GmLedgerGameTests`.)
 
-- Consistency under parallel workers (VISION V22; `world/Consistency`, `Holds`, `GlobalLane`): block work for
+- Consistency under parallel workers (`world/Consistency` with `Holds` for blocks, `world/GlobalChanges` with `GlobalLane` for shared settings): block work for
   one request holds its box while its journal change is open and `consistency.hold_seconds` (60) after it ends;
   `build` (plan bounds; claimed before the block quota is charged) and a `command`'s or `function`'s
   commands whose kind holds (E8.6, ADR-12: the effect tables' `holds`, vanilla's `blocks` and `world.explosive`, so a
@@ -290,15 +290,14 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   requester, else the agent unasked. The same owner never blocks itself. The global lane below stays between people;
   in-process calls neither wait nor hold; `override: true` passes for the owner's work only (else 403). Undeclared
   writes (scripts, moving `execute`, macro lines) are held from the change's written bounds once it ends
-  (`Journal.onEnd`) unless 128 blocks wide or more (writes far apart); a change that wrote nothing holds nothing; on the
-  GameTest server only the owners a test names hold and meet holds (`Consistency.testHolds`: tests share one
-  agent and nearby places). Global settings (E8.6: a command of a kind the effect tables put in the `lane`,
+  (`Journal.onEnd`) unless 128 blocks wide or more (writes far apart); a change that wrote nothing holds nothing; holds are
+  off in GameTests but where a test turns them on (`SharedState`: tests share one agent and nearby places). Global settings (E8.6: a command of a kind the effect tables put in the `lane`,
   vanilla's `world.shared` and `world.rules` but scores, teams, storage, forceloads and waypoints, that names a value
   beyond the setting's own nodes: time set/add, weather, gamerule <rule> with a value (an entry's `"lane": 2`),
   difficulty with a value, worldborder but get, tick, the world spawn, the default game mode, and a mod's or
   datapack's command its table classifies so; parsed, the command `execute … run` runs; an `execute` whose
   condition ran no branch, `ran: false`, changed nothing) run one at a time on the server thread and are numbered in
-  the lane as each line runs (`Consistency.runRecorded`: a later line refused at run time loses none); each result gets `global {kind, lane, state}` and answers after
+  the lane as each line runs (`GlobalChanges.runRecorded`: a later line refused at run time loses none); each result gets `global {kind, lane, state}` and answers after
   `consistency.global_settle_ms` (1000, counted as server ticks: 20, run at tick end in the caller's scope, so a
   call queued before it always lands first, whatever the tick speed) with the state then and `then` (a later change of the same kind by another
   owner within `consistency.global_window_seconds`, 60); a feed event `global` names what it `overrides`; the earlier

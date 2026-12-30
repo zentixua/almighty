@@ -1,6 +1,5 @@
 package ua.zentix.almighty.view;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -10,6 +9,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.world.Dims;
+import ua.zentix.almighty.world.Observe;
 import ua.zentix.almighty.world.Rays;
 
 import java.util.Locale;
@@ -135,21 +135,15 @@ public final class LookView extends View {
     private void complete() {
         legend.addProperty("dimension", Dims.id(level));
         legend.addProperty("look", look.name().toLowerCase(Locale.ROOT));
-        legend.add("cell_0_0_front_block", vector(origin));
-        legend.add("right", vector(look.u));
-        legend.add("down", vector(look.v));
-        legend.add("depth_dir", vector(look.d));
+        legend.add("cell_0_0_front_block", Observe.ints(origin));
+        legend.add("right", Observe.ints(look.u));
+        legend.add("down", Observe.ints(look.v));
+        legend.add("depth_dir", Observe.ints(look.d));
         legend.addProperty("cells", width + "×" + height);
         legend.addProperty("depth", depth);
         legend.addProperty("shading", "darker is farther from the near face; light blue: empty all the way through; whitish film: glass, barriers and other blocks without a map colour on the way; checkerboard: chunk not loaded");
         image(png, 0, 0, 0);
         finish();
-    }
-
-    private static JsonArray vector(int[] v) {
-        JsonArray out = new JsonArray();
-        for (int c : v) out.add(c);
-        return out;
     }
 
     @Override

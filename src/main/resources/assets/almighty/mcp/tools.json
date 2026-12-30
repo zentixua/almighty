@@ -539,9 +539,9 @@
      "properties": {
       "type": "boolean",
       "default": true,
-      "description": "blocks: include block states"
-    },
-    "find": {
+      "description": "blocks: include block states (text only, not a count)"
+     },
+     "find": {
       "type": "array",
       "items": {
        "type": "string"

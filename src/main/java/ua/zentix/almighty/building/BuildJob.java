@@ -564,9 +564,7 @@ public final class BuildJob extends Job {
             // What this write left in a container (an undo of it brought a chest back full, an owner's chest with
             // items): undoing it later is not "someone filled it since".
             Journal.Change jc = Journal.current();
-            if (jc != null && (be != null || level.getBlockState(pos).hasBlockEntity())) {
-                jc.left(dim, pos, level.getBlockEntity(pos) instanceof Container left ? Fingerprints.contents(level.registryAccess(), left) : 0);
-            }
+            if (jc != null) jc.left(dim, pos, level.getBlockEntity(pos) instanceof Container left ? Fingerprints.contents(level.registryAccess(), left) : 0);
             placed++;
         } else {
             unchanged++;

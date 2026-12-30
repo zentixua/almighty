@@ -14,7 +14,12 @@ import java.util.function.Consumer;
  * or stuck script never freezes the world; it reaches the world only through bridge methods ({@link ScriptCalls}),
  * which run on the server thread inside the per-tick budget.
  *
- * <p>Each script gets its own thread while a slot is free ({@code scripts.threads}). The JVM cannot kill a thread
+ * <p>Each script gets its own thread. {@code scripts.threads} bounds how many <i>compute</i> when another wants to start:
+ * a script in {@code gm.sleep}, waiting for a call's answer or held by a pause ({@link Worker#idle}) takes no slot, as a
+ * CC:Tweaked computer that yields holds no thread. Once started a script never waits for a slot again, so a game loop
+ * beside two long computations keeps its pace and nothing can deadlock or need a slot to end; the price is that more
+ * may compute for a moment when several wake together, which the machine's cores share. How many may exist is bounded
+ * by the job limits ({@code Jobs.admit}) and {@code live_scripts}. The JVM cannot kill a thread
  * ({@code Thread.stop} throws since JDK 20): a stop sets the script's flag (Groovy code checks it at every loop,
  * method and closure) and interrupts the thread (waits and sleeps end). A thread still running {@value #ABANDON_MS} ms
  * after its stop (CC:Tweaked: a soft abort at 7 s, a hard one 1.5 s later) is stuck in a Java call: it is abandoned,
@@ -31,6 +36,8 @@ public final class ScriptWorkers {
         volatile boolean stopped;
         volatile long stoppedAt;
         boolean abandoned;
+        /** It waits (its own thread sets it, {@link ScriptWorkers#idle}): it takes no slot. */
+        private volatile boolean idle;
         final ScriptJob job;
         ScriptWorkers workers;
 
@@ -47,7 +54,7 @@ public final class ScriptWorkers {
     private final java.util.function.LongSupplier clock;
 
     /**
-     * {@code slots}: how many script threads may live at once (the owner's {@code scripts.threads}); {@code abandoned}
+     * {@code slots}: how many scripts may compute when another starts (the owner's {@code scripts.threads}); {@code abandoned}
      * hears a thread given up after a stop (the {@code server} stream's {@code script_abandoned}).
      */
     public ScriptWorkers(java.util.function.IntSupplier slots, Consumer<JsonObject> abandoned) {
@@ -64,13 +71,29 @@ public final class ScriptWorkers {
     /** Start {@code job}'s thread when a slot is free; false: every slot is taken (the job waits). Server thread. */
     synchronized boolean start(ScriptJob job, Runnable body) {
         live.removeIf(w -> !w.isAlive());
-        if (live.size() >= Math.max(1, slots.getAsInt())) return false;
+        if (live.stream().filter(w -> !w.idle).count() >= Math.max(1, slots.getAsInt())) return false;
         Worker w = new Worker(job, body);
         w.workers = this;
         live.add(w);
         job.worker = w;
         w.start();
         return true;
+    }
+
+    /** What a script's thread waits in: a sleep, a call's answer. */
+    interface Wait<T, E extends Exception> {
+        T get() throws InterruptedException, E;
+    }
+
+    /** Wait on the script's own thread without taking a slot meanwhile. */
+    static <T, E extends Exception> T idle(Wait<T, E> wait) throws InterruptedException, E {
+        Worker w = Thread.currentThread() instanceof Worker own ? own : null;
+        if (w != null) w.idle = true;
+        try {
+            return wait.get();
+        } finally {
+            if (w != null) w.idle = false;
+        }
     }
 
     /** Ask a script's thread to stop: its flag, then an interrupt (a sleep or a wait for a call ends). */
@@ -105,7 +128,7 @@ public final class ScriptWorkers {
         }
     }
 
-    /** Threads alive now, abandoned ones included (each holds a slot). */
+    /** Threads alive now, waiting and abandoned ones included. */
     public synchronized int alive() {
         live.removeIf(w -> !w.isAlive());
         return live.size();

@@ -369,7 +369,8 @@ public final class BuildJob extends Job {
         } finally {
             reverting = null;
         }
-        if (settling && budget.left()) settle(budget);
+        // At once, as part of the last write: whoever sees a small undo's blocks back finds the undo ended too.
+        if (settling) settle(budget);
     }
 
     /**

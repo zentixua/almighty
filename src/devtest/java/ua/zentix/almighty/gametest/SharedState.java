@@ -19,11 +19,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The one owner of what every test of a GameTest server shares: the profile and policy, the difficulty, the jobs' clock,
- * the limits counted by the minute and the hour, pauses, and whatever is still at work or online. The runner starts a
- * batch only once every test of the one before has ended, on every version, and before each it is all put back here. So
- * a test that failed, timed out or left its work running changes nothing for those after it, whatever its own
- * clean-up missed; the log names what was left. Tests of one batch run together and share what they set.
+ * The one owner of what every test of a GameTest server shares: the profile and policy, the difficulty and the quiet
+ * world ({@link Gt#quietWorld}), the jobs' clock, the limits counted by the minute and the hour, pauses, stand-ins for
+ * parts of the mod, and whatever is still at work, listening or online. The runner starts a batch only once every test
+ * of the one before has ended, on every version, and before each it is all put back here. So a test that failed, timed
+ * out or left its work running passes none of that on, whatever its own clean-up missed; the log names what was left.
+ * What else a test does to the world (blocks, time, objectives) is its own to put back. Tests of one batch run together
+ * and share what they set.
  */
 final class SharedState implements GameTestBatchListener {
     private static final Logger LOG = LogUtils.getLogger();
@@ -50,6 +52,7 @@ final class SharedState implements GameTestBatchListener {
             GameTestRunner runner = (GameTestRunner) Reflect.field(GameTestTicker.class, "runner").get(GameTestTicker.SINGLETON);
             GmGameTests.useProfile(gm, GmGameTests.DEFAULT_PROFILE);
             owner = new SharedState(server, gm);
+            Gt.quietWorld(server);
             runner.addListener(owner);
         } catch (java.io.IOException | IllegalAccessException e) {
             throw new IllegalStateException(e);
@@ -58,7 +61,14 @@ final class SharedState implements GameTestBatchListener {
 
     @Override
     public void testBatchStarting(GameTestBatch batch) {
-        List<String> left = putBack();
+        List<String> left;
+        try {
+            left = putBack();
+        } catch (RuntimeException | AssertionError e) {
+            // Thrown here it would end the whole run, not one test.
+            LOG.error("Almighty: what the tests before left could not be put back", e);
+            return;
+        }
         if (!left.isEmpty()) LOG.info("Almighty: left by the tests before, put back: {}", left);
     }
 
@@ -86,14 +96,26 @@ final class SharedState implements GameTestBatchListener {
             left.add("player " + ua.zentix.almighty.platform.Mc.name(player.getGameProfile()));
             server.getPlayerList().remove(player);
         }
+        for (var mind : gm.minds().list(name -> true, name -> false)) {
+            String name = mind.getAsJsonObject().get("name").getAsString();
+            // The list names closed ones too.
+            if (gm.minds().close(name, "its test ended")) left.add("mind " + name);
+        }
+        // Stand-ins, each back to the mod's own.
+        Claims.testSource(null);
+        gm.undo().queuingForTests(null);
+        gm.consistency().testReset();
+        gm.grants().clock(null);
+        gm.bots().testCost(null);
+        ua.zentix.almighty.bot.Bots.testLoginWait(0);
+        Ticks.testClock(false);
         if (gm.policies().current() != policy) left.add("policy");
         gm.policies().set(policy);
         if (!gm.profiles().active().name().equals(GmGameTests.DEFAULT_PROFILE)) left.add("profile " + gm.profiles().active().name());
         GmGameTests.useProfile(gm, GmGameTests.DEFAULT_PROFILE);
-        Claims.testSource(null);
         if (server.getWorldData().getDifficulty() != DIFFICULTY) left.add("difficulty " + server.getWorldData().getDifficulty());
         server.setDifficulty(DIFFICULTY, true);
-        Ticks.testClock(false);
+        Gt.quietWorld(server);
         // Nearly every test calls as agent gm: on a fast machine they make more than its 1200 calls in one minute.
         gm.callRate().forget("gm");
         gm.decisions().confirmations().forgetHourForTests();

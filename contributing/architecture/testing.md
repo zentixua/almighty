@@ -131,9 +131,11 @@ The unit tests and GameTests behind the promises in the other architecture pages
   Sable's body (`getVelocity` takes a plot point).
 - GameTest (`src/devtest`, `almighty:floor` template from `scripts/gen_test_structures.py`): one batch per test
   (job clock and GM tickets are shared server-wide). The runner starts a batch once every test of the one before has
-  ended, on every version. `SharedState` owns what all tests share and puts it back before each batch: profile, policy,
-  difficulty, job clock, call rate and admin asks, pauses, and any job, rule, bot or player still there; the log names
-  what was left (`whatATestLeavesIsPutBack`). The test world decides by effect on `survival-friends`
+  ended, on every version. `SharedState` puts back before each batch: profile, policy, difficulty, job clock, call rate
+  and admin asks, pauses, the mod's test stand-ins, and any job, rule, bot, player or mind still there; the log names
+  what was left (`whatATestLeavesIsPutBack`). The world is quiet (`Gt.quietWorld`: no mob
+  spawns by itself, no random ticks, weather or fire, as 1.21.1's GameTest server starts); what else a test changes in it
+  (blocks, time) is its own to put back. The test world decides by effect on `survival-friends`
   (`GmGameTests.DEFAULT_PROFILE`; E1.1); a test that needs another profile sets it with
   `GmGameTests.useProfile` and puts the default back with `restoreProfile`. Turn the tests' job clock on
   (`Ticks.testClock(true)`, 1 ms per reading on top of real time, never backwards) for per-tick slices without

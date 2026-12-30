@@ -84,6 +84,14 @@ public final class Consistency {
         }
     }
 
+    /** GameTest: nobody named any more, as at the start. */
+    public void testReset() {
+        if (testOwners == null) return;
+        testOwners.clear();
+        testQuiet.clear();
+        testSettling.clear();
+    }
+
     /** GameTest: this owner's global changes stay out of the lane ({@code on}), or enter it again. */
     public void testLaneQuiet(boolean on, String owner) {
         if (testQuiet == null) return;

@@ -469,7 +469,7 @@ public final class GmStatusGameTests {
                     check(gm.status().thinking(ann.getUUID()) && gm.status().position(ann.getUUID()) == 0,
                             "taken with no hold: thinking, no place in line");
                     try {
-                        // Each mind's own limit (a global one would hold the status lines of tests beside this one).
+                        // Each mind's own limit (a global one would hold every status line).
                         host.limit("limit", annMind, "max_live");
                         host.limit("limit", bobMind, "max_live");
                     } catch (Exception e) {

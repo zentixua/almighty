@@ -283,6 +283,7 @@ public final class GmGameTests {
 
         // What the runner calls before each batch.
         SharedState.putBackNow();
+        check(Ticks.jobNanos() >= b, "the clock never runs backwards");
 
         check(gm.policies().current() == policy && gm.profiles().active().name().equals(DEFAULT_PROFILE), "policy and profile: " + gm.profiles().active().name());
         check(server.getWorldData().getDifficulty() == SharedState.DIFFICULTY, "difficulty: " + server.getWorldData().getDifficulty());
@@ -541,7 +542,7 @@ public final class GmGameTests {
                 .thenExecute(() -> {
                     var dropped = h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
                             new net.minecraft.world.phys.AABB(h.absolutePos(chest)).inflate(4));
-                    // What the chest and its undo could drop; another test beside this one may have left something of its own.
+                    // What the chest and its undo could drop; another test may have left something of its own near by.
                     check(dropped.stream().noneMatch(i -> i.getItem().is(Items.BREAD) || i.getItem().is(Items.CHEST)), "the undo drops no bread, chest at " + h.absolutePos(chest) + ": "
                             + dropped.stream().map(i -> i.getItem() + " at " + i.position() + " age " + i.getAge()).toList());
                 })

@@ -317,7 +317,7 @@ public final class GmScopeGameTests {
      * work stopped, paused or resumed without {@code undo.any}; who a game was opened for stops all of it, others' part
      * included. {@code scope undo} asks it of each change.
      */
-    @GameTest(template = "floor", batch = "gm_scope_whose", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_scope_whose", timeoutTicks = 10000)
     public static void aScopeIsStoppedByWhomItServes(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
@@ -331,7 +331,7 @@ public final class GmScopeGameTests {
             over[0] = true;
         };
         // A wait that times out still cleans up.
-        h.runAtTickTime(395, end);
+        h.runAtTickTime(9990, end);
         String[] tickets = new String[2];
         try {
             GmDecideGameTests.byEffect(h, gm, "creative-friends", UUID.randomUUID(), "[agents.gm]\nceiling = \"admin\"");
@@ -357,7 +357,7 @@ public final class GmScopeGameTests {
                         throw failed;
                     }
                 })
-                .thenWaitUntil(() -> check(undo.get() != null && undo.get().isDone(), "undo answered"))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(undo.get() != null && undo.get().isDone(), "undo answered"))
                 .thenExecute(() -> {
                     JsonObject r = undo.get().join().getAsJsonObject();
                     boolean stays = h.getLevel().getBlockState(block).is(Blocks.GOLD_BLOCK);

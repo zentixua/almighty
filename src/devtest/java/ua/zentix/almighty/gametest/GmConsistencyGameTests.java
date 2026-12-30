@@ -447,8 +447,7 @@ public final class GmConsistencyGameTests {
             BlockPos mid = abs(h, 2, 3, 2);
             JsonElement stand = GmDecideGameTests.run(gm, GmDecideGameTests.commands(tb, "summon minecraft:armor_stand " + xyz(mid)));
             check(GmDecideGameTests.allOk(stand), "a summon is no block work: not busy: " + stand);
-            // Reaches the lane by effect too (whether a later change overrides it is the world-border test's: here, tests
-            // beside this one on 26.x set the time as well).
+            // Reaches the lane by effect too (whether a later change overrides it is the world-border test's).
             JsonObject day = GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "time set day")).getAsJsonArray().get(0).getAsJsonObject();
             check(day.has("global") && day.getAsJsonObject("global").get("kind").getAsString().equals("time"), "time set by effect reaches the lane: " + day);
             JsonObject p = new JsonObject();
@@ -575,7 +574,7 @@ public final class GmConsistencyGameTests {
                 });
                 throw new GameTestAssertException("the second line should throw");
             } catch (IllegalArgumentException expected) {
-                // Looked up among the newest (tests beside this one on 26.x may add their own changes meanwhile).
+                // Looked up among the newest (a rule's fire may add its own change meanwhile).
                 boolean found = false;
                 for (JsonElement el : gm.consistency().lane().describe(50)) {
                     JsonObject o = el.getAsJsonObject();

@@ -60,17 +60,6 @@ public final class GmBotHandsGameTests {
         return bot;
     }
 
-    /**
-     * Keeps the world's own mobs out: a hostile one that spawned at night and walked into the line of sight is a real
-     * obstacle, which the click rightly reports, and not what these tests ask. Mobs a test placed are in {@code own}.
-     */
-    static void noStrays(GameTestHelper h, java.util.Collection<? extends net.minecraft.world.entity.Entity> own) {
-        // The whole platform (64 across) and a little round it: the walls and flights of these tests go past its middle.
-        AABB area = AABB.ofSize(h.absoluteVec(new Vec3(32, GROUND, 32)), 68, 32, 68);
-        h.onEachTick(() -> h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.Mob.class, area, m -> !own.contains(m))
-                .forEach(net.minecraft.world.entity.Entity::discard));
-    }
-
     private static void leave(GameTestHelper h, String name) {
         if (gm(h).bots().find(name) != null) now(call(h, "bot.remove", params("{\"name\":\"%s\"}", name)));
     }
@@ -232,7 +221,6 @@ public final class GmBotHandsGameTests {
             });
         }
         Bot bot = spawn(h, "GmTestAim", 10.5, 10.5, "creative");
-        noStrays(h, List.of());
         Map<String, Tally> tallies = new TreeMap<>();
         List<String> bad = new ArrayList<>();
         List<Ask> asked = new ArrayList<>();
@@ -313,7 +301,6 @@ public final class GmBotHandsGameTests {
     public static void aMovingBotsClicksLand(GameTestHelper h) {
         for (int x = 14; x <= 40; x++) for (int y = GROUND; y < GROUND + 4; y++) h.setBlock(new BlockPos(x, y, 23), Blocks.STONE);
         Bot bot = spawn(h, "GmTestRun", 12.5, 20.5, "survival");
-        noStrays(h, List.of());
         Map<String, Tally> tallies = new TreeMap<>();
         List<String> bad = new ArrayList<>();
         List<Ask> asked = new ArrayList<>();
@@ -374,7 +361,6 @@ public final class GmBotHandsGameTests {
     @GameTest(template = "floor", batch = "gm_bot_aim_build", timeoutTicks = 200, skyAccess = true)
     public static void clicksOfOneTickBuildOnEachOther(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestStack", 14.5, 14.5, "creative");
-        noStrays(h, List.of());
         List<BlockPos> cells = new ArrayList<>();
         for (int y = GROUND; y < GROUND + 2; y++) for (int k = 0; k < 12; k++) cells.add(new BlockPos(12 + k % 6, y, 12 - k / 6));
         Vec3 eye = new Vec3(14.5, GROUND + 1.62, 14.5);
@@ -428,7 +414,6 @@ public final class GmBotHandsGameTests {
     @GameTest(template = "floor", batch = "gm_bot_aim_cells", timeoutTicks = 200, skyAccess = true)
     public static void anEmptyCellIsNeverClickedElsewhere(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestCells", 14.5, 14.5, "creative");
-        noStrays(h, List.of());
         Map<String, List<BlockPos>> cells = new TreeMap<>();
         for (int y = GROUND; y <= GROUND + 1; y++) for (int x = 11; x <= 18; x++) for (int z = 11; z <= 18; z++) {
             if (Math.abs(x - 14) + Math.abs(z - 14) > 1) cells.computeIfAbsent(y == GROUND ? "on the floor" : "in the air", k -> new ArrayList<>()).add(h.absolutePos(new BlockPos(x, y, z)));
@@ -492,7 +477,6 @@ public final class GmBotHandsGameTests {
     @GameTest(template = "floor", batch = "gm_bot_pick_creative", timeoutTicks = 200, skyAccess = true)
     public static void aCreativeBotPicks(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestPick", 10.5, 10.5, "creative");
-        noStrays(h, List.of());
         BlockPos wall = new BlockPos(12, GROUND + 1, 10);
         h.setBlock(wall, Blocks.BRICKS);
         String at = ints(h.absolutePos(wall));
@@ -534,7 +518,6 @@ public final class GmBotHandsGameTests {
         for (int x = 9; x <= 11; x++) for (int z = 12; z <= 15; z++) h.setBlock(new BlockPos(x, GROUND - 1, z), Blocks.WATER);
         BlockPos water = new BlockPos(10, GROUND - 1, 13);
         List<net.minecraft.world.entity.Mob> mobs = new ArrayList<>();
-        noStrays(h, mobs);
         mobs.add(h.spawnWithNoFreeWill(Gt.PIG, new Vec3(8.5, GROUND, 10.5)));
         List<CompletableFuture<JsonElement>> f = new ArrayList<>();
         h.startSequence()
@@ -574,7 +557,6 @@ public final class GmBotHandsGameTests {
     @GameTest(template = "floor", batch = "gm_bot_pick_survival", timeoutTicks = 200, skyAccess = true)
     public static void aSurvivalBotPicksOnlyWhatItCarries(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestPickS", 10.5, 10.5, "survival");
-        noStrays(h, List.of());
         BlockPos wall = new BlockPos(12, GROUND + 1, 10);
         h.setBlock(wall, Blocks.BRICKS);
         String block = "[{\"pick\":\"block\",\"at\":" + ints(h.absolutePos(wall)) + "}]";

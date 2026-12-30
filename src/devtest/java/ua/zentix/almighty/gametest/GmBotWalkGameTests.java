@@ -13,7 +13,6 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
@@ -97,7 +96,6 @@ public final class GmBotWalkGameTests {
     }
 
     private static Bot spawn(GameTestHelper h, String name, double x, double y, double z, String mode) {
-        peaceful(h);
         Vec3 v = h.absoluteVec(new Vec3(x, y, z));
         now(call(h, "bot.spawn", params("{\"name\":\"%s\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"%s\"}", name, pos(v), mode)));
         Bot bot = gm(h).bots().find(name);
@@ -105,19 +103,8 @@ public final class GmBotWalkGameTests {
         return bot;
     }
 
-    private static Difficulty before;
-
-    /** Slimes of the flat world hunt bots; {@link #leave} puts the difficulty back for the tests that need mobs. */
-    private static void peaceful(GameTestHelper h) {
-        var server = h.getLevel().getServer();
-        if (before == null) before = server.getWorldData().getDifficulty();
-        server.setDifficulty(Difficulty.PEACEFUL, true);
-    }
-
     private static void leave(GameTestHelper h, String name) {
         now(call(h, "bot.remove", params("{\"name\":\"%s\"}", name)));
-        if (before != null) h.getLevel().getServer().setDifficulty(before, true);
-        before = null;
     }
 
     private static String pos(Vec3 v) {
@@ -306,7 +293,6 @@ public final class GmBotWalkGameTests {
         var gm = gm(h);
         var before = gm.policies().current();
         var server = h.getLevel().getServer();
-        peaceful(h);
         gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\""));
         ServerPlayer ann = GmGameTests.player(h, "walk-ann", java.util.UUID.randomUUID()), ben = GmGameTests.player(h, "walk-ben", java.util.UUID.randomUUID());
         Vec3 at = h.absoluteVec(new Vec3(30.5, 2, 10.5)), away = h.absoluteVec(new Vec3(5.5, 2, 20.5));
@@ -512,7 +498,6 @@ public final class GmBotWalkGameTests {
     /** A paused scope lifts the keys; the walk goes on once it is resumed. */
     @GameTest(template = "floor", batch = "gm_bot_walk_pause", timeoutTicks = 4000, skyAccess = true)
     public static void walksOnAfterAPause(GameTestHelper h) throws Exception {
-        peaceful(h);
         Caller who = new Caller(Agents.of(Map.of("gm-walk", "p".repeat(32), "gm", "g".repeat(32))).get("gm-walk"), "test");
         invoke(h, who, "scope.open", "{\"name\":\"walk\"}");
         invoke(h, who, "bot.spawn", params("{\"name\":\"GmWalkPause\",\"pos\":%s,\"gamemode\":\"survival\"}", pos(h.absoluteVec(new Vec3(5.5, 2, 10.5)))).toString());
@@ -547,7 +532,6 @@ public final class GmBotWalkGameTests {
     @GameTest(template = "floor", batch = "gm_bot_walk_claimed", timeoutTicks = 4000, skyAccess = true)
     public static void aRefusedDoorEndsTheWalk(GameTestHelper h) throws Exception {
         house(h, Blocks.OAK_DOOR, 42, 6);
-        peaceful(h);
         int[] asked = {0};
         BlockPos door = h.absolutePos(new BlockPos(42, 2, 9));
         Claims.Source claim = new Claims.Source() {
@@ -805,7 +789,6 @@ public final class GmBotWalkGameTests {
     public static void throughTheNether(GameTestHelper h) {
         ServerLevel n = h.getLevel().getServer().getLevel(Level.NETHER);
         check(n != null, "the test server has a Nether");
-        peaceful(h);
         for (int cx = -2; cx <= 4; cx++) for (int cz = -2; cz <= 2; cz++) {
             n.getChunk(cx, cz);
             n.setChunkForced(cx, cz, true);

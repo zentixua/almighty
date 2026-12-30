@@ -73,6 +73,11 @@ public interface Guard {
         return null;
     }
 
+    /** The text of a file of the game masters' tree, read as the creator; null when there is none, or it is not theirs to read. */
+    default String read(Declarative.Creator c, String path) throws RpcException {
+        return null;
+    }
+
     /** Write a file of the game masters' tree as the creator ({@code mode} set or append), in the rule's change. */
     default void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {}
 

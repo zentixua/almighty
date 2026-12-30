@@ -64,7 +64,8 @@ public final class Rules {
     final GameEvents bus;
     final ua.zentix.almighty.stream.Streams streams;
     final Map<String, Object> state;
-    private final Path store;
+    /** Where the rules of this world and those kept for the server ({@link Keep}) are saved; null: nowhere. */
+    private final Path store, serverStore;
     private final Map<Long, Rule> rules = new LinkedHashMap<>();
     /** The live rules, highest priority first (ties: newest first); rebuilt when the set changes. */
     private List<Rule> ordered = List.of();
@@ -73,7 +74,7 @@ public final class Rules {
     private long next = 1;
     private boolean loading;
     private RuleUndo undoLog;
-    final RuleState ruleState;
+    private final RuleState worldState, serverState;
     private final RuleFiles files = new RuleFiles();
     /** Stream events appended since the last tick, for the rules on streams; any thread adds, the server thread drains. */
     private final java.util.concurrent.ConcurrentLinkedQueue<JsonObject> pending = new java.util.concurrent.ConcurrentLinkedQueue<>();
@@ -123,12 +124,19 @@ public final class Rules {
     }
 
     public Rules(MinecraftServer server, GameEvents bus, ua.zentix.almighty.stream.Streams streams, Map<String, Object> state, Path store) {
+        this(server, bus, streams, state, store, null);
+    }
+
+    /** {@code store}: this world's {@code rules.json}; {@code serverStore}: the server's, read in every world. */
+    public Rules(MinecraftServer server, GameEvents bus, ua.zentix.almighty.stream.Streams streams, Map<String, Object> state, Path store, Path serverStore) {
         this.server = server;
         this.bus = bus;
         this.streams = streams;
         this.state = state;
         this.store = store;
-        this.ruleState = new RuleState(store == null ? null : store.resolveSibling("rules.state.json"));
+        this.serverStore = serverStore;
+        this.worldState = new RuleState(store == null ? null : store.resolveSibling("rules.state.json"));
+        this.serverState = new RuleState(serverStore == null ? null : serverStore.resolveSibling("rules.state.json"));
         streams.listen(listener);
     }
 
@@ -201,13 +209,14 @@ public final class Rules {
     }
 
     /**
-     * Declares rules.json as the server's live document (E4.3): an undo of a change that wrote it ({@code undo
+     * Declares each rules.json as the server's live document (E4.3): an undo of a change that wrote it ({@code undo
      * {change}}) re-creates the persisted rules from the restored file, on the server thread. Called by the server for
      * its own rules only: another instance on the same file (a test's copy) must not take the reload over.
      */
     public void declareDocument() {
-        if (store != null) {
-            ua.zentix.almighty.documents.DocumentStore.at(store.toAbsolutePath().getParent()).register(store.getFileName().toString(), null, () -> {
+        for (Path file : new Path[] {store, serverStore}) {
+            if (file == null) continue;
+            ua.zentix.almighty.documents.DocumentStore.at(file.toAbsolutePath().getParent()).register(file.getFileName().toString(), null, () -> {
                 if (server == null || server.isSameThread()) reloadPersisted();
                 else server.execute(this::reloadPersisted);
                 return null;
@@ -218,10 +227,46 @@ public final class Rules {
     /** Re-reads the persisted rules (server thread): those from the file replace the persisted ones live; others stay. */
     void reloadPersisted() {
         for (Rule r : List.copyOf(rules.values())) {
-            if (r.spec.persist() && r.spec.file() == null) drop(r);
+            if (r.spec.persist()) drop(r);
         }
         unloaded.clear();
         load();
+    }
+
+    /** How long a rule lasts, as {@code persist} says: false this run, true (the default) this world, "server" every world. */
+    public enum Keep {
+        RUN("until the server restarts"),
+        WORLD("with this world: a new map starts without it (persist: \"server\" keeps a rule on every map)"),
+        SERVER("with the server: this world and every new one");
+
+        static final String KEY = "server";
+        /** The answer to {@code rule.add}: what may be promised of it. */
+        final String said;
+
+        Keep(String said) {
+            this.said = said;
+        }
+
+        /** Of a rule's parameters, given or saved. */
+        public static Keep of(JsonObject params) throws RpcException {
+            JsonElement p = params.get("persist");
+            if (p == null || p.isJsonNull()) return WORLD;
+            if (p instanceof com.google.gson.JsonPrimitive v) {
+                if (v.isBoolean()) return v.getAsBoolean() ? WORLD : RUN;
+                if (v.isString() && v.getAsString().equals(KEY)) return SERVER;
+            }
+            throw RpcException.badRequest("persist: true (this world), \"server\" (every world) or false (until the server restarts)");
+        }
+    }
+
+    /** Whether a saved spec is the server's. */
+    private static boolean servers(JsonObject spec) {
+        return Keep.KEY.equals(ua.zentix.almighty.platform.JsonFields.string(spec, "persist"));
+    }
+
+    /** What is kept beside a rule's spec (its clock, who took their lines back) lasts as long as the rule. */
+    RuleState state(Spec s) {
+        return s.keep() == Keep.SERVER ? serverState : worldState;
     }
 
     /**
@@ -229,7 +274,12 @@ public final class Rules {
      * when it expires; {@code file} names the owner's rule file it came from (null: made by a call).
      */
     public record Spec(JsonObject params, Trigger trigger, String name, int every, long limit, int priority, double budgetMs,
-                       boolean persist, boolean claim, Declarative.Decl decl, Declarative.Creator creator, long expires, String file) {
+                       Keep keep, boolean claim, Declarative.Decl decl, Declarative.Creator creator, long expires, String file) {
+        /** Whether it is saved: a restart finds it again. */
+        public boolean persist() {
+            return keep != Keep.RUN;
+        }
+
         /** {@code on} as kept. */
         public String on() {
             return params.get("on").getAsString();
@@ -287,7 +337,7 @@ public final class Rules {
         long expires = params.has("expires") ? params.get("expires").getAsLong() : 0;
         s.params().remove("expires");
         if (expires > 0) s.params().addProperty("expires", expires);
-        return new Spec(s.params(), s.trigger(), s.name(), s.every(), s.limit(), s.priority(), s.budgetMs(), s.persist(), s.claim(), s.decl(),
+        return new Spec(s.params(), s.trigger(), s.name(), s.every(), s.limit(), s.priority(), s.budgetMs(), s.keep(), s.claim(), s.decl(),
                 creator, expires, s.file());
     }
 
@@ -302,7 +352,7 @@ public final class Rules {
     private static Spec parse(Args a, Declarative.Creator creator, boolean owner, long now, boolean saved) throws RpcException {
         JsonObject params = new JsonObject();
         for (String key : List.of("on", "script", "name", "every", "limit", "priority", "budget_ms", "persist", "when", "then", "ttl_hours",
-                "claim", "missed", "file")) {
+                "claim", "missed", "file", "files")) {
             if (a.has(key)) params.add(key, a.raw().get(key));
         }
         Trigger trigger;
@@ -328,7 +378,7 @@ public final class Rules {
             list.add(s);
             then = list;
         }
-        Declarative.Decl decl = Declarative.parse(a.raw().get("when"), then);
+        Declarative.Decl decl = Declarative.parse(a.raw().get("when"), then, a.raw().get("files"));
         if (decl.cancels() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: cancel stops a loader event; " + params.get("on").getAsString() + " is not one");
         boolean claim = a.bool("claim", false);
         if (claim && !(trigger instanceof Trigger.Stream s && s.pattern().startsWith("player/"))) {
@@ -350,8 +400,9 @@ public final class Rules {
         // Below owner (plan 4.11) a rule holds the tick no longer than a script may: 20 x budget_ms within 50 ms.
         double budget = a.number("budget_ms", 5, 0.1, 1000);
         if (!owner) budget = Math.min(budget, ua.zentix.almighty.policy.Policy.Defaults.live().ruleBudgetMsBelowOwner());
-        boolean persist = a.bool("persist", true);
         String file = a.string("file", null);
+        Keep keep = file != null ? Keep.RUN : Keep.of(a.raw());
+        if (keep == Keep.SERVER && name == null) throw RpcException.badRequest("name: a rule kept for the server needs one, to be found and removed on any map");
         List<Declarative.Action> actions = new ArrayList<>();
         try {
             for (Declarative.Action act : decl.then()) {
@@ -374,8 +425,8 @@ public final class Rules {
         if (claim && decl.actions("deliver").size() > 1) {
             throw RpcException.badRequest("claim: one deliver hands the line on (a person's line has one taker)");
         }
-        return new Spec(params, trigger, name, every, limit, priority, budget, persist && file == null, claim,
-                new Declarative.Decl(decl.when(), List.copyOf(actions)), creator, expires, file);
+        return new Spec(params, trigger, name, every, limit, priority, budget, keep, claim,
+                decl.with(List.copyOf(actions)), creator, expires, file);
     }
 
     private interface Io<T> {
@@ -448,13 +499,20 @@ public final class Rules {
         }
         next++;
         if (old != null) drop(old);
+        if (old != null && state(old.spec) != state(spec)) {
+            // Kept elsewhere from now on: a person's take-back of their lines goes along.
+            for (UUID person : state(old.spec).released(rule.label())) state(spec).release(rule.label(), person);
+            state(old.spec).forget(rule.label());
+        }
         if (spec.trigger() instanceof Trigger.Clock c) {
             // A rule read back at a restart keeps its next fire time (a time that fell meanwhile is missed); a new one starts now.
-            Long kept = loading || spec.file() != null ? ruleState.next(rule.label()) : null;
+            Long kept = loading || spec.file() != null ? state(spec).next(rule.label()) : null;
             rule.nextFire = kept != null ? kept : c.schedule().first(clockMillis.getAsLong());
-            ruleState.next(rule.label(), rule.nextFire);
+            state(spec).next(rule.label(), rule.nextFire);
         }
-        JsonObject savedBefore = spec.name() == null ? null : unloaded.stream().filter(u -> spec.name().equals(savedName(u))).findFirst().orElse(null);
+        // One of the other home stays: this world's own of a name never deletes the server's, which other worlds use.
+        JsonObject savedBefore = spec.name() == null ? null : unloaded.stream().filter(u -> spec.name().equals(savedName(u))
+                && servers(u.getAsJsonObject("spec")) == (spec.keep() == Keep.SERVER)).findFirst().orElse(null);
         boolean replacedSaved = savedBefore != null && unloaded.remove(savedBefore);
         rules.put(rule.id, rule);
         reorder();
@@ -463,7 +521,9 @@ public final class Rules {
             undoLog.record("added", rule.id, spec.name(), spec.params(), old != null ? old.spec.params() : null, savedBefore);
         }
         if (spec.persist() || old != null && old.spec.persist() || replacedSaved) save();
-        return rule.describe(false);
+        JsonObject out = rule.describe(false);
+        out.addProperty("kept", spec.keep().said);
+        return out;
     }
 
     /** Remove by id or name (server thread), as the owner. */
@@ -497,7 +557,7 @@ public final class Rules {
         if (rule == null) throw RpcException.notFound("No such rule; rule {action: \"list\"} shows them");
         drop(rule);
         // An owner's file rule comes back at the next read: people's releases of it stay.
-        if (rule.spec.file() == null) ruleState.forget(rule.label());
+        if (rule.spec.file() == null) state(rule.spec).forget(rule.label());
         if (undoLog != null && rule.spec.file() == null) undoLog.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null);
         if (rule.spec.persist()) save();
         JsonObject out = new JsonObject();
@@ -539,7 +599,7 @@ public final class Rules {
             return null;
         } catch (RpcException | RuntimeException e) {
             // A saved rule that no longer loads here (scripts off, an event gone) stays saved, unloaded, as at startup.
-            if (!spec.has("persist") || spec.get("persist").isJsonPrimitive() && spec.get("persist").getAsBoolean()) {
+            if (servers(spec) || !spec.has("persist") || spec.get("persist").isJsonPrimitive() && spec.get("persist").getAsBoolean()) {
                 JsonObject d = new JsonObject();
                 d.add("spec", spec.deepCopy());
                 d.addProperty("error", e.getMessage());
@@ -642,7 +702,7 @@ public final class Rules {
             if (!r.spec.claim() || r.off != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
             if (Trigger.bind(s.pattern(), lower) == null) continue;
             // The owner's rule files are never released (a release kept under the name of an earlier rule does not count).
-            if (person != null && r.spec.file() == null && ruleState.released(r.label()).contains(person)) continue;
+            if (person != null && r.spec.file() == null && state(r.spec).released(r.label()).contains(person)) continue;
             // A claim that stands on the person's join holds only while their lines grant lives.
             if (!r.claimHeld()) continue;
             out.add(r);
@@ -662,9 +722,9 @@ public final class Rules {
         int n = 0;
         for (Rule r : ordered) {
             if (!r.spec.claim() || r.off != null || r.spec.file() != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
-            if (Trigger.bind(s.pattern(), stream) == null || !ruleState.released(r.label()).contains(person)) continue;
+            if (Trigger.bind(s.pattern(), stream) == null || !state(r.spec).released(r.label()).contains(person)) continue;
             if (!r.byGrant || !covers.test(r.spec.creator())) continue;
-            ruleState.unrelease(r.label(), person);
+            state(r.spec).unrelease(r.label(), person);
             n++;
         }
         return n;
@@ -690,7 +750,12 @@ public final class Rules {
         for (Rule r : claimers(stream, person)) {
             Trigger.Stream s = (Trigger.Stream) r.spec.trigger();
             JsonObject f = fields(event, Trigger.bind(s.pattern(), stream.toLowerCase(java.util.Locale.ROOT)));
-            if (!Declarative.matches(r.spec.decl().when(), f)) continue;
+            try {
+                if (!r.sees(f)) continue;
+            } catch (RpcException | Declarative.Unsafe | RuntimeException e) {
+                // It will fail the same way when it is asked to take the line, which then goes to the next.
+                continue;
+            }
             for (Declarative.Action a : r.spec.decl().actions("deliver")) {
                 try {
                     String mind = Declarative.fill(a.target(), f, true).substring(5).toLowerCase(java.util.Locale.ROOT);
@@ -761,7 +826,7 @@ public final class Rules {
     public boolean release(String rule, UUID person, String name) {
         for (Rule r : claimers("player/" + name, person)) {
             if (!r.label().equals(rule) || r.spec.file() != null) continue;
-            ruleState.release(r.label(), person);
+            state(r.spec).release(r.label(), person);
             return true;
         }
         return false;
@@ -779,7 +844,7 @@ public final class Rules {
         for (Rule r : claimers("player/" + name, person)) {
             String scope = r.spec.creator().scope();
             if (scope == null || !(scope.equals(target) || scope.startsWith(target + "/"))) continue;
-            ruleState.release(r.label(), person);
+            state(r.spec).release(r.label(), person);
             n++;
         }
         return n;
@@ -836,7 +901,7 @@ public final class Rules {
         if (due.next() == r.nextFire) return;
         long scheduled = r.nextFire;
         r.nextFire = due.next();
-        if (due.next() >= 0) ruleState.next(r.label(), due.next());
+        if (due.next() >= 0) state(r.spec).next(r.label(), due.next());
         for (int i = 0; i < due.fires() && r.off == null && rules.containsKey(r.id); i++) {
             JsonObject f = new JsonObject();
             f.addProperty("type", "clock");
@@ -850,8 +915,13 @@ public final class Rules {
 
     // ---- loading and saving ------------------------------------------------------------------------------------
 
-    /** Saved rules for this world (server startup, server thread): failures go to the stream and log; other rules still load. */
+    /** The saved rules, this world's and the server's (server startup, server thread): failures go to the stream and log; other rules still load. */
     public void load() {
+        load(store, false);
+        load(serverStore, true);
+    }
+
+    private void load(Path store, boolean servers) {
         if (store == null || !Files.isRegularFile(store)) return;
         JsonArray saved;
         try {
@@ -872,6 +942,12 @@ public final class Rules {
         try {
             for (JsonElement e : saved) {
                 try {
+                    // The file it lies in says whose it is, whatever a hand or an import wrote.
+                    if (e.isJsonObject() && servers) e.getAsJsonObject().addProperty("persist", Keep.KEY);
+                    else if (e.isJsonObject() && servers(e.getAsJsonObject())) e.getAsJsonObject().addProperty("persist", true);
+                    if (servers && e.isJsonObject() && byName(ua.zentix.almighty.platform.JsonFields.string(e.getAsJsonObject(), "name")) != null) {
+                        throw new IllegalStateException("this world has its own rule of that name, which is used here");
+                    }
                     // Imported from another server whose creator agent has no token here (E4.4): kept, never run.
                     if (e.isJsonObject() && e.getAsJsonObject().get("unloaded") instanceof com.google.gson.JsonPrimitive why) {
                         throw new IllegalStateException(why.getAsString());
@@ -925,12 +1001,13 @@ public final class Rules {
         ordered = List.of();
         onStreams = false;
         streams.unlisten(listener);
-        ruleState.close();
+        worldState.close();
+        serverState.close();
     }
 
     private Rule byName(String name) {
         for (Rule r : rules.values()) {
-            if (name.equals(r.spec.name())) return r;
+            if (r.spec.name() != null && r.spec.name().equals(name)) return r;
         }
         return null;
     }
@@ -964,16 +1041,24 @@ public final class Rules {
     }
 
     void save() {
-        if (loading || store == null) return;
+        if (loading) return;
+        save(store, false);
+        save(serverStore, true);
+    }
+
+    private void save(Path store, boolean servers) {
+        if (store == null) return;
         JsonArray list = new JsonArray();
         for (Rule r : rules.values()) {
-            if (r.spec.persist()) list.add(r.spec.params());
+            if (r.spec.persist() && (r.spec.keep() == Keep.SERVER) == servers) list.add(r.spec.params());
         }
-        for (JsonObject u : unloaded) list.add(u.get("spec"));
+        for (JsonObject u : unloaded) if (servers(u.getAsJsonObject("spec")) == servers) list.add(u.get("spec"));
+        // Most servers keep none: no empty file appears among the owner's.
+        if (servers && list.isEmpty() && !Files.exists(store)) return;
         JsonObject root = new JsonObject();
         root.add("rules", list);
         String text = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
-        // Through the world's document store (atomic, history kept), but without a file pointer: rules are lever state,
+        // Through the folder's document store (atomic, history kept), but without a file pointer: rules are lever state,
         // undone by the action's inverse (RuleUndo, ADR-5), so restoring the file too would undo twice.
         ua.zentix.almighty.documents.DocumentStore.unrecorded(() -> {
             try {

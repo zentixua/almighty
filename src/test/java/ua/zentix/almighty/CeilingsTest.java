@@ -160,6 +160,7 @@ class CeilingsTest {
             Map.entry("policy/Tickets.MAX", HEAP + " (tickets kept; held tickets are dropped last)"),
             Map.entry("rules/Declarative.MAX_ACTIONS", INPUT + " (actions in one rule)"),
             Map.entry("rules/Declarative.MAX_CONDITIONS", INPUT + " (conditions in one rule)"),
+            Map.entry("rules/Declarative.MAX_FILES", INPUT + " (files one rule reads)"),
             Map.entry("rules/Declarative.MAX_TEXT", INPUT + " (a rule's text)"),
             Map.entry("rules/Rules.MAX_SCRIPT", INPUT + " (a rule's script)"),
             Map.entry("mind/Touching.MAX", OUTPUT + " (what touches a person, on each of their lines; the rest counted)"),

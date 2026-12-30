@@ -78,7 +78,7 @@ Which files agents may change, friction by origin, the document store with histo
   server (E4.4, `documents/Portable`): `/almighty export` (console or a true owner) writes `almighty-export-<time>.zip`
   in the server folder: a manifest (format, the agents' names, the server's UUID kind `online|offline`, each file's
   hash) and the documents of `config/almighty` (policy, roles, grants, owner notes, scripts (never their approvals: imported scripts wait for this owner), profiles,
-  effect tables, roles, norms, world.toml, the server's part of the file tree) and `<world>/almighty` (the world's own world.toml and norms, rules, its part of the file tree, mutes, the GM's datapack documents, which arrive disabled, and
+  effect tables, roles, norms, world.toml, the server's rules, the server's part of the file tree) and `<world>/almighty` (the world's own world.toml and norms, rules, its part of the file tree, mutes, the GM's datapack documents, which arrive disabled, and
   `packs.json` with its `packs/<sha1>.zip` files, copied as bytes and refused unless the SHA-1 matches the name, G6), `config/almighty-common.toml` without the
   machine's own keys and the target owner's switches (bridge address, port, TLS files, origins, public URLs, restart
   supervision, bridge, scripts and pack hosting on or off; NightConfig strips them, an import keeps the target's, G16, `PortableTest.theSettingsFileTravelsWithoutTheMachinesKeys`), never a token,

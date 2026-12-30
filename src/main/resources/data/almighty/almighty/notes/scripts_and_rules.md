@@ -39,7 +39,8 @@ recorded, so its undo is partial and says so. Many blocks belong in one `build` 
 
 ## A rule's variables
 `server` (MinecraftServer); `gm` as `g` above plus `gm.command('...')` and `gm.emit(data)`; `state`, a map shared by
-rules until the server stops (lasting game state belongs in files); `event` and `rule`.
+rules until the server stops (lasting game state belongs in files); `event`, `rule`, and `files` (what the rule's
+`files` name: a `.json` as a map, any other as its text, null when there is none).
 
 ## Rules that keep the server alive
 - Never hand a closure or script object to the game: no ticket types with comparators, no listeners on the event
@@ -48,7 +49,7 @@ rules until the server stops (lasting game state belongs in files); `event` and 
 - Never load chunks (`level.getChunk`, own tickets): use `getChunkNow`; to keep a distant place loaded,
   `gm.command('forceload add <x> <z>')` (the server loads it first) or `area prepare`.
 - Never sleep, start processes or read and write files on the server thread (a rule, a `gm.sync` block): the world
-  waits for them. A script call's own code runs on its own thread and may, as long as the script has no `gm.sync`
+  waits for them. A rule gets its files from `files`, below. A script call's own code runs on its own thread and may, as long as the script has no `gm.sync`
   block. Read the world with `view` or `blocks`. A copy of a world elsewhere is plain files: read it in a script call
   and put its blocks back with `build`; never write the running world's region files, by a process either (it corrupts
   the save; what the server sees of it is refused).
@@ -72,10 +73,18 @@ rules until the server stops (lasting game state belongs in files); `event` and 
   `tick:<n>` (every n ticks). A rule on a stream fires in the tick after the event.
 - `when`: conditions on the event's fields, `{"path": value}` or `{"path": {"ne"|"lt"|"gt"|"in"|"contains"|"exists": x}}`,
   dotted paths (`entity.name`, `pos.1`); on a person's line also `from` and `text`.
+- `files`: `{name: path}`, at most 8 of your files (never the owner's tables or the catalog) the rule reads at each
+  firing, as whoever it acts for: `{"war": "games/war/score.json"}` gives `when` and `then` `{files.war.red}` from a
+  `.json`, `{files.plan}` the whole text of any other. A path takes the event's fields too (`games/{g}/score.json` on
+  `file/games/{g}/score.json`). A file that is not there, or not theirs to read, is no field
+  (`{"files.war": {"exists": true}}`). They are read only when the conditions on the event hold, and the time counts
+  toward `budget_ms`. A note to a mind carries no file's text: name the file, the mind reads it.
 - `then`, in order: `"cancel"` (a loader event only), `{"command": "..."}`, `{"script": "groovy"}`,
   `{"say": [deliveries as in say]}` (to several audiences at once: `to/{p}`, `chat`, `out/log`; styling renders, a
   field's value shows exactly as typed, action and coords buttons stay text),
-  `{"deliver": "mind/<m>", "note"?: "..."}` (a note with the event's fields wakes that mind),
+  `{"deliver": "mind/<m>", "note"?: "..."}` (a note with the event's fields wakes that mind; the companion of whoever
+  the rule acts for, or in the owner's rule of the player the event is about, opens for it as for their own line, once
+  the game master's host is connected; any other mind must be open),
   `{"file": {"path": "world/...", "set" | "append": "text"}}` (never the owner's tables, the manual or people's
   grants). `{path}` fills text with any value, but addresses and commands only with plain names, ids and numbers.
   A command that names a player the server does not know yet (`whitelist add`) waits for the lookup, and what comes with
@@ -96,10 +105,37 @@ rules until the server stops (lasting game state belongs in files); `event` and 
   and `{x} {y} {z}` on a line. Below the owner a rule's `execute in|positioned|at|as` is refused: write
   `setblock {pos.0} {pos.1} {pos.2} ...`, in the dimension its player is in (limit `level` with `when`). Only a rule
   nobody asked for runs at the event's place.
-- `every` (ticks between fires), `limit` (fires, then removed), `name` (replaces the rule with that name), `persist`
-  (survives restarts, stays with this world; default true), `budget_ms`. `rule {action: "list"}` shows your rules and every claiming rule.
+- `every` (ticks between fires), `limit` (fires, then removed), `name` (replaces the rule with that name), `budget_ms`,
+  `persist` (how long it is kept, below). `rule {action: "list"}` shows your rules and every claiming rule.
+- `persist`: `true` (the default) keeps a rule across restarts of this world; a new map starts without it. `"server"`
+  keeps it on every map; it needs a `name` and `almighty.rules.server`, the owner's by default. `false`: until the
+  server restarts. The answer's `kept` says which it is: promise no more than that, and below the owner no more than
+  `expires`. A rule kept for the server acts for the person it was made for, not for you: your scope's stop leaves it (remove it by
+  name; the owner's `/almighty stop` ends it), `readers` that name only a mind keep a file from it, and it waits while that
+  person lacks a right it needs. On a map they have never joined its commands start from the spawn. In single-player each world is
+  another game: keep a rule for the server only when the player means all their worlds. A file `rules/<name>.json` of yours is no rule.
 - A rule turns itself off (`rule.off` on `system`, with the reason) when its average time per tick goes over
   `budget_ms` (default 5, at most 2.5 below owner), one run takes over 20 x budget, 10 errors in a row, it writes over
   200 events in a second, or its event fires off the server thread. Bots it drove stop. A turned-off rule keeps its
   text: `rule {action: "list", query, detail: true}`; fix it and add it again under the same name.
   The owner's rule files without a script (the default route) only say `rule.slow` past their budget and stay on.
+
+## Displays that come back
+A boss bar, a sidebar and a score live in the world: a new map has none. Keep what they show in a file that outlives
+the map (not under `games/` or `world/`), and two rules with `persist: "server"` that draw them: one on `game/join`,
+one on `file/<path>` for each change.
+
+```
+file {"action": "write", "path": "notes/season.json", "text": "{\"day\": 12, \"red\": 7}"}
+rule {"action": "add", "name": "season-join", "on": "game/join", "persist": "server", "files": {"s": "notes/season.json"},
+      "then": [{"command": "bossbar add season:{player} \"Season\""}, {"command": "bossbar set season:{player} value {files.s.day}"},
+               {"command": "bossbar set season:{player} players {player}"}]}
+```
+
+- One player's own: a boss bar with an id of its own and `bossbar set <id> players <name>` (kind `chat.all`; an id takes
+  only lowercase letters, digits and `_ . -`, so for other names use a number of yours).
+- A team's own: a sidebar per team colour, `scoreboard objectives setdisplay sidebar.team.red <objective>`, needs
+  `world.rules`; so does every score.
+- The action bar shows the status line while you work: say there only what may vanish.
+- A command takes only names, ids and numbers from a field, no spaces: a title from a file goes with `say` (`style:
+  "title"`), or a script. `bossbar add` of an id that exists fails, which is no error.

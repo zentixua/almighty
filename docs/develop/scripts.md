@@ -164,7 +164,7 @@ their fields.
 | `{"command": "…"}` | Runs a command as the creator |
 | `{"script": "…"}` | Runs Groovy on the server thread ([A rule's script](#a-rules-script)) |
 | `{"say": [deliveries]}` | Deliveries as in the `say` method |
-| `{"deliver": "mind/<m>", "note": "…"}` | Wakes that mind with a note carrying the event |
+| `{"deliver": "mind/<m>", "note": "…"}` | Wakes that mind with a note carrying the event. A companion opens for it, if it is the creator's own or, in an owner's rule, that of the event's player; any other mind must be open |
 | `{"file": {"path": "…", "set" \| "append": "…"}}` | Writes a file as the creator (never the owner's tables, the manual or people's grants) |
 
 `{path}` in an action fills in the event's field of that path. In `say` text any value is filled; in addresses and
@@ -181,11 +181,13 @@ a last `{"script"}` action.
 | `priority` | 0 | Higher runs first; among claiming rules the highest wins |
 | `claim` | `false` | On `player/…`: the rule is the one taker of the person's line, instead of a copy |
 | `budget_ms` | 5 | Average time per tick the rule may take (0.1 to 1000; below the owner at most 2.5) |
-| `persist` | `true` | Keep the rule across restarts |
+| `persist` | `true` | How long the rule is kept: `true` with this world, `"server"` on every map (needs a `name` and `almighty.rules.server`), `false` until the server restarts. The answer's `kept` says it in words |
+| `files` | none | `{name: path}`, up to 8 files the rule reads at each fire ([Files a rule reads](#files-a-rule-reads)) |
 | `ttl_hours` | none for the owner | Lifetime; below the owner at most 7 days, and that by default |
 
 The two limits below the owner are `rule_budget_ms_below_owner` and `rule_ttl_days_below_owner` under `[defaults]` in
-`policy.toml`. Every rule joins the creator's current scope, so `scope stop` removes it.
+`policy.toml`. Every rule joins the creator's current scope, so `scope stop` removes it. A rule kept for the server
+belongs to no mind and no scope of a world: it acts for the player through the agent, in the agent's root scope.
 
 A `{"command"}` action runs as the player the rule was made for, an owner too, online or away: `~` is where they stand
 or left, in the dimension they are in. To act where the event happened, put its dimension and place, from its fields,
@@ -203,6 +205,21 @@ the command itself): on a block event it writes `setblock {pos.0} {pos.1} {pos.2
 its player is in, so limit it to that one: `"when": {"level": "minecraft:overworld"}`. The commands of a rule file, or
 of a rule nobody asked for, run at the event's place.
 
+### Files a rule reads
+
+`files` names files of the game masters' tree, never the owner's tables or the catalog. At each fire the rule reads them
+as its creator, once the conditions on the event itself hold. A `.json` file gives its fields, any other its text:
+
+```json
+{"method": "rule.add", "params": {"name": "score-join", "on": "game/join", "persist": "server",
+ "files": {"war": "notes/war.json"}, "when": {"files.war.on": true},
+ "then": [{"say": [{"to": "to/{player}", "text": "Red {files.war.red}, blue {files.war.blue}"}]}]}}
+```
+
+A path takes the event's fields as an address does. A file that is missing or not the creator's to read is an absent
+field; one that is not valid JSON is an error of the rule. The time counts toward `budget_ms`. A note to a mind may not
+carry a file's text: the mind reads the file itself and sees for whom it was written.
+
 ### A rule's script
 
 A rule's script runs on the server thread, inside its per-fire budget. Its variables:
@@ -211,6 +228,7 @@ A rule's script runs on the server thread, inside its per-fire budget. Its varia
 |---|---|
 | `event` | The event: a loader event object, or a stream event's fields as a map |
 | `rule` | The rule's id |
+| `files` | What the files in the rule's `files` hold, by name |
 | `state` | A map shared by all rules until the server stops (lasting state belongs in files) |
 | `server` | The `MinecraftServer` |
 | `gm.command('…')`, `gm.commandAs(entity, '…')` | Commands at the Overworld spawn, or as an entity |

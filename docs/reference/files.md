@@ -20,6 +20,7 @@ the server folder; `<world>` is the world folder (`world/` by default).
 | `config/almighty/kind-grants.json` | Rights given to roles by answering an ask (`/almighty grants`) | No | Yes |
 | `config/almighty/pause.json` | Which agents are paused; a pause outlasts a restart | No | No |
 | `config/almighty/rules/` | Your own rules as JSON files; `default-route.json` here replaces the default route of players' lines to their companion minds (`{"rules": []}` turns it off) | No | Yes |
+| `config/almighty/rules.json`, `rules.state.json` | Rules the game master keeps for the server, on every map; beside them, their next times and who took their lines back | No | Yes |
 | `config/almighty/scripts/` | Scripts you approve to run by name; `approved.json` holds their hashes | No | Yes |
 | `config/almighty/rights/`, `effects/`, `profiles/` | Your own default roles, effect tables and world profiles | No | Yes |
 | `config/almighty/roles/<agent>.md` | Your copy of one game master's role | No | Yes |

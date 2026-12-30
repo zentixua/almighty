@@ -33,6 +33,8 @@ public enum Node {
     RULES("rules", "rules without scripts (declarative: when/then)"),
     // #590: an event with no place in the world (chat, a command) canceled by a rule is canceled server-wide.
     RULES_EVERYWHERE("rules.everywhere", "rules that cancel an event with no place in the world (chat, commands) for everyone"),
+    // #851: what is kept for the server outlives the world its asker knows, as the norms do.
+    RULES_SERVER("rules.server", "keep rules for the server, on every map (persist: \"server\")"),
     SCRIPTS_RUN("scripts.run", "run scripts the owner approved (script {name})"),
     // gm-sessions WP3: a mind acts with its opener's rights minus what the opener drops; how many each may have open is
     // the minds.open row (RightsCompiler).

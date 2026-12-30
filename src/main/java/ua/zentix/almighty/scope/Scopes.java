@@ -678,6 +678,11 @@ public final class Scopes {
         return out;
     }
 
+    /** Makes sure of a root that work already joined (a rule kept for the server, on a map its agent has not called on). */
+    public synchronized void known(String root) {
+        root(root, root.startsWith("agent:") ? root.substring("agent:".length()) : null);
+    }
+
     /** The roots acting through {@code agent} (null: every agent's but the server's own, {@code agent:internal}). */
     public synchronized List<String> roots(String agent) {
         List<String> out = new ArrayList<>();

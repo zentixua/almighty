@@ -220,7 +220,8 @@ public final class Absent {
         Player known = places.get(id);
         if (known != null && known.level() == server.getLevel(known.level().dimension())) return known;
         Path file = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(id + ".dat");
-        Player p = null;
+        // Never on this map (a rule kept for the server may be theirs): where vanilla would put them, its spawn.
+        Player p = Files.exists(file) ? null : new Player(id, name, server.overworld(), Vec3.atBottomCenterOf(Mc.spawnPos(server.overworld())), Vec2.ZERO);
         try {
             if (Files.isRegularFile(file)) {
                 CompoundTag data = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap());
@@ -233,7 +234,7 @@ public final class Absent {
         } catch (java.io.IOException | RuntimeException e) {
             com.mojang.logging.LogUtils.getLogger().warn("Almighty: cannot read where {} left from {}: {}", name, file, e.toString());
         }
-        if (p == null) throw away(name, "where they left is not known, so zones and claims cannot be asked about it");
+        if (p == null) throw away(name, "where they left cannot be read, so zones and claims cannot be asked about it");
         places.put(id, p);
         return p;
     }

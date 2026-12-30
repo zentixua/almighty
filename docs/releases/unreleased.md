@@ -139,3 +139,13 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - After a crash that left the newest file of the server's log unreadable, new events no longer go into that file.
 - A rule that fills an event's place into its command works beyond ten million blocks too: `{entity.pos.0}` no longer
   comes out as `1.2E7`, which no command takes.
+- **A rule can be kept for the server.** Ask for a greeting, a schedule or a display "on every map", and it comes back
+  after you replace the world, acting for whoever asked. It needs the new right `almighty.rules.server`, the owner's by
+  default, and the game master's answer now says how long a rule lasts
+  ([Rules](../features/scripts-and-rules.md#rules)).
+- **A rule can show what a file holds:** a score, a plan or a list, read with the rights of whoever the rule was made for.
+- A rule can wake a companion that is not open yet: the one of the player it was made for, or, in an owner's rule, of
+  the player the event is about.
+- The game master no longer writes a rule into a file where it would never run: such a write is refused with the way
+  that works.
+- Work for a player who has never joined the current map runs from its spawn instead of waiting for them.

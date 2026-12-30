@@ -53,6 +53,7 @@ class PortableTest {
         put(config, "norms.md", "Be kind everywhere.\n");
         put(config, "world.toml", "profile = \"rp\"\n");
         put(world, "rules.json", RULES);
+        put(config, "rules.json", RULES);
         put(config, "files/memory/ann/likes.md", "Ann likes boats.");
         put(config, "files/memory/ann/likes.history/000000000000001.md", "old");
         put(config, "files.meta/memory/ann/likes.md.json", "{\"subject\":\"ann\"}");
@@ -71,7 +72,7 @@ class PortableTest {
             assertFalse(n.matches(".*(token|voice\\.key|oauth|changes/|\\.history/|requests\\.json|approved\\.json).*"), "no secret, approval, journal or history: " + n);
         }
         assertTrue(names.containsAll(List.of("config/policy.toml", "config/roles.json", "config/norms.md", "config/world.toml", "world/norms.md",
-                "world/rules.json", "config/files/memory/ann/likes.md", "config/files.meta/memory/ann/likes.md.json", "world/files/games/raid/state.json", "manifest.json")), names.toString());
+                "world/rules.json", "config/rules.json", "config/files/memory/ann/likes.md", "config/files.meta/memory/ann/likes.md.json", "world/files/games/raid/state.json", "manifest.json")), names.toString());
         Path config = tmp.resolve("b/config/almighty"), world = tmp.resolve("b/world/almighty");
         var out = Portable.importFrom(zip, config, world, "online", Set.of("gm"));
         assertTrue(Files.readString(config.resolve("policy.toml")).contains(OWNER), "owners by UUID");
@@ -83,6 +84,7 @@ class PortableTest {
         assertTrue(rules.get(1).getAsJsonObject().get("unloaded").getAsString().contains("helper"), "an unknown agent's rule arrives unloaded");
         assertTrue(rules.get(1).getAsJsonObject().toString().contains(OWNER), "its creator kept by UUID");
         assertEquals("theirs", out.getAsJsonArray("unloaded_rules").get(0).getAsString());
+        assertTrue(Files.readString(config.resolve("rules.json")).contains("unloaded"), "the server's rules travel under the same check");
         assertFalse(Files.exists(config.resolve("token")), "never a token");
         assertEquals("hello", out.getAsJsonArray("scripts_to_approve").get(0).getAsString(), "imported scripts wait for this owner's approval");
         assertFalse(Files.exists(config.resolve("scripts/approved.json")));
@@ -206,7 +208,7 @@ class PortableTest {
                 "packs/" + "a".repeat(40) + ".zip")) {
             assertTrue(Portable.travels("world", w), "<world>/almighty/" + w + " must travel");
         }
-        for (String c : java.util.List.of("files/notes/x.md", "files/memory/ann/a/b/c/d/e/f/g.json", "files.meta/skills/raid.md.json")) {
+        for (String c : java.util.List.of("files/notes/x.md", "files/memory/ann/a/b/c/d/e/f/g.json", "files.meta/skills/raid.md.json", "rules.json")) {
             assertTrue(Portable.travels("config", c), "config/almighty/" + c + " must travel");
         }
         assertFalse(Portable.travels("config", "agents/x.token"), "secrets never travel");

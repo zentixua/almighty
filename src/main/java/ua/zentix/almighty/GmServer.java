@@ -168,7 +168,8 @@ public final class GmServer {
         jobs.bounds(GmConfig.JOBS_PER_WORKER.get(), GmConfig.JOBS_PER_AGENT.get());
         this.areas = new Areas(GmConfig.MAX_CHUNKS.get());
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), streams, state,
-                server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"));
+                server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"),
+                (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("rules.json"));
         this.bots = new Bots(this);
         // GameTest keeps the tree in memory, as the audit: a failed run never leaves a scope paused for the next.
         this.scopes = new ua.zentix.almighty.scope.Scopes(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
@@ -1705,6 +1706,8 @@ public final class GmServer {
         pause.pause(agent);
         com.google.gson.JsonArray roots = new com.google.gson.JsonArray();
         JsonObject removed = new JsonObject();
+        // On a new map an agent may have nothing here but its rules kept for the server: they are in its root all the same.
+        for (String root : rules.scoped().values()) if (agent != null ? root.equals("agent:" + agent) : ua.zentix.almighty.scope.ScopePaths.isRoot(root)) scopes.known(root);
         for (String root : scopes.roots(agent)) {
             try {
                 // No fence kept: the pause refuses its calls, and in-flight calls of the stopped scopes are fenced anyway.

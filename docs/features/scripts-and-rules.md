@@ -17,14 +17,31 @@ A rule waits for something and then acts, with no model involved:
   Times the server was down are caught up after a restart as the rule says.
 - **If:** conditions on the event's fields, such as the player's name or a position.
 - **Then:** up to 8 actions in order: cancel the event (it does not happen), run a command, run a script, say something
-  to players, wake one of the game master's minds with the event, or write a file.
+  to players, wake one of the game master's minds with the event, or write a file. A rule made for a player opens that
+  player's companion when it is not open, and an owner's rule the companion of the player the event is about.
+- **With:** what up to 8 of the game master's files hold now, such as a score or a plan, read as whoever the rule was
+  made for: a file they may not read is as if it were not there. Reading counts toward the rule's time budget.
 
 A rule acts with the rights of whoever it was made for, checked again at every event. A command it runs is that
 player's, an owner's too: `~` and `@s` are the player, and to act where the event happened the command names the
 event's dimension and coordinates (in a rule made below the owner, the coordinates only). A rule file, or a rule
 nobody asked for, runs its commands at the event's place. A rule made below the owner lives at most 7 days, and pauses
-while its creator lacks a right it needs. A rule is kept across restarts unless it says otherwise, and the blocks its
-commands change are one undoable change.
+while its creator lacks a right it needs. The blocks its commands change are one undoable change.
+
+How long a rule is kept is part of it, and the game master's answer says which it is:
+
+| Kept | Where | A restart | A new map |
+|---|---|---|---|
+| For this run | nowhere | gone | gone |
+| With the world (the default) | `<world>/almighty/rules.json` | stays | gone |
+| For the server | `config/almighty/rules.json` | stays | stays |
+
+A rule kept for the server suits a greeting, a schedule or a display that should come back when you change the map. It
+acts for the person it was made for, on every map, and waits while they lack the right to keep one
+(`almighty.rules.server`, the owner's by default) or another right it needs. Its commands start from where that player
+stands or left, and on a map they have never joined, from its spawn. If a world has a rule of its own by the same name,
+that one is used there. In single-player each world is a game of its own, so keep a rule for the server only when you
+mean all your worlds.
 
 When a rule cancels something a player did, that player is told once a minute at most: "A rule stopped that: \<rule>
 (made by \<player>)." If the rule ran a command or a script of its own in its place, as an item's rule does, the line
@@ -98,6 +115,7 @@ time budget and only report that they are slow.
 | [`almighty.scripts.run`](../reference/permission-nodes.md) | builder | Run scripts the owner approved |
 | [`almighty.engine`](../reference/permission-nodes.md) | owner | Scripts and rules with scripts: code in the server's Java process |
 | [`almighty.rules.everywhere`](../reference/permission-nodes.md) | owner | Rules that cancel something with no place in the world (a chat message, a command) for everyone |
+| [`almighty.rules.server`](../reference/permission-nodes.md) | owner | Rules kept for the server, on every map |
 | [`almighty.file.scripts`](../reference/permission-nodes.md) | owner | Read and write the script files through the game master |
 | [`almighty.undo.any`](../reference/permission-nodes.md) | admin | Remove or replace rules made for others |
 
@@ -110,14 +128,17 @@ players](../admin/limits.md#rules-made-for-players)).
 - "Every Saturday at 20:00 Warsaw time, announce the build contest."
 - "Stop anyone from breaking blocks at spawn."
 - "Count how many diamonds each player has and tell me."
+- "Greet everyone who joins, on every map we ever play."
 
 To stop them:
 
 - [`/almighty pause`](../reference/commands.md#almighty-pause) with an agent's name stops every rule that agent made;
   without a name it stops every rule with a script and every rule made below the owner. A paused agent's scripts wait
   before their next call. `/almighty resume` lifts it.
-- [`/almighty stop`](../reference/commands.md#almighty-stop) removes the rules and ends the scripts.
-- [`/gm stop`](../reference/commands.md#gm-stop) ends the rules and scripts the game master runs for you.
+- [`/almighty stop`](../reference/commands.md#almighty-stop) removes the rules, those kept for the server too, and ends
+  the scripts.
+- [`/gm stop`](../reference/commands.md#gm-stop) ends the rules and scripts the game master runs for you. A rule kept
+  for the server stays: ask the game master to remove it.
 - `scripts.enabled = false` refuses new scripts and new rules with a script; rules with a script saved with the world
   then do not load at the next start, and stay in the file.
 

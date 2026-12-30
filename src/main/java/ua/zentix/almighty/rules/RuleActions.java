@@ -104,7 +104,7 @@ public final class RuleActions implements Guard {
         if (!owner(c) && !gm.gate().holds(c.agent(), c.player(), Node.SPEAK_REPLY, c.mind())) {
             throw new RpcException(403, "policy", c.describe() + " may not " + Node.SPEAK_REPLY.description());
         }
-        if (!gm.minds().isLive(mind)) throw RpcException.notFound("No live mind " + mind + " (mind list shows them)");
+        if (!gm.minds().isLive(mind)) open(c, mind, fields);
         JsonObject e = new JsonObject();
         e.addProperty("type", "note");
         e.addProperty("origin", "note");
@@ -129,6 +129,35 @@ public final class RuleActions implements Guard {
         long seq = gm.streams().append("mind/" + mind, Streams.Source.rule(rule), e);
         gm.minds().noted(mind, seq, noteActors(c, fields), true);
         return "d" + seq;
+    }
+
+    /**
+     * Opens the companion a note is for, as the person's own line would and under the same limits: a host is there, the
+     * game master hears the person, and {@code Minds#companion}'s own. The creator's companion, or, for the owner's rule, that of the player
+     * the event is about (never a bot's): nobody else's rule sets a model to work for a person. Any other mind that is not live is refused.
+     */
+    private void open(Declarative.Creator c, String mind, JsonObject fields) throws RpcException {
+        UUID person = c.player();
+        String name = c.name();
+        if (person == null || !mind.equals(gm.minds().companionOf(person, name))) {
+            person = null;
+            name = ua.zentix.almighty.platform.JsonFields.string(fields, "player");
+            String id = ua.zentix.almighty.platform.JsonFields.string(fields, "uuid");
+            if (owner(c) && name != null && id != null) {
+                try {
+                    person = UUID.fromString(id);
+                } catch (IllegalArgumentException notAPlayer) {
+                    // An event about something else that has a uuid.
+                }
+            }
+            if (person != null && (person.equals(ua.zentix.almighty.bot.Bots.uuid(name)) || !mind.equals(gm.minds().companionOf(person, name)))) person = null;
+        }
+        if (person == null) throw RpcException.notFound("No live mind " + mind + " (mind list shows them)");
+        if (!hostPresent()) throw RpcException.unavailable("No game master host is connected to open " + mind);
+        if (!ua.zentix.almighty.policy.Nodes.covers(person, ua.zentix.almighty.policy.Nodes.policy().floor(gm.minds().hostAgent()))) {
+            throw new RpcException(403, "policy", "The game master does not hear " + name + " (its trust floor in policy.toml), so no companion opens for them");
+        }
+        gm.minds().companion(person, name);
     }
 
     /**
@@ -158,6 +187,23 @@ public final class RuleActions implements Guard {
         }
         if (!by.contains(author)) by.add(author);
         return by;
+    }
+
+    @Override
+    public String read(Declarative.Creator c, String path) throws RpcException {
+        String clean = ua.zentix.almighty.documents.FileTree.clean(path, false);
+        if (ua.zentix.almighty.documents.FileTree.table(clean) || clean.startsWith(ua.zentix.almighty.documents.FileTree.CATALOG)) {
+            throw new RpcException(403, "policy", "A rule reads the game masters' files, not " + clean + " (the owner's tables, the catalog)");
+        }
+        JsonObject read = new JsonObject();
+        read.addProperty("action", "read");
+        read.addProperty("path", clean);
+        try {
+            return now(gm.fileTree().call(new ua.zentix.almighty.bridge.Args(read), gm.who(c, owner(c)))).getAsJsonObject().get("text").getAsString();
+        } catch (RpcException e) {
+            if (e.status() == 404) return null;
+            throw e;
+        }
     }
 
     /** A file of the game masters' tree as the creator (its readers and writers decide), in the rule's change; not the owner's tables or the manual. */

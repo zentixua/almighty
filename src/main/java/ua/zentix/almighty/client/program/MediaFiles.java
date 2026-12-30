@@ -44,6 +44,8 @@ public final class MediaFiles {
         boolean asked;
         /** Another one was written, or another program started, since it was asked for. */
         boolean changed, joined;
+        /** The one held here is not this one any more: its bytes are asked for. */
+        boolean fresh;
         long since;
     }
 
@@ -128,7 +130,7 @@ public final class MediaFiles {
         JsonObject o = new JsonObject();
         o.addProperty("path", path);
         o.addProperty("at", c.data.size());
-        if (c.data.size() == 0 && HELD.containsKey(SHAS.get(path))) o.addProperty("have", SHAS.get(path));
+        if (!c.fresh && c.data.size() == 0 && HELD.containsKey(SHAS.get(path))) o.addProperty("have", SHAS.get(path));
         send.accept(UiProtocol.emit(UiProtocol.MEDIA_GET, o));
     }
 
@@ -171,8 +173,11 @@ public final class MediaFiles {
         if (limited) LIMITED.add(path);
         else LIMITED.remove(path);
         if (data == null) {
-            // As it was.
-            end(path, c, sha, HELD.get(sha), "it was let go");
+            if (HELD.containsKey(sha)) end(path, c, sha, HELD.get(sha), null);
+            else {
+                c.fresh = true;
+                ask(path, c);
+            }
             return;
         }
         if (c.data.size() > 0 && !sha.equals(c.sha)) {

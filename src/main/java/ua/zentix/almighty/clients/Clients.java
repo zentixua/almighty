@@ -95,7 +95,7 @@ public final class Clients implements UiChannel.Programs {
         /** The program's start that was sent ({@link Live#start}). */
         final long start;
         /** Whose program it is, for what it may be told ({@link #listeners}). */
-        Creator maker;
+        final Creator maker;
         JsonObject data;
         State state = State.SENT;
         String reason;
@@ -191,7 +191,7 @@ public final class Clients implements UiChannel.Programs {
                     if (!now.equals(scope)) p = p.by(p.maker().in(now));
                 }
                 if (l == null) live.put(name, l = new Live(p, ++starts));
-                else if (name.equals(again) || !l.program.code().equals(p.code())) l.start = ++starts;
+                else if (name.equals(again) || !l.program.code().equals(p.code()) || !sameMaker(l.program.maker(), p.maker())) l.start = ++starts;
                 l.program = p;
                 l.off = off(l);
             }
@@ -200,6 +200,11 @@ public final class Clients implements UiChannel.Programs {
         }
         sync();
         return null;
+    }
+
+    /** Whose words a program carries: under another maker it is another program, and what the client kept for the first is decided anew ({@link #listeners}). */
+    private static boolean sameMaker(Creator a, Creator b) {
+        return java.util.Objects.equals(a.agent(), b.agent()) && java.util.Objects.equals(a.player(), b.player()) && java.util.Objects.equals(a.mind(), b.mind());
     }
 
     // ---- what a client should run --------------------------------------------------------------------------------------

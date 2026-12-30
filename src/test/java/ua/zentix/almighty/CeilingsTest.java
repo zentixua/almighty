@@ -94,6 +94,7 @@ class CeilingsTest {
             Map.entry("clients/Clients.MAX_RUNS", HEAP + " (programs run once that one client owes an answer to)"),
             Map.entry("clients/Clients.EVENTS_PER_SECOND", TICK + " (events one client's programs report; the next one says how many were dropped)"),
             Map.entry("clients/MediaParts.MAX_PER_TICK", TICK + " (parts of files under media/ sent to clients)"),
+            Map.entry("clients/MediaParts.MAX_ANSWERS", TICK + " (questions for such files answered)"),
             Map.entry("clients/MediaParts.MAX_ASKS", HEAP + " (one client's questions for them that wait)"),
             Map.entry("clients/MediaParts.PER_SECOND", "a guard: bytes of them one client may take of the server's line"),
             Map.entry("client/program/MediaPart.MAX_WAITS", BOX + " (files it waits for)"),

@@ -357,13 +357,7 @@ public final class GmServer {
             if (ua.zentix.almighty.policy.Grants.isGrant(path)) consent.changed(path);
             if (path.startsWith(ua.zentix.almighty.documents.Media.DIR)) {
                 server.execute(() -> clients.mediaChanged(path, meta));
-                if (action.equals("purge")) java.util.concurrent.CompletableFuture.runAsync(() -> {
-                    try {
-                        media.sweep();
-                    } catch (java.io.IOException e) {
-                        LOG.warn("Almighty: the bytes of the purged {} are not deleted: {}", path, e.toString());
-                    }
-                });
+                if (action.equals("purge")) media.sweepLater();
             }
             JsonObject d = new JsonObject();
             d.addProperty("path", path);

@@ -4,6 +4,8 @@ import com.google.common.hash.Hashing;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.AtomicFiles;
@@ -28,6 +30,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -40,6 +44,7 @@ import java.util.stream.Stream;
  * they are. So a read never carries the bytes, and readers, history, undo, purge and export are those of any file.
  */
 public final class Media {
+    private static final Logger LOG = LoggerFactory.getLogger("almighty");
     public static final String DIR = "media/";
     /** One file: as much as a page reads of one address ({@code web/loader/Loader}); as base64 it still fits one call. */
     public static final int MAX_BYTES = 8 << 20;
@@ -64,6 +69,7 @@ public final class Media {
     private final Path dir, texts;
     private final Web web;
     private final BooleanSupplier serverThread;
+    private final AtomicBoolean sweeping = new AtomicBoolean();
     /** Bytes stored for a text that is not written yet. */
     private final List<String> landing = new ArrayList<>();
 
@@ -204,6 +210,19 @@ public final class Media {
         names(named);
         names(named);
         for (Path f : stored()) if (!named.contains(f.getFileName().toString())) Files.deleteIfExists(f);
+    }
+
+    /** A sweep soon, on a thread of its own: one for all that is purged until it begins. */
+    public void sweepLater() {
+        if (sweeping.getAndSet(true)) return;
+        CompletableFuture.runAsync(() -> {
+            sweeping.set(false);
+            try {
+                sweep();
+            } catch (IOException e) {
+                LOG.warn("Almighty: the bytes of purged files under {} are not deleted: {}", DIR, e.toString());
+            }
+        });
     }
 
     /** Adds every hash the texts name; one that goes meanwhile is passed over. */

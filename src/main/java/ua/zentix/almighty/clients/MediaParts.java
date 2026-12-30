@@ -36,6 +36,8 @@ final class MediaParts {
     static final int PART = 256 << 10;
     /** Parts sent in a tick, to all clients together: 40 MB a second. */
     static final int MAX_PER_TICK = 8;
+    /** Questions answered in a tick, those for a hash alone among them ({@code have}): they carry no bytes. */
+    static final int MAX_ANSWERS = 64;
     /** Questions of one client that wait: ours asks for {@code MediaFiles.AT_ONCE} files side by side. */
     static final int MAX_ASKS = 8;
     /** Bytes for one client: at once, then so many a second. Past that its questions wait; one that asks and never reads fills no more than this of the server's memory until it times out. */
@@ -69,15 +71,17 @@ final class MediaParts {
     }
 
     void tick() {
-        int left = MAX_PER_TICK;
-        for (Iterator<Ask> i = asks.iterator(); left > 0 && i.hasNext(); ) {
+        int left = MAX_PER_TICK, answers = MAX_ANSWERS;
+        for (Iterator<Ask> i = asks.iterator(); answers > 0 && i.hasNext(); ) {
             Ask a = i.next();
+            if (a.have() == null && left == 0) continue;
             Allowance rate = rates.computeIfAbsent(a.player(), k -> new Allowance(PER_SECOND, BURST, System::nanoTime));
             if (!rate.begin(LEAST)) continue;
             i.remove();
             ServerPlayer p = Logins.player(gm.server(), a.player());
             if (p == null) continue;
-            left--;
+            answers--;
+            if (a.have() == null) left--;
             CompletableFuture.supplyAsync(() -> answer(a)).thenAccept(text -> gm.server().execute(() -> {
                 rate.charge(Math.max(0, text.length() * 3 / 4 - LEAST));
                 UiChannel.send(p, text);
@@ -95,8 +99,7 @@ final class MediaParts {
             Media.Named file = Media.named(served.line());
             o.addProperty("sha", file.sha());
             if (served.limited()) o.addProperty("limited", true);
-            if (file.sha().equals(a.have())) o.addProperty("same", true);
-            else {
+            if (a.have() == null) {
                 byte[] data = gm.media().part(file, a.at(), PART);
                 o.addProperty("at", a.at());
                 o.addProperty("size", file.bytes());

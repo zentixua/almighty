@@ -58,8 +58,7 @@ final class MediaFilesTest {
                 int at = ask.get("at").getAsInt();
                 o.addProperty("sha", sha);
                 if (limited.contains(ask.get("path").getAsString())) o.addProperty("limited", true);
-                if (ask.has("have") && ask.get("have").getAsString().equals(sha)) o.addProperty("same", true);
-                else {
+                if (!ask.has("have")) {
                     o.addProperty("at", at);
                     o.addProperty("size", file.length);
                     o.addProperty("data", Base64.getEncoder().encodeToString(Arrays.copyOfRange(file, at, Math.min(file.length, at + PART))));
@@ -107,7 +106,7 @@ final class MediaFilesTest {
         server.put("media/a.png", second);
         changed(null);
         assertEquals("media/a.png", Loader.resolve("p.html", "media/a.png"), "the one there is stays until the new one is here");
-        assertEquals(5, serve(), "the new one in parts, of the other a word that it is the same");
+        assertEquals(6, serve(), "both hashes, then the new one in parts");
         assertEquals(1, redrawn);
         assertEquals("media/a.png#1", Loader.resolve("p.html", "/media/a.png"));
         assertEquals("media/b.png", Loader.resolve("p.html", "media/b.png"));

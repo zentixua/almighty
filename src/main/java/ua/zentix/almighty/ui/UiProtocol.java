@@ -33,8 +33,8 @@ import java.util.List;
  * C→S program.event {name, event}                (what it emits; a console.log line is the event {log: "..."})
  * C→S program.state {name, rev, state: "running" | "ended", reason?}
  * C→S program.result {id, value | error, log?: [lines]}
- * C→S media.get {path, at, have?}                (a file under media/ from byte {@code at} on; {@code have}: the hash it holds)
- * S→C media.part {path, at, sha, size, data, limited?}   (data: base64; limited: not for every program)   | {path, sha, same: true} | {path, error}
+ * C→S media.get {path, at, have?}                (a file under media/ from byte {@code at} on; {@code have}: its hash alone, to compare)
+ * S→C media.part {path, at, sha, size, data, limited?}   (data: base64; limited: not for every program)   | {path, sha} | {path, error}
  * S→C media.changed {path?}                      (this one is another now, or any may be: ask again for what is held)
  * </pre>
  * A message longer than one payload travels in pieces ({@link #pieces}, {@link Pieces}); every other one as it is.

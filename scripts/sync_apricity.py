@@ -212,7 +212,7 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
                         # A page may write a new sheet every moment.
                         ("        return COMPILED_STYLESHEETS.computeIfAbsent(", "        if (COMPILED_STYLESHEETS.size() >= 32 && !COMPILED_STYLESHEETS.containsKey(key)) {\n            COMPILED_STYLESHEETS.clear();\n            Selector.clearCompiledCache();\n        }\n        return COMPILED_STYLESHEETS.computeIfAbsent(", 1)],
     "parser/Selector.java": [("        SELECTOR_CACHE.clear();\n", "        SELECTOR_CACHE.clear();\n        SELECTOR_DIAGNOSTICS.clear();\n", 1)],
-    "init/Element.java": [("            Svg.applyPresentationAttributes(this, computedStyle);\n", "            Svg.applyPresentationAttributes(this, computedStyle);\n            com.sighs.apricityui.render.Root.present(this, computedStyle);\n", 1)],
+    "init/Element.java": [("            Svg.applyPresentationAttributes(this, computedStyle);\n", "            Svg.applyPresentationAttributes(this, computedStyle);\n            com.sighs.apricityui.render.Root.present(this, computedStyle);\n            if (this instanceof com.sighs.apricityui.element.Img picture) picture.present(computedStyle);\n", 1)],
     # A box off the screen, or of no height, hides what is in it only where it clips: its blocks may stand elsewhere (position: absolute).
     # One that opens a layer (opacity, a filter) is worth a look at all that is in it: a layer costs the whole screen, and a page has 64.
     "render/Base.java": [
@@ -260,11 +260,101 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     "task/FrameScheduler.java": [("            document.tickFrame();", "            com.sighs.apricityui.render.PageGuard.run(document, document::tickFrame);", 1)],
     "render/GlyphCache.java": [("int width = entry.inkW + entry.pad * 2;", "int width = com.sighs.apricityui.resource.Pictures.side(entry.inkW + entry.pad * 2);", 1),
                                ("int height = entry.inkH + entry.pad * 2;", "int height = com.sighs.apricityui.resource.Pictures.side(entry.inkH + entry.pad * 2);", 1)],
-    "resource/Image.java": [("""        String fileName = cacheKey == null ? "" :""", """        if (!Pictures.fits(data)) {
-            ApricityUI.LOGGER.warn("[AUI Image] over {} pixels, or broken: {}", Pictures.MOST, com.sighs.apricityui.util.AuiLog.source(cacheKey));
+    # Why a picture is not shown is told, so nothing is logged here for it; the game reads PNG alone, Java the rest (its window system stays closed: the game sets it headless).
+    "resource/Image.java": [
+        ("    public static DecodedImage decode(String cacheKey, byte[] data) {\n", "    public static DecodedImage decode(String cacheKey, byte[] data) throws IOException {\n        Pictures.check(data);\n", 1),
+        ("""        if (data == null || data.length == 0) {
+            ApricityUI.LOGGER.warn("[AUI Image] image data is empty path={}", cacheKey);
             return null;
         }
-        String fileName = cacheKey == null ? "" :""", 1)],
+        if (ImageFormatSniffer.looksLikeHtmlOrJsonError(data)) {
+            ApricityUI.LOGGER.warn("[AUI Image] rejected HTML/JSON payload path={} bytes={}", cacheKey, data.length);
+            return null;
+        }
+""", "", 1),
+        ("""        if (decoded == null) {
+            ApricityUI.LOGGER.warn(
+                    "[AUI Image] image decode returned no result path={} format={} bytes={}",
+                    cacheKey,
+                    format,
+                    data.length
+            );
+        }
+        return decoded;
+""", """        if (decoded == null) throw new IOException("the file is broken, or a " + format + " of a kind that is not read here");
+        return decoded;
+""", 1),
+        ("            NativeImage image = NativeImage.read(bis);\n            return DecodedImage.ofStatic(image);\n", """            if (ImageFormatSniffer.isPng(data)) return DecodedImage.ofStatic(NativeImage.read(bis));
+            BufferedImage image = ImageIO.read(new MemoryCacheImageInputStream(bis));
+            return image == null ? null : DecodedImage.ofStatic(convertToNative(image));
+""", 1),
+        ("        } catch (IOException e) {\n            ApricityUI.LOGGER.error(\"[AUI Image] static image decode failed bytes={}\", data.length, e);\n", "        } catch (IOException | RuntimeException e) {\n", 1),
+        ('            ApricityUI.LOGGER.error("[AUI Image] SVG decode failed bytes={}", data.length, e);\n', "", 1),
+        ('            ApricityUI.LOGGER.error("[AUI Image] GIF decode failed bytes={}", data.length, e);\n', "", 1),
+        ('            ApricityUI.LOGGER.error("[AUI Image] ANI decode failed bytes={}", data.length, e);\n', "", 1),
+        # A picture of 8 million pixels is not held three times over.
+        ("""        int[] argb = bi.getRGB(0, 0, w, h, null, 0, w);
+        int[] abgr = new int[argb.length];
+        for (int i = 0; i < argb.length; i++) {
+            int pixel = argb[i];
+            abgr[i] = (pixel & 0xFF00FF00) | ((pixel >>> 16) & 0xFF) | ((pixel & 0xFF) << 16);
+        }
+        AuiServices.render().writeImagePixels(nativeImage, 0, 0, w, h, abgr);
+""", """        for (int y = 0; y < h; y += 64) {
+            int lines = Math.min(64, h - y);
+            int[] pixels = bi.getRGB(0, y, w, lines, null, 0, w);
+            for (int i = 0; i < pixels.length; i++) {
+                int pixel = pixels[i];
+                pixels[i] = (pixel & 0xFF00FF00) | ((pixel >>> 16) & 0xFF) | ((pixel & 0xFF) << 16);
+            }
+            AuiServices.render().writeImagePixels(nativeImage, 0, y, w, lines, pixels);
+        }
+""", 1),
+        ("import javax.imageio.stream.ImageInputStream;\n", "import javax.imageio.stream.ImageInputStream;\nimport javax.imageio.stream.MemoryCacheImageInputStream;\n", 1)],
+    "resource/ImageFormatSniffer.java": [("    public static boolean isGif(byte[] data) {\n", """    public static boolean isPng(byte[] data) {
+        return starts(data, 1, "PNG");
+    }
+
+    /** Whether the bytes at {@code at} are these letters. */
+    static boolean starts(byte[] data, int at, String letters) {
+        if (data.length < at + letters.length()) return false;
+        for (int i = 0; i < letters.length(); i++) if (data[at + i] != letters.charAt(i)) return false;
+        return true;
+    }
+
+    public static boolean isGif(byte[] data) {
+""", 1)],
+    # An img is as large as its attributes say, else as its picture is, and keeps the picture's proportions; the page's rules win.
+    "element/Img.java": [
+        ("    public boolean isComplete() {\n", """    public Size getIntrinsicSize() {
+        return new Size(getNaturalWidth(), getNaturalHeight());
+    }
+
+    /** What the attributes and the picture say of its size, before the page's rules (HTML 15.4.3, presentational hints). */
+    public void present(Style style) {
+        Matcher width = DIMENSION.matcher(String.valueOf(getAttribute("width"))), height = DIMENSION.matcher(String.valueOf(getAttribute("height")));
+        boolean across = width.lookingAt(), down = height.lookingAt();
+        if (across) style.update("width", width.group(1) + (width.group(2).isEmpty() ? "px" : "%"));
+        if (down) style.update("height", height.group(1) + (height.group(2).isEmpty() ? "px" : "%"));
+        Size natural = getIntrinsicSize();
+        if (natural.width() > 0 && natural.height() > 0) style.update("aspect-ratio", natural.width() + " / " + natural.height());
+        else if (across && down && width.group(2).isEmpty() && height.group(2).isEmpty()) style.update("aspect-ratio", width.group(1) + " / " + height.group(1));
+    }
+
+    /** The picture is another one, or has come: what was open in its size is worked out anew. */
+    private void pictured() {
+        Style style = getComputedStyle();
+        if (style.widthLength().hasNumber() && style.heightLength().hasNumber()) return;
+        invalidateStyle();
+        document.markDirty(this, Drawer.RELAYOUT | Drawer.REPAINT);
+    }
+
+    public boolean isComplete() {
+""", 1),
+        ("    private void dispatchResourceEvent(String type) {\n", "    private void dispatchResourceEvent(String type) {\n        pictured();\n", 1),
+        ("    private ResourceState resourceState = ResourceState.IDLE;\n", "    private static final Pattern DIMENSION = Pattern.compile(\"\\\\s*(\\\\d{1,5}(?:\\\\.\\\\d{1,5})?)(%?)\");\n    private ResourceState resourceState = ResourceState.IDLE;\n", 1),
+        ("import com.sighs.apricityui.render.Base;\n", "import com.sighs.apricityui.layout.Size;\nimport com.sighs.apricityui.render.Base;\nimport com.sighs.apricityui.render.Drawer;\n", 1),
+        ("import com.sighs.apricityui.resource.async.image.ImageHandle;\n", "import com.sighs.apricityui.resource.async.image.ImageHandle;\nimport com.sighs.apricityui.style.Style;\n\nimport java.util.regex.Matcher;\nimport java.util.regex.Pattern;\n", 1)],
     # Layout runs on the render thread, and nested flex boxes cost it twice as much a level: here every size is worked out.
     "layout/Size.java": [("    private static Size computeSize(Element element, boolean allowFlexAdjustments, boolean naturalCacheMiss) {\n", """    private static Size computeSize(Element element, boolean allowFlexAdjustments, boolean naturalCacheMiss) {
         if (!LayoutClock.enter(element.document)) return ZERO;
@@ -281,11 +371,30 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
                          ("        return Math.max(0, parentOwnHeight);\n    }\n", """        return Math.max(0, parentOwnHeight - bodyEdges(element));
     }
 
+    /** Whether a box is as high as what is in it, not as another box makes it: a part of its height is then no height (CSS 2.1, 10.5). */
+    private static boolean growsWithContent(Element box) {
+        Element parent = box.parentElement;
+        return Layout.isInFlow(box.getComputedStyle()) && (parent == null || !parent.getComputedStyle().isFlexDisplay() && !parent.getComputedStyle().isGridDisplay());
+    }
+
     private static double bodyEdges(Element element) {
         if (element.document == null || element != element.document.body) return 0;
         Box box = Box.of(element);
         return box.getMarginVertical() + (box.isBorderBox() ? 0 : box.getBorderVertical() + box.getPaddingVertical());
     }
+""", 1),
+                         ("            contentSize = canvas.getIntrinsicSize();\n", "            contentSize = canvas.getIntrinsicSize();\n        } else if (element instanceof com.sighs.apricityui.element.Img picture) {\n            contentSize = picture.getIntrinsicSize();\n", 1),
+                         ("        return element instanceof com.sighs.apricityui.element.Canvas\n", "        return element instanceof com.sighs.apricityui.element.Canvas\n                || element instanceof com.sighs.apricityui.element.Img\n", 1),
+                         ("        boolean unsetHeight = heightLength.resolve(parentHeight) == null;\n", "        boolean unsetHeight = heightLength.resolve(parentHeight) == null\n                || element instanceof com.sighs.apricityui.element.Img && heightLength.isPercent() && explicitParentHeight == null && growsWithContent(element.parentElement);\n", 1),
+                         # CSS 2.1, 10.4: a picture's limits leave its proportions alone.
+                         ("        contentWidth = constrainedContentWidth;\n", """        if (element instanceof com.sighs.apricityui.element.Img && unsetWidth && unsetHeight && aspectRatio != null && aspectRatio > 0
+                && !flexMainHeightAssigned && !flexCrossHeightStretched) {
+            constrainedContentHeight = clampContentExtent(aspectHeightFromWidth(constrainedContentWidth, aspectRatio, borderBox, horizontalBox, verticalBox),
+                    verticalBox, minHeightLength, maxHeightLength, parentHeight, definiteParentHeight != null);
+            constrainedContentWidth = clampContentExtent(aspectWidthFromHeight(constrainedContentHeight, aspectRatio, borderBox, horizontalBox, verticalBox),
+                    horizontalBox, minWidthLength, maxWidthLength, parentWidth, true);
+        }
+        contentWidth = constrainedContentWidth;
 """, 1),
                          ("        return Math.max(0, parentSize.height() - parentBox.getBorderVertical() - parentBox.getPaddingVertical());", "        return Math.max(0, parentSize.height() - parentBox.getBorderVertical() - parentBox.getPaddingVertical() - bodyEdges(element));", 1)],
     "canvas/CanvasImageSupport.java": [("""        if (image instanceof Window.FetchResponse response) {
@@ -360,8 +469,8 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         # What all pages' pictures may hold together, and what none asks for any more goes.
         ("        if (handle.generation() != currentGeneration()) {\n", """        if (!handle.hold(Pictures.size(decodedImage))) {
             decodedImage.close();
-            if (Pictures.tell()) ApricityUI.LOGGER.warn("[AUI Image] the pages' pictures hold over {} pixels together: {} is not shown", Pictures.ALL, AuiLog.source(handle.path()));
-            handle.markFailed(new IllegalStateException("too many pictures"), System.currentTimeMillis());
+            if (Pictures.tell()) ApricityUI.LOGGER.warn("[AUI Image] the pages' pictures hold over {} pixels together: {} is not shown", Pictures.ALL, AuiLog.compact(handle.path()));
+            handle.markFailed(new IllegalStateException("no room: a page's pictures hold at most " + Pictures.ALL / 2 + " pixels together, all pages' " + Pictures.ALL), System.currentTimeMillis());
             return;
         }
         if (handle.generation() != currentGeneration()) {
@@ -376,11 +485,21 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
 """, 1),
         ("        long generation = currentGeneration();\n        long now = System.currentTimeMillis();\n        ImageHandle handle = HANDLES.compute(path, (key, existing) -> prepareHandle(existing, key, generation, now));\n",
          "        long generation = currentGeneration();\n        long now = System.currentTimeMillis();\n        ImageHandle handle = HANDLES.compute(path, (key, existing) -> prepareHandle(existing, key, generation, now));\n        handle.asked(now, requester);\n", 1),
-        ('image load/decode failed path={}", handle.path(), exception);', 'image load/decode failed path={}: {}", AuiLog.source(handle.path()), exception.toString());', 1),
-        ("import com.sighs.apricityui.resource.Image;\n", "import com.sighs.apricityui.resource.Image;\nimport com.sighs.apricityui.resource.Pictures;\n", 1), ("上传纹理失败: ", "no texture for ", 1)],
+        ('            ApricityUI.LOGGER.error("[AUI Image] image load/decode failed path={}", handle.path(), exception);', '            if (handle.unsaid()) ApricityUI.LOGGER.warn("[AUI Image] not shown: {}: {}", AuiLog.compact(handle.path()), exception.getMessage());', 1),
+        ("import com.sighs.apricityui.resource.Image;\n", "import com.sighs.apricityui.resource.Image;\nimport com.sighs.apricityui.resource.Pictures;\n", 1), ("上传纹理失败: ", "no texture for ", 1),
+        # This runs on the client's thread already.
+        ("            Minecraft.getInstance().execute(() -> {\n                for (ImageHandle.RequesterRef requesterRef : requesters) {\n", "            {\n                for (ImageHandle.RequesterRef requesterRef : requesters) {\n", 1),
+        ("                    element.document.markDirty(element, dirtyMask);\n                }\n            });\n", "                    element.document.markDirty(element, dirtyMask);\n                }\n            }\n", 1),
+        # Why it is not shown (Wanted) is said by what threw.
+        ("""            if (decodedImage == null) {
+                handle.markFailed(new IllegalStateException("not a picture: " + handle.path()), System.currentTimeMillis());
+                return;
+            }
+""", "", 1)],
     "resource/async/image/ImageHandle.java": [
         ("    private volatile long failedAtMs;\n", """    private volatile long failedAtMs;
     private volatile long asked;
+    private boolean said;
     private long held;
 
     private volatile java.lang.ref.WeakReference<Document> by;
@@ -397,6 +516,13 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         if (requester == null || state == AbstractAsyncHandler.AsyncState.READY) return;
         Document payer = page();
         if (payer == null || !Pictures.room(payer, wanted) && Pictures.room(requester.document, wanted)) by = new java.lang.ref.WeakReference<>(requester.document);
+    }
+
+    /** Whether its failure is not in the log yet: it is tried again every few seconds. */
+    synchronized boolean unsaid() {
+        boolean first = !said;
+        said = true;
+        return first;
     }
 
     long idle(long now) {

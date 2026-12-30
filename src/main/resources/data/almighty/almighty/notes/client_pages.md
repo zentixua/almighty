@@ -28,10 +28,10 @@ All of it is there as globals; there is nothing to import.
   `responsive: false` and a `width` and `height` on the canvas. Keep a chart under 200 points: more take seconds to appear, and
   thousands end the program.
 - **Pictures** come from resource packs (`minecraft:textures/item/apple.png`, a pack of yours) or `data:` addresses. There is no
-  network. Give every `<img>` a width and a height: without them it has none.
+  network. PNG, JPEG, GIF and SVG; no WebP. An `<img>` is as large as in a browser: by CSS, else `width` and `height`, else as its picture.
 - **Size:** the page covers the screen and is at least 640 by 480 pixels, more on most. In a window `body` is as high as it and its
   background fills it; in the HUD and in the world `body` is as high as what is in it.
-- **Is it seen?** Read the answer: `not_shown` says which player sees nothing of the page and why, `hidden` who has it hidden until the
+- **Is it seen?** Read the answer: `not_shown` says which player sees nothing of the page or lacks a picture, and why, `hidden` who has it hidden until the
   program shows it. A window that shows nothing for 2 s is closed, so that the player is not stuck.
 - **Cost:** `opacity` and CSS filters draw the whole screen once more: use a paler colour (at most 6 such elements deep and 64 in
   all). Nest flex boxes at most about ten deep. A page that holds the game over a second ends, with the reason in `ended`.

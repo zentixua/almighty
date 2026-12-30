@@ -15,7 +15,6 @@ import ua.zentix.almighty.web.resource.Pictures;
 import ua.zentix.almighty.web.spi.AuiServices;
 import ua.zentix.almighty.web.style.Background;
 import ua.zentix.almighty.web.util.AuiLog;
-import net.minecraft.client.Minecraft;
 
 import java.util.Collection;
 import java.util.HashSet;
@@ -162,21 +161,17 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
         try {
             byte[] bytes = readResourceBytes(handle.path());
             decodedImage = Image.decode(handle.path(), bytes);
-            if (decodedImage == null) {
-                handle.markFailed(new IllegalStateException("not a picture: " + handle.path()), System.currentTimeMillis());
-                return;
-            }
         } catch (Exception exception) {
             if (decodedImage != null) decodedImage.close();
-            ApricityUI.LOGGER.error("[AUI Image] image load/decode failed path={}: {}", AuiLog.source(handle.path()), exception.toString());
+            if (handle.unsaid()) ApricityUI.LOGGER.warn("[AUI Image] not shown: {}: {}", AuiLog.compact(handle.path()), exception.getMessage());
             handle.markFailed(exception, System.currentTimeMillis());
             return;
         }
 
         if (!handle.hold(Pictures.size(decodedImage))) {
             decodedImage.close();
-            if (Pictures.tell()) ApricityUI.LOGGER.warn("[AUI Image] the pages' pictures hold over {} pixels together: {} is not shown", Pictures.ALL, AuiLog.source(handle.path()));
-            handle.markFailed(new IllegalStateException("too many pictures"), System.currentTimeMillis());
+            if (Pictures.tell()) ApricityUI.LOGGER.warn("[AUI Image] the pages' pictures hold over {} pixels together: {} is not shown", Pictures.ALL, AuiLog.compact(handle.path()));
+            handle.markFailed(new IllegalStateException("no room: a page's pictures hold at most " + Pictures.ALL / 2 + " pixels together, all pages' " + Pictures.ALL), System.currentTimeMillis());
             return;
         }
         if (handle.generation() != currentGeneration()) {
@@ -234,7 +229,7 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
 
         var requesters = task.handle.drainRequesters();
         if (!requesters.isEmpty()) {
-            Minecraft.getInstance().execute(() -> {
+            {
                 for (ImageHandle.RequesterRef requesterRef : requesters) {
                     Element element = requesterRef.getElement();
                     if (element == null || element.document == null) {
@@ -244,7 +239,7 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
                     int dirtyMask = requesterRef.needRelayout() ? Drawer.RELAYOUT : Drawer.REPAINT;
                     element.document.markDirty(element, dirtyMask);
                 }
-            });
+            }
         }
     }
 

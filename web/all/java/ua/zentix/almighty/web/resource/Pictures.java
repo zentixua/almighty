@@ -6,6 +6,7 @@ import ua.zentix.almighty.web.resource.async.image.DecodedImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.Shape;
 import java.awt.geom.PathIterator;
 import java.io.ByteArrayInputStream;
@@ -20,6 +21,8 @@ import java.util.WeakHashMap;
 public final class Pictures {
     /** Pixels, over all frames: a screen of 3840 x 2160, 32 MiB. */
     public static final int MOST = 1 << 23;
+    /** Passes of a progressive JPEG: cameras and programs write about ten. One more over {@link #MOST} pixels takes 63 ms and ten bytes of the file. */
+    static final int PASSES = 32;
     /** Pixels of all pages' pictures together: 128 MiB, and as much again on the card. */
     public static final int ALL = 1 << 25;
     /** Pixels of one page's canvases together. */
@@ -84,21 +87,51 @@ public final class Pictures {
         else of.remove(canvas);
     }
 
-    /** Whether the header names at most {@link #MOST} pixels; true as well for kinds this cannot read (SVG has a limit of its own). */
+    /** Whether {@link #check} lets it pass. */
     public static boolean fits(byte[] data) {
-        try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
+        try {
+            check(data);
+            return true;
+        } catch (IOException refused) {
+            return false;
+        }
+    }
+
+    /**
+     * Says why this is no picture for a page, by its header alone, before anything of it is unpacked. SVG has limits of its own.
+     * Java's reader of JPEG goes over the whole picture once for each pass the file names, however short that pass is.
+     */
+    public static void check(byte[] data) throws IOException {
+        if (data == null || data.length == 0) throw new IOException("the file is empty");
+        if (ImageFormatSniffer.starts(data, 8, "WEBP") || ImageFormatSniffer.starts(data, 4, "ftyp")) {
+            throw new IOException("WebP, AVIF and HEIC are not read here: make it a JPEG or a PNG");
+        }
+        if (ImageFormatSniffer.looksLikeHtmlOrJsonError(data)) throw new IOException("it is a text, not a picture");
+        long width, height, frames = 1;
+        // In memory: ImageIO's own way writes each picture to a file first.
+        try (ImageInputStream in = new MemoryCacheImageInputStream(new ByteArrayInputStream(data))) {
             var readers = ImageIO.getImageReaders(in);
-            if (!readers.hasNext()) return true;
+            if (!readers.hasNext()) {
+                boolean pointer = data.length > 3 && data[0] == 0 && data[1] == 0 && (data[2] == 1 || data[2] == 2) && data[3] == 0;
+                if (pointer || ImageFormatSniffer.isAni(data) || ImageFormatSniffer.looksLikeSvg(data)) return;
+                throw new IOException("not a picture of a kind that is read here: PNG, JPEG, GIF or SVG");
+            }
             ImageReader reader = readers.next();
             try {
                 reader.setInput(in);
-                return (long) reader.getWidth(0) * reader.getHeight(0) * Math.max(1, reader.getNumImages(true)) <= MOST;
+                width = reader.getWidth(0);
+                height = reader.getHeight(0);
+                if (ImageFormatSniffer.isGif(data)) frames = Math.max(1, reader.getNumImages(true));
+            } catch (IOException | RuntimeException broken) {
+                throw new IOException("the file is broken");
             } finally {
                 reader.dispose();
             }
-        } catch (IOException | RuntimeException broken) {
-            return false;
         }
+        if (width * height * frames > MOST) throw new IOException("too large: " + width + " x " + height + " pixels" + (frames > 1 ? ", " + frames + " frames" : "") + ", at most " + MOST + " together");
+        int passes = 0;
+        if (data[0] == (byte) 0xff) for (int i = 1; i < data.length; i++) if (data[i] == (byte) 0xda && data[i - 1] == (byte) 0xff) passes++;
+        if (passes > PASSES) throw new IOException("a JPEG of " + passes + " passes, at most " + PASSES);
     }
 
     /** Whether the line has few enough dashes to be worked out: past {@value #DASHES} it is drawn whole. */

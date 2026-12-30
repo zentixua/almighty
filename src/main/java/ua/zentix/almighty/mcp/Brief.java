@@ -76,7 +76,7 @@ final class Brief {
         JsonArray failed = array(r, "failed"), without = array(r, "without");
         if (failed != null && !failed.isEmpty()) out.append("; not for ").append(failed.size()).append(" (failed says why)");
         JsonArray unseen = array(r, "not_shown");
-        if (unseen != null && !unseen.isEmpty()) out.append("; SHOWS NOTHING to ").append(unseen.size()).append(" (not_shown says why)");
+        if (unseen != null && !unseen.isEmpty()) out.append("; NOT ALL SHOWN to ").append(unseen.size()).append(" (not_shown says why)");
         if (array(r, "hidden") instanceof JsonArray hidden && !hidden.isEmpty()) out.append("; page hidden until it calls page.window(), hud() or world(): ").append(names(hidden, 20));
         if (without != null && !without.isEmpty()) out.append("; no client part: ").append(names(without, 20));
         if (r.has("held")) out.append("; held: ").append(string(r, "held", "?"));

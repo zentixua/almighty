@@ -325,7 +325,7 @@ public final class Clients implements UiChannel.Programs {
             if (!ended && s.state == State.RUNNING) {
                 // Something new about its page, at an event's rate.
                 if (page == null || !rate(p).take(1)) return;
-                s.page = page;
+                s.page = PageSeen.with(s.page, page);
                 JsonObject e = new JsonObject();
                 e.add("page", page.deepCopy());
                 append(p, l, "page", e, "page");

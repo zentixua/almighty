@@ -8,20 +8,31 @@ import org.junit.jupiter.api.Test;
 import ua.zentix.almighty.web.element.Body;
 import ua.zentix.almighty.web.element.Div;
 import ua.zentix.almighty.web.element.Html;
+import ua.zentix.almighty.web.element.Img;
 import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.init.Element;
 import ua.zentix.almighty.web.layout.Size;
 import ua.zentix.almighty.web.parser.HTML;
 import ua.zentix.almighty.web.render.Base;
 import ua.zentix.almighty.web.render.Visible;
+import ua.zentix.almighty.web.resource.async.image.Wanted;
 import ua.zentix.almighty.web.spi.AuiRenderService;
 import ua.zentix.almighty.web.spi.AuiResourceService;
 import ua.zentix.almighty.web.spi.AuiServices;
+import ua.zentix.almighty.web.task.FrameScheduler;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Array;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** What of a page comes to the screen, with the engine's own style sheet and its painting, on a screen of 800 x 600 that draws nothing. */
 final class PageShownTest {
     private final Set<String> painted = new LinkedHashSet<>();
+    private final Map<String, String> failed = new HashMap<>();
     private PageTree tree;
     private boolean window = true;
 
@@ -65,12 +77,27 @@ final class PageShownTest {
     @BeforeEach
     void screen() {
         AuiServices.setResources(nothing(AuiResourceService.class, (on, m, args) -> m.getReturnType() == Optional.class
-                ? Optional.ofNullable(m.getName().equals("openResource") ? getClass().getResourceAsStream("/assets/almighty/" + args[0]) : null) : null));
+                ? Optional.ofNullable(m.getName().equals("openResource") ? file((String) args[0]) : null) : null));
         AuiServices.setRender(nothing(AuiRenderService.class, (on, m, args) -> m.getName().equals("isOnRenderThread") ? true : m.getReturnType() == Matrix4f.class ? new Matrix4f() : null));
         Element.register(Html.TAG_NAME, (d, name) -> new Html(d));
         Element.register(Body.TAG_NAME, (d, name) -> new Body(d));
         Element.register(Div.TAG_NAME, (d, name) -> new Probe(d));
+        Element.register(Img.TAG_NAME, (d, name) -> new Img(d));
         HTML.putTemple("shown.html", "<!doctype html><html><head><meta name=\"aui-viewport\" content=\"mode=fixed,width=800,height=600,user-scalable=no\"></head><body></body></html>");
+    }
+
+    /** The engine's own files, and pictures by their name: {@code t:200x100.jpg}. */
+    private InputStream file(String name) {
+        if (!name.startsWith("t:")) return getClass().getResourceAsStream("/assets/almighty/" + name);
+        String[] n = name.substring(2).split("[x.]");
+        if (n.length != 3) return null;
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            ImageIO.write(new BufferedImage(Integer.parseInt(n[0]), Integer.parseInt(n[1]), BufferedImage.TYPE_INT_RGB), n[2], out);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return new ByteArrayInputStream(out.toByteArray());
     }
 
     @AfterEach
@@ -94,6 +121,10 @@ final class PageShownTest {
 
     private void page(String css, String body) {
         write(css, body);
+        draw();
+    }
+
+    private void draw() {
         painted.clear();
         for (int i = 0; i < 3; i++) Base.drawOverlayDocument(new PoseStack(), tree.document);
     }
@@ -110,6 +141,67 @@ final class PageShownTest {
             from = at + 1;
         }
         return "{\"id\":\"e" + id[0]++ + "\",\"type\":1,\"element\":\"div\",\"attributes\":{\"class\":\"" + (open < 0 ? name : name.substring(0, open)) + "\"},\"children\":[" + String.join(",", children) + "]}";
+    }
+
+    /** A page of one picture with these attributes, once it has come or failed: its width and height. */
+    private List<Object> picture(String css, String attributes) throws InterruptedException {
+        write(css, "a");
+        tree.apply("[[0,\"e0\",{\"id\":\"p\",\"type\":1,\"element\":\"img\",\"attributes\":{" + attributes.replace('\'', '"') + "}},0]]", true);
+        failed.clear();
+        long until = System.currentTimeMillis() + 10_000;
+        do {
+            Thread.sleep(5);
+            FrameScheduler.tick();
+            box("p");
+        } while (Wanted.look(tree.document, failed::put) && System.currentTimeMillis() < until);
+        FrameScheduler.tick();
+        return List.of(box("p").get("width"), box("p").get("height"));
+    }
+
+    private static List<Object> size(double width, double height) {
+        return List.of(width, height);
+    }
+
+    @Test
+    void aPictureIsAsLargeAsInABrowser() throws InterruptedException {
+        String photo = "'src':'t:200x100.jpg'", none = "'src':'t:none'";
+        assertEquals(size(200, 100), picture("", photo), "its natural size: " + failed);
+        assertEquals(size(200, 100), picture(".a{display:flex;align-items:flex-start}", photo));
+        assertEquals(size(200, 100), picture("img{display:block}", photo));
+        assertEquals(size(400, 225), picture("", photo + ",'width':'400','height':'225'"));
+        assertEquals(size(400, 200), picture("", photo + ",'width':'400px'"));
+        assertEquals(size(100, 50), picture("", photo + ",'height':'50'"));
+        assertEquals(size(400, 200), picture("", photo + ",'width':'50%'"));
+        assertEquals(size(300, 150), picture("img{width:300px;height:auto}", photo + ",'width':'400','height':'225'"), "the page's rules win, and the picture's proportions");
+        assertEquals(size(50, 25), picture("img{max-width:50px}", photo));
+        assertEquals(size(80, 40), picture("img{max-width:100px;max-height:40px}", photo));
+        assertEquals(size(800, 400), picture("img{width:100%;height:100%}", photo), "a part of a height that is none");
+        assertEquals(size(800, 50), picture(".a{height:50px} img{width:100%;height:100%}", photo));
+        assertEquals(size(300, 600), picture("body{display:flex} .a{width:300px} img{width:100%;height:100%}", photo), "its box is stretched");
+        // Its place is kept before it comes, or though it never does.
+        assertEquals(size(400, 225), picture("", none + ",'width':'400','height':'225'"));
+        assertEquals(size(200, 112.5), picture("img{width:200px;height:auto}", none + ",'width':'400','height':'225'"));
+        assertEquals(size(0, 0), picture("", none));
+    }
+
+    @Test
+    void whyAPictureIsNotShown() throws InterruptedException {
+        for (String of : List.of("jpg", "png", "gif", "bmp")) {
+            picture("", "'src':'t:20x10." + of + "'");
+            assertEquals(Map.of(), failed);
+            assertTrue(Visible.any(tree.document), of);
+        }
+        for (var e : Map.of("t:none", "there is no t:none", "https://example.invalid/a.png", "https://example.invalid/a.png", "t:4000x4000.jpg", "too large: 4000 x 4000 pixels",
+                "data:image/webp;base64,UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAgA0JaQAA3AA/vuUAAA=", "WebP", "data:image/png,%89PNG%0D%0A%1A%0Axxxx", "broken",
+                "data:image/png,hello", "not a picture").entrySet()) {
+            picture("", "'src':'" + e.getKey() + "'");
+            assertTrue(failed.getOrDefault(e.getKey(), "nothing").contains(e.getValue()), e.getKey() + ": " + failed);
+            assertFalse(Visible.any(tree.document), e.getKey());
+        }
+        picture(".a{height:10px;background-image:url(t:none)}", "'alt':''");
+        assertFalse(Visible.any(tree.document));
+        while (Wanted.look(tree.document, failed::put)) Thread.sleep(5);
+        assertEquals(Set.of("t:none"), failed.keySet(), "a style's picture too");
     }
 
     private Map<?, ?> box(String id) {

@@ -10,7 +10,9 @@ import ua.zentix.almighty.web.render.PageGuard;
 import ua.zentix.almighty.web.render.Visible;
 import ua.zentix.almighty.web.resource.async.image.Wanted;
 
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * What the player really has of a page, told to the server whenever it changes: a program that runs may still show nothing.
@@ -29,6 +31,9 @@ final class Seen {
      */
     private static final long EMPTY_NS = 2_000_000_000L, BUSY_NS = 10_000_000_000L, AGAIN_NS = 250_000_000L, STEP_NS = 500_000_000L;
 
+    /** Pictures told of, each once, and the letters of an address. */
+    private static final int MAX_NAMED = 16, MAX_ADDRESS = 100;
+
     private final Page page;
     private final long born = System.nanoTime();
     private Place place = Place.HIDDEN;
@@ -39,6 +44,7 @@ final class Seen {
     /** What was last told: "seen", "empty", "closed" or "hidden". */
     private @Nullable String told;
     private @Nullable JsonObject news;
+    private final Set<String> named = new HashSet<>();
 
     Seen(Page page) {
         this.page = page;
@@ -64,6 +70,7 @@ final class Seen {
     /** Between frames, every tick. {@code waits}: its program computes nothing now. */
     void tick(Document document, boolean waits) {
         long now = System.nanoTime();
+        boolean loading = Wanted.look(document, this::lacks);
         if (page.place != place) {
             place = page.place;
             since = looked = now;
@@ -75,18 +82,20 @@ final class Seen {
         long step = Math.min(now - looked, STEP_NS);
         looked = now;
         framesLooked = frames;
-        PageGuard.run(document, () -> look(document, step, waits && !Wanted.any(document)));
+        PageGuard.run(document, () -> look(document, step, waits, loading));
     }
 
-    private void look(Document document, long step, boolean peace) {
+    private void look(Document document, long step, boolean waits, boolean loading) {
         if (place == Place.HIDDEN) {
             say(document, "hidden");
         } else if (Visible.any(document)) {
             empty = busy = 0;
+            // Its pictures belong to the first word of it.
+            if (loading && !settled()) return;
             say(document, "seen");
         } else {
             busy += step;
-            if (peace) empty += step;
+            if (waits && !loading) empty += step;
             if (empty < EMPTY_NS && busy < BUSY_NS) return;
             if (place != Place.WINDOW) {
                 say(document, "empty");
@@ -109,7 +118,28 @@ final class Seen {
         o.add("visible", pair(Visible.size(document)));
         var body = document.body.getBoundingClientRect();
         o.add("body", pair(new Size(body.width, body.height)));
-        news = o;
+        tell(o);
+    }
+
+    /** A picture that is not shown, and why. It is tried again every few seconds and told once. */
+    private void lacks(String address, String why) {
+        String name = address.length() <= MAX_ADDRESS ? address : address.substring(0, MAX_ADDRESS) + "... (" + address.length() + " letters)";
+        if (named.size() >= MAX_NAMED || !named.add(name)) return;
+        JsonObject one = new JsonObject();
+        one.addProperty("picture", name);
+        one.addProperty("reason", why);
+        JsonArray all = new JsonArray();
+        all.add(one);
+        JsonObject o = new JsonObject();
+        o.add("pictures", all);
+        tell(o);
+    }
+
+    /** Beside what waits to be told. */
+    private void tell(JsonObject more) {
+        if (news == null) news = more;
+        else if (news.has("pictures") && more.has("pictures")) news.getAsJsonArray("pictures").addAll(more.getAsJsonArray("pictures"));
+        else for (var e : more.entrySet()) news.add(e.getKey(), e.getValue());
     }
 
     private static JsonArray pair(Size s) {

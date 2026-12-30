@@ -73,6 +73,16 @@ final class PageLoaderTest {
         assertFalse(Pictures.fits(png(30_000, 30_000)));
     }
 
+    /** Java's reader goes over the whole picture for every pass a JPEG names, and a pass may be ten bytes long. */
+    @Test
+    void aJpegOfEndlessPassesIsRefused() throws IOException {
+        var out = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpg", out);
+        assertTrue(Pictures.fits(out.toByteArray()));
+        for (int i = 0; i < 40; i++) out.writeBytes(new byte[]{(byte) 0xff, (byte) 0xda});
+        assertTrue(assertThrows(IOException.class, () -> Pictures.check(out.toByteArray())).getMessage().contains("passes"));
+    }
+
     /** A PNG's header, which is all that is read of it here. */
     private static byte[] png(int width, int height) {
         java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(45);

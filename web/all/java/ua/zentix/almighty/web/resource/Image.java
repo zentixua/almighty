@@ -21,6 +21,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.metadata.IIOMetadata;
 import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -32,19 +33,8 @@ import java.util.List;
 import java.util.Locale;
 
 public class Image {
-    public static DecodedImage decode(String cacheKey, byte[] data) {
-        if (data == null || data.length == 0) {
-            ApricityUI.LOGGER.warn("[AUI Image] image data is empty path={}", cacheKey);
-            return null;
-        }
-        if (ImageFormatSniffer.looksLikeHtmlOrJsonError(data)) {
-            ApricityUI.LOGGER.warn("[AUI Image] rejected HTML/JSON payload path={} bytes={}", cacheKey, data.length);
-            return null;
-        }
-        if (!Pictures.fits(data)) {
-            ApricityUI.LOGGER.warn("[AUI Image] over {} pixels, or broken: {}", Pictures.MOST, ua.zentix.almighty.web.util.AuiLog.source(cacheKey));
-            return null;
-        }
+    public static DecodedImage decode(String cacheKey, byte[] data) throws IOException {
+        Pictures.check(data);
         String fileName = cacheKey == null ? "" : cacheKey.toLowerCase(Locale.ROOT).split("[?#]", 2)[0];
         DecodedImage decoded;
         String format;
@@ -64,14 +54,7 @@ public class Image {
             format = "static";
             decoded = loadStaticTexture(data);
         }
-        if (decoded == null) {
-            ApricityUI.LOGGER.warn(
-                    "[AUI Image] image decode returned no result path={} format={} bytes={}",
-                    cacheKey,
-                    format,
-                    data.length
-            );
-        }
+        if (decoded == null) throw new IOException("the file is broken, or a " + format + " of a kind that is not read here");
         return decoded;
     }
 
@@ -132,10 +115,10 @@ public class Image {
 
     private static DecodedImage loadStaticTexture(byte[] data) {
         try (InputStream bis = new ByteArrayInputStream(data)) {
-            NativeImage image = NativeImage.read(bis);
-            return DecodedImage.ofStatic(image);
-        } catch (IOException e) {
-            ApricityUI.LOGGER.error("[AUI Image] static image decode failed bytes={}", data.length, e);
+            if (ImageFormatSniffer.isPng(data)) return DecodedImage.ofStatic(NativeImage.read(bis));
+            BufferedImage image = ImageIO.read(new MemoryCacheImageInputStream(bis));
+            return image == null ? null : DecodedImage.ofStatic(convertToNative(image));
+        } catch (IOException | RuntimeException e) {
             return null;
         }
     }
@@ -144,7 +127,6 @@ public class Image {
         try {
             return DecodedImage.ofStatic(convertToNative(SvgImageDecoder.rasterize(data)));
         } catch (Exception e) {
-            ApricityUI.LOGGER.error("[AUI Image] SVG decode failed bytes={}", data.length, e);
             return null;
         }
     }
@@ -181,7 +163,6 @@ public class Image {
             return decodedImage;
         } catch (Exception e) {
             frames.forEach(NativeImage::close);
-            ApricityUI.LOGGER.error("[AUI Image] GIF decode failed bytes={}", data.length, e);
             return null;
         }
     }
@@ -287,7 +268,6 @@ public class Image {
             return decodedImage;
         } catch (Exception e) {
             frames.forEach(NativeImage::close);
-            ApricityUI.LOGGER.error("[AUI Image] ANI decode failed bytes={}", data.length, e);
             return null;
         }
     }
@@ -296,13 +276,15 @@ public class Image {
         int w = bi.getWidth();
         int h = bi.getHeight();
         NativeImage nativeImage = new NativeImage(w, h, false);
-        int[] argb = bi.getRGB(0, 0, w, h, null, 0, w);
-        int[] abgr = new int[argb.length];
-        for (int i = 0; i < argb.length; i++) {
-            int pixel = argb[i];
-            abgr[i] = (pixel & 0xFF00FF00) | ((pixel >>> 16) & 0xFF) | ((pixel & 0xFF) << 16);
+        for (int y = 0; y < h; y += 64) {
+            int lines = Math.min(64, h - y);
+            int[] pixels = bi.getRGB(0, y, w, lines, null, 0, w);
+            for (int i = 0; i < pixels.length; i++) {
+                int pixel = pixels[i];
+                pixels[i] = (pixel & 0xFF00FF00) | ((pixel >>> 16) & 0xFF) | ((pixel & 0xFF) << 16);
+            }
+            AuiServices.render().writeImagePixels(nativeImage, 0, y, w, lines, pixels);
         }
-        AuiServices.render().writeImagePixels(nativeImage, 0, 0, w, h, abgr);
         return nativeImage;
     }
 

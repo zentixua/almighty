@@ -7,8 +7,9 @@ import ua.zentix.almighty.web.task.AbstractAsyncHandler.AsyncState;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.BiConsumer;
 
-/** The pictures a page asked for and does not have yet, an {@code <img>}'s and a style's alike. Written for Almighty: a page that waits for one is not empty. Render thread. */
+/** The pictures a page asked for and does not have yet, an {@code <img>}'s and a style's alike. Written for Almighty: a page that waits for one is not empty, and what a player does not see is told. Render thread. */
 public final class Wanted {
     private static final Map<Document, Map<String, ImageHandle>> OF = new WeakHashMap<>();
 
@@ -19,11 +20,16 @@ public final class Wanted {
         OF.computeIfAbsent(element.document, d -> new HashMap<>()).put(picture.path(), picture);
     }
 
-    /** Whether some are still on their way. */
-    public static boolean any(Document page) {
+    /** Whether some are still on their way. {@code failed}: the address and the reason of each that failed since this was last asked. */
+    public static boolean look(Document page, BiConsumer<String, String> failed) {
         Map<String, ImageHandle> all = OF.get(page);
         if (all == null) return false;
-        all.values().removeIf(p -> p.state() == AsyncState.READY || p.state() == AsyncState.FAILED || p.state() == AsyncState.STALE);
+        all.values().removeIf(picture -> {
+            AsyncState state = picture.state();
+            Throwable why = picture.error();
+            if (state == AsyncState.FAILED && why != null) failed.accept(picture.path(), String.valueOf(why.getMessage()));
+            return state == AsyncState.READY || state == AsyncState.FAILED || state == AsyncState.STALE;
+        });
         return !all.isEmpty();
     }
 }

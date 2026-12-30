@@ -274,7 +274,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   nothing, entity holds deferred; boxes known only without a moving `execute`), held
   one hold per box (never their hull; at most 256 per change) and never dropped while their change is open, meeting
   another owner's hold (G13: below the owner, a script's or rule's command whose parsed box meets one does not run,
-  `CommandRunner.HoldCheck`, decided before it writes; a script call's result says `busy` with its change; a GM bot's
+  `CommandRunner.run` (`Consistency.heldAgainst`), decided before it writes; a script call's result says `busy` with its change; a GM bot's
   break or placement there is refused at the world event, `Consistency.heldAgainst`; a script's own Java writes are
   neither recorded nor held; `GmConsistencyGameTests.scriptsAndBotsMeetHoldsToo`) are refused 409 `busy` with `holder` (player, agent, mind, what, where, change, `running`/`free_in_seconds`; never the agent's
   summary, V23) and write nothing. Owner (`Holds.owner`) = the mind (`Caller.principal`; a change's or a bot

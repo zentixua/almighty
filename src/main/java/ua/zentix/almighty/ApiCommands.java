@@ -4,8 +4,10 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.server.MinecraftServer;
+import ua.zentix.almighty.act.Begun;
 import ua.zentix.almighty.act.CommandRunner;
 import ua.zentix.almighty.act.CommandVolume;
+import ua.zentix.almighty.act.Landings;
 import ua.zentix.almighty.act.ProfileNames;
 import ua.zentix.almighty.act.Searches;
 import ua.zentix.almighty.audit.Journal;
@@ -43,7 +45,8 @@ final class ApiCommands {
             List<String> lines = a.strings("commands");
             // What its lines search for is found off the tick; the call answers once it is.
             var searches = gm.searches().call(gm);
-            return settled(gm, a, ProfileNames.known(gm, lines, () -> {
+            Begun begun = Begun.here(server);
+            return settled(gm, a, ProfileNames.known(gm, begun, lines, () -> {
                 // E6.1: stop alone runs through the restart wrapper; the deny list lets it through only as a call of its own.
                 // Decided on the fixed line, never on the agent's text (kind server.restart, the owner's by default).
                 if (lines.size() == 1 && DenyList.plainStop(lines.get(0))) {
@@ -55,6 +58,7 @@ final class ApiCommands {
                 EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), lines, true);
                 CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
                 gm.effectDecisions().commandZone(a, as, false);
+                if (decided != null) Landings.loaded(server, begun, decided.effects());
                 // Box holds and the global lane (VISION V22): refused where another request's work is held, before anything is charged.
                 var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), lines, r == null || r.owner());
                 if (decided == null) return commandsRecorded(gm, a, as, shapes, lines, searches);
@@ -68,7 +72,7 @@ final class ApiCommands {
             }
             Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             List<String> lines = Confirmations.commands("function", a.raw());
-            return settled(gm, a, ProfileNames.known(gm, lines, () -> r == null || r.owner() ? functionWhole(gm, a, r, lines) : functionByLine(gm, a, r, lines)));
+            return settled(gm, a, ProfileNames.known(gm, Begun.here(server), lines, () -> r == null || r.owner() ? functionWhole(gm, a, r, lines) : functionByLine(gm, a, r, lines)));
         });
     }
 

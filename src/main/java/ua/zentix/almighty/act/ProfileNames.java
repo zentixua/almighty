@@ -8,16 +8,12 @@ import net.minecraft.commands.arguments.GameProfileArgument;
 import com.mojang.brigadier.context.StringRange;
 import net.minecraft.server.MinecraftServer;
 import ua.zentix.almighty.GmServer;
-import ua.zentix.almighty.audit.Journal;
-import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.bridge.Waits;
 import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandWalk;
-import ua.zentix.almighty.policy.Confirmations;
-import ua.zentix.almighty.scope.Scopes;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
 
@@ -27,7 +23,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
@@ -81,24 +76,13 @@ public final class ProfileNames {
 
     /**
      * A call's work on the server thread, once every player name in {@code lines} is known: in the same server task when they
-     * are, else the whole call starts over then ({@link Waits}) as it was begun: on such a thread, as its caller, in its change
-     * and scope, by the approval it runs by. What it decides, it decides in {@code run} or before it.
+     * are, else the whole call starts over then ({@link Waits}). What it decides, it decides in {@code run} or before it.
      */
-    public static <T> CompletableFuture<T> known(GmServer gm, List<String> lines, GmServer.MainCall<T> run) {
-        MinecraftServer server = gm.server();
-        Executor thread = server.isSameThread() ? server : Mc.ioPool();
-        Caller caller = Dispatch.current();
-        Journal.Change change = Journal.current();
-        Confirmations.Pending approved = Confirmations.running();
-        String scope = Scopes.within();
+    public static <T> CompletableFuture<T> known(GmServer gm, Begun begun, List<String> lines, GmServer.MainCall<T> run) {
         return gm.onMain(() -> {
-            CompletableFuture<?> names = waits(server, lines);
-            if (names == null) return run.run();
-            throw new Waits(names, again -> thread.execute(() -> Dispatch.as(caller, () -> Journal.with(change,
-                    () -> Confirmations.within(approved, () -> Scopes.within(scope, () -> {
-                        again.run();
-                        return null;
-                    }))))));
+            CompletableFuture<?> names = waits(gm.server(), lines);
+            if (names != null) throw new Waits(names, begun);
+            return run.run();
         });
     }
 

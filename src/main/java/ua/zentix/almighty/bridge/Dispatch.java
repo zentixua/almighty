@@ -457,18 +457,21 @@ public final class Dispatch {
         for (Check c : checks) if (!again || !c.once()) c.check(caller, name, params);
     }
 
-    /** The checked method; one that first has to know something ({@link Waits}) starts over once it does, its checks included. */
-    private CompletableFuture<JsonElement> call(Method method, Caller caller, String name, JsonObject params) throws RpcException {
+    /** What a call may wait for one after another ({@link Waits}): the player names it needs, then the places it teleports to. */
+    private static final int WAITS = 2;
+
+    /** The checked method; one that first has to wait for something ({@link Waits}) starts over once it is there, its checks included. */
+    private CompletableFuture<JsonElement> call(Method method, Caller caller, String name, JsonObject params, int waits) throws RpcException {
         return method.call(new Args(params, caller)).exceptionallyCompose(e -> !(cause(e) instanceof Waits w) ? CompletableFuture.failedFuture(e)
+                : waits == 0 ? CompletableFuture.failedFuture(RpcException.unavailable(w.getMessage()))
                 : w.until().thenComposeAsync(v -> {
                     try {
                         check(caller, name, params, true);
-                        return method.call(new Args(params, caller));
+                        return call(method, caller, name, params, waits - 1);
                     } catch (RpcException | RuntimeException refused) {
                         return CompletableFuture.failedFuture(refused);
                     }
-                }, w.on()).exceptionallyCompose(again -> CompletableFuture.failedFuture(
-                        cause(again) instanceof Waits still ? RpcException.unavailable(still.getMessage()) : again)));
+                }, w.on()));
     }
 
     /** What failed, without the future that carried it. */
@@ -486,7 +489,7 @@ public final class Dispatch {
         if (key != null && (key.isEmpty() || key.length() > MAX_KEY_LENGTH)) {
             throw RpcException.badRequest("key: 1 to " + MAX_KEY_LENGTH + " characters");
         }
-        if (key == null || readOnly.test(name, p)) return call(method, caller, name, p);
+        if (key == null || readOnly.test(name, p)) return call(method, caller, name, p, WAITS);
         String slot = caller.principal() + "\u0000" + key;
         // A digest, not the call itself (stability audit M1): 1024 remembered 16 MB builds would fill the heap.
         // The agent's summary is words about the call, not the call: a retry may word it differently.
@@ -521,7 +524,7 @@ public final class Dispatch {
             keys.put(slot, new Remembered(call, mine, now + KEY_TTL_MS));
         }
         try {
-            call(method, caller, name, p).whenComplete((v, e) -> {
+            call(method, caller, name, p, WAITS).whenComplete((v, e) -> {
                 if (e != null) {
                     synchronized (keys) {
                         keys.remove(slot);

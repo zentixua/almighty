@@ -41,7 +41,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 public final class GmDecideGameTests {
     private GmDecideGameTests() {}
 
-    private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
+    static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
 
     private static void check(boolean ok, String what) {
         if (!ok) throw new GameTestAssertException(what);

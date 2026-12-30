@@ -218,8 +218,9 @@ as its creator, once the conditions on the event itself hold. A `.json` file giv
 ```
 
 A path takes the event's fields as an address does. A file that is missing or not the creator's to read is an absent
-field; one that is not valid JSON is an error of the rule. The time counts toward `budget_ms`. A note to a mind may not
-carry a file's text: the mind reads the file itself and sees for whom it was written.
+field; one that is not valid JSON is an error of the rule. Reading counts toward `budget_ms`; waiting for a slow disk
+counts as the rule keeping the server waiting ([When a rule turns itself off](#when-a-rule-turns-itself-off)). A note
+to a mind may not carry a file's text: the mind reads the file itself and sees for whom it was written.
 
 ### A rule's script
 

@@ -72,6 +72,8 @@ public final class GmGameTests {
         for (var job : gm.jobs().active()) if (job.heldFor() != null) gm.jobs().cancel(job.id());
         // Nearly every test calls as agent gm: on a fast machine they make more than its 1200 calls in one minute.
         gm.callRate().forget("gm");
+        // The admins' hourly cap on asks counts for the whole server: each test starts its own hour.
+        gm.decisions().confirmations().forgetHourForTests();
         return gm;
     }
 

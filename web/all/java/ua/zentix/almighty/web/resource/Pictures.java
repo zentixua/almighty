@@ -41,11 +41,15 @@ public final class Pictures {
 
     /** Counts a picture's pixels among all pages': false when there is no room for it. */
     public static synchronized boolean hold(Document page, long pixels) {
-        long own = page == null ? 0 : OWN.getOrDefault(page, 0L);
-        if (held + pixels > ALL || own + pixels > ALL / 2) return false;
+        if (held + pixels > ALL || !room(page, pixels)) return false;
         held += pixels;
-        if (page != null) OWN.put(page, own + pixels);
+        OWN.merge(page, pixels, Long::sum);
         return true;
+    }
+
+    /** Whether this page's own share has room for it. Those no page is known for (a pointer's) have one share together. */
+    public static synchronized boolean room(Document page, long pixels) {
+        return OWN.getOrDefault(page, 0L) + pixels <= ALL / 2;
     }
 
     /** Whether to log that there was no room: once a minute, for it is tried again every few seconds. */
@@ -58,7 +62,7 @@ public final class Pictures {
 
     public static synchronized void release(Document page, long pixels) {
         held -= pixels;
-        if (page != null) OWN.computeIfPresent(page, (p, own) -> own > pixels ? own - pixels : null);
+        OWN.computeIfPresent(page, (p, own) -> own > pixels ? own - pixels : null);
     }
 
     /** Whether so many pictures, or so much of them, is held that what is not used now should go. */

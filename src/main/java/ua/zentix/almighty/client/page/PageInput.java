@@ -18,7 +18,7 @@ import java.util.function.Function;
 /** The player's hand on pages: a window's through its screen, a page in the world through the crosshair. */
 public final class PageInput {
     /** Who got a button's press: it gets the release, wherever the crosshair is by then. */
-    private record Press(WorldWindow window, Position at, boolean taken) {}
+    private record Press(WorldWindow window, boolean taken) {}
 
     private static final Map<Integer, Press> PRESSED = new HashMap<>();
 
@@ -63,7 +63,8 @@ public final class PageInput {
         if (press == null) return false;
         PageGuard.run(press.window.document, () -> {
             Position at = press.window.getRealPos();
-            MouseEvent.tiggerEvent(new MouseEvent("mouseup", at == null ? press.at : at, plain(button)), press.window.document);
+            // Let go beside the page: it hears so far from everything on it, and that is no click.
+            MouseEvent.tiggerEvent(new MouseEvent("mouseup", at == null ? new Position(-1e6, -1e6) : at, plain(button)), press.window.document);
         });
         // The game saw the press only if the page did not take it, and must see the release then.
         return press.taken;
@@ -88,7 +89,7 @@ public final class PageInput {
                 if (at == null || w.document.hitTest(w.document.screenToDocumentPosition(at)) == null) return;
                 MouseEvent.tiggerEvent(event.apply(at), w.document);
                 taken[0] = Pages.hearsPointer(w);
-                if (button >= 0) PRESSED.put(button, new Press(w, at, taken[0]));
+                if (button >= 0) PRESSED.put(button, new Press(w, taken[0]));
             });
             if (taken[0]) return true;
         }

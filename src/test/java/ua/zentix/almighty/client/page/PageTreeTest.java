@@ -1,0 +1,76 @@
+package ua.zentix.almighty.client.page;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import ua.zentix.almighty.web.element.Canvas;
+import ua.zentix.almighty.web.element.Div;
+import ua.zentix.almighty.web.element.Input;
+import ua.zentix.almighty.web.init.Document;
+import ua.zentix.almighty.web.init.Element;
+import ua.zentix.almighty.web.init.Node;
+import ua.zentix.almighty.web.parser.HTML;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The records of the box as the engine's document takes them: what is moved stays itself, and no step of them is without an end. */
+final class PageTreeTest {
+    private PageTree tree;
+
+    @BeforeEach
+    void page() {
+        Element.register(Canvas.TAG_NAME, (d, name) -> new Canvas(d));
+        Element.register(Input.TAG_NAME, (d, name) -> new Input(d));
+        Element.register(Div.TAG_NAME, (d, name) -> new Div(d));
+        HTML.putTemple("test.html", "<!doctype html><html><head></head><body></body></html>");
+        tree = new PageTree(Document.create("test.html"), e -> {});
+    }
+
+    private static String insert(int at, String id, String element, String attributes) {
+        return "[0,\"body\",{\"id\":\"" + id + "\",\"type\":1,\"element\":\"" + element + "\",\"attributes\":{" + attributes + "}}," + at + "]";
+    }
+
+    @Test
+    void whatIsMovedStaysItself() {
+        tree.apply("[" + insert(0, "a", "input", "") + "," + insert(1, "b", "div", "") + ",[4,\"a\",\"=value\",[\"typed\"]]]", true);
+        Node a = tree.document.body.getChildNodes().get(0);
+        // A list is sorted: out and in again, in two calls of one turn, with an attribute that changed on the way.
+        tree.apply("[[1,\"body\",0]]", false);
+        tree.apply("[" + insert(1, "a", "input", "\"class\":\"last\"") + "]", true);
+        assertSame(a, tree.document.body.getChildNodes().get(1));
+        assertEquals("typed", ((Element) a).getValue());
+        assertEquals("last", ((Element) a).getAttribute("class"));
+        // Taken out for good, it is nobody's.
+        tree.apply("[[1,\"body\",1]]", true);
+        assertThrows(IllegalArgumentException.class, () -> tree.ask("a", "value", java.util.List.of()));
+    }
+
+    @Test
+    void aWordUsedManyTimesIsCountedEachTime() {
+        String word = "x".repeat(PageTree.MAX_CHARS / 4);
+        tree.apply("[" + insert(0, "a", "input", "") + "]", true);
+        for (int i = 0; i < 20; i++) tree.apply("[[4,\"a\",\"=value\",[\"" + i + word + "\"]]]", true);
+        assertTrue(assertThrows(IllegalStateException.class, () -> {
+            for (int i = 1; i < 6; i++) tree.apply("[" + insert(i, "i" + i, "input", "") + ",[4,\"i" + i + "\",\"=value\",[\"" + word + "\"]]]", true);
+        }).getMessage().contains("letters together"));
+    }
+
+    private void draw(String steps) {
+        tree.apply("[[6,\"c\",[" + steps + "]]]", true);
+    }
+
+    @Test
+    void aStepOfACanvasHasAnEnd() {
+        tree.apply("[" + insert(0, "c", "canvas", "\"width\":\"600\",\"height\":\"300\"") + "]", true);
+        // An unlabelled chart writes nothing at all, and a line of two thousand points is a chart as well.
+        draw("[\"fillText\",null,1,1],[\"beginPath\"],[\"moveTo\",0,0]" + ",[\"lineTo\",5,5]".repeat(4_000) + ",[\"stroke\"]");
+        assertThrows(IllegalStateException.class, () -> draw("[\"beginPath\"],[\"moveTo\",0,0]" + ",[\"lineTo\",5,5]".repeat(19_000) + ",[\"stroke\"]"));
+        assertThrows(IllegalStateException.class, () -> draw("[\"=font\",\"" + "x".repeat(PageTree.MAX_PROPERTY + 1) + "\"]"));
+        assertThrows(IllegalStateException.class, () -> draw("[\"fillText\",\"" + "x".repeat(PageTree.MAX_WRITTEN + 1) + "\",1,1]"));
+        String clip = "[\"beginPath\"],[\"moveTo\",0,0]" + ",[\"lineTo\",5,5]".repeat(PageTree.MAX_CLIP / 2) + ",[\"clip\"]";
+        draw("[\"save\"]," + clip + ",[\"restore\"],[\"save\"]," + clip + ",[\"restore\"]");
+        assertThrows(IllegalStateException.class, () -> draw(clip + "," + clip));
+    }
+}

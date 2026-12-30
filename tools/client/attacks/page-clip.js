@@ -1,5 +1,5 @@
 // A clip of hundreds of crossing lines cut out of another: each doubling costs the game many times more.
-// Ends: a path to clip by holds at most
+// Ends: the clips of a canvas hold at most
 const c = document.createElement('canvas');
 c.setAttribute('width', 300); c.setAttribute('height', 200);
 document.body.append(c);

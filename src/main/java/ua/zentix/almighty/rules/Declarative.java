@@ -370,12 +370,14 @@ public final class Declarative {
         return out.toString();
     }
 
-    /** A field's value as a command and a person read it: Java writes a decimal from ten million on as 1.2E7, which is no coordinate. */
+    /** A field's value as a command and a person read it: Java writes a decimal from ten million on as 1.2E7, which is no coordinate. Only what can be one is written out: a number's exponent may be anyone's. */
     private static String text(JsonElement v) {
         if (v == null) return "";
         if (!(v instanceof com.google.gson.JsonPrimitive p)) return v.toString();
         String s = p.getAsString();
-        return p.isNumber() && s.indexOf('E') > 0 ? new java.math.BigDecimal(s).toPlainString() : s;
+        if (!p.isNumber() || s.indexOf('E') < 0) return s;
+        double d = p.getAsDouble();
+        return Math.abs(d) >= 1 && Math.abs(d) < 1e9 ? java.math.BigDecimal.valueOf(d).toPlainString() : s;
     }
 
     /** Whether {@code template} has a {@code {path}} field that a fire fills in (not JSON or SNBT braces). */

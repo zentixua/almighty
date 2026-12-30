@@ -66,6 +66,8 @@ class DeclarativeTest {
         far.addProperty("x", 12345678.25);
         far.addProperty("z", -2.0e7);
         assertEquals("tp 12345678.25 64 -20000000", Declarative.fill("tp {x} 64 {z}", far, true), "a far coordinate is no 1.2E7");
+        JsonObject huge = com.google.gson.JsonParser.parseString("{\"a\":1E999999999,\"b\":1E-999999999}").getAsJsonObject();
+        assertEquals("1E999999999 1E-999999999", Declarative.fill("{a} {b}", huge, false), "a gigabyte of zeros is never written out");
         assertThrows(Declarative.Unsafe.class, () -> Declarative.fill("say {message}", fields, true), "chat text never reaches a command");
         assertEquals("you said x\"; op @a", Declarative.fill("you said {message}", fields, false), "plain text in say is fine");
         // A say's template renders its creator's markup; a player's words in a field add none (MarkupTest.escapedTagIsText).

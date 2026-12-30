@@ -498,10 +498,11 @@ public final class GmAwayGameTests {
             run(gm, "rule.add", params(add, t, "aw-plain", "setblock {pos.0} " + (block.getY() + 2) + " {pos.2} minecraft:glass"));
             run(gm, "rule.add", params(add, t, "aw-moves", "execute positioned {pos.0} {pos.1} {pos.2} run setblock ~ ~ ~ minecraft:glass"));
             h.getLevel().setBlockAndUpdate(block, Blocks.STONE.defaultBlockState());
+            long after = gm.streams().last();
             cat.gameMode.destroyBlock(block);
             JsonObject plain = rule(gm, "aw-plain"), moves = rule(gm, "aw-moves");
             check(plain.get("fired").getAsLong() == 1 && plain.get("errors").getAsInt() == 0 && h.getLevel().getBlockState(block.above(2)).is(Blocks.GLASS), "at its coordinates: " + plain);
-            check(moves.get("errors").getAsInt() == 1, "moved there: " + moves);
+            check(moves.get("errors").getAsInt() == 1 && gm.streams().read(after, 100, 0).toString().contains("moves where the command runs"), "moved there: " + moves);
         } finally {
             for (String n : List.of("aw-plain", "aw-moves")) {
                 if (gm.rules().describe().toString().contains("\"" + n + "\"")) GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", n)).join();

@@ -122,8 +122,8 @@ class ScriptsTest {
                 }
             };
             // Linked once first: a script's first run links Groovy calls (5-80 ms), which under load alone could
-            // exceed the nested run's own 50 ms deadline; this checks the deadline, not linking speed.
-            assertTrue(Scripts.run(inner, Map.of()).ok());
+            // exceed the nested run's own 50 ms deadline, this one's too; this checks the deadline, not linking speed.
+            for (int i = 0; i < 20 && !Scripts.run(inner, Map.of()).ok(); i++) { }
             Supplier<Scripts.Result> nested = () -> Scripts.run(inner, Map.of());
             Scripts.Result result = Scripts.run(outer, Map.of("pause", pause, "nested", nested));
             assertTrue(result.ok(), result.message());

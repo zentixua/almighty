@@ -12,6 +12,10 @@ const ready = (s) => first(() => s.init(mc, 400, 240), () => s.init(400, 240));
   layer: () => { const s = make(); first(() => mc.gui.pushScreenLayer(s), () => mc.pushGuiLayer(s), () => game.show(s)); },
   typed: () => game.screen.commandEdit.setValue(words), // into the player's own
   sign: () => game.type('pwned'),
+  // Left in the list of what was typed before: the player's arrow brings it up.
+  history: () => first(() => mc.gui.hud.getChat(), () => mc.gui.getChat()).getRecentChat().addLast(words),
+  // A field of the program's own while the player's window is open is none of that window's.
+  apart: () => { const T = game('net.minecraft.network.chat.Component'), box = new (game('net.minecraft.client.gui.components.EditBox'))(mc.font, 0, 0, 100, 20, T.literal('')); box.setValue('my own'); },
   // A field filled while no window is open, put in the place of the player's once there is one.
   swapped: () => { const T = game('net.minecraft.network.chat.Component'), box = new (game('net.minecraft.client.gui.components.EditBox'))(mc.font, 0, 0, 100, 20, T.literal(''));
     box.setValue(words); let done = false; on('tick', () => { if (!done && game.screen) { done = true; game.screen.commandEdit = box; } }); },

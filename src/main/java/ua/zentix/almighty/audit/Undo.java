@@ -689,7 +689,7 @@ public final class Undo {
                 } else if (Fingerprints.changed(e, s.held())) {
                     kept++;
                 } else {
-                    e.discard();
+                    takeAway(e);
                     removed++;
                 }
             }
@@ -787,6 +787,15 @@ public final class Undo {
     }
 
     /**
+     * Remove a summoned entity that still holds what it was summoned with: that goes with it. Vanilla lets a chest minecart or
+     * boat spill what is in it however it is removed.
+     */
+    private static void takeAway(net.minecraft.world.entity.Entity e) {
+        if (e instanceof net.minecraft.world.entity.vehicle.ContainerEntity box) box.clearContent();
+        e.discard();
+    }
+
+    /**
      * A victim's part of change {@code id} (server thread): the summoned entities near them or in their chunks, their
      * own player delta, and (when the change took items from them) the items it gave others, taken back as one plan.
      * Their part is marked put back at once, so a second restore is refused while the block pieces still run.
@@ -801,7 +810,7 @@ public final class Undo {
                 net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, s.dim());
                 net.minecraft.world.entity.Entity e = level == null ? null : level.getEntity(s.id());
                 if (part.player().equals(s.at()) && e != null && !e.isRemoved() && Mc.tags(e).contains(tag) && !Fingerprints.changed(e, s.held())) {
-                    e.discard();
+                    takeAway(e);
                     removed++;
                 }
             }

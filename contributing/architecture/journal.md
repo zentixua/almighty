@@ -105,7 +105,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   finds its support already back; at one height, reverse write order, so a position written twice ends as it was first) (G123: the player who asked hears in one line what stayed and what could not be reached, `RevertReport.left`), conflict-aware: a position goes back only if it still
   holds the block the change put there (any state of it: wire power, a door opened), and a container only while it
   holds what the change's build write left in it (journal record type 8, a contents hash of ids and
-  saved components, the same after a restart); the rest are `conflicts` in the job (`BuildJob.revert`). Every revert result carries `report` (`audit/RevertReport`, E3.8): `restored`,
+  saved components, the same after a restart; of one nobody has opened, of its loot table and seed, since vanilla rolls the
+  loot at any look inside, `Fingerprints.contents`, `GmUndoGameTests.anUnopenedContainerComesBackUnrolled`); the rest are `conflicts` in the job (`BuildJob.revert`). Every revert result carries `report` (`audit/RevertReport`, E3.8): `restored`,
   `kept` (changed since, left), `missed` (unloaded, offline, a gone mod's blocks, what the journal did not record) by
   part, blocks `pending` until the pieces finish (a wait waits for the last piece). Another agent's or
   requester's change needs `undo.any`; reverting an undo (a redo) needs the owner. `changes {limit?}` lists them;

@@ -725,6 +725,143 @@ public final class GmUndoGameTests {
                 .thenSucceed();
     }
 
+    /** What a container that nobody opened keeps of its loot: the table and the seed as they are saved; "rolled" once it has none. */
+    private static String loot(net.minecraft.server.level.ServerLevel level, BlockPos at) {
+        var be = level.getBlockEntity(at);
+        if (be == null) return "no container";
+        var tag = be.saveWithFullMetadata(level.registryAccess());
+        return tag.contains("LootTable") ? tag.get("LootTable") + " " + tag.get("LootTableSeed") : "rolled";
+    }
+
+    private static void unopened(net.minecraft.server.level.ServerLevel level, BlockPos at, net.minecraft.world.level.block.Block block, long seed) {
+        level.setBlock(at, block.defaultBlockState(), 2);
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withLevel(level).withSuppressedOutput(),
+                "data merge block " + at.getX() + " " + at.getY() + " " + at.getZ() + " {LootTable:\"minecraft:chests/simple_dungeon\"" + (seed == 0 ? "" : ",LootTableSeed:" + seed + "L") + "}");
+    }
+
+    /**
+     * A container nobody opened comes back from an undo as it was, its loot still to roll: rolled by the undo, it would hold what
+     * no player's luck or advancement had a part in. So by every road that writes blocks, and by the undo of an undo.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_unrolled", timeoutTicks = 30_000)
+    public static void anUnopenedContainerComesBackUnrolled(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var level = h.getLevel();
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4)), from = at.east(3);
+        String xyz = at.getX() + " " + at.getY() + " " + at.getZ(), src = from.getX() + " " + from.getY() + " " + from.getZ();
+        String set = String.format(Locale.ROOT, "{\"ops\":[{\"op\":\"set\",\"pos\":[%d,%d,%d],\"block\":\"minecraft:stone\"}],\"wait\":0}", at.getX(), at.getY(), at.getZ());
+        List<String> wrong = new java.util.ArrayList<>();
+        var steps = h.startSequence();
+        for (var block : List.of(net.minecraft.world.level.block.Blocks.CHEST, net.minecraft.world.level.block.Blocks.BARREL,
+                net.minecraft.world.level.block.Blocks.DISPENSER, net.minecraft.world.level.block.Blocks.SHULKER_BOX, net.minecraft.world.level.block.Blocks.DECORATED_POT)) {
+            for (String road : List.of("build", "setblock " + xyz + " minecraft:stone", "fill " + xyz + " " + xyz + " minecraft:stone", "clone " + src + " " + src + " " + xyz)) {
+                long[] change = new long[3];
+                String[] was = {null};
+                String what = block + " " + road.split(" ")[0];
+                steps = steps.thenExecute(() -> {
+                    level.setBlock(from, net.minecraft.world.level.block.Blocks.GOLD_BLOCK.defaultBlockState(), 2);
+                    unopened(level, at, block, road.startsWith("fill") ? 5 : 0);
+                    was[0] = loot(level, at);
+                    check(was[0].contains("simple_dungeon"), "unopened: " + was[0]);
+                    try {
+                        change[0] = road.equals("build") ? gm.dispatch().invoke(GM, "build", params("%s", set)).join().getAsJsonObject().get("change").getAsLong() : command(gm, road);
+                    } catch (Exception e) {
+                        throw new GameTestAssertException(what + ": " + e);
+                    }
+                }).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "written")).thenExecute(() -> {
+                    check(level.getBlockEntity(at) == null, "replaced: " + what);
+                    if (spilled(level, at, at) > 0) wrong.add(what + " spilled");
+                    change[1] = undone(gm, change[0]);
+                }).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "undone")).thenExecute(() -> {
+                    if (!loot(level, at).equals(was[0])) wrong.add(what + ", undone: " + loot(level, at));
+                    change[2] = undone(gm, change[1]);
+                }).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "undone twice")).thenExecute(() -> {
+                    if (level.getBlockEntity(at) != null) wrong.add(what + ", the undo's undo left the container");
+                    undone(gm, change[2]);
+                }).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "undone three times")).thenExecute(() -> {
+                    if (!loot(level, at).equals(was[0])) wrong.add(what + ", undone three times: " + loot(level, at));
+                    if (spilled(level, at, at) > 0) wrong.add(what + " spilled by an undo");
+                    level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(at).inflate(4)).forEach(Entity::discard);
+                    level.removeBlockEntity(at);
+                    level.setBlock(at, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+                });
+            }
+        }
+        steps.thenExecute(() -> check(wrong.isEmpty(), String.join("; ", wrong))).thenSucceed();
+    }
+
+    /** Undoes {@code change} and answers the undo's own change. */
+    private static long undone(GmServer gm, long change) {
+        try {
+            long mark = mark(gm);
+            undoAs(gm, Caller.INTERNAL, change);
+            return gm.journal().entries().stream().mapToLong(e -> e.get("id").getAsLong()).filter(i -> i > mark).max().orElseThrow();
+        } catch (Exception e) {
+            throw new GameTestAssertException("undo of " + change + ": " + e);
+        }
+    }
+
+    /** Loot the game master lays out waits for whoever opens it: recording the change does not roll it. */
+    @GameTest(template = "floor", batch = "gm_undo_loot_laid", timeoutTicks = 30_000)
+    public static void lootLaidOutStaysUnrolled(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var level = h.getLevel();
+        BlockPos at = h.absolutePos(new BlockPos(2, 2, 4)), built = at.east(2), cart = at.east(4);
+        long set = command(gm, "setblock " + at.getX() + " " + at.getY() + " " + at.getZ() + " minecraft:chest{LootTable:\"minecraft:chests/simple_dungeon\"}");
+        long b = gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[%d,%d,%d],\"block\":\"minecraft:chest{LootTable:'minecraft:chests/simple_dungeon'}\"}],\"wait\":0}",
+                built.getX(), built.getY(), built.getZ())).join().getAsJsonObject().get("change").getAsLong();
+        long summoned = command(gm, "summon minecraft:chest_minecart " + cart.getX() + " " + cart.getY() + " " + cart.getZ() + " {LootTable:\"minecraft:chests/simple_dungeon\",NoGravity:1b,Tags:[\"lootcart\"]}");
+        long full = command(gm, "summon minecraft:chest_minecart " + cart.getX() + " " + cart.getY() + " " + cart.getZ() + " {Items:[{Slot:0b,id:\"minecraft:emerald\",count:3}],NoGravity:1b,Tags:[\"fullcart\"]}");
+        List<String> wrong = new java.util.ArrayList<>();
+        h.startSequence().thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "built")).thenExecute(() -> {
+            if (!loot(level, at).contains("simple_dungeon")) wrong.add("setblock: " + loot(level, at));
+            if (!loot(level, built).contains("simple_dungeon")) wrong.add("build: " + loot(level, built));
+            var carts = level.getEntities((Entity) null, new AABB(cart).inflate(3), e -> Mc.tags(e).contains("lootcart"));
+            check(carts.size() == 1, "one cart: " + carts);
+            if (!Mc.savedData(carts.getFirst()).toString().contains("simple_dungeon")) wrong.add("summon: rolled");
+            JsonObject r;
+            try {
+                r = undo(gm, summoned);
+                undo(gm, full);
+                undo(gm, set);
+                undo(gm, b);
+            } catch (Exception e) {
+                throw new GameTestAssertException("undo: " + e);
+            }
+            if (r.getAsJsonObject("entities").get("removed").getAsInt() != 1) wrong.add("the cart stays: " + r);
+        }).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "undone")).thenExecute(() -> {
+            for (BlockPos p : List.of(at, built)) if (!level.getBlockState(p).isAir()) wrong.add("left standing: " + level.getBlockState(p));
+            for (BlockPos p : List.of(at, built, cart)) if (spilled(level, p, p) > 0) wrong.add("loot on the ground at " + p);
+            level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(built).inflate(6)).forEach(Entity::discard);
+            check(wrong.isEmpty(), String.join("; ", wrong));
+        }).thenSucceed();
+    }
+
+    /** Somebody opened the chest an undo brought back, or took from it: the undo of that undo leaves it to them. */
+    @GameTest(template = "floor", batch = "gm_undo_loot_opened", timeoutTicks = 30_000)
+    public static void lootSomebodyRolledSinceIsLeft(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var level = h.getLevel();
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        unopened(level, at, net.minecraft.world.level.block.Blocks.CHEST, 5);
+        long change = command(gm, "setblock " + at.getX() + " " + at.getY() + " " + at.getZ() + " minecraft:stone");
+        long[] back = {0};
+        h.startSequence().thenExecute(() -> back[0] = undone(gm, change)).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "undone")).thenExecute(() -> {
+            var chest = (net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity) level.getBlockEntity(at);
+            chest.unpackLootTable(null);
+            for (int i = 0; i < chest.getContainerSize(); i++) if (!chest.getItem(i).isEmpty()) {
+                chest.removeItemNoUpdate(i);
+                break;
+            }
+            undone(gm, back[0]);
+        }).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "undone twice")).thenExecute(() -> {
+            check(level.getBlockEntity(at) instanceof net.minecraft.world.Container c && !c.isEmpty(), "the chest somebody took from stays");
+            check(spilled(level, at, at) == 0, "nothing on the ground");
+            level.removeBlockEntity(at);
+            level.setBlock(at, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+        }).thenSucceed();
+    }
+
     /**
      * A chest nobody opened still has its loot to roll: a command that replaces it, whichever it is, spills none of it, since
      * the undo brings the chest back with it.

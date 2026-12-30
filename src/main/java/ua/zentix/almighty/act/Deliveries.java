@@ -50,7 +50,7 @@ import java.util.regex.Pattern;
  * several audiences get one moment; the answer lists who received each. The address is the privacy:
  * <ul>
  * <li>{@code to/<player>}: that player alone; offline, the line is kept on {@code to/<player>} and shown at their next
- * join ({@link GmServer#showKept});</li>
+ * join ({@code KeptLines#showKept});</li>
  * <li>{@code to/@a[...]}: a vanilla selector audience, read with vanilla's own {@link EntitySelectorParser} (never a
  * regex) and resolved as the server's console would;</li>
  * <li>{@code to/@near(x,y,z,r[,dimension])}: everyone within r blocks;</li>
@@ -259,7 +259,7 @@ public final class Deliveries {
     public static JsonObject deliver(GmServer gm, Caller caller, JsonObject raw, List<Delivery> deliveries, Streams.Source source)
             throws RpcException {
         boolean owner = Chat.owner(gm, caller, raw);
-        return deliver(gm, caller, raw, deliveries, source, owner, owner || Chat.clicksLifted(gm, caller, raw), false, gm.actors(caller));
+        return deliver(gm, caller, raw, deliveries, source, owner, owner || Chat.clicksLifted(gm, caller, raw), false, gm.lines().actors(caller));
     }
 
     /**
@@ -291,7 +291,7 @@ public final class Deliveries {
                 // A character's name is never a game master's, the server's marker, or a player's (no one speaks as Steve).
                 String forged = Forgery.text(d.as() + ": .");
                 if (forged != null) throw new RpcException(403, "policy", "as: " + forged);
-                if (gm.taken(d.as())) {
+                if (gm.people().taken(d.as())) {
                     throw new RpcException(403, "policy", "as: " + d.as() + " is a player's name; a character speaks under its own");
                 }
             }
@@ -403,7 +403,7 @@ public final class Deliveries {
             case ToPlayer p -> {
                 ServerPlayer online = Mc.playerByName(server, p.name());
                 if (online != null) return new Reach(List.of(online), null, null);
-                var known = gm.knownPlayer(p.name(), null);
+                var known = gm.people().knownPlayer(p.name(), null);
                 if (known == null) throw RpcException.notFound("No player " + p.name() + " on this server");
                 return new Reach(List.of(), Mc.name(known), Mc.id(known));
             }

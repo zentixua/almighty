@@ -91,8 +91,8 @@ public final class ClientMethods {
         if (t.players() != null) {
             players = new ArrayList<>();
             for (String n : t.players()) {
-                com.mojang.authlib.GameProfile p = gm.person(n);
-                if (p == null) throw RpcException.notFound(gm.nobody(n));
+                com.mojang.authlib.GameProfile p = gm.people().person(n);
+                if (p == null) throw RpcException.notFound(gm.people().nobody(n));
                 if (gm.bots().isBotName(Mc.name(p))) throw RpcException.badRequest(n + " is a bot: it has no client");
                 Program.Person one = new Program.Person(Mc.id(p), Mc.name(p));
                 if (players.stream().noneMatch(x -> x.id().equals(one.id()))) players.add(one);

@@ -95,7 +95,7 @@ final class ApiStreams {
         if (ua.zentix.almighty.knowledge.Norms.addressed(events)) {
             page.add("norms", gm.norms().digest());
             // Setup by conversation still open: the hint goes with every request until the owner answers.
-            JsonObject setup = gm.setup();
+            JsonObject setup = gm.setup().pending();
             if (setup != null) page.add("setup", setup);
         }
         return CompletableFuture.completedFuture(page);
@@ -119,7 +119,7 @@ final class ApiStreams {
         boolean players = Api.seesPlayers(gm, a, "where other players are in the streams");
         // A mind serves the people whose lines reached it (asked once per person, before nothing waits).
         Map<UUID, Boolean> serving = new java.util.HashMap<>();
-        ua.zentix.almighty.documents.FileAccess.Who files = gm.who(a);
+        ua.zentix.almighty.documents.FileAccess.Who files = gm.asker().of(a);
         return e -> {
             String stream = e.get("stream").getAsString();
             String kind = stream.contains("/") ? stream.substring(0, stream.indexOf('/')) : stream;

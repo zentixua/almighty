@@ -86,7 +86,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         return creator == null || creator.name() == null || !creator.name().equalsIgnoreCase(s.person() == null ? "" : s.person());
     }
 
-    void close() {
+    public void close() {
         for (Declarative.Action a : decl.then()) if (a.script() != null) a.script().close();
     }
 

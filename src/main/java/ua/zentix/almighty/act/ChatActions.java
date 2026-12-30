@@ -190,7 +190,7 @@ public final class ChatActions {
 
     /** The event of a click: its label and call are the words of whoever had the button made, not the clicker's. */
     private static JsonObject pressed(GmServer gm, Action action, JsonObject click) {
-        return Words.by(GmServer.typed("click", click), gm.actors(action.caller()));
+        return Words.by(GmServer.typed("click", click), gm.lines().actors(action.caller()));
     }
 
     /** The click event's fields: who clicked, the button's label and call (or its markup kind), and its sender. */
@@ -244,7 +244,7 @@ public final class ChatActions {
         // work's words), so a stronger clicker never lends their rights to a weaker minter's mind.
         List<Gate.Actor> by = new ArrayList<>();
         by.add(new Gate.Actor(player.getUUID(), name));
-        by.addAll(gm.actors(action.caller()));
+        by.addAll(gm.lines().actors(action.caller()));
         minds.note(mind, Streams.Source.SERVER, e, by);
     }
 

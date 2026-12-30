@@ -165,9 +165,9 @@ public final class SignInCommand {
                 }
                 became = Mc.name(Mc.typedBy(source).getGameProfile());
             } else if (player != null) {
-                com.mojang.authlib.GameProfile profile = gm.person(player);
+                com.mojang.authlib.GameProfile profile = gm.people().person(player);
                 if (profile == null) {
-                    source.sendFailure(Component.literal(gm.nobody(player)));
+                    source.sendFailure(Component.literal(gm.people().nobody(player)));
                     return 0;
                 }
                 String why = addOwner(gm, Mc.id(profile), false);
@@ -198,7 +198,7 @@ public final class SignInCommand {
      * about the server; answering is optional, and without it the suggested profile stays. Empty when setup is done.
      */
     public static String setupHint(GmServer gm) {
-        com.google.gson.JsonObject setup = gm == null ? null : gm.setup();
+        com.google.gson.JsonObject setup = gm == null ? null : gm.setup().pending();
         if (setup == null) return "";
         return "\nNext, optional: your agent will ask you to tell it in two sentences what this server is and how you play; it "
                 + "then proposes the rights and house norms, and you apply them with a click. Without an answer the "

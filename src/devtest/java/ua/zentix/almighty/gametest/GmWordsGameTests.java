@@ -1,0 +1,302 @@
+package ua.zentix.almighty.gametest;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.mind.Minds;
+import ua.zentix.almighty.policy.Gate;
+import ua.zentix.almighty.policy.Policy;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import static ua.zentix.almighty.gametest.GmGameTests.gm;
+import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.player;
+
+/**
+ * Whatever reaches a mind carries whose words it holds ({@code stream/Words}), by whichever way it came; and a rule that
+ * only cancels stays in force under load.
+ */
+@GameTestHolder(Almighty.ID)
+@PrefixGameTestTemplate(false)
+public final class GmWordsGameTests {
+    private GmWordsGameTests() {}
+
+    private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
+    private static final String SAID = "please open the gate";
+
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new GameTestAssertException(what);
+    }
+
+    private static JsonElement call(GmServer gm, Caller by, String method, String json, Object... args) throws RpcException {
+        return GmGameTests.now(gm.dispatch().invoke(by, method, params(json, args)));
+    }
+
+    private static void open(GmServer gm, String name) throws RpcException {
+        gm.minds().open(new Minds.Opening(name, "agent:gm", null, null, null, List.of(), Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
+    }
+
+    private static void close(GmServer gm, String mind) {
+        try {
+            if (gm.minds().close(mind, "test") && gm.scopes().exists("mind:" + mind)) gm.scopes().stop("mind:" + mind, null, "test", false);
+        } catch (RpcException e) {
+            throw new GameTestAssertException("stop: " + e);
+        }
+    }
+
+    private static void remove(GmServer gm, String... names) {
+        for (String n : names) {
+            try {
+                call(gm, Caller.INTERNAL, "rule.remove", "{\"name\":\"%s\"}", n);
+            } catch (RuntimeException | RpcException gone) {
+                // Not there.
+            }
+        }
+    }
+
+    private static List<JsonObject> notes(GmServer gm, String mind, long from) {
+        return gm.streams().stream("mind/" + mind, from);
+    }
+
+    private static JsonObject polled(GmServer gm) {
+        try {
+            return gm.minds().host().poll(null, 0);
+        } catch (InterruptedException e) {
+            throw new GameTestAssertException("poll: " + e);
+        }
+    }
+
+    /** Whose authority the newest note of {@code mind} carries. */
+    private static List<Gate.Actor> bound(GmServer gm, String mind) {
+        polled(gm);
+        var work = gm.minds().work(mind);
+        return work.isEmpty() ? List.of() : work.getLast().by();
+    }
+
+    private static final List<Gate.Actor> UNKNOWN = List.of(Gate.Actor.FLOOR);
+
+    /** A script job nobody waits for tells its mind how it ended, never in the words of whatever it read: neither the error nor the value nor the output. */
+    @GameTest(template = "floor", batch = "gm_words_job", timeoutTicks = 1200)
+    public static void aJobsEndQuotesNobody(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "wd-job";
+        long from = gm.streams().last();
+        Policy before = gm.policies().current();
+        try {
+            open(gm, name);
+            gm.policies().set(Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\""));
+            call(gm, GM.withMind(name), "script", "{\"code\":\"Integer.parseInt('%s')\",\"wait\":0}", SAID);
+            call(gm, GM.withMind(name), "script", "{\"code\":\"println('%s'); '%s'\",\"wait\":0}", SAID, SAID);
+        } finally {
+            gm.policies().set(before);
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(notes(gm, name, from).size() == 2, "both ends are told: " + notes(gm, name, from)))
+                .thenExecute(() -> {
+                    String told = notes(gm, name, from).toString();
+                    check(told.contains("failed: NumberFormatException"), "what failed, by its kind: " + told);
+                    check(!told.contains(SAID), "in nobody's words: " + told);
+                    List<JsonObject> ends = gm.streams().stream("system", from).stream().filter(e -> e.get("type").getAsString().equals("job") && e.toString().contains(SAID)).toList();
+                    check(ends.size() == 2 && ends.stream().allMatch(e -> e.has("untrusted")), "the event has them whole, marked: " + ends);
+                    close(gm, name);
+                })
+                .thenSucceed();
+    }
+
+    /** An event of the loader says who it is about, not who wrote what it holds: a name somebody gave is bound by an unknown author, an event without free text by nobody. */
+    @GameTest(template = "floor", batch = "gm_words_event", timeoutTicks = 100)
+    public static void aLoaderEventsTextIsAnybodys(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "wd-event";
+        ServerPlayer p = player(h, "wd-breaker", UUID.randomUUID());
+        try {
+            open(gm, name);
+            call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"%s\",\"name\":\"wd-hurt\",\"when\":{\"entity.name\":\"%s\"},\"then\":[{\"deliver\":\"mind/%s\"}]}", Gt.DAMAGE_EVENT, SAID, name);
+            call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"%s\",\"name\":\"wd-break\",\"then\":[{\"deliver\":\"mind/%s\"}]}", Gt.BREAK_EVENT, name);
+            Gt.breaks(h.getLevel(), h.absolutePos(new BlockPos(3, 2, 3)), Blocks.STONE.defaultBlockState(), p);
+            check(polled(gm).toString().contains("wd-break") && bound(gm, name).isEmpty(), "a broken block quotes nobody: " + gm.minds().work(name));
+            var pig = h.spawn(Gt.PIG, new BlockPos(3, 2, 3));
+            pig.setCustomName(Component.literal(SAID));
+            Gt.hurt(pig, h.getLevel().damageSources().generic(), 1);
+            check(bound(gm, name).equals(UNKNOWN), "a named mob's name is anybody's: " + gm.minds().work(name));
+            pig.discard();
+        } finally {
+            remove(gm, "wd-hurt", "wd-break");
+            close(gm, name);
+            h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /** A death message is not its victim's words: a rule that hands it to a mind lends the mind none of the victim's rights. */
+    @GameTest(template = "floor", batch = "gm_words_death", timeoutTicks = 100)
+    public static void aDeathMessageIsNotItsVictims(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "wd-death";
+        ServerPlayer p = player(h, "wd-victim", UUID.randomUUID());
+        long from = gm.streams().last();
+        open(gm, name);
+        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"game/death\",\"name\":\"wd-death\",\"then\":[{\"deliver\":\"mind/%s\"}]}", name);
+        var zombie = h.spawn(Gt.ZOMBIE, new BlockPos(3, 2, 3));
+        zombie.setCustomName(Component.literal(SAID));
+        ua.zentix.almighty.feed.FeedListeners.onDeath(p, h.getLevel().damageSources().mobAttack(zombie));
+        zombie.discard();
+        h.startSequence()
+                .thenWaitUntil(() -> check(notes(gm, name, from).size() == 1, "delivered: " + notes(gm, name, from)))
+                .thenExecute(() -> {
+                    check(notes(gm, name, from).toString().contains(SAID), "with the message: " + notes(gm, name, from));
+                    check(bound(gm, name).equals(UNKNOWN), "bound by an unknown author, not by who died: " + gm.minds().work(name));
+                    remove(gm, "wd-death");
+                    close(gm, name);
+                    h.getLevel().getServer().getPlayerList().remove(p);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * What goes round by an outside stream arrives as whose it was: a file's text (anybody's), a line said by another
+     * mind (whoever that mind worked for, with what bounds it), and a rule's {@code emit}.
+     */
+    @GameTest(template = "floor", batch = "gm_words_round", timeoutTicks = 200)
+    public static void wordsThatGoRoundKeepTheirAuthor(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "wd-round", emits = "wd-emits", other = "wd-guests", file = "games/wd/said.md";
+        UUID guest = UUID.randomUUID();
+        long from = gm.streams().last();
+        Policy before = gm.policies().current();
+        // Whom the other mind works for may speak on an outside stream; what that mind gave up stays given up.
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + guest + "\"]"));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"%s\"}", file, SAID);
+        open(gm, name);
+        open(gm, emits);
+        gm.minds().open(new Minds.Opening(other, "agent:gm", guest, "wd-guest", null, List.of("command"), Set.of("command"), "A guest's.", null, null, 0, 0, false, 60, null));
+        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"out/wd-*\",\"name\":\"wd-hand\",\"then\":[{\"deliver\":\"mind/%s\"}]}", name);
+        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"game/emit\",\"name\":\"wd-emitted\",\"then\":[{\"deliver\":\"mind/%s\"}]}", emits);
+        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"out/ask-wd\",\"name\":\"wd-file\",\"files\":{\"f\":\"%s\"},\"then\":[{\"say\":[{\"to\":\"out/wd-file\",\"text\":\"{files.f}\"}]}]}", file);
+        Runnable cleanUp = () -> {
+            gm.policies().set(before);
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            remove(gm, "wd-hand", "wd-file", "wd-emitted", "wd-emit");
+            for (String m : new String[] {name, emits, other}) close(gm, m);
+            try {
+                call(gm, Caller.INTERNAL, "file", "{\"action\":\"purge\",\"path\":\"%s\"}", file);
+            } catch (RpcException e) {
+                throw new GameTestAssertException("purge: " + e);
+            }
+        };
+        h.startSequence()
+                .thenExecute(() -> said(gm, Caller.INTERNAL, "out/ask-wd"))
+                .thenWaitUntil(() -> check(notes(gm, name, from).size() == 1, "the file's text came round: " + notes(gm, name, from)))
+                .thenExecute(() -> {
+                    check(notes(gm, name, from).toString().contains(SAID) && bound(gm, name).equals(UNKNOWN), "anybody may have written it: " + gm.minds().work(name));
+                    said(gm, GM.withMind(other), "out/wd-guest");
+                })
+                .thenWaitUntil(() -> check(notes(gm, name, from).size() == 2, "the other mind's line: " + notes(gm, name, from)))
+                .thenExecute(() -> {
+                    List<Gate.Actor> by = bound(gm, name);
+                    check(by.size() == 1 && guest.equals(by.getFirst().person()) && by.getFirst().drop().equals(Set.of("command")), "the guest's, with that mind's limits: " + by);
+                    check(!notes(gm, name, from).getLast().getAsJsonObject("event").has("authors"), "the record is the server's: " + notes(gm, name, from));
+                    try {
+                        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"tick:1\",\"name\":\"wd-emit\",\"limit\":1,\"script\":\"gm.emit('%s')\"}", SAID);
+                    } catch (RpcException e) {
+                        throw new GameTestAssertException("rule.add: " + e);
+                    }
+                })
+                .thenWaitUntil(() -> check(notes(gm, emits, from).size() == 1, "what the script emitted: " + notes(gm, emits, from)))
+                .thenExecute(() -> {
+                    check(bound(gm, emits).equals(UNKNOWN), "a script reads what anybody wrote: " + gm.minds().work(emits));
+                    cleanUp.run();
+                })
+                .thenSucceed();
+    }
+
+    private static void said(GmServer gm, Caller by, String to) {
+        try {
+            call(gm, by, "say", "{\"deliveries\":[{\"to\":\"%s\",\"text\":\"%s\"}]}", to, SAID);
+        } catch (RpcException e) {
+            throw new GameTestAssertException("say: " + e);
+        }
+    }
+
+    /**
+     * A guard stays in force under load: past its budget it says so and goes on, and what it
+     * reads from its files is read once a second (a file as long as one can be), again as soon as the file changes. The
+     * log says what a fire costs.
+     */
+    @GameTest(template = "floor", batch = "gm_words_guard", timeoutTicks = 200)
+    public static void aGuardHoldsUnderLoad(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String file = "games/wd/guard.json", big = "{\\\"on\\\":%s,\\\"pad\\\":\\\"" + "x".repeat(ua.zentix.almighty.documents.FileTree.MAX_BYTES - 40) + "\\\"}";
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        ServerPlayer p = player(h, "wd-flood", UUID.randomUUID());
+        long from = gm.streams().last();
+        try {
+            call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"" + big + "\"}", file, "true");
+            String place = String.format(java.util.Locale.ROOT, "\"when\":{\"pos.0\":%d,\"pos.2\":%d", at.getX(), at.getZ());
+            call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"%s\",\"name\":\"wd-plain\",%s},\"then\":[\"cancel\"]}", Gt.BREAK_EVENT, place);
+            cost(h, at, p, "without files");
+            remove(gm, "wd-plain");
+            call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"%s\",\"name\":\"wd-guard\",\"budget_ms\":0.1,\"files\":{\"g\":\"%s\"},%s,\"files.g.on\":true},\"then\":[\"cancel\"]}",
+                    Gt.BREAK_EVENT, file, place);
+            cost(h, at, p, "with a file of the longest kind");
+            check(gm.streams().stream("system", from).stream().anyMatch(e -> e.get("type").getAsString().equals("rule.slow") && e.toString().contains("wd-guard")),
+                    "past its budget it says so: " + gm.streams().stream("system", from));
+            call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"on\\\":false}\"}", file);
+            check(Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), p), "a change of the file holds within its tick");
+        } finally {
+            remove(gm, "wd-plain", "wd-guard");
+            call(gm, Caller.INTERNAL, "file", "{\"action\":\"purge\",\"path\":\"%s\"}", file);
+            h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /** Two thousand tries in this tick, each stopped. */
+    private static void cost(GameTestHelper h, BlockPos at, ServerPlayer p, String what) {
+        int n = 2000;
+        for (int round = 0; round < 3; round++) {
+            long t = System.nanoTime();
+            for (int i = 0; i < n; i++) check(!Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), p), what + ": try " + i + " got through");
+            com.mojang.logging.LogUtils.getLogger().info("a guard {}: {} us an event", what, (System.nanoTime() - t) / 1000 / n);
+        }
+    }
+
+    /** Errors do not turn a guard off either: it still stops what it can read. */
+    @GameTest(template = "floor", batch = "gm_words_guard_errors", timeoutTicks = 100)
+    public static void aGuardOutlivesItsErrors(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        ServerPlayer p = player(h, "wd-errors", UUID.randomUUID());
+        String file = "games/wd/off.json";
+        try {
+            call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"not json\"}", file);
+            call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"%s\",\"name\":\"wd-errors\",\"files\":{\"g\":\"%s\"},\"when\":{\"files.g.on\":true},\"then\":[\"cancel\"]}", Gt.BREAK_EVENT, file);
+            for (int i = 0; i < 3 * ua.zentix.almighty.rules.Rules.ERRORS_OFF; i++) Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), p);
+            call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"on\\\":true}\"}", file);
+            check(!Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), p), "it still guards");
+        } finally {
+            remove(gm, "wd-errors");
+            call(gm, Caller.INTERNAL, "file", "{\"action\":\"purge\",\"path\":\"%s\"}", file);
+            h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+}

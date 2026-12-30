@@ -862,6 +862,7 @@ public final class Bots {
         d.addProperty("event", "left");
         if (bot.leftReason() != null) d.addProperty("reason", bot.leftReason());
         if (bot.scope != null) d.addProperty("scope", bot.scope);
+        if (!bot.ownReason()) ua.zentix.almighty.stream.Words.unknown(d, "reason");
         if (unasked) d.addProperty("unasked", true);
         feed("bot", d);
     }

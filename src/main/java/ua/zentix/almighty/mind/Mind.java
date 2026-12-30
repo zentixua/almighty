@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import ua.zentix.almighty.policy.Gate;
+import ua.zentix.almighty.stream.Words;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -134,7 +135,7 @@ final class Mind {
             }
             o.addProperty("time", time);
             if (item > 0) o.addProperty("handed", true);
-            if (!by.isEmpty()) o.add("by", actors(by));
+            if (!by.isEmpty()) o.add("by", Words.json(by));
             if (rule) o.addProperty("rule", true);
             JsonArray e = new JsonArray();
             effects.forEach(e::add);
@@ -149,42 +150,10 @@ final class Mind {
             // Handed before the restart: it goes again marked as such.
             d.redelivered = o.has("handed");
             if (o.get("effects") instanceof JsonArray e) e.forEach(x -> d.effects.add(x.getAsString()));
-            d.by = actors(o.get("by"));
+            d.by = Words.actors(o.get("by"));
             d.rule = o.has("rule");
             return d;
         }
-    }
-
-    static JsonArray actors(List<Gate.Actor> list) {
-        JsonArray a = new JsonArray();
-        for (Gate.Actor x : list) {
-            JsonObject o = new JsonObject();
-            if (x.person() != null) {
-                o.addProperty("person", x.person().toString());
-                o.addProperty("name", x.name());
-            }
-            if (x.via() != null) o.addProperty("via", x.via());
-            if (!x.drop().isEmpty()) {
-                JsonArray d = new JsonArray();
-                x.drop().stream().sorted().forEach(d::add);
-                o.add("drop", d);
-            }
-            a.add(o);
-        }
-        return a;
-    }
-
-    static List<Gate.Actor> actors(com.google.gson.JsonElement e) {
-        if (!(e instanceof JsonArray a)) return List.of();
-        List<Gate.Actor> out = new ArrayList<>();
-        for (var x : a) {
-            JsonObject o = x.getAsJsonObject();
-            java.util.Set<String> drop = new java.util.HashSet<>();
-            if (o.get("drop") instanceof JsonArray d) d.forEach(v -> drop.add(v.getAsString()));
-            out.add(new Gate.Actor(o.has("person") ? UUID.fromString(o.get("person").getAsString()) : null,
-                    o.has("person") ? string(o, "name") : null, string(o, "via"), drop));
-        }
-        return out;
     }
 
     /** Its owner as an actor. */
@@ -261,7 +230,7 @@ final class Mind {
         for (Gate.Request q : work) {
             JsonObject one = new JsonObject();
             one.addProperty("kind", q.kind().name());
-            one.add("by", actors(q.by()));
+            one.add("by", Words.json(q.by()));
             w.add(one);
         }
         o.add("work", w);
@@ -319,7 +288,7 @@ final class Mind {
             m.inbox.put(d.id, d);
         });
         if (o.get("work") instanceof JsonArray w) for (var q : w) {
-            m.work.add(new Gate.Request(Gate.Request.Kind.valueOf(q.getAsJsonObject().get("kind").getAsString()), actors(q.getAsJsonObject().get("by"))));
+            m.work.add(new Gate.Request(Gate.Request.Kind.valueOf(q.getAsJsonObject().get("kind").getAsString()), Words.actors(q.getAsJsonObject().get("by"))));
         }
         m.idle = !o.has("busy");
         list(o, "read_from").forEach(p -> m.readFrom.add(UUID.fromString(p)));

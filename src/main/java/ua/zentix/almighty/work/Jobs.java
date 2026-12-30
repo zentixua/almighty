@@ -385,7 +385,7 @@ public final class Jobs {
             old.dropRetained();
         }
         if (!job.announce()) return;
-        JsonObject event = job.describe();
+        JsonObject event = job.ending();
         event.addProperty("job", event.remove("id").getAsLong());
         if (news) event.addProperty("unasked", true);
         streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("job", event));

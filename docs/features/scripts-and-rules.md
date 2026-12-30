@@ -109,7 +109,8 @@ A rule turns itself off, stays in the list as off, and the game master hears why
 Only its own work counts: a pause of the whole server now and then, such as Java's garbage collection, does not switch
 a rule off. A machine that is short of processor time all the while still can. The bots it was driving stop at once,
 so no key stays held. The owner's own rule files without a script stay on past the time budget and only report that
-they are slow.
+they are slow. A rule that only stops something (a protected place, a forbidden item) stays on past the budget and after
+failures too: it protects something, and what its files hold is read at most once a second.
 
 ## Who may use it
 

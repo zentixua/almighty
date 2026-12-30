@@ -119,6 +119,8 @@ public final class Bot {
     *///?}
     private Instant lastChat = Instant.EPOCH;
     private String leftReason;
+    /** Whether that is the server's own text, not what somebody wrote. */
+    private boolean ownReason;
     /** A stop requested outside the bot tick (its controlling rule turned off): apply at the next tick start. */
     private String stopReason;
 
@@ -420,14 +422,15 @@ public final class Bot {
         if (program.detached) {
             JsonObject d = program.describe();
             d.addProperty("bot", name);
-            bots.feed("bot_done", d);
+            // What its steps saw and answered may quote anybody.
+            bots.feed("bot_done", ua.zentix.almighty.stream.Words.unknown(d, "error", "results"));
         }
     }
 
     /** Disconnect the bot as the server disconnects a player: chat and feed leave events, saving, removal from the list. */
     void disconnect(Component reason) {
         if (channel.isOpen()) {
-            leftReason = reason.getString();
+            left(reason, true);
             connection.disconnect(reason);
         }
         closed();
@@ -435,7 +438,8 @@ public final class Bot {
 
     /** Channel closed: handle disconnection if the server has not done so already (it does when kicking). */
     void closed() {
-        if (leftReason == null && connection.getDisconnectionDetails() != null) leftReason = connection.getDisconnectionDetails().reason().getString();
+        // Whoever kicked it may have written why.
+        if (leftReason == null && connection.getDisconnectionDetails() != null) left(connection.getDisconnectionDetails().reason(), false);
         cancelAll("the bot left the server");
         if (connection.getPacketListener() instanceof ServerGamePacketListenerImpl listener && listener.player.hasDisconnected()) return;
         connection.handleDisconnection();
@@ -447,6 +451,15 @@ public final class Bot {
 
     String leftReason() {
         return leftReason;
+    }
+
+    boolean ownReason() {
+        return ownReason;
+    }
+
+    private void left(Component reason, boolean own) {
+        leftReason = reason.getString();
+        ownReason = own || ua.zentix.almighty.stream.Words.fixed(reason);
     }
 
     /** Immediately after login or teleport: acknowledge the teleport without waiting for a tick. */

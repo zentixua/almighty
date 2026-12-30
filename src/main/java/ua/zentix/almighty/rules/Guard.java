@@ -29,6 +29,16 @@ public interface Guard {
     /** Null if the creator may cancel this event: where they may build, or anywhere for the owner. */
     String cancel(Declarative.Creator c, Object event);
 
+    /** Whose authority what a rule of {@code c} says carries: its creator's, with what bounds the mind or agent that made it; none for the server's own. */
+    default java.util.List<ua.zentix.almighty.policy.Gate.Actor> authors(Declarative.Creator c) {
+        return java.util.List.of();
+    }
+
+    /** Counts the changes to the files {@link #read} gives: while it stands, a file reads as it did. */
+    default long filesVersion() {
+        return 0;
+    }
+
     /** Say as rule {@code rule}: {@code deliveries} as in {@code say}, already filled in. */
     void say(Declarative.Creator c, String rule, JsonArray deliveries, JsonObject fields) throws RpcException;
 

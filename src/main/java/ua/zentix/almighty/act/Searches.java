@@ -320,6 +320,11 @@ public final class Searches {
         }
 
         @Override
+        protected java.util.List<String> quotes() {
+            return java.util.List.of("results");
+        }
+
+        @Override
         protected void details(JsonObject out) {
             JsonArray results = new JsonArray();
             for (Line line : lines) {

@@ -169,7 +169,7 @@ class PowersTest {
         tickets.mint(ticket, alex, "Alex", "gm", 1, true);
         m.line("judge", alex, "Alex", 1, ticket, "find the wiki", null, null);
         m.line("kids", alex, "Alex", 2, null, "hi", null, null);
-        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of());
+        m.note("judge", Streams.Source.SERVER, note(), List.of());
         JsonObject line = null, kidsLine = null, noteItem = null;
         for (var e : m.host().poll(null, 0).getAsJsonArray("items")) {
             JsonObject o = e.getAsJsonObject();

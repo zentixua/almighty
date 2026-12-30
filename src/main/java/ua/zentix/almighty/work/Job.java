@@ -270,6 +270,32 @@ public abstract class Job {
         end(State.FAILED, message);
     }
 
+    /** As {@link #fail(String)} with a message that may quote anybody (an exception's text); {@code brief} says as much without it. */
+    protected final void fail(String brief, String message) {
+        this.brief = brief;
+        fail(message);
+    }
+
+    /** Why it failed without what {@link #error} may quote, or null when that quotes nobody. */
+    private String brief;
+
+    /** The fields of its {@link #details} that may hold somebody's words: a command and what it printed, what a script read. */
+    protected java.util.List<String> quotes() {
+        return java.util.List.of();
+    }
+
+    /** Its end as an event: {@link #describe}, saying which of it may be somebody's words ({@code stream/Words}). */
+    final JsonObject ending() {
+        JsonObject out = describe();
+        java.util.List<String> quoted = new java.util.ArrayList<>(quotes());
+        if (brief != null) {
+            out.addProperty("reason", brief);
+            quoted.add("error");
+        }
+        quoted.removeIf(f -> !out.has(f));
+        return quoted.isEmpty() ? out : ua.zentix.almighty.stream.Words.unknown(out, quoted.toArray(String[]::new));
+    }
+
     final void cancel() {
         end(State.CANCELLED, null);
     }
@@ -279,7 +305,7 @@ public abstract class Job {
             step(budget);
         } catch (RuntimeException e) {
             LOG.warn("GM job {} #{} failed", kind, id, e);
-            fail(e.getClass().getSimpleName() + ": " + e.getMessage());
+            fail(e.getClass().getSimpleName(), e.getClass().getSimpleName() + ": " + e.getMessage());
         }
     }
 

@@ -192,7 +192,12 @@ public final class ChatActions {
     /** The click is the player's own line (C3): {@code player/<p>}, type {@code click}, for the caller that sent it. */
     static void clicked(GmServer gm, Action action, ServerPlayer player) {
         String name = Mc.name(player.getGameProfile());
-        gm.streams().append("player/" + name, ua.zentix.almighty.stream.Streams.Source.player(name), GmServer.typed("click", click(action, player)));
+        gm.streams().append("player/" + name, ua.zentix.almighty.stream.Streams.Source.player(name), pressed(gm, action, click(action, player)));
+    }
+
+    /** The event of a click: its label and call are the words of whoever had the button made, not the clicker's. */
+    private static JsonObject pressed(GmServer gm, Action action, JsonObject click) {
+        return ua.zentix.almighty.stream.Words.by(GmServer.typed("click", click), gm.actors(action.caller()));
     }
 
     /** The click event's fields: who clicked, the button's label and call (or its markup kind), and its sender. */
@@ -227,7 +232,7 @@ public final class ChatActions {
         d.addProperty("refused", reason);
         d.addProperty("button", action.id());
         if (!ran || action.call() == null) {
-            gm.streams().append("player/" + name, ua.zentix.almighty.stream.Streams.Source.player(name), GmServer.typed("click", d));
+            gm.streams().append("player/" + name, ua.zentix.almighty.stream.Streams.Source.player(name), pressed(gm, action, d));
         }
         if (!ran) gm.audit().click(name, player.getUUID(), action.caller().name(), action.caller().mind(), d.get("label").getAsString(), reason);
         String mind = action.caller().mind();
@@ -247,7 +252,7 @@ public final class ChatActions {
         java.util.List<ua.zentix.almighty.policy.Gate.Actor> by = new java.util.ArrayList<>();
         by.add(new ua.zentix.almighty.policy.Gate.Actor(player.getUUID(), name));
         by.addAll(gm.actors(action.caller()));
-        minds.noted(mind, gm.streams().append("mind/" + mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e), by);
+        minds.note(mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e, by);
     }
 
     /** Undo the newest change made for the clicking player before the button was sent (as {@code /almighty undo}). */

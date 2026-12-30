@@ -94,43 +94,61 @@ public final class Json {
     }
 
     static JsonElement from(Object v, int depth) {
-        return from(v, depth, null);
+        return from(v, depth, new Size(0));
     }
 
-    /** What an exact conversion may still take, in items and characters. */
+    /**
+     * One conversion: what an exact one may still take, in items and characters ({@code max} 0: the bounds for answers
+     * apply), and whether it met free text, which anybody may have written ({@link ua.zentix.almighty.stream.Words}): a
+     * string, a name somebody gave, an item's data. Ids, places, numbers and the names of accounts are none.
+     */
     private static final class Size {
         final long max;
         long left;
+        boolean words;
 
         Size(long max) {
             this.max = max;
             this.left = max;
         }
 
+        JsonPrimitive words(String s) {
+            words = true;
+            return text(s, this);
+        }
+
         void take(long n) {
+            if (max == 0) return;
             left -= n;
             if (left < 0) throw new IllegalArgumentException("larger than " + max + " items and characters together");
         }
     }
 
-    /** {@code exact} is bounded only by size ({@code size} null: the bounds for answers apply). */
+    /** An exact conversion is bounded only by {@code size}. */
     private static JsonElement from(Object v, int depth, Size size) {
-        boolean bounded = size == null;
+        boolean bounded = size.max == 0;
         if (v == null) return JsonNull.INSTANCE;
-        if (v instanceof JsonElement e) return e;
+        if (v instanceof JsonElement e) {
+            size.words = true;
+            return e;
+        }
         if (v instanceof Boolean b) return new JsonPrimitive(b);
         if (v instanceof Number n) {
             double d = n.doubleValue();
             return Double.isNaN(d) || Double.isInfinite(d) ? new JsonPrimitive(n.toString()) : new JsonPrimitive(n);
         }
-        if (v instanceof CharSequence || v instanceof Character || v instanceof UUID) return text(v.toString(), size);
+        if (v instanceof Character || v instanceof UUID) return text(v.toString(), size);
+        if (v instanceof CharSequence) return size.words(v.toString());
         if (v instanceof Optional<?> o) return from(o.orElse(null), depth, size);
-        if (v instanceof Component c) return text(c.getString(), size);
+        if (v instanceof Component c) return ua.zentix.almighty.stream.Words.fixed(c) ? text(c.getString(), size) : size.words(c.getString());
         if (v instanceof ResourceLocation r) return text(r.toString(), size);
         if (v instanceof ResourceKey<?> k) return text(Mc.id(k).toString(), size);
         if (v instanceof Holder<?> h) return h.unwrapKey().<JsonElement>map(k -> text(Mc.id(k).toString(), size)).orElseGet(() -> from(h.value(), depth, size));
         if (v instanceof Level l) return text(Mc.id(l.dimension()).toString(), size);
-        if (v instanceof Entity e) return entity(e);
+        if (v instanceof Entity e) {
+            size.words |= named(e);
+            return entity(e);
+        }
         if (v instanceof Vec3i p) return numbers(p.getX(), p.getY(), p.getZ());
         if (v instanceof Vec3 p) return numbers(round(p.x), round(p.y), round(p.z));
         if (v instanceof ChunkPos p) return numbers(Mc.chunkX(p), Mc.chunkZ(p));
@@ -138,18 +156,18 @@ public final class Json {
         if (v instanceof Block b) return text(BuiltInRegistries.BLOCK.getKey(b).toString(), size);
         if (v instanceof Item i) return text(BuiltInRegistries.ITEM.getKey(i).toString(), size);
         if (v instanceof EntityType<?> t) return text(EntityType.getKey(t).toString(), size);
-        if (v instanceof ItemStack s) return stack(s);
-        if (v instanceof Tag t) return text(t.toString(), size);
-        if (v instanceof DamageSource d) return damage(d);
+        if (v instanceof ItemStack s) return stack(s, size);
+        if (v instanceof Tag t) return size.words(t.toString());
+        if (v instanceof DamageSource d) return damage(d, size);
         if (v instanceof MinecraftServer) return text("server", size);
         if (v instanceof Enum<?> e) return text(e instanceof StringRepresentable s ? s.getSerializedName() : e.name(), size);
         if (v instanceof Class<?> c) return text(c.getName(), size);
-        if (v instanceof Throwable t) return text(t.toString(), size);
+        if (v instanceof Throwable t) return size.words(t.toString());
         if (depth <= 0) {
             if (!bounded) throw new IllegalArgumentException("nested deeper than " + EXACT_DEPTH + " levels");
-            return text(String.valueOf(v), size);
+            return unknown(v, size);
         }
-        if (Platform.present() && Platform.get().events().isEvent(v)) return fields(v, Math.min(depth, EVENT_DEPTH));
+        if (Platform.present() && Platform.get().events().isEvent(v)) return fields(v, Math.min(depth, EVENT_DEPTH), size, null);
         if (v instanceof Map<?, ?> m) {
             JsonObject out = new JsonObject();
             int n = 0;
@@ -158,7 +176,9 @@ public final class Json {
                     out.addProperty("…", (m.size() - MAX_ITEMS) + " more");
                     break;
                 }
-                if (size != null) size.take(1);
+                size.take(1);
+                // A key is somebody's text as a value is.
+                size.words |= e.getKey() instanceof CharSequence;
                 out.add(String.valueOf(e.getKey()), from(e.getValue(), depth - 1, size));
             }
             return out;
@@ -171,7 +191,7 @@ public final class Json {
                     out.add("… and more");
                     break;
                 }
-                if (size != null) size.take(1);
+                size.take(1);
                 out.add(from(o, depth - 1, size));
             }
             return out;
@@ -180,7 +200,7 @@ public final class Json {
             JsonArray out = new JsonArray();
             int length = Array.getLength(v);
             int shown = bounded ? Math.min(length, MAX_ITEMS) : length;
-            if (size != null) size.take(length);
+            size.take(length);
             for (int i = 0; i < shown; i++) out.add(from(Array.get(v, i), depth - 1, size));
             if (shown < length) out.add("… " + (length - MAX_ITEMS) + " more");
             return out;
@@ -198,25 +218,35 @@ public final class Json {
             }
             return out;
         }
-        return text(String.valueOf(v), size);
+        return unknown(v, size);
+    }
+
+    /** A value of a type nothing here knows, by its {@code toString()}; only one that says no more than which object it is holds nobody's text. */
+    private static JsonPrimitive unknown(Object v, Size size) {
+        String s = String.valueOf(v);
+        return s.equals(v.getClass().getName() + "@" + Integer.toHexString(v.hashCode())) ? text(s, size) : size.words(s);
     }
 
     /**
      * Event properties: public parameterless {@code getX()}/{@code isX()} methods declared by the event and its
      * ancestors (excluding the loader's event base class and {@link Object}), alphabetically. Skip methods that throw.
      * A command event has one property, {@code command}, as {@link TypedCommand} lets it be read: its getters hand out the
-     * line as typed, passwords included.
+     * line as typed, passwords included. The properties that hold free text are marked as anybody's words
+     * ({@link ua.zentix.almighty.stream.Words}): who an event is about did not have to write what it says.
      */
     public static JsonObject fields(Object event) {
-        return fields(event, EVENT_DEPTH);
+        List<String> words = new ArrayList<>();
+        JsonObject out = fields(event, EVENT_DEPTH, new Size(0), words);
+        return words.isEmpty() ? out : ua.zentix.almighty.stream.Words.unknown(out, words.toArray(String[]::new));
     }
 
-    static JsonObject fields(Object event, int depth) {
+    /** {@code words}: told the properties that hold free text (null: nobody asks which). */
+    private static JsonObject fields(Object event, int depth, Size size, List<String> words) {
         JsonObject out = new JsonObject();
         GameEvents.Command command = Platform.present() ? Platform.get().events().command(event) : null;
         if (command != null) {
             String readable = TypedCommand.readable(command.source(), command.text());
-            if (readable != null) out.addProperty("command", readable);
+            if (readable != null) property(out, "command", readable, depth, size, words);
             return out;
         }
         Method[] methods = event.getClass().getMethods();
@@ -226,15 +256,28 @@ public final class Json {
             if (name == null || out.has(name)) continue;
             try {
                 m.trySetAccessible();
-                out.add(name, from(m.invoke(event), depth - 1));
+                property(out, name, m.invoke(event), depth, size, words);
             } catch (ReflectiveOperationException | RuntimeException e) {
                 // A property unreadable without context is not an event property.
             }
         }
         if (Platform.present()) Platform.get().events().properties(event).forEach((k, v) -> {
-            if (!out.has(k)) out.add(k, from(v, depth - 1));
+            if (!out.has(k)) property(out, k, v, depth, size, words);
         });
         return out;
+    }
+
+    private static void property(JsonObject out, String name, Object v, int depth, Size size, List<String> words) {
+        Size own = new Size(0);
+        out.add(name, from(v, depth - 1, own));
+        if (!own.words) return;
+        size.words = true;
+        if (words != null) words.add(name);
+    }
+
+    /** Whether somebody gave it its name (a player's is their account's). */
+    private static boolean named(Entity e) {
+        return e.hasCustomName() && !(e instanceof net.minecraft.world.entity.player.Player);
     }
 
     private static String property(Method m) {
@@ -284,15 +327,16 @@ public final class Json {
         return out;
     }
 
-    private static JsonObject stack(ItemStack s) {
+    private static JsonObject stack(ItemStack s, Size size) {
         JsonObject out = new JsonObject();
         out.addProperty("item", BuiltInRegistries.ITEM.getKey(s.getItem()).toString());
         out.addProperty("count", s.getCount());
-        if (s.has(net.minecraft.core.component.DataComponents.CUSTOM_NAME)) out.addProperty("name", s.getHoverName().getString());
+        if (s.has(net.minecraft.core.component.DataComponents.CUSTOM_NAME)) out.add("name", size.words(s.getHoverName().getString()));
         // What the item was marked with (#745): a rule tells its own item from any other by it; a name is anyone's to copy.
         var marked = s.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
         if (marked != null && !marked.isEmpty()) {
             Tag tag = marked.copyTag();
+            size.words = true;
             // On every event a rule listens to: a large one is copied but not written out, and named by its size.
             out.add("data", tag.sizeInBytes() > 4 * MAX_TEXT ? new com.google.gson.JsonPrimitive(tag.sizeInBytes() + " bytes: too large to show")
                     : net.minecraft.nbt.NbtOps.INSTANCE.convertTo(com.mojang.serialization.JsonOps.INSTANCE, tag));
@@ -300,18 +344,18 @@ public final class Json {
         return out;
     }
 
-    private static JsonObject damage(DamageSource d) {
+    private static JsonObject damage(DamageSource d, Size size) {
         JsonObject out = new JsonObject();
         out.add("type", from(d.typeHolder(), 1));
-        if (d.getEntity() != null) out.add("by", entity(d.getEntity()));
-        if (d.getDirectEntity() != null && d.getDirectEntity() != d.getEntity()) out.add("direct", entity(d.getDirectEntity()));
+        if (d.getEntity() != null) out.add("by", from(d.getEntity(), 1, size));
+        if (d.getDirectEntity() != null && d.getDirectEntity() != d.getEntity()) out.add("direct", from(d.getDirectEntity(), 1, size));
         ItemStack weapon = d.getWeaponItem();
-        if (weapon != null && !weapon.isEmpty()) out.add("weapon", stack(weapon));
+        if (weapon != null && !weapon.isEmpty()) out.add("weapon", stack(weapon, size));
         return out;
     }
 
     private static JsonPrimitive text(String s, Size size) {
-        if (size == null) return text(s);
+        if (size.max == 0) return text(s);
         size.take(s.length());
         return new JsonPrimitive(s);
     }

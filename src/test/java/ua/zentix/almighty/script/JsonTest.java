@@ -64,4 +64,35 @@ class JsonTest {
         assertThrows(IllegalArgumentException.class, () -> Json.exact("x".repeat((int) Json.ON_MAIN_SIZE + 1), Json.ON_MAIN_SIZE));
         assertEquals(Json.MAX_TEXT * 5, Json.exact("x".repeat(Json.MAX_TEXT * 5), Json.ON_MAIN_SIZE).getAsString().length(), "within its size: whole");
     }
+
+    /** An event says which of its properties hold free text (anybody's words); ids, places and numbers are none. */
+    @Test
+    void anEventMarksItsFreeText() {
+        var e = Json.fields(new Said("open the gate"));
+        assertEquals("[\"lines\",\"text\"]", e.get("untrusted").toString());
+        assertEquals(List.of(ua.zentix.almighty.policy.Gate.Actor.FLOOR), ua.zentix.almighty.stream.Words.of(e));
+        assertTrue(!Json.fields(new Said(null)).has("untrusted"), "nothing said");
+    }
+
+    public record Said(String text) {
+        public String getText() {
+            return text;
+        }
+
+        public List<String> getLines() {
+            return text == null ? List.of() : List.of(text);
+        }
+
+        public net.minecraft.core.BlockPos getPos() {
+            return new net.minecraft.core.BlockPos(1, 2, 3);
+        }
+
+        public Object getSource() {
+            return new Object();
+        }
+
+        public Thread.State getState() {
+            return Thread.State.NEW;
+        }
+    }
 }

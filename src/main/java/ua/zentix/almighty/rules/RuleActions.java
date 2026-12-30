@@ -6,9 +6,11 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.Gate.Actor;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Role;
 import ua.zentix.almighty.stream.Streams;
+import ua.zentix.almighty.stream.Words;
 
 import java.util.UUID;
 
@@ -110,7 +112,9 @@ public final class RuleActions implements Guard {
         e.addProperty("origin", "note");
         e.addProperty("rule", rule);
         e.addProperty("text", note != null ? note : "rule " + rule + " fired");
+        java.util.List<Actor> by = noteBy(c, fields);
         if (fields != null) {
+            fields = Words.shown(fields);
             if (fields.get("meta") instanceof JsonObject meta && meta.has("ids")) {
                 // A file's readers by name, as a read tells them: whom each stands for is the access check's.
                 fields = fields.deepCopy();
@@ -126,9 +130,7 @@ public final class RuleActions implements Guard {
             }
         }
         if (c.player() != null) e.addProperty("for", c.name());
-        long seq = gm.streams().append("mind/" + mind, Streams.Source.rule(rule), e);
-        gm.minds().noted(mind, seq, noteBy(c, fields), true);
-        return "d" + seq;
+        return "d" + gm.minds().note(mind, Streams.Source.rule(rule), e, by, true);
     }
 
     /**
@@ -164,44 +166,37 @@ public final class RuleActions implements Guard {
         gm.minds().companion(person, name);
     }
 
-    /** {@link #noteActors}, the creator with what bounds the mind or agent that made the rule, as a note it writes itself ({@code GmServer#actors}). */
-    private java.util.List<ua.zentix.almighty.policy.Gate.Actor> noteBy(Declarative.Creator c, JsonObject fields) {
-        java.util.List<ua.zentix.almighty.policy.Gate.Actor> by = noteActors(c, fields);
-        if (c.agent() == null) return by;
+    @Override
+    public java.util.List<Actor> authors(Declarative.Creator c) {
+        // The server's own rule (the owner's, the console's) adds nobody: the mind's owner stands.
+        if (c.agent() == null) return c.player() == null ? java.util.List.of() : java.util.List.of(new Actor(c.player(), c.name()));
         ua.zentix.almighty.mind.Minds.Caps caps = c.mind() == null ? null : gm.minds().caps(c.mind());
         String via = c.mind() != null ? caps == null ? null : caps.capAgent() : c.agent().equals(gm.minds().hostAgent()) ? null : c.agent();
-        java.util.Set<String> drop = caps == null ? java.util.Set.of() : caps.drop();
-        if (via != null || !drop.isEmpty()) by.set(0, by.getFirst().through(via, drop));
-        return by;
+        Actor maker = c.player() != null ? new Actor(c.player(), c.name()) : Actor.FLOOR;
+        // As a note the mind or agent that made the rule writes itself (GmServer#actors).
+        return java.util.List.of(maker.through(via, caps == null ? java.util.Set.of() : caps.drop()));
     }
 
     /**
-     * Whose authority a rule's note carries (P1): its creator's (the rule is their code), and, when the event that
-     * fired it carries words someone else wrote (a field its {@code untrusted} marker lists: a line, a typed command, a
-     * death message's names), their author's too: the event's player ({@code uuid}), else nobody (the agent at its
-     * floor) when the author is unknown (a named mob). Words carry their speaker; a call that serves the note is bound by all of them.
+     * Whose authority a rule's note carries (P1): its creator's (the rule is their code), and that of whoever's words the
+     * event that fired it holds ({@link Words#of}). Words carry their speaker; a call that serves the note is bound by all of them.
      */
-    static java.util.List<ua.zentix.almighty.policy.Gate.Actor> noteActors(Declarative.Creator c, JsonObject fields) {
-        java.util.List<ua.zentix.almighty.policy.Gate.Actor> by = new java.util.ArrayList<>();
-        // The server's own rule (the owner's, the console's) adds nobody: the mind's owner stands.
-        if (c.player() != null) by.add(new ua.zentix.almighty.policy.Gate.Actor(c.player(), c.name()));
-        else if (c.agent() != null) by.add(ua.zentix.almighty.policy.Gate.Actor.FLOOR);
-        if (fields == null || !(fields.get("untrusted") instanceof com.google.gson.JsonArray marked)) return by;
-        boolean words = false;
-        for (com.google.gson.JsonElement f : marked) {
-            if (f.isJsonPrimitive() && fields.has(f.getAsString()) && !fields.get(f.getAsString()).isJsonNull()) words = true;
-        }
-        if (!words) return by;
-        ua.zentix.almighty.policy.Gate.Actor author = ua.zentix.almighty.policy.Gate.Actor.FLOOR;
-        if (fields.get("uuid") instanceof com.google.gson.JsonPrimitive u && fields.get("player") instanceof com.google.gson.JsonPrimitive n) {
-            try {
-                author = new ua.zentix.almighty.policy.Gate.Actor(java.util.UUID.fromString(u.getAsString()), n.getAsString());
-            } catch (IllegalArgumentException notAPerson) {
-                // Not a player's id: an unknown author, at the floor.
-            }
-        }
-        if (!by.contains(author)) by.add(author);
-        return by;
+    private java.util.List<Actor> noteBy(Declarative.Creator c, JsonObject fields) {
+        java.util.Set<Actor> by = new java.util.LinkedHashSet<>(authors(c));
+        by.addAll(Words.of(fields));
+        return java.util.List.copyOf(by);
+    }
+
+    private final java.util.concurrent.atomic.AtomicLong filesVersion = new java.util.concurrent.atomic.AtomicLong();
+
+    /** A file was written, undone or purged (any thread). */
+    public void filesChanged() {
+        filesVersion.incrementAndGet();
+    }
+
+    @Override
+    public long filesVersion() {
+        return filesVersion.get();
     }
 
     @Override

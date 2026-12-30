@@ -167,7 +167,9 @@ rights keeps none, nor does a call that serves its note, since the drop ends wit
 Tests: `KeptRulesTest`, `GmLastingGameTests`.
 
 **Files (#852).** `files: {name: path}` is read by `Rule.sees` at each fire, as the creator (`RuleActions.read`, the `file`
-tool's own read), after the conditions on the event and before those on `files.*`, inside the measured time. The text
+tool's own read), after the conditions on the event and before those on `files.*`, inside the measured time. What it read, and
+whether the conditions on it hold, is kept until a file or the policy changes, at most a second (`Rule.files`): reading, hashing and
+parsing the longest file takes 4 to 10 ms of the server thread, a fire that finds it kept about 4 µs, as one without files. The text
 never goes to a mind (`Declarative.fileToMind`): a note carries the rule's authority, a file may be anyone's words.
 A `file/<path>` event still carries no text: streams are kept on disk, and a purge must leave no copy.
 
@@ -191,7 +193,7 @@ bindings and `from` on a person's line) and `then` (`cancel` for loader events, 
 `{say: [deliveries]}` as the `say` method's, through `Deliveries.deliverAsRule`: the creator's template markup renders, filled fields escaped, no actions minted; below owner no clicks and no
 buttons, the GM's own say checks; `{deliver: "mind/<m>", note?}`; `{file: {path, set|append}}`). A `deliver`
 outside a claimed line is a `note` on `mind/<m>` (origin `note`, the rule as its source, the event's fields, cut to
-a brief past 4000 characters; `speak.reply` below owner; `Minds.noted`); from a rule a person's request made, the
+a brief past 4000 characters; `speak.reply` below owner; `Minds.note`); from a rule a person's request made, the
 note mints that person's ticket so the mind may act `for` them, capped by their rights
 (`GmRuleGameTests.aDeliverIsANoteToTheMind`). A `file` action writes as the creator (`FileAccess`), as the server for
 the owner's own rules, never the owner's tables, the manual, the catalog or `rights/grants/` (a rule writing as the
@@ -258,6 +260,9 @@ The owner's declarative rule files (`config/almighty/rules/`, datapacks, the shi
 script, which is code that can hold the tick) are the exception to the average-time limit: past it they stay on and say `rule.slow` on `system` (and the log) at most once a minute. The
 default route carries every person's line to their companion, so one player's burst of lines must not switch the
 game master off for everyone (CI found it: a flood test turned it off on a slow runner). The other limits apply.
+So is a guard, a rule whose only action is `cancel` (`Decl.guards`): it protects something, so
+neither its time nor its errors turn it off. The tick stays safe because its fire is bounded: about 4 µs, some 1,200 events a tick in a
+budget of 5 ms. Past the budget it says `rule.slow`, the first time to its mind too (`GmWordsGameTests.aGuardHoldsUnderLoad`).
 A rule joins its creator's scope (`Creator.scope`): `scope stop` removes it (`GmScopeGameTests`).
 A persisted rule that could not load at startup (scripts disabled, event missing) stays in `rules` as `unloaded`
 and in the file until removed by name; move an unreadable rules file aside (`rules.json.bad`).

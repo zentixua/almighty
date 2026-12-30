@@ -195,4 +195,9 @@ final class FabricPlatform implements Platform {
     public Component decorateChat(ServerPlayer player, Component text) {
         return player.level().getServer().getChatDecorator().decorate(player, text);
     }
+
+    @Override
+    public boolean isFakePlayer(net.minecraft.server.level.ServerPlayer player) {
+        return player instanceof net.fabricmc.fabric.api.entity.FakePlayer;
+    }
 }

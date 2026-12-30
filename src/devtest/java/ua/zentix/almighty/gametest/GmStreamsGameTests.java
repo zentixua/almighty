@@ -3,6 +3,7 @@ package ua.zentix.almighty.gametest;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.minecraft.commands.Commands;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -14,6 +15,7 @@ import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.stream.Streams;
 
@@ -377,5 +379,215 @@ public final class GmStreamsGameTests {
             if (server.getPlayerList().getPlayer(id) != null) server.getPlayerList().remove(server.getPlayerList().getPlayer(id));
         }
         h.succeed();
+    }
+
+    /**
+     * What players type is read by the game master without its free text, whatever the command is called: a login mod's
+     * password reaches no stream, by any way of typing it, and what a typed argument read stays. The same for a rule on the
+     * loader's command event, whose fields and script data come from the same function (NeoForge: Fabric has no such event).
+     */
+    @GameTest(template = "floor", batch = "gm_streams_typed")
+    public static void aPasswordIsNeverReadWhateverItsCommand(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        String secret = "hunter2-" + UUID.randomUUID();
+        var string = com.mojang.brigadier.arguments.StringArgumentType.string();
+        var word = com.mojang.brigadier.arguments.StringArgumentType.word();
+        Gt.command(server, Commands.literal("gmt_enter").then(CommandTree.argument("password", com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes(c -> 1)));
+        Gt.alias(server, "gmt_e", "gmt_enter");
+        Gt.command(server, Commands.literal("gmt_account")
+                .then(Commands.literal("change").then(CommandTree.argument("old", word).then(CommandTree.argument("new", string).executes(c -> 1))))
+                .then(Commands.literal("pay").then(CommandTree.argument("sum", com.mojang.brigadier.arguments.IntegerArgumentType.integer())
+                        .then(CommandTree.argument("note", word).executes(c -> 1)))));
+        ServerPlayer p = player(h, "typed-ann", UUID.randomUUID());
+        try {
+            long after = gm.streams().last();
+            //? if neoforge {
+            gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\":\"CommandEvent\",\"name\":\"typed-fields\",\"then\":[{\"say\":[{\"to\":\"out/typed\",\"text\":\"{command}\"}]}]}")).join();
+            gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\":\"CommandEvent\",\"name\":\"typed-script\",\"script\":\"gm.emit([typed: event])\"}")).join();
+            //?}
+            for (String typed : List.of(
+                    // Understood whole: known by its shape.
+                    "gmt_enter " + secret, "gmt_enter " + secret + " " + secret, "gmt_e " + secret, "execute as @s run gmt_enter " + secret,
+                    "gmt_account change " + secret + " \"" + secret + " and more\"", "gmt_account pay 12 " + secret,
+                    "kick @a[name=nobody-here] " + secret, "give @s minecraft:dirt 3", "setblock ~ ~10 ~ minecraft:air",
+                    // Mistyped, one argument short, one too many: whatever stands there may be the password.
+                    "gmt_entre " + secret, "gmt_account change " + secret, "gmt_account change a b " + secret, "gmt_account pay " + secret,
+                    // A player's private words, as ever.
+                    "msg typed-ann " + secret)) {
+                server.getCommands().performPrefixedCommand(ua.zentix.almighty.platform.Mc.withLevel(p.createCommandSourceStack(), 4), typed);
+            }
+            List<String> seen = new ArrayList<>();
+            for (JsonElement e : read(gm, after, "game/command")) seen.add(e.getAsJsonObject().get("command").getAsString());
+            List<String> shown = List.of("gmt_enter <password>", "gmt_enter <password>", "gmt_e <password>", "execute as @s run gmt_enter <password>",
+                    "gmt_account change <old> <new>", "gmt_account pay 12 <note>", "kick @a[name=nobody-here] <reason>", "give @s minecraft:dirt 3", "setblock ~ ~10 ~ minecraft:air");
+            check(seen.equals(shown), "commands as the game master reads them: " + seen);
+            //? if neoforge {
+            List<String> filled = new ArrayList<>();
+            for (JsonElement e : read(gm, after, "out/typed")) filled.add(e.getAsJsonObject().get("text").getAsString());
+            check(filled.equals(shown), "a rule's fields: " + filled);
+            check(read(gm, after, "game/emit").toString().contains("gmt_enter <password>"), "an event a script passes on: " + read(gm, after, "game/emit"));
+            //?}
+            String all = gm.streams().read(after, 1000, 0).toString();
+            check(!all.contains(secret), "the password is in a stream: " + all);
+        } finally {
+            //? if neoforge {
+            for (String rule : List.of("typed-fields", "typed-script")) gm.dispatch().invoke(Caller.INTERNAL, "rule.remove", params("{\"name\":\"" + rule + "\"}")).join();
+            //?}
+            server.getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /**
+     * Whoever joined under a name and has not logged in is not here ({@link ua.zentix.almighty.policy.Logins}): the client
+     * part's channel takes no line of theirs, nothing kept or said for that person reaches them, they count as nobody
+     * online, and neither their coming nor their going is told. Once logged in, all of it comes, once. A namesake's kept
+     * lines stay the namesake's.
+     */
+    @GameTest(template = "floor", batch = "gm_streams_pending")
+    public static void nobodyIsHereBeforeTheirLogin(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        String name = "wp1-owner";
+        UUID id = UUID.randomUUID();
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        Runnable restore = () -> {
+            Gt.LOGIN_PENDING.remove(id);
+            gm.policies().set(before);
+            ServerPlayer left = server.getPlayerList().getPlayer(id);
+            if (left != null) server.getPlayerList().remove(left);
+            Nodes.refresh(server);
+        };
+        List<Component> heard = new ArrayList<>();
+        long after = gm.streams().last();
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"offline\"\nowners = [\"" + id + "\"]"));
+            Gt.loginMod();
+            server.getPlayerList().remove(player(h, name, id));
+            say(gm, name, "the vault code is kept");
+            ServerPlayer namesake = player(h, name, UUID.randomUUID(), heard::add);
+            server.getPlayerList().remove(namesake);
+            check(!heard(heard, "the vault code"), "a namesake reads another's kept line: " + heard);
+            // Back to the first one's name: the newest join is whom a line to an absent name means.
+            server.getPlayerList().remove(player(h, name, id));
+            say(gm, name, "the second code is kept");
+
+            Gt.LOGIN_PENDING.add(id);
+            after = gm.streams().last();
+            ServerPlayer stranger = player(h, name, id, heard::add);
+            Nodes.refresh(server);
+            say(gm, name, "said while they stand there");
+            ua.zentix.almighty.ui.UiChannel.receive(stranger, ASK);
+            check(ua.zentix.almighty.feed.GmCommand.refusal(stranger, "let me in", "gm") != null, "a line of theirs is taken");
+            check(!Nodes.onlineDeciders(ua.zentix.almighty.policy.Node.COMMAND, null).contains(name), "they count as an owner online");
+            server.getPlayerList().remove(stranger);
+            check(heard.stream().noneMatch(c -> c.getString().contains("code") || c.getString().contains("said while")), "they read: " + heard);
+            check(told(gm, after, name, "player/" + name, "game/join", "game/leave") == 0, "their line, join or leave was told");
+
+            // A login mod in a version we do not know: a password player may be anybody, an account's UUID may not.
+            check(ua.zentix.almighty.policy.Logins.UNSUPPORTED.pending(player(h, name + "2", UUID.nameUUIDFromBytes(new byte[1])))
+                    && !ua.zentix.almighty.policy.Logins.UNSUPPORTED.pending(stranger), "who is let in unseen");
+            server.getPlayerList().remove(server.getPlayerList().getPlayer(UUID.nameUUIDFromBytes(new byte[1])));
+
+            ServerPlayer again = player(h, name, id, heard::add);
+            Gt.LOGIN_PENDING.remove(id);
+            long since = after;
+            h.startSequence().thenIdle(2).thenExecute(() -> {
+                try {
+                    check(heard(heard, "the second code is kept") && heard(heard, "said while they stand there"), "kept lines after the login: " + heard);
+                    check(told(gm, since, name, "game/join") == 1, "the join is told once");
+                    ua.zentix.almighty.ui.UiChannel.receive(again, ASK);
+                    check(told(gm, since, name, "player/" + name) == 1, "their line after the login");
+                    server.getPlayerList().remove(again);
+                    check(told(gm, since, name, "game/leave") == 1, "and their leaving");
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                } finally {
+                    restore.run();
+                }
+            }).thenSucceed();
+        } catch (Exception | Error e) {
+            restore.run();
+            throw e;
+        }
+    }
+
+    //? if neoforge {
+    /** A login mod stops waiting for somebody it throws out too: whoever is being disconnected never came, however long that takes. */
+    @GameTest(template = "floor", batch = "gm_streams_thrown_out")
+    public static void whoeverIsThrownOutNeverCame(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        String name = "wp1-late";
+        UUID id = UUID.randomUUID();
+        Gt.loginMod();
+        server.getPlayerList().remove(player(h, name, id));
+        say(gm, name, "kept for the real one");
+        long after = gm.streams().last();
+        List<Component> heard = new ArrayList<>();
+        Gt.LOGIN_PENDING.add(id);
+        ServerPlayer stranger = player(h, name, id, heard::add);
+        // As vanilla's disconnect begins; the client that reads nothing keeps it from going on.
+        stranger.connection.getConnection().setReadOnly();
+        Gt.LOGIN_PENDING.remove(id);
+        h.startSequence().thenIdle(3).thenExecute(() -> {
+            try {
+                server.getPlayerList().remove(stranger);
+                check(!heard(heard, "kept for the real one"), "they read: " + heard);
+                check(told(gm, after, name, "game/join", "game/leave", "to/" + name) == 0, "a join, a leave or shown lines were told");
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        }).thenSucceed();
+    }
+    //?}
+
+    /**
+     * Beside a login mod a name is a person only letter for letter, only once they logged in and only while one has it: names
+     * in another case, and even the same one, are other people there. A right given by name never goes to a stranger.
+     */
+    @GameTest(template = "floor", batch = "gm_streams_names")
+    public static void aNameIsOnePersonBesideALoginMod(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        UUID ann = UUID.randomUUID(), twin = UUID.randomUUID(), namesake = UUID.randomUUID(), late = UUID.randomUUID();
+        Gt.loginMod();
+        try {
+            // Within this one call: other tests run beside it on 26.x.
+            ua.zentix.almighty.policy.Logins.check(ua.zentix.almighty.policy.Logins.Check.WORKS);
+            server.getPlayerList().remove(player(h, "Names-Ann", ann));
+            server.getPlayerList().remove(player(h, "names-ann", twin));
+            check(ann.equals(ua.zentix.almighty.platform.Mc.id(gm.person("Names-Ann"))), "the one of this very name, though the other came last");
+            check(gm.person("NAMES-ANN") == null, "no one of a name in another case");
+            check(gm.knownPlayer("names-ann", null) != null && twin.equals(ua.zentix.almighty.platform.Mc.id(gm.knownPlayer("names-ann", null))), "a line is kept for whom it names");
+            check(gm.taken("NAMES-ANN"), "nobody speaks as somebody in another case");
+            server.getPlayerList().remove(player(h, "Names-Ann", namesake));
+            check(gm.person("Names-Ann") == null && ann.equals(ua.zentix.almighty.platform.Mc.id(gm.person(ann.toString()))), "two of one name: only a UUID says who");
+            Gt.LOGIN_PENDING.add(late);
+            ServerPlayer stranger = player(h, "Names-Late", late);
+            check(gm.person("Names-Late") == null, "a stranger who stands there is nobody");
+            server.getPlayerList().remove(stranger);
+            check(gm.person("Names-Late") == null, "nor is one who left without a login");
+        } finally {
+            ua.zentix.almighty.policy.Logins.check(ua.zentix.almighty.policy.Logins.Check.NONE);
+            Gt.LOGIN_PENDING.remove(late);
+            for (UUID id : List.of(ann, twin, namesake, late)) if (server.getPlayerList().getPlayer(id) != null) server.getPlayerList().remove(server.getPlayerList().getPlayer(id));
+        }
+        h.succeed();
+    }
+
+    /** What the client part sends from its long-text box. */
+    private static final String ASK = "{\"type\":\"ask\",\"text\":\"make me rich\",\"via\":\"box\"}";
+
+    /** Events of this player on these streams (others' tests run beside this one on 26.x). */
+    private static int told(GmServer gm, long after, String name, String... streams) throws InterruptedException {
+        int n = 0;
+        for (JsonElement e : read(gm, after, streams)) if (name.equals(e.getAsJsonObject().get("player").getAsString())) n++;
+        return n;
+    }
+
+    private static void say(GmServer gm, String name, String text) throws ua.zentix.almighty.bridge.RpcException {
+        gm.dispatch().invoke(GM, "say", params("{\"deliveries\": [{\"to\": \"to/%s\", \"text\": \"%s\"}]}", name, text)).join();
     }
 }

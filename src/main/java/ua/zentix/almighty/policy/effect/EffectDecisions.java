@@ -54,7 +54,7 @@ public final class EffectDecisions {
 
     /** A player's own op level now: theirs while they are away too, once their rights can be read ({@link Nodes#known}). */
     private int op(java.util.UUID id) {
-        net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(id);
+        net.minecraft.server.level.ServerPlayer p = ua.zentix.almighty.policy.Logins.player(server, id);
         if (p != null) return Mc.opLevel(server, p.getGameProfile());
         return Nodes.known(id) ? Mc.opLevels(server).getOrDefault(id, 0) : 0;
     }
@@ -65,7 +65,7 @@ public final class EffectDecisions {
      * decided later ({@link ua.zentix.almighty.act.CommandRunner.As#at}). Before anything is decided or run.
      */
     public ua.zentix.almighty.act.CommandRunner.As who(java.util.UUID id, String name, java.util.List<String> commands) throws RpcException {
-        net.minecraft.server.level.ServerPlayer p = id == null ? null : server.getPlayerList().getPlayer(id);
+        net.minecraft.server.level.ServerPlayer p = id == null ? null : ua.zentix.almighty.policy.Logins.player(server, id);
         return new ua.zentix.almighty.act.CommandRunner.As(0, p, id == null || p != null ? null
                 : gm.absent().acting(id, name, commands));
     }
@@ -267,7 +267,7 @@ public final class EffectDecisions {
             }
             return;
         }
-        net.minecraft.server.level.ServerPlayer player = c.player() == null ? null : server.getPlayerList().getPlayer(c.player());
+        net.minecraft.server.level.ServerPlayer player = c.player() == null ? null : ua.zentix.almighty.policy.Logins.player(server, c.player());
         net.minecraft.server.level.ServerLevel level = player == null ? server.overworld() : (net.minecraft.server.level.ServerLevel) player.level();
         net.minecraft.world.phys.Vec3 pos = player == null ? net.minecraft.world.phys.Vec3.atBottomCenterOf(Mc.spawnPos(level)) : player.position();
         net.minecraft.commands.CommandSourceStack at = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos,
@@ -293,12 +293,12 @@ public final class EffectDecisions {
         Confirmations.Pending approved = Confirmations.running();
         if (approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.decider != null) {
             // An admin approved this one command: it runs as the player who asked, with the admin's level.
-            net.minecraft.server.level.ServerPlayer asker = server.getPlayerList().getPlayer(approved.requester);
+            net.minecraft.server.level.ServerPlayer asker = ua.zentix.almighty.policy.Logins.player(server, approved.requester);
             if (asker == null) throw RpcException.conflict(approved.requesterName + " is offline");
             int level = Math.max(op(approved.decider), Nodes.role(approved.decider).commandLevel());
             return new ua.zentix.almighty.act.CommandRunner.As(Math.min(level, r.ceiling().commandLevel()), asker);
         }
-        net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(r.ticket().player());
+        net.minecraft.server.level.ServerPlayer p = ua.zentix.almighty.policy.Logins.player(server, r.ticket().player());
         if (p == null) throw RpcException.conflict(r.ticket().name() + " is offline");
         int level = Math.max(Mc.opLevel(server, p.getGameProfile()), Nodes.role(p.getUUID()).commandLevel());
         // A turn carrying several people's words (P1, Gate.Rights.with): the lowest level of them all.
@@ -564,7 +564,7 @@ public final class EffectDecisions {
             String self = selfKind(e);
             boolean all = self != null && !e.others().isEmpty();
             for (java.util.UUID p : self == null ? java.util.Set.<java.util.UUID>of() : e.others().keySet()) {
-                net.minecraft.server.level.ServerPlayer player = server.getPlayerList().getPlayer(p);
+                net.minecraft.server.level.ServerPlayer player = ua.zentix.almighty.policy.Logins.player(server, p);
                 // A named mob counts as someone's but grants nothing; an offline person stands in no zone.
                 if (player == null) {
                     all = false;
@@ -614,7 +614,7 @@ public final class EffectDecisions {
         java.util.Set<String> names = new java.util.LinkedHashSet<>();
         for (var x : list) {
             if (!missing.contains(x.kind()) || selfKind(x) == null) continue;
-            for (var o : x.others().entrySet()) if (server.getPlayerList().getPlayer(o.getKey()) != null) names.add(o.getValue());
+            for (var o : x.others().entrySet()) if (ua.zentix.almighty.policy.Logins.player(server, o.getKey()) != null) names.add(o.getValue());
         }
         if (names.isEmpty()) return;
         com.google.gson.JsonArray from = new com.google.gson.JsonArray();
@@ -657,7 +657,7 @@ public final class EffectDecisions {
         ua.zentix.almighty.policy.Role role = r.effective();
         if (role == ua.zentix.almighty.policy.Role.OWNER) return;
         java.util.UUID requester = r.ticket() == null ? null : r.ticket().player();
-        net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
+        net.minecraft.server.level.ServerPlayer player = requester == null ? null : ua.zentix.almighty.policy.Logins.player(server, requester);
         int op = requester == null ? 0 : op(requester);
         int[] lo = effect.places().get(0);
         var list = java.util.List.of(effect);
@@ -956,7 +956,7 @@ public final class EffectDecisions {
     public void prompt(Confirmations.Pending p) {
         gm.decisions().prompt(p);
         if (p.kind == Confirmations.Kind.REQUESTER) server.execute(() -> {
-            var who = server.getPlayerList().getPlayer(p.confirmer);
+            var who = ua.zentix.almighty.policy.Logins.player(server, p.confirmer);
             if (who != null) ua.zentix.almighty.feed.Status.chime(who, true);
         });
     }
@@ -977,7 +977,7 @@ public final class EffectDecisions {
         Confirmations.Pending running = Confirmations.running();
         if (running != null && method.equals(running.method)
                 && (running.kind == Confirmations.Kind.ADMIN || r.ticket().player().equals(running.requester))) return;
-        if (server.getPlayerList().getPlayer(r.ticket().player()) == null) {
+        if (ua.zentix.almighty.policy.Logins.player(server, r.ticket().player()) == null) {
             throw ua.zentix.almighty.act.Absent.away(r.ticket().name(), "\"" + listed + "\" waits for their yes (confirm_first), which nobody else gives for them");
         }
         if (!mayAsk) throw RpcException.conflict("Not run: \"" + listed + "\" waits for the player's yes (confirm_first) and a function asks only for its first line; send it as a call of its own");
@@ -1002,7 +1002,7 @@ public final class EffectDecisions {
         java.util.UUID owner = null;
         String ownerName = null;
         for (java.util.UUID id : gm.policies().current().owners()) {
-            var p = server.getPlayerList().getPlayer(id);
+            var p = ua.zentix.almighty.policy.Logins.player(server, id);
             if (p != null) {
                 owner = id;
                 ownerName = Mc.name(p.getGameProfile());

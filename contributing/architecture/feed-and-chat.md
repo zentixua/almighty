@@ -55,6 +55,17 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   to copy references (`Streams.HOLD`, 1024 events a hold), the reader's view runs outside it, so an append on the
   server thread never waits on a reader;
   `next` passes events the reader may not see. GameTest servers keep streams in memory only. `StreamsTest`.
+- A typed command (`feed/TypedCommand`, the one function for `game/command`, a rule's fields and `gm.fields`): only a parse
+  that is a whole command, each free-text argument (Brigadier's string type, vanilla's message) by its name (`CommandWalk.withoutText`), nothing of
+  `msg`, `teammsg`, `gm` and `almighty`. The GM's own commands keep their text in the audit.
+  `GmStreamsGameTests.aPasswordIsNeverReadWhateverItsCommand`.
+- Joining beside a login mod (`policy/Logins`): `FeedListeners.onLogin` runs all join handling (`arrived`: `game/join`, the
+  privacy notice, kept lines, packs, the client part's welcome) once the mod says the player has logged in, looked at
+  every tick; leaving before that tells nobody. "Here" is that their arrival was handled, kept by connection. A loader event
+  with somebody who is not here reaches no rule (`Rule.early`, `GmRuleGameTests.anEventBeforeTheLoginReachesNoRule`). A login
+  mod in a version its module does not fit is `Logins.UNSUPPORTED`: only an account's UUID is ever here. Until then `GmCommand.refusal` takes no line, voice
+  gives no token, and `Logins.player`/`players` leave them out: a `say` to them is kept, no question is put to them, and
+  work of the player whose name it is goes on as for one who is away. `GmStreamsGameTests.nobodyIsHereBeforeTheirLogin`.
 - `events {streams, after, wait ≤ 50, limit ≤ 1000}` (`ApiStreams`; default `player/*`, `chat`, `game/*`): the reader
   (`ApiStreams.reader`) shows an event to whoever could have received it: `player/` lines to the agent they went to (or
   that holds them now, N6, with `kept_for`), a line with no agent to every agent its player may reach; `to/` to the

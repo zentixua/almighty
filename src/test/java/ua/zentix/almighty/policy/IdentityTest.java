@@ -29,4 +29,25 @@ class IdentityTest {
         assertTrue(Identity.verified(OFFLINE, Identity.Mode.OFFLINE));
         assertTrue(Identity.verified(MOJANG, Identity.Mode.PROXY));
     }
+
+    /** With online-mode=false auto trusts exactly the server that checks: a login mod's players while it is there, nobody without it. */
+    @Test
+    void autoFollowsALoginMod() {
+        Identity.Mode before = Identity.mode();
+        try {
+            Identity.onlineMode(false);
+            Identity.mode(Identity.Mode.AUTO);
+            assertFalse(Identity.verified(OFFLINE) || Identity.verified(MOJANG));
+            Identity.loginMod(true);
+            assertTrue(Identity.verified(OFFLINE) && Identity.verified(MOJANG));
+            Identity.mode(Identity.Mode.MOJANG);
+            assertFalse(Identity.verified(OFFLINE));
+            Identity.mode(Identity.Mode.PROXY);
+            assertFalse(Identity.verified(OFFLINE), "proxy keeps its meaning");
+        } finally {
+            Identity.loginMod(false);
+            Identity.mode(before);
+            Identity.onlineMode(true);
+        }
+    }
 }

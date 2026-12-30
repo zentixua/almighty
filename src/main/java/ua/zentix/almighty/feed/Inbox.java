@@ -396,7 +396,7 @@ public final class Inbox {
             Agent agent = known == null ? null : known.get(name);
             return agent == null ? Long.MIN_VALUE : agent.readUpTo();
         }, name -> minds != null && name.equals(minds.hostAgent()) && minds.host().present())) {
-            ServerPlayer p = server.getPlayerList().getPlayer(id);
+            ServerPlayer p = ua.zentix.almighty.policy.Logins.player(server, id);
             if (p != null) away(p);
         }
     }
@@ -439,7 +439,7 @@ public final class Inbox {
 
     private List<ServerPlayer> humans() {
         List<ServerPlayer> out = new ArrayList<>();
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) if (!bot(p)) out.add(p);
+        for (ServerPlayer p : ua.zentix.almighty.policy.Logins.players(server)) if (!bot(p)) out.add(p);
         return out;
     }
 

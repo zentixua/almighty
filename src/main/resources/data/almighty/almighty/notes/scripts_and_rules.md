@@ -71,7 +71,9 @@ rules until the server stops (lasting game state belongs in files); `event` and 
   `missed: skip|once|all` for times that fell while the server was down (default: once for `at`, skip otherwise); or
   `tick:<n>` (every n ticks). A rule on a stream fires in the tick after the event.
 - `when`: conditions on the event's fields, `{"path": value}` or `{"path": {"ne"|"lt"|"gt"|"in"|"contains"|"exists": x}}`,
-  dotted paths (`entity.name`, `pos.1`); on a person's line also `from` and `text`.
+  dotted paths (`entity.name`, `pos.1`); on a person's line also `from` and `text`. A typed command (`game/command`, and
+  the one field of `CommandEvent`) is `command`: only one the server understood, its free text by the argument's name
+  (`login <password>`), since it may be a password. A script reads the event itself; pass on `gm.fields(event)`, not the line.
 - `then`, in order: `"cancel"` (a loader event only), `{"command": "..."}`, `{"script": "groovy"}`,
   `{"say": [deliveries as in say]}` (to several audiences at once: `to/{p}`, `chat`, `out/log`; styling renders, a
   field's value shows exactly as typed, action and coords buttons stay text),

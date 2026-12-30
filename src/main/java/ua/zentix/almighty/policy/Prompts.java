@@ -63,7 +63,7 @@ public final class Prompts {
      * else's request concerns, is asked in chat only, never interrupted by a window.
      */
     public static void ask(MinecraftServer server, Confirmations.Pending p) {
-        ServerPlayer player = server.getPlayerList().getPlayer(p.confirmer);
+        ServerPlayer player = Logins.player(server, p.confirmer);
         if (player == null) return;
         String lang = ua.zentix.almighty.feed.GmMessages.language(player);
         boolean bedrock = Identity.bedrock(player.getUUID());

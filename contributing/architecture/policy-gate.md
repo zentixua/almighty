@@ -33,7 +33,10 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `speak.clicks` for the speaker (G36: markup's run and suggest clicks too; `GmLimitsGameTests.sayKeepsClicksWhereSpeakClicksIsLifted`), and may not contain `[Almighty]` nor a game master's name as a speaker (`Forgery.text`, the one check for shown text: say, a rule's say, a pack prompt, a bot's lines). Parameters are read
   null-safe (null = absent, as `Args`) and a malformed one is 400. The gate never reads server lists off the server
   thread: bot names (`Bots.isBotName`), ops (the whole list, #693) and online players (`Nodes.refresh`, once a second) are snapshots.
-  `Identity`: in `auto`/`mojang` nothing is verified when `online-mode=false` (use `proxy` behind Velocity).
+  `Identity`: with `online-mode=false` `mojang` verifies nobody (use `proxy` behind Velocity), and `auto` everyone a login
+  mod lets in, nobody without one. `Logins` is the seam for login mods (`compat/mixauth`): whether one is at work, whether a
+  player has logged in, vouching for a bot. `verified` is about the UUID alone; that somebody who only typed the name does
+  nothing with it is `Logins`' part ([feed-and-chat](feed-and-chat.md)).
   Refusal 403 `policy` with `node` and `allowed`; `status` gives `rights` (with `for`: that request's) and `connection` (plan 9.1, `policy/ConnectionCheck`: preset,
   owners, identity, online mode, permission handler, claim mods, Bedrock, TLS, and `problems`, each with its plain fix). `command`/`function` need owner until step 6 runs them as the requester.
   In-process calls (`Caller.INTERNAL`: GameTest, the server) are not gated. Preset `private` with `gm` at ceiling

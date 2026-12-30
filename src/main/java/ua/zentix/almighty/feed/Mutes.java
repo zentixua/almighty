@@ -50,7 +50,7 @@ public final class Mutes {
                                  java.util.function.Function<net.minecraft.server.level.ServerPlayer, net.minecraft.network.chat.Component> forPlayer) {
         Mutes mutes = ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm ? gm.mutes() : null;
         server.sendSystemMessage(line);
-        for (var p : server.getPlayerList().getPlayers()) {
+        for (var p : ua.zentix.almighty.policy.Logins.players(server)) {
             if (mutes == null || !mutes.muted(p.getUUID())) p.sendSystemMessage(forPlayer.apply(p));
         }
     }

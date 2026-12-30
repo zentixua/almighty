@@ -142,7 +142,7 @@ public final class Decisions {
         Set<UUID> told = new HashSet<>();
         boolean all = true;
         Policy.Defaults limits = Policy.Defaults.live();
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+        for (ServerPlayer player : Logins.players(server)) {
             UUID id = player.getUUID();
             if (id.equals(p.requester) || !mayDecide(id, p)) continue;
             java.util.Deque<Long> recent = directByAdmin.computeIfAbsent(id, k -> new java.util.ArrayDeque<>());
@@ -210,7 +210,7 @@ public final class Decisions {
         if (p.kind == Confirmations.Kind.ADMIN) {
             String whose = p.requesterName != null ? p.requesterName : p.caller.name();
             for (UUID o : owners.get()) {
-                ServerPlayer owner = o.equals(id) ? null : server.getPlayerList().getPlayer(o);
+                ServerPlayer owner = o.equals(id) ? null : Logins.player(server, o);
                 if (owner != null) owner.sendSystemMessage(Prompts.outcome(allow ? "almighty.outcome.owner_allowed" : "almighty.outcome.owner_denied",
                         new Object[]{name, whose}, p, ua.zentix.almighty.feed.GmMessages.language(owner)));
             }
@@ -347,7 +347,7 @@ public final class Decisions {
         java.util.List<UUID> players = java.util.List.copyOf(new java.util.LinkedHashSet<>(to));
         server.execute(() -> {
             for (UUID id : players) {
-                ServerPlayer p = id == null ? null : server.getPlayerList().getPlayer(id);
+                ServerPlayer p = id == null ? null : Logins.player(server, id);
                 if (p == null) continue;
                 String lang = ua.zentix.almighty.feed.GmMessages.language(p);
                 Component line = Prompts.line("almighty.grant.receipt", lang, words, by);
@@ -363,21 +363,21 @@ public final class Decisions {
 
     private void tell(UUID player, String text) {
         if (player == null) return;
-        ServerPlayer p = server.getPlayerList().getPlayer(player);
+        ServerPlayer p = Logins.player(server, player);
         if (p != null) p.sendSystemMessage(Prompts.line(text));
     }
 
     /** A translated outcome to the requester (English or Russian by their client), naming the call as the question did. */
     private void tell(UUID player, String key, Confirmations.Pending pending) {
         if (player == null) return;
-        ServerPlayer p = server.getPlayerList().getPlayer(player);
+        ServerPlayer p = Logins.player(server, player);
         if (p != null) p.sendSystemMessage(Prompts.outcome(key, pending, ua.zentix.almighty.feed.GmMessages.language(p)));
     }
 
     /** As {@link #tell(UUID, String, Confirmations.Pending)}, naming who decided ("Bob said no: …"). */
     private void tell(UUID player, String key, String by, Confirmations.Pending pending) {
         if (player == null) return;
-        ServerPlayer p = server.getPlayerList().getPlayer(player);
+        ServerPlayer p = Logins.player(server, player);
         if (p != null) p.sendSystemMessage(Prompts.outcome(key, new Object[]{by}, pending, ua.zentix.almighty.feed.GmMessages.language(p)));
     }
 
@@ -398,7 +398,7 @@ public final class Decisions {
         if (waiting.isEmpty()) return;
         lastDigest = tickCount;
         Set<UUID> told = new HashSet<>();
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+        for (ServerPlayer player : Logins.players(server)) {
             for (Confirmations.Pending p : waiting) {
                 if (mayDecide(player.getUUID(), p) && told.add(player.getUUID())) {
                     player.sendSystemMessage(Prompts.digest(waiting, ua.zentix.almighty.feed.GmMessages.language(player)));

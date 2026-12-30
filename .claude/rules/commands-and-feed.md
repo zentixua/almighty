@@ -41,4 +41,8 @@ Details: [feed-and-chat.md](../../contributing/architecture/feed-and-chat.md); m
   reentry guard. `CommandRunner` temporarily clears `CURRENT_EXECUTION_CONTEXT` (reflection) for its commands
   and runs them immediately in their own execution.
 - `game/command` records a command only if its source is the player itself (`CommandSourceStack.source`); otherwise
-  `commandAs` as a player would look like that player's command.
+  `commandAs` as a player would look like that player's command. Its text is `feed/TypedCommand`'s alone, as is every
+  other place a typed command is read: free text may be a password, and no list of command names knows them all.
+- Who is online, for whatever listens to or speaks to a person, is `policy/Logins` (`player`, `players`, `here`), never the
+  player list: beside a login mod somebody who only typed a name stands on that list. The list is for bodies in the world
+  (a command's targets, inventories).

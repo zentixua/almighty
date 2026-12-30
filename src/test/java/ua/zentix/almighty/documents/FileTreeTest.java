@@ -780,4 +780,25 @@ class FileTreeTest {
         assertEquals(409, refused(t, HOST, "{\"action\":\"undo\",\"path\":\"notes/log.md\"}").status());
         assertEquals("ONE\ntwo\n", Files.readString(f), "nothing written");
     }
+
+    /** list and search read every file: not on the thread that completes the manual, which is the server's. */
+    @Test
+    void theServerThreadNeverWalksTheTree() throws Exception {
+        for (String json : List.of("{\"action\":\"list\"}", "{\"action\":\"search\",\"query\":\"zebra\"}")) {
+            var walkers = java.util.concurrent.ConcurrentHashMap.<Thread>newKeySet();
+            CompletableFuture<List<FileTree.Manual>> manual = new CompletableFuture<>();
+            FileTree t = tree().manual(() -> manual);
+            write(t, HOST, "games/raid/log.jsonl", "zebra");
+            t.hide((who, path) -> {
+                walkers.add(Thread.currentThread());
+                return false;
+            });
+            var answer = t.call(new Args(JsonParser.parseString(json).getAsJsonObject(), Caller.INTERNAL), HOST);
+            Thread server = new Thread(() -> manual.complete(List.of()));
+            server.start();
+            assertTrue(answer.get(10, java.util.concurrent.TimeUnit.SECONDS).toString().contains("games/raid/log.jsonl"));
+            server.join();
+            assertFalse(walkers.isEmpty() || walkers.contains(server), json + ": " + walkers);
+        }
+    }
 }

@@ -341,14 +341,15 @@ public final class FileTree {
                     return a.has("offset") ? part(whole, a.integer("offset", 0, 0, Integer.MAX_VALUE)) : whole;
                 });
                 case "write", "append" -> changing(path, () -> write(a, path, who, action.equals("append")));
-                case "list" -> manual.get().thenApply(m -> unchecked(() -> list(path, who, m)));
+                // The walk reads every file: never on the server thread, which completes the manual.
+                case "list" -> manual.get().thenApplyAsync(m -> unchecked(() -> list(path, who, m)));
                 case "search" -> {
                     String query = a.string("query", "").strip();
                     if (query.isEmpty()) throw RpcException.badRequest("query: the words to find (in names and text)");
                     // The owner's tables are read here, on the bridge thread, as the caller (their own rights rows decide).
                     FileTables.Found tableHits = FileTables.search(tables, a, path, words(query), p -> who.server() || !hide.hidden(who, p));
                     if (table(path) && !path.endsWith("/")) yield CompletableFuture.completedFuture(found(query, tableHits.hits(), tableHits.more()));
-                    yield manual.get().thenApply(m -> unchecked(() -> search(path, query, who, m, tableHits)));
+                    yield manual.get().thenApplyAsync(m -> unchecked(() -> search(path, query, who, m, tableHits)));
                 }
                 case "history" -> manualOr(path, m -> {
                     if (m != null) throw RpcException.badRequest(path + " is the mod's manual: it keeps no history here");
@@ -670,8 +671,8 @@ public final class FileTree {
         String what = path + " changed since version " + base + ": not written; it is " + have + " now, ";
         if (now.length() > PART_CHARS) {
             // Too long for one answer: a model's read of it gives parts and no version.
-            return RpcException.conflict(what + "too long to read and write back in one call: append without base adds to it, or a script reads it whole, merges "
-                    + "and writes (gm.call('file', ...))").detail("version", have);
+            return RpcException.conflict(what + "maybe too long for one answer: " + (table(path) ? "" : "append without base adds to it, or ")
+                    + "a script reads it whole, merges and writes (gm.call('file', ...))").detail("version", have);
         }
         if (now.length() > MAX_CONFLICT_TEXT) {
             return RpcException.conflict(what + "read the file again (file {action: \"read\", path}), merge and write with the version it gives")

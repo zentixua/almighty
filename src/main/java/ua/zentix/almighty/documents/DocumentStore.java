@@ -37,7 +37,7 @@ import java.util.function.Supplier;
  *
  * <p>Why our own: no library keeps per-document history for a game server's config (NightConfig reads and writes, it
  * keeps no versions; git would be a dependency and a process). One store per root, one lock per store; small files on
- * the calling thread (bridge or console), never the server thread's tick.
+ * the calling thread (bridge or console; a rule's own write on the tick, which bounds a file's length: {@link FileTree#MAX_BYTES}).
  */
 public final class DocumentStore {
     /** History entries kept per document. */

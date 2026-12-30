@@ -156,6 +156,7 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   whole, 15 ms at a million Latin letters, and 60 lines left 112 MB. What is left is reading, hashing and writing the file: its version is its hash, and at the limit a rule that
   adds a line every tick is past its budget (5 ms a tick) and turns off. A rewrite of a file (not an addition) still keeps
   the old text twice, in the history (50 versions) and for the journal (`journal.max_days`): a large state rewritten often costs that much disk.
+  `list` and `search` read every file, so they never do it on the server thread (`FileTreeTest.theServerThreadNeverWalksTheTree`).
   An answer to a model is no reason for a cap: a text that does not fit one (`PART_CHARS`, `mcp/ResultBudget.WHOLE_FILE`)
   is read in parts by `offset` (`chars`, `next_offset`), and a part has no version, so it is never written back as the whole.
   Tests: `FileOwnershipTest` from `aFileGrowsWithoutBeingKeptAgainForEveryLine` on, `FileTreeTest.aFileGrowsToItsLimitAndThenSaysSo`,

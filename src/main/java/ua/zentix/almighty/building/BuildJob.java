@@ -92,7 +92,7 @@ public final class BuildJob extends Job {
          * By position: the index of the next write there, or, once the last one is done, {@code BACK - } its index. Kept until
          * the last piece ends ({@link BuildJob#release}).
          */
-        private it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap pending;
+        private final Places pending = new Places(NONE);
         /** By index: the write at the same position that follows it (an earlier one of the change); -1: none. */
         private int[] following;
 
@@ -125,8 +125,6 @@ public final class BuildJob extends Job {
                 }
             }
             s.order = s.bottomUp();
-            s.pending = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap(n);
-            s.pending.defaultReturnValue(NONE);
             s.following = new int[n];
             // A position written twice goes back through its latest write first (bottomUp).
             for (int i = 0; i < n; i++) s.following[i] = s.pending.put(s.pos[i], i);
@@ -403,16 +401,34 @@ public final class BuildJob extends Job {
      * it is laid, and then hear before the build's next operation. A revert cut off between its writes leaves both
      * standing, and the next one goes on from there.
      *
-     * <p>{@code side}: where the changed block is, for a shape update; null for a neighbour change. A hash lookup or two per
-     * update a revert causes, in the pieces whose box holds the place; one field read for any other update of the game.
+     * <p>{@code side}: where the changed block is, for a shape update; null for a neighbour change. One hash lookup per
+     * piece whose box holds the place, and one look at the block, for an update a revert causes; one field read for any
+     * other update of the game.
      */
     public static boolean holdsBack(net.minecraft.world.level.LevelAccessor at, BlockPos pos, net.minecraft.core.Direction side) {
         BuildJob job = writing;
         if (job == null || !(at instanceof ServerLevel level)) return false;
-        if (job.due(level, pos) != null) return true;
-        BuildJob wrote = job.back(level, pos);
+        BuildJob wrote = null;
+        BlockState now = null;
+        if (job.plan != null) {
+            if (job.template == NONE || level != job.level || !job.plan.covers(job.template, pos.getX(), pos.getY(), pos.getZ())) return false;
+            wrote = job;
+            now = level.getBlockState(pos);
+        } else {
+            // First the pieces that are done, which put the place back; then this one and those still to come, which write it yet.
+            for (BuildJob piece = job.first; piece != null; piece = piece.next) {
+                int i = piece.nextWrite(level, pos);
+                if (i == NONE) continue;
+                if (now == null) now = level.getBlockState(pos);
+                if (i >= 0) {
+                    if (holds(now, piece.restore.expect[i])) return true;
+                    break;
+                }
+                if (wrote == null && holds(now, piece.restore.state[BACK - i])) wrote = piece;
+            }
+        }
         if (wrote == null) return false;
-        if (!level.getBlockState(pos).isAir()) wrote.miss(pos, side == null ? NEIGHBOUR : 1 << side.ordinal());
+        if (!now.isAir()) wrote.miss(pos, side == null ? NEIGHBOUR : 1 << side.ordinal());
         return true;
     }
 
@@ -427,18 +443,6 @@ public final class BuildJob extends Job {
         for (BuildJob job = this; job != null; job = job.next) {
             int i = job.nextWrite(at, pos);
             if (i >= 0) return holds(at.getBlockState(pos), job.restore.expect[i]) ? job : null;
-        }
-        return null;
-    }
-
-    /** The piece of this revert, this one or an earlier one, that wrote {@code pos}, where what it put back still stands; or the build that lays a template there; null: none. */
-    private BuildJob back(ServerLevel at, BlockPos pos) {
-        if (plan != null) {
-            return template != NONE && at == level && plan.covers(template, pos.getX(), pos.getY(), pos.getZ()) ? this : null;
-        }
-        for (BuildJob job = first; job != null; job = job == this ? null : job.next) {
-            int i = job.nextWrite(at, pos);
-            if (i <= BACK && holds(at.getBlockState(pos), job.restore.state[BACK - i])) return job;
         }
         return null;
     }

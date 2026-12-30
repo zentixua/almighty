@@ -39,6 +39,19 @@ public final class GmJournalGameTests {
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
 
+    /** The server's journal as the next start finds it, had the server died now: opened on a copy, since opening clears the folder. */
+    static Journal reopened(GmServer gm) {
+        gm.journal().written();
+        try (var files = java.nio.file.Files.newDirectoryStream(gm.server().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+                .resolve("almighty").resolve("changes"), "*.*")) {
+            java.nio.file.Path copy = java.nio.file.Files.createTempDirectory("almighty-journal-reopened");
+            for (java.nio.file.Path f : files) java.nio.file.Files.copy(f, copy.resolve(f.getFileName()));
+            return new Journal(copy);
+        } catch (java.io.IOException e) {
+            throw new GameTestAssertException("the journal's folder: " + e);
+        }
+    }
+
     /** Two players' requests each set a block (owners, so they apply at once); returns {ticket a, ticket b}. */
     private static String[] twoRequests(GameTestHelper h, GmServer gm, net.minecraft.server.level.ServerPlayer a,
             net.minecraft.server.level.ServerPlayer b, BlockPos pa, BlockPos pb) throws Exception {
@@ -676,8 +689,6 @@ public final class GmJournalGameTests {
         // The build and its neighbour ring ready now (as other build tests): writes start within the ticks below even
         // when this is the first batch on a fresh world.
         for (int x = (a.getX() >> 4) - 1; x <= (b.getX() >> 4) + 1; x++) for (int z = (a.getZ() >> 4) - 1; z <= (b.getZ() >> 4) + 1; z++) h.getLevel().getChunk(x, z);
-        java.nio.file.Path dir = h.getLevel().getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
-                .resolve("almighty").resolve("changes");
         var blocks = h.getLevel().registryAccess().lookupOrThrow(Registries.BLOCK);
         java.util.concurrent.atomic.AtomicReference<JournalFiles.Records> seen = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.atomic.AtomicLong id = new java.util.concurrent.atomic.AtomicLong();
@@ -702,7 +713,7 @@ public final class GmJournalGameTests {
                         check(live != null && live.has("open"), "the build is no longer running: " + live + "; until then: " + reasons
                                 + ", jobs " + gm.jobs().describe());
                         try {
-                            Journal restarted = new Journal(dir);
+                            Journal restarted = reopened(gm);
                             JsonObject meta = restarted.describe(id.get());
                             check(meta != null, "the change is not on disk yet");
                             check(meta.has("interrupted"), "after a restart the change is listed as interrupted: " + meta);
@@ -857,6 +868,7 @@ public final class GmJournalGameTests {
         java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
         h.runAfterDelay(3, () -> {
             try {
+                gm.journal().written();
                 byte[] bytes = java.nio.file.Files.readAllBytes(file);
                 byte[] from = "minecraft:diamond_block".getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 byte[] to = "vanishedmod:gizmo_block".getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -921,8 +933,9 @@ public final class GmJournalGameTests {
             java.nio.file.Files.createDirectories(dir.resolve(broken.id + ".bin"));
             BlockPos gold = base.offset(0, 0, 2);
             within(h, broken, "setblock " + gold.getX() + " " + gold.getY() + " " + gold.getZ() + " minecraft:gold_block");
-            check("failed".equals(broken.partial()), "an IO failure: " + broken.partial());
             broken.release();
+            j.written();
+            check("failed".equals(broken.partial()), "an IO failure: " + broken.partial());
             JsonObject failed = j.describe(broken.id);
             check(failed != null && failed.has("failed") && failed.get("undo").getAsString().equals("partial"), "kept and marked failed: " + failed);
             String line = ua.zentix.almighty.policy.Prompts.receipt("a wall", java.util.List.of(), "fill", 5L, true, "en_us").getString();

@@ -261,7 +261,7 @@ public final class GmConsentGameTests {
     }
 
     private static void say(GmServer gm, ServerPlayer p, String text) {
-        check(gm.inbox().gm(p, text, "gm", () -> {}), ua.zentix.almighty.platform.Mc.name(p.getGameProfile()) + "'s line accepted");
+        check(gm.inbox().gm(p, text, "gm", () -> {}) == null, ua.zentix.almighty.platform.Mc.name(p.getGameProfile()) + "'s line accepted");
     }
 
     /**
@@ -352,7 +352,7 @@ public final class GmConsentGameTests {
             check(received(gm, host).size() == 5, "jn_b's lines still go to the game: " + received(gm, host));
 
             // jn_b takes their lines back from the game's claim but stays joined: renewing the join does not override that.
-            check(gm.rules().release("jn-b", b.getUUID(), "jn_b"), "jn_b took their lines back (/gm who release)");
+            check(gm.rules().claims().release("jn-b", b.getUUID(), "jn_b"), "jn_b took their lines back (/gm who release)");
             turn(gm, host, boss, "offer jn_b the join again");
             GmGameTests.now(as(gm, game, "say", params(join)));
             server.getCommands().performPrefixedCommand(b.createCommandSourceStack(), "almighty act " + ChatActions.newest().id());

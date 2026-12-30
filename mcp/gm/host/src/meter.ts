@@ -1,4 +1,4 @@
-// The relay's meter: what a box's model calls cost (FINAL §3.5: the relay is the one place model spend is metered).
+// The relay's meter: what a box's model calls cost (the relay is the one place model spend is metered).
 // Every call from a box goes through its relay, Claude Code's own and any script's, so a boxed mind's spend is read
 // there, not from Claude Code's result alone (which never sees a script's calls).
 //

@@ -40,7 +40,11 @@ class FileOwnershipTest {
         changes = new DocumentChanges(journal, root.resolve("a/changes"), Runnable::run, () -> true);
         DocumentStore.listen(changes);
     }
-    @AfterEach void off() { DocumentStore.listen(null); }
+    @AfterEach void off() {
+        DocumentStore.listen(null);
+        // The folder goes with the test: nothing may still be written there.
+        journal.written();
+    }
 
     FileTree tree() { return new FileTree(root.resolve("config"), root.resolve("a"), "world").maxFiles(() -> 5000); }
 
@@ -241,16 +245,29 @@ class FileOwnershipTest {
         call(t, HOST, "{'action':'write','path':'notes/a.md','text':'one'}");
         long id = change(() -> call(t, HOST, "{'action':'write','path':'notes/a.md','text':'two'}"));
         DocumentStore st = DocumentStore.at(root.resolve("config"));
-        st.keep("files/notes/a.md", "named by no change");
+        st.keep("files/notes/a.md", "named by no change", DocumentStore.sha("named by no change"));
         FileTime old = FileTime.fromMillis(System.currentTimeMillis() - journal.maxAge() - 86_400_000L);
         try (var s = Files.walk(root.resolve("config"))) {
             for (Path p : s.filter(p -> p.getParent().endsWith("texts")).toList()) Files.setLastModifiedTime(p, old);
         }
         assertNotNull(journal.describe(id));
-        changes.forgetTexts();
+        changes.cleanUp();
         assertEquals(null, st.kept("files/notes/a.md", DocumentStore.sha("named by no change")));
         JsonObject r = undo(t, id, HOST);
         assertEquals(0, r.getAsJsonArray("conflicts").size(), r.toString());
+    }
+
+    /** When the journal drops a change, the list of the documents it wrote goes with it; a kept change's stays. */
+    @Test
+    void theListOfADroppedChangeGoesWithIt() throws Exception {
+        long dropped = change(() -> call(tree(), HOST, "{'action':'write','path':'notes/a.md','text':'one'}"));
+        assertTrue(changes.has(dropped));
+        journal.limits(Long.MAX_VALUE, 1);
+        Thread.sleep(20);   // older than the 1 ms it may be
+        long kept = change(() -> call(tree(), HOST, "{'action':'write','path':'notes/a.md','text':'two'}"));
+        journal.written();
+        assertFalse(changes.has(dropped));
+        assertTrue(changes.has(kept));
     }
 
     /** Create, rewrite, open, undo each, redo: each step gives back the text and its readers together. */

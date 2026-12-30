@@ -110,7 +110,7 @@ final class ApiBuild {
                 // back (shared with setblock, fill and clone): the owner's to decide.
                 if (cells.any(Cell::kills)) {
                     // The look costs a walk of the operations per player, on this thread: never for a plan the quota refuses.
-                    gm.gate().affords(a.caller().name(), requester, takes, explosiveBlocks, 0);
+                    gm.charges().affords(a.caller().name(), requester, takes, explosiveBlocks, 0);
                     int[] lo = {b[0], b[1], b[2]}, hi = {b[3], b[4], b[5]};
                     java.util.Set<Long> stand = new java.util.HashSet<>();
                     ua.zentix.almighty.policy.effect.EffectReader.buried(level, requester, gm.bots()::isBotName, lo, hi, q -> stand.add(q.asLong()));
@@ -150,7 +150,7 @@ final class ApiBuild {
             gm.consistency().claim(a.caller(), a.raw(), !limited, List.of(new ua.zentix.almighty.world.Consistency.Box("build",
                     Dims.id(level), new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]})));
             // Charged only once nothing refuses it (a busy box charges nothing).
-            if (limited) gm.gate().charge(a.caller().name(), requester, takes, explosiveBlocks, 0);
+            if (limited) gm.charges().charge(a.caller().name(), requester, takes, explosiveBlocks, 0);
             return BuildJob.build(level, gm.areas(), plan, cells.saves(), cells.entities());
         }, Api.waitSeconds(a));
     }

@@ -1,15 +1,12 @@
 package ua.zentix.almighty.stream;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 
+import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.Writer;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -41,21 +38,18 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 final class StreamFiles {
     private static final Logger LOG = LogUtils.getLogger();
-    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     /** Events per segment file. */
     static final int SEGMENT = 4096;
     /** Queued after the last line at stop: the writer finishes and exits without being interrupted. */
-    private static final Line END = new Line(0, null);
-
-    private record Line(long seq, String json) {}
+    private static final Event END = new Event(0, 0, null, null);
 
     /** What was on disk: the kept events in seq order and the newest seq seen. */
-    record Loaded(List<JsonObject> events, long last) {}
+    record Loaded(List<Event> events, long last) {}
 
     /** The events the streams still keep, from a seq up to, not including, another. */
     @FunctionalInterface
     interface Kept {
-        List<JsonObject> between(long from, long to);
+        List<Event> between(long from, long to);
     }
 
     private final Path dir;
@@ -64,7 +58,7 @@ final class StreamFiles {
     private final Map<Long, Integer> held = new HashMap<>();
     /** Segments {@link #load} could not read to the end: memory does not know all they hold, so they are never written to. */
     private final Set<Long> unread = new HashSet<>();
-    private final BlockingQueue<Line> pending = new ArrayBlockingQueue<>(65_536);
+    private final BlockingQueue<Event> pending = new ArrayBlockingQueue<>(65_536);
     private final AtomicLong lost = new AtomicLong();
     /** The seq of the newest line flushed to disk (0: none this run); what {@code seq} may say at most. */
     private final AtomicLong flushed = new AtomicLong();
@@ -80,7 +74,7 @@ final class StreamFiles {
     /** Read every segment (server start, before anything appends). A line that does not parse is skipped, said once. */
     Loaded load() {
         long last = readSeq();
-        List<JsonObject> events = new ArrayList<>();
+        List<Event> events = new ArrayList<>();
         boolean warned = false;
         for (var segment : segments().entrySet()) {
             Path f = segment.getValue();
@@ -90,10 +84,9 @@ final class StreamFiles {
                 for (String line; (line = in.readLine()) != null; ) {
                     if (line.isBlank()) continue;
                     try {
-                        JsonObject e = JsonParser.parseString(line).getAsJsonObject();
-                        long seq = e.get("seq").getAsLong();
+                        Event e = Event.of(line);
                         events.add(e);
-                        last = Math.max(last, seq);
+                        last = Math.max(last, e.seq());
                     } catch (RuntimeException bad) {
                         if (!warned) LOG.warn("Almighty streams: skipped an unreadable line in {}", f);
                         warned = true;
@@ -108,22 +101,22 @@ final class StreamFiles {
             }
         }
         // In seq order, each seq once (segments are named by their first seq; a restart may continue the newest).
-        events.sort(java.util.Comparator.comparingLong(e -> e.get("seq").getAsLong()));
-        List<JsonObject> unique = new ArrayList<>();
-        for (JsonObject e : events) {
-            if (unique.isEmpty() || unique.getLast().get("seq").getAsLong() < e.get("seq").getAsLong()) unique.add(e);
+        events.sort(java.util.Comparator.comparingLong(Event::seq));
+        List<Event> unique = new ArrayList<>();
+        for (Event e : events) {
+            if (unique.isEmpty() || unique.getLast().seq() < e.seq()) unique.add(e);
         }
         return new Loaded(unique, last);
     }
 
     /** Queue one event for the disk. */
-    void write(JsonObject event) {
+    void write(Event event) {
         if (writer.getState() == Thread.State.NEW) {
             synchronized (writer) {
                 if (writer.getState() == Thread.State.NEW) writer.start();
             }
         }
-        if (!pending.offer(new Line(event.get("seq").getAsLong(), GSON.toJson(event)))) {
+        if (!pending.offer(event)) {
             if (lost.incrementAndGet() == 1) LOG.error("Almighty streams: the disk writer is behind; events are kept in memory only");
         }
     }
@@ -140,12 +133,12 @@ final class StreamFiles {
     }
 
     private void run() {
-        Writer out = null;
+        OutputStream out = null;
         int lines = 0;
         long segment = 0, written = 0;
         boolean warned = false;
         while (true) {
-            Line line;
+            Event line;
             try {
                 line = pending.poll(1, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
@@ -181,11 +174,10 @@ final class StreamFiles {
                             lines = had;
                         }
                     }
-                    out = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
-                            new java.io.FileOutputStream(file(segment).toFile(), true), StandardCharsets.UTF_8));
+                    out = new BufferedOutputStream(new java.io.FileOutputStream(file(segment).toFile(), true));
                     compact();
                 }
-                out.write(line.json());
+                out.write(line.line());
                 out.write('\n');
                 lines++;
                 written = line.seq();
@@ -228,7 +220,7 @@ final class StreamFiles {
             long from = e.getKey();
             if (next != null) {
                 boolean known = !unread.contains(from);
-                List<JsonObject> left = kept.between(known ? from : 0, next);
+                List<Event> left = kept.between(known ? from : 0, next);
                 try {
                     if (left.isEmpty()) {
                         Files.deleteIfExists(e.getValue());
@@ -246,12 +238,12 @@ final class StreamFiles {
     }
 
     /** Write a segment again, whole or not at all: forced to disk before it takes the old one's place, so a crash or a power loss leaves one of them. */
-    private static void replace(Path f, List<JsonObject> events) throws IOException {
+    private static void replace(Path f, List<Event> events) throws IOException {
         Path tmp = f.resolveSibling("segment.tmp");
         try (java.io.FileOutputStream file = new java.io.FileOutputStream(tmp.toFile());
-             Writer out = new java.io.BufferedWriter(new java.io.OutputStreamWriter(file, StandardCharsets.UTF_8))) {
-            for (JsonObject e : events) {
-                out.write(GSON.toJson(e));
+             OutputStream out = new BufferedOutputStream(file)) {
+            for (Event e : events) {
+                out.write(e.line());
                 out.write('\n');
             }
             out.flush();

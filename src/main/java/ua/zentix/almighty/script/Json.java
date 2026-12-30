@@ -37,13 +37,13 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * Script and event values to JSON for the GM; JSON parameters to Groovy values. Game data is concise and reusable
@@ -75,7 +75,7 @@ public final class Json {
 
     /**
      * A value the GM gives to a call (a script's {@code gm.call} arguments, a bot program): converted whole, never
-     * clipped; the call's own limits refuse what is too big, with their reason (game 08.12: a settings text, two
+     * clipped; the call's own limits refuse what is too big, with their reason (a settings text, two
      * source files and a 1 001-op build were cut by the bounds meant for answers, and each call acted on the cut).
      * Game objects inside (an entity, an item stack, an event) are described as for answers. Throws
      * {@link IllegalArgumentException} past {@value #EXACT_DEPTH} levels or the bridge's request size.
@@ -175,7 +175,7 @@ public final class Json {
             if (!bounded) throw new IllegalArgumentException("nested deeper than " + EXACT_DEPTH + " levels");
             return unknown(v, size);
         }
-        if (Platform.present() && Platform.get().events().isEvent(v)) return fields(v, Math.min(depth, EVENT_DEPTH), size, null);
+        if (Platform.present() && Platform.get().events().isEvent(v)) return fields(v, Math.min(depth, EVENT_DEPTH), size, null, name -> true);
         if (v instanceof Map<?, ?> m) {
             JsonObject out = new JsonObject();
             int n = 0;
@@ -255,13 +255,18 @@ public final class Json {
      * ({@link ua.zentix.almighty.stream.Words}): who an event is about did not have to write what it says.
      */
     public static JsonObject fields(Object event) {
+        return fields(event, name -> true);
+    }
+
+    /** Only the properties whose names {@code asked} accepts: a condition on one of them does not pay for the rest. */
+    public static JsonObject fields(Object event, Predicate<String> asked) {
         List<String> words = new ArrayList<>();
-        JsonObject out = fields(event, EVENT_DEPTH, new Size(0), words);
+        JsonObject out = fields(event, EVENT_DEPTH, new Size(0), words, asked);
         return words.isEmpty() ? out : ua.zentix.almighty.stream.Words.unknown(out, words.toArray(String[]::new));
     }
 
     /** {@code words}: told the properties that hold free text (null: nobody asks which). */
-    private static JsonObject fields(Object event, int depth, Size size, List<String> words) {
+    private static JsonObject fields(Object event, int depth, Size size, List<String> words, Predicate<String> asked) {
         JsonObject out = new JsonObject();
         GameEvents.Command command = Platform.present() ? Platform.get().events().command(event) : null;
         if (command != null) {
@@ -269,23 +274,37 @@ public final class Json {
             if (readable != null) property(out, "command", readable, depth, size, words);
             return out;
         }
-        Method[] methods = event.getClass().getMethods();
-        Arrays.sort(methods, Comparator.comparing(Method::getName));
-        for (Method m : methods) {
-            String name = property(m);
-            if (name == null || out.has(name)) continue;
+        for (Getter g : GETTERS.get(event.getClass())) {
+            if (!asked.test(g.property()) || out.has(g.property())) continue;
             try {
-                m.trySetAccessible();
-                property(out, name, m.invoke(event), depth, size, words);
+                property(out, g.property(), g.method().invoke(event), depth, size, words);
             } catch (ReflectiveOperationException | RuntimeException e) {
                 // A property unreadable without context is not an event property.
             }
         }
         if (Platform.present()) Platform.get().events().properties(event).forEach((k, v) -> {
-            if (!out.has(k)) property(out, k, v, depth, size, words);
+            if (asked.test(k) && !out.has(k)) property(out, k, v, depth, size, words);
         });
         return out;
     }
+
+    private record Getter(String property, Method method) {}
+
+    /** The getters of a class, by the methods' names: listing and sorting them costs more than calling them. */
+    private static final ClassValue<List<Getter>> GETTERS = new ClassValue<>() {
+        @Override
+        protected List<Getter> computeValue(Class<?> type) {
+            List<Getter> out = new ArrayList<>();
+            for (Method m : type.getMethods()) {
+                String name = property(m);
+                if (name == null) continue;
+                m.trySetAccessible();
+                out.add(new Getter(name, m));
+            }
+            out.sort(Comparator.comparing(g -> g.method().getName()));
+            return List.copyOf(out);
+        }
+    };
 
     private static void property(JsonObject out, String name, Object v, int depth, Size size, List<String> words) {
         Size own = new Size(0);

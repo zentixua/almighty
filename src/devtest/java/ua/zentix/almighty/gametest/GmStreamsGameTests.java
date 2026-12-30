@@ -172,7 +172,7 @@ public final class GmStreamsGameTests {
             JsonObject notice = params("{\"key\": \"almighty.receipt.done\", \"args\": [\"" + most + most + "\"]}");
             gm.keep(id, notice);
             gm.streams().append("to/wp1-long", ua.zentix.almighty.stream.Streams.Source.SERVER,
-                    params("{\"type\": \"line\", \"kept\": true, \"text\": \"" + most + most + "\"}"));
+                    params("{\"type\": \"line\", \"uuid\": \"" + id + "\", \"kept\": true, \"text\": \"" + most + most + "\"}"));
             gm.showKept(p);
             check(heard.size() == 4, "both kept lines are shown: " + heard.size());
             for (Component line : heard) GmGameTests.encode(h, line);

@@ -278,14 +278,14 @@ class PolicyFilesTest {
         ConfigFiles f = files(dir, friends(""));
         Files.createDirectories(dir.resolve("scripts"));
         Files.writeString(dir.resolve("scripts/hello.groovy"), "return 1");
-        assertEquals(403, assertThrows(RpcException.class, () -> f.approvedScript("hello")).status(), "not approved yet");
-        assertNull(f.approve("hello", true));
-        assertEquals("return 1", f.approvedScript("hello"));
+        assertEquals(403, assertThrows(RpcException.class, () -> f.scripts().code("hello")).status(), "not approved yet");
+        assertNull(f.scripts().approve("hello", true));
+        assertEquals("return 1", f.scripts().code("hello"));
         Files.writeString(dir.resolve("scripts/hello.groovy"), "return 2");
-        assertTrue(assertThrows(RpcException.class, () -> f.approvedScript("hello")).getMessage().contains("changed"), "an edit needs a new approval");
-        assertNull(f.approve("hello", false));
-        assertNotNull(f.approve("nope", true));
-        assertEquals(400, assertThrows(RpcException.class, () -> f.approvedScript("../token")).status());
+        assertTrue(assertThrows(RpcException.class, () -> f.scripts().code("hello")).getMessage().contains("changed"), "an edit needs a new approval");
+        assertNull(f.scripts().approve("hello", false));
+        assertNotNull(f.scripts().approve("nope", true));
+        assertEquals(400, assertThrows(RpcException.class, () -> f.scripts().code("../token")).status());
     }
 
     /** /almighty owner remove takes the same rule as the file route: the last owner stays. */

@@ -45,7 +45,7 @@ export interface Config {
   claude_code: Record<string, unknown>;
 }
 
-/** `[workspace]`: what a box may use (FINAL §3.5). */
+/** `[workspace]`: what a box may use. */
 export interface Workspace {
   /** Resident memory of everything in one box, MiB (0: no cap). Over it, the largest work process is ended. */
   mem_mb: number;
@@ -82,7 +82,7 @@ export function defaults(): Config {
     poll_wait_s: 25,
     model_limit_pause_s: 30,
     control_socket: '',
-    // 06.12 session B6: one companion grew from 31 k to 292 k tokens in an evening; replies slowed from 7 s to 15 s.
+    // One companion grew from 31 k to 292 k tokens in an evening; replies slowed from 7 s to 15 s.
     compact_at_tokens: 120_000,
     stub_claude: 0,
     isolation: 'box',

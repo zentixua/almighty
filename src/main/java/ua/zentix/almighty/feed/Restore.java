@@ -37,7 +37,7 @@ public final class Restore {
         long now = System.currentTimeMillis();
         Long last = asked.get(player.getUUID());
         if (last != null && now - last < EVERY_MS) {
-            player.sendSystemMessage(GmMessages.get("almighty.restore.wait", lang).copy().withStyle(ChatFormatting.GRAY));
+            GmMessages.tell(player, "almighty.restore.wait");
             return 0;
         }
         if (asked.size() > 4096) asked.clear();
@@ -53,7 +53,7 @@ public final class Restore {
             return out;
         }).whenComplete((entries, error) -> server.execute(() -> {
             if (error != null || entries.isEmpty()) {
-                player.sendSystemMessage(GmMessages.get("almighty.restore.none", lang).copy().withStyle(ChatFormatting.GRAY));
+                GmMessages.tell(player, "almighty.restore.none");
                 return;
             }
             MutableComponent out = GmMessages.get("almighty.restore.header", lang).copy().withStyle(ChatFormatting.GRAY);

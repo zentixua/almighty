@@ -2,6 +2,7 @@ package ua.zentix.almighty;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -12,6 +13,8 @@ import ua.zentix.almighty.bot.Eye;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.view.BlockCount;
+import ua.zentix.almighty.view.BlockText;
 import ua.zentix.almighty.view.EyeView;
 import ua.zentix.almighty.view.MapView;
 import ua.zentix.almighty.view.View;
@@ -100,6 +103,20 @@ final class ApiViews {
             return new EyeView((ServerLevel) l[0], (Eye.Camera) l[1], width, height, distance, (Entity) l[2], (JsonObject) l[3],
                     hide ? e -> !(e instanceof ServerPlayer sp) || gm.bots().of(sp) != null : e -> true);
         });
+    }
+
+    /** A box as text ({@link BlockText}), or, where it is too large for that or {@code find} asks for some blocks only, counted as a job ({@link BlockCount}). */
+    static CompletableFuture<JsonElement> blocks(GmServer gm, Args a) throws RpcException {
+        MinecraftServer server = gm.server();
+        int[] from = a.ints("from", 3), to = a.ints("to", 3);
+        boolean properties = a.bool("properties", true);
+        if (!a.has("find") && BlockText.fits(from, to)) return gm.onMain(() -> BlockText.read(Dims.level(server, a), from, to, properties));
+        var wanted = a.has("find") ? BlockCount.wanted(server.registryAccess().lookupOrThrow(Registries.BLOCK), a.strings("find")) : null;
+        int wait = Api.waitSeconds(a);
+        return gm.onMain(() -> {
+            gm.jobs().admit();
+            return gm.await(gm.jobs().submit(new BlockCount(Dims.level(server, a), from, to, wanted)), wait);
+        }).thenCompose(answer -> answer);
     }
 
     static double[] numbers(Args a, String name) throws RpcException {

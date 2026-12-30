@@ -4,9 +4,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
 /**
- * A call that has to know something before it is decided, and did nothing yet: {@link Dispatch} starts it over once
- * {@code until} is done, from its checks on, so it is decided by the rights, pauses and stops of that moment. It starts
- * over once; a call that still waits then is refused (503).
+ * A call that has to wait for something before it runs, and did nothing yet: {@link Dispatch} starts it over once {@code
+ * until} is done, from its checks on, so it is decided by the rights, pauses and stops of that moment. It starts over once
+ * for each thing it may wait for; a call that still waits then is refused (503).
  */
 public final class Waits extends RuntimeException {
     private static final long serialVersionUID = 1L;
@@ -16,7 +16,7 @@ public final class Waits extends RuntimeException {
 
     /** {@code on}: runs the call again as it was begun (its thread, its change, the approval it runs by). */
     public Waits(CompletableFuture<?> until, Executor on) {
-        super("The server could not find out what this call needs: nothing ran. Try again", null, false, false);
+        super("What this call needs is still not there: nothing ran. Try again", null, false, false);
         this.until = until;
         this.on = on;
     }

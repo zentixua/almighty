@@ -10,7 +10,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -47,6 +46,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     private final Policies policies;
     private final Gate gate;
     private final Asker asker;
+    private final ScriptApprovals scripts;
 
     /** Asks an owner to approve a granting change; returns the 202 for the agent (the admin digest in game). */
     public interface Asker {
@@ -77,6 +77,12 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         this.policies = policies;
         this.gate = gate;
         this.asker = asker;
+        this.scripts = new ScriptApprovals(ua.zentix.almighty.documents.DocumentStore.at(dir));
+    }
+
+    /** Which scripts the owner approved to run by name. */
+    public ScriptApprovals scripts() {
+        return scripts;
     }
 
     /**
@@ -117,7 +123,8 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
      * {@code datapacks/<name>/data/<ns>/…} is one file of it, in parts from {@code offset}: a pack may be too long for
      * one answer.
      */
-    private JsonObject packFile(Args a, String action, String path) throws IOException, RpcException {
+    private JsonObject packFile(Args a, String action, String path) throws IOException, RpcException,
+            ua.zentix.almighty.documents.DocumentStore.Invalid, ua.zentix.almighty.documents.DocumentStore.Conflict {
         if (dataPacks == null) throw RpcException.notFound("No datapacks on this server");
         String name = path.substring(ua.zentix.almighty.packs.DataPacks.DIR.length());
         int slash = action.equals("read") ? name.indexOf('/') : -1;
@@ -132,74 +139,65 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         }
         var store = dataPacks.declared(name);
         Path file = store.root().resolve(doc);
-        try {
-            switch (action) {
-                case "read" -> {
-                    if (!Files.isRegularFile(file)) throw RpcException.notFound("No pack " + name);
-                    JsonObject out = new JsonObject();
-                    out.addProperty("path", path);
-                    String text = Files.readString(file, StandardCharsets.UTF_8);
-                    if (inside != null) return part(out, text, inside, a.integer("offset", 0, 0, Integer.MAX_VALUE));
-                    out.addProperty("text", text);
-                    JsonObject kinds = dataPacks.kinds(name);
-                    if (kinds != null) out.add("classified", kinds);
-                    return out;
-                }
-                case "write" -> {
-                    if (!may(a, Node.PACKS_WRITE)) throw new RpcException(403, "policy", "Datapacks are written only when the owner asks ("
-                            + Node.PACKS_WRITE.key() + "): their functions run on the server at level 2");
-                    // G91: below the owner, what the pack defines is decided by kind as the writer's own calls are.
-                    if (a.caller().agent() != null && kindCheck != null) {
-                        Gate.Rights rights = gate.rights(a.caller(), a.raw());
-                        if (!rights.owner()) {
-                            JsonObject k = dataPacks.classify(a.string("text"));
-                            java.util.Set<String> kinds = new java.util.TreeSet<>();
-                            if (k != null && k.get("kinds") instanceof com.google.gson.JsonArray arr) arr.forEach(x -> kinds.add(x.getAsString()));
-                            if (k != null && (k.has("cut_short") || k.has("error"))) kinds.add(ContentLimits.UNCHECKED);
-                            kindCheck.check(rights, kinds);
-                        }
-                    }
-                    var r = store.write(doc, a.string("text"));
-                    if (r.reload() != null) throw new RpcException(500, "reload", r.reload());
-                    JsonObject out = done(path, "write", "written to datapacks/" + ua.zentix.almighty.packs.DataPacks.PREFIX + name
-                            + "; enable it with the command datapack enable \"" + ua.zentix.almighty.packs.DataPacks.packId(name) + "\"");
-                    out.addProperty("pack", ua.zentix.almighty.packs.DataPacks.packId(name));
-                    // G99: start-up data (worldgen, dimension types …) acts only from the next start.
-                    com.google.gson.JsonArray later = new com.google.gson.JsonArray();
-                    if (com.google.gson.JsonParser.parseString(a.string("text")) instanceof JsonObject packText
-                            && packText.get("files") instanceof JsonObject packFiles) {
-                        for (String f : packFiles.keySet()) if (ua.zentix.almighty.packs.DataPacks.startUp(f)) later.add(f);
-                    }
-                    if (!later.isEmpty()) {
-                        out.add("at_next_start", later);
-                        out.addProperty("note", "start-up data (worldgen, dimension types and the like) may act only from the next start (on 1.21.1 their tags reload at once)"
-                                + " of an enabled pack (restart); a start it breaks stops with the game's message, and removing"
-                                + " the pack's folder from <world>/datapacks recovers it");
-                    }
-                    // E6.4: the kinds of what it defines, so lifting the pack row later has kinds to decide.
-                    JsonObject kinds = dataPacks.kinds(name);
-                    if (kinds != null) out.add("classified", kinds);
-                    return out;
-                }
-                case "undo" -> {
-                    if (!may(a, Node.PACKS_WRITE)) throw new RpcException(403, "policy", "Datapacks are walked back only when the owner asks");
-                    // An earlier version is restored without its kinds decided again (a write's G91 check): below the
-                    // owner it could bring back what only the owner may hold (start-up data, the code kind), so only the
-                    // owner walks a pack back, as undo {change} does (walksBack).
-                    if (a.caller().agent() != null && !gate.rights(a.caller(), a.raw()).owner()) {
-                        throw new RpcException(403, "policy", "A datapack's earlier version is restored only by the owner: its kinds are not decided again");
-                    }
-                    var r = store.undo(doc);
-                    if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
-                    if (r.reload() != null) throw new RpcException(500, "reload", r.reload());
-                    return done(path, "undo", "the earlier pack is back");
-                }
-                default -> throw RpcException.badRequest("action: read, write or undo (" + path + ")");
+        switch (action) {
+            case "read" -> {
+                if (!Files.isRegularFile(file)) throw RpcException.notFound("No pack " + name);
+                JsonObject out = new JsonObject();
+                out.addProperty("path", path);
+                String text = Files.readString(file, StandardCharsets.UTF_8);
+                if (inside != null) return part(out, text, inside, a.integer("offset", 0, 0, Integer.MAX_VALUE));
+                out.addProperty("text", text);
+                JsonObject kinds = dataPacks.kinds(name);
+                if (kinds != null) out.add("classified", kinds);
+                return out;
             }
-        } catch (ua.zentix.almighty.documents.DocumentStore.Invalid e) {
-            throw RpcException.badRequest(e.getMessage());
-        } catch (ua.zentix.almighty.documents.DocumentStore.Conflict e) {
-            throw RpcException.conflict(e.getMessage());
+            case "write" -> {
+                if (!may(a, Node.PACKS_WRITE)) throw new RpcException(403, "policy", "Datapacks are written only when the owner asks ("
+                        + Node.PACKS_WRITE.key() + "): their functions run on the server at level 2");
+                // G91: below the owner, what the pack defines is decided by kind as the writer's own calls are.
+                if (a.caller().agent() != null && kindCheck != null) {
+                    Gate.Rights rights = gate.rights(a.caller(), a.raw());
+                    if (!rights.owner()) {
+                        JsonObject k = dataPacks.classify(a.string("text"));
+                        java.util.Set<String> kinds = new java.util.TreeSet<>();
+                        if (k != null && k.get("kinds") instanceof com.google.gson.JsonArray arr) arr.forEach(x -> kinds.add(x.getAsString()));
+                        if (k != null && (k.has("cut_short") || k.has("error"))) kinds.add(ContentLimits.UNCHECKED);
+                        kindCheck.check(rights, kinds);
+                    }
+                }
+                landed(store.write(doc, a.string("text")));
+                JsonObject out = done(path, "write", "written to datapacks/" + ua.zentix.almighty.packs.DataPacks.PREFIX + name
+                        + "; enable it with the command datapack enable \"" + ua.zentix.almighty.packs.DataPacks.packId(name) + "\"");
+                out.addProperty("pack", ua.zentix.almighty.packs.DataPacks.packId(name));
+                // G99: start-up data (worldgen, dimension types …) acts only from the next start.
+                com.google.gson.JsonArray later = new com.google.gson.JsonArray();
+                if (com.google.gson.JsonParser.parseString(a.string("text")) instanceof JsonObject packText
+                        && packText.get("files") instanceof JsonObject packFiles) {
+                    for (String f : packFiles.keySet()) if (ua.zentix.almighty.packs.DataPacks.startUp(f)) later.add(f);
+                }
+                if (!later.isEmpty()) {
+                    out.add("at_next_start", later);
+                    out.addProperty("note", "start-up data (worldgen, dimension types and the like) may act only from the next start (on 1.21.1 their tags reload at once)"
+                            + " of an enabled pack (restart); a start it breaks stops with the game's message, and removing"
+                            + " the pack's folder from <world>/datapacks recovers it");
+                }
+                // E6.4: the kinds of what it defines, so lifting the pack row later has kinds to decide.
+                JsonObject kinds = dataPacks.kinds(name);
+                if (kinds != null) out.add("classified", kinds);
+                return out;
+            }
+            case "undo" -> {
+                if (!may(a, Node.PACKS_WRITE)) throw new RpcException(403, "policy", "Datapacks are walked back only when the owner asks");
+                // An earlier version is restored without its kinds decided again (a write's G91 check): below the
+                // owner it could bring back what only the owner may hold (start-up data, the code kind), so only the
+                // owner walks a pack back, as undo {change} does (walksBack).
+                if (a.caller().agent() != null && !gate.rights(a.caller(), a.raw()).owner()) {
+                    throw new RpcException(403, "policy", "A datapack's earlier version is restored only by the owner: its kinds are not decided again");
+                }
+                walkedBack(store.undo(doc), path);
+                return done(path, "undo", "the earlier pack is back");
+            }
+            default -> throw RpcException.badRequest("action: read, write or undo (" + path + ")");
         }
     }
 
@@ -212,7 +210,8 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     }
 
     /** Norms and profile of either level, served under {@code file} beside the config ones; the same owner-origin rule. */
-    private JsonObject setupFile(Args a, String action, String path) throws IOException, RpcException {
+    private JsonObject setupFile(Args a, String action, String path) throws IOException, RpcException,
+            ua.zentix.almighty.documents.DocumentStore.Invalid, ua.zentix.almighty.documents.DocumentStore.Conflict {
         if (norms == null) throw RpcException.notFound("No world files on this server");
         boolean world = !path.equals(document(path));
         if (document(path).equals(NORMS)) {
@@ -387,12 +386,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     }
 
     static String sha(String text) {
-        try {
-            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
-            return java.util.HexFormat.of().formatHex(d, 0, 6);
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return ua.zentix.almighty.documents.DocumentStore.sha(text).substring(0, 12);
     }
 
     /** Why a rights, effect or profile table cannot be read (its own reader's words), or null. */
@@ -413,22 +407,6 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         return errs.isEmpty() ? null : String.join("; ", errs);
     }
 
-    private String rel(Path p) {
-        return dir.relativize(p).toString().replace('\\', '/');
-    }
-
-    private Path resolve(String path) throws RpcException {
-        if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || ROLE.matcher(path).matches() || TABLE.matcher(path).matches()) {
-            return dir.resolve(path);
-        }
-        throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy, roles/<agent>.md, rights/<name>.json, "
-                + "effects/<name>.json, profiles/<name>.toml (lowercase letters, "
-                + "digits, - and _), " + NORMS + " or " + WORLD + " (this world's own: " + Setup.path(NORMS, true) + ", "
-                + Setup.path(WORLD, true) + ")");
-    }
-
-    static final String APPROVED = "scripts/approved.json";
-
     /** G63: the mod's settings file, {@code config/almighty-common.toml}, by the name {@code file} knows it. */
     public static final String SETTINGS = "settings.toml";
     /**
@@ -444,50 +422,31 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
      * journal's bounds and message limits live here). Checked against the declared settings; the machine's own keys
      * keep their current values. Both loaders read the file again when it changes.
      */
-    private JsonObject settingsFile(Args a, String action) throws IOException, RpcException,
+    private JsonObject writeSettings(Args a) throws IOException, RpcException,
             ua.zentix.almighty.documents.DocumentStore.Invalid, ua.zentix.almighty.documents.DocumentStore.Conflict {
-        Path root = dir.getParent();
-        var store = ua.zentix.almighty.documents.DocumentStore.at(root).declare(ua.zentix.almighty.documents.Settings.FILE, false);
-        Path p = root.resolve(ua.zentix.almighty.documents.Settings.FILE);
-        String current = Files.exists(p) ? Files.readString(p) : "";
-        switch (action) {
-            case "read" -> {
-                JsonObject out = new JsonObject();
-                out.addProperty("path", SETTINGS);
-                out.addProperty("text", current);
-                return out;
-            }
-            case "write" -> {
-                if (!owner(a) && !may(a, Node.FILE_SETTINGS)) {
-                    throw new RpcException(403, "policy", SETTINGS + " holds the owner's defaults: written only when the owner asks (or a role holding "
-                            + Node.FILE_SETTINGS.key() + ")");
-                }
-                String text;
-                try {
-                    text = ua.zentix.almighty.documents.Settings.applied(a.string("text"), current.isEmpty() ? null : current);
-                } catch (RuntimeException e) {
-                    throw RpcException.badRequest(SETTINGS + " refused, the current one stays: not TOML: " + e.getMessage());
-                }
-                String why = ua.zentix.almighty.documents.Settings.error(text,
-                        ua.zentix.almighty.voice.VoiceConfig.with(ua.zentix.almighty.GmConfig.ALL));
-                if (why != null) throw RpcException.badRequest(SETTINGS + " refused, the current one stays: " + why);
-                List<String> changed = ua.zentix.almighty.documents.Settings.changes(current, text);
-                List<String> kept = ua.zentix.almighty.documents.Settings.machineKeys(a.string("text"));
-                if (!changed.isEmpty()) store.write(ua.zentix.almighty.documents.Settings.FILE, text);
-                JsonObject out = done(SETTINGS, "write", (changed.isEmpty() ? "nothing changed" : "applied (the loader reads it again within seconds)")
-                        + (kept.isEmpty() ? "" : "; the machine's own keys change only by hand, kept as they were: " + String.join(", ", kept)));
-                JsonArray list = new JsonArray();
-                changed.forEach(list::add);
-                out.add("changed", list);
-                return out;
-            }
-            case "undo" -> {
-                if (!owner(a)) throw new RpcException(403, "policy", SETTINGS + " is walked back only when the owner asks");
-                if (store.undo(ua.zentix.almighty.documents.Settings.FILE) == null) throw RpcException.notFound("No earlier " + SETTINGS + " to go back to");
-                return done(SETTINGS, "undo", "the text before the last write is back");
-            }
-            default -> throw RpcException.badRequest("action: read, write or undo");
+        if (!owner(a) && !may(a, Node.FILE_SETTINGS)) {
+            throw new RpcException(403, "policy", SETTINGS + " holds the owner's defaults: written only when the owner asks (or a role holding "
+                    + Node.FILE_SETTINGS.key() + ")");
         }
+        var at = stored(SETTINGS);
+        String current = at.store().read(at.path()), text;
+        try {
+            text = ua.zentix.almighty.documents.Settings.applied(a.string("text"), current.isEmpty() ? null : current);
+        } catch (RuntimeException e) {
+            throw RpcException.badRequest(SETTINGS + " refused, the current one stays: not TOML: " + e.getMessage());
+        }
+        String why = ua.zentix.almighty.documents.Settings.error(text,
+                ua.zentix.almighty.voice.VoiceConfig.with(ua.zentix.almighty.GmConfig.ALL));
+        if (why != null) throw RpcException.badRequest(SETTINGS + " refused, the current one stays: " + why);
+        List<String> changed = ua.zentix.almighty.documents.Settings.changes(current, text);
+        List<String> kept = ua.zentix.almighty.documents.Settings.machineKeys(a.string("text"));
+        if (!changed.isEmpty()) at.store().write(at.path(), text);
+        JsonObject out = done(SETTINGS, "write", (changed.isEmpty() ? "nothing changed" : "applied (the loader reads it again within seconds)")
+                + (kept.isEmpty() ? "" : "; the machine's own keys change only by hand, kept as they were: " + String.join(", ", kept)));
+        JsonArray list = new JsonArray();
+        changed.forEach(list::add);
+        out.add("changed", list);
+        return out;
     }
 
     /**
@@ -496,50 +455,56 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
      * travels with {@code /almighty export} unless {@link #STAYS} says why not. A new writer adds its example.
      */
     public static final List<String> WRITES = List.of("policy.toml", "scripts/x.groovy", "roles/x.md",
-            "rights/x.json", "effects/x.json", "profiles/x.toml", APPROVED, "roles.json", "kind-grants.json", NORMS, WORLD);
+            "rights/x.json", "effects/x.json", "profiles/x.toml", ScriptApprovals.FILE, "roles.json", "kind-grants.json", NORMS, WORLD);
     public static final List<Pattern> PATHS = List.of(SCRIPT, ROLE, TABLE);
     /** What never travels: approvals pin code to this server's owner (imported scripts wait for the new owner). */
-    public static final java.util.Set<String> STAYS = java.util.Set.of(APPROVED);
-    /** Documents only the owner undoes through {@code file} (their history is the store's, E4.2): a step back may grant. */
-    private static final java.util.Set<String> OWNER_DOCUMENTS = java.util.Set.of(APPROVED, "roles.json", "kind-grants.json");
+    public static final java.util.Set<String> STAYS = java.util.Set.of(ScriptApprovals.FILE);
 
-    private ua.zentix.almighty.documents.DocumentStore store(String path, boolean emptyDeletes) {
-        return ua.zentix.almighty.documents.DocumentStore.at(dir).declare(path, emptyDeletes);
+    /** Null for the script approvals too: nobody reads or writes them through {@code file}, it only walks them back. */
+    @Override
+    public ua.zentix.almighty.documents.FileTree.StoredAt stored(String path) {
+        return path.equals(ScriptApprovals.FILE) ? null : place(path);
     }
 
     /**
-     * {@code file {action: "undo", path}} for a document other than policy.toml (E4.2): scripts,
-     * script approvals, granted roles and grants to roles. Only the owner: putting back an earlier text may grant
-     * (a revoked approval, an expired role) and scripts are the owner's code. Refused (409) after a hand edit since.
+     * Where a table's text and its earlier ones are, the document declared; null for what is no table of a store here (the
+     * profile choice, whose undo is its call's, and datapacks).
      */
-    private JsonObject undoDocument(Args a, String path) throws IOException, RpcException {
-        // Approvals, granted roles, grants to roles, the profile and the rights tables: a step back may grant, so the
-        // owner's alone whatever row is lowered (E4.5 review, G15); roles and scripts follow their area's row.
-        Node row = walksBack(path);
-        if (row == null ? !owner(a) : !may(a, row)) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
-        try {
-            var r = store(path, ROLE.matcher(path).matches() || TABLE.matcher(path).matches()).undo(path);
-            if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
-            if (r.reload() != null) throw new RpcException(500, "reload", r.reload());
-            return done(path, "undo", "the earlier text is back");
-        } catch (ua.zentix.almighty.documents.DocumentStore.Invalid e) {
-            throw RpcException.badRequest(e.getMessage());
-        } catch (ua.zentix.almighty.documents.DocumentStore.Conflict e) {
-            throw RpcException.conflict(e.getMessage());
+    private ua.zentix.almighty.documents.FileTree.StoredAt place(String path) {
+        if (path.equals("policy.toml")) return new ua.zentix.almighty.documents.FileTree.StoredAt(PolicyFile.store(dir.resolve(path)), path);
+        Path root = dir;
+        String doc = path;
+        if (document(path).equals(NORMS)) {
+            if (norms == null) return null;
+            root = norms.file(!path.equals(NORMS)).getParent();
+            doc = NORMS;
+        } else if (path.equals(SETTINGS)) {
+            root = dir.getParent();
+            doc = ua.zentix.almighty.documents.Settings.FILE;
+        } else if (!path.equals(ScriptApprovals.FILE) && PATHS.stream().noneMatch(p -> p.matcher(path).matches())) {
+            return null;
         }
+        // A role or a table without a text is none; a script, the settings and the approvals stay as files.
+        boolean emptyDeletes = ROLE.matcher(path).matches() || TABLE.matcher(path).matches();
+        return new ua.zentix.almighty.documents.FileTree.StoredAt(ua.zentix.almighty.documents.DocumentStore.at(root).declare(doc, emptyDeletes), doc);
     }
 
-    /** Where {@code file {action: "history"}} finds a table's earlier texts (the profile choice and datapacks keep none here). */
-    @Override
-    public ua.zentix.almighty.documents.FileTree.StoredAt stored(String path) {
-        if (document(path).equals(NORMS)) return norms == null ? null : new ua.zentix.almighty.documents.FileTree.StoredAt(
-                ua.zentix.almighty.documents.DocumentStore.at(norms.file(!path.equals(NORMS)).getParent()), NORMS);
-        if (path.equals(SETTINGS)) return new ua.zentix.almighty.documents.FileTree.StoredAt(
-                ua.zentix.almighty.documents.DocumentStore.at(dir.getParent()), ua.zentix.almighty.documents.Settings.FILE);
-        if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || ROLE.matcher(path).matches() || TABLE.matcher(path).matches()) {
-            return new ua.zentix.almighty.documents.FileTree.StoredAt(ua.zentix.almighty.documents.DocumentStore.at(dir), path);
-        }
-        return null;
+    /** {@code at}, or why {@code file} knows no such table (null). */
+    private static ua.zentix.almighty.documents.FileTree.StoredAt known(ua.zentix.almighty.documents.FileTree.StoredAt at) throws RpcException {
+        if (at == null) throw RpcException.badRequest("path: policy.toml, " + SETTINGS + ", scripts/<name>.groovy, roles/<agent>.md, rights/<name>.json, "
+                + "effects/<name>.json, profiles/<name>.toml (lowercase letters, digits, - and _), " + NORMS + " or " + WORLD
+                + " (this world's own: " + Setup.path(NORMS, true) + ", " + Setup.path(WORLD, true) + ")");
+        return at;
+    }
+
+    /** What a write or an undo of a store came to: 500 when the live state did not follow. */
+    private static void landed(ua.zentix.almighty.documents.DocumentStore.Result r) throws RpcException {
+        if (r.reload() != null) throw new RpcException(500, "reload", r.reload());
+    }
+
+    private static void walkedBack(ua.zentix.almighty.documents.DocumentStore.Result r, String path) throws RpcException {
+        if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
+        landed(r);
     }
 
     /**
@@ -550,16 +515,15 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     public JsonObject call(Args a) throws RpcException {
         String action = a.string("action");
         try {
-            String path = a.has("path") ? a.string("path") : null;
-            if (path != null && (document(path).equals(NORMS) || document(path).equals(WORLD))) return setupFile(a, action, path);
-            if (path != null && path.startsWith(ua.zentix.almighty.packs.DataPacks.DIR)) return packFile(a, action, path);
-            if (SETTINGS.equals(path)) return settingsFile(a, action);
+            if (action.equals("list")) return list();
+            String path = action.equals("undo") && !a.has("path") ? "policy.toml" : a.string("path");
+            if (document(path).equals(NORMS) || document(path).equals(WORLD)) return setupFile(a, action, path);
+            if (path.startsWith(ua.zentix.almighty.packs.DataPacks.DIR)) return packFile(a, action, path);
             return switch (action) {
-                case "list" -> list();
-                case "read" -> read(a, a.string("path"));
-                case "write" -> write(a, a.string("path"), a.string("text"), "write");
-                case "undo" -> path == null || path.equals("policy.toml") ? undo(a)
-                        : OWNER_DOCUMENTS.contains(path) ? undoDocument(a, path) : undoDocument(a, rel(resolve(path)));
+                case "read" -> read(a, path);
+                case "write" -> path.equals(SETTINGS) ? writeSettings(a) : path.equals("policy.toml") ? writePolicy(a, a.string("text"), "write")
+                        : write(a, path, a.string("text"));
+                case "undo" -> path.equals("policy.toml") ? undoPolicy(a) : undo(a, path);
                 default -> throw RpcException.badRequest("action: list, read, write or undo");
             };
         } catch (IOException e) {
@@ -573,84 +537,70 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
 
     private JsonObject list() throws IOException {
         JsonArray files = new JsonArray();
-        List<Path> paths = new ArrayList<>();
-        paths.add(dir.resolve("policy.toml"));
-        Path scripts = dir.resolve("scripts");
-        if (Files.isDirectory(scripts)) {
-            try (DirectoryStream<Path> s = Files.newDirectoryStream(scripts, "*.groovy")) {
-                s.forEach(paths::add);
-            }
-        }
-        Path roles = dir.resolve("roles");
-        if (Files.isDirectory(roles)) {
-            try (DirectoryStream<Path> s = Files.newDirectoryStream(roles, "*.md")) {
-                s.forEach(paths::add);
-            }
-        }
-        for (String sub : List.of("rights", "effects", "profiles")) {
-            Path d = dir.resolve(sub);
-            if (!Files.isDirectory(d)) continue;
-            try (DirectoryStream<Path> st = Files.newDirectoryStream(d)) {
-                st.forEach(x -> {
-                    if (TABLE.matcher(dir.relativize(x).toString().replace('\\', '/')).matches()) paths.add(x);
-                });
-            }
-        }
         // The mod's settings file first: every setting of the mod is a table of this list (game 07.12: the GM looked
         // for a setting and found no file holding it).
-        Path settings = dir.getParent().resolve(ua.zentix.almighty.documents.Settings.FILE);
-        if (Files.isRegularFile(settings)) {
-            JsonObject f = new JsonObject();
-            f.addProperty("path", SETTINGS);
-            f.addProperty("bytes", Files.size(settings));
-            files.add(f);
-        }
-        for (Path p : paths) {
-            if (!Files.isRegularFile(p)) continue;
-            JsonObject f = new JsonObject();
-            f.addProperty("path", dir.relativize(p).toString().replace('\\', '/'));
-            f.addProperty("bytes", Files.size(p));
-            files.add(f);
+        listed(files, SETTINGS, dir.getParent().resolve(ua.zentix.almighty.documents.Settings.FILE), false);
+        listed(files, "policy.toml", dir.resolve("policy.toml"), false);
+        for (String sub : List.of("scripts", "roles", "rights", "effects", "profiles")) {
+            if (!Files.isDirectory(dir.resolve(sub))) continue;
+            try (DirectoryStream<Path> s = Files.newDirectoryStream(dir.resolve(sub))) {
+                for (Path p : s) {
+                    String path = sub + "/" + p.getFileName();
+                    if (PATHS.stream().anyMatch(x -> x.matcher(path).matches())) listed(files, path, p, false);
+                }
+            }
         }
         if (norms != null) {
             for (boolean world : new boolean[] {false, true}) {
-                for (Path p : List.of(norms.file(world), world ? profiles.worldToml() : profiles.serverToml())) {
-                    if (!Files.isRegularFile(p)) continue;
-                    JsonObject f = new JsonObject();
-                    f.addProperty("path", Setup.path(p.getFileName().toString(), world));
-                    f.addProperty("bytes", Files.size(p));
-                    if (world) f.addProperty("world", true);
-                    files.add(f);
-                }
+                listed(files, Setup.path(NORMS, world), norms.file(world), world);
+                listed(files, Setup.path(WORLD, world), world ? profiles.worldToml() : profiles.serverToml(), world);
             }
         }
         // The GM's datapacks (E6.3, G27): listed under the path file reads and writes them by, datapacks/<name>.
         if (dataPacks != null) {
             for (String name : dataPacks.names()) {
-                Path p = dataPacks.declared(name).root().resolve(ua.zentix.almighty.packs.DataPacks.doc(name));
-                if (!Files.isRegularFile(p)) continue;
-                JsonObject f = new JsonObject();
-                f.addProperty("path", ua.zentix.almighty.packs.DataPacks.DIR + name);
-                f.addProperty("bytes", Files.size(p));
-                f.addProperty("world", true);
-                files.add(f);
+                listed(files, ua.zentix.almighty.packs.DataPacks.DIR + name,
+                        dataPacks.declared(name).root().resolve(ua.zentix.almighty.packs.DataPacks.doc(name)), true);
             }
         }
         JsonObject out = new JsonObject();
         out.add("files", files);
-        out.addProperty("history", history().size());
         return out;
     }
 
+    private static void listed(JsonArray files, String path, Path file, boolean world) throws IOException {
+        if (!Files.isRegularFile(file)) return;
+        JsonObject f = new JsonObject();
+        f.addProperty("path", path);
+        f.addProperty("bytes", Files.size(file));
+        if (world) f.addProperty("world", true);
+        files.add(f);
+    }
+
     private JsonObject read(Args a, String path) throws IOException, RpcException {
-        Path p = resolve(path);
+        var at = known(stored(path));
         // Scripts are the owner's code (they may hold anything the owner wrote): only the owner reads them here.
         if (SCRIPT.matcher(path).matches() && !may(a, Node.FILE_SCRIPTS)) throw new RpcException(403, "policy", "Scripts are read only when the owner asks");
-        if (!Files.isRegularFile(p)) throw RpcException.notFound("No " + path);
+        // No settings file yet is one that says nothing: every default holds.
+        if (!Files.isRegularFile(at.store().file(at.path())) && !path.equals(SETTINGS)) throw RpcException.notFound("No " + path);
         JsonObject out = new JsonObject();
         out.addProperty("path", path);
-        out.addProperty("text", Files.readString(p, StandardCharsets.UTF_8));
+        out.addProperty("text", at.store().read(at.path()));
         return out;
+    }
+
+    /**
+     * {@code file {action: "undo", path}} for a table other than policy.toml, and for the script approvals
+     * (E4.2). A step back may grant (a revoked approval), so it is the owner's alone but
+     * where {@link #walksBack} names the area's row. Refused (409) after a hand edit since.
+     */
+    private JsonObject undo(Args a, String path) throws IOException, RpcException,
+            ua.zentix.almighty.documents.DocumentStore.Invalid, ua.zentix.almighty.documents.DocumentStore.Conflict {
+        var at = known(place(path));
+        Node row = walksBack(path);
+        if (row == null ? !owner(a) : !may(a, row)) throw new RpcException(403, "policy", path + " is walked back only when the owner asks");
+        walkedBack(at.store().undo(at.path()), path);
+        return done(path, "undo", "the earlier text is back");
     }
 
     private List<Path> history() throws IOException {
@@ -668,12 +618,6 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         return r.ticket() != null && r.owner();
     }
 
-    /**
-     * Whether this call may change the area {@code n} names (E4.5, principle 6: the same rights table decides): the
-     * console or an internal caller always; a request whose player's rights hold the node (the owner always, the
-     * table's owner short-circuit; others only where the owner's rights files lowered its row), capped by the agent's
-     * ceiling; the agent unasked never (its own initiative gets the friction instead).
-     */
     /** Decides a set of effect and content kinds with a caller's rights (G91; the server's decision by kind). */
     public interface KindCheck {
         void check(Gate.Rights rights, java.util.Set<String> kinds) throws RpcException;
@@ -685,7 +629,13 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         this.kindCheck = k;
     }
 
-    public boolean may(Args a, Node n) throws RpcException {
+    /**
+     * Whether this call may change the area {@code n} names (E4.5, principle 6: the same rights table decides): the
+     * console or an internal caller always; a request whose player's rights hold the node (the owner always, the
+     * table's owner short-circuit; others only where the owner's rights files lowered its row), capped by the agent's
+     * ceiling; the agent unasked never (its own initiative gets the friction instead).
+     */
+    private boolean may(Args a, Node n) throws RpcException {
         if (a.caller().agent() == null) return true;
         Gate.Rights r = gate.rights(a.caller(), a.raw());
         return r.ticket() != null && gate.holds(r, n, null);
@@ -702,7 +652,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         // settings, the GM's datapacks, a path this list does not know) is the owner's (review of #602).
         if (path.equals(NORMS)) return Node.FILE_NORMS;
         if (ROLE.matcher(path).matches()) return Node.FILE_ROLES;
-        if (SCRIPT.matcher(path).matches() && !OWNER_DOCUMENTS.contains(path)) return Node.FILE_SCRIPTS;
+        if (SCRIPT.matcher(path).matches()) return Node.FILE_SCRIPTS;
         return null;
     }
 
@@ -735,7 +685,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
      * is bound to that text), with the same friction. The restored entry leaves the history; the undone version is
      * kept in {@code policy.history/undone/}.
      */
-    private JsonObject undo(Args a) throws IOException, RpcException,
+    private JsonObject undoPolicy(Args a) throws IOException, RpcException,
             ua.zentix.almighty.documents.DocumentStore.Invalid, ua.zentix.almighty.documents.DocumentStore.Conflict {
         synchronized (PolicyFile.LOCK) {
             List<Path> h = history();
@@ -747,70 +697,63 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
             p.addProperty("text", Files.readString(last, StandardCharsets.UTF_8));
             p.addProperty("undo_of", last.getFileName().toString());
             if (a.raw().has("for")) p.add("for", a.raw().get("for"));
-            return write(new Args(p, a.caller()), "policy.toml", p.get("text").getAsString(), "undo");
+            return writePolicy(new Args(p, a.caller()), p.get("text").getAsString(), "undo");
         }
     }
 
-    private JsonObject write(Args a, String path, String text, String what) throws IOException, RpcException,
+    /** Writes a script, a role or a rights, effect or profile table; empty text removes any but a script. */
+    private JsonObject write(Args a, String path, String text) throws IOException, RpcException,
             ua.zentix.almighty.documents.DocumentStore.Invalid, ua.zentix.almighty.documents.DocumentStore.Conflict {
-        Path p = resolve(path);
-        boolean owner = owner(a);
-        Node area = area(path);
-        if (!owner && a.caller().requester() != null && !approved() && !may(a, area)) {
-            throw new RpcException(403, "policy", "Players cannot change " + path + " (only the owner, a role holding " + area.key()
+        var at = known(stored(path));
+        boolean table = TABLE.matcher(path).matches(), role = ROLE.matcher(path).matches();
+        // A table decides rights, so no row lowers it; a role is who a game master is here, a script runs in the server's JVM.
+        if (table ? !owner(a) : !may(a, area(path))) {
+            throw new RpcException(403, "policy", path + (table ? " decides rights: written only when the owner asks"
+                    : " is written only when the owner asks (or a role holding " + area(path).key() + ")"));
+        }
+        if (table && !text.isEmpty()) {
+            String why = tableError(path, text);
+            if (why != null) throw RpcException.badRequest(path + " refused, the current one stays: " + why);
+        }
+        if (path.startsWith("profiles/")) activeProfile(a, path, text);
+        boolean removes = text.isEmpty() && (table || role);
+        if (!removes || Files.exists(at.store().file(at.path()))) at.store().write(at.path(), text);
+        return done(path, "write", table ? removes ? "removed; the mod's or datapacks' table applies again" : "written; read again within seconds"
+                : role ? removes ? "removed; this game master is the Companion again" : "written; it is that game master's role from its next request"
+                : "written; it runs only after the owner approves it (/almighty script approve)");
+    }
+
+    /**
+     * The world's active profile edited so that it grants: the same owner's click a granting profile choice needs (F16: the
+     * owner's words may be misread), with the server's own rendered summary. Another profile grants nothing until chosen,
+     * and choosing it is decided then.
+     */
+    private void activeProfile(Args a, String path, String text) throws RpcException {
+        if (profiles == null || a.caller().agent() == null) return;
+        String name = path.substring("profiles/".length(), path.length() - ".toml".length());
+        Profiles.Profile old = profiles.all().get(name);
+        if (old == null || !name.equals(profiles.active().name())) return;
+        String grants;
+        try {
+            // Removing the owner's copy brings the template back, which may grant too: asked the same way.
+            grants = text.isEmpty() ? "the template's own rows instead of the owner's copy" : Setup.grants(old, Profiles.parse(name, "config", text));
+        } catch (Profiles.Invalid e) {
+            throw RpcException.badRequest(path + " refused: " + e.getMessage());
+        }
+        if (grants == null || applied(path)) return;
+        JsonObject proposal = a.raw().deepCopy();
+        proposal.remove(Summary.PARAM);
+        throw asker.propose(new Args(proposal, a.caller()), "Change the " + name + " profile this world uses", grants,
+                "the owner (the world's own profile)");
+    }
+
+    private JsonObject writePolicy(Args a, String text, String what) throws IOException, RpcException {
+        String path = "policy.toml";
+        Path p = dir.resolve(path);
+        boolean owner = owner(a), approved = approved();
+        if (!owner && a.caller().requester() != null && !approved && !may(a, Node.FILE_POLICY)) {
+            throw new RpcException(403, "policy", "Players cannot change " + path + " (only the owner, a role holding " + Node.FILE_POLICY.key()
                     + ", or restricting changes by the agent)");
-        }
-        if (TABLE.matcher(path).matches()) {
-            if (!owner && a.caller().agent() != null) throw new RpcException(403, "policy", path + " decides rights: written only when the owner asks");
-            if (!text.isEmpty()) {
-                String why = tableError(path, text);
-                if (why != null) throw RpcException.badRequest(path + " refused, the current one stays: " + why);
-            }
-            // The world's active profile edited so that it grants: the same owner's click a granting profile choice needs
-            // (F16: the owner's words may be misread), with the server's own rendered summary. Another profile grants
-            // nothing until chosen, and choosing it is decided then.
-            if (path.startsWith("profiles/") && profiles != null && a.caller().agent() != null) {
-                String name = path.substring("profiles/".length(), path.length() - ".toml".length());
-                Profiles.Profile old = profiles.all().get(name);
-                if (old != null && profiles.active() != null && name.equals(profiles.active().name())) {
-                    Profiles.Profile neu;
-                    try {
-                        neu = text.isEmpty() ? null : Profiles.parse(name, "config", text);
-                    } catch (Profiles.Invalid e) {
-                        throw RpcException.badRequest(path + " refused: " + e.getMessage());
-                    }
-                    // Removing the owner's copy brings the template back, which may grant too: asked the same way.
-                    String grants = neu == null ? "the template's own rows instead of the owner's copy" : Setup.grants(old, neu);
-                    if (grants != null && !applied(path)) {
-                        JsonObject proposal = a.raw().deepCopy();
-                        proposal.remove(Summary.PARAM);
-                        throw asker.propose(new Args(proposal, a.caller()), "Change the " + name + " profile this world uses", grants,
-                                "the owner (the world's own profile)");
-                    }
-                }
-            }
-            if (text.isEmpty()) {
-                if (Files.exists(p)) store(path, true).write(path, "");
-                return done(path, what, "removed; the mod's or datapacks' table applies again");
-            }
-            store(path, true).write(path, text);
-            return done(path, what, "written; read again within seconds");
-        }
-        if (ROLE.matcher(path).matches()) {
-            // A game master's role is who it is on this server: the owner's words only (E7.2). Empty: back to the template.
-            if (!may(a, Node.FILE_ROLES)) throw new RpcException(403, "policy", "A game master's role is written only when the owner asks");
-            if (text.isEmpty()) {
-                if (Files.exists(p)) store(path, true).write(path, "");
-                return done(path, what, "removed; this game master is the Companion again");
-            }
-            store(path, true).write(path, text);
-            return done(path, what, "written; it is that game master's role from its next request");
-        }
-        if (!path.equals("policy.toml")) {
-            // Scripts run code in the server JVM: only the owner writes them (and approves them to run, step 11).
-            if (!may(a, Node.FILE_SCRIPTS)) throw new RpcException(403, "policy", "Scripts are written only when the owner asks");
-            store(path, false).write(path, text);
-            return done(path, what, "written; it runs only after the owner approves it (/almighty script approve)");
         }
         Policy neu;
         try {
@@ -818,7 +761,6 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         } catch (Policy.Invalid e) {
             throw RpcException.badRequest("policy.toml refused, the current one stays: " + e.getMessage());
         }
-        boolean approved = approved();
         synchronized (PolicyFile.LOCK) {
             // Compared with the policy as it is now, under the lock (another write may have just landed).
             Policy old = policies.current();
@@ -864,7 +806,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         JsonObject p = new JsonObject();
         p.addProperty("action", "undo");
         try {
-            undo(new Args(p, ua.zentix.almighty.bridge.Caller.INTERNAL));
+            undoPolicy(new Args(p, ua.zentix.almighty.bridge.Caller.INTERNAL));
             return null;
         } catch (IOException | RpcException | ua.zentix.almighty.documents.DocumentStore.Invalid
                  | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
@@ -887,76 +829,6 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         }
         String reloaded = policies.reload();
         if (reloaded != null) throw new RpcException(500, "reload", reloaded);
-    }
-
-    /**
-     * Owner-approved scripts (plan 4.12): {@code scripts/<name>.groovy} runs by name only while its SHA-256 matches
-     * the one the owner pinned with {@code /almighty script approve <name>} ({@code scripts/approved.json}). Any edit
-     * of the file (by the owner, or anyone with file access) needs a new approval.
-     */
-    public String approvedScript(String name) throws RpcException {
-        Path p = resolve("scripts/" + name + ".groovy");
-        try {
-            if (!Files.isRegularFile(p)) throw RpcException.notFound("No script " + name + " in config/almighty/scripts");
-            String code = Files.readString(p, StandardCharsets.UTF_8);
-            String pinned = approvals().has(name) ? approvals().get(name).getAsString() : null;
-            if (pinned == null) throw new RpcException(403, "policy", "Script " + name + " is not approved: the owner runs /almighty script approve " + name);
-            if (!pinned.equals(fullSha(code))) throw new RpcException(403, "policy", "Script " + name + " changed since the owner approved it: /almighty script approve " + name + " again");
-            return code;
-        } catch (IOException e) {
-            throw new RpcException(500, "io", e.getMessage());
-        }
-    }
-
-    /** {@code /almighty script approve|revoke <name>}: pin or drop the file's hash. Returns null, or why not. */
-    public String approve(String name, boolean approve) {
-        synchronized (PolicyFile.LOCK) {
-            try {
-                Path p = resolve("scripts/" + name + ".groovy");
-                JsonObject all = approvals();
-                if (approve) {
-                    if (!Files.isRegularFile(p)) return "No script " + name + " in config/almighty/scripts";
-                    all.addProperty(name, fullSha(Files.readString(p, StandardCharsets.UTF_8)));
-                } else if (all.remove(name) == null) {
-                    return "Script " + name + " was not approved";
-                }
-                // A document with history (E4.2): the pins an approval or a revoke replaced can be walked back.
-                store(APPROVED, false).write(APPROVED, new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(all));
-                return null;
-            } catch (IOException | RpcException | ua.zentix.almighty.documents.DocumentStore.Invalid
-                     | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
-                return e.getMessage();
-            }
-        }
-    }
-
-    /** Approved names (and whether each file still matches). */
-    public JsonObject approvedList() throws IOException {
-        JsonObject out = new JsonObject();
-        for (var e : approvals().entrySet()) {
-            Path p = dir.resolve("scripts").resolve(e.getKey() + ".groovy");
-            out.addProperty(e.getKey(), Files.isRegularFile(p) && e.getValue().getAsString().equals(fullSha(Files.readString(p, StandardCharsets.UTF_8)))
-                    ? "approved" : "changed or missing: approve again");
-        }
-        return out;
-    }
-
-    private JsonObject approvals() throws IOException {
-        Path f = dir.resolve("scripts").resolve("approved.json");
-        if (!Files.isRegularFile(f)) return new JsonObject();
-        try {
-            return com.google.gson.JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8)).getAsJsonObject();
-        } catch (RuntimeException e) {
-            throw new IOException("scripts/approved.json is not readable: " + e.getMessage());
-        }
-    }
-
-    static String fullSha(String text) {
-        try {
-            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     private static JsonObject done(String path, String what, String how) {

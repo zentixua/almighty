@@ -157,19 +157,19 @@ public final class GmGrantGameTests {
         ServerPlayer owner = player(h, "words-owner", ownerId);
         String toml = setUp(h, gm, "survival-friends", ownerId, "friends");
         try {
-            check(!gm.roles().effectHeld("world.explosive", Role.MEMBER), "members hold no explosives on survival-friends");
+            check(!gm.roles().effectKinds(Role.MEMBER).contains("world.explosive"), "members hold no explosives on survival-friends");
             String t = ticket(h, gm, owner, "raid tonight: members may use TNT until morning");
             JsonObject row = gm.dispatch().invoke(GM, "grant", params("{\"kind\":\"world.explosive\",\"role\":\"member\",\"until\":\"06:00\",\"for\":\"%s\"}", t))
                     .join().getAsJsonObject();
-            check(gm.roles().effectHeld("world.explosive", Role.MEMBER), "applied at once from the owner's request: " + row);
+            check(gm.roles().effectKinds(Role.MEMBER).contains("world.explosive"), "applied at once from the owner's request: " + row);
             check(row.get("receipt").getAsString().contains("explosions (world.explosive) for members and up, until"), "the server's reading: " + row);
             check(row.has("change") && row.has("until"), "a change to undo and the end: " + row);
             check(gm.roles().kindGrants().stream().anyMatch(g -> g.node().equals("effect:world.explosive") && g.until() > 0
                     && g.by().contains("words-owner")), "a time-bound row with its source: " + gm.roles().kindGrants());
             gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"for\":\"%s\"}", row.get("change").getAsLong(), t)).join();
-            check(!gm.roles().effectHeld("world.explosive", Role.MEMBER), "[Undo] takes the row back");
+            check(!gm.roles().effectKinds(Role.MEMBER).contains("world.explosive"), "[Undo] takes the row back");
             RpcException asked = refused(gm, "grant", params("{\"kind\":\"world.explosive\",\"role\":\"member\",\"until\":\"06:00\"}"));
-            check(asked.status() == 202 && !gm.roles().effectHeld("world.explosive", Role.MEMBER), "unasked: waits for the owner's click: " + asked.status());
+            check(asked.status() == 202 && !gm.roles().effectKinds(Role.MEMBER).contains("world.explosive"), "unasked: waits for the owner's click: " + asked.status());
             check(gm.decisions().confirmations().get(asked.details().get("id").getAsString()).text.contains("explosions (world.explosive) for members"),
                     "the owner sees the server's summary");
             // G128: a right lifted for a role is the owner's table: an admin holding policy.approve cannot approve it.
@@ -345,7 +345,7 @@ public final class GmGrantGameTests {
             check(line.contains("[Members, always]"), "the owner's line: " + line);
             check(!gm.decisions().grant(p.nonce(), friend, true).decided(), "the asker cannot grant");
             check(gm.decisions().grant(p.nonce(), owner, true).decided(), "[Members, always]");
-            check(gm.roles().effectHeld("others.take", Role.MEMBER) && !gm.roles().effectHeld("others.take", Role.GUEST), "members hold others.take");
+            check(gm.roles().effectKinds(Role.MEMBER).contains("others.take") && !gm.roles().effectKinds(Role.GUEST).contains("others.take"), "members hold others.take");
             // The asked call ran once, as the friend: their @s, not the owner's.
             check(bob.getInventory().countItem(net.minecraft.world.item.Items.DIRT) == 3, "ran once: " + bob.getInventory().countItem(net.minecraft.world.item.Items.DIRT));
             check(friend.getInventory().countItem(net.minecraft.world.item.Items.DIAMOND) == 1
@@ -377,7 +377,7 @@ public final class GmGrantGameTests {
             check(p.grantRole == null && p.grantKinds == null, "no grant offered for others.harm");
             check(!Prompts.adminQuestion(p, "en_us", false, true).getString().contains("always"), "only [Allow] [Deny]");
             check(!gm.decisions().grant(p.nonce(), owner, true).decided(), "a typed grant is refused");
-            check(!gm.roles().effectHeld("others.harm", Role.MEMBER) && bob.isAlive(), "nothing given, nothing run");
+            check(!gm.roles().effectKinds(Role.MEMBER).contains("others.harm") && bob.isAlive(), "nothing given, nothing run");
             check(gm.decisions().decide(p.nonce(), owner, false).decided(), "[Deny]");
             RpcException later = refused(gm, "command", commands(ticket(h, gm, friend, "please"), "kill eh-bob"));
             check(!later.details().get("asked").getAsBoolean() && later.details().get("plain").getAsString().endsWith("said no to this tonight."),

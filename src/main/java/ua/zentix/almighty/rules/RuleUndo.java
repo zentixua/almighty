@@ -2,55 +2,45 @@ package ua.zentix.almighty.rules;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import ua.zentix.almighty.audit.ChangeLists;
 import ua.zentix.almighty.audit.Journal;
 
-import java.io.IOException;
-import java.nio.file.Path;
+import java.util.List;
 
 /**
- * Rules are lever state, undone by the action's inverse (ADR-5, E5.2): every rule a journal change added or removed is
- * listed in {@code changes/<id>.rules.json} as {@code {op: added|removed, id, name, spec, replaced?}} (the spec as saved,
- * creator and expiry included), and the change is kept though it wrote no block. {@code undo {change}} applies the
- * inverses newest first: a rule it added goes while it is still that rule (same spec; one replaced since is a conflict),
- * a rule it removed (or replaced) comes back with its own creator and expiry while its name is free. Rules that were never
- * persisted live only in memory, so a file-level undo of {@code rules.json} cannot cover them (spike Q8): that is why the
- * record is the action, not the file, and why {@code rules.json} saves leave no file pointer (its history stays).
- * An undo is itself a call with effects: the inverses record into its own change, so an undo can be undone.
- *
- * <p>The list is a {@link ChangeLists} (why our own: there).
+ * Rules are lever state, undone by the action's inverse: every rule a journal change added or removed is
+ * one of its records, {@code {op: added|removed, id, name, spec, replaced?}} (the spec as saved, creator and expiry
+ * included). {@code undo {change}} applies the inverses newest first: a rule it added goes while it is still that rule (same
+ * spec; one replaced since is a conflict), a rule it removed (or replaced) comes back with its own creator and expiry while
+ * its name is free. Rules that were never persisted live only in memory, so a file-level undo of {@code rules.json} cannot
+ * cover them: that is why the record is the action, not the file, and why {@code rules.json} saves leave no file
+ * pointer (its history stays). An undo is itself a call with effects: the inverses record into its own change, so an undo can
+ * be undone.
  */
 public final class RuleUndo {
-    private final ChangeLists lists;
+    private RuleUndo() {}
 
-    /** {@code dir}: the journal's folder. */
-    public RuleUndo(Journal journal, Path dir) {
-        this.lists = new ChangeLists(journal, dir, "rules");
-    }
-
-    /** Lists one rule action in the running change (none running: nothing to undo it by, as before). */
-    void record(String op, long id, String name, JsonObject spec, JsonObject replaced, JsonObject unloaded) {
+    /** Records one rule action in the running change (none running: nothing to undo it by). Server thread. */
+    static void record(String op, long id, String name, JsonObject spec, JsonObject replaced, JsonObject unloaded) {
+        Journal.Change change = Journal.current();
+        if (change == null) return;
         JsonObject e = new JsonObject();
         e.addProperty("op", op);
         e.addProperty("id", id);
         if (name != null) e.addProperty("name", name);
-        e.add("spec", spec.deepCopy());
-        if (replaced != null) e.add("replaced", replaced.deepCopy());
+        e.add("spec", spec);
+        if (replaced != null) e.add("replaced", replaced);
         // A saved rule that did not load (an import's never-run marker included): put back as it was, never live.
-        if (unloaded != null) e.add("unloaded", unloaded.deepCopy());
-        lists.record(e);
+        if (unloaded != null) e.add("unloaded", unloaded);
+        change.rule(e);
     }
 
     /**
-     * The first rule change {@code id} would bring back whose creator is the owner (by {@code owner}: no creator, or an
+     * The first rule the undo of {@code actions} would bring back whose creator is the owner (by {@code owner}: no creator, or an
      * agent and player at the owner's role), or null: such a rule runs with the owner's rights, no TTL and no re-checks,
-     * so putting it back is the owner's, as writing it was (E5.2 review; documents have the same rule).
+     * so putting it back is the owner's, as writing it was (documents have the same rule).
      */
-    public String ownerOnly(long id, java.util.function.Predicate<Declarative.Creator> owner) throws IOException {
-        if (!lists.has(id)) return null;
-        JsonArray all = lists.read(id);
-        for (var el : all) {
-            JsonObject e = el.getAsJsonObject();
+    public static String ownerOnly(List<JsonObject> actions, java.util.function.Predicate<Declarative.Creator> owner) {
+        for (JsonObject e : actions) {
             String label = e.has("name") ? e.get("name").getAsString() : "#" + e.get("id").getAsLong();
             JsonObject back = e.get("op").getAsString().equals("added") ? (e.has("replaced") ? e.getAsJsonObject("replaced") : null) : e.getAsJsonObject("spec");
             if (back != null && owner.test(Declarative.Creator.from(back.get("creator")))) return label;
@@ -58,21 +48,13 @@ public final class RuleUndo {
         return null;
     }
 
-    /** Whether change {@code id} added or removed rules. */
-    public boolean has(long id) {
-        return lists.has(id);
-    }
-
     /**
-     * Applies the inverses of change {@code id} to {@code rules}, newest first (server thread): {@code {removed: [...],
-     * restored: [...], conflicts: [...]}}, or null when it touched no rule.
+     * Applies the inverses of a change's {@code actions} to {@code rules}, newest first (server thread): {@code {removed: [...],
+     * restored: [...], conflicts: [...]}}.
      */
-    public JsonObject revert(long id, Rules rules) throws IOException {
-        if (!lists.has(id)) return null;
-        JsonArray all = lists.read(id);
+    public static JsonObject revert(List<JsonObject> actions, Rules rules) {
         JsonArray removed = new JsonArray(), restored = new JsonArray(), conflicts = new JsonArray();
-        for (int i = all.size() - 1; i >= 0; i--) {
-            JsonObject e = all.get(i).getAsJsonObject();
+        for (JsonObject e : actions.reversed()) {
             String name = e.has("name") ? e.get("name").getAsString() : null;
             String label = name != null ? name : "#" + e.get("id").getAsLong();
             JsonObject spec = e.getAsJsonObject("spec");

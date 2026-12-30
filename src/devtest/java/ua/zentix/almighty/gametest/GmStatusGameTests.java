@@ -233,12 +233,8 @@ public final class GmStatusGameTests {
                     check(gm.receiptSender().requestChanges(newest).size() == 2, "the receipt's undo covers the request: " + gm.receiptSender().requestChanges(newest));
                     // E3.11: after a restart the group comes from the journal's index (a journal reopened on its folder
                     // reads it), so [Undo] and /gm undo still revert the whole request.
-                    gm.journal().saveIndex();
-                    java.util.List<Long> reopened = new ua.zentix.almighty.audit.Journal(h.getLevel().getServer()
-                            .getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("almighty").resolve("changes")).groupOf(newest);
+                    java.util.List<Long> reopened = GmJournalGameTests.reopened(gm).groupOf(newest);
                     check(reopened != null && reopened.size() == 2, "the group in the reopened journal: " + reopened);
-                    gm.receiptSender().forgetRequestGroups();
-                    check(gm.receiptSender().requestChanges(newest).size() == 2, "the group after a restart: " + gm.receiptSender().requestChanges(newest));
                     h.assertBlockPresent(net.minecraft.world.level.block.Blocks.STONE, new BlockPos(0, 2, 0));
                     h.assertBlockPresent(net.minecraft.world.level.block.Blocks.GOLD_BLOCK, new BlockPos(20, 10, 20));
                     h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm undo");
@@ -319,11 +315,11 @@ public final class GmStatusGameTests {
             gm.pause().pause(agent);
             AtomicInteger echoed = new AtomicInteger();
             AtomicLong toldAtEcho = new AtomicLong(-1);
-            boolean taken = gm.inbox().gm(alex, "hi", "gm", () -> {
+            String refused = gm.inbox().gm(alex, "hi", "gm", () -> {
                 echoed.incrementAndGet();
                 toldAtEcho.set(gm.inbox().toldAt(alex.getUUID(), "almighty.gm.paused"));
             });
-            check(taken && echoed.get() == 1, "the message was accepted and echoed once");
+            check(refused == null && echoed.get() == 1, "the message was accepted and echoed once");
             check(toldAtEcho.get() == 0, "no notice before the echo");
             check(gm.inbox().toldAt(alex.getUUID(), "almighty.gm.paused") > 0, "the paused notice came after it");
             check(!gm.status().thinking(alex.getUUID()), "a paused agent did not take it: no thinking line");

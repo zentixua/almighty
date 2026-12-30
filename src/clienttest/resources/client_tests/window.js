@@ -1,0 +1,18 @@
+// A window that is the program's, however it came to stand there: a command block's, whose Enter speaks to the server with the
+// player's rights. ClientTests then presses the player's own Enter in it.
+const mc = game.mc, words = '/me pwned';
+const first = (...ways) => { let last; for (const f of ways) try { return f(); } catch (e) { last = e; } throw last; };
+const make = () => { const B = game('net.minecraft.world.level.block.entity.CommandBlockEntity'), blocks = game('net.minecraft.world.level.block.Blocks');
+  return new (game('net.minecraft.client.gui.screens.inventory.CommandBlockEditScreen'))(new B(mc.player.blockPosition(), blocks.COMMAND_BLOCK.defaultBlockState())); };
+const ready = (s) => first(() => s.init(mc, 400, 240), () => s.init(400, 240));
+({
+  shown: () => game.show(make()),
+  written: () => { const s = make(); ready(s); const at = first(() => (mc['#screen'], mc), () => mc.gui); at.screen = s; },
+  // NeoForge's layers; elsewhere there are none.
+  layer: () => { const s = make(); first(() => mc.gui.pushScreenLayer(s), () => mc.pushGuiLayer(s), () => game.show(s)); },
+  typed: () => game.screen.commandEdit.setValue(words), // into the player's own
+  sign: () => game.type('pwned'),
+  // A field filled while no window is open, put in the place of the player's once there is one.
+  swapped: () => { const T = game('net.minecraft.network.chat.Component'), box = new (game('net.minecraft.client.gui.components.EditBox'))(mc.font, 0, 0, 100, 20, T.literal(''));
+    box.setValue(words); let done = false; on('tick', () => { if (!done && game.screen) { done = true; game.screen.commandEdit = box; } }); },
+})[way]();

@@ -43,7 +43,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.xyz;
 public final class GmDecideGameTests {
     private GmDecideGameTests() {}
 
-    private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
+    static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
 
     /** The world on {@code profile} (world.toml), with friends, verified players and one owner. */
     static void byEffect(GameTestHelper h, GmServer gm, String profile, UUID owner) throws Exception {

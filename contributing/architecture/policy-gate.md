@@ -2,6 +2,10 @@
 
 Who may do what: the gate, origins and confirmations, presets, zones, roles, quotas, claims, the owner's answer, grants, the rights table and consent grants.
 
+- Who does what: `Gate` says whether a call may do what it asks; `Authority` on whose authority it runs (tickets, a mind's
+  work, an admin's yes) and so its `Gate.Rights`; `Charges` how much it may take and the 429 over that; `OwnerAsks` who can
+  allow what was refused. All of them read one table (`rights/RightsTable`), whose answer for one kind is `holds`.
+
 - `policy/` gate (step 5): `config/almighty/policy.toml` (`Policy`, `Policies`: written with comments on first start,
   `/almighty reload`, a bad file keeps the last good policy with the exact error; at startup, with no last good one,
   `Policy.lockdown()`: public, no owners): `preset` (private | friends |
@@ -21,7 +25,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   checked is the subject's, `floorSet(r.agent())`; hard-limits proposal; an explicit `floor = "owner"` keeps them,
   `GmDecideGameTests.theOwnersKindsActOnlyOnAPersonsRequest`); `for: <ticket>` → that player's rights, capped
   by the ceiling (a ticket only narrows); a mind's call → the person who asked for it, never above the
-  mind's owner (`Gate.asking`, `Gate.bounded`, `RightsTable.Subject.also`; P1,
+  mind's owner (`Authority.asking`, `Authority.bounded`, `RightsTable.Subject.also`; P1,
   [minds.md](minds.md#rights)). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
   player alone; `entities` needs `observe.players` unless it asks for a non-player type; `undo`/`cancel` of another
   agent's job need `undo.any` (`Gate.require`); `Gate.requireOwn` is the one
@@ -240,8 +244,8 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
 - `policy/rights/` (E2.1, ADR-1; E2.2: the one evaluator; E2.3: method defaults are data): `RightsTable`, one table of
   rows `who × kind × where × how_much × grant × ask × source × until` with one precedence (owner short-circuit on the
   ceiling-capped role, most specific `where`, refusal beats grant, no grant = refused, ceiling cap; an unclassified mod
-  command is never refused by kind and a profile's `*` never reaches a method node, hard rules), indexed by kind, its
-  `trace` built only when asked; `RightsCompiler` builds it from the sources (method defaults, policy zones and quotas,
+  command is never refused by kind and a profile's `*` never reaches a method node, hard rules), indexed by kind (`holds`;
+  the amounts apart: `limits`), its `trace` built only when asked; `RightsCompiler` builds it from the sources (method defaults, policy zones and quotas,
   the profile, kind grants, each agent's own rows), each row naming its `source`. E2.11 (layer 4, several GMs):
   `[agents.<name>] deny = [kinds or nodes]` (refused through that agent below the owner), `[agents.<name>.grant]
   <role> = [kinds]` (given through it to that role and up, content kinds too) and `[agents.<name>.deny_in] <zone> =
@@ -259,7 +263,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   player the live sections that give or refuse them something (`GmCommand.mindRows`)
   (`RightsTableSwitchTest.mindRowsHoldThroughThatMindUntilTheirEnd`, `GateTest.aMindsRightsNameTheMind`). A permission plugin is a `RightsTable.Live` source read per
   player at evaluation (`Nodes.live`: node answers as `Nodes.holds`, `almighty.kind.<kind>`, `almighty:zone` grants,
-  quotas, `max_level`), the most specific `who`. Method defaults (`MethodDefaults`, `Node.defaultRole`): the mod's
+  quotas, `max_level`), above the rows of the same place and counter. Method defaults (`MethodDefaults`, `Node.defaultRole`): the mod's
   `data/almighty/almighty/rights/methods.json` (`{"defaults": {"<node>": "<role>"}}`, read from the class path, every
   node), then datapacks' `data/<ns>/almighty/rights/*.json`, then the owner's `config/almighty/rights/*.json` (later
   wins; only the owner's files lower a node whose mod default is admin or owner; a click grant's bound stays the mod's default),
@@ -272,7 +276,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   over 1.29 million cases against a frozen copy of the decisions before the table (`BeforeTable`): a compiled table and
   the gate wired to the live table (120 000 calls), whole allowances (13 440) and quota charges; the one intended
   difference (576 cases each) is that a kind grant to a role reaches an agent whose ceiling is that role. Cost: about
-  0.6 µs per evaluation, the allowance 11–15 µs per call (once per call, not per fork;
+  0.05 µs per kind, 0.1–0.3 µs for the gate's answer to an ordinary call, 4–5 µs for the allowance of a command call (once per call, not per fork;
   `GmDecideGameTests.tableDecidesAHundredForkExecute` logs it). GameTest `GmGateGameTests.dataRowsChangeMethodDefaults`.
   One decision path (#590): what was a direct role check is a row or reads the table. A rule that cancels an event with
   no place (chat, a command) everywhere needs `almighty.rules.everywhere` (owner by default; `rule.add` and each fire,
@@ -333,15 +337,15 @@ participants between their lines (a build battle, for example).
   `observe.players` for where those lines say they stand (a claim fires only on its person's own lines) (`Api`,
   the claim branch; `Guard.linesGranted`) and lets that claim, not a copy rule, read their lines (`RuleActions.reads`). Such a claim
   (`Rule.byGrant`: its creator lacks one of those) holds only while the grant lives: `Rule.claimHeld`, read in
-  `Rules.claimers` at every line, so a leave, a removal or the grant's end lets the next claimer (their companion)
+  `LineClaims.claimers` at every line, so a leave, a removal or the grant's end lets the next claimer (their companion)
   take the very next line, without turning the rule off; a new join (a live `lines` grant where none lived before)
-  undoes an earlier take-back of the claims that grant reaches, never another game's (`Rules.joined`, from `GmServer.granted`), a renewal never does.
+  undoes an earlier take-back of the claims that grant reaches, never another game's (`LineClaims.joined`, from `GmServer.granted`), a renewal never does.
   A zone does not bound `lines`, and the receipt (`GmServer.granted`) says them after the zone, "wherever you are". The claim joins the creator's scope, so stopping the game removes
   it. A claim on everyone's lines (`player/*`) still needs `observe.lines`. A refusal
   names the person first (`grant_from`, `who_can_allow`, `plain`: `Grants.linesFrom`).
 - **Leaving** (`/gm leave [mind or scope]`, [feed-and-chat](feed-and-chat.md)): every grant of the person whose grantee
   is the target, lies below it or reaches it (a mind's name also covers the scope it plays in) is removed; with no
-  name, all of them. `Grants.onLeave` listeners hear each leave and each removed grant (`Rules.left` ends the claims
+  name, all of them. `Grants.onLeave` listeners hear each leave and each removed grant (`LineClaims.left` ends the claims
   on the person's lines there).
 - Tests: `GrantsTest` (who writes, filing, reach, zone, end, leave), GameTest
   `GmConsentGameTests.aJudgeActsOnParticipantsWhoGrantedItUntilTheyLeave` (three participants clicked the join

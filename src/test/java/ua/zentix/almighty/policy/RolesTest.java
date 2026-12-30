@@ -104,8 +104,8 @@ class RolesTest {
     void effectKindGrants(@TempDir Path dir) throws Exception {
         Roles roles = new Roles(dir.resolve("roles.json"), now::get);
         assertNull(roles.grantEffect("others.take", Role.MEMBER, 0, "Artem"));
-        assertTrue(roles.effectHeld("others.take", Role.MEMBER) && roles.effectHeld("others.take", Role.ADMIN));
-        assertFalse(roles.effectHeld("others.take", Role.GUEST));
+        assertTrue(roles.effectKinds(Role.MEMBER).contains("others.take") && roles.effectKinds(Role.ADMIN).contains("others.take"));
+        assertFalse(roles.effectKinds(Role.GUEST).contains("others.take"));
         assertEquals(java.util.Set.of("others.take"), roles.effectKinds(Role.BUILDER));
         for (String k : Roles.NEVER_GRANTED) assertNotNull(roles.grantEffect(k, Role.MEMBER, 0, "Artem"), k);
         // G27: where a profile can list the kind, the refusal names where the owner lifts it (their profile copy).
@@ -115,12 +115,24 @@ class RolesTest {
         assertNotNull(roles.grantEffect("others.take", Role.GUEST, 0, "Artem"));
         assertNotNull(roles.grantEffect("no.such", Role.MEMBER, 0, "Artem"));
         assertNotNull(roles.grantEffects(java.util.List.of("others.prank", "others.harm"), Role.MEMBER, 0, "Artem"));
-        assertFalse(roles.effectHeld("others.prank", Role.MEMBER), "all or nothing");
+        assertFalse(roles.effectKinds(Role.MEMBER).contains("others.prank"), "all or nothing");
         Files.writeString(dir.resolve("kind-grants.json"),
                 "{\"effect:others.harm\":{\"role\":\"member\"},\"effect:code\":{\"role\":\"builder\"},\"effect:others.prank\":{\"role\":\"guest\"},\"effect:others.take\":{\"role\":\"member\"}}");
         Roles edited = new Roles(dir.resolve("roles.json"), now::get);
         assertEquals(java.util.Set.of("others.take"), edited.effectKinds(Role.BUILDER), "only what a click could give");
         assertTrue(edited.clearKey(Roles.EFFECT + "others.take"));
         assertTrue(edited.effectKinds(Role.ADMIN).isEmpty());
+    }
+
+    /** A hand-edited file: a row that gives nothing is passed over whatever its key, and a damaged one takes nothing from those before it. */
+    @Test
+    void aDamagedRowTakesNothingFromTheOthers(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        java.util.UUID ann = java.util.UUID.randomUUID(), bob = java.util.UUID.randomUUID();
+        java.nio.file.Path file = dir.resolve("roles.json");
+        java.nio.file.Files.writeString(file, "{\"Ann\": {\"role\": \"owner\"}, \"" + ann + "\": {\"role\": \"admin\"}, \"" + bob
+                + "\": {\"role\": \"builder\", \"until\": \"tomorrow\"}}");
+        Roles roles = new Roles(file, () -> 0);
+        assertEquals(Role.ADMIN, roles.of(ann));
+        assertNull(roles.of(bob));
     }
 }

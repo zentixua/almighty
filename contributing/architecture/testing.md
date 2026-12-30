@@ -54,7 +54,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   that waits starts over, once).
 - Idle time: unit `JobsTest` (what only waits looks every tick and is no work; waits count ticks), GameTest `GmIdleGameTests`
   (calls and a build between two ticks, every block in the journal's file after each turn, chunks that load late, nothing to
-  do, what keeps an empty server awake, a script beside a busy job). The GameTest server never sleeps, so they ask for turns themselves (`Ticks.idle`), nor pauses: that needs a real 26.x server.
+  do, what keeps an empty server awake, a script beside a busy job, an unload that waits does not hold a stopping server). The GameTest server never sleeps, so they ask for turns themselves (`Ticks.idle`), nor pauses: that needs a real 26.x server.
 - What makes a game slow: GameTest `GmProfileGameTests` over `src/slowmod`, a planted slow mod of its own; unit `ProfileTest`
   (which events, no file left), `DiagnoseInBoxTest` (as a program asks).
 - Unit tests (`src/test`): loopback HTTP bridge (per-agent callers, origin rule, lockout, long polls do not starve
@@ -64,7 +64,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   levers under `file` paths, annotations); `CatalogTest`: secret keys), script deadline (`ScriptsTest`: closure and object after execution, interrupting a run,
   a run that waits, a pause of the JVM, nested execution), a rule's time (`TimeBudgetTest`: work, waits and pauses), script threads (`ScriptThreadsTest`: game objects only in `gm.sync`, a stop reaches a spinning
   script, a stuck thread is abandoned and keeps its slot), what scripts read of classes that name missing ones
-  (`ScriptMetaClassesTest`), writes to the running world's region files (`LiveRegionsTest`), bot movement packets (`MovePacketsTest`).
+  (`ScriptMetaClassesTest`), writes to the running world's region files (`LiveRegionsTest`).
 - Eye view GameTest: `GmViewGameTests` (a map on a frame drawn as its picture, invisible frames too, oriented as
   vanilla draws it and turned by the frame's rotation; a frame with another item keeps its box).
 - Bot and vision GameTest: `GmBotGameTests`: sprinting, mining and building, chest, chat and whisper (14 messages

@@ -1,17 +1,11 @@
 package ua.zentix.almighty.knowledge;
 
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
+import ua.zentix.almighty.platform.DataFiles;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
-import java.util.stream.Collectors;
 
 /**
  * Notes for the agent that mods and datapacks ship: {@code data/<namespace>/almighty/notes/<name>.md} in the server's
@@ -57,25 +51,28 @@ public final class Notes {
 
     /** Notes in server data: one per path, the top pack wins; an empty file removes the note; mod notes need their mod. */
     public static List<Note> fromData(ResourceManager resources, java.util.function.Predicate<String> modLoaded) {
-        Map<ResourceLocation, Resource> found = new TreeMap<>(resources.listResources(DIR, file -> file.getPath().endsWith(EXT)));
         List<Note> out = new ArrayList<>();
-        found.forEach((file, resource) -> {
-            String path = file.getPath();
-            String name = path.substring(DIR.length() + 1, path.length() - EXT.length());
-            String mod = requiredMod(name);
-            if (mod != null && !modLoaded.test(mod)) return;
-            String id = file.withPath(name).toString();
-            String source = source(resource.sourcePackId());
-            try (BufferedReader reader = resource.openAsReader()) {
-                String text = reader.lines().collect(Collectors.joining("\n"));
-                if (text.isBlank()) return;
-                out.add(new Note(id, source, Frontmatter.parse(text), null));
-            } catch (IOException | RuntimeException e) {
-                // One unreadable note must not hide the others.
-                out.add(new Note(id, source, null, e.toString()));
+        // One unreadable note must not hide the others.
+        for (var f : DataFiles.packs(resources, DIR, EXT, (bad, e) -> {
+            if (served(bad, modLoaded)) out.add(new Note(id(bad), source(bad.pack()), null, e.toString()));
+        })) {
+            if (!served(f, modLoaded) || f.text().isBlank()) continue;
+            try {
+                out.add(new Note(id(f), source(f.pack()), Frontmatter.parse(f.text()), null));
+            } catch (RuntimeException e) {
+                out.add(new Note(id(f), source(f.pack()), null, e.toString()));
             }
-        });
+        }
         return out;
+    }
+
+    private static String id(DataFiles.DataFile f) {
+        return f.source().substring(0, f.source().indexOf(':') + 1) + f.name();
+    }
+
+    private static boolean served(DataFiles.DataFile f, java.util.function.Predicate<String> modLoaded) {
+        String mod = requiredMod(f.name());
+        return mod == null || modLoaded.test(mod);
     }
 
     /** NeoForge pack ids: {@code mod/<id>} or {@code mod:<id>} for mods, {@code file/<name>} for world datapacks. */

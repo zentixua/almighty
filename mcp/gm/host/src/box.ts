@@ -37,8 +37,7 @@ export interface Egress {
 }
 
 /** Makes a mind's folders (the runtime needs write grants to exist before launch) and returns them. */
-export function prepareDirs(stateDir: string, mind: string): MindDirs {
-  const d = mindDirs(stateDir, mind);
+export function prepareDirs(d: MindDirs): MindDirs {
   for (const p of [d.root, d.work, d.home, d.claude, d.tmp]) fs.mkdirSync(p, { recursive: true, mode: 0o700 });
   return d;
 }
@@ -129,7 +128,8 @@ export interface BoxStart {
   cfg: Config;
   /** `boxDenyRead`: the same list the probe checked. */
   denyRead: string[];
-  mind: string;
+  /** The mind's folders, made by its start. */
+  dirs: MindDirs;
   relayPort: number;
   /** The relay's key (`Relay.key`), and the name the box gets it under. */
   relayKey: string;
@@ -142,7 +142,7 @@ export interface BoxStart {
 /** A `spawnClaudeCodeProcess` that runs Claude Code inside the mind's box. */
 export function boxSpawner(b: BoxStart): (o: SpawnOptions) => SpawnedProcess {
   return (o: SpawnOptions) => {
-    const d = prepareDirs(b.cfg.state_dir, b.mind);
+    const d = b.dirs;
     const spec: BoxSpec = buildSpec({
       dirs: d, stateDir: b.cfg.state_dir, relayPort: b.relayPort, web: b.web, command: o.command, args: o.args,
       env: boxEnv(d, b.relayPort, b.relayKey, b.credential, o.env), denyRead: b.denyRead, readOnly: boxReadOnly(b.cfg),
@@ -227,7 +227,7 @@ function which(cmd: string): string | undefined {
 
 const INSTALL = 'install it (Debian, Ubuntu: sudo apt install bubblewrap socat ripgrep; without root: "Boxes" on the page Install the GM host)';
 
-/** Whether a box can be built here (FINAL §5): unprivileged user namespaces, bubblewrap, socat, ripgrep, then a
+/** Whether a box can be built here : unprivileged user namespaces, bubblewrap, socat, ripgrep, then a
  * canary box that must not read `secretFiles`, must not reach an unlisted loopback port, and must reach its relay. */
 export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> {
   const steps: ProbeStep[] = [];
@@ -269,7 +269,7 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
     await new Promise<void>(r => closed.listen(0, '127.0.0.1', () => r()));
     const relayPort = (stub.address() as net.AddressInfo).port;
     const otherPort = (closed.address() as net.AddressInfo).port;
-    const d = prepareDirs(dir, 'probe');
+    const d = prepareDirs(mindDirs(dir, 'probe'));
     const denyRead = boxDenyRead(cfg, secretFiles);
     const readOnly = boxReadOnly(cfg);
     // A folder outside what a box is given, and one entry the host sees in it: the canary must not see that entry.

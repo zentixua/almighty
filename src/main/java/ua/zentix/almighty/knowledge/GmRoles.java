@@ -80,11 +80,6 @@ public final class GmRoles {
                 body.toString()), null);
     }
 
-    /** The role as the first block of a request's context. */
-    public static String contextBlock(String role) {
-        return "Your role on this server (who you are; the base and the house norms come first):\n" + role;
-    }
-
     private static String read(String path) {
         try (InputStream in = GmRoles.class.getResourceAsStream(path)) {
             if (in == null) throw new IllegalStateException("missing from the jar: " + path);

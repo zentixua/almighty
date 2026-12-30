@@ -13,5 +13,5 @@ mc.options.gamma().value = 0.25;
 const jump = mc.options.keyJump, InputK = game('com.mojang.blaze3d.platform.InputConstants');
 jump.setKey(InputK.getKey('key.keyboard.j'));
 if (game.setting) try { mc.options.keySprint.setKeyModifierAndCode('CONTROL', InputK.getKey('key.keyboard.k')); } catch (e) { /* NeoForge's alone */ }
-mc.options.toggleModelPart('HAT', false);
+try { mc.options.toggleModelPart('HAT', false); } catch (e) { mc.options.setModelPart('HAT', false); } // its name before and from 26
 on('tick', () => {});

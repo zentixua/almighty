@@ -458,9 +458,21 @@ public final class GmGateGameTests {
             BlockPos at = h.absolutePos(new BlockPos(1, 2, 1));
             me.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
             near.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 4.5);
+            // At the other player: 26.x spawns players facing any way.
+            me.setYRot(0);
+            me.setYHeadRot(0);
+            me.setXRot(0);
             String t = ticket(h, gm, me, "where am I and what do I hold?");
             JsonObject own = gm.dispatch().invoke(GM, "player", params("{\"name\":\"SELF-me\",\"for\":\"%s\"}", t)).join().getAsJsonObject();
             check(own.has("inventory") && own.has("pos"), "the requester's own details: " + own);
+            check(!own.has("looking_at"), "another player under their crosshair is observe.players: " + own);
+            JsonObject whole = gm.dispatch().invoke(Caller.INTERNAL, "player", params("{\"name\":\"self-me\"}")).join().getAsJsonObject();
+            check(String.valueOf(whole.get("looking_at")).contains("self-near"), "who does hold it is told: " + whole);
+            GmGameTests.mind(gm, "self-mind");
+            var line = new ua.zentix.almighty.rules.Rules.Line(me.getUUID(), "self-me", 1, t, "who is this?", "gm",
+                    params("{\"dimension\":\"minecraft:overworld\",\"x\":1,\"y\":2,\"z\":3}"));
+            JsonObject place = gm.place(line, "self-mind");
+            check(place != null && place.has("x") && !place.has("looking_at"), "nor on their line to a mind: " + place);
             // The requester's own eyes (by name and by UUID), but another player beside them stays hidden: seeing
             // through someone's eyes reaches behind them and through walls, which is observe.players.
             for (JsonObject p : new JsonObject[] {params("{\"name\":\"self-me\",\"image\":false,\"for\":\"%s\"}", t),
@@ -475,6 +487,7 @@ public final class GmGateGameTests {
             check(allowed.toString().contains("almighty.observe.self") && !allowed.toString().contains("almighty.observe.players"),
                     "a guest's request: observe.self, not observe.players: " + allowed);
         } finally {
+            gm.minds().close("self-mind", "test");
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(me);
             h.getLevel().getServer().getPlayerList().remove(near);

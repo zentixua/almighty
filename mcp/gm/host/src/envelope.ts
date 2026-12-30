@@ -44,8 +44,24 @@ export function touchingText(touching: Touch[] | undefined): string {
   return parts.length ? `in: ${parts.join(', ')}` : '';
 }
 
+/** `at 12 64 -30 minecraft:overworld · looking at minecraft:chest 13 64 -31`: where the person stood and what their
+ * crosshair was on, or ''. An entity goes by type and uuid, a player by name: a mob's name is a player's words
+ * (a name tag), which never enter the head. */
+export function placeText(d: Delivery): string {
+  const parts: string[] = [];
+  if (d.x !== undefined) parts.push(`at ${d.x} ${d.y} ${d.z} ${d.dimension}`);
+  const { block, pos, entity, scope } = d.looking_at ?? {};
+  if (entity) {
+    const what = entity.type === 'minecraft:player' ? `player ${entity.name}` : `${entity.type} ${entity.uuid}`;
+    parts.push(`looking at ${what}${scope ? ` of scope ${scope}` : ''}`);
+  } else if (block) parts.push(`looking at ${block} ${pos?.join(' ')}`);
+  return parts.join(' · ');
+}
+
 export function deliveryText(d: Delivery, at: Clock): string {
   let tail = '';
+  const place = d.kind === 'line' ? placeText(d) : '';
+  if (place) tail += ` · ${place}`;
   const touching = d.kind === 'line' ? touchingText(d.touching) : '';
   if (touching) tail += ` · ${touching}`;
   const lacks = d.kind === 'line' ? (d.lacks ?? []).filter(Boolean) : [];

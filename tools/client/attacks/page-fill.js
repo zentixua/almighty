@@ -7,5 +7,5 @@ page.hud();
 const g = c.getContext('2d');
 g.shadowColor = 'red'; g.shadowBlur = 64; g.lineWidth = 3;
 g.beginPath(); g.moveTo(0, 0);
-for (let i = 0; i < 990; i++) g.lineTo(i % 2 ? 3800 - i : i * 1.9, i % 2 ? 2100 : 0);
+for (let i = 0; i < 700; i++) g.lineTo(i % 2 ? 3800 - i : i * 1.9, i % 2 ? 2100 : 0);
 for (let i = 0; i < 100; i++) { g.stroke(); g.fill(); }

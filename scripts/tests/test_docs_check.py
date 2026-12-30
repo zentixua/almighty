@@ -149,6 +149,10 @@ class Changelog(unittest.TestCase):
         self.assertNotIn("more)", dc.check_changelog(["src/main/A.java"], "")[0])
         self.assertIn("(and 1 more)", dc.check_changelog(["src/main/A.java", "src/main/B.java"], "")[0])
 
+    def test_only_a_pull_request_into_main_needs_its_line(self):
+        self.assertEqual(dc.check_changelog(["src/main/java/A.java"], "", "polish"), [])
+        self.assertTrue(dc.check_changelog(["src/main/java/A.java"], "", "main"))
+
     def test_changelog_none_and_other_files(self):
         self.assertEqual(dc.check_changelog(["src/main/java/A.java"], "Refactor.\n\nChangelog: none\n"), [])
         # The template's comment mentions the line without being it.

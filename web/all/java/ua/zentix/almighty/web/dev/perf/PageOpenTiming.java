@@ -66,7 +66,7 @@ public final class PageOpenTiming {
     /** Disabled traces are represented by null, avoiding per-frame diagnostic work. */
     public static PageOpenTiming start(String path, String source) {
         if (!Boolean.parseBoolean(System.getProperty("almighty.pageOpenTiming", "true"))) return null;
-        return new PageOpenTiming(path, source, System::nanoTime, line -> ApricityUI.LOGGER.info(line));
+        return new PageOpenTiming(path, source, System::nanoTime, line -> ApricityUI.LOGGER.debug(line));
     }
 
     PageOpenTiming(String path, String source, LongSupplier clock, Consumer<String> log) {

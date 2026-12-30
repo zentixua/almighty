@@ -49,15 +49,6 @@ public final class DocumentChanges implements DocumentStore.Listener {
         this.dir = dir;
         this.serverThread = serverThread;
         this.onServerThread = onServerThread;
-        // A crash between a document write and its change's end leaves a pointer list the rebuilt journal does not
-        // know; its id may be handed out again: the list goes now, never attached to a new change.
-        try {
-            synchronized (lock) {
-                prune();
-            }
-        } catch (IOException e) {
-            LOG.warn("Almighty documents: {}", e.toString());
-        }
     }
 
     /** A document a change wrote: its path under the world's directory ({@code world}) or the config root. */
@@ -71,7 +62,7 @@ public final class DocumentChanges implements DocumentStore.Listener {
      */
     public java.util.List<Doc> restricted(long id) throws IOException {
         java.util.List<Doc> out = new java.util.ArrayList<>();
-        Path list = dir.resolve(id + ".files.json");
+        Path list = dir.resolve(id + Journal.DOCUMENTS);
         if (!Files.isRegularFile(list)) return out;
         JsonArray all;
         synchronized (lock) {
@@ -104,7 +95,7 @@ public final class DocumentChanges implements DocumentStore.Listener {
      */
     public java.util.Map<String, Back> treeFiles(long id) throws IOException {
         java.util.Map<String, Back> out = new java.util.LinkedHashMap<>();
-        Path list = dir.resolve(id + ".files.json");
+        Path list = dir.resolve(id + Journal.DOCUMENTS);
         if (!Files.isRegularFile(list)) return out;
         JsonArray all;
         synchronized (lock) {
@@ -135,7 +126,7 @@ public final class DocumentChanges implements DocumentStore.Listener {
         try {
             synchronized (lock) {
                 boolean grew = change.start() >= 0;
-                Path list = dir.resolve(c.id + ".files.json");
+                Path list = dir.resolve(c.id + Journal.DOCUMENTS);
                 JsonArray all = read(list);
                 // The next step of the same document in the same change (a rule that keeps a client's data current): an undo goes
                 // from the last to the first, so the texts between are not kept, else each second's would stay for days.
@@ -199,7 +190,7 @@ public final class DocumentChanges implements DocumentStore.Listener {
 
     /** Whether change {@code id} wrote documents. */
     public boolean has(long id) {
-        return Files.isRegularFile(dir.resolve(id + ".files.json"));
+        return Files.isRegularFile(dir.resolve(id + Journal.DOCUMENTS));
     }
 
     /**
@@ -209,7 +200,7 @@ public final class DocumentChanges implements DocumentStore.Listener {
      * documents' reloaders (rules on the server thread: call it there).
      */
     public JsonObject revert(long id) throws IOException {
-        Path list = dir.resolve(id + ".files.json");
+        Path list = dir.resolve(id + Journal.DOCUMENTS);
         if (!Files.isRegularFile(list)) return null;
         JsonArray all;
         synchronized (lock) {
@@ -257,21 +248,14 @@ public final class DocumentChanges implements DocumentStore.Listener {
     }
 
     /**
-     * Drops the pointer lists of changes the journal no longer has, then the texts beside the documents that are past the
-     * journal's age and that no change of this world names. Those are every world's, and one that is not open cannot be asked: a map not played for longer than the age may still list
-     * a change whose text is gone, and its undo says so.
+     * Drops the texts beside the documents that are past the journal's age and that no change of this world names. They are
+     * every world's, and one that is not open cannot be asked: a map not played for longer than the age may still list a
+     * change whose text is gone, and its undo says so.
      */
     void cleanUp() {
         long oldest = System.currentTimeMillis() - journal.maxAge();
         java.util.Set<String> named = new java.util.HashSet<>();
-        try {
-            synchronized (lock) {
-                prune();
-            }
-        } catch (IOException e) {
-            LOG.warn("Almighty documents: old changes' lists not cleaned up: {}", e.toString());
-        }
-        try (DirectoryStream<Path> s = Files.newDirectoryStream(dir, "*.files.json")) {
+        try (DirectoryStream<Path> s = Files.newDirectoryStream(dir, "*" + Journal.DOCUMENTS)) {
             for (Path f : s) {
                 JsonArray all;
                 synchronized (lock) {
@@ -321,22 +305,6 @@ public final class DocumentChanges implements DocumentStore.Listener {
     private static String left(JsonObject own, JsonObject other) {
         if (own != null) return own.get("after").getAsString();
         return other.has("beside") ? other.get("beside").getAsString() : "";
-    }
-
-    /** Pointer lists of changes the journal no longer has go (their documents keep their own history). */
-    private void prune() throws IOException {
-        if (!Files.isDirectory(dir)) return;
-        try (DirectoryStream<Path> s = Files.newDirectoryStream(dir, "*.files.json")) {
-            for (Path f : s) {
-                String n = f.getFileName().toString();
-                try {
-                    long id = Long.parseLong(n.substring(0, n.indexOf('.')));
-                    if (journal.describe(id) == null) Files.deleteIfExists(f);
-                } catch (NumberFormatException ignored) {
-                    // Not ours.
-                }
-            }
-        }
     }
 
     private static JsonArray read(Path f) throws IOException {

@@ -15,6 +15,7 @@ import net.minecraft.world.level.material.MapColor;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.world.Dims;
+import ua.zentix.almighty.world.Rays;
 
 import java.util.List;
 import java.util.Locale;
@@ -70,11 +71,12 @@ public final class MapView extends View {
     protected void step(Budget budget) {
         running();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        Rays.Chunks chunks = new Rays.Chunks(level, 1);
         do {
             // Row -1 contains northern neighbors for shading the first row; a portion is up to UNIT columns.
             int z = z0 + row * step;
             for (int end = Math.min(width, col + UNIT); col < end; col++) {
-                int color = column(x0 + col * step, z, pos, col);
+                int color = column(chunks.at(x0 + col * step, z), x0 + col * step, z, pos, col);
                 if (row >= 0) png.set(col, row, color);
             }
             if (col < width) continue;
@@ -87,8 +89,7 @@ public final class MapView extends View {
     }
 
     /** Column color; height goes in {@code north[px]} for the next row (NaN means an unloaded chunk). */
-    private int column(int x, int z, BlockPos.MutableBlockPos pos, int px) {
-        LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+    private int column(LevelChunk chunk, int x, int z, BlockPos.MutableBlockPos pos, int px) {
         int py = Math.max(row, 0);
         if (chunk == null) {
             north[px] = Double.NaN;

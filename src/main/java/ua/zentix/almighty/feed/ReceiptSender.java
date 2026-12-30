@@ -9,9 +9,7 @@ import ua.zentix.almighty.platform.PlainText;
 import ua.zentix.almighty.policy.Confirmations;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Each request's one receipt ("Done for you: … [Undo]", or the agent's closing reply in its place), sent on the server
@@ -33,10 +31,10 @@ public final class ReceiptSender {
         Receipts receipts = gm.receipts();
         Journal journal = gm.journal();
         Inbox inbox = gm.inbox();
-        for (var done : receipts.due(this::jobState, id -> journal.describe(id) instanceof JsonObject m && m.has("open"), this::acted)) {
+        for (var done : receipts.due(this::jobState, gm.journal()::running, this::acted)) {
             if (done.calls().isEmpty()) {
                 if (ua.zentix.almighty.policy.Logins.player(gm.server(), done.player()) instanceof net.minecraft.server.level.ServerPlayer p) {
-                    p.sendSystemMessage(GmMessages.get("almighty.markup.failed", GmMessages.language(p)).copy().withStyle(net.minecraft.ChatFormatting.RED));
+                    p.sendSystemMessage(GmMessages.get("almighty.markup.failed", p).copy().withStyle(net.minecraft.ChatFormatting.RED));
                 }
                 continue;
             }
@@ -47,7 +45,7 @@ public final class ReceiptSender {
 
     /** Whether change {@code id} holds anything to undo, or a call under it did what the journal does not record. */
     private boolean acted(long id) {
-        return gm.journal().describe(id) != null || gm.effectDecisions().decided().acted(id);
+        return gm.journal().has(id) || gm.effectDecisions().decided().acted(id);
     }
 
     private Receipts.JobState jobState(long id) {
@@ -78,14 +76,8 @@ public final class ReceiptSender {
             }
         }
         // [Undo] (and /gm undo) reverts the whole request, newest change first, not just the last call's change.
-        List<Long> group = List.copyOf(changes);
-        for (long id : group) requestChanges.put(id, group);
-        // Kept in the journal's index too: [Undo] after a restart still reverts the whole request (E3.11).
-        journal.group(group);
-        for (var it = requestChanges.keySet().iterator(); requestChanges.size() > 4000 && it.hasNext(); ) {
-            it.next();
-            it.remove();
-        }
+        // In the journal's index, so after a restart too (E3.11).
+        journal.group(changes);
         return undoable;
     }
 
@@ -163,21 +155,12 @@ public final class ReceiptSender {
         gm.consistency().answered(done.ticket());
     }
 
-    /** Each change of a receipt's request → all of that request's undoable changes, newest first (bounded). */
-    private final Map<Long, List<Long>> requestChanges = new LinkedHashMap<>();
-
-    /** Tests: forget the request groups held in memory, as a restart does (the journal's index keeps them). */
-    public void forgetRequestGroups() {
-        requestChanges.clear();
-    }
-
     /**
      * The changes one undo of change {@code id} reverts, newest first: every undoable change of the request whose
      * receipt it was on, or the change alone. Server thread.
      */
     public List<Long> requestChanges(long id) {
-        List<Long> group = requestChanges.get(id);
-        if (group == null) group = gm.journal().groupOf(id);
+        List<Long> group = gm.journal().groupOf(id);
         return group == null || group.isEmpty() ? List.of(id) : group;
     }
 

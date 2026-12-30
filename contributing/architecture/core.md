@@ -15,7 +15,8 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   (lenient JSON field reads), `AtomicFiles` (every saved file, replaced whole), `PlainText` (code-point-safe clips,
   formatting and control characters out), `PacketText` (a string too long to send does not disconnect its readers: a
   packet of the game that fails in its codec for it alone is encoded again with vanilla's own `StringFallbackDataOutput`,
-  the string empty, and dropped where the client could not read that; other mods' packets are left alone), `Uuids` (a UUID or null). Only `neoforge/`, `fabric/` and `compat/` import a loader or another mod.
+  the string empty, and dropped where the client could not read that; other mods' packets are left alone), `Uuids` (a UUID or null), `DataFiles` (one folder in every pack and
+  the owner's beside it: effects, rights defaults, profiles, rules, notes; read again when they change). Only `neoforge/`, `fabric/` and `compat/` import a loader or another mod.
   `fabric/` is the same seam on Fabric: `AlmightyFabric` (Fabric API callbacks to the core; `SERVER_STOPPING` in an
   early phase, so GM tickets go first), `FabricConfig` (the same `almighty-common.toml` through NightConfig, bundled
   with Groovy as jar-in-jar; reloaded when the file changes, checked every 40 ticks), `FabricPlatform` (permission
@@ -54,8 +55,9 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   (#563). Entities are neither saved nor placed; the answer counts them. Below the owner a template's block data is left
   out (`data_left_out`), or a saved chest would copy its items.
 
-- `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), blocks as text
-  (`BlockText`), PNG without AWT (`Png`).
+- `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), eyes (`EyeView`), blocks as text
+  (`BlockText`) or, in a larger box, counted and found (`BlockCount`), PNG without AWT (`Png`). They read blocks through
+  `world/Rays.Chunks`, which asks for each chunk and section once a step.
 
 - Idle time (`Ticks.idle`, #823, #789): where the server would sleep until its next tick (`waitForTasks`, reached once its
   own tasks and chunk work are done; `mixin/MinecraftServerMixin`), waiting world calls, then jobs that have work, take a turn
@@ -63,6 +65,11 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   one portion of a job is not cut short). Nothing to do: the server sleeps. Each turn flushes the journal, since the next tick
   may save the chunks. The tick's share stays as it is: the floor on a server with no idle time. A paused single-player
   game stays still. Tests: `JobsTest`, `GmIdleGameTests`.
+- Stopping: `GmServer.stop` lets go of every chunk ticket while some of those chunks are still being generated. On 1.21.1
+  vanilla's unload queue could then hold the server thread for ever (an unload still queued for a chunk that came back and
+  that a neighbour's generation needs goes back at once, a stopping server always has time for the next one, and the generation waits for that very thread), so
+  each queued unload has one turn a tick (`mixin/ChunkMapMixin`; `GmIdleGameTests.anUnloadThatWaitsDoesNotHoldTheServer`).
+  26.1 waits for the chunk itself.
 - An empty 26.x server pauses itself: vanilla then neither ticks, unloads nor saves chunks. While the game master works
   (`GmServer.awake`: a call changed something, a job goes on, a call waits for ticks, chunks are held or still to be let go) the server does not count as empty,
   so it ticks, and pauses again `pause-when-empty-seconds` after the last work, saving the world as it does. A call that
@@ -85,7 +92,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   in turns (`bot/Turns`, #654): at most that budget plus one bot's tick per server tick (`TurnsTest`,
   `GmBotGameTests.botTicksStayWithinTheirBudget`). Owner limits (F9, design 3.5-3.6): the profile's `[limits]` per player (the
   agent's own: per agent) over a sliding 10 minutes, summed, below owner, charged with the hourly quotas in
-  `Gate.charge` (all or nothing, a `Usage.Need` per rate row with its window): `explosives` (`Effect.explosions`: summoned
+  `Charges.charge` (all or nothing, a `Usage.Need` per rate row with its window): `explosives` (`Effect.explosions`: summoned
   `#almighty:explosive`, or one per fork of a table's `world.explosive` command), `explosive_size` (the argument an
   effect table names, `{"kind": …, "size": "<argument>"}`), `blocks`, `summons`; over → 429 `limit` with `limit`,
   `used`, `needs`, `window_minutes`, `who_can_allow` (the owners) and `plain`, never a question; so does every 429 of an
@@ -93,13 +100,13 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   (G34, G56; a player's 3 waiting questions and 1000 in all are stability caps marked `hard`: "No right on this server
   allows it") (`Dispatch.ownerDefault`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`). Live caps
   (`EffectDecisions.liveCaps`, at decision time when a call or a rule's filled command summons living entities, by default
-  attributes, armor stands aside): `live_mobs` per requester (`Journal.summonTags`) and `live_mobs_area` per 4×4
+  attributes, armor stands aside): `live_mobs` per requester (`Journal.summonedBy`) and `live_mobs_area` per 4×4
   chunks around each command's own place and dimension (any GM summon tag), over loaded mobs with AI (scanned once
   per tick, again after a call that passed); NoAI ones (and `{NoAI:1b}` summons) do not count; over → 429 `limit`
   with `try`. Rules' filled commands are read into effects at each fire on a world with limits.
   One `how_much` column (E2.5): `[quotas]` (hourly, `bot_minutes` too), a plugin's per-player quotas and `max_level`,
   the profile's `[limits]` (10 minutes) and live caps are rows of the rights table (`rate` counter/n/window, `max`,
-  `live`), the most specific `who` per counter; `Gate.amounts` reads them for one subject, `Gate.chargeCounters`
+  `live`), a plugin's value above the rows of its counter; `Charges.amounts` reads them for one subject, `Charges.chargeCounters`
   charges every `rate` row (`Bots` charges its minutes there) and `liveCaps` reads the `live` ones. Tests: `UsageTest`, `LadderTest`,
   `EffectTableTest.sizeArgumentNamed`, GameTest `GmCapsGameTests`. Idempotency: `/rpc` body `key` (≤ 128 characters): the same agent's repeat of a call
   with effects within 10 minutes returns the first result (joining it if still running); the same key for a

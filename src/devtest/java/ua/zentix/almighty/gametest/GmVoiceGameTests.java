@@ -36,6 +36,7 @@ import java.util.UUID;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * The optional client part's channel (ui/UiProtocol) on a server: a player whose client lacks the channel is never
@@ -49,10 +50,6 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 @PrefixGameTestTemplate(false)
 public final class GmVoiceGameTests {
     private GmVoiceGameTests() {}
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     /** Records what the server would send to the listed players (the others: the loader's own answer). */
     private static final class Recording implements UiChannel.Transport {

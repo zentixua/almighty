@@ -12,7 +12,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -37,6 +36,7 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * #575: an undo keeps a summoned entity people changed since, whatever they did to it, and still removes one that only
@@ -48,10 +48,6 @@ public final class GmSummonGameTests {
     private GmSummonGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     /** One change that summons each named entity at {@code at}; by name, found by a tag of its own. */
     private static Map<String, Entity> summon(GameTestHelper h, GmServer gm, BlockPos at, Map<String, String> what, long[] change) throws Exception {
@@ -262,8 +258,7 @@ public final class GmSummonGameTests {
 
             // The list is on disk with the change, and no listing shows it.
             check(gm.journal().list(1000).toString().indexOf("\"named\"") < 0, "the list stays the server's");
-            gm.journal().saveIndex();
-            check(new Journal(h.getLevel().getServer().getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes")).summonedFor(guest, alex.getUUID()),
+            check(GmJournalGameTests.reopened(gm).summonedFor(guest, alex.getUUID()),
                     "after a restart too");
 
             check(GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(t, "kill " + bobs.getStringUUID())).status() != 200 && bobs.isAlive(),
@@ -307,7 +302,7 @@ public final class GmSummonGameTests {
         var newer = journal.begin("gm", "command", alex);
         newer.keep();
         newer.release();
-        journal.saveIndex();
+        journal.written();
         check(new Journal(dir).summonedFor(cow, alex), "listed while the change is kept");
         Thread.sleep(5);
         check(!new Journal(dir, 1L << 20, 1).summonedFor(cow, alex), "not once it is dropped by age");

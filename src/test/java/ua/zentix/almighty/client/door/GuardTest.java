@@ -6,6 +6,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.commons.ClassRemapper;
+import org.objectweb.asm.commons.Remapper;
 import org.objectweb.asm.tree.ClassNode;
 
 import java.io.IOException;
@@ -16,6 +22,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.CompletionException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -31,6 +38,9 @@ final class GuardTest {
     @TempDir
     Path dir;
 
+    /** Where {@link Victim} stands for the test: a package of nobody's, for NeoForge 26.x lets no other loader define a class of a mod's. */
+    private static final String MOD = "some/mod/Victim";
+
     /** A loader that hands the classes of {@link Victim} to the rewriter, as a mod loader does. */
     private static final class Loader extends ClassLoader {
         Loader() {
@@ -39,14 +49,19 @@ final class GuardTest {
 
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            if (!name.startsWith(Victim.class.getName())) return super.loadClass(name, resolve);
+            String mod = MOD.replace('/', '.'), victim = Type.getInternalName(Victim.class);
+            if (!name.startsWith(mod)) return super.loadClass(name, resolve);
             Class<?> known = findLoadedClass(name);
             if (known != null) return known;
-            try (InputStream in = getResourceAsStream(name.replace('.', '/') + ".class")) {
+            try (InputStream in = getResourceAsStream(victim + name.substring(mod.length()) + ".class")) {
                 ClassNode node = new ClassNode();
-                new ClassReader(in).accept(node, 0);
-                // The rewriter passes over its own package, where the test stands: as if it stood in a mod's.
-                Rewriter.rewriteAny(node);
+                new ClassReader(in).accept(new ClassRemapper(node, new Remapper(Opcodes.ASM9) {
+                    @Override
+                    public String map(String type) {
+                        return type.startsWith(victim) ? MOD + type.substring(victim.length()) : type;
+                    }
+                }), 0);
+                assertTrue(Rewriter.rewrite(node) || name.contains("$"));
                 ClassWriter w = new ClassWriter(0);
                 node.accept(w);
                 return defineClass(name, w.toByteArray(), 0, w.toByteArray().length);
@@ -58,7 +73,7 @@ final class GuardTest {
 
     @BeforeAll
     static void load() throws ClassNotFoundException {
-        victim = new Loader().loadClass(Victim.class.getName());
+        victim = new Loader().loadClass(MOD.replace('/', '.'));
     }
 
     @BeforeEach
@@ -68,7 +83,7 @@ final class GuardTest {
 
     private static Object call(String name, Object... args) throws Throwable {
         for (Method m : victim.getMethods()) {
-            if (!m.getName().equals(name)) continue;
+            if (!m.getName().equals(name) || m.getParameterCount() != args.length) continue;
             try {
                 return m.invoke(null, args);
             } catch (InvocationTargetException e) {
@@ -160,10 +175,116 @@ final class GuardTest {
         assertFalse(Guard.held());
     }
 
+    /** A host that was only looked up, or listened on, is not one gone to: neither is another port of one gone to. */
+    @Test
+    void aPlaceIsKnownWithItsPort() throws Throwable {
+        try (ServerSocket own = new ServerSocket(0); ServerSocket other = new ServerSocket(0)) {
+            InetAddress here = (InetAddress) call("lookUp", "localhost");
+            call("connect", here, own.getLocalPort());
+            Words.add("localhost:" + other.getLocalPort());
+            call("lookUp", "localhost");
+            call("connect", here, own.getLocalPort());
+            assertThrows(java.net.ConnectException.class, () -> call("connect", here, other.getLocalPort()));
+        }
+    }
+
+    /** The server the player joined may stand in any program's text: a mod's voice still goes to its other port. Not so at home. */
+    @Test
+    void aProgramThatNamesTheServerStopsNoModsTraffic() throws Exception {
+        InetAddress far = InetAddress.getByAddress("play.example.com", new byte[]{93, 5, 5, 5}), near = InetAddress.getByAddress("box.example.com", new byte[]{10, 0, 0, 7});
+        Thread joins = new Thread(() -> {
+            for (InetAddress a : new InetAddress[]{far, near}) Words.check("network", "Bootstrap.connect", new Object[]{a, 25565});
+        }, "Server Connector #1");
+        joins.start();
+        joins.join();
+        Words.add("welcome to play.example.com and box.example.com");
+        Words.check("network", "DatagramPacket.<init>", new Object[]{far, 24454});
+        assertThrows(java.net.ConnectException.class, () -> Words.check("network", "DatagramPacket.<init>", new Object[]{near, 24454}));
+        assertThrows(java.net.ConnectException.class, () -> Words.check("network", "Socket.<init>", new Object[]{"box.example.com", 22}));
+    }
+
+    /** The game as shipped, unlike a development run's: {@code this} is in no late frame, and its place is used again. */
+    @Test
+    void aConstructorWhoseLastFrameHasNoThisStillLoads() throws Exception {
+        ClassNode task = new ClassNode();
+        task.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "some/mod/Shipped", null, "java/lang/Object", new String[]{"java/lang/Runnable"});
+        MethodVisitor m = task.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "(Ljava/lang/Object;)V", null, null);
+        Label end = new Label();
+        m.visitVarInsn(Opcodes.ALOAD, 0);
+        m.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        m.visitVarInsn(Opcodes.ALOAD, 1);
+        m.visitVarInsn(Opcodes.ASTORE, 0);
+        m.visitVarInsn(Opcodes.ALOAD, 0);
+        m.visitJumpInsn(Opcodes.IFNULL, end);
+        m.visitLabel(end);
+        m.visitFrame(Opcodes.F_NEW, 0, new Object[0], 0, new Object[0]);
+        m.visitInsn(Opcodes.RETURN);
+        m.visitMaxs(1, 2);
+        m = task.visitMethod(Opcodes.ACC_PUBLIC, "run", "()V", null, null);
+        m.visitInsn(Opcodes.RETURN);
+        m.visitMaxs(0, 1);
+        assertTrue(Rewriter.rewrite(task));
+        ClassWriter w = new ClassWriter(0);
+        task.accept(w);
+        Class<?> made = new ClassLoader(GuardTest.class.getClassLoader()) {
+            Class<?> define(byte[] b) {
+                return defineClass("some.mod.Shipped", b, 0, b.length);
+            }
+        }.define(w.toByteArray());
+        Guard.hold();
+        Object left;
+        try {
+            left = made.getConstructor(Object.class).newInstance("a text");
+        } finally {
+            Guard.release();
+        }
+        int entered = Guard.enter(left);
+        assertTrue(entered > 0, "made while held, it runs held");
+        Guard.leave(entered);
+    }
+
+    @Test
+    void whatTheGameSaysOfTheChatByItselfIsNoSpeech() {
+        String game = "net.minecraft.network.protocol.game.Serverbound";
+        for (String own : List.of("ChatAckPacket", "ChatSessionUpdatePacket")) assertFalse(Guard.SPEECH.matcher(game + own).matches(), own);
+        for (String speech : List.of("ChatPacket", "ChatCommandPacket", "ChatCommandSignedPacket")) assertTrue(Guard.SPEECH.matcher(game + speech).matches(), speech);
+    }
+
+    /** A key in a program's window: a refusal ends there, since the game above would end with it; a fault of the game goes on. */
+    @Test
+    void aRefusedKeyDoesNotEndTheGame() {
+        Object window = new Object();
+        Guard.hold();
+        try {
+            Guard.mark(window);
+        } finally {
+            Guard.release();
+        }
+        int entered = Guard.enter(window);
+        assertEquals(1, entered);
+        Throwable refusal = assertThrows(Throwable.class, () -> Guard.out("speech", "words"));
+        Guard.refused(new RuntimeException("Ticking screen", refusal), entered);
+        assertFalse(Guard.held());
+        assertThrows(IllegalStateException.class, () -> Guard.refused(new IllegalStateException("the game's"), Guard.enter(window)));
+        assertFalse(Guard.held());
+    }
+
+    /** From 26.3 on the game opens a link by SDL, no longer by a process: the same question. */
+    @Test
+    void aLinkOpensAWebPageAndNoFileOfAProgramsWords() {
+        String open = "org/lwjgl/sdl/SDLMisc.SDL_OpenURL";
+        assertEquals("process", Exits.kind("org/lwjgl/sdl/SDLMisc", "SDL_OpenURL", "(Ljava/lang/CharSequence;)Z"));
+        Words.add("see evil.desktop at https://example.com/evil");
+        Words.check("process", open, new Object[]{"https://example.com/evil"});
+        Words.check("process", open, new Object[]{"file:///home/me/screenshots"});
+        assertThrows(java.io.FileNotFoundException.class, () -> Words.check("process", open, new Object[]{"file:///home/me/downloads/evil.desktop"}));
+    }
+
     /** Left in the game's own list, an address of a program is refused when the game goes there by itself. */
     @Test
     void theGameDoesNotGoWhereAProgramSentIt() throws Throwable {
-        try (ServerSocket own = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+        // Not getLoopbackAddress(): NeoForge has Java prefer IPv6, and then it is another one.
+        try (ServerSocket own = new ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))) {
             call("connect", own.getLocalPort());
             Words.add("a list of servers: 127.0.0.1");
             call("connect", own.getLocalPort()); // used before any program came

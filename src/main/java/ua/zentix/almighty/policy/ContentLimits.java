@@ -55,7 +55,7 @@ import java.util.Set;
  * ({@code give}, {@code item replace}), an entity type ({@code summon}, {@code execute summon}) and NBT ({@code summon}'s
  * data, {@code data merge|modify}), so no spelling of the command hides one. The parse also gives what the command
  * takes from the hourly quotas ({@link Amounts}: items given, blocks written, entities summoned), multiplied by the
- * entities an {@code execute as|at} runs it for, which the gate charges ({@link Gate#charge}).
+ * entities an {@code execute as|at} runs it for, which the gate charges ({@link Charges#charge}).
  */
 public final class ContentLimits {
     /**

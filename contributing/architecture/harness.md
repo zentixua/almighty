@@ -15,7 +15,7 @@ line on its own tools appended (not recorded, so a new brief or base applies at 
 auto memory off. **Boxes (issue #618):** each mind's whole Claude Code runs in a box of its own
 (`box.ts`, `box-run.ts`, `box-spec.ts`): Anthropic's sandbox runtime (bubblewrap: own mount, PID and network
 namespace, same uid, no root) as a library in one runner process per mind, started through the SDK's
-`spawnClaudeCodeProcess` in its own process group (ending the mind ends the box). Writable: `minds/<m>/{work,home,
+`spawnClaudeCodeProcess` in its own process group (ending the mind ends the box). Writable: `minds/<m>.<id>/{work,home,
 claude,tmp}` (`work` is the cwd, `claude` its `CLAUDE_CONFIG_DIR`); unreadable (`boxDenyRead`, the same list the
 probe's canary checks): `/` itself (`CLOSED_ROOT`: a box reads only what it is given, VISION Limits; game 07.12b:
 workers listed other servers' uploads under `/srv`. The runtime expands a `/` deny into the root's children at each box
@@ -58,11 +58,19 @@ its folder over `disk_mb` (allocated blocks): the box stops, a note to the mind 
 cleared once back under the cap; a folder still over it stops the box again only after growing by a tenth of the cap).
 No per-box process limit (the kernel counts per user; the unit's `TasksMax` bounds all boxes). The workspace is
 removed once the box's last process has ended after the mind closes; Claude Code's transcripts move to
-`transcripts/<mind>-<closed at>` in `state_dir` first and go after 30 days (the owner's `cleanupPeriodDays`). A line's `lacks`
+`transcripts/<mind>.<id>-<closed at>` in `state_dir` first and go after 30 days (the owner's `cleanupPeriodDays`). A line's `lacks`
 shows as `speaker lacks: …` in the envelope, with the mod's `allow` (who can give them) after it; a mind's own `allow`
 goes into its instruction where it lacks a power. The plugin is loaded by path without its own MCP server
 (`skipMcpDiscovery`), its skills and Claude Code's own, and its
-`worker` subagent (Opus at medium effort by default, background; the mind may pass `model` and `effort` per task). The `almighty` MCP server is `alwaysLoad` (deferred, its tools were
+`worker` subagent (Opus at medium effort by default, background; the mind may pass `model` and `effort` per task).
+**Long work leaves the conversation** (`HAND_OVER` in `mind.ts`): a line that comes in the middle of a model request is
+read when that request ends, and nothing in Claude Code reads it sooner and keeps the request:
+`now` drops the block being written (thinking or a tool's input; finished blocks and calls stay), a side question
+(`/btw`) can only talk, and `/subtask` is not there for the SDK. So the mind is told to hand work over before it plans it,
+to a `fork`: a subagent with the whole conversation, so starting one is a sentence. In the game of 29.12 (5,166 requests
+of the minds' own threads) 116 requests took over 20 s and 6 over a minute, mostly writing a script or a long `say`,
+and only 11 pieces of work were handed over, each to a `worker` with a brief of about 3,000 characters, which the mind
+writes with the line waiting. The `almighty` MCP server is `alwaysLoad` (deferred, its tools were
 looked up again after every compaction). A person's line is human input (`origin: human`); a note
 (rule, mind, timer, server, host) a declared scheduled run (`origin: task-notification / scheduled-trigger`,
 `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`). Both are `client_composed`: Claude Code reads no syntax of its own in their text (the host's `/compact` is not, being
@@ -100,7 +108,8 @@ file holds new turns and stops background tasks (`host.limit budget`); a provide
 Claude Code's first retry (`api_retry`) until the reset it names, else `model_limit_pause_s` or the next answered turn
 (`host.limit model_limit`); a refused account is `host.limit failed` at once. The owner's stand-ins answer for an overloaded or missing model
 (`fallbackModel` in `[claude_code]`, the owner's Claude Code settings: `claude-code.ts`). A new model, effort or token goes into the running session (`Mind.apply`), and after a bridge gap it gets a
-new connection (`Mind.reconnect`); once no call to the bridge runs; only a new brief, base or powers, or a cleared model, restart it. Auth is Claude Code's own (API key, `setup-token`, `claude auth login`); boxes need a
+new connection once it is idle (`Mind.reconnect`: Claude Code's calls reach a restarted server by themselves, but it
+reads the list of tools only when it connects); only a new brief, base or powers, or a cleared model, restart it. Auth is Claude Code's own (API key, `setup-token`, `claude auth login`); boxes need a
 credential in the host's environment for the relays to add (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `CLAUDE_CODE_OAUTH_TOKEN` from `setup-token`): a bare `claude auth login` or a cloud provider cannot be relayed, and boxes
 are then off. An optional local
@@ -148,3 +157,7 @@ again after a restart is counted apart), replies not from the stub, MSPT and the
 unsent or missing line, a double answer, a foreign reply, a host not on the stub, a mind failure the host told, a
 kicked bot, a killed host not started again, TPS below 18, or against the last release's gate file (`loadtest.json` on its release) a first
 answer p90 past 1.5 times plus 1 s or TPS lower by more than 1.
+
+`tools/perf/` (README) measures what the mod costs a server: one command plays fixed scenes on a real NeoForge 1.21.1
+server from a built jar (`tools/live`'s server, players and load gate; no model) and gives time and allocations per tick by
+package and the time of calls. A change made for speed shows its scene before and after in the PR.

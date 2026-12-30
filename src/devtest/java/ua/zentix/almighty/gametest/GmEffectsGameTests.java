@@ -5,7 +5,6 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -21,6 +20,8 @@ import java.util.UUID;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.xyz;
 
 /**
  * The effect reader (feedback F4): what a command does, read by the server from vanilla's parse with the source it
@@ -33,20 +34,12 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 public final class GmEffectsGameTests {
     private GmEffectsGameTests() {}
 
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
     /** The one effect of {@code command} as {@code who} asks it (their own source at level 2). */
     private static Effect read(GmServer gm, ServerPlayer who, String command) {
         CommandSourceStack source = Mc.withLevel(who.createCommandSourceStack(), 2);
         List<Effect> list = gm.effects().read(source, List.of(command), who.getUUID());
         check(list.size() == 1, "one effect for " + command);
         return list.get(0);
-    }
-
-    private static String xyz(BlockPos p) {
-        return p.getX() + " " + p.getY() + " " + p.getZ();
     }
 
     /**

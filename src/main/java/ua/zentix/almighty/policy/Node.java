@@ -1,21 +1,24 @@
 package ua.zentix.almighty.policy;
 
+import java.util.Arrays;
 import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
- * Capabilities as permission nodes (plan 4.3): {@code almighty.<id>}, registered with the server's permission API
+ * Capabilities as permission nodes: {@code almighty.<id>}, registered with the server's permission API
  * ({@link Nodes}), so a permission plugin (LuckPerms) can grant them; without one each answers from the role ladder
- * at its default role, which is data (E2.3, {@link #defaultRole}).
+ * at its default role, which is data ({@link #defaultRole}).
  */
 public enum Node {
     KNOWLEDGE("knowledge", "read files (the manual, the catalog, the game masters' files) and the event feed"),
-    // WP5: the game masters' file tree (memory, games, skills, notes, world facts); who reads and writes one file is its own list.
+    // The game masters' file tree (memory, games, skills, notes, world facts); who reads and writes one file is its own list.
     FILES_WRITE("files.write", "write, undo and purge the game masters' files (memory, games, skills, notes)"),
     OBSERVE_WORLD("observe.world", "look at the world: status, maps, views, blocks, entities, jobs"),
     OBSERVE_PLAYERS("observe.players", "look at other players: where they are and what they see"),
-    // C3: people's lines and what they were shown, beyond those delivered to the reader (events, player/<p> and to/<p>).
+    // People's lines and what they were shown, beyond those delivered to the reader (events, player/<p> and to/<p>).
     OBSERVE_LINES("observe.lines", "read people's lines to the game master and what they were shown, beyond the lines delivered to you"),
-    // F3: the requester's own state is theirs to read; only a ticket's own player maps here (MethodNodes.selfScoped).
+    // The requester's own state is theirs to read; only a ticket's own player maps here (MethodNodes.selfScoped).
     OBSERVE_SELF("observe.self", "look at the requester themself: status, position, inventory, view"),
     // #618: powers the GM host enforces, not bridge methods (Gate.powers: computed per mind like every right, sent to
     // the host as the mind's powers). A mind lends them to everyone it serves; drop takes them away.
@@ -26,7 +29,7 @@ public enum Node {
     BUILD("build", "build and undo own builds"),
     BOTS("bots", "bots in survival or adventure"),
     BOTS_ADMIN("bots.admin", "creative or spectator bots, client packets, skins"),
-    // Principle 7 (E10.2): bots are labelled. A bot that looks like a player (no marker, or the name or skin of a
+    // Principle 7: bots are labelled. A bot that looks like a player (no marker, or the name or skin of a
     // player this server knows) is a row the owner lifts; players see it lifted when they join.
     BOTS_DISGUISE("bots.disguise", "bots that look like players: without the marker, or with the name or skin of a player this server knows"),
     AREA("area", "keep areas loaded"),
@@ -36,7 +39,7 @@ public enum Node {
     // #851: what is kept for the server outlives the world its asker knows, as the norms do.
     RULES_SERVER("rules.server", "keep rules for the server, on every map (persist: \"server\")"),
     SCRIPTS_RUN("scripts.run", "run scripts the owner approved (script {name})"),
-    // gm-sessions WP3: a mind acts with its opener's rights minus what the opener drops; how many each may have open is
+    // A mind acts with its opener's rights minus what the opener drops; how many each may have open is
     // the minds.open row (RightsCompiler).
     MINDS("minds", "open, change and close minds: separate game master sessions with the opener's rights minus what it drops"),
     UNDO_ANY("undo.any", "undo changes, cancel jobs, stop or pause scopes, close minds and remove bots and rules made for others"),
@@ -46,17 +49,17 @@ public enum Node {
     POLICY("policy", "read and propose changes to Almighty's own files (friction follows who asked)"),
     COMMAND("command", "run commands and functions with the requester's own permission level"),
     ENGINE("engine", "scripts and rules with scripts (code in the server JVM)"),
-    // E2.3 (AUDIT P6.2): allowing the agent's own policy and role changes is its own right, apart from writing code.
+    // Allowing the agent's own policy and role changes is its own right, apart from writing code.
     POLICY_APPROVE("policy.approve", "allow the game master's own changes to Almighty's policy and roles"),
-    // E6.6: resource packs on players (what everyone sees and hears); a required one disconnects a player who declines.
+    // Resource packs on players (what everyone sees and hears); a required one disconnects a player who declines.
     PACKS("packs", "put resource packs on players (optional ones: a player may decline)"),
     PACKS_REQUIRED("packs.required", "put required resource packs on players (declining one disconnects them)"),
     // The client part's programs: what they may do there is the client's own guard; whose client is the row.
     CLIENT("client", "run programs on other players' clients (those with the client part): their screens, settings and view"),
     CLIENT_SELF("client.self", "run programs on the asking player's own client"),
-    // E6.3, ADR-8: a datapack's functions run on the server every tick at level 2, so writing one is code-equivalent.
+    // A datapack's functions run on the server every tick at level 2, so writing one is code-equivalent.
     PACKS_WRITE("packs.write", "write the game master's datapacks (their functions run on the server at level 2)"),
-    // E4.5 (principle 6): who may change which of Almighty's files is a row of the same table; all owner by default.
+    // Who may change which of Almighty's files is a row of the same table; all owner by default.
     // A request holding one writes that area through file; the agent unasked keeps its friction (ConfigFiles).
     FILE_POLICY("file.policy", "ask for policy.toml changes (one that grants still waits for the owner's approval)"),
     FILE_WORLD("file.world", "choose the profile, world.toml (one that grants still waits for the owner's click)"),
@@ -67,17 +70,38 @@ public enum Node {
     // A player's own right, not an agent's: the client part's voice to the game master (the owner's speech minutes).
     VOICE("voice", "speak to the game master by voice (the owner's speech-to-text minutes)");
 
+    /** What the rights table's kinds of nodes start with, beside the effect kinds. */
+    public static final String KIND = "node:";
+    private static final Map<String, Node> BY_KIND = Arrays.stream(values()).collect(Collectors.toUnmodifiableMap(Node::kind, n -> n));
+
     private final String id;
+    private final String kind;
     private final String description;
 
     Node(String id, String description) {
         this.id = id;
+        this.kind = KIND + id;
         this.description = description;
+    }
+
+    /** The node of this {@link #id}, or null. */
+    public static Node byId(String id) {
+        return BY_KIND.get(KIND + id);
+    }
+
+    /** The node of this {@link #kind}, or null (an effect kind, no such node). */
+    public static Node byKind(String kind) {
+        return BY_KIND.get(kind);
     }
 
     /** The node's name after {@code almighty.}. */
     public String id() {
         return id;
+    }
+
+    /** Its key in the rights table: {@code node:<id>}. */
+    public String kind() {
+        return kind;
     }
 
     /** The node as LuckPerms and the permission API see it. */
@@ -91,8 +115,8 @@ public enum Node {
     }
 
     /**
-     * The lowest role that holds this node by default: a rights-table row from data (E2.3,
-     * {@code data/almighty/almighty/rights/methods.json}, changed by datapacks and the owner's
+     * The lowest role that holds this node by default: a rights-table row from data
+     * ({@code data/almighty/almighty/rights/methods.json}, changed by datapacks and the owner's
      * {@code config/almighty/rights/}; {@link ua.zentix.almighty.policy.rights.MethodDefaults}).
      */
     public Role defaultRole() {

@@ -145,7 +145,7 @@ test('the base note is read without its front matter', async () => {
   assert.equal(stripFrontMatter('Almighty is…'), 'Almighty is…');
 });
 
-test('a person\'s in: is sent again only when it changed; speaker lacks stays on every line (06.12 P4)', () => {
+test('a person\'s in: is sent again only when it changed; speaker lacks stays on every line', () => {
   const at = clock('UTC');
   const said = new Map<string, string>();
   const line = (delivery: string, extra: object = {}) => ({ kind: 'line' as const, mind: 'm', delivery, time: 0, text: 'hi',

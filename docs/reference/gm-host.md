@@ -112,7 +112,7 @@ environment. Those for models, requests and limits reach boxed minds as well. Th
 
 | What | How |
 |---|---|
-| One model for the background `worker` (Opus by default) and every other helper | `CLAUDE_CODE_SUBAGENT_MODEL` together with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
+| One model for the background `worker` (Opus by default) and every other helper; a fork of a mind keeps the mind's | `CLAUDE_CODE_SUBAGENT_MODEL` together with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
 | Another effort (`medium`) or compaction size (120,000 tokens) for the `worker` | Copy the plugin, change `agents/worker.md` in the copy and name the copy in `plugin_dir`; an update of the host does not touch it |
 | Limits on helpers at once, turns, retries, answer length | `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`, `CLAUDE_CODE_MAX_TURNS`, `CLAUDE_CODE_MAX_RETRIES`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` |
 | A written task list for long work, off on newer models | `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` |

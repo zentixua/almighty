@@ -15,7 +15,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
 /**
- * The {@code gm} variable of a {@code script} call (P2, 06.12 review), which runs on its own thread ({@link ScriptWorkers}).
+ * The {@code gm} variable of a {@code script} call, which runs on its own thread ({@link ScriptWorkers}).
  * Its world access is your tools (and the bridge methods no tool reaches): {@link #call} goes through
  * {@code Dispatch.invoke} as the script's caller,
  * so each call meets the gate, deny list, pause and audit, runs on the server thread within the per-tick budget
@@ -89,7 +89,7 @@ public final class ScriptCalls {
     /**
      * Call a tool as the script's caller, with the arguments your tools take: {@code gm.call('area', [action: 'prepare',
      * start: [0, 0], end: [64, 64]])}, {@code gm.call('rule', [action: 'list'])}. A tool's name is routed as
-     * the MCP endpoint and chat buttons route it ({@code Tools.route}, its argument checks; game 07.12b A: 106 failed
+     * the MCP endpoint and chat buttons route it ({@code Tools.route}, its argument checks; 106 failed
      * calls of scripts written with the tools' names and arguments); a name that is no tool is a bridge method by its
      * own name and parameters ({@code gm.call('ships')}, {@code players}, {@code changes}). The result as plain data; a
      * refusal, a wrong argument or an error throws {@link CallError} (status, code, details).
@@ -152,7 +152,7 @@ public final class ScriptCalls {
     }
 
     /**
-     * Groovy's hook for a method {@code gm} does not have (game 07.12: {@code gm.ships()}, which a rule's {@code gm}
+     * Groovy's hook for a method {@code gm} does not have ({@code gm.ships()}, which a rule's {@code gm}
      * has): the error names the form a script may use, the tool or method through {@link #call}, instead of a bare
      * {@code MissingMethodException}.
      */

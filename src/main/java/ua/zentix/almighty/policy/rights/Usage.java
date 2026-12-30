@@ -8,7 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 /**
- * What each subject used of the table's {@code rate} rows (the {@code how_much} column, E2.5): sliding windows per
+ * What each subject used of the table's {@code rate} rows (the {@code how_much} column): sliding windows per
  * subject, counter and window. State only: whether a call fits is the row's ({@link RightsTable.HowMuch#fits}), and a
  * call is charged all or nothing, before its work runs. Thread-safe.
  */
@@ -65,6 +65,10 @@ public final class Usage {
             d.addLast(new Use(now, amount));
             return d;
         });
+    }
+
+    public synchronized void clear() {
+        uses.clear();
     }
 
     /** Forget windows with nothing in the last hour. */

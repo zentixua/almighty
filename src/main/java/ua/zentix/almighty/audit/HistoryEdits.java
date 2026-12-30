@@ -27,8 +27,8 @@ final class HistoryEdits extends LeasedRows {
     private int conflicts, notLoaded;
 
     HistoryEdits(GmServer gm, ServerLevel level, Journal.Change change, List<BuildJob> blocks, List<JournalFiles.Edited> edits,
-                 List<List<Integer>> pieces, Map<Long, Integer> left) {
-        super("revert", gm, level, blocks, pieces);
+                 Map<Long, Integer> left) {
+        super("revert", gm, level, blocks, RevertPieces.of(edits.size(), i -> edits.get(i).pos()));
         this.change = change;
         this.edits = edits;
         this.left = left == null ? Map.of() : left;

@@ -1,15 +1,16 @@
 package ua.zentix.almighty.mcp;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import ua.zentix.almighty.bridge.Bridge;
 import ua.zentix.almighty.documents.FileTree;
 import ua.zentix.almighty.packs.DataPacks;
 
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -24,19 +25,20 @@ import java.util.Map;
  * result over its budget keeps its shape: the largest array keeps as many leading items as fit (the largest string
  * is cut where no array is), repeatedly, and the cut is said in the JSON ({@code truncated}, on an object) and in a
  * plain line after it, with the call that reads the rest. {@code events} keeps its cursor true: {@code next} becomes
- * the last kept event's seq, so reading on from it misses nothing. Pure.
+ * the last kept event's seq, so reading on from it misses nothing (a page of the latest events keeps its end instead).
+ * Pure.
  */
 public final class ResultBudget {
-    /** Serialised results: compact, as the model reads them. */
-    public static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     /** Characters of a result's JSON when a tool sets no budget of its own (about 5,000 tokens). */
     static final int DEFAULT = 20_000;
     /** The largest budget any tool may have, about 20,000 tokens: under Claude Code's 25,000-token cap, which holds for
      * every tool that declares no size of its own ({@link Tools#LONG_RESULTS}). */
     static final int MAX = 80_000;
-    /** Budgets by bridge method, where the default is too small for the work (a box read to build from, a note). */
-    static final Map<String, Integer> BUDGETS = Map.of("blocks", 60_000, "file", 30_000, "events", 30_000, "history", 40_000, "rules", 30_000,
-            "pack", 60_000, "client", 60_000);
+    /** Budgets by bridge method, where the default is too small for the work (a box read to build from, a note), or too
+     * large for its use (game 29.12: 16 pages of events filled 30,000 characters and were a third of all that events cost,
+     * only 2 were read on; a list of 50 finished jobs was more than half of what jobs cost). */
+    static final Map<String, Integer> BUDGETS = Map.of("blocks", 60_000, "file", 30_000, "history", 40_000, "rules", 30_000,
+            "pack", 60_000, "client", 60_000, "events", 12_000, "jobs", 3_000);
     /** How to read what a cut left out, by bridge method; others get {@link #NARROW}. */
     static final Map<String, String> REST = Map.of(
             "events", "read on with events {after: next} (next is the last event shown)",
@@ -45,7 +47,7 @@ public final class ResultBudget {
             "entities", "narrow it: type, a smaller radius or box, or limit",
             "client", "in a script gm.call('file', [action: 'read', path: 'client/<name>']) reads it whole",
             "file", "file list a deeper path, or file search {path, query}",
-            "jobs", "job {id} reads one job",
+            "jobs", "job {id} reads one job, scope {action: \"list\"} names every running one",
             "pack", "in a script gm.call('file', [action: 'read', path: 'packs/<name>']) reads it whole; writing with keep: true needs no read",
             "rules", "rule {action: \"list\", query} lists the rules whose name holds query",
             "status", "status {detail: [one section]} reads one part");
@@ -64,18 +66,53 @@ public final class ResultBudget {
     }
 
     /**
-     * A result within its budget: the result as kept (the summary line is made from it, so it names the kept cursor and
-     * counts), its JSON text, and the plain line saying what was cut and how to read it (or null).
+     * A result within its budget: the result as kept (a page's summary line is made from it, so it names the kept cursor and
+     * counts; a list's from the whole list), its JSON text, and the plain line saying what was cut and how to read it (or null).
      */
     record Fitted(JsonElement result, String json, String note) {}
 
     static Fitted fit(String method, JsonElement result) {
-        String json = GSON.toJson(result);
+        Fitted f = within(method, result);
+        if (!method.equals("events") || !(f.result() instanceof JsonObject page) || !(page.get("events") instanceof JsonArray)) return f;
+        JsonObject once = page.deepCopy();
+        if (sayPeopleOnce(once.getAsJsonArray("events"))) once.addProperty(SAID_ONCE, true);
+        return new Fitted(once, bounded(Bridge.GSON.toJson(once), budget(method)), f.note());
+    }
+
+    /** What says who a player is, on every event of theirs. */
+    private static final List<String> PERSON = List.of("source", "uuid", "verified", "lang");
+
+    /** Set on a page some of whose events leave out {@link #PERSON}: the summary line then says how to read them. */
+    static final String SAID_ONCE = "people_once";
+
+    /** An event leaves out who its player is where the last one of its type by the same player says just that; whether any does. */
+    private static boolean sayPeopleOnce(JsonArray events) {
+        boolean any = false;
+        Map<String, JsonObject> said = new HashMap<>();
+        for (JsonElement e : events) {
+            if (!(e instanceof JsonObject event) || !event.has("player")) continue;
+            JsonObject who = new JsonObject();
+            for (String k : PERSON) if (event.has(k)) who.add(k, event.get(k));
+            if (who.equals(said.put(event.get("type") + " " + event.get("player"), who)) && !who.isEmpty()) {
+                PERSON.forEach(event::remove);
+                any = true;
+            }
+        }
+        return any;
+    }
+
+    /** The text itself is cut where cutting its parts was not enough. */
+    private static String bounded(String json, int budget) {
+        return json.length() > budget ? json.substring(0, budget) + "…" : json;
+    }
+
+    private static Fitted within(String method, JsonElement result) {
+        String json = Bridge.GSON.toJson(result);
         int budget = budget(method);
         if (json.length() <= budget) return new Fitted(result, json, null);
         // A file's text comes whole: a cut text written back with its version would lose its end.
         if (wholeFile(method, result)) return json.length() <= WHOLE_FILE ? new Fitted(result, json, null) : longFile((JsonObject) result, json.length());
-        return cut(method, result.deepCopy(), json.length(), budget, new StringBuilder(), REST.getOrDefault(method, NARROW));
+        return cut(method, result.deepCopy(), json.length(), budget, new StringBuilder(), newest(result) ? "name fewer streams, or read on from a cursor with events {after}" : REST.getOrDefault(method, NARROW));
     }
 
     /**
@@ -111,7 +148,7 @@ public final class ResultBudget {
             if (end < text.length() && Character.isHighSurrogate(text.charAt(end - 1))) end--;
             r.addProperty("text", text.substring(0, end));
             r.addProperty("next_offset", start + end);
-            json = GSON.toJson(r);
+            json = Bridge.GSON.toJson(r);
             if (json.length() <= WHOLE_FILE) break;
             end = end * 3 / 4;
         }
@@ -138,11 +175,11 @@ public final class ResultBudget {
 
     /** {@code r} (changed in place) within {@code budget}: {@code cut} says what is gone already, {@code rest} how to read it. */
     private static Fitted cut(String method, JsonElement r, int whole, int budget, StringBuilder cut, String rest) {
-        for (int i = 0; i < MAX_CUTS && GSON.toJson(r).length() > budget; i++) {
+        for (int i = 0; i < MAX_CUTS && Bridge.GSON.toJson(r).length() > budget; i++) {
             Largest big = largest(r, null, null, -1, null);
             if (big == null || !shrink(r, big, budget, cut)) break;
         }
-        if (method.equals("events")) keepCursor(r);
+        if (method.equals("events") && !newest(r)) keepCursor(r);
         String note = "Truncated to " + budget + " of " + whole + " characters (" + cut + "); for the rest: " + rest + ".";
         if (r instanceof JsonObject o) {
             JsonObject t = new JsonObject();
@@ -150,9 +187,8 @@ public final class ResultBudget {
             t.addProperty("rest", rest);
             o.add("truncated", t);
         }
-        String json = GSON.toJson(r);
-        // Still over (a result of many mid-sized parts): the text itself is cut; the note says so.
-        if (json.length() > budget) json = json.substring(0, budget) + "…";
+        // A result of many mid-sized parts may still be over; the note says so.
+        String json = bounded(Bridge.GSON.toJson(r), budget);
         return new Fitted(r, json, note);
     }
 
@@ -167,7 +203,7 @@ public final class ResultBudget {
         Largest best = null;
         // An array of one item is no candidate: the cut goes inside that item.
         if (parent != null && ((e.isJsonArray() && e.getAsJsonArray().size() > 1) || (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()))) {
-            best = new Largest(parent, key, index, GSON.toJson(e).length(), path);
+            best = new Largest(parent, key, index, Bridge.GSON.toJson(e).length(), path);
         }
         if (e instanceof JsonObject o) {
             for (Map.Entry<String, JsonElement> m : o.entrySet()) {
@@ -181,8 +217,8 @@ public final class ResultBudget {
             }
         }
         // A top-level array is cut as itself.
-        if (parent == null && e.isJsonArray() && e.getAsJsonArray().size() > 1 && (best == null || best.size() * 2 < GSON.toJson(e).length())) {
-            best = new Largest(null, null, -1, GSON.toJson(e).length(), "result");
+        if (parent == null && e.isJsonArray() && e.getAsJsonArray().size() > 1 && (best == null || best.size() * 2 < Bridge.GSON.toJson(e).length())) {
+            best = new Largest(null, null, -1, Bridge.GSON.toJson(e).length(), "result");
         }
         return best;
     }
@@ -191,20 +227,22 @@ public final class ResultBudget {
     private static boolean shrink(JsonElement root, Largest big, int budget, StringBuilder cut) {
         JsonElement target = big.parent() == null ? root : big.key() != null ? ((JsonObject) big.parent()).get(big.key())
                 : ((JsonArray) big.parent()).get(big.index());
-        int over = GSON.toJson(root).length() - budget;
+        int over = Bridge.GSON.toJson(root).length() - budget;
         if (target instanceof JsonArray a) {
             int n = a.size();
             if (n <= 1) return false;
+            boolean newest = newest(root) && a == ((JsonObject) root).get("events");
             int lo = 1, hi = n - 1;
             JsonArray all = a.deepCopy();
             while (lo < hi) {
                 int mid = (lo + hi + 1) / 2;
-                keep(a, all, mid);
-                if (GSON.toJson(root).length() <= budget - 200) lo = mid;
+                keep(a, all, mid, newest);
+                if (Bridge.GSON.toJson(root).length() <= budget - 200) lo = mid;
                 else hi = mid - 1;
             }
-            keep(a, all, lo);
-            note(cut, big.path() + ": " + lo + " of " + n + " items");
+            keep(a, all, newest ? n : lo, newest);
+            if (newest) leaveOutEarlier((JsonObject) root, a, n - lo);
+            note(cut, big.path() + ": " + (newest ? "the last " : "") + lo + " of " + n + " items");
             return true;
         }
         String s = target.getAsString();
@@ -217,14 +255,36 @@ public final class ResultBudget {
         return true;
     }
 
-    private static void keep(JsonArray a, JsonArray all, int count) {
-        while (a.size() > 0) a.remove(a.size() - 1);
-        for (int i = 0; i < count; i++) a.add(all.get(i));
+    /** {@code count} items of {@code all}: the first ones, or the last ones of a page that is the newest anyway. */
+    private static void keep(JsonArray a, JsonArray all, int count, boolean newest) {
+        a.asList().clear();
+        int from = newest ? all.size() - count : 0;
+        for (int i = from; i < from + count; i++) a.add(all.get(i));
     }
 
     private static void note(StringBuilder cut, String what) {
         if (!cut.isEmpty()) cut.append("; ");
         cut.append(what);
+    }
+
+    /** A page of the latest events (read without a cursor): what a cut leaves out is its oldest part, counted in {@code earlier}. */
+    private static boolean newest(JsonElement r) {
+        return r instanceof JsonObject page && page.has("earlier") && page.get("events") instanceof JsonArray;
+    }
+
+    /** On a page of the latest events: the cursor from which the first left-out line to the game master is read. */
+    public static final String LINES_AFTER = "earlier_lines_after";
+
+    /** Take the {@code count} oldest events off a page of the latest ones: counted, and a line to the game master among them never silently. */
+    public static void leaveOutEarlier(JsonObject page, JsonArray events, int count) {
+        List<JsonElement> left = events.asList().subList(0, count);
+        for (JsonElement e : left) {
+            if (page.has(LINES_AFTER)) break;
+            JsonObject o = e.getAsJsonObject();
+            if (o.get("addressed") instanceof JsonPrimitive p && p.getAsBoolean()) page.addProperty(LINES_AFTER, o.get("seq").getAsLong() - 1);
+        }
+        page.addProperty("earlier", page.get("earlier").getAsInt() + count);
+        left.clear();
     }
 
     /** A cut page of events: {@code next} is the last kept event's seq, so reading on from it misses nothing. */

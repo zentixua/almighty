@@ -1058,7 +1058,7 @@ public final class GmServer {
     }
 
     static boolean loopback(String host) {
-        return ua.zentix.almighty.mcp.signin.SignIn.loopback(host);
+        return Bridge.loopback(host);
     }
 
     /**

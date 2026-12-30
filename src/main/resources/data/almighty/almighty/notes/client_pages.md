@@ -31,4 +31,4 @@ All of it is there as globals; there is nothing to import.
 - **Size:** the page covers the screen and is at least 640 by 480 pixels, more on most.
 - **Cost:** `opacity` and CSS filters draw the whole screen once more: use a paler colour (at
   most 6 such elements deep and 64 in all). Nest flex boxes at most about ten deep. A page holds 5000 elements and canvases of 3840 by 2160
-  pixels together; one that holds the game over a second ends, with the reason in `ended`.
+  pixels together, whose paths hold 1000 lines each; one that holds the game over a second ends, with the reason in `ended`.

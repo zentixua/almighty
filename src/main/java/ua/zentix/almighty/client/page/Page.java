@@ -5,6 +5,7 @@ import ua.zentix.almighty.client.program.Box;
 import ua.zentix.almighty.client.program.BoxFunction;
 import ua.zentix.almighty.client.program.BoxPart;
 import ua.zentix.almighty.web.init.Document;
+import ua.zentix.almighty.web.layout.LayoutClock;
 import ua.zentix.almighty.web.world.WorldWindow;
 
 import java.io.IOException;
@@ -55,6 +56,17 @@ public final class Page implements BoxPart {
 
     @Override
     public Object call(String op, List<Object> args) throws IOException {
+        try {
+            return called(op, args);
+        } catch (OutOfMemoryError e) {
+            // The game lives on: the page goes, with all it holds.
+            if (tree != null) LayoutClock.end(tree.document);
+            fault("error: no memory for the page");
+            throw new IllegalStateException("no memory for the page", e);
+        }
+    }
+
+    private Object called(String op, List<Object> args) throws IOException {
         switch (op) {
             case "dom" -> tree().apply((String) args.get(0));
             case "show" -> show((String) args.get(0), args.get(1) instanceof Map<?, ?> m ? m : Map.of(), (BoxFunction) args.get(2));

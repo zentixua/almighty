@@ -10,7 +10,7 @@ import java.util.function.BiConsumer;
  * throws there is that page's fault, not the game's end, and the time it takes is that page's.
  */
 public final class PageGuard {
-    /** Layers of a page's frame, each as large as the window: nested, and in all. */
+    /** Elements of a page's frame drawn into a layer as large as the window: nested, and in all. */
     static final int MAX_DEEP = 6, MAX_LAYERS = 64;
     /** Who ends the page. */
     public static volatile BiConsumer<Document, Throwable> fault = (d, e) -> {};

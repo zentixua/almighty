@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -132,6 +133,8 @@ public final class FileTree {
     private String worldId;
     private final boolean unmoved;
     private final Object lock = new Object();
+    /** The files at the last count and those written since; -1: not counted yet ({@link #full}). */
+    private final AtomicInteger counted = new AtomicInteger(-1);
     private volatile Tables tables;
     private volatile Supplier<List<Manual>> manual = List::of;
     private volatile Catalog catalog;
@@ -722,8 +725,8 @@ public final class FileTree {
         boolean removed, metaChanged;
         DocumentStore.Result r;
         DocumentStore store = store(path);
-        // Counted before the lock, which the server thread may wait for: the count walks both trees.
-        int files = !text.isEmpty() && !store.holds(doc(path)) ? count() : 0;
+        // Asked before the lock, which the server thread may wait for: a count walks both trees.
+        boolean full = !text.isEmpty() && !store.holds(doc(path)) && full();
         synchronized (lock) {
             FileAccess.Meta was = standing(path);
             meta = meta(path);
@@ -768,7 +771,7 @@ public final class FileTree {
             }
             String why = check(path, text);
             if (why != null) throw RpcException.badRequest(why);
-            if (!exists && !text.isEmpty() && files >= maxFiles.getAsInt()) {
+            if (!exists && full) {
                 int max = maxFiles.getAsInt();
                 throw new RpcException(429, "limit", "The game masters already keep " + max + " files ([defaults] max_files in policy.toml, the owner's): "
                         + "merge or remove some first").detail("limit", new JsonPrimitive(max));
@@ -819,6 +822,7 @@ public final class FileTree {
                 throw RpcException.conflict(e.getMessage()).detail("version", version(store.read(doc(path))));
             }
             removed = text.isEmpty();
+            if (!exists && !removed) counted.incrementAndGet();
             version = removed ? NEW : r.after().substring(0, VERSION_CHARS);
         }
         JsonObject out = new JsonObject();
@@ -1020,8 +1024,14 @@ public final class FileTree {
         return !HALF.matcher(rel).find();
     }
 
-    private int count() throws IOException {
-        return files("").size();
+    /**
+     * Whether the tree holds as many files as it may. Counted by a walk once, then the files written since are added, not on
+     * the tick of every rule that makes one (14 ms beside 2,000 files); a refusal rests on a new count, since some have gone.
+     */
+    private boolean full() throws IOException {
+        int max = maxFiles.getAsInt();
+        if (counted.get() < 0 || counted.get() >= max) counted.set(files("").size());
+        return counted.get() >= max;
     }
 
     /** The first line a list shows: a note's description, else its first non-empty line. */

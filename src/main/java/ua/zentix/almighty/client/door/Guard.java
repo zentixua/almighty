@@ -389,6 +389,7 @@ public final class Guard {
     public static int line(Object ignored) {
         if (!held()) return 0;
         if (!key()) refuse("speech", "in the player's name");
+        GamePart.LOG.info("Not sent, for the words are a program's: a line of the chat");
         tell();
         return DROP;
     }

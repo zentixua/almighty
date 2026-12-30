@@ -240,7 +240,8 @@ public final class Programs {
     public static void opening(Screen screen) {
         Box by = Box.active();
         Running r = by == null ? null : of(by);
-        if (r != null && screen != null) WINDOWS.putIfAbsent(screen, r);
+        // The player's own is noted too, as nobody's: a program that changes the size of the interface has it laid out anew.
+        if (screen != null && !WINDOWS.containsKey(screen)) WINDOWS.put(screen, r);
     }
 
     /** Esc was pressed in a screen (the loader's event before the screen hears of it): a tap shorter than a frame counts too. */
@@ -311,7 +312,7 @@ public final class Programs {
                 was.box.event("close");
             }
         }
-        window = open != null && WINDOWS.containsKey(open) ? open : null;
+        window = open != null && WINDOWS.get(open) != null ? open : null;
     }
 
     private static void events(Running r, long now) {

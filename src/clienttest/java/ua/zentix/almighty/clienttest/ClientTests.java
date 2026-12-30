@@ -11,6 +11,7 @@ import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.CommandBlockEditScreen;
@@ -185,14 +186,23 @@ public final class ClientTests {
         });
         // The player's own chat, after a program has read and written what it can: typed letter by letter, as a player does.
         STEPS.add(() -> once("reads", ""));
+        // And one had a window, which the player's chat takes the place of; both end while the line stands there.
+        STEPS.add(() -> keep("other", "const way = 'shown';\n" + read("window")));
         STEPS.add(() -> ClientMc.setScreen(mc, chat()));
         STEPS.add(() -> {
             for (char c : "my own words".toCharArray()) type(mc, c);
             resize(mc);
         });
         STEPS.add(() -> keep("window", "const way = 'scale';\n" + read("window")));
+        STEPS.add(() -> stop("other"));
         STEPS.add(() -> stop("window"));
-        STEPS.add(() -> key(mc, InputConstants.KEY_RETURN));
+        STEPS.add(() -> {
+            // What stands there now, for whoever reads a failure.
+            List<String> texts = new ArrayList<>();
+            if (ClientMc.screen(mc) != null) ClientMc.screen(mc).children().forEach(w -> texts.add(w instanceof EditBox b ? b.getValue() : w.getClass().getSimpleName()));
+            LOG.info("the player's chat line: {} {}", ClientMc.screen(mc), texts);
+            key(mc, InputConstants.KEY_RETURN);
+        });
         STEPS.add(() -> once("pause", ""));
         STEPS.add(() -> {
             if (SPOKEN.size() == 3) passed++;

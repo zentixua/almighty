@@ -186,7 +186,7 @@ public final class GmScriptGameTests {
                 def refused = null
                 try { gm.call('no.such.method', [:]) } catch (e) { refused = e.code }
                 [pos: placed.pos, block: placed.block, n: 5, time: gm.command('time query daytime')[0].ok, refused: refused]
-                """, args, null);
+                """, args, "{\"sync_ms\":1000}");
         var npe = script(h, "def x = null\nx.foo()", null, null);
         JsonObject parse = answer(script(h, "def (", null, null));
         check(!parse.get("ok").getAsBoolean() && parse.get("error").getAsString().startsWith("Script failed to compile"), "parse: " + parse);

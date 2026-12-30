@@ -557,7 +557,7 @@ public final class GmStatusGameTests {
         String[][] all = {
                 {"command", "{\"commands\": [\"data get entity @s Pos\"]}"},
                 {"script", "{\"code\": \"gm.command('data get entity @s Pos')\"}"},
-                {"script", "{\"code\": \"gm.sync { it.overworld().players().size() }\"}"},
+                {"script", "{\"code\": \"gm.sync { it.overworld().players().size() }\", \"sync_ms\": 1000}"},
                 {"script", "{\"code\": \"gm.command('scoreboard objectives add gm_look dummy', 'kill @e[type=minecraft:wither,distance=..1]')\", \"summary\": \"start the score\"}"},
                 {"command", "{\"commands\": [\"bossbar set almighty:gm_look value 3\"], \"summary\": \"move the bar\"}"}};
         try {

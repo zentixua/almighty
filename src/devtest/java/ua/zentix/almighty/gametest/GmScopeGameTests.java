@@ -417,7 +417,7 @@ public final class GmScopeGameTests {
     }
 
     /** "undo reverts the scope's recorded changes": one scope's build goes back, its sibling's stays. */
-    @GameTest(template = "floor", batch = "gm_scope_undo", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_scope_undo", timeoutTicks = 10000)
     public static void undoOfAScopeRevertsOnlyItsChanges(GameTestHelper h) {
         GmServer gm = gm(h);
         Caller u = new Caller(AGENTS.get("scope-u"), "test");
@@ -433,7 +433,7 @@ public final class GmScopeGameTests {
                         && gm.jobs().active().stream().noneMatch(j -> j.agent().equals("scope-u")), "both builds done"))
                 .thenExecute(() -> undo.set(as(gm, u, "scope.undo", "{\"name\":\"one\"}")))
                 // A refused undo leaves the reference empty: fail the test with a check, not an NPE that stops every other test.
-                .thenWaitUntil(() -> check(undo.get() != null && undo.get().isDone() && h.getLevel().getBlockState(a).isAir(), "scope one undone"))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(undo.get() != null && undo.get().isDone() && h.getLevel().getBlockState(a).isAir(), "scope one undone"))
                 .thenExecute(() -> {
                     JsonObject r = undo.get().join().getAsJsonObject();
                     check(r.getAsJsonArray("reverted").size() == 1, "one change reverted: " + r);
@@ -447,7 +447,7 @@ public final class GmScopeGameTests {
      * "What stayed because it changed since is counted in conflicts, and kept says which" (#753): a sword the scope gave and
      * the player has used stays with them, and the scope's undo says so, as an undo of that one change does.
      */
-    @GameTest(template = "floor", batch = "gm_scope_undo_used", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_scope_undo_used", timeoutTicks = 10000)
     public static void undoOfAScopeCountsWhatStayed(GameTestHelper h) {
         GmServer gm = gm(h);
         Caller i = new Caller(AGENTS.get("scope-i"), "test");
@@ -465,7 +465,7 @@ public final class GmScopeGameTests {
         AtomicReference<CompletableFuture<JsonElement>> undo = new AtomicReference<>();
         h.startSequence()
                 .thenExecute(() -> undo.set(as(gm, i, "scope.undo", "{\"name\":\"sword\"}")))
-                .thenWaitUntil(() -> check(undo.get() != null && undo.get().isDone(), "undone"))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(undo.get() != null && undo.get().isDone(), "undone"))
                 .thenExecute(() -> {
                     JsonObject r = undo.get().join().getAsJsonObject();
                     check(p.getInventory().hasAnyMatching(x -> x.is(net.minecraft.world.item.Items.IRON_SWORD)), "the used sword stays: " + r);

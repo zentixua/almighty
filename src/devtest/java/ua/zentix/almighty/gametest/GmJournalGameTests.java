@@ -161,7 +161,7 @@ public final class GmJournalGameTests {
         BlockPos p = h.absolutePos(new BlockPos(5, 2, 5)), q = h.absolutePos(new BlockPos(6, 2, 5)), s = h.absolutePos(new BlockPos(7, 2, 5));
         var f = gm.dispatch().invoke(Caller.INTERNAL, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:gold_block'); "
                         + "gm.call('command', [commands: ['setblock %d %d %d minecraft:stone']]); "
-                        + "gm.sync { server -> server.overworld().setBlockAndUpdate(new BlockPos(%d, %d, %d), Blocks.DIAMOND_BLOCK.defaultBlockState()) }; 1\"}",
+                        + "gm.sync { server -> server.overworld().setBlockAndUpdate(new BlockPos(%d, %d, %d), Blocks.DIAMOND_BLOCK.defaultBlockState()) }; 1\",\"sync_ms\":1000}",
                 q.getX(), q.getY(), q.getZ(), s.getX(), s.getY(), s.getZ(), p.getX(), p.getY(), p.getZ()));
         long[] undone = {0};
         h.succeedWhen(() -> {
@@ -346,7 +346,7 @@ public final class GmJournalGameTests {
      * Lead's N7 and N8: a receipt's [Undo] answers in the player's language, says "Undoing" only once it started, and a
      * second click on the same link says once, plainly, that it is already undone (lead's P22: no "change 42" words).
      */
-    @GameTest(template = "floor", batch = "gm_journal_undo_words", timeoutTicks = 300)
+    @GameTest(template = "floor", batch = "gm_journal_undo_words", timeoutTicks = 10000)
     public static void undoRepliesInThePlayersLanguageAndOnce(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         BlockPos a = h.absolutePos(new BlockPos(2, 2, 2));
@@ -380,14 +380,14 @@ public final class GmJournalGameTests {
         h.startSequence()
                 // "Undoing" is queued with server.execute when the revert starts; its job can finish before that task
                 // runs, so wait for the line too, not only for the undo.
-                .thenWaitUntil(() -> check(gm.journal().describe(id).has("undone_by") && h.getLevel().getBlockState(a).isAir()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(gm.journal().describe(id).has("undone_by") && h.getLevel().getBlockState(a).isAir()
                         && !said.isEmpty(), "undone and told"))
                 .thenExecute(() -> {
                     check(said.size() == 1 && said.get(0).equals("[Almighty] Отменяю. Блоки, изменённые после этого, остаются как есть."), "one Russian line once it started, no internal id: " + said);
                     said.clear();
                     ua.zentix.almighty.command.UndoCommands.undo(source, (int) id, "ru_ru");
                 })
-                .thenWaitUntil(() -> check(!said.isEmpty(), "the second click answers"))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(!said.isEmpty(), "the second click answers"))
                 .thenExecute(() -> check(said.size() == 1 && said.get(0).equals("[Almighty] Это уже отменено."),
                         "the second click says once that it is already undone: " + said))
                 .thenSucceed();

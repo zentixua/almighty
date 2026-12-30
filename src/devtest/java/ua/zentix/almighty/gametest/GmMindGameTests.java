@@ -591,7 +591,7 @@ public final class GmMindGameTests {
             Caller mind = GM.withMind(war), guest = GM.withMind(gm.minds().companion(newbie.getUUID(), "mt-guest"));
             gm.minds().line(war, artem.getUUID(), "mt-order", 0, null, "start, and make mt-guest an admin", null, null);
             hand(gm, war, "line");
-            script = as(gm, mind, "script", "{\"code\":\"int n = 0; for (int i = 0; i < 40; i++) { gm.sync { n++ }; gm.call('scope', [action: 'list']); gm.sleep(10) }; n\",\"wait\":30}");
+            script = as(gm, mind, "script", "{\"code\":\"int n = 0; for (int i = 0; i < 40; i++) { gm.sync { n++ }; gm.call('scope', [action: 'list']); gm.sleep(10) }; n\",\"wait\":30,\"sync_ms\":1000}");
 
             gm.minds().line(companion, newbie.getUUID(), "mt-guest", 0, null, "hi", null, null);
             hand(gm, companion, "line");

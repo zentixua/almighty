@@ -59,7 +59,7 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Know what became of each message | yes: `command_lifecycle`, sent and announced but not in the SDK's types; `engine.test.ts` fails if it goes |
 | Know whether a session works or rests | yes: `session_state_changed` |
 | Show the provider's limits and failures | yes: `api_retry` from the first retry, `rate_limit_event`, a refused account, a missing model |
-| Name a backup model for an overloaded or missing one (`fallbackModel`) | yes: the owner's `fallbackModel`, Sonnet by default. Claude Code itself passes over the mind's own model in the chain |
+| Name a backup model for an overloaded or missing one (`fallbackModel`) | yes: the owner's `fallbackModel`, Sonnet, then Opus by default: Claude Code itself passes over the mind's own model in the chain, so a mind on either has one |
 | Change model, effort and MCP connection in a running session (`setModel`, `applyFlagSettings`, `reconnectMcpServer`, `setMcpServers`) | yes |
 | Keep, resume and name sessions | yes: a session bears its mind's name |
 | Go on after a crash | the unanswered line is handed over again; planned: Claude Code's own continuation |
@@ -76,7 +76,7 @@ stands in the host. A number becomes a setting only when an owner has asked for 
 
 | The owner's | Default | Through |
 |---|---|---|
-| Stand-in models | Sonnet | `[claude_code] fallbackModel` |
+| Stand-in models | Sonnet, Opus | `[claude_code] fallbackModel` |
 | A mind's model where the server names none | Claude Code's | `[claude_code] model` (Claude Code's `ANTHROPIC_MODEL`, where set, wins over it) |
 | A mind's effort where the server names none | low | `effort` |
 | Model of the `worker` and other subagents | Opus for the `worker` | `CLAUDE_CODE_SUBAGENT_MODEL` with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
@@ -99,7 +99,7 @@ stands in the host. A number becomes a setting only when an owner has asked for 
 | How often a box's memory, disk and destinations are read | 5 s, 60 s, 60 s | The caps are the owner's; reading more often costs the server |
 | `/compact` asked again; a full folder's box stopped again | after a quarter of `compact_at_tokens`; after a tenth of `disk_mb` | They follow the owner's number |
 | The budget's window | an hour | It is the setting's meaning (`budget_usd_per_hour`) |
-| Token weights of a boxed mind's spend | the provider's price ratios | A fact, not a choice; the rates come from Claude Code's results (`modelPricing` changes them) |
+| Price of a boxed mind's call | Claude Code's own | A fact, not a choice: a Claude Code outside the boxes prices each call's `usage` (`meter.ts`; `modelPricing` changes it) |
 | A box's priority, its closed addresses, the relay's paths | the lowest; private and local ones; the model's and the bridge's | The server wins the CPU; the rest is the box's boundary |
 
 ## The weekly look

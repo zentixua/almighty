@@ -145,7 +145,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   model the mod names (an alias such as `opus`, or a full id) reaches Claude Code as it is; when Claude Code refuses
   it (`model_not_found`), the mod hears `host.limit failed` once, with what to change, and the game master reads it
   on `system`. While a mind's model is overloaded or missing, the owner's stand-ins answer for it (`fallbackModel` in
-  `[claude_code]`, Sonnet by default); each switch is in `host.jsonl` (`model_fallback`). A
+  `[claude_code]`, by default Sonnet, then Opus, so that a mind on either has one); each switch is in `host.jsonl` (`model_fallback`). A
   new model, effort or token reaches the running session at once, background work included; a new brief, new powers or a
   cleared model restart it once it is idle. Every choice of model is the owner's, through Claude Code's own variables in
   the host's environment, which boxes get too (`ownerEnv` in `box.ts`), and its own settings below: the
@@ -198,9 +198,12 @@ unattended runs.
   metadata, private ranges and this machine's own addresses never. Without `web`, nothing else, and WebFetch and
   WebSearch are denied (WebSearch runs at the provider: the tool list and the relay decide it).
 - **Spend:** every model call from a box passes its relay, which reads the response's `usage`: a boxed mind's spend is
-  what its relay counted (Claude Code's own calls and any script's), priced at the rates Claude Code's own results
-  report per model (no price table in the host). It counts toward `budget_usd_per_hour`; while that is spent the relay
-  answers model calls with 429.
+  what its relay counted (Claude Code's own calls and any script's). Each call is priced by a Claude Code of the host's
+  own, outside every box, which gets the same `usage` from a local stand-in for the provider and says what it costs
+  (`meter.ts`: no price or ratio in the host, no paid call, about 20 ms; the process ends after a minute without calls).
+  What a box says of its cost changes nothing, except where a call got no price (`price_error` in `host.jsonl`): its
+  turn's result pays for that. It counts toward `budget_usd_per_hour`: a turn's next call waits for the price of the
+  last, and while the budget is spent the relay answers model calls with 429.
 - **Egress audit:** each destination a box asks for through the proxy (allowed or refused) is counted per mind and
   sent with `host.report {egress: [{host, allowed, denied}]}` every minute; the mod writes it to the audit. A closing
   mind's last counts go to the host's log. WebSearch runs at the provider and is not counted. Visible, not undone.

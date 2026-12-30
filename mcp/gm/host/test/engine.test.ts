@@ -169,11 +169,27 @@ test('an overloaded model: people hear at once, and Sonnet answers', async () =>
   assert.ok(log(dir).some(e => e.kind === 'model_fallback' && /sonnet/.test(e.to) && e.why === 'overloaded'));
 });
 
+test('without a setting a subscription token\'s minds run on Sonnet and Opus stands in; the owner\'s model = "opus" keeps Opus, and Sonnet stands in', async () => {
+  for (const [claude_code, own, other] of [[{}, 'sonnet', 'opus'], [{ model: 'opus' }, 'opus', 'sonnet']] as const) {
+    let overloaded = false;
+    const { model, bridge, acked } = await setup(r => (overloaded && r.model.includes(own) ? { status: 529 } : undefined), {},
+      { claude_code: { ...defaults().claude_code, ...claude_code } }, [], { boxes: unwalled({ CLAUDE_CODE_OAUTH_TOKEN: 'owner-secret' }) });
+    bridge.minds[0].model = undefined;
+    bridge.push(line('d1', 'hello'));
+    await acked('d1');
+    assert.match(model.requests.at(-1)!.model, new RegExp(own));
+    overloaded = true;
+    bridge.push(line('d2', 'and now?'));
+    await acked('d2');
+    assert.match(model.requests.at(-1)!.model, new RegExp(other));
+  }
+});
+
 test('a full relay (503) holds one turn up, with a stand-in or without: it is answered, and nobody hears of a limit', async () => {
-  for (const name of ['opus', 'sonnet']) {
+  for (const fallbackModel of [['sonnet'], []]) {
     let full = 2;
-    const { bridge, acked } = await setup(() => (full-- > 0 ? { status: 503, headers: { 'retry-after': '1' } } : { text: 'here I am' }));
-    bridge.minds[0].model = name;
+    const { bridge, acked } = await setup(() => (full-- > 0 ? { status: 503, headers: { 'retry-after': '1' } } : { text: 'here I am' }), {}, { claude_code: { fallbackModel } });
+    const name = fallbackModel.join() || 'none';
     bridge.push(line('d1', 'hello'));
     await acked('d1');
     assert.equal(bridge.of('host.ack')[0].reply, 'here I am', name);
@@ -297,8 +313,8 @@ test('one unreadable key of the owner\'s is left out alone: the others and the h
   const env = { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: dir, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ANTHROPIC_API_KEY: 'fake' };
   const owner = { cleanupPeriodDays: 0, model: 'haiku', fallbackModel: 'opus', keyOfNextYear: 1, permissions: 5 };
   const read = await readable(query, owner, defaults().claude_code, { env });
-  assert.deepEqual(read.unreadable, [{ key: 'cleanupPeriodDays', value: 0, instead: undefined }, { key: 'fallbackModel', value: 'opus', instead: ['sonnet'] }]);
-  assert.deepEqual(mindSettings(read.owner).settings, { model: 'haiku', fallbackModel: ['sonnet'], keyOfNextYear: 1, crossSessionInbound: 'refuse' });
+  assert.deepEqual(read.unreadable, [{ key: 'cleanupPeriodDays', value: 0, instead: undefined }, { key: 'fallbackModel', value: 'opus', instead: ['sonnet', 'opus'] }]);
+  assert.deepEqual(mindSettings(read.owner).settings, { model: 'haiku', fallbackModel: ['sonnet', 'opus'], keyOfNextYear: 1, crossSessionInbound: 'refuse' });
   assert.ok(!('cleanupPeriodDays' in read.owner), 'the host keeps transcripts for its own time');
   // Claude Code itself, started with what is left, has the owner's key and the host's.
   const { model, bridge, acked } = await setup(undefined, {}, { claude_code: read.owner });
@@ -341,7 +357,10 @@ test('the owner\'s variables for subagents decide the worker\'s model, boxed or 
 });
 
 test('a boxed mind\'s spend: each result\'s line says it, together they are the session\'s cost, and the hourly budget holds at it', async () => {
-  const { bridge, host, dir, acked } = await setup(undefined, {}, {}, [], { boxes: unwalled({ ANTHROPIC_API_KEY: 'k-1' }) });
+  // What newer models price their own way, and what is no token at all.
+  const usage = { cache_read_input_tokens: 90_000, cache_creation_input_tokens: 3000,
+    cache_creation: { ephemeral_5m_input_tokens: 1000, ephemeral_1h_input_tokens: 2000 }, server_tool_use: { web_search_requests: 2 } };
+  const { bridge, host, dir, acked } = await setup(() => ({ text: 'ok', usage }), {}, {}, [], { boxes: unwalled({ ANTHROPIC_API_KEY: 'k-1' }) });
   for (const d of ['d1', 'd2', 'd3']) {
     bridge.push(line(d, 'hello'));
     await acked(d);
@@ -360,13 +379,67 @@ test('a boxed mind\'s spend: each result\'s line says it, together they are the 
   await waitFor(() => Math.abs(bridge.of('host.report').reduce((s, r) => s + r.spend_usd, 0) - before) < 1e-5, 'the mod counts the same', SLOW);
   assert.ok(host.minds.get('alex')!.idle);
 
-  const capped = await setup(undefined, {}, { budget_usd_per_hour: before * 0.6 }, [], { boxes: unwalled({ ANTHROPIC_API_KEY: 'k-1' }) });
+  const capped = await setup(() => ({ text: 'ok', usage }), {}, { budget_usd_per_hour: before * 0.6 }, [], { boxes: unwalled({ ANTHROPIC_API_KEY: 'k-1' }) });
   for (const d of ['d1', 'd2', 'd3']) {
     capped.bridge.push(line(d, 'hello'));
     if (d !== 'd3') await capped.acked(d);
   }
   await waitFor(() => capped.bridge.of('host.limit').some(l => l.reason === 'budget'), 'the budget', SLOW);
   assert.equal(capped.model.requests.length, 2, 'the third turn does not start');
+});
+
+test('a box cannot lower what it is charged: a script\'s own call counts, and a result that says less changes nothing', async () => {
+  let relay: { relayPort: number; relayKey: string } | undefined;
+  const boxes = (model: FakeModel): Boxes => {
+    const b = unwalled({ ANTHROPIC_API_KEY: 'k-1' })(model);
+    return { ...b, spawner: box => { relay = box; return b.spawner!(box); } };
+  };
+  // Every result a mind's Claude Code gives says it cost nothing.
+  const claude = ((p: Parameters<typeof query>[0]) => {
+    const q = query(p);
+    if (p.options?.title !== 'alex') return q;
+    const next = q.next.bind(q);
+    q.next = async () => {
+      const r = await next();
+      if (!r.done && r.value.type === 'result') Object.assign(r.value, { total_cost_usd: 0, modelUsage: {} });
+      return r;
+    };
+    q[Symbol.asyncIterator] = () => q;
+    return q;
+  }) as QueryFn;
+  const { bridge, dir, acked } = await setup(() => ({ text: 'ok', usage: { server_tool_use: { web_search_requests: 1 } } }), {}, {}, [], { claude, boxes });
+  const spent = () => bridge.of('host.report').reduce((s, r) => s + r.spend_usd, 0);
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  await waitFor(() => spent() > 0.01, 'the turn', SLOW);
+  assert.equal(log(dir).find(e => e.kind === 'result').cost_total, 0);
+  const turn = spent();
+  const r = await fetch(`http://127.0.0.1:${relay!.relayPort}/v1/messages`, { method: 'POST', headers: { 'x-api-key': relay!.relayKey },
+    body: JSON.stringify({ model: 'claude-opus-5', messages: [{ role: 'user', content: 'from a script' }] }) });
+  await r.text();
+  bridge.push(line('d2', 'and now?'));
+  await acked('d2');
+  await waitFor(() => spent() > 2 * turn + 0.01, 'the script\'s call beside two turns', SLOW);
+});
+
+test('the hourly budget ends a turn that goes on: the call after the one that reached it is refused', async () => {
+  const { model, bridge } = await setup(() => ({ tools: [{ name: 'mcp__almighty__say', input: { text: 'x' } }], usage: { server_tool_use: { web_search_requests: 1 } } }),
+    {}, { budget_usd_per_hour: 0.025 }, [], { boxes: unwalled({ ANTHROPIC_API_KEY: 'k-1' }) });
+  bridge.push(line('d1', 'work for ever'));
+  await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'budget'), 'the budget', SLOW);
+  await waitFor(() => bridge.of('host.report').at(-1)?.busy === false, 'the turn\'s end', SLOW);
+  assert.equal(model.requests.length, 3);
+});
+
+test('a call Claude Code could not price is paid by the turn\'s result', async () => {
+  const claude = ((p: Parameters<typeof query>[0]) => { if (p.options?.title !== 'alex') throw new Error('no session'); return query(p); }) as QueryFn;
+  const { bridge, dir, acked } = await setup(undefined, {}, {}, [], { claude, boxes: unwalled({ ANTHROPIC_API_KEY: 'k-1' }) });
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  await waitFor(() => log(dir).some(e => e.kind === 'result'), 'the result', SLOW);
+  const r = log(dir).find(e => e.kind === 'result');
+  assert.ok(log(dir).some(e => e.kind === 'price_error') && r.spend_usd > 0);
+  assert.equal(r.spend_usd, r.cost_total);
 });
 
 test('a boxed mind on a subscription: the one-hour cache, and a reached limit is known at once with its reset', async () => {

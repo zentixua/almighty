@@ -95,9 +95,9 @@ export class Host implements MindEvents {
   /** Each boxed mind's relay (its box's only door), for as long as the mind lives. */
   private relays = new Map<string, Relay>();
   /** Model spend of the boxes, read at their relays (meter.ts). */
-  private meter = new Meter();
-  /** What each boxed mind's model calls cost since its last result, for the log. */
-  private charged = new Map<string, number>();
+  private meter: Meter;
+  /** What each boxed mind's model calls cost since its last result, and whether one of them got no price. */
+  private charged = new Map<string, { usd: number; unpriced?: boolean }>();
   /** Destinations each box asked for since the last report. */
   private egress = new Map<string, Map<string, EgressCount>>();
   private intervals: NodeJS.Timeout[] = [];
@@ -105,6 +105,7 @@ export class Host implements MindEvents {
   constructor(private cfg: Config, private api: HostApi, private queryFn: QueryFn, private store: Store,
               private now: () => number = Date.now, readonly boxes: Boxes = { ok: false, reason: 'boxes are off' }) {
     this.budget = new Budget(cfg.budget_usd_per_hour, store.s.spend);
+    this.meter = new Meter(queryFn, path.join(store.dir, 'prices'));
     this.at = clock(cfg.time_zone);
   }
 
@@ -177,6 +178,8 @@ export class Host implements MindEvents {
     await Promise.allSettled(this.reports.values());
     await Promise.allSettled([...this.relays.values()].map(r => r.close()));
     this.relays.clear();
+    await this.meter.settled();
+    this.meter.close();
     await Promise.allSettled(this.reports.values());
     this.store.save();
   }
@@ -519,8 +522,12 @@ export class Host implements MindEvents {
         relay = await new Relay({
           bridgeUrl: this.cfg.url, token: () => m.info.token, auth: this.boxes.auth!, web: () => ({ open: !!m.shape?.web, domains: this.cfg.workspace.domains }),
           leftOut: type => this.store.ev('tool_left_out', { mind: m.name, type }),
-          meter: (model, u) => this.metered(m, model, u),
-          allowModel: () => !this.budget.exceeded(this.now()),
+          meter: (model, u) => void this.metered(m, model, u),
+          // What the calls before cost is known first, so a turn stops at the budget and not a call later.
+          allowModel: async () => {
+            if (this.cfg.budget_usd_per_hour > 0) await this.meter.settled();
+            return !this.budget.exceeded(this.now());
+          },
         }).start();
       } catch (e) {
         m.abort(`the relay did not start: ${String(e).slice(0, 200)}`);
@@ -863,39 +870,45 @@ export class Host implements MindEvents {
     return retry;
   }
 
+  /** A turn's cost. A boxed mind's was charged call by call (`metered`), so its result adds nothing: what a box says
+   * never counts, except in place of a call that got no price, and then only what is missing. */
   private spent(m: Mind, spendUsd: number, consumed: Pending[], r: SDKResultMessage) {
-    const st = this.store.mind(m.name);
-    const wasOver = this.budget.exceeded(this.now());
-    // A boxed mind's spend is counted at its relay (every call from the box); its result only teaches the meter
-    // the models' rates, and pays for what waited for one.
-    this.meter.learn(r.modelUsage);
-    if (m.shape?.boxed) spendUsd = this.meter.flush(m.name);
-    if (spendUsd > 0) {
-      st.unreported_usd += spendUsd;
-      this.budget.add(this.now(), spendUsd);
-    }
-    this.store.save();
-    // Of a boxed mind: with what its relay has charged, call by call, since the result before.
-    const sinceLast = spendUsd + (this.charged.get(m.name) ?? 0);
-    this.charged.delete(m.name);
-    this.store.ev('result', {
-      mind: m.name, subtype: r.subtype, is_error: r.is_error, read: consumed.map(p => `${p.kind}:${p.id}`),
-      spend_usd: sinceLast, cost_total: r.total_cost_usd, turns: r.num_turns, ms: r.duration_ms,
+    const book = (before = 0) => {
+      this.charge(m, spendUsd);
+      this.store.ev('result', {
+        mind: m.name, subtype: r.subtype, is_error: r.is_error, read: consumed.map(p => `${p.kind}:${p.id}`),
+        spend_usd: before + spendUsd, cost_total: r.total_cost_usd, turns: r.num_turns, ms: r.duration_ms,
+      });
+      this.report(m);
+    };
+    if (!m.shape?.boxed) return book();
+    void this.meter.settled().then(() => {
+      const { usd, unpriced } = this.charged.get(m.name) ?? { usd: 0 };
+      this.charged.delete(m.name);
+      spendUsd = unpriced ? Math.max(0, spendUsd - usd) : 0;
+      book(usd);
     });
-    this.report(m);
-    if (!wasOver && this.budget.exceeded(this.now())) this.overBudget();
   }
 
-  /** One model response through a box's relay: charged to the mind's spend and the owner's hourly budget. */
-  private metered(m: Mind, model: string, u: Usage) {
-    const usd = this.meter.cost(m.name, model, u);
+  /** One model response through a box's relay: charged once it has its price. */
+  private async metered(m: Mind, model: string, u: Usage) {
+    const usd = await this.meter.cost(model, u).catch(e => {
+      this.store.ev('price_error', { mind: m.name, model, usage: u, err: String(e).slice(0, 300) });
+      return undefined;
+    });
+    if (this.minds.get(m.name) === m) {
+      const c = this.charged.get(m.name) ?? { usd: 0 };
+      this.charged.set(m.name, { usd: c.usd + (usd ?? 0), unpriced: c.unpriced || usd === undefined });
+    }
+    this.charge(m, usd ?? 0);
+  }
+
+  /** Counts spend toward the mind's and the owner's hourly budget. */
+  private charge(m: Mind, usd: number) {
     if (usd <= 0) return;
     const wasOver = this.budget.exceeded(this.now());
     // A response that ends after its mind closed still counts toward the hourly budget, not toward a mind record.
-    if (this.minds.get(m.name) === m) {
-      this.store.mind(m.name).unreported_usd += usd;
-      this.charged.set(m.name, (this.charged.get(m.name) ?? 0) + usd);
-    }
+    if (this.minds.get(m.name) === m) this.store.mind(m.name).unreported_usd += usd;
     this.budget.add(this.now(), usd);
     this.store.save();
     if (!wasOver && this.budget.exceeded(this.now())) this.overBudget();

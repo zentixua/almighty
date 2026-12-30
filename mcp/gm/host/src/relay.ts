@@ -79,15 +79,8 @@ const BODYLESS = new Set(['GET', 'HEAD', 'DELETE', 'OPTIONS']);
 const httpAgent = new http.Agent({ keepAlive: false });
 const httpsAgent = new https.Agent({ keepAlive: false });
 
-/** Token counts of one model response, as the Messages API reports them. */
-export interface Usage {
-  input: number;
-  output: number;
-  /** All cache writes, and those among them that live an hour (dearer). */
-  cacheWrite: number;
-  cacheWrite1h?: number;
-  cacheRead: number;
-}
+/** The `usage` of one model response as the Messages API reports it, every field: the meter's Claude Code reads it. */
+export type Usage = Record<string, unknown>;
 
 export interface RelayOptions {
   bridgeUrl: string;
@@ -101,7 +94,7 @@ export interface RelayOptions {
   /** Each model response's usage, for the host's meter (every call from the box, Claude Code's or a script's). */
   meter?: (model: string, u: Usage) => void;
   /** False while the owner's hourly budget is spent: model calls get 429 until it frees. */
-  allowModel?: () => boolean;
+  allowModel?: () => boolean | Promise<boolean>;
 }
 
 /** The beta that lets a model call name MCP servers for the provider to call. */
@@ -273,11 +266,19 @@ export class Relay {
     if (!methods.includes(method)) return this.refuse(res, 405, `${method} is not allowed on ${pathname}`);
     const body = req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0;
     if (BODYLESS.has(method) && body) return this.refuse(res, 400, `${method} with a body`);
-    if (!bridge && this.o.allowModel && !this.o.allowModel()) 
-      return this.refuse(res, 429, "the owner's hourly budget is spent", { 'x-should-retry': 'false' });
+    if (bridge) return this.send(req, res);
+    void (async () => {
+      const allowed = await (this.o.allowModel?.() ?? true);
+      if (res.destroyed) return;   // the box hung up meanwhile
+      if (!allowed) return this.refuse(res, 429, "the owner's hourly budget is spent", { 'x-should-retry': 'false' });
+      this.model(req, res);
+    })();
+  }
+
+  private model(req: http.IncomingMessage, res: http.ServerResponse) {
     // Any public host is the mind's to reach: nothing to look at, so the call streams through.
     const web = this.o.web();
-    if (!bridge && method === 'POST' && !(web.open && !web.domains.length)) return this.takeCall(req, res, call => this.send(req, res, call));
+    if (req.method === 'POST' && !(web.open && !web.domains.length)) return this.takeCall(req, res, call => this.send(req, res, call));
     this.send(req, res);
   }
 
@@ -365,25 +366,20 @@ export class Relay {
 }
 
 /** Reads `usage` from a Messages response as it passes: a JSON body, or the SSE stream's `message_start` and
- * `message_delta` events (the API's own fields; no tokenizer of ours). A compressed body is decompressed for reading. */
+ * `message_delta` events. A compressed body is decompressed for reading. */
 export function tapUsage(r: NodeJS.ReadableStream, type: string, encoding: string, meter: (model: string, u: Usage) => void) {
   let src: NodeJS.ReadableStream = r;
   if (encoding === 'gzip') src = r.pipe(zlib.createGunzip());
   else if (encoding === 'br') src = r.pipe(zlib.createBrotliDecompress());
   else if (encoding === 'deflate') src = r.pipe(zlib.createInflate());
   else if (encoding && encoding !== 'identity') return;
-  const u: Usage = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 };
+  let u: Usage | undefined;
   let model = '';
-  const take = (x: Record<string, unknown> | undefined) => {
-    if (!x) return;
-    const n = (k: string) => (typeof x[k] === 'number' ? (x[k] as number) : undefined);
-    u.input = n('input_tokens') ?? u.input;
-    u.output = n('output_tokens') ?? u.output;
-    u.cacheWrite = n('cache_creation_input_tokens') ?? u.cacheWrite;
-    u.cacheRead = n('cache_read_input_tokens') ?? u.cacheRead;
-    const hour = (x.cache_creation as { ephemeral_1h_input_tokens?: number } | undefined)?.ephemeral_1h_input_tokens;
-    if (hour) u.cacheWrite1h = hour;
+  const take = (x: Usage | undefined) => {
+    if (x) u = { ...u, ...Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null)) };
   };
+  /** Bytes of the answer so far, until the API says its tokens: a stream cut before that was billed for them too. */
+  let written = 0;
   const sse = type.includes('text/event-stream');
   let buf = '';
   const line = (l: string) => {
@@ -391,7 +387,9 @@ export function tapUsage(r: NodeJS.ReadableStream, type: string, encoding: strin
     try {
       const ev = JSON.parse(l.slice(5));
       if (ev.type === 'message_start') { model = ev.message?.model ?? model; take(ev.message?.usage); }
-      else if (ev.type === 'message_delta') take(ev.usage);
+      else if (ev.type === 'message_delta') { take(ev.usage); written = 0; }
+      else if (ev.type === 'content_block_delta')
+        for (const text of [ev.delta?.text, ev.delta?.thinking, ev.delta?.partial_json]) if (typeof text === 'string') written += Buffer.byteLength(text);
     } catch { /* not JSON: skip */ }
   };
   src.on('data', (c: Buffer) => {
@@ -408,7 +406,10 @@ export function tapUsage(r: NodeJS.ReadableStream, type: string, encoding: strin
     done = true;
     if (sse) { if (whole) line(buf.trimEnd()); }
     else if (whole) try { const b = JSON.parse(buf); model = b.model ?? ''; take(b.usage); } catch { /* no usage */ }
-    if (u.input + u.output + u.cacheWrite + u.cacheRead > 0) meter(model, u);
+    if (!u) return;
+    // About four bytes to a token.
+    if (written) u.output_tokens = Math.max(Number(u.output_tokens) || 0, Math.ceil(written / 4));
+    meter(model, u);
   };
   src.on('end', () => finish(true));
   src.on('error', () => finish(false));

@@ -93,10 +93,12 @@ Claude Code нашёл на этой машине (`claude auth login`), и во
 Разумы — это процессы Claude Code, и они входят ровно так же, как Claude Code для пользователя, от имени которого
 работает хост. В порядке Claude Code: облачный поставщик (`CLAUDE_CODE_USE_BEDROCK=1` …), токен шлюза
 (`ANTHROPIC_AUTH_TOKEN`), ключ API (`ANTHROPIC_API_KEY`, кредиты Claude Console), токен подписки
-(`CLAUDE_CODE_OAUTH_TOKEN` из `claude setup-token`), затем `claude auth login` этого пользователя. Разумам в коробках нужен
-доступ, который хост может добавить за них: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` или `CLAUDE_CODE_OAUTH_TOKEN`
-(ни одна коробка его не получает). Первая строка лога хоста говорит, какой из них действует, но не показывает сам
-секрет. Что выбрать: [Кто платит](../admin/costs.md#выберите-чем-платить-за-модель).
+(`CLAUDE_CODE_OAUTH_TOKEN` из `claude setup-token`), затем `claude auth login` этого пользователя. С токеном из `claude
+setup-token` разумы работают на Sonnet, если не написать `model = "opus"` в `[claude_code]`
+([Модели](../reference/gm-host.md#модели)). Разумам в коробках нужен доступ, который хост может добавить за них:
+`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` или `CLAUDE_CODE_OAUTH_TOKEN` (ни одна коробка его не получает). Первая
+строка лога хоста говорит, какой из них действует, но не показывает сам секрет. Что выбрать: [Кто
+платит](../admin/costs.md#выберите-чем-платить-за-модель).
 
 ## Запуск службой
 

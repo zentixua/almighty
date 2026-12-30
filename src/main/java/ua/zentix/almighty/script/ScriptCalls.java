@@ -127,8 +127,12 @@ public final class ScriptCalls {
             throw new CallError(name, RpcException.notFound(ua.zentix.almighty.mcp.Tools.noTool(name)
                     + "; with your tools' arguments, e.g. gm.call('rule', [action: 'list'])"));
         }
+        String calls = method;
+        JsonObject with = args;
         try {
-            return Json.toJava(gm.dispatch().invoke(caller, method, args).get());
+            // Some methods wait inside the call itself (events with wait), the rest in its future: both take no slot.
+            var answer = ScriptWorkers.idle(() -> gm.dispatch().invoke(caller, calls, with));
+            return Json.toJava(ScriptWorkers.idle(answer::get));
         } catch (RpcException e) {
             throw new CallError(name, e);
         } catch (InterruptedException e) {
@@ -208,7 +212,10 @@ public final class ScriptCalls {
         offServerThread("gm.sleep");
         job.ready();
         try {
-            Thread.sleep(Math.max(0, ms));
+            ScriptWorkers.idle(() -> {
+                Thread.sleep(Math.max(0, ms));
+                return null;
+            });
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new Stopped();
@@ -232,7 +239,7 @@ public final class ScriptCalls {
         job.called();
         ScriptApi api = new ScriptApi(gm.server(), false, emit);
         try {
-            return gm.onMain(() -> {
+            return ScriptWorkers.idle(gm.onMain(() -> {
                 // What its own code edits is not recorded (its commands are, each at the command): the change is partial.
                 ua.zentix.almighty.audit.Journal.Change running = ua.zentix.almighty.audit.Journal.current();
                 if (running != null) running.scripted();
@@ -249,7 +256,7 @@ public final class ScriptCalls {
                 } finally {
                     job.synced(System.nanoTime() - start);
                 }
-            }).get();
+            })::get);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new Stopped();

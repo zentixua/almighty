@@ -8,7 +8,10 @@ description: "Groovy scripts and event rules in Almighty - what the script varia
 # Scripts and rules
 
 `script {code, args?, wait?, timeout_s?}` runs Groovy on its own thread, never the server's: the world keeps ticking
-however long it runs (owner only by default). `script {name, args?}` runs a script the owner approved
+however long it runs (owner only by default). `script {path, version, args?}` runs the Groovy in a file of your
+file tree the same way, read as you: write a script once (`file write`, any path with an extension,
+`games/war/fight.groovy`), then run it with other `args`. `version` is what `file write` or `file read` answered: a file
+somebody changed since does not run (409); read it before you run it. `script {name, args?}` runs a script the owner approved
 (`config/almighty/scripts/<name>.groovy`, builder and up). `rule {action: "add", on, when?, then? | script?}` reacts to
 a stream, a game event, a time or ticks, without you.
 
@@ -23,6 +26,8 @@ server method by its own name (`gm.call('ships')`). `gm.command('...')` runs com
 you give a call arrives whole. The last value comes back as JSON, shortened for reading (texts past 4000 characters
 and lists past 1000 items end with a count of the rest); `println` goes to `output`. Past `wait` seconds (default 30) you get the running job:
 `job {id, wait}` shows its calls and output so far, `cancel {id}` stops it, `timeout_s` stops it by itself.
+Another file's code: `def f = gm.call('file', [action: 'read', path: 'skills/x/lib.groovy'])`, `assert f.version == '...'`
+(the version you know), `def lib = evaluate(f.text)`; let that file end with what it offers, `[wall: { a, b -> ... }]`. `evaluate` text has the script's variables, imports and limits.
 
 Game objects (players, levels, a mod's state) only inside `gm.sync { server -> ... }` or `gm.sync { server, g -> ... }`,
 where `g` has `player(name)`, `level('minecraft:the_nether')`, `bot(name).act(steps)`, `ship(name)`, `commandAs(entity,

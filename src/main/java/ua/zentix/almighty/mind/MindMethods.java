@@ -62,7 +62,7 @@ public final class MindMethods {
         });
         m.put("minds", a -> {
             Caller c = a.caller();
-            boolean all = c.agent() == null || holds(gm, a, Node.UNDO_ANY);
+            boolean all = c.agent() == null || gm.gate().holds(a.caller(), a.raw(), Node.UNDO_ANY);
             String me = c.principal();
             java.util.function.Predicate<String> visible = all ? n -> true
                     : n -> me.equals("mind:" + n) || me.equals(minds.opener(n));
@@ -420,14 +420,5 @@ public final class MindMethods {
                     + ": for names the person it was opened for, when they asked";
         }
         gm.gate().require(c, a.raw(), Node.UNDO_ANY, why);
-    }
-
-    private static boolean holds(GmServer gm, Args a, Node node) {
-        try {
-            gm.gate().require(a.caller(), a.raw(), node, "read");
-            return true;
-        } catch (RpcException e) {
-            return false;
-        }
     }
 }

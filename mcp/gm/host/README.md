@@ -154,8 +154,8 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 - **The owner's Claude Code settings.** `[claude_code]` in `host.toml` goes to every mind as Claude Code's settings, under
   its own key names (`claude-code.ts`), so a setting Claude Code adds needs nothing here. The keys the host keeps are
   listed there with their reasons, and one the owner sets is named at start. Claude Code drops all settings of a session
-  when it cannot read one of them, and says nothing, so the host asks it at start (no model runs) and stops with the
-  key's name.
+  when it cannot read one of them, and says nothing, so the host asks it about each key at start (no model runs), leaves
+  out the one it cannot read, and says so. An update of Claude Code can make a key unreadable, so it never stops the host.
 
 ## The box
 

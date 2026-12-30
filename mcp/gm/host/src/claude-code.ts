@@ -45,11 +45,34 @@ export async function askClaudeCode<T>(query: QueryFn, ask: (q: Query) => Promis
   }
 }
 
-/** Why Claude Code refuses these settings, naming the keys, else undefined. Started with a value it cannot read, it says
- * nothing and drops every setting given with it, the host's own too. */
-export async function refusedSettings(query: QueryFn, settings: Settings, options?: Options): Promise<string | undefined> {
+/** A key of the owner's whose value Claude Code cannot read, and what applies in its place (undefined: Claude Code's own
+ * default). */
+export interface Unreadable {
+  key: string;
+  value: unknown;
+  instead?: unknown;
+}
+
+/** The owner's table without what Claude Code cannot read, each such key back at the host's default. Started with one it
+ * cannot read, Claude Code says nothing and drops every setting given with it, the host's own too. A value may become
+ * unreadable by an update of Claude Code, so it never stops the host. */
+export async function readable(query: QueryFn, owner: Record<string, unknown>, defaults: Record<string, unknown>,
+  options?: Options): Promise<{ owner: Record<string, unknown>; unreadable: Unreadable[] }> {
+  const { ignored } = mindSettings(owner);
   return askClaudeCode(query, async q => {
     await q.initializationResult();
-    return q.applyFlagSettings(settings).then(() => undefined, e => (e as Error).message);
+    const kept = { ...owner };
+    const unreadable: Unreadable[] = [];
+    for (const [key, value] of Object.entries(owner)) {
+      if (ignored.some(i => i.key === key)) continue;
+      try {
+        await q.applyFlagSettings({ [key]: value });
+      } catch {
+        delete kept[key];
+        if (key in defaults) kept[key] = defaults[key];
+        unreadable.push({ key, value, instead: defaults[key] });
+      }
+    }
+    return { owner: kept, unreadable };
   }, options);
 }

@@ -74,8 +74,9 @@ fallbackModel = ["sonnet", "haiku"]
 почему: `env` и всё, что выдаёт учётные данные (`apiKeyHelper` и подобные; переменные задавайте в окружении хоста),
 `permissions`, `sandbox`, `hooks`, `disableAllHooks`, `crossSessionInbound`, `remoteControlAtStartup`,
 `allowedMcpServers`, `deniedMcpServers`, `enabledPlugins`, `extraKnownMarketplaces`, `additionalMarketplaces`,
-`agent`, `autoMemoryEnabled` и `effortLevel` (вместо него `effort`). Если Claude Code не может прочитать значение,
-хост не запускается и называет ключ. Незнакомый ключ не действует, и Claude Code об этом не сообщает.
+`agent`, `autoMemoryEnabled` и `effortLevel` (вместо него `effort`). Если Claude Code
+не может прочитать значение, хост не использует только его и там же, а также в журнале, говорит, что действует вместо
+него. Незнакомый ключ не действует, и Claude Code об этом не сообщает.
 
 ## Доступ к Claude
 

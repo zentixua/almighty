@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { query, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { Bridge } from '../src/bridge.js';
-import { mindSettings, refusedSettings } from '../src/claude-code.js';
+import { askClaudeCode, mindSettings, readable } from '../src/claude-code.js';
 import { defaults, type Config } from '../src/config.js';
 import { boxEnv, prepareDirs } from '../src/box.js';
 import { Host, type Boxes } from '../src/host.js';
@@ -280,13 +280,25 @@ test('with the stand-in turned off no other model answers', async () => {
   assert.deepEqual(bridge.of('host.ack'), []);
 });
 
-test('Claude Code says which of the owner\'s settings it cannot read; what it does not know it takes', async () => {
+test('one unreadable key of the owner\'s is left out alone: the others and the host\'s own still hold', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-engine-'));
   const env = { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: dir, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ANTHROPIC_API_KEY: 'fake' };
-  const refused = (owner: Record<string, unknown>) => refusedSettings(query, mindSettings(owner).settings, { env });
-  const [bad, fine] = await Promise.all([refused({ fallbackModel: 'sonnet' }), refused({ fallbackModel: ['sonnet'], keyOfNextYear: 1 })]);
-  assert.match(bad ?? '', /fallbackModel/);
-  assert.equal(fine, undefined);
+  const owner = { cleanupPeriodDays: 'a week', model: 'haiku', fallbackModel: 'opus', keyOfNextYear: 1, permissions: 5 };
+  const read = await readable(query, owner, defaults().claude_code, { env });
+  assert.deepEqual(read.unreadable, [{ key: 'cleanupPeriodDays', value: 'a week', instead: undefined }, { key: 'fallbackModel', value: 'opus', instead: ['sonnet'] }]);
+  assert.deepEqual(mindSettings(read.owner).settings, { model: 'haiku', fallbackModel: ['sonnet'], keyOfNextYear: 1, crossSessionInbound: 'refuse' });
+  // Claude Code itself, started with what is left, has the owner's key and the host's.
+  const { model, bridge, acked } = await setup(undefined, {}, { claude_code: read.owner });
+  bridge.minds[0].model = undefined;
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  assert.match(model.requests.at(-1)!.model, /haiku/);
+  const flags = await askClaudeCode(query, async q => {
+    await q.initializationResult();
+    return (q as unknown as { getSettings(): Promise<{ effective: Record<string, unknown> }> }).getSettings();
+  }, { env, settings: mindSettings(read.owner).settings, settingsDelivery: 'initialize' });
+  assert.equal(flags.effective.crossSessionInbound, 'refuse');
+  assert.equal(flags.effective.model, 'haiku');
 });
 
 test('the owner\'s variables for subagents decide the worker\'s model, boxed or not', async () => {

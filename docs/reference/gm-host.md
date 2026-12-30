@@ -74,8 +74,9 @@ The host keeps some keys to itself and says at start and in `--check` which of y
 and everything that makes credentials (`apiKeyHelper` and the like; set variables in the host's environment),
 `permissions`, `sandbox`, `hooks`, `disableAllHooks`, `crossSessionInbound`, `remoteControlAtStartup`,
 `allowedMcpServers`, `deniedMcpServers`, `enabledPlugins`, `extraKnownMarketplaces`, `additionalMarketplaces`,
-`agent`, `autoMemoryEnabled` and `effortLevel` (use `effort`). A value Claude Code cannot read stops the host at start
-with the key's name. A key it does not know has no effect, and Claude Code does not say so.
+`agent`, `autoMemoryEnabled` and `effortLevel` (use `effort`). A value Claude Code cannot read is left out alone, and the
+host says there, and in its log, what applies instead. A key it does not know has no effect, and Claude Code does not
+say so.
 
 ## Credentials
 

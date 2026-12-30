@@ -19,6 +19,7 @@ import ua.zentix.almighty.policy.Policy;
 import ua.zentix.almighty.policy.Setup;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
@@ -126,6 +127,38 @@ public final class GmSetupGameTests {
             check(!shown.contains("nothing dangerous"), "the agent's words are not in the owner's question: " + shown);
             check(gm.decisions().decide(p.nonce(), owner, true).decided(), "the owner applies it");
             check(profileOnDisk(gm).equals("creative-friends"), "applied after the click: " + profileOnDisk(gm));
+        });
+        h.succeed();
+    }
+
+    /** A broken copy of the profile in use leaves the owner alone acting, so mending or removing it grants: the owner's click, as for any wider profile. */
+    @GameTest(template = "floor", batch = "gm_setup_broken_copy")
+    public static void mendingABrokenCopyWaitsForTheOwner(GameTestHelper h) throws Exception {
+        withOwner(h, FRIENDS, (gm, owner, t) -> {
+            String name = ua.zentix.almighty.policy.Profiles.DEFAULT;
+            Path copy = gm.profiles().ownerDir().resolve(name + ".toml");
+            String good;
+            try (var in = GmSetupGameTests.class.getResourceAsStream("/data/almighty/almighty/profiles/" + name + ".toml")) {
+                good = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+            Files.createDirectories(copy.getParent());
+            try {
+                Files.writeString(copy, "version = 2\n");
+                gm.profiles().reread();
+                check(gm.profile().name().equals("locked"), "never the template under it: " + gm.profile().name());
+                JsonObject p = params("{\"action\":\"write\",\"path\":\"profiles/%s.toml\",\"text\":\"\",\"for\":\"%s\"}", name, t);
+                check(waits(gm, "file", p).status() == 202, "removing it brings the template's rights back");
+                p.addProperty("text", good);
+                RpcException e = waits(gm, "file", p);
+                check(e.status() == 202 && Files.readString(copy).equals("version = 2\n"), "nothing written before the click: " + e.getMessage());
+                Confirmations.Pending asked = gm.decisions().confirmations().get(e.details().get("id").getAsString());
+                check(gm.decisions().decide(asked.nonce(), owner, true).decided(), "the owner applies it");
+                gm.profiles().reread();
+                check(gm.profile().name().equals(name) && gm.profile().source().equals("config"), "mended after the click: " + gm.profile().name());
+            } finally {
+                Files.deleteIfExists(copy);
+                gm.profiles().reread();
+            }
         });
         h.succeed();
     }

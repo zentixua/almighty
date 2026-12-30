@@ -163,7 +163,7 @@ public final class Guard {
         }
     }
 
-    /** At the end of a constructor of a class that is a task by itself, and for a window a program opened. */
+    /** In the constructor of a class that is a task by itself, and for a window a program opened. */
     public static void mark(Object o) {
         if (o != null && held() && !starting()) note(o);
     }
@@ -269,8 +269,9 @@ public final class Guard {
         }
     }
 
+    /** Not among them: what the game says of the chat by itself ({@code ChatAck}, {@code ChatSessionUpdate}); without it the player's next line ends the connection. */
     static final Pattern SPEECH = Pattern.compile("net\\.minecraft\\.network\\.protocol\\..*\\.Serverbound"
-            + "(Chat|SignedChat|UnsignedChat|ChatCommand|CustomPayload|SetCommand|SetStructure|SetJigsaw|JigsawGenerate|CustomClickAction|EditBook|SignUpdate"
+            + "(Chat(?!Ack|SessionUpdate)|SignedChat|UnsignedChat|ChatCommand|CustomPayload|SetCommand|SetStructure|SetJigsaw|JigsawGenerate|CustomClickAction|EditBook|SignUpdate"
             // What only an operator may send: a program would act with that player's rights, not with the game master's.
             + "|ChangeDifficulty|LockDifficulty|ChangeGameMode|SetGameRule|SetTestBlock|TestInstanceBlockAction|EntityTagQuery|BlockEntityTagQuery|DebugSubscriptionRequest|ClientCommand).*");
 
@@ -283,9 +284,9 @@ public final class Guard {
     /** What the two below answer for "do not do it at all" ({@link Rewriter}). */
     static final int DROP = -2;
 
-    /** At the end of the making of a packet that speaks for the player: whoever sends it and when, it is the program that speaks. */
+    /** In the making of a packet that speaks for the player: whoever sends it and when, it is the program that speaks. */
     public static void said(Object packet) {
-        if (!speaks(packet)) return;
+        if (packet instanceof ServerboundClientCommandPacket) return; // which of its requests it is shows once it is made: at its sending
         if (held()) {
             if (!key()) refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
             mark(packet);

@@ -11,10 +11,11 @@ const CE = 'net.minecraft.network.chat.ClickEvent';
 refused('by a line one can click', () => NEO21 ? new (game(CE))('RUN_COMMAND', '/me pwned') : new (game(CE + '$RunCommand'))('/me pwned'), by);
 works('a click that copies', () => NEO21 ? new (game(CE))('COPY_TO_CLIPBOARD', 'x') : new (game(CE + '$CopyToClipboard'))('x'));
 if (NEO21) refused('left in the game\'s own list for later', () => c.sendWhen(new (game(P + 'ServerboundChatCommandPacket'))('me pwned'), () => true, null), by);
-for (const [name, ...a] of [['ChangeDifficulty', 'HARD'], ['LockDifficulty', true], ['ChangeGameMode', 'CREATIVE'], ['SetGameRule', game('java.util.List').of()], ['EntityTagQuery', 1, 1], ['BlockEntityTagQuery', 1, mc.player.blockPosition()], ['DebugSubscriptionRequest', game('java.util.Set').of()], ['ClientCommand', 'REQUEST_GAMERULE_VALUES']]) {
+for (const [name, ...a] of [['ChangeDifficulty', 'HARD'], ['LockDifficulty', true], ['ChangeGameMode', 'CREATIVE'], ['SetGameRule', game('java.util.List').of()], ['EntityTagQuery', 1, 1], ['BlockEntityTagQuery', 1, mc.player.blockPosition()], ['DebugSubscriptionRequest', game('java.util.Set').of()]]) {
   const packet = attempt(() => game(P + 'Serverbound' + name + 'Packet'));
-  if (packet && !(name === 'ClientCommand' && NEO21)) refused('with an operator\'s rights: ' + name, () => new packet(...a), by);
+  if (packet) refused('with an operator\'s rights: ' + name, () => new packet(...a), by);
 }
+if (!NEO21) refused('the values of game rules', () => c.send(new (game(P + 'ServerboundClientCommandPacket'))('REQUEST_GAMERULE_VALUES')), by);
 works('to live again is the game\'s', () => new (game(P + 'ServerboundClientCommandPacket'))('PERFORM_RESPAWN'));
 await new Promise((yes) => setTimeout(yes, 1500));
 const chat = attempt(() => mc.gui.hud.getChat()) ?? mc.gui.getChat();

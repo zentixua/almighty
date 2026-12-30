@@ -509,6 +509,52 @@ public final class GmMindGameTests {
     }
 
     /**
+     * A turn that carries two people's words does by effect only what each of them may: a kind a permission plugin gives
+     * one of them does not reach a command that serves both, and does once the call names the one who holds it.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_two_kinds", timeoutTicks = 100)
+    public static void aPluginsKindForOneSpeakerDoesNotReachBothsCall(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer owner = player(h, "mt-two-owner", UUID.randomUUID()), bob = player(h, "mt-two-bob", UUID.randomUUID()),
+                ann = player(h, "mt-two-ann", UUID.randomUUID());
+        String mind = "mt-two";
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner.getUUID() + "\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            // Members lack self.creative in the world's profile; the plugin gives it to Ann alone.
+            ua.zentix.almighty.policy.Nodes.handler(new ua.zentix.almighty.policy.Nodes.Handler() {
+                public Boolean get(UUID player, ua.zentix.almighty.policy.Node node) {
+                    return null;
+                }
+
+                public Boolean kind(UUID player, String kind) {
+                    return player.equals(ann.getUUID()) && kind.equals("self.creative") ? Boolean.TRUE : null;
+                }
+            });
+            gm.minds().open(new Minds.Opening(mind, "agent:gm", owner.getUUID(), "mt-two-owner", null, List.of(), Set.of(), "You host a game.",
+                    null, null, 0, 0, false, 60, null));
+            gm.minds().line(mind, bob.getUUID(), "mt-two-bob", 0, null, "creative please", null, null);
+            gm.minds().line(mind, ann.getUUID(), "mt-two-ann", 0, null, "me too", null, null);
+            items(gm, mind, "line");
+            Caller caller = GM.withMind(mind);
+            // Ann, the newest of equals, is whom the call is recorded as, so her own rows alone would allow it.
+            String as = GmGameTests.now(as(gm, caller, "status", "{}")).getAsJsonObject().get("as").getAsString();
+            check(as.startsWith("mt-two-ann (") && as.contains("mt-two-bob ("), "both bound the call: " + as);
+            RpcException both = refused(as(gm, caller, "command", "{\"commands\":[\"gamemode creative @s\"]}"), "for both");
+            check(both.status() == 403 && "policy".equals(both.code()), "Bob may not: " + both.getMessage());
+            GmGameTests.now(as(gm, caller, "command", "{\"commands\":[\"gamemode creative @s\"],\"for\":\"mt-two-ann\"}"));
+            check(ann.isCreative(), "Ann may, for herself");
+        } finally {
+            ua.zentix.almighty.policy.Nodes.handler(null);
+            close(gm, mind);
+            gm.policies().set(before);
+            for (ServerPlayer p : List.of(owner, bob, ann)) h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /**
      * #793: a helper's brief says what it does with its owner's rights, so the mind that opened it changes it only while
      * serving that owner: on somebody else's words it is refused (undo.any), and closing its own helper stays its own.
      */

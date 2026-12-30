@@ -299,7 +299,7 @@ public final class AlmightyCommand {
         int needed = effects.levelNeeded(lines);
         gm.profile();
         var profile = gm.profiles().active();
-        var subject = new RightsTable.Subject(role, player.getUUID(), Identity.verified(player.getUUID()), agent, ceiling, op);
+        var subject = gm.gate().subject(agent, player.getUUID()).withOp(op);
         var decision = Decide.decide(list, gm.effectDecisions().allowance(profile, subject, list, needed));
         String name = Mc.name(player.getGameProfile());
         for (var e : list) source.sendSuccess(() -> Component.literal("Check " + name + ": " + e.plain()), false);
@@ -334,10 +334,8 @@ public final class AlmightyCommand {
     /** A player through the default agent, under its ceiling. */
     private static Whose ofPlayer(GmServer gm, ServerPlayer player) {
         String agent = GmConfig.FEED_DEFAULT_AGENT.get();
-        UUID id = player.getUUID();
-        Role ceiling = gm.policies().current().ceiling(agent), role = Role.min(Nodes.role(id), ceiling);
-        return new Whose(new RightsTable.Subject(role, id, Identity.verified(id), agent, ceiling, Mc.opLevel(gm.server(), player.getGameProfile())),
-                Mc.name(player.getGameProfile()) + " (" + role.id() + ") through " + agent);
+        var subject = gm.gate().subject(agent, player.getUUID());
+        return new Whose(subject, Mc.name(player.getGameProfile()) + " (" + subject.role().id() + ") through " + agent);
     }
 
     /** A role's rows: a stand-in player of that role (a player's own rows never match it), no ceiling. */
@@ -349,9 +347,8 @@ public final class AlmightyCommand {
 
     /** An agent unasked, at its floor. */
     private static Whose ofAgent(GmServer gm, String name) {
-        Role floor = gm.policies().current().floor(name), ceiling = gm.policies().current().ceiling(name);
-        return new Whose(new RightsTable.Subject(floor, null, true, name, ceiling, 0),
-                "agent " + name + " unasked (floor " + floor.id() + ", ceiling " + ceiling.id() + ")");
+        var subject = gm.gate().subject(name, null);
+        return new Whose(subject, "agent " + name + " unasked (floor " + subject.role().id() + ", ceiling " + subject.ceiling().id() + ")");
     }
 
     /**

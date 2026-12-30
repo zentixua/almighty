@@ -375,7 +375,8 @@ public final class EffectDecisions {
         var profile = gm.profile();
         var levels = gm.effects().levelsNeeded(lines);
         int levelNeeded = levels.stream().reduce(0, Math::max);
-        var subject = subject(role, requester, r.agent(), r.ceiling(), op, r.mind());
+        // An allowed ask: the asker at the decider's role and level. Else everyone who bounds the call, each with their own rows.
+        var subject = deciderOp >= 0 ? subject(role, requester, r.agent(), r.ceiling(), op, r.mind()) : Gate.subject(r).withOp(op);
         var allowance = places.kinds(profile, allowance(profile, subject, list, levelNeeded), subject, list, lines, source);
         var d = Decide.decide(list, allowance, levels);
         decidedAt = server.getTickCount();
@@ -579,7 +580,7 @@ public final class EffectDecisions {
         int[] lo = effect.places().get(0);
         var list = List.of(effect);
         var profile = gm.profile();
-        var subject = subject(role, requester, r.agent(), r.ceiling(), op, r.mind());
+        var subject = Gate.subject(r).withOp(op);
         var source = CommandRunner.sourceFor(server, level, Vec3.atCenterOf(new BlockPos(lo[0], lo[1], lo[2])), new CommandRunner.As(0, player));
         var allowance = places.kinds(profile, allowance(profile, subject, list, 0), subject, list, List.of(), source);
         // A build the gate let through for a zone that grants it (agent_may, a plugin's almighty:zone) is that grant:
@@ -620,7 +621,7 @@ public final class EffectDecisions {
                 Map.of(), false, "minecraft:overworld", List.of(), ContentLimits.Amounts.NONE,
                 0, 1, null, 0, 0, "journal");
         var profile = gm.profile();
-        var d = Decide.decide(List.of(effect), allowance(profile, subject(role, requester, r.agent(), r.ceiling(), op, r.mind()), List.of(effect), 0));
+        var d = Decide.decide(List.of(effect), allowance(profile, Gate.subject(r).withOp(op), List.of(effect), 0));
         if (d.outcome() == Decide.Outcome.REFUSE) throw kindRefusal(d, r, verb);
     }
 

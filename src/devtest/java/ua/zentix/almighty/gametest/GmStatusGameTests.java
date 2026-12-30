@@ -214,7 +214,7 @@ public final class GmStatusGameTests {
      * A build made for Alex shows a progress bar to Alex alone; two builds and a reply for one request give one
      * receipt, and only after the jobs have finished; the bar goes when the work ends.
      */
-    @GameTest(template = "floor", batch = "gm_status_bar", timeoutTicks = 3000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_status_bar", timeoutTicks = 3000, skyAccess = true)
     public static void barForTheRequesterAndOneReceiptAfterTheJob(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();

@@ -47,18 +47,22 @@ message there (chat carries its player). Tests of a mod without a build for the 
 (`runGameTestServer` → Loom's `runGametest`) writes `run/<node>/gametest/logs/latest.log` and `report.xml` and exits
 with the number of failed tests, as NeoForge's.
 
-CI (GitHub Actions) checks every PR and push to `main`: GM toolkit once and, beside it, build, unit tests and GameTest
-for every node in parallel (`versions/*`), each node in one Gradle run with the configuration cache (so its unit tests
-run while its GameTest server does) and `~/.gradle` cached by `gradle/actions/setup-gradle` (written by `main`, read
-by PRs); each node's jar is the `almighty-<node>` artifact; the required check is "Сборка и тесты", which waits for all
-of them. A PR that changes only files the Gradle build never reads (the `plan` job's pattern in `build.yml` is the list:
+CI (GitHub Actions) checks every PR and push to `main`: first the plan with the toolkit's quick checks, then side by side
+the GM host and a job per node, each in one Gradle run with the configuration cache (its unit tests run while its GameTest
+server does). The account's runners are few and shared with its other repositories, so a job that others wait for costs a
+wait of its own. Two caches, `~/.gradle` per node and the game's assets per game version, are written when a push to `main`
+finds none for its Gradle files and read by PRs; a branch with PRs of its own gets them by a manual run of `build` on it.
+All must fit GitHub's 10 GB per repository, or they evict each other. Each node's jar is the `almighty-<node>` artifact; the
+required check is "Сборка и тесты", which waits for all of them. A draft PR builds two nodes, the oldest NeoForge and the
+newest Fabric, under the check "Черновик"; marking it ready builds them all. A PR that changes nothing the GM host reads
+(`mcp/`, `plugin/`, its docs page, the licence, `gradle.properties`, the workflow) skips the three host jobs. A PR that changes only files the Gradle build never reads (the `plan` job's pattern in `build.yml` is the list:
 docs but not the reference pages, `mcp/`, `plugin/`, `tools/`, `scripts/`, `.claude/`, top-level `*.md` but not `NOTICE.md`, issue and PR templates, `.github/scripts/`,
 the publish workflow; renames count both paths) skips the node jobs and passes on the toolkit; any other path
 builds every node. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge
 into `main` and manually run `build` on `main` with `release=true`; after the checks the load gate runs (job
 "Нагрузочный тест": the release's NeoForge 1.21.1 jar on a real server, the GM host with stub minds, 10/50/100 bot
 players and 10 with the host killed; `tools/live/README.md`, "Release load gate"; 100 reports without gating), then the
-workflow releases `v<version>` (a GitHub pre-release when the version has a SemVer pre-release part, `1.0.0-alpha.1`) with every node's jar, the GM host `almighty-gm-host-<version>.tgz` (an npm package, `mcp/gm/host/pack.mjs`; on every run the toolkit job packs it and runs it installed, and the "GM host on Windows" and "GM host on macOS" jobs run the same file; the required check does not wait for macOS), the gate file `loadtest.json` (the next release's baseline) and
+workflow releases `v<version>` (a GitHub pre-release when the version has a SemVer pre-release part, `1.0.0-alpha.1`) with every node's jar, the GM host `almighty-gm-host-<version>.tgz` (an npm package, `mcp/gm/host/pack.mjs`; on every run that builds it the "GM host" job packs it and runs it installed, and the "GM host on Windows" and "GM host on macOS" jobs run the same file; the required check does not wait for macOS), the gate file `loadtest.json` (the next release's baseline) and
 the notes followed by the gate's table; the release run builds those jars with `-Pdocs_ref=v<version>`, so their
 links into the docs (`Docs`) open the tag, while every other build links `main`. Versions go `1.0.0-alpha.N` (GitHub only), `1.0.0-beta.N` (stores, Beta type),
 `1.0.0` (Release type). The live measurement with real models (`tools/live`: CRITERIA §2b

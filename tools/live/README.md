@@ -145,7 +145,7 @@ The release workflow (`.github/workflows/build.yml`, job "Нагрузочный
 stub 10, 50 and 100 and stub 10 with the host killed on the release's own NeoForge 1.21.1 jar, gates them against
 the last release's `loadtest.json` (100 players informative: measured and printed, not yet promised), and attaches
 `loadtest.json` and the table to the release. The rig is NeoForge 1.21.1 only (`server.py`); the other nodes share
-the bridge, the inbox and the host, and their GameTests run on every PR.
+the bridge, the inbox and the host, and their GameTests run in the release's own build.
 
 ## What a run directory holds
 

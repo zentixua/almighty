@@ -55,6 +55,7 @@ final class Door {
     Object call(String op, List<Object> args) {
         if (!clientThread.getAsBoolean()) throw new IllegalStateException("the door opens on the client thread only");
         Guard.hold();
+        Guard.calls++;
         try {
             if (!args.isEmpty() && args.getFirst() instanceof Values.Ref(Options options)) lists(options);
             return switch (op) {
@@ -106,6 +107,7 @@ final class Door {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             throw refusal(e);
         } finally {
+            Guard.calls--;
             Guard.release();
         }
     }
@@ -215,7 +217,7 @@ final class Door {
         f.set(at, now);
         if (now instanceof Screen) Guard.mark(now);
         if (o instanceof Screen) Guard.mark(o); // its text field, say, for one the program filled before
-        if (o instanceof EditBox) Guard.typed();
+        if (o instanceof EditBox && f.getName().equals("value")) Guard.typed(o, now);
         // What the game writes into the player's settings file: there it must stay the player's own meanwhile.
         if (o instanceof Options || o instanceof KeyMapping) held(Kept.keep(kept, o, f, was, null));
         else changed(new Written(at == null ? null : new WeakReference<>(at), f, was, now));

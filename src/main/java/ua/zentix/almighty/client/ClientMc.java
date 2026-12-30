@@ -59,6 +59,14 @@ public final class ClientMc {
         return mc.screen;
     }
 
+    /** A line above the hotbar. */
+    public static void overlay(net.minecraft.client.player.LocalPlayer player, Component line) {
+        //? if >=26.1 {
+        /*player.sendOverlayMessage(line);
+        *///?} else
+        player.displayClientMessage(line, true);
+    }
+
     public static void setScreen(Minecraft mc, net.minecraft.client.gui.screens.Screen screen) {
         //? if >=26.3 {
         /*mc.gui.setScreen(screen);

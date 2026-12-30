@@ -14,6 +14,8 @@ report and adding a test class: the `gametest` skill.
 
 - Unit tests in `src/test` need no world; GameTests in `src/devtest` run on a headless server with this mod and the
   mods its node adds as `devtestRuntimeOnly` (Immersive Aircraft, Sable, Ledger, Common Protection API).
+- A unit test of plain Java (no game class) that takes tens of seconds carries `@Tag("same-everywhere")`: a PR runs it on the two GameTest nodes
+  only (Java 21 and 25), a full build on all.
 - `GmGameTests.call` goes through `Dispatch`; `direct` bypasses it for tests of the layers below.
 - One batch per test (job clock and GM tickets are shared server-wide). Batches run one after another on every version, the tests of one batch
   together. `SharedState` puts back before each batch what all tests share (policy, profile, difficulty, clocks, limits, pauses, jobs, rules, bots,

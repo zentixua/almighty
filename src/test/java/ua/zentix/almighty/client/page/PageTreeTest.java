@@ -57,13 +57,32 @@ final class PageTreeTest {
         }).getMessage().contains("letters together"));
     }
 
+    /** Each list is one record on a page of its own: the clock, which ends a page on a slow machine, is asked between records alone. */
+    @Test
+    void aPageHoldsSoManyElementsAndNoMore() {
+        int room = PageTree.MAX_NODES - 2; // its head and its body; an element is counted after what is in it
+        tree.apply(list(room), true);
+        assertEquals(room, tree.document.body.getChildNodes().get(0).getChildNodes().size());
+        page();
+        assertTrue(assertThrows(IllegalStateException.class, () -> tree.apply(list(room + 1), true)).getMessage().contains("at most " + PageTree.MAX_NODES));
+        assertEquals(0, tree.document.body.getChildNodes().size(), "nothing of it went in");
+    }
+
+    private static String list(int texts) {
+        StringBuilder all = new StringBuilder("[[0,\"body\",{\"id\":\"list\",\"type\":1,\"element\":\"div\",\"children\":[");
+        for (int i = 0; i < texts; i++) all.append(i > 0 ? "," : "").append("{\"id\":\"t").append(i).append("\",\"type\":3,\"data\":\"x\"}");
+        return all.append("]},0]]").toString();
+    }
+
+    /** On a page of its own: one that held the game for a second, as the first drawing does on a slow machine, is over, and hears no further step. */
     private void draw(String steps) {
+        page();
+        tree.apply("[" + insert(0, "c", "canvas", "\"width\":\"600\",\"height\":\"300\"") + "]", true);
         tree.apply("[[6,\"c\",[" + steps + "]]]", true);
     }
 
     @Test
     void aStepOfACanvasHasAnEnd() {
-        tree.apply("[" + insert(0, "c", "canvas", "\"width\":\"600\",\"height\":\"300\"") + "]", true);
         // An unlabelled chart writes nothing at all, and a line of two thousand points is a chart as well.
         draw("[\"fillText\",null,1,1],[\"beginPath\"],[\"moveTo\",0,0]" + ",[\"lineTo\",5,5]".repeat(4_000) + ",[\"stroke\"]");
         assertThrows(IllegalStateException.class, () -> draw("[\"beginPath\"],[\"moveTo\",0,0]" + ",[\"lineTo\",5,5]".repeat(19_000) + ",[\"stroke\"]"));

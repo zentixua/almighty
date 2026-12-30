@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * effect path and the table let a grant to a role reach an agent whose ceiling is that role (576 cases each: area and
  * scripts.run granted to members, ceiling member). The report goes to stdout.
  */
+@org.junit.jupiter.api.Tag("same-everywhere")
 class RightsTableDiffTest {
     static final String[] PROFILES = {"creative-friends", "survival-friends", "public", "rp", "minigames", "skyblock", "singleplayer"};
     static final UUID OWNER = UUID.fromString("00000000-0000-4000-8000-000000000001");

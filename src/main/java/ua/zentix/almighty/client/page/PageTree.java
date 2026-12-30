@@ -41,8 +41,11 @@ import java.util.function.Supplier;
 final class PageTree {
     /** Elements and texts of one page: a page of any use has hundreds, each costs the game kilobytes, and one more costs by how many there are. */
     static final int MAX_NODES = 5_000;
-    /** Elements one inside another: the engine walks them by recursion, on the game's own stack. */
-    static final int MAX_DEEP = 200;
+    /**
+     * Elements one inside another: the engine's layout goes some 17 calls deeper by each, on the game's own stack of 1 MB, which
+     * 190 of them overflowed on 26.4.1. Half of that is far more than a page of any use has.
+     */
+    static final int MAX_DEEP = 100;
     /** Lines of one path of a canvas, a curve as {@value #CURVE}. */
     static final int MAX_PATH = 20_000;
     private static final int CURVE = 2;

@@ -645,6 +645,16 @@ public final class Gate implements Dispatch.Check {
         return MethodNodes.node(method, params, isBot);
     }
 
+    /** Whether the call's rights hold {@code node}, for a read that leaves out what it may not see; a call no rights are found for holds nothing. */
+    public boolean holds(Caller caller, JsonObject params, Node node) {
+        if (caller.agent() == null) return true;
+        try {
+            return holds(rights(caller, params), node, null);
+        } catch (RpcException e) {
+            return false;
+        }
+    }
+
     /** Refuse unless the call's rights hold {@code node} (checks made inside a method, e.g. another agent's job). */
     public void require(Caller caller, JsonObject params, Node node, String why) throws RpcException {
         if (caller.agent() == null) return;

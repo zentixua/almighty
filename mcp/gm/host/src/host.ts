@@ -697,14 +697,14 @@ export class Host implements MindEvents {
   }
 
   /** A closed mind's transcripts (Claude Code's `projects` folder) outlive its workspace, so a complaint can be looked
-   * into: `transcripts/<mind>-<closed at>`, which no box reads. The box wrote that folder: a link in its place is not
-   * followed. */
+   * into: `transcripts/<mind>-<closed at>-<random>`, which no box reads: several folders of one name may go in the same
+   * millisecond. The box wrote that folder: a link in its place is not followed. */
   private keepTranscripts(name: string, from: string) {
     if (!fs.lstatSync(from, { throwIfNoEntry: false })?.isDirectory()) return;
     const kept = path.join(this.store.dir, 'transcripts');
     fs.mkdirSync(kept, { recursive: true, mode: 0o700 });
     const now = new Date(this.now());
-    const to = path.join(kept, `${name}-${now.toISOString().replace(/[:.]/g, '-')}`);
+    const to = path.join(kept, `${name}-${now.toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`);
     fs.chmodSync(from, 0o700);   // a folder without write permission cannot move to another parent
     fs.renameSync(from, to);
     fs.utimesSync(to, now, now);   // its age counts from the close

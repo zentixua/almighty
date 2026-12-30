@@ -149,7 +149,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   response (and its `job` response) is completed off the server thread (`thenApplyAsync`, PNG): GameTest runs
   through the tick timeout before it finishes (CI: 200 ticks in 0.3 s). Await job completion by ticks, the response
   with timed `get`.
-- CI starts every node's development server and client (`scripts/check_dev_runs.sh <node>`, #857) and has the client join the
+- CI's full build starts every node's development server and client (`scripts/check_dev_runs.sh <node>`, #857; a PR that changes the client part, those of two nodes: [versions](versions-and-loaders.md)) and has the client join the
   server: they run the mod without the GameTest classes, which need mods only the GameTest run has, and no other job loads
   the client part. The client runs in Xvfb. By hand: `./gradlew :<node>:runClient -PquickPlay=127.0.0.1`. Then hostile
   programs run on that client and it must play on (`tools/client/programs.py`, [clients](clients.md)).

@@ -28,7 +28,9 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter'
 }
 tasks.named('test', Test) {
-    useJUnitPlatform()
+    // -Pshort (CI's "Other nodes"): without the slow tests of plain Java that say the same on every node.
+    def without = project.hasProperty('short') ? ['same-everywhere'] : []
+    useJUnitPlatform { excludeTags(*without) }
 }
 
 // GPL: include a license copy in every jar shipped to servers.

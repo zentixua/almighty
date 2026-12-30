@@ -91,7 +91,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   down, steep, `[x, z]`, drifting with held keys, onto the floor by whole numbers) stays within a block of
   the straight line, ends at rest within 0.3 blocks across and 0.25 in height and says so; a wall, a time limit and lost
   flight say why; a replaced flight lets its keys go, a teleport on the way is not `stuck`;
-  a scope pause and chunks that do not come are waited out, also by a bot that sets off at the edge of one still being made; along with someone who flies, turns, walks and stops, and
+  a scope pause and chunks that do not come are waited out, also by a bot that sets off at the edge of one still being made; along with someone who flies, turns, walks and stops, or moves unevenly as a client does, and
   to nobody, to someone behind a wall (also one who keeps moving), after someone who leaves. It logs each leg (`Almighty #689 flight`).
 - Script/rule GameTest: `GmScriptGameTests`; remove rules in `finally` (the server shares the bus). GameTest does
   not check the nested Groovy jar: after build changes, use a dedicated NeoForge server from the installer

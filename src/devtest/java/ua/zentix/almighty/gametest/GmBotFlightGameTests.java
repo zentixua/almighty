@@ -188,6 +188,7 @@ public final class GmBotFlightGameTests {
         h.startSequence().thenWaitUntil(() -> results(way)).thenIdle(60).thenExecute(() -> {
             double off = friend.player().position().distanceTo(lead.player().position());
             LogUtils.getLogger().info("Almighty #770 flight: {} ticks, between {} and {} off, caught after {}, at the end {} off; {}", ticks[0], range[0], range[1], ticks[1], off, results(met));
+            // As fast as each other, two that sprint never close the gap they had at the start.
             check(range[0] > 0.8 && range[1] < 7, "stays close, not in them: " + range[0] + " to " + range[1]);
             check(off <= 2 && friend.player().getDeltaMovement().horizontalDistance() < 0.01, "at rest beside them: " + off + ", " + friend.player().getDeltaMovement());
             check(ticks[1] > 0, "caught while they moved");
@@ -197,6 +198,44 @@ public final class GmBotFlightGameTests {
             JsonObject r = results(along).get(3).getAsJsonObject();
             for (String name : List.of("GmFlyLead", "GmFlyFriend", "GmFlyLate")) leave(h, name);
             check(r.get("reached").getAsBoolean() && r.get("distance_left").getAsDouble() <= 2, "with them until max_ticks: " + r);
+        }).thenSucceed();
+    }
+
+    /**
+     * After someone as fast as flight without sprint whose moves come unevenly, as a client's packets do: now and then none
+     * in a tick and two in the next. The bot stays close and never flies into them, even {@code within} 1.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_flight_uneven", timeoutTicks = 1500, skyAccess = true)
+    public static void alongWithSomeoneWhoMovesUnevenly(GameTestHelper h) {
+        Bot bot = spawn(h, "GmFlyUneven", 45.5, 32.5);
+        GmBotHandsGameTests.noStrays(h, List.of()); // A mob would push the bot.
+        var lead = h.spawn(Gt.ARMOR_STAND, new BlockPos(52, 8, 32));
+        lead.setNoGravity(true);
+        CompletableFuture<JsonElement> f = act(h, "GmFlyUneven", "{\"fly\":true},{\"hold\":\"jump\",\"ticks\":8},{\"wait\":20},{\"walk_to\":\"" + lead.getStringUUID()
+                + "\",\"follow\":true,\"sprint\":true,\"within\":1,\"max_ticks\":900}");
+        double[] range = {Double.MAX_VALUE, 0};
+        int[] ticks = {0};
+        h.onEachTick(() -> {
+            if (f.isDone() || !bot.online()) return;
+            // Round a circle 20 blocks wide each way, 0.54 blocks a tick; for two seconds in three every fourth packet is late.
+            int n = ++ticks[0];
+            if (n % 60 >= 40 || n % 4 != 1) {
+                double turn = n * 0.54 / 20;
+                Vec3 at = h.absoluteVec(new Vec3(32.5 + 20 * Math.cos(turn), 8, 32.5 + 20 * Math.sin(turn)));
+                lead.setPos(at.x, at.y, at.z);
+            }
+            double off = bot.player().position().distanceTo(lead.position());
+            // Once it has caught up, and before it lets go.
+            if (n > 200 && n < 850) {
+                range[0] = Math.min(range[0], off);
+                range[1] = Math.max(range[1], off);
+            }
+        });
+        h.startSequence().thenWaitUntil(() -> results(f)).thenExecute(() -> {
+            LogUtils.getLogger().info("Almighty #770 uneven: between {} and {} off; {}", range[0], range[1], results(f));
+            leave(h, "GmFlyUneven");
+            lead.discard();
+            check(range[0] > 0.8 && range[1] < 5, "close, never in them: " + range[0] + " to " + range[1]);
         }).thenSucceed();
     }
 
@@ -316,19 +355,25 @@ public final class GmBotFlightGameTests {
             CompletableFuture.delayedExecutor(5, TimeUnit.SECONDS).execute(free::countDown);
             Areas.hold(level, cx, cz - 1, ChunkStatus.FULL);
         }).thenIdle(3).thenExecute(() -> {
-            check(level.getChunkSource().getChunkNow(cx, cz - 1) == null, "the next chunk is still being made");
+            tidyUnless(tidy, level.getChunkSource().getChunkNow(cx, cz - 1) == null, "the next chunk is still being made");
             // The box, and one block more, is what the tick reads.
             bot.player().setDeltaMovement(Vec3.ZERO);
             bot.player().setPos(at.x, at.y, at.z);
             ChunkLoads.reset();
             act(h, "GmFlyBorder", "{\"hold\":\"forward\"}");
         }).thenIdle(5).thenExecute(() -> {
-            check(bot.describe(0).get("keys").toString().contains("forward") && bot.player().position().equals(at), "it waits, the key down: " + bot.player().position());
+            tidyUnless(tidy, bot.describe(0).get("keys").toString().contains("forward") && bot.player().position().equals(at), "it waits, the key down: " + bot.player().position());
             free.countDown();
         }).thenWaitUntil(() -> GmGameTests.inRealTime(bot.player().getZ() < at.z - 2, "it flies on once the chunk is there")).thenExecute(() -> {
             tidy.run();
             ChunkLoads.none();
         }).thenSucceed();
+    }
+
+    /** A check in the middle of a sequence: a failed one ends the test there, so it cleans up first. */
+    private static void tidyUnless(Runnable tidy, boolean ok, String message) {
+        if (!ok) tidy.run();
+        check(ok, message);
     }
 
     private static JsonElement invoke(GameTestHelper h, Caller who, String method, String json) {

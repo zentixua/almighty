@@ -176,8 +176,9 @@ final class FlyTo implements Steps.Walking {
             boolean behind = !slope || flat >= across * Math.abs(y - p.getY()) / Math.abs(up);
             if (speed + push <= most || behind) want.add(Controls.Key.FORWARD);
             // Sprinting doubles the push: near the end it would carry the bot past. After someone about as fast as flight
-            // without it (tap is that speed too), the bot would only fall behind: there it sprints from three presses off.
-            if (sprint && (flat > tap * 10 || flat > tap * 3 && pace.horizontalDistance() > 0.9 * tap) && speed + 2 * push <= most) want.add(Controls.Key.SPRINT);
+            // without it (tap is that speed too), the bot would only fall behind: there it sprints from six presses off. Not nearer: a late
+            // packet of theirs counts elevenfold in what seems left of the way.
+            if (sprint && (flat > tap * 10 || flat > tap * 6 && pace.horizontalDistance() > 0.9 * tap) && speed + 2 * push <= most) want.add(Controls.Key.SPRINT);
         }
         if (target != null && !want.contains(Controls.Key.FORWARD)) Steps.lookAt(p, target.getEyePosition());
         double part = slope ? Math.clamp((Math.hypot(x - p.getX(), z - p.getZ()) - LEAD) / across, 0, 1) : 0;

@@ -79,8 +79,9 @@ again (a new click for `attack`/`use`).
   speed is taken off the bot's own when the glide is worked out: without that a follower trails by eleven times what
   they move in a tick (2.4 blocks behind a walker, 12 behind a sprinting flier). When they stop, it presses back
   towards the place and brakes. It sprints from ten presses off, after someone about as fast as flight without sprint
-  from three: nearer, one sprinting press would carry it into them. Their speed is smoothed over some ticks, since a client's movement packets do not come
-  evenly. `GmBotFlightGameTests` measures the legs and logs them
+  from six: nearer, a late packet of theirs, which counts elevenfold, would make it sprint into them. Their speed is
+  smoothed over some ticks, since a client's movement packets do not come evenly.
+  `GmBotFlightGameTests` measures the legs and logs them
   (`Almighty #689 flight`).
 - `pick` (`Pick`, #690) sends the client's packets: 1.21.1 works the item out on the client (carried item or
   `ServerboundPickItemPacket`, a new one through `ServerboundSetCreativeModeSlotPacket`), 26.x names the target

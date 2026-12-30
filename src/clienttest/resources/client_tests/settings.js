@@ -12,6 +12,11 @@ refused('what the setting does not take', () => game.setting('fov', 'wide'), /./
 if (NEO) {
   const mod = game.settings('neoforge/').concat(game.settings('almighty/'));
   check('settings of mods', mod.length > 3, mod.length);
-  const on = mod.find((n) => typeof game.setting(n) === 'boolean');
+  let on, later = [];
+  for (const n of mod) {
+    if (typeof game.setting(n) !== 'boolean') continue;
+    try { game.setting(n, game.setting(n)); on = n; break; } catch (e) { later.push(e.message); }
+  }
+  check('one that waits for a restart says so', later.every((e) => /restart/.test(e)), later);
   works('a mod\'s switch', () => { const was = game.setting(on); game.setting(on, !was); same('switched ' + on, game.setting(on), !was); });
 }

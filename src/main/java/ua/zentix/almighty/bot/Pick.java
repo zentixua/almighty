@@ -193,7 +193,7 @@ record Pick(String item, int count, Steps.Target at) implements Steps.Step {
         if (why == null) return false;
         out.addProperty("refused", ua.zentix.almighty.policy.OwnerAsks.plain(why,
                 ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, bot.requester())));
-        gm.bots().refused(bot, "item " + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()), why, bot.requester());
+        gm.bots().acts().refused(bot, "item " + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()), why, bot.requester());
         return true;
     }
 }

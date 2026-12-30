@@ -3,7 +3,7 @@ package ua.zentix.almighty.compat.sable;
 import ua.zentix.almighty.world.UnsafeRegions;
 
 /**
- * Sable's ship plots as an unsafe region (E2.9): plots start at x 20 480 000 and anything from 20 000 000 is treated as
+ * Sable's ship plots as an unsafe region: plots start at x 20 480 000 and anything from 20 000 000 is treated as
  * a plot (crash_guard's rule). Loading or building there crashes the server (.claude/rules/chunks-and-building.md). No Sable class is
  * touched here, so declaring it loads nothing of the mod's.
  */

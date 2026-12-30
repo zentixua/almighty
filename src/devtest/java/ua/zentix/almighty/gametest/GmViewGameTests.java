@@ -151,9 +151,9 @@ public final class GmViewGameTests {
         // Two maps of one colour each, red left and blue right for who looks south at it: the east is on their left.
         Png picture = new Png(64, 32);
         for (int y = 0; y < 32; y++) for (int x = 0; x < 64; x++) picture.set(x, y, x < 32 ? 0xFF0000 : 0x0000FF);
-        now(GmGameTests.call(h, "file", params("{\"action\":\"write\",\"path\":\"media/test/halves.png\",\"text\":{\"base64\":\"%s\"}}",
-                java.util.Base64.getEncoder().encodeToString(picture.encode()))));
-        CompletableFuture<JsonElement> hidden = hang(h, new BlockPos(6, 3, 8)), hung = hang(h, new BlockPos(6, 3, 7));
+        CompletableFuture<JsonElement> file = GmGameTests.media(h, "media/test/halves.png", picture.encode());
+        CompletableFuture<JsonElement> hidden = file.thenCompose(v -> hang(h, new BlockPos(6, 3, 8))),
+                hung = file.thenCompose(v -> hang(h, new BlockPos(6, 3, 7)));
         h.startSequence().thenWaitUntil(() -> inRealTime(hidden.isDone() && hung.isDone(), "the picture is hung")).thenExecute(() -> {
             String refused = hidden.handle((v, e) -> e == null ? "hung" : String.valueOf(e.getCause() == null ? e : e.getCause())).join();
             check(refused.contains("Not hung") && refused.contains("inside Stone"), "in a wall: " + refused);

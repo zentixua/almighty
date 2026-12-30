@@ -171,10 +171,9 @@ public final class GmLadderGameTests {
         Policy before = gm.policies().current();
         BlockPos in = h.absolutePos(new BlockPos(2, 3, 2)), out = h.absolutePos(new BlockPos(12, 3, 12));
         String zone = "preset = \"friends\"\n[zones.spawn]\n" + box(in.offset(-1, -1, -1), in.offset(1, 1, 1));
-        GmGameTests.now(GmGameTests.call(h, "file", params("{\"action\":\"write\",\"path\":\"media/test/ladder.png\",\"text\":{\"base64\":\"%s\"}}",
-                java.util.Base64.getEncoder().encodeToString(new ua.zentix.almighty.view.Png(16, 16).encode()))));
+        CompletableFuture<JsonElement> file = GmGameTests.media(h, "media/test/ladder.png", new ua.zentix.almighty.view.Png(16, 16).encode());
         gm.policies().set(Policy.parse(zone + "deny = [\"build\"]"));
-        CompletableFuture<?> noBuild = picture(gm, in), beside = picture(gm, out);
+        CompletableFuture<?> noBuild = file.thenCompose(v -> picture(gm, in)), beside = file.thenCompose(v -> picture(gm, out));
         h.startSequence().thenWaitUntil(() -> GmGameTests.inRealTime(noBuild.isDone() && beside.isDone(), "both are decided")).thenExecute(() -> {
             check(why(noBuild).contains("Zone spawn"), "no picture where nothing is built: " + why(noBuild));
             check(why(beside).equals("hung"), "one beside the zone: " + why(beside));

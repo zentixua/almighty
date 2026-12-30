@@ -27,7 +27,7 @@ public final class Compat {
         return drivers;
     }
 
-    /** Claim mods installed, each queried through its own API (plan 4.7). */
+    /** Claim mods installed, each queried through its own API. */
     public static ua.zentix.almighty.world.Claims claims() {
         List<ua.zentix.almighty.world.Claims.Source> s = new ArrayList<>(2);
         //? if opac
@@ -71,7 +71,7 @@ public final class Compat {
         *///?}
     }
 
-    /** Regions the installed mods declare unsafe to load or build in (E2.9): Sable's ship plots. */
+    /** Regions the installed mods declare unsafe to load or build in: Sable's ship plots. */
     public static List<ua.zentix.almighty.world.UnsafeRegions.Region> unsafeRegions() {
         List<ua.zentix.almighty.world.UnsafeRegions.Region> out = new ArrayList<>(1);
         //? if sable

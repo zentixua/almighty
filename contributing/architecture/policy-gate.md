@@ -146,7 +146,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   wholly inside a zone whose `agent_may` lists the node. Below the owner `build` is also decided by kind as a fill is
   (G66, `EffectDecisions.decideBuild`: `blocks` over the plan's box, `world.explosive` and the `explosives` limit for TNT in
   the plan, through the allowance and kind zones; a zone-granted build keeps only the kind zones' denies; a bot
-  placing TNT is `world.explosive`, `Bots.explosivePlacement`; `GmDecideGameTests.buildsAndPlacedExplosivesAreDecidedByKind`). `deny` and `agent_may` take effect kinds too (E2.4, rows of the
+  placing TNT is `world.explosive`, `BotActs.explosivePlacement`; `GmDecideGameTests.buildsAndPlacedExplosivesAreDecidedByKind`). `deny` and `agent_may` take effect kinds too (E2.4, rows of the
   rights table keyed by kind): a command decided by effect is refused below owner where a zone denies a kind it has
   and meets the box it acts in (what it writes, `CommandZones.shape`: a fill across the zone counts; else the hull of
   its named coordinates, else its source; `EffectDecisions.kindZones`, layer `zone`; rules' commands too), and unasked a kind
@@ -164,17 +164,17 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   kind (`blocks` for break and place; hitting or using an entity that is someone's, read by `EffectReader.whose` as a
   command's targets are (another non-bot player, their pet or vehicle, a named mob not summoned for the requester), is what the tables give `damage`
   and `ride` on others: `others.harm`, `others.move`; G33, `GmBotGameTests.aBotReadsWhoseAMobIs`) at that place in the rights
-  table, zones denying `bots` (every act) or `build` (block and item acts), and the claims the requester may build in (unasked: unclaimed only; `others.claims`) (`Bots.refusal`,
+  table, zones denying `bots` (every act) or `build` (block and item acts), and the claims the requester may build in (unasked: unclaimed only; `others.claims`) (`BotActs.refusal`,
   `Gate.actorRefusal`); hitting another player, harm undo cannot bring back, also meets principle 5's row: below the
   owner (the requester's own role) it is refused unless the profile lifts `owner_decides_unrestorable`, since the event
   cannot wait for an answer (G5, `Gate.unrestorableRefusal`, `GmBotGameTests.aBotsHitOnAPlayerAsksTheOwnerFirst`); a refused act is cancelled and the bot's inbox gets a `refused` line saying why (one per
   refusal, not per repeat of a held key)
   (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 2–3 µs per event). An item a creative bot takes out of nothing (`pick`) has no world event and is
   decided as `give` of that item (`EffectDecisions.botItem`: kind, `confirm_first` as a refusal, content limits, item quota; `GmBotHandsGameTests.aPickIsDecidedAsTheGiveOfTheItem`). Item use takes its kind from the item in hand (G62,
-  `Bots.useKind`, by item tags: lighting TNT `world.explosive`, a bucket or fire `blocks`; any `world.explosive` act, fire set and a full bucket emptied, `Bots.useSpreads`, spread on their own and meet the `undoable.none` row as a command's would), and damage a bot deals by any means (its arrow,
-  potion, lit TNT) is decided as its blow on that target at the loaders' damage events (`Bots.damageRefusal`: NeoForge
+  `BotActs.useKind`, by item tags: lighting TNT `world.explosive`, a bucket or fire `blocks`; any `world.explosive` act, fire set and a full bucket emptied, `BotActs.useSpreads`, spread on their own and meet the `undoable.none` row as a command's would), and damage a bot deals by any means (its arrow,
+  potion, lit TNT) is decided as its blow on that target at the loaders' damage events (`BotActs.damageRefusal`: NeoForge
   `LivingIncomingDamageEvent`, Fabric `ALLOW_DAMAGE`; G110: so is damage by whatever a GM change summoned, its mobs,
-  their arrows, its TNT, decided as that change's requester's blow, `GmServer.summonedDamageRefusal`; G124: a bot's placement and explosive use charge the same quotas and limits a command's would, `Bots.refusal`; G118: also what a summoned mob made (a vex's owner, an arrow's shooter), `GmServer.attributed`; a mob the GM only moved or angered is not attributed; an untagged blast is nobody's); a block use that
+  their arrows, its TNT, decided as that change's requester's blow, `GmServer.summonedDamageRefusal`; G124: a bot's placement and explosive use charge the same quotas and limits a command's would, `BotActs.refusal`; G118: also what a summoned mob made (a vex's owner, an arrow's shooter), `GmServer.attributed`; a mob the GM only moved or angered is not attributed; an untagged blast is nobody's); a block use that
   explodes (a bed where beds do not work, an anchor where anchors do not, `Mc.explodesWhenUsed`) and hitting an
   `#almighty:explosive` entity are `world.explosive`, axes, hoes, shovels and bone meal `blocks` (G111); a refusal's inbox line names who can allow it and the player the bot works
   for hears it once a minute (G64, `almighty.bot.refused`; `GmBotGameTests.aBotsItemUseAndDamageAreDecided`). `[quotas] build_blocks, give_items` per player per hour

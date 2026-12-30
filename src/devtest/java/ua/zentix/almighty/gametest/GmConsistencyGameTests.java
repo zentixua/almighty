@@ -371,7 +371,7 @@ public final class GmConsistencyGameTests {
             gm.policies().set(Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + alex.getUUID() + "\"]\n[agents.gm]\nceiling = \"admin\"\n"));
             for (int i = 0; i < 2; i++) {
                 gm.dispatch().invoke(i == 0 ? a : b, "bot.act", params("{\"name\":\"GmTestMinds\",\"actions\":[{\"wait\":150}],\"replace\":true,\"wait\":0}"));
-                String why = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.BREAK, h.getLevel(), p, null);
+                String why = gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.BREAK, h.getLevel(), p, null);
                 check((why != null && why.startsWith("Busy")) == (i == 1), "a bot driven by mind " + i + " inside the first mind's hold: " + why);
             }
         } finally {
@@ -625,9 +625,9 @@ public final class GmConsistencyGameTests {
             check(spawned.get("bot").getAsBoolean(), "bot.spawn: " + spawned);
             call(gm, "bot.act", params("{\"name\":\"GmTestG13\",\"actions\":[{\"wait\":150}],\"wait\":0}"));
             var bot = gm.bots().find("GmTestG13");
-            String why = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.BREAK, h.getLevel(), abs(h, 3, 2, 3), null);
+            String why = gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.BREAK, h.getLevel(), abs(h, 3, 2, 3), null);
             check(why != null && why.startsWith("Busy") && why.contains("g13-alex"), "the agent's bot breaking inside Alex's hold is refused: " + why);
-            check(gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.BREAK, h.getLevel(), abs(h, 12, 2, 12), null) == null,
+            check(gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.BREAK, h.getLevel(), abs(h, 12, 2, 12), null) == null,
                     "beside the hold a bot may break");
         } finally {
             call(gm, "bot.remove", params("{\"name\":\"GmTestG13\"}"));

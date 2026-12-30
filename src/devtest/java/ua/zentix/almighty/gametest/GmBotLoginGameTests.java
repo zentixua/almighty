@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.bot.BotLogin;
 import ua.zentix.almighty.bot.Bots;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
@@ -168,10 +169,10 @@ public final class GmBotLoginGameTests {
         String name = "GmTestLate";
         Gt.PRE_LOGIN.put(name, (id, refuse) -> new CompletableFuture<>());
         Gt.listenToLogins();
-        Bots.testLoginWait(1);
+        BotLogin.testLoginWait(1);
         CompletableFuture<JsonElement> spawn = spawn(h, name);
         // The login under way keeps the wait it began with.
-        Bots.testLoginWait(0);
+        BotLogin.testLoginWait(0);
         AtomicReference<CompletableFuture<JsonElement>> again = new AtomicReference<>();
         h.startSequence()
                 .thenWaitUntil(() -> finished(spawn))

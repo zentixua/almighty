@@ -119,7 +119,7 @@ public interface Platform {
 
     /**
      * The loader's "player data loaded" event for a player about to log in (NeoForge: {@code PlayerEvent.LoadFromFile}).
-     * 1.21.1's login fires it itself; 26.x fires it in vanilla's {@code PrepareSpawnTask}, which bots skip ({@code Bots.place}).
+     * 1.21.1's login fires it itself; 26.x fires it in vanilla's {@code PrepareSpawnTask}, which bots skip ({@code BotLogin.place}).
      */
     void playerLoaded(ServerPlayer player);
 

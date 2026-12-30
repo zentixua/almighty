@@ -234,7 +234,7 @@ public final class Decisions {
         }
         // Whoever decided hears one line in their own language: the requester "Cancelled" or "Allowed",
         // anyone else (a partner, an admin, the console) "Denied" or "Allowed". The requester is told who said no
-        //: the partner by name, an admin as an admin.
+        // (the partner by name, an admin as an admin).
         boolean self = id != null && id.equals(p.requester);
         String log = (allow ? "allowed: " : "denied: ") + Facts.english(p.facts) + " (" + p.text + ")";
         // [No] to an owner's ask: that right is not asked again for this player tonight.

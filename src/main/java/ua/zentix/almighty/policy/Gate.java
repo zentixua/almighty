@@ -760,7 +760,7 @@ public final class Gate implements Dispatch.Check {
 
     /**
      * What a joining player is told was lifted: each {kind, who, source} of {@link
-     * RightsView#liftedForJoin}, and what a permission plugin gives the players online
+     * RightsView#toldAtJoin}, and what a permission plugin gives the players online
      * that concerns others ({@link Nodes#pluginLifts}); empty when every default holds. Server thread.
      */
     public List<String[]> liftedForJoin(UUID player) {

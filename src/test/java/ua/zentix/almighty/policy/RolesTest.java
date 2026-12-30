@@ -123,4 +123,16 @@ class RolesTest {
         assertTrue(edited.clearKey(Roles.EFFECT + "others.take"));
         assertTrue(edited.effectKinds(Role.ADMIN).isEmpty());
     }
+
+    /** A hand-edited file: a row that gives nothing is passed over whatever its key, and a damaged one takes nothing from those before it. */
+    @Test
+    void aDamagedRowTakesNothingFromTheOthers(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        java.util.UUID ann = java.util.UUID.randomUUID(), bob = java.util.UUID.randomUUID();
+        java.nio.file.Path file = dir.resolve("roles.json");
+        java.nio.file.Files.writeString(file, "{\"Ann\": {\"role\": \"owner\"}, \"" + ann + "\": {\"role\": \"admin\"}, \"" + bob
+                + "\": {\"role\": \"builder\", \"until\": \"tomorrow\"}}");
+        Roles roles = new Roles(file, () -> 0);
+        assertEquals(Role.ADMIN, roles.of(ann));
+        assertNull(roles.of(bob));
+    }
 }

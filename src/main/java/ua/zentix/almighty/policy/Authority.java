@@ -13,7 +13,6 @@ import ua.zentix.almighty.policy.Gate.Rights;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -173,9 +172,10 @@ final class Authority {
      * requester: receipts, the journal, quotas, what it makes) the weakest of them by role, a tie going to the newest.
      */
     private Rights bounded(String agent, List<Actor> acts, MindCap cap) {
-        Set<Actor> all = new LinkedHashSet<>();
+        List<Actor> all = new ArrayList<>();
         if (cap != null && (acts.isEmpty() || cap.owner().person() != null && !acts.contains(cap.owner()))) all.add(cap.owner());
         all.addAll(acts);
+        if (all.isEmpty()) return rights(agent, (Tickets.Ticket) null, cap);
         List<Rights> each = new ArrayList<>();
         for (Actor a : all) each.add(rights(agent, a, cap));
         Rights main = null;
@@ -188,7 +188,9 @@ final class Authority {
                 low = role;
             }
         }
-        each.remove(main);
+        // One person named twice bounds it once.
+        Rights first = main;
+        each.removeIf(first::equals);
         return main.with(each);
     }
 

@@ -76,15 +76,15 @@ public final class Roles {
         final Path file;
         final Function<String, K> key;
         /** A row of the file; null: not one that may be given (a hand edit gives nothing a command could not). */
-        final BiFunction<K, JsonObject, G> row;
+        final BiFunction<String, JsonObject, G> row;
 
-        Table(Path file, Function<String, K> key, BiFunction<K, JsonObject, G> row) {
+        Table(Path file, Function<String, K> key, BiFunction<String, JsonObject, G> row) {
             this.file = file;
             this.key = key;
             this.row = row;
             if (file == null) return;
-            Map<K, G> read = read();
-            if (read != null) rows.putAll(read);
+            // At start there is nothing to keep instead: what stands before a damaged row applies.
+            read(rows);
             store().register(name(), Roles::invalidJson, () -> {
                 reload();
                 return null;
@@ -106,27 +106,25 @@ public final class Roles {
 
         /** Read aside, then swapped in, never empty in between; unreadable: the live grants stay (logged). */
         void reload() {
-            Map<K, G> read = read();
-            if (read == null) return;
+            Map<K, G> read = new HashMap<>();
+            if (!read(read)) return;
             rows.keySet().retainAll(read.keySet());
             rows.putAll(read);
             Policies.CHANGES.incrementAndGet();
         }
 
-        /** The file's rows; null when it exists but cannot be read. */
-        private Map<K, G> read() {
-            Map<K, G> out = new HashMap<>();
-            if (!Files.isRegularFile(file)) return out;
+        /** The file's rows into {@code out}; false when it exists but cannot be read to its end. */
+        private boolean read(Map<K, G> out) {
+            if (!Files.isRegularFile(file)) return true;
             try {
                 for (var e : JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject().entrySet()) {
-                    K k = key.apply(e.getKey());
-                    G g = row.apply(k, e.getValue().getAsJsonObject());
-                    if (g != null) out.put(k, g);
+                    G g = row.apply(e.getKey(), e.getValue().getAsJsonObject());
+                    if (g != null) out.put(key.apply(e.getKey()), g);
                 }
-                return out;
+                return true;
             } catch (IOException | RuntimeException e) {
                 LOG.error("Almighty: cannot read {} (what it grants does not apply until it is fixed): {}", file, e.toString());
-                return null;
+                return false;
             }
         }
 

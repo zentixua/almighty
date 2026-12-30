@@ -273,14 +273,23 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libegl1 libgl1-mesa-dri
           scripts/check_dev_runs.sh ${{ matrix.node }}
 
-      # The jar exists: everything the build downloads and prepares is there, whatever the tests said.
+      # What is whole is saved, whatever the tests said, since a key is never written twice: Gradle's once the jar is built (what
+      # only the development runs resolve may be missing after a red test), the assets once every file of their index is there.
+      - name: What to cache
+        id: whole
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        run: |
+          if ls versions/${{ matrix.node }}/build/libs/*.jar; then echo "gradle=true" >> "$GITHUB_OUTPUT"; fi
+          cd ~/mc-assets && jq -r '.objects[].hash | "objects/\(.[0:2])/\(.)"' indexes/*.json | xargs ls > /dev/null
+          echo "assets=true" >> "$GITHUB_OUTPUT"
+        continue-on-error: true
       - uses: actions/cache/save@v5
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.gradle.outputs.cache-hit != 'true' && hashFiles(format('versions/{0}/build/libs/*.jar', matrix.node)) != '' }}
+        if: ${{ !cancelled() && steps.whole.outputs.gradle == 'true' && steps.gradle.outputs.cache-hit != 'true' }}
         with:
           path: *gradle-cache
           key: ${{ steps.gradle.outputs.cache-primary-key }}
       - uses: actions/cache/save@v5
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.assets.outputs.cache-hit != 'true' && hashFiles(format('versions/{0}/build/libs/*.jar', matrix.node)) != '' }}
+        if: ${{ !cancelled() && steps.whole.outputs.assets == 'true' && steps.assets.outputs.cache-hit != 'true' }}
         with:
           path: ~/mc-assets
           key: ${{ steps.assets.outputs.cache-primary-key }}

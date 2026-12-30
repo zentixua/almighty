@@ -54,7 +54,7 @@ when a push to `main` finds none for its Gradle files and read by PRs; a branch 
 of `build` on it. All seven must fit GitHub's 10 GB per repository, or they evict each other. Each node's jar is the
 `almighty-<node>` artifact; the required check is "Сборка и тесты", which waits for all
 of them. A draft PR builds two nodes, the oldest NeoForge and the newest Fabric, under the check "Черновик"; marking it ready
-builds them all. A PR that changes nothing the GM host reads (`mcp/`, `plugin/`, its docs page) skips the three host jobs. A PR that changes only files the Gradle build never reads (the `plan` job's pattern in `build.yml` is the list:
+builds them all. A PR that changes nothing the GM host reads (`mcp/`, `plugin/`, its docs page, the licence, `gradle.properties`, the workflow) skips the three host jobs. A PR that changes only files the Gradle build never reads (the `plan` job's pattern in `build.yml` is the list:
 docs but not the reference pages, `mcp/`, `plugin/`, `tools/`, `scripts/`, `.claude/`, top-level `*.md` but not `NOTICE.md`, issue and PR templates, `.github/scripts/`,
 the publish workflow; renames count both paths) skips the node jobs and passes on the toolkit; any other path
 builds every node. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge

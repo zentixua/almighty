@@ -122,7 +122,7 @@ final class SharedState implements GameTestBatchListener {
             left.add("player " + ua.zentix.almighty.platform.Mc.name(player.getGameProfile()));
             server.getPlayerList().remove(player);
         }
-        for (var mind : gm.minds().list(name -> true, name -> false)) {
+        for (var mind : gm.minds().list(name -> true)) {
             String name = mind.getAsJsonObject().get("name").getAsString();
             // The list names closed ones too.
             if (gm.minds().close(name, "its test ended")) left.add("mind " + name);

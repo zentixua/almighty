@@ -1,6 +1,7 @@
 package ua.zentix.almighty.client.door;
 
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 
@@ -13,6 +14,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -52,7 +54,7 @@ final class Door {
         if (!clientThread.getAsBoolean()) throw new IllegalStateException("the door opens on the client thread only");
         Guard.hold();
         try {
-            if (args.getFirst() instanceof Values.Ref(Options options)) lists(options);
+            if (!args.isEmpty() && args.getFirst() instanceof Values.Ref(Options options)) lists(options);
             return switch (op) {
                 case "class" -> values.out(new Values.Static(find((String) args.getFirst())));
                 case "new" -> create(args);
@@ -86,6 +88,7 @@ final class Door {
                 }
                 case "list" -> list(Values.thing(args.getFirst()));
                 case "look" -> Reach.describe(classOf(Values.thing(args.getFirst())));
+                case "options" -> options();
                 case "keep" -> {
                     keep(args);
                     yield null;
@@ -205,6 +208,20 @@ final class Door {
         // What the game writes into the player's settings file: there it must stay the player's own meanwhile.
         if (o instanceof Options || o instanceof KeyMapping) held(Kept.keep(kept, o, f, was, null));
         else changed(new Written(at == null ? null : new WeakReference<>(at), f, was, now));
+    }
+
+    /** The game's settings by their names in options.txt, in one go: [name, OptionInstance]. */
+    private List<Object> options() throws ReflectiveOperationException {
+        Options options = Minecraft.getInstance().options;
+        lists(options);
+        List<Object> all = new ArrayList<>();
+        Method process = Reach.methods(Options.class, false, "processOptions").getFirst();
+        Class<?> access = process.getParameterTypes()[0];
+        process.invoke(options, Proxy.newProxyInstance(access.getClassLoader(), new Class<?>[]{access}, (self, m, a) -> {
+            if (a.length > 1 && a[1] instanceof OptionInstance<?>) all.add(List.of(a[0], values.out(a[1])));
+            return a.length > 1 ? a[1] : null;
+        }));
+        return all;
     }
 
     private Object fitting(String name, Object v, Class<?> as) {

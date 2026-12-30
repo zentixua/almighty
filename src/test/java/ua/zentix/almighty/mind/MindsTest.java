@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The minds registry and the host protocol (gm-sessions C1, C4, C5; the mind tool's description): one token per mind,
+ * The minds registry and the host protocol (the mind tool's description): one token per mind,
  * revoked at close; {@code for} only for a person whose line reached the mind; drops only grow and hide files; unacked
  * deliveries go again with what was done for them; a budget holds deliveries and is told; a stop reaches the minds
  * below it and its fence holds until each confirms.
@@ -73,7 +73,7 @@ class MindsTest {
         return m.acting(mind).stream().map(Object::toString).toList();
     }
 
-    /** C1: a mind's token authenticates as that mind until it closes; a wrong token never does. */
+    /** A mind's token authenticates as that mind until it closes; a wrong token never does. */
     @Test
     void aTokenIsTheMindsUntilItCloses() throws Exception {
         Minds m = minds(null);
@@ -89,7 +89,7 @@ class MindsTest {
     }
 
     /**
-     * P1: a turn acts as whoever's delivery woke it, tracked by the server, never named by the model. A fresh mind acts
+     * A turn acts as whoever's delivery woke it, tracked by the server, never named by the model. A fresh mind acts
      * as its owner; a line handed to the host makes its work the speaker's; while that work runs (a turn, a background
      * task) every later line joins it, and a call that names nobody acts as all who spoke; once the host says the mind is
      * idle, the next delivery starts new work. No clock ends it (the 30-minute ticket is gone).
@@ -129,7 +129,7 @@ class MindsTest {
     }
 
     /**
-     * P1: a note carries its writer (a rule's creator, the speaker whose words it quotes); a note no person wrote (a
+     * A note carries its writer (a rule's creator, the speaker whose words it quotes); a note no person wrote (a
      * timer, the server's own rule) wakes a turn that acts as the mind's owner.
      */
     @Test
@@ -149,7 +149,7 @@ class MindsTest {
     }
 
     /**
-     * P1: a note handed while the mind works is a request of its own beside the others: it changes whom nobody's call acts
+     * A note handed while the mind works is a request of its own beside the others: it changes whom nobody's call acts
      * as neither when a person spoke nor when another note started the work, and the server's own note adds nobody (so
      * making a rule of the mind fail never brings its owner into a newcomer's work). Kept across a server restart.
      */
@@ -178,7 +178,7 @@ class MindsTest {
         assertEquals(held, minds(dir.resolve("minds.json")).work("judge"));
     }
 
-    /** P1: a turn the server's own note woke is the owner's own only while nobody asks: the first who does is who it serves. */
+    /** A turn the server's own note woke is the owner's own only while nobody asks: the first who does is who it serves. */
     @Test
     void theOwnersOwnTurnEndsWhenSomebodyAsks() throws Exception {
         Minds m = minds(null);
@@ -194,7 +194,7 @@ class MindsTest {
     }
 
     /**
-     * Game 07.12 (D): a person is one actor whatever name string a delivery carries (a confirmation once labelled the
+     * A person is one actor whatever name string a delivery carries (a confirmation once labelled the
      * owner "the owner"), so the owner's own note never reads "Artem with the owner".
      */
     @Test
@@ -271,7 +271,7 @@ class MindsTest {
 
     /**
      * The default route's companion: a person's lines go to the companion the route opened, never to a mind someone else
-     * opened under that name; its owner is the person it serves (P1: its own turns act as them, never above).
+     * opened under that name; its owner is the person it serves (its own turns act as them, never above).
      */
     @Test
     void onlyTheRoutesCompanionTakesAPersonsLines() throws Exception {
@@ -323,7 +323,7 @@ class MindsTest {
     }
 
     /**
-     * gm-sessions WP7 (guide "Its role"): the owner's role for the game master reaches each companion the route opens,
+     * The owner's role for the game master reaches each companion the route opens,
      * after the line that says whom it serves; with no role the brief is that line alone.
      */
     @Test
@@ -351,7 +351,7 @@ class MindsTest {
         assertEquals(2, m.caps("judge").drop().size(), "never given back");
     }
 
-    /** C5: a line goes once; after host.minds (the host restarted) it goes again, marked, with what was done for it; ack ends it. */
+    /** A line goes once; after host.minds (the host restarted) it goes again, marked, with what was done for it; ack ends it. */
     @Test
     void anUnackedDeliveryGoesAgainWithItsEffects() throws Exception {
         Minds m = minds(null);
@@ -373,7 +373,7 @@ class MindsTest {
         assertTrue(kind(poll(m, null), "line").isEmpty(), "acked: never again");
     }
 
-    /** C4: a line is kept until its mind reads it: a flood on another stream meanwhile does not take its words. */
+    /** A line is kept until its mind reads it: a flood on another stream meanwhile does not take its words. */
     @Test
     void aWaitingLineKeepsItsTextThroughAFlood() throws Exception {
         Streams small = new Streams(null, () -> new Streams.Retention(1000, Long.MAX_VALUE), now::get);
@@ -426,7 +426,7 @@ class MindsTest {
     }
 
     /**
-     * Game 08.12: a {@code host.limit} that names its end holds the person's place until then. An idle report (the host
+     * A {@code host.limit} that names its end holds the person's place until then. An idle report (the host
      * reports after a turn the provider refused, and every minute for egress) lifts no hold; a busy one lifts only a
      * hold with no end or a passed one. The end is capped, and the system stream carries it.
      */
@@ -461,7 +461,7 @@ class MindsTest {
         assertEquals(Host.LIMIT_UNTIL_MAX_MS, m.host().waiting(alex).leftMs(), "capped");
     }
 
-    /** Review 08.12: a mind's own limit without an end, under the same global limit with one (the budget), says that end. */
+    /** A mind's own limit without an end, under the same global limit with one (the budget), says that end. */
     @Test
     void aMindsLimitWithoutAnEndTakesTheGlobalOnesEnd() throws Exception {
         Minds m = minds(null);
@@ -476,7 +476,7 @@ class MindsTest {
         assertEquals(until, w.until(), "the global budget's end holds the mind's own budget hold");
     }
 
-    /** C2/C5: a stop below a mind's root is a stop item for it; the fence holds until host.stopped, not for the stopper itself. */
+    /** A stop below a mind's root is a stop item for it; the fence holds until host.stopped, not for the stopper itself. */
     @Test
     void aStopReachesTheMindsBelowItAndHoldsUntilConfirmed() throws Exception {
         Minds m = minds(null);
@@ -494,7 +494,7 @@ class MindsTest {
         assertNull(m.host().stopped("judge", stop.get("stop").getAsString()), "a repeat changes nothing");
     }
 
-    /** C1 at a restart: only hashes were kept; each live mind gets a new token (a set item) and its unacked lines go again. */
+    /** At a restart: only hashes were kept; each live mind gets a new token (a set item) and its unacked lines go again. */
     @Test
     void aRestartMintsNewTokensAndRedelivers(@TempDir Path dir) throws Exception {
         Minds before = minds(dir.resolve("minds.json"));
@@ -517,7 +517,7 @@ class MindsTest {
     }
 
     /**
-     * 06.12 P3: lines a person sends in quick succession reach the mind together (one poll, each its own item, text
+     * Lines a person sends in quick succession reach the mind together (one poll, each its own item, text
      * unchanged), so the host hands them over as one turn; a steady stream still goes after {@code QUIET_MAX} windows;
      * an ack of the gathered lines answers the person once when the turn said nothing to them.
      */
@@ -557,7 +557,7 @@ class MindsTest {
     }
 
     /**
-     * Game 07.12 (B): one routing point. An event marked {@code unasked} whose scope is in a live mind's tree becomes
+     * One routing point. An event marked {@code unasked} whose scope is in a live mind's tree becomes
      * exactly one note on that mind's inbox, carrying nobody's authority; an unmarked event (a reply, a planned end),
      * a scope outside every mind's tree, or a closed mind gives none.
      */
@@ -600,7 +600,7 @@ class MindsTest {
     }
 
     /**
-     * Game 07.12 (G): no fixed wait before a line reaches its mind by default ({@code [minds] quiet_s} 0); the window
+     * No fixed wait before a line reaches its mind by default ({@code [minds] quiet_s} 0); the window
      * stays the owner's lever (covered above). What merges are lost is a live measurement, not a CI check.
      */
     @Test
@@ -648,32 +648,32 @@ class MindsTest {
     }
 
     /**
-     * 07.12b C (contributing/architecture/minds.md, the server's own changes): a note's text says what changed, from the
-     * event's own fields, for the real shapes of the 07.12 evening game: a rule turned off, a failed job, a bot gone.
+     * contributing/architecture/minds.md, "The server's own changes to a mind's work": a note's text says what changed, from the
+     * event's own fields, for the real shapes: a rule turned off, a failed job, a bot gone.
      */
     @Test
     void anUnaskedNoteSaysWhatChanged() {
         String w = "mind:companion-zentixua/worker-a740dbe8";
         JsonObject off = com.google.gson.JsonParser.parseString("{\"type\": \"rule.off\", \"rule\": 16, \"name\": \"chaos-autopilot\","
                 + " \"scope\": \"" + w + "\", \"reason\": \"203.8 ms over 20 ticks\"}").getAsJsonObject();
-        assertEquals("rule chaos-autopilot in " + w + " off: 203.8 ms over 20 ticks", Minds.said(off, w));
+        assertEquals("rule chaos-autopilot in " + w + " off: 203.8 ms over 20 ticks", News.said(off, w));
         off.remove("name");
-        assertEquals("rule 16 in " + w + " off: 203.8 ms over 20 ticks", Minds.said(off, w), "an unnamed rule: its number");
+        assertEquals("rule 16 in " + w + " off: 203.8 ms over 20 ticks", News.said(off, w), "an unnamed rule: its number");
         String s = "mind:companion-zentixua/surprise-nuke";
         JsonObject job = com.google.gson.JsonParser.parseString("{\"type\": \"job\", \"job\": 38, \"kind\": \"script\", \"agent\": \"gm\","
                 + " \"scope\": \"" + s + "\", \"state\": \"failed\", \"error\": \"NullPointerException: pos is null\", \"line\": 5}").getAsJsonObject();
-        assertEquals("job 38 in " + s + " failed: NullPointerException: pos is null (line 5)", Minds.said(job, s));
+        assertEquals("job 38 in " + s + " failed: NullPointerException: pos is null (line 5)", News.said(job, s));
         job.addProperty("change", 88);
-        assertEquals("job 38 of change 88 in " + s + " failed: NullPointerException: pos is null (line 5)", Minds.said(job, s), "the change its call answered with");
+        assertEquals("job 38 of change 88 in " + s + " failed: NullPointerException: pos is null (line 5)", News.said(job, s), "the change its call answered with");
         JsonObject bot = com.google.gson.JsonParser.parseString("{\"type\": \"bot\", \"bot\": \"Scout\", \"event\": \"left\","
                 + " \"reason\": \"bot minutes spent\", \"scope\": \"" + w + "\"}").getAsJsonObject();
-        assertEquals("bot Scout in " + w + " left: bot minutes spent", Minds.said(bot, w));
+        assertEquals("bot Scout in " + w + " left: bot minutes spent", News.said(bot, w));
         // work.held: Held.Item.json() with the person's name GmCommand.held puts in; the held work is the subject.
         JsonObject held = com.google.gson.JsonParser.parseString("{\"type\": \"work.held\", \"kind\": \"rule\", \"id\": \"chaos-autopilot\","
                 + " \"scope\": \"" + w + "\", \"name\": \"ZentixUA\", \"reason\": \"ZentixUA may no longer have this rule: build\"}").getAsJsonObject();
-        assertEquals("rule chaos-autopilot in " + w + " held: ZentixUA may no longer have this rule: build", Minds.said(held, w));
+        assertEquals("rule chaos-autopilot in " + w + " held: ZentixUA may no longer have this rule: build", News.said(held, w));
         JsonObject resumed = com.google.gson.JsonParser.parseString("{\"type\": \"rule.resumed\", \"rule\": 16, \"name\": \"chaos-autopilot\","
                 + " \"scope\": \"" + w + "\"}").getAsJsonObject();
-        assertEquals("rule chaos-autopilot in " + w + " resumed", Minds.said(resumed, w));
+        assertEquals("rule chaos-autopilot in " + w + " resumed", News.said(resumed, w));
     }
 }

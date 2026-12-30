@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** What of a rule's time counts against its budget of 5 ms a tick, 100 ms a window: its work at once, waiting when it goes on, a pause never. */
+/** What of a rule's time counts against its budget of 5 ms a tick, 100 ms a window: its work the third time, waiting when it goes on, a pause never. */
 class TimeBudgetTest {
     private static final long MS = 1_000_000L;
     private final TimeBudget time = new TimeBudget(5);
@@ -17,11 +17,52 @@ class TimeBudgetTest {
         return time.over(tick);
     }
 
+    /** A rule that is slow all the time: 6 ms a tick pass the window's 100 ms with its 17th fire, once in each window. */
     @Test
-    void itsOwnWorkTurnsItOffWithinTheWindow() {
-        for (int tick = 0; tick < 16; tick++) assertNull(fire(tick, 6, 6), "tick " + tick);
-        String why = fire(16, 6, 6);
-        assertTrue(why != null && why.startsWith("102.0 ms over 20 ticks with a budget of 5.0 ms per tick"), why);
+    void itsOwnWorkTurnsItOffTheThirdTime() {
+        for (int tick = 0; tick < 56; tick++) assertNull(fire(tick, 6, 6), "tick " + tick);
+        String why = fire(56, 6, 6);
+        assertTrue(why != null && why.startsWith("102.0 ms over 20 ticks with a budget of 5.0 ms per tick") && why.contains("3 times"), why);
+    }
+
+    /** The real case: a rule's second fire took 102.1 ms, all of it work, on code that ran for the first time; so may another way through it. */
+    @Test
+    void codeThatRunsForTheFirstTimeDoesNotTurnItOff() {
+        for (int tick = 0; tick < 4000; tick++) {
+            long work = tick == 1 ? 103 : tick == 300 ? 150 : 1;
+            assertNull(fire(tick, work, work), "tick " + tick);
+        }
+    }
+
+    /** Overruns are not given back, however rare: a rule that is slow once a minute turns off with its third slow fire. */
+    @Test
+    void aSeldomSlowRuleTurnsOff() {
+        String why = null;
+        int slow = 0;
+        for (int tick = 0; tick < 6000 && why == null; tick++) {
+            long work = tick % 1200 == 0 ? 120 : 1;
+            if (work > 1) slow++;
+            why = fire(tick, work, work);
+        }
+        assertTrue(why != null && slow == 3, slow + ": " + why);
+    }
+
+    /** A run stopped at its limit counts whatever the window says (a budget of 1000 ms a tick allows more than any run may take). */
+    @Test
+    void aRunStoppedAtItsLimitCounts() {
+        TimeBudget t = new TimeBudget(1000);
+        String why = null;
+        for (int run = 1; run <= 3; run++) {
+            t.window(run * 40L);
+            t.charge(10_000 * MS, 10_000 * MS, true);
+            t.cut("Script ran longer than 10000 ms");
+            why = t.over(run * 40L);
+            if (run < 3) assertNull(why);
+        }
+        assertTrue(why != null && why.startsWith("Script ran longer than 10000 ms (budget_ms)"), why);
+        t.window(200);
+        t.charge(MS, MS, true);
+        assertNull(t.over(200), "told once");
     }
 
     @Test
@@ -89,14 +130,36 @@ class TimeBudgetTest {
         for (int tick = 0; tick < 2000; tick++) assertNull(fire(tick, 1, 16), "tick " + tick);
     }
 
-    /** A guard stays on past its budget, but not when it alone fills every tick of the window. */
+    /** Work that goes on in one window takes a further budget with each overrun: three slow fires in a row are enough. */
+    @Test
+    void threeSlowFiresInOneWindowTurnItOff() {
+        assertNull(fire(0, 120, 120));
+        assertNull(fire(1, 1, 1), "the same overrun");
+        assertNull(fire(2, 120, 120));
+        assertTrue(fire(3, 120, 120) != null);
+    }
+
+    /** What a cold fire took beyond its budget is no start on the next one: the usual fires after it add no overrun. */
+    @Test
+    void aColdFireIsOneOverrunWhateverFollows() {
+        for (int tick = 0; tick < 2000; tick++) {
+            long work = tick == 1 ? 190 : tick == 600 ? 195 : 1;
+            assertNull(fire(tick, work, work), "tick " + tick);
+        }
+    }
+
+    /** A guard stays on past its budget, but not when it alone fills every tick of the window: the overruns keep its sum. */
     @Test
     void wholeTicksAreFarPastABudget() {
         TimeBudget b = new TimeBudget(5);
         b.window(0);
-        b.charge(400_000_000L, 400_000_000L, true);
-        assertTrue(b.over(1) != null && !b.wholeTicks());
-        b.charge(600_000_000L, 600_000_000L, true);
-        assertTrue(b.wholeTicks());
+        String why = null;
+        for (int fire = 1; fire <= 4; fire++) {
+            b.charge(200_000_000L, 200_000_000L, true);
+            why = b.over(1);
+            assertTrue((why != null) == (fire >= 3) && !b.wholeTicks(), "fire " + fire + ": " + why);
+        }
+        b.charge(200_000_000L, 200_000_000L, true);
+        assertTrue(b.over(1) != null && b.wholeTicks());
     }
 }

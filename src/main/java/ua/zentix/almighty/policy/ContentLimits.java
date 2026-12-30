@@ -405,6 +405,9 @@ public final class ContentLimits {
                     } catch (CommandSyntaxException e) {
                         refuse(UNCHECKED, raw + ": " + e.getMessage());
                     }
+                } else if (!at.inExecute() && Mc.slots(v) == 0) {
+                    // item's slots; a condition (execute if items) only reads them.
+                    refuse(UNCHECKED, raw + ": a slot source finds its slots only when it runs, another player's too: name a slot (hotbar.0) or a range (hotbar.*), or ask the owner");
                 } else if (v instanceof net.minecraft.network.chat.Component c) {
                     // tellraw, title, bossbar, team and scoreboard text: the parsed component, canonical (E2.10).
                     var json = json(server.registryAccess(), net.minecraft.network.chat.ComponentSerialization.CODEC, c);
@@ -476,7 +479,6 @@ public final class ContentLimits {
         // A command its own source cannot run (a level it lacks) fails without taking anything: nothing to charge. What a
         // clone copies is still told: the command is decided at a raised level and may run so.
         if (CommandWalk.full(source) != source && !CommandWalk.complete(dispatcher.parse(w.text(), source))) return new Amounts(0, 0, 0, 0, copies);
-        long forks = w.sources().size();
         // The box its effect-table entry names (fill, clone, fillbiome, setblock; a mod's by its own table): each
         // position a block, with what each placed block carries.
         var match = table.lookup(w.path());
@@ -489,7 +491,9 @@ public final class ContentLimits {
             switch (root) {
                 case "give" -> taken[0] += intArg(args, "count", 1) * targets(args, "targets", w.sources());
                 case "item" -> {
-                    if (lits.contains("with")) taken[0] += intArg(args, "count", 1) * (args.containsKey("targets") ? targets(args, "targets", w.sources()) : forks);
+                    // From 26.3 the target is "target", a block's position too (one a fork), and fill repeats the stack in every slot.
+                    if (lits.contains("with")) taken[0] += intArg(args, "count", 1) * targets(args, args.containsKey("target") ? "target" : "targets", w.sources())
+                            * (lits.contains("fill") ? Math.max(1, Mc.slots(args.get("slots").getResult())) : 1);
                 }
                 default -> {}
             }

@@ -147,8 +147,9 @@ The unit tests and GameTests behind the promises in the other architecture pages
   response (and its `job` response) is completed off the server thread (`thenApplyAsync`, PNG): GameTest runs
   through the tick timeout before it finishes (CI: 200 ticks in 0.3 s). Await job completion by ticks, the response
   with timed `get`.
-- CI starts every node's development server (`scripts/check_run_server.sh <node>`, #857): it runs the mod without the GameTest
-  classes, which need mods only the GameTest run has.
+- CI starts every node's development server and client (`scripts/check_dev_runs.sh <node>`, #857) and has the client join the
+  server: they run the mod without the GameTest classes, which need mods only the GameTest run has, and no other job loads
+  the client part. The client runs in Xvfb. By hand: `./gradlew :<node>:runClient -PquickPlay=127.0.0.1`.
 - Trial server: `./gradlew :1.21.1-neoforge:runServer` (directory `run/1.21.1-neoforge/server`, `eula.txt`,
   `server.properties` with `server-ip=127.0.0.1`), then
   `ALMIGHTY_TOKEN_FILE=run/1.21.1-neoforge/server/config/almighty/token uv run mcp/almighty.py call status`.

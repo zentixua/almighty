@@ -37,7 +37,7 @@ public final class CommandZones {
     static final Set<String> EDITS = Set.of("fill", "setblock", "clone", "place", "fillbiome", "summon", "loot");
     /** Commands that run other commands unseen (a datapack function's lines): refused while places are protected. */
     static final Set<String> UNSEEN = Set.of("function", "schedule");
-    static final Set<String> WRITES = Set.of("modify", "merge", "remove", "replace", "insert", "store");
+    static final Set<String> WRITES = Set.of("modify", "merge", "remove", "replace", "fill", "override", "insert", "store");
     /** How far {@code place} may reach from its position (jigsaw structures spread up to 128 blocks). */
     static final int PLACE_REACH = 128;
 
@@ -108,7 +108,9 @@ public final class CommandZones {
             }
         }
         int[] lo = null, hi = null;
-        boolean edits = literals.stream().anyMatch(EDITS::contains)
+        // item fill is no fill: it edits a block only where it names one, as item's other words do.
+        boolean item = !path.isEmpty() && path.get(0).equals("item");
+        boolean edits = literals.stream().anyMatch(l -> EDITS.contains(l) && !(item && l.equals("fill")))
                 || literals.contains("block") && literals.stream().anyMatch(WRITES::contains);
         if (edits) {
             List<int[]> box = points.isEmpty() ? List.of(here) : points;

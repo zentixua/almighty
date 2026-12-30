@@ -79,6 +79,12 @@ neoForge {
             gameDirectory = rootProject.file("run/${project.name}/server")
             programArgument '--nogui'
         }
+        // The optional client part: ./gradlew runClient; -PquickPlay=<address> joins that server at once
+        client {
+            client()
+            gameDirectory = rootProject.file("run/${project.name}/client")
+            if (project.hasProperty('quickPlay')) programArguments.addAll('--quickPlayMultiplayer', project.quickPlay)
+        }
         gameTestServer {
             type = 'gameTestServer'
             loadedMods = [mods.almightyWithGameTests]

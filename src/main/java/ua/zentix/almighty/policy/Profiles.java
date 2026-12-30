@@ -2,7 +2,6 @@ package ua.zentix.almighty.policy;
 
 import com.electronwill.nightconfig.core.Config;
 import com.electronwill.nightconfig.toml.TomlParser;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.server.packs.resources.ResourceManager;
 import ua.zentix.almighty.platform.DataFiles;
@@ -108,30 +107,6 @@ public final class Profiles {
                 if (k != null) out.addAll(k.kinds());
                 if (r.equals(role)) break;
             }
-            return out;
-        }
-
-        public JsonObject json() {
-            JsonObject out = new JsonObject();
-            out.addProperty("name", name);
-            out.addProperty("source", source);
-            out.addProperty("description", description);
-            JsonObject r = new JsonObject();
-            for (String role : ROLES) {
-                if (!roles.containsKey(role)) continue;
-                JsonObject one = new JsonObject();
-                JsonArray k = new JsonArray();
-                kinds(role).forEach(k::add);
-                one.add("kinds", k);
-                one.addProperty("max_level", roles.get(role).maxLevel());
-                r.add(role, one);
-            }
-            out.add("roles", r);
-            JsonObject l = new JsonObject();
-            limits.forEach(l::addProperty);
-            out.add("limits", l);
-            out.add("style", styleJson(style));
-            out.addProperty("owner_decides_unrestorable", ownerDecidesUnrestorable);
             return out;
         }
     }

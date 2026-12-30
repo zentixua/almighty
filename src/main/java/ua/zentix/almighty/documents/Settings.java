@@ -21,28 +21,19 @@ public final class Settings {
 
     /** Why {@code text} is not a settings file the mod would read as written, or null. */
     public static String error(String text, List<Setting<?>> declared) {
-        com.electronwill.nightconfig.core.CommentedConfig c;
+        Map<String, Object> values;
         try {
-            c = new com.electronwill.nightconfig.toml.TomlParser().parse(text);
+            values = flat(text);
         } catch (RuntimeException e) {
             return "not TOML: " + e.getMessage();
         }
         List<String> errs = new ArrayList<>();
-        for (Map.Entry<String, Object> section : c.valueMap().entrySet()) {
-            if (!(section.getValue() instanceof com.electronwill.nightconfig.core.Config inner)) {
-                errs.add(section.getKey() + ": settings live in sections ([bridge], [feed] …)");
-                continue;
-            }
-            for (Map.Entry<String, Object> e : inner.valueMap().entrySet()) {
-                Setting<?> s = find(declared, section.getKey(), e.getKey());
-                if (s == null) {
-                    errs.add(section.getKey() + "." + e.getKey() + ": no such setting");
-                    continue;
-                }
-                String why = wrong(s, e.getValue());
-                if (why != null) errs.add(section.getKey() + "." + e.getKey() + ": " + why);
-            }
-        }
+        values.forEach((key, value) -> {
+            Setting<?> s = null;
+            for (Setting<?> d : declared) if (key.equals(d.section() + "." + d.key())) s = d;
+            String why = !key.contains(".") ? "settings live in sections ([bridge], [feed] …)" : s == null ? "no such setting" : wrong(s, value);
+            if (why != null) errs.add(key + ": " + why);
+        });
         return errs.isEmpty() ? null : String.join("; ", errs);
     }
 
@@ -52,21 +43,13 @@ public final class Settings {
      * text ("[journal] max_days = 60") changes that one setting, never resets the rest to defaults.
      */
     public static String applied(String text, String current) {
-        var asked = new com.electronwill.nightconfig.toml.TomlParser().parse(text);
         com.electronwill.nightconfig.core.CommentedConfig now = current == null || current.isBlank()
                 ? com.electronwill.nightconfig.core.CommentedConfig.inMemory()
                 : new com.electronwill.nightconfig.toml.TomlParser().parse(current);
-        for (Map.Entry<String, Object> section : asked.valueMap().entrySet()) {
-            if (!(section.getValue() instanceof com.electronwill.nightconfig.core.Config inner)) {
-                now.set(List.of(section.getKey()), section.getValue());
-                continue;
-            }
-            for (Map.Entry<String, Object> e : inner.valueMap().entrySet()) {
-                List<String> key = List.of(section.getKey(), e.getKey());
-                if (Portable.MACHINE_KEYS.contains(key)) continue;
-                now.set(key, e.getValue());
-            }
-        }
+        flat(text).forEach((k, value) -> {
+            List<String> key = List.of(k.split("\\.", 2));
+            if (!Portable.MACHINE_KEYS.contains(key)) now.set(key, value);
+        });
         return new com.electronwill.nightconfig.toml.TomlWriter().writeToString(now);
     }
 
@@ -87,6 +70,7 @@ public final class Settings {
         return out;
     }
 
+    /** Every value of a settings file by {@code section.key}; one outside a section by its name alone. */
     private static Map<String, Object> flat(String text) {
         Map<String, Object> out = new java.util.LinkedHashMap<>();
         if (text == null || text.isBlank()) return out;
@@ -109,11 +93,6 @@ public final class Settings {
         List<String> out = new ArrayList<>();
         for (String k : flat(text).keySet()) if (Portable.MACHINE_KEYS.contains(List.of(k.split("\\.", 2)))) out.add(k);
         return out;
-    }
-
-    private static Setting<?> find(List<Setting<?>> declared, String section, String key) {
-        for (Setting<?> s : declared) if (s.section().equals(section) && s.key().equals(key)) return s;
-        return null;
     }
 
     private static String wrong(Setting<?> s, Object v) {

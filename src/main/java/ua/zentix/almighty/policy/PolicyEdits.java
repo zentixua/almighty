@@ -11,6 +11,10 @@ import java.util.UUID;
  * may apply it on its own initiative), and which changes are host-level (only the console may make them).
  */
 public final class PolicyEdits {
+    /** An agent or a mind the policy does not name. */
+    private static final Policy.AgentRules NO_AGENT = new Policy.AgentRules(null, null);
+    private static final Policy.MindRules NO_MIND = new Policy.MindRules(Set.of(), Map.of(), Map.of(), 0);
+
     private PolicyEdits() {}
 
     private static int openness(Policy.Preset p) {
@@ -33,7 +37,7 @@ public final class PolicyEdits {
     }
 
     /** A kind given to a role that {@code was} did not give it to (that role or one below). */
-    private static void gives(java.util.List<String> out, String who, Map<Role, Set<String>> was, Map<Role, Set<String>> now) {
+    private static void gives(List<String> out, String who, Map<Role, Set<String>> was, Map<Role, Set<String>> now) {
         for (Map.Entry<Role, Set<String>> g : now.entrySet()) {
             for (String k : g.getValue()) {
                 boolean before = false;
@@ -43,6 +47,21 @@ public final class PolicyEdits {
         }
     }
 
+    /** What {@code who} refused and does not any more, everywhere or in a zone. */
+    private static void refusesLess(List<String> out, String who, Set<String> was, Set<String> now, Map<String, Set<String>> inWas, Map<String, Set<String>> inNow) {
+        if (!now.containsAll(was)) out.add(who + " refuses less (deny)");
+        inWas.forEach((zone, kinds) -> {
+            if (!inNow.getOrDefault(zone, Set.of()).containsAll(kinds)) out.add(who + " refuses less in zone " + zone + " (deny_in)");
+        });
+    }
+
+    /** The names of both, the old ones first. */
+    private static Set<String> both(Map<String, ?> was, Map<String, ?> now) {
+        Set<String> out = new LinkedHashSet<>(was.keySet());
+        out.addAll(now.keySet());
+        return out;
+    }
+
     /**
      * What the new policy grants that the old did not (or a change of owners), as a summary for the owner; null if
      * nothing: a change that only restricts. Openness is what the agent may do unasked (public < friends < private),
@@ -50,7 +69,7 @@ public final class PolicyEdits {
      * private lets players in).
      */
     public static String grants(Policy old, Policy neu) {
-        java.util.List<String> out = new java.util.ArrayList<>();
+        List<String> out = new java.util.ArrayList<>();
         if (openness(neu.preset()) > openness(old.preset())) out.add("preset " + old.preset().id() + " → " + neu.preset().id());
         else if (neu.preset() != old.preset() && (old.preset() == Policy.Preset.PRIVATE
                 || neu.preset().playerRole().compareTo(old.preset().playerRole()) > 0)) {
@@ -62,8 +81,7 @@ public final class PolicyEdits {
         for (UUID o : neu.owners()) if (!old.owners().contains(o)) out.add("a new owner " + o);
         // Removing an owner narrows rights but takes control away from a person: never on the agent's own initiative.
         for (UUID o : old.owners()) if (!neu.owners().contains(o)) out.add("removing owner " + o);
-        Set<String> agents = new LinkedHashSet<>(old.agents().keySet());
-        agents.addAll(neu.agents().keySet());
+        Set<String> agents = both(old.agents(), neu.agents());
         agents.add("gm");
         for (String a : agents) {
             if (neu.ceiling(a).compareTo(old.ceiling(a)) > 0) out.add("agent " + a + " ceiling " + old.ceiling(a).id() + " → " + neu.ceiling(a).id());
@@ -72,47 +90,23 @@ public final class PolicyEdits {
             List<String> was = from(old, a), now = from(neu, a);
             if (!was.isEmpty() && (now.isEmpty() || !was.containsAll(now))) out.add("agent " + a + " accepted from more addresses (allow_from)");
             // E2.11: the agent's own rows: refusing less, or giving more (a kind to a lower role, or a new one).
-            Policy.AgentRules ro = old.agents().get(a), rn = neu.agents().get(a);
-            Set<String> denyWas = ro == null ? Set.of() : ro.deny(), denyNow = rn == null ? Set.of() : rn.deny();
-            if (!denyNow.containsAll(denyWas)) out.add("agent " + a + " refuses less (deny)");
-            Map<String, Set<String>> inWas = ro == null ? Map.of() : ro.denyIn(), inNow = rn == null ? Map.of() : rn.denyIn();
-            for (Map.Entry<String, Set<String>> z : inWas.entrySet()) {
-                if (!inNow.getOrDefault(z.getKey(), Set.of()).containsAll(z.getValue())) out.add("agent " + a + " refuses less in zone " + z.getKey() + " (deny_in)");
-            }
+            Policy.AgentRules ro = old.agents().getOrDefault(a, NO_AGENT), rn = neu.agents().getOrDefault(a, NO_AGENT);
+            refusesLess(out, "agent " + a, ro.deny(), rn.deny(), ro.denyIn(), rn.denyIn());
             // G72: the address book decides whose chat reaches which agent (and mints its speaker's ticket): a name or
             // typo name added, or a display name changed, widens what the agent hears or who it speaks as.
-            List<String> nWas = ro == null ? List.of() : ro.names(), nNow = rn == null ? List.of() : rn.names();
-            List<String> tWas = ro == null ? List.of() : ro.typoNames(), tNow = rn == null ? List.of() : rn.typoNames();
-            if (!nWas.containsAll(nNow) || !tWas.containsAll(tNow)) out.add("agent " + a + " answers to more names (names, typo_names)");
-            if (!java.util.Objects.equals(ro == null ? null : ro.displayName(), rn == null ? null : rn.displayName())) {
-                out.add("agent " + a + " display name changed");
-            }
-            gives(out, "agent " + a, ro == null ? Map.of() : ro.grant(), rn == null ? Map.of() : rn.grant());
+            if (!ro.names().containsAll(rn.names()) || !ro.typoNames().containsAll(rn.typoNames())) out.add("agent " + a + " answers to more names (names, typo_names)");
+            if (!java.util.Objects.equals(ro.displayName(), rn.displayName())) out.add("agent " + a + " display name changed");
+            gives(out, "agent " + a, ro.grant(), rn.grant());
             // 06.12 P1: rows through one of its minds widen as the agent's own do, and also by lasting longer.
-            Map<String, Policy.MindRules> mWas = ro == null ? Map.of() : ro.minds(), mNow = rn == null ? Map.of() : rn.minds();
-            for (Map.Entry<String, Policy.MindRules> m : mNow.entrySet()) {
-                String who = "agent " + a + " mind " + m.getKey();
-                Policy.MindRules mw = mWas.get(m.getKey()), mn = m.getValue();
-                if (mw == null) {
-                    gives(out, who, Map.of(), mn.grant());
-                    continue;
-                }
-                if (!mn.deny().containsAll(mw.deny())) out.add(who + " refuses less (deny)");
-                for (Map.Entry<String, Set<String>> z : mw.denyIn().entrySet()) {
-                    if (!mn.denyIn().getOrDefault(z.getKey(), Set.of()).containsAll(z.getValue())) out.add(who + " refuses less in zone " + z.getKey() + " (deny_in)");
-                }
+            for (String mind : both(ro.minds(), rn.minds())) {
+                String who = "agent " + a + " mind " + mind;
+                Policy.MindRules mw = ro.minds().getOrDefault(mind, NO_MIND), mn = rn.minds().getOrDefault(mind, NO_MIND);
+                refusesLess(out, who, mw.deny(), mn.deny(), mw.denyIn(), mn.denyIn());
                 gives(out, who, mw.grant(), mn.grant());
-                if (!mn.grant().isEmpty() && (mn.until() == 0 ? mw.until() != 0 : mw.until() != 0 && mn.until() > mw.until())) {
-                    out.add(who + " gives for longer (until)");
-                }
+                if (!mn.grant().isEmpty() && mw.until() != 0 && (mn.until() == 0 || mn.until() > mw.until())) out.add(who + " gives for longer (until)");
                 // An end that comes sooner (or at all) to what it refuses refuses less.
                 if ((!mw.deny().isEmpty() || !mw.denyIn().isEmpty()) && mn.until() != 0 && (mw.until() == 0 || mn.until() < mw.until())) {
                     out.add(who + " refuses for less time (until)");
-                }
-            }
-            for (Map.Entry<String, Policy.MindRules> m : mWas.entrySet()) {
-                if (!mNow.containsKey(m.getKey()) && (!m.getValue().deny().isEmpty() || !m.getValue().denyIn().isEmpty())) {
-                    out.add("agent " + a + " mind " + m.getKey() + " refuses less (removed)");
                 }
             }
         }
@@ -126,22 +120,15 @@ public final class PolicyEdits {
             Policy.Zone was = old.zones().get(z), now = neu.zones().get(z);
             if (was != null && (now == null || !sameBox(was, now))) out.add("zone " + z + " moved (an agent's deny_in names it)");
         }
-        for (Map.Entry<String, Policy.Zone> e : old.zones().entrySet()) {
-            Policy.Zone was = e.getValue(), now = neu.zones().get(e.getKey());
-            if (was.deny().isEmpty()) continue;
-            if (now == null || !now.deny().containsAll(was.deny()) || !sameBox(was, now)) out.add("zone " + e.getKey() + " denies less");
-        }
-        // G31: a permission plugin's grant scoped to almighty:zone=<name> applies in that zone's box, whatever the zone
-        // denies or lets the agent do, so a zone added, or one whose box now covers more, widens those grants.
-        for (Map.Entry<String, Policy.Zone> e : neu.zones().entrySet()) {
-            Policy.Zone now = e.getValue(), was = old.zones().get(e.getKey());
-            if (was == null) out.add("zone " + e.getKey() + " added (a permission plugin's almighty:zone grants apply in it)");
-            else if (!within(now, was)) out.add("zone " + e.getKey() + " covers more (a permission plugin's almighty:zone grants apply in it)");
-        }
-        for (Map.Entry<String, Policy.Zone> e : neu.zones().entrySet()) {
-            Policy.Zone now = e.getValue(), was = old.zones().get(e.getKey());
-            if (now.agentMay().isEmpty()) continue;
-            if (was == null || !was.agentMay().containsAll(now.agentMay()) || !sameBox(was, now)) out.add("zone " + e.getKey() + " lets the agent do more");
+        for (String z : both(old.zones(), neu.zones())) {
+            Policy.Zone was = old.zones().get(z), now = neu.zones().get(z);
+            boolean same = was != null && now != null && sameBox(was, now);
+            if (was != null && !was.deny().isEmpty() && (!same || !now.deny().containsAll(was.deny()))) out.add("zone " + z + " denies less");
+            // G31: a permission plugin's grant scoped to almighty:zone=<name> applies in that zone's box, whatever the zone
+            // denies or lets the agent do, so a zone added, or one whose box now covers more, widens those grants.
+            if (was == null) out.add("zone " + z + " added (a permission plugin's almighty:zone grants apply in it)");
+            else if (now != null && !within(now, was)) out.add("zone " + z + " covers more (a permission plugin's almighty:zone grants apply in it)");
+            if (now != null && !now.agentMay().isEmpty() && (!same || !was.agentMay().containsAll(now.agentMay()))) out.add("zone " + z + " lets the agent do more");
         }
         if (!old.safety().askAdmin().containsAll(neu.safety().askAdmin())) out.add("more kinds may reach admins (ask_admin)");
         if (!neu.safety().confirmFirst().containsAll(old.safety().confirmFirst())) out.add("fewer kinds need confirmation (confirm_first)");
@@ -174,8 +161,7 @@ public final class PolicyEdits {
 
     /** A change only the console may make (plan 4.10): an agent raised to an owner ceiling. Null if none. */
     public static String hostLevel(Policy old, Policy neu) {
-        Set<String> agents = new LinkedHashSet<>(old.agents().keySet());
-        agents.addAll(neu.agents().keySet());
+        Set<String> agents = both(old.agents(), neu.agents());
         agents.add("gm");
         for (String a : agents) {
             if (neu.ceiling(a) == Role.OWNER && old.ceiling(a) != Role.OWNER) return "raising agent " + a + " to an owner ceiling";

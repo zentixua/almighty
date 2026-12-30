@@ -23,7 +23,7 @@ import java.util.Map;
  * <li>{@code {"op": "layers", "origin": [x,y,z], "palette": {"#": "stone", ...}, "layers": [[rows], ...]}}:
  * layers from bottom to top starting at {@code origin}; rows run north to south along z, characters west to east
  * along x; characters absent from the palette (space, dot) leave the position unchanged. A layer can also be
- * an object {@code {"rows": [...]}} as returned by {@code blocks};</li>
+ * an object {@code {"rows": [...], "times": n}} as returned by {@code blocks}: {@code n} layers alike, one above another;</li>
  * <li>{@code {"op": "template", "origin": [x,y,z], "template": "name"}}: a structure template laid down with its lowest
  * corner at {@code origin};</li>
  * <li>{@code {"op": "save", "from": [x,y,z], "to": [x,y,z], "template": "name"}}: the box read into a new structure
@@ -32,6 +32,9 @@ import java.util.Map;
  * Positions run bottom to top, then north to south and west to east within each layer.
  */
 public final class BuildPlan<B> {
+    /** The most layers of one operation: the height a world can have at most. */
+    private static final int MAX_LAYERS = 4064;
+
     @FunctionalInterface
     public interface Resolver<B> {
         B resolve(String block) throws RpcException;
@@ -323,6 +326,11 @@ public final class BuildPlan<B> {
         }
     }
 
+    /** How many layers alike one of {@code layers} stands for. */
+    public static int times(JsonElement layer) throws RpcException {
+        return layer.isJsonObject() ? new Args(layer.getAsJsonObject()).integer("times", 1, 1, MAX_LAYERS) : 1;
+    }
+
     private static <B> Op<B> layers(Args args, Resolver<B> resolver) throws RpcException {
         int[] origin = args.ints("origin", 3);
         JsonObject paletteJson = args.object("palette");
@@ -343,7 +351,10 @@ public final class BuildPlan<B> {
                 if (!row.isJsonPrimitive() || !row.getAsJsonPrimitive().isString()) throw RpcException.badRequest("layers[" + i + "]: rows must be strings");
                 list.add(row.getAsString());
             }
-            layers.add(list.toArray(String[]::new));
+            String[] same = list.toArray(String[]::new);
+            int times = times(layer);
+            if (layers.size() + times > MAX_LAYERS) throw RpcException.badRequest("layers: more than " + MAX_LAYERS + ", the height a world can have");
+            for (int n = 0; n < times; n++) layers.add(same);
         }
         return new Layers<>(origin, layers, palette);
     }
@@ -360,14 +371,23 @@ public final class BuildPlan<B> {
             this.origin = origin;
             this.layers = layers;
             this.palette = palette;
-            long n = 0;
+            long n = 0, one = 0;
             int maxRow = 0, maxCol = 0;
+            String[] last = null;
             for (String[] rows : layers) {
+                // Layers alike are one array: read once, however often it stands.
+                if (rows == last) {
+                    n += one;
+                    continue;
+                }
+                last = rows;
+                one = 0;
                 maxRow = Math.max(maxRow, rows.length);
                 for (String r : rows) {
                     maxCol = Math.max(maxCol, r.length());
-                    for (int i = 0; i < r.length(); i++) if (palette.containsKey(r.charAt(i))) n++;
+                    for (int i = 0; i < r.length(); i++) if (palette.containsKey(r.charAt(i))) one++;
                 }
+                n += one;
             }
             this.size = n;
             this.bounds = new int[] {origin[0], origin[1], origin[2],

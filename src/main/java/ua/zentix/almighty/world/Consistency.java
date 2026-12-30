@@ -46,7 +46,7 @@ public final class Consistency {
         this.testQuiet = testOwners == null ? null : java.util.concurrent.ConcurrentHashMap.newKeySet();
         this.testSettling = testOwners == null ? null : java.util.concurrent.ConcurrentHashMap.newKeySet();
         this.holds = new Holds(System::currentTimeMillis, () -> GmConfig.HOLD_SECONDS.get() * 1000L,
-                id -> gm.journal().describe(id) instanceof JsonObject m && m.has("open"));
+                gm.journal()::running);
         this.lane = new GlobalLane(System::currentTimeMillis, () -> GmConfig.GLOBAL_WINDOW_SECONDS.get() * 1000L);
         gm.journal().onEnd(this::ended);
     }

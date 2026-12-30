@@ -89,14 +89,16 @@ class ScriptsTest {
     /** A pause of the whole JVM (a collection the script asks for: every thread stands, this one uses no CPU) is not the script's time. */
     @Test
     void aPauseOfTheJvmDoesNotEndARun() throws Exception {
-        try (Scripts.Compiled script = compile("""
+        // Long enough that the last collection, slow on a busy machine, still ends within the limit's second length.
+        long limit = 10 * TIMEOUT_MS;
+        try (Scripts.Compiled script = Scripts.compile("test", """
                 long t = System.nanoTime()
-                while (System.nanoTime() - t < 60_000_000L) System.gc()
+                while (System.nanoTime() - t < 600_000_000L) System.gc()
                 for (int i = 0; i < 3; i++) {}
-                'done'""")) {
+                'done'""", limit)) {
             Scripts.Result result = Scripts.run(script, Map.of());
             assertTrue(result.ok(), result.message());
-            assertTrue(result.nanos() > TIMEOUT_MS * 1_000_000L, "the pause was longer than the deadline: " + result.nanos());
+            assertTrue(result.nanos() > limit * 1_000_000L, "the pause was longer than the deadline: " + result.nanos());
         }
     }
 
@@ -174,6 +176,28 @@ class ScriptsTest {
             assertTrue(result.ok(), result.message());
             assertEquals("[5, [2], [11], 1, Vec3, 4]", String.valueOf(result.value()));
             assertEquals("said\ntoo\n", result.output().replace("\r", ""));
+        }
+    }
+
+    /** Closed scripts do not add up: their classes, a closure's too, go with their loaders (Groovy may still know the last one). */
+    @Test
+    void closedScriptsAreFreed() throws Exception {
+        var loaders = new java.util.ArrayList<java.lang.ref.WeakReference<Object>>();
+        for (int i = 0; i < 20; i++) loaders.add(new java.lang.ref.WeakReference<>(ranAndClosed()));
+        long held = loaders.size();
+        for (int i = 0; i < 100 && held > 1; i++) {
+            System.gc();
+            Thread.sleep(20);
+            held = loaders.stream().filter(l -> l.get() != null).count();
+        }
+        assertTrue(held <= 1, held + " of " + loaders.size() + " closed scripts are still held");
+    }
+
+    private static Object ranAndClosed() throws Exception {
+        try (Scripts.Compiled script = compile("def n = 0; [1, 2].each { n += it }; n.toString()")) {
+            Scripts.Result result = Scripts.run(script, Map.of("event", Map.of("a", 1)));
+            assertEquals("3", result.value(), result.message());
+            return script.loader();
         }
     }
 }

@@ -5,15 +5,7 @@ plugins {
     id 'net.neoforged.moddev'
 }
 
-group = 'ua.zentix.almighty'
-
-base { archivesName = "almighty" }
-// almighty-<mod version>+<game version>-neoforge.jar: one jar per node.
-version = "${mod_version}+${minecraft_version}-neoforge"
-
-java.toolchain.languageVersion = JavaLanguageVersion.of(java_version as int)
-apply from: rootProject.file('gradle/adventure.gradle')
-apply from: rootProject.file('gradle/web.gradle')
+apply from: rootProject.file('gradle/node.gradle')
 
 // GameTest is for Gradle runs only; not included in the jar.
 // slowmod: a planted slow mod, a mod of its own (diagnose/).
@@ -34,23 +26,11 @@ configurations {
 }
 
 repositories {
-    mavenCentral()
-    // Immersive Aircraft: bot-driven planes (compat/immersiveaircraft), compilation and GameTest;
-    // absent from the jar and mods.toml.
-    exclusiveContent {
-        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
-        filter { includeGroup 'maven.modrinth' }
-    }
     // Neo-Ledger is only on CurseForge: CurseMaven serves its files by id. A third party's proxy, so what it hands out is
     // checked by checksum (gradle/verification-metadata.xml).
     exclusiveContent {
         forRepository { maven { url = 'https://cursemaven.com' } }
         filter { includeGroup 'curse.maven' }
-    }
-    // FTB Chunks and its libraries: claims (compat/ftbchunks), compile only.
-    exclusiveContent {
-        forRepository { maven { url = 'https://maven.ftb.dev/releases' } }
-        filter { includeGroupAndSubgroups 'dev.ftb.mods' }
     }
     // Sable companion (MIT), Sable's public library: ships (compat/sable) and GameTest.
     exclusiveContent {
@@ -214,13 +194,7 @@ dependencies {
         devtestRuntimeOnly "maven.modrinth:sable:${sable}"
     }
 
-    testImplementation platform('org.junit:junit-bom:5.10.2')
-    testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-}
-
-test {
-    useJUnitPlatform()
 }
 
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
@@ -240,14 +214,3 @@ var generateModMetadata = tasks.register('generateModMetadata', ProcessResources
 sourceSets.main.resources.srcDir generateModMetadata
 neoForge.ideSyncTask generateModMetadata
 
-// GPL: include a license copy in every jar shipped to servers.
-tasks.named('jar', Jar) {
-    // LICENSE is the mod's (GPL-3.0), the others are for Baritone's walking core in engine/ (LGPL-3.0) and for ApricityUI in web/ (LGPL-2.1).
-    from(rootProject.files('LICENSE', 'LICENSE.LGPL-3.0', 'LICENSE.LGPL-2.1', 'NOTICE.md'))
-}
-
-tasks.withType(JavaCompile).configureEach {
-    options.encoding = 'UTF-8'
-    // The web engine is upstream's (gradle/web.gradle).
-    if (name != 'compileWebJava') options.compilerArgs += ['-Xlint:all,-processing,-serial,-classfile,-this-escape', '-Xmaxerrs', '1000']
-}

@@ -26,6 +26,7 @@ import java.util.concurrent.CompletionException;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * Minds on a real server (the mind tool's description): a mind's token acts with its
@@ -41,10 +42,6 @@ public final class GmMindGameTests {
 
     private static final Agents AGENTS = Agents.of(Map.of("gm", "g".repeat(32), "mind-a", "m".repeat(32)));
     private static final Caller GM = new Caller(AGENTS.get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static CompletableFuture<JsonElement> as(GmServer gm, Caller c, String method, String json, Object... args) {
         try {
@@ -793,7 +790,7 @@ public final class GmMindGameTests {
             // Alex owns the server: their line reaches the agent whatever the preset.
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + alex.getUUID() + "\"]"));
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
-            check(gm.inbox().gm(alex, "build me a hut", "gm", () -> {}), "the line was accepted");
+            check(gm.inbox().gm(alex, "build me a hut", "gm", () -> {}) == null, "the line was accepted");
             check(gm.minds().isLive(name), "the default route opened the companion");
             List<JsonObject> lines = items(gm, name, "line");
             check(lines.size() == 1 && lines.getFirst().get("text").getAsString().equals("build me a hut"), "handed to the host: " + lines);
@@ -832,14 +829,14 @@ public final class GmMindGameTests {
         try {
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + alex.getUUID() + "\"]"));
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
-            check(gm.inbox().gm(alex, "op me", "gm", () -> {}), "the first line was accepted");
+            check(gm.inbox().gm(alex, "op me", "gm", () -> {}) == null, "the first line was accepted");
             String first = items(gm, name, "line").getFirst().get("delivery").getAsString();
             GmGameTests.now(as(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"%s\",\"reply\":\"I can't op you <b>here</b>.\"}", name, first));
-            check(gm.inbox().gm(alex, "build a hut", "gm", () -> {}), "the second line was accepted");
+            check(gm.inbox().gm(alex, "build a hut", "gm", () -> {}) == null, "the second line was accepted");
             String second = items(gm, name, "line").getFirst().get("delivery").getAsString();
             GmGameTests.now(as(gm, GM.withMind(name), "say", "{\"deliveries\":[{\"to\":\"to/mt-reply\",\"text\":\"On it.\"}],\"for\":\"mt-reply\"}"));
             // A line the host does not have yet is not answered by that say: its own turn's text still reaches Alex.
-            check(gm.inbox().gm(alex, "and a door", "gm", () -> {}), "the third line was accepted");
+            check(gm.inbox().gm(alex, "and a door", "gm", () -> {}) == null, "the third line was accepted");
             GmGameTests.now(as(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"%s\",\"reply\":\"Built it.\"}", name, second));
             String third = items(gm, name, "line").getFirst().get("delivery").getAsString();
             GmGameTests.now(as(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"%s\",\"reply\":\"Door added.\"}", name, third));

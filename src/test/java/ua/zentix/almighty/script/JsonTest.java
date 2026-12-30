@@ -74,6 +74,27 @@ class JsonTest {
         assertTrue(!Json.fields(new Said(null)).has("untrusted"), "nothing said");
     }
 
+    /** A condition pays for the properties it names alone: no other getter of the event is called. */
+    @Test
+    void onlyWhatIsAskedOfAnEventIsRead() {
+        Counted e = new Counted(new java.util.concurrent.atomic.AtomicInteger());
+        assertEquals("{\"near\":1}", Json.fields(e, "near"::equals).toString());
+        assertEquals(0, e.costly().get());
+        assertEquals("{\"far\":2,\"near\":1}", Json.fields(e).toString());
+        assertEquals(1, e.costly().get());
+    }
+
+    public record Counted(java.util.concurrent.atomic.AtomicInteger costly) {
+        public int getNear() {
+            return 1;
+        }
+
+        public int getFar() {
+            costly.incrementAndGet();
+            return 2;
+        }
+    }
+
     public record Said(String text) {
         public String getText() {
             return text;

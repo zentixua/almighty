@@ -1,14 +1,19 @@
 package ua.zentix.almighty.policy;
 
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.mind.Minds;
+import ua.zentix.almighty.policy.effect.Kinds;
 import ua.zentix.almighty.scope.ScopePaths;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,19 +22,22 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.stream.Stream;
 
 /**
- * Consent as rights (gm-sessions WP8; JUDGMENT X4, X12): a person lets a mind, or every mind of a scope, do to them
+ * Consent as rights: a person lets a mind, or every mind of a scope, do to them
  * what they may do to themselves ({@code self.*} effect kinds), so a game acts on its participants between their
  * lines. A grant is a file of the world's tree, {@code rights/grants/<name>.json}, written by the person granting
  * (their own click on a button, never a mind's reading of their words: {@code FileAccess.Who#own}); deleting it, its
@@ -61,37 +69,25 @@ public final class Grants {
     public static final String LINES = "lines";
     /** Every kind a grant may carry: {@link #KINDS} and {@link #LINES}. */
     public static final Set<String> GRANTABLE;
-    /** A grant's life when the writer gives none: an hour (the join default, PLAN decision 6). */
+    /** A grant's life when the writer gives none: an hour (the join default). */
     public static final long DEFAULT_MINUTES = 60;
     /** A grant's life, at most: 30 days (a season); the person renews it, or leaves earlier. */
     public static final long MAX_MS = 30L * 24 * 3600_000;
 
     static {
         Set<String> k = new LinkedHashSet<>();
-        for (var kind : ua.zentix.almighty.policy.effect.Kinds.ALL) if (kind.id().startsWith("self.")) k.add(kind.id());
+        for (var kind : Kinds.ALL) if (kind.id().startsWith("self.")) k.add(kind.id());
         KINDS = Set.copyOf(k);
         Set<String> all = new LinkedHashSet<>(k);
         all.add(LINES);
-        GRANTABLE = java.util.Collections.unmodifiableSet(all);
-    }
-
-    /** A box in a dimension, inclusive. */
-    public record Box(String dim, int[] from, int[] to) {
-        public boolean contains(String dimension, int x, int y, int z) {
-            if (!dim.equals(dimension)) return false;
-            int[] p = {x, y, z};
-            for (int a = 0; a < 3; a++) {
-                if (p[a] < Math.min(from[a], to[a]) || p[a] > Math.max(from[a], to[a])) return false;
-            }
-            return true;
-        }
+        GRANTABLE = Collections.unmodifiableSet(all);
     }
 
     /** Where a person stands now (null: not online). */
     public record At(String dim, int x, int y, int z) {}
 
     /** One grant as stored. {@code zone}: a zone's name, or null; {@code box}: its own box, or null; neither: anywhere. */
-    public record Grant(String path, UUID grantorId, String grantor, String grantee, Set<String> kinds, String zone, Box box, long until, long since) {
+    public record Grant(String path, UUID grantorId, String grantor, String grantee, Set<String> kinds, String zone, Policy.Zone box, long until, long since) {
         public boolean live(long now) {
             return until > now;
         }
@@ -104,7 +100,7 @@ public final class Grants {
         public boolean sameMind(Function<String, Long> opened) {
             if (since == 0) return true;
             String root = ScopePaths.root(grantee);
-            return root.startsWith("mind:") && java.util.Objects.equals(opened.apply(root.substring(5)), since);
+            return root.startsWith("mind:") && Objects.equals(opened.apply(root.substring(5)), since);
         }
 
         /** Whether it lets someone acting in {@code acting} (scope paths) do {@code kind} to its grantor. */
@@ -118,19 +114,18 @@ public final class Grants {
         public boolean holdsAt(At at, Function<String, Policy.Zone> zones) {
             if (zone == null && box == null) return true;
             if (at == null) return false;
-            if (box != null) return box.contains(at.dim(), at.x(), at.y(), at.z());
-            Policy.Zone z = zones.apply(zone);
+            Policy.Zone z = box != null ? box : zones.apply(zone);
+            int[] here = {at.x(), at.y(), at.z()};
             // A zone the owner removed holds nobody: the grant fails closed.
-            return z != null && z.holds(at.dim(), new int[] {at.x(), at.y(), at.z()}, new int[] {at.x(), at.y(), at.z()});
+            return z != null && z.holds(at.dim(), here, here);
         }
-
     }
 
     /** A written grant: its text as stored and the names its file's readers and writers are made of. */
     public record Written(String text, String grantor, String grantee) {}
 
     /**
-     * Told when a person leaves a game or a mind ({@code /gm leave}, or their grant's file removed): WP4 drops their claims.
+     * Told when a person leaves a game or a mind ({@code /gm leave}, or their grant's file removed): {@code Rules.left} ends their claims.
      * One leave may tell it more than once (the command for each target, then each removed file for its grantee), so a
      * listener is idempotent.
      */
@@ -139,20 +134,20 @@ public final class Grants {
     }
 
     private final Path dir;
-    private volatile java.util.function.LongSupplier clock;
+    private volatile LongSupplier clock;
     private final Object lock = new Object();
     private volatile Map<String, Grant> byPath = Map.of();
     private volatile boolean stale = true;
     private final List<Leave> leaves = new CopyOnWriteArrayList<>();
 
     /** {@code dir}: the world's tree folder ({@code FileTree.dir()}); its {@code rights/grants/} holds the grants. */
-    public Grants(Path tree, java.util.function.LongSupplier clock) {
+    public Grants(Path tree, LongSupplier clock) {
         this.dir = tree.resolve(DIR);
         this.clock = clock;
     }
 
     /** The clock grants end by (GameTest moves it past an end; null: the system's). */
-    public void clock(java.util.function.LongSupplier c) {
+    public void clock(LongSupplier c) {
         this.clock = c == null ? System::currentTimeMillis : c;
     }
 
@@ -171,7 +166,7 @@ public final class Grants {
             try {
                 l.left(person, name, target);
             } catch (RuntimeException e) {
-                org.slf4j.LoggerFactory.getLogger(Grants.class).warn("Almighty grants: a leave listener failed: {}", e.toString());
+                LoggerFactory.getLogger(Grants.class).warn("Almighty grants: a leave listener failed: {}", e.toString());
             }
         }
     }
@@ -200,8 +195,8 @@ public final class Grants {
                         }
                     }
                 }
-            } catch (IOException | java.io.UncheckedIOException e) {
-                org.slf4j.LoggerFactory.getLogger(Grants.class).warn("Almighty grants: {} not read: {}", dir, e.toString());
+            } catch (IOException | UncheckedIOException e) {
+                LoggerFactory.getLogger(Grants.class).warn("Almighty grants: {} not read: {}", dir, e.toString());
             }
             byPath = Map.copyOf(next);
             stale = false;
@@ -334,7 +329,7 @@ public final class Grants {
             for (JsonElement k : o.getAsJsonArray("kinds")) if (GRANTABLE.contains(k.getAsString())) kinds.add(k.getAsString());
             long until = Instant.parse(o.get("until").getAsString()).toEpochMilli();
             String zone = null;
-            Box box = null;
+            Policy.Zone box = null;
             if (o.get("zone") instanceof JsonPrimitive z) zone = z.getAsString();
             else if (o.get("zone") instanceof JsonObject b) box = box(b);
             return new Grant(path, id, grantor, grantee, Set.copyOf(kinds), zone, box, until, o.get("grantee_since") instanceof JsonPrimitive s && s.isNumber() ? s.getAsLong() : 0);
@@ -420,7 +415,7 @@ public final class Grants {
             if (!name.matches("[A-Za-z0-9_-]{1,64}")) throw bad("zone: a zone's name, or {dim, from: [x, y, z], to: [x, y, z]}");
             out.addProperty("zone", name);
         } else if (in.get("zone") instanceof JsonObject b) {
-            Box box = box(b);
+            Policy.Zone box = box(b);
             JsonObject o = new JsonObject();
             o.addProperty("dim", box.dim());
             o.add("from", ints(box.from()));
@@ -431,7 +426,7 @@ public final class Grants {
         }
         out.addProperty("until", Instant.ofEpochMilli(until).toString());
         // Pretty, so a person or owner reading the file reads it as written.
-        return new Written(new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(out), grantorName, grantee);
+        return new Written(new GsonBuilder().setPrettyPrinting().create().toJson(out), grantorName, grantee);
     }
 
     /** A grantee as people read and type it: a mind's name for its tree ({@code judge}), else the scope path. */
@@ -450,15 +445,16 @@ public final class Grants {
             }
         }
         String low = g.toLowerCase(Locale.ROOT);
-        if (!ua.zentix.almighty.mind.Minds.NAME.matcher(low).matches()) throw bad("grantee: a mind's name (judge) or a scope path (mind:alex/bb)");
+        if (!Minds.NAME.matcher(low).matches()) throw bad("grantee: a mind's name (judge) or a scope path (mind:alex/bb)");
         return "mind:" + low;
     }
 
-    private static Box box(JsonObject b) throws RpcException {
+    /** A grant's own box: a zone nobody named. */
+    private static Policy.Zone box(JsonObject b) throws RpcException {
         try {
             String dim = b.has("dim") ? b.get("dim").getAsString() : "minecraft:overworld";
             if (!dim.contains(":")) dim = "minecraft:" + dim;
-            return new Box(dim.toLowerCase(Locale.ROOT), xyz(b.getAsJsonArray("from")), xyz(b.getAsJsonArray("to")));
+            return new Policy.Zone(null, dim.toLowerCase(Locale.ROOT), xyz(b.getAsJsonArray("from")), xyz(b.getAsJsonArray("to")), Set.of(), Set.of());
         } catch (RuntimeException e) {
             throw bad("zone: {dim, from: [x, y, z], to: [x, y, z]}");
         }

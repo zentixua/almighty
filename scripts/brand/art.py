@@ -4,7 +4,7 @@ Ramps run dark -> light; darks lean toward violet, lights toward warm or cyan, s
 as value. Only the outer silhouette gets the ink outline; inner edges are drawn by hand in the darker step of the
 material in front ("colored inner lines").
 """
-from pix import Layer, hexc, T
+from pix import hexc, T
 
 INK = hexc('#0E0B16')
 R = {
@@ -58,14 +58,3 @@ def aa_corners(L, ink=INK, bg=None, strength=0.5):
             elif bg is not None and p[:3] == bg[:3] and horiz and vert and sum(isink(q) for q in n) == 2:
                 L.px(x, y, mix(bg, ink, strength))
     return L
-
-
-def finish(m, bg=None):
-    outline_outer(m)
-    if bg is not None:
-        t = Layer(m.w, m.h, bg)
-        t.paste(m, 0, 0)
-        aa_corners(t, bg=bg)
-        return t
-    aa_corners(m)
-    return m

@@ -65,8 +65,8 @@ Which files agents may change, friction by origin, the document store with histo
   datapacks, a path the list does not name) only for the owner: a step back may grant and cannot wait for the owner as
   a granting write does.
   Others restore the game masters' files and `rules.json` under the usual undo rules. Rules are lever state, not documents (ADR-5, E5.2, `rules/RuleUndo`): `rules.json` saves are unrecorded
-  (`DocumentStore.unrecorded`: history, no pointer); each rule a change adds or removes is listed in
-  `changes/<id>.rules.json` (the saved spec with creator and expiry, and the rule a same-named add replaced), and
+  (`DocumentStore.unrecorded`: history, no pointer); each rule a change adds or removes is a record
+  of the change (`Journal.Change.rule`: the saved spec with creator and expiry, and the rule a same-named add replaced), and
   `undo {change}` applies the inverses newest first (`rules {removed, restored, conflicts}`): an added rule goes while
   it holds that spec (a never-persisted one too), a removed or replaced one comes back with its own creator and expiry
   while its name is free and it has not expired (a saved rule that did not load, an import's never-run one included,
@@ -129,7 +129,8 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
 - **The manual.** `notes/<namespace>/<name>.md` are the notes the jar, mods and datapacks ship (`Knowledge.manual`:
   the base with the default agent's role first, the base alone, data notes, the role templates), read-only (403 on
   write, undo, purge); a world file never shadows one. Data notes are scanned on the server thread once per resource manager
-  (`Knowledge.manual`; `/reload` makes a new one), not per list or search. `catalog/<kind>` is the live catalog (`Knowledge.catalog`),
+  (`Knowledge.manual`; `/reload` makes a new one), not per list or search, and the
+  rendered manual is kept until then or until the role's text changes. `catalog/<kind>` is the live catalog (`Knowledge.catalog`),
   `list` and `search` only, paged by `offset`.
 - **Search covers what list shows.** `search` reads the owner's tables first (`FileTables.search`, on the bridge
   thread, each through the tables' own `read` as the caller, so their rows decide; a refused one, one a mind's `file:`

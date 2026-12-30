@@ -1,5 +1,6 @@
 package ua.zentix.almighty.packs;
 
+import com.google.common.hash.Hashing;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -23,10 +24,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -587,11 +585,9 @@ public final class Packs {
         return out.toByteArray();
     }
 
-    static String sha1(byte[] bytes) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(bytes));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+    /** SHA-1, in hex: what the game knows a resource pack by. */
+    @SuppressWarnings("deprecation")   // Guava discourages the algorithm, not the call
+    public static String sha1(byte[] bytes) {
+        return Hashing.sha1().hashBytes(bytes).toString();
     }
 }

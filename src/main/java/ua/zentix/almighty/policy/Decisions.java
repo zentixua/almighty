@@ -1,19 +1,38 @@
 package ua.zentix.almighty.policy;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.feed.GmMessages;
+import ua.zentix.almighty.mind.Minds;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.stream.Streams;
+import ua.zentix.almighty.stream.Words;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.ArrayDeque;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /**
  * Confirmations at work on the server: shows the question, takes the answer ({@code /almighty confirm|deny}), runs
@@ -26,12 +45,12 @@ public final class Decisions {
     private final MinecraftServer server;
     private final Confirmations confirmations;
     private final Tickets tickets;
-    private final ua.zentix.almighty.stream.Streams streams;
+    private final Streams streams;
     private Dispatch dispatch;
     private int lastDigest = Integer.MIN_VALUE / 2;
     private boolean news;
 
-    public Decisions(MinecraftServer server, Confirmations confirmations, Tickets tickets, ua.zentix.almighty.stream.Streams streams) {
+    public Decisions(MinecraftServer server, Confirmations confirmations, Tickets tickets, Streams streams) {
         this.server = server;
         this.confirmations = confirmations;
         this.tickets = tickets;
@@ -42,10 +61,10 @@ public final class Decisions {
         this.dispatch = d;
     }
 
-    /** The minds whose calls the server asked about: each hears the outcome as a note (gm-sessions WP7). */
-    private volatile ua.zentix.almighty.mind.Minds minds;
+    /** The minds whose calls the server asked about: each hears the outcome as a note. */
+    private volatile Minds minds;
 
-    public void minds(ua.zentix.almighty.mind.Minds minds) {
+    public void minds(Minds minds) {
         this.minds = minds;
     }
 
@@ -63,25 +82,25 @@ public final class Decisions {
     }
 
     private void noteOutcome(String mind, Confirmations.Pending p, JsonObject outcome) {
-        ua.zentix.almighty.mind.Minds m = minds;
+        Minds m = minds;
         if (m == null || !m.isLive(mind)) return;
         JsonObject e = new JsonObject();
         e.addProperty("type", "note");
         e.addProperty("origin", "note");
         e.addProperty("text", outcomeText(p.id, p.requesterName, outcome, p.text));
         e.add("confirmation", outcome);
-        // The outcome continues the request it answers: the turn reading it acts as whom that call did (P1).
-        m.note(mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e, p.caller.acts() != null ? p.caller.acts() : java.util.List.of(p.requester == null ? Gate.Actor.FLOOR : new Gate.Actor(p.requester, p.requesterName)));
+        // The outcome continues the request it answers: the turn reading it acts as whom that call did.
+        m.note(mind, Streams.Source.SERVER, e, p.caller.acts() != null ? p.caller.acts() : List.of(p.requester == null ? Gate.Actor.FLOOR : new Gate.Actor(p.requester, p.requesterName)));
     }
 
     /**
-     * The outcome note's text: who decided, and for a run that did not end done, what it ended in (06.12 session B11:
-     * "failed by ZentixUA" read as a refusal of a run the owner allowed, which had only asked a second question).
+     * The outcome note's text: who decided, and for a run that did not end done, what it ended in (a bare
+     * "failed by <owner>" read as a refusal of a run the owner allowed, which had only asked a second question).
      */
     static String outcomeText(String id, String requester, JsonObject outcome, String call) {
         String state = outcome.has("state") ? outcome.get("state").getAsString() : "done";
         String by = outcome.has("by") ? " by " + outcome.get("by").getAsString() : "";
-        com.google.gson.JsonElement result = outcome.get("result");
+        JsonElement result = outcome.get("result");
         JsonObject again = result != null && result.isJsonObject() ? result.getAsJsonObject() : new JsonObject();
         String end = switch (state) {
             case "asked_again" -> "allowed" + by + ", then the run asked again"
@@ -114,10 +133,10 @@ public final class Decisions {
         });
     }
 
-    /** E2.8: the direct questions' limits are the owner's defaults ([defaults] direct_asks_per_admin, admin_ask_minutes). */
-    private final java.util.Map<UUID, java.util.Deque<Long>> directByAdmin = new java.util.HashMap<>();
-    private final java.util.Map<UUID, java.util.Deque<Long>> ownerAsksByDecider = new java.util.HashMap<>();
-    private final java.util.Map<String, Set<UUID>> prompted = new java.util.LinkedHashMap<>();
+    /** The direct questions' limits are the owner's defaults ([defaults] direct_asks_per_admin, admin_ask_minutes). */
+    private final Map<UUID, Deque<Long>> directByAdmin = new HashMap<>();
+    private final Map<UUID, Deque<Long>> ownerAsksByDecider = new HashMap<>();
+    private final Map<String, Set<UUID>> prompted = new LinkedHashMap<>();
 
     /** The admins a request was put to directly (tests, and the owners' notice). */
     public Set<UUID> promptedFor(String id) {
@@ -144,16 +163,16 @@ public final class Decisions {
         for (ServerPlayer player : Logins.players(server)) {
             UUID id = player.getUUID();
             if (id.equals(p.requester) || !mayDecide(id, p)) continue;
-            java.util.Deque<Long> recent = directByAdmin.computeIfAbsent(id, k -> new java.util.ArrayDeque<>());
+            Deque<Long> recent = directByAdmin.computeIfAbsent(id, k -> new ArrayDeque<>());
             while (!recent.isEmpty() && now - recent.peekFirst() >= limits.adminAskMs()) recent.pollFirst();
             if (recent.size() >= limits.directAsksPerAdmin()) {
                 all = false;
                 continue;
             }
-            java.util.Deque<Long> hour = null;
+            Deque<Long> hour = null;
             if (p.ownerAsk) {
-                // F10: an owner's one-line asks, at most owner_asks_per_hour per decider; the rest wait in the inbox.
-                hour = ownerAsksByDecider.computeIfAbsent(id, k -> new java.util.ArrayDeque<>());
+                // An owner's one-line asks, at most owner_asks_per_hour per decider; the rest wait in the inbox.
+                hour = ownerAsksByDecider.computeIfAbsent(id, k -> new ArrayDeque<>());
                 while (!hour.isEmpty() && now - hour.peekFirst() >= 3_600_000) hour.pollFirst();
                 if (hour.size() >= limits.ownerAsksPerHour()) {
                     all = false;
@@ -163,8 +182,8 @@ public final class Decisions {
             }
             recent.addLast(now);
             told.add(id);
-            // F10: the grant buttons only for an owner (a right given to a whole role is the owner's to give).
-            player.sendSystemMessage(Prompts.adminQuestion(p, ua.zentix.almighty.feed.GmMessages.language(player), Identity.bedrock(id),
+            // The grant buttons only for an owner (a right given to a whole role is the owner's to give).
+            player.sendSystemMessage(Prompts.adminQuestion(p, GmMessages.language(player), Identity.bedrock(id),
                     p.grantRole != null && Nodes.role(id) == Role.OWNER));
         }
         if (told.isEmpty()) return false;
@@ -173,10 +192,9 @@ public final class Decisions {
         return all;
     }
 
-    /** Whether this player may decide an admin request: verified, holding its node and approve, and its role (G128). */
+    /** Whether this player may decide an admin request: verified, holding its node and approve, and its role. */
     public static boolean mayDecide(UUID id, Confirmations.Pending p) {
-        return Identity.verified(id) && Nodes.holds(id, p.node) && (p.node == Node.POLICY_APPROVE || Nodes.holds(id, Node.APPROVE))
-                && (p.needed == null || Nodes.role(id).atLeast(p.needed));
+        return p.notFor(id, node -> Nodes.holds(id, node)) == null;
     }
 
     /**
@@ -187,12 +205,12 @@ public final class Decisions {
 
     /**
      * {@code /almighty confirm|deny <nonce>}: {@code by} null is the console. Every line is built for the one who
-     * reads it, in their language (lead's P5: never {@code getString()} through the server's English table), and
-     * says plainly what happened, without the server's internal words (P7: no node keys).
+     * reads it, in their language (never {@code getString()} through the server's English table), and
+     * says plainly what happened, without the server's internal words (no node keys).
      */
     public Answer decide(String nonce, ServerPlayer by, boolean allow) {
         UUID id = by == null ? null : by.getUUID();
-        String lang = ua.zentix.almighty.feed.GmMessages.language(by);
+        String lang = GmMessages.language(by);
         if (confirmations.guessLocked(id)) return refused("almighty.decide.locked", lang, "too many wrong codes");
         Confirmations.Pending p = confirmations.byNonce(nonce, id);
         if (p == null) return refused("almighty.decide.gone", lang, "no such request");
@@ -211,15 +229,15 @@ public final class Decisions {
             for (UUID o : owners.get()) {
                 ServerPlayer owner = o.equals(id) ? null : Logins.player(server, o);
                 if (owner != null) owner.sendSystemMessage(Prompts.outcome(allow ? "almighty.outcome.owner_allowed" : "almighty.outcome.owner_denied",
-                        new Object[]{name, whose}, p, ua.zentix.almighty.feed.GmMessages.language(owner)));
+                        new Object[]{name, whose}, p, GmMessages.language(owner)));
             }
         }
-        // Lead's F3: whoever decided hears one line in their own language: the requester "Cancelled" or "Allowed",
+        // Whoever decided hears one line in their own language: the requester "Cancelled" or "Allowed",
         // anyone else (a partner, an admin, the console) "Denied" or "Allowed". The requester is told who said no
-        // (P15): the partner by name, an admin as an admin.
+        // (the partner by name, an admin as an admin).
         boolean self = id != null && id.equals(p.requester);
         String log = (allow ? "allowed: " : "denied: ") + Facts.english(p.facts) + " (" + p.text + ")";
-        // F10: [No] to an owner's ask: that right is not asked again for this player tonight.
+        // [No] to an owner's ask: that right is not asked again for this player tonight.
         if (!allow && p.ownerAsk && p.requester != null) confirmations.quiet(p.requester, p.quietKey != null ? p.quietKey : p.node.id(), tonightEnd(System.currentTimeMillis(), zone.get()));
         if (!allow) {
             if (!self && p.kind == Confirmations.Kind.REQUESTER) tell(p.requester, "almighty.outcome.declined_by", name, p);
@@ -234,46 +252,46 @@ public final class Decisions {
                 : CompletableFuture.supplyAsync(() -> Confirmations.run(p, dispatch, p.params(), console), Mc.ioPool()).thenCompose(r -> r);
         run.whenComplete((v, e) -> server.execute(() -> {
             event(p);
-            // Lead's F1 and F3: a command that ran but failed (ok: false) is a failure; a success already got its
+            // A command that ran but failed (ok: false) is a failure; a success already got its
             // receipt ("Done for you", with [Undo]), so no second "Done" line.
             if ((e != null && !waitsAgain(e)) || failed(v)) tell(p.requester, "almighty.outcome.failed", p);
         }));
-        // "Allowed", never "Done": the receipt says done when it is (P21: the click is answered at once).
+        // "Allowed", never "Done": the receipt says done when it is (the click is answered at once).
         return new Answer(Prompts.outcome("almighty.outcome.allowed", p, lang), log, true);
     }
 
-    /** F10: where kind grants are kept, and the policy's time zone (the evening ends at 06:00 there). */
+    /** Where kind grants are kept, and the policy's time zone (the evening ends at 06:00 there). */
     private volatile Roles roles;
-    private volatile java.util.function.Supplier<java.time.ZoneId> zone = java.time.ZoneId::systemDefault;
+    private volatile Supplier<ZoneId> zone = ZoneId::systemDefault;
 
-    public void grants(Roles roles, java.util.function.Supplier<java.time.ZoneId> zone) {
+    public void grants(Roles roles, Supplier<ZoneId> zone) {
         this.roles = roles;
         this.zone = zone;
     }
 
     /** The end of tonight: the next 06:00 in the policy's time zone ([Tonight] grants, [No] quiets). */
-    public static long tonightEnd(long now, java.time.ZoneId zone) {
-        java.time.ZonedDateTime t = java.time.Instant.ofEpochMilli(now).atZone(zone);
-        java.time.ZonedDateTime six = t.toLocalDate().atTime(6, 0).atZone(zone);
+    public static long tonightEnd(long now, ZoneId zone) {
+        ZonedDateTime t = Instant.ofEpochMilli(now).atZone(zone);
+        ZonedDateTime six = t.toLocalDate().atTime(6, 0).atZone(zone);
         if (!t.isBefore(six)) six = t.toLocalDate().plusDays(1).atTime(6, 0).atZone(zone);
         return six.toInstant().toEpochMilli();
     }
 
     /**
-     * F10: {@code /almighty grant <nonce> tonight|always}, an owner's answer to an ask: the requester's role gets the
+     * {@code /almighty grant <nonce> tonight|always}, an owner's answer to an ask: the requester's role gets the
      * right (until 06:00 or until cleared, {@code /almighty grants}) and this call runs once now with the owner's
      * rights. Only an owner (or the console) may give a right to a role, and only where the ask offered it.
      */
     public Answer grant(String nonce, ServerPlayer by, boolean always) {
         UUID id = by == null ? null : by.getUUID();
-        String lang = ua.zentix.almighty.feed.GmMessages.language(by);
+        String lang = GmMessages.language(by);
         if (confirmations.guessLocked(id)) return refused("almighty.decide.locked", lang, "too many wrong codes");
         Confirmations.Pending p = confirmations.byNonce(nonce, id);
         if (p == null) return refused("almighty.decide.gone", lang, "no such request");
         if (p.grantRole == null || roles == null) return refused("almighty.grant.not_offered", lang, "no grant offered for this request");
         if (id != null && !(Identity.verified(id) && Nodes.role(id) == Role.OWNER)) return refused("almighty.grant.owner_only", lang, "only an owner gives a right to a role");
         String name = by == null ? "the console" : Mc.name(by.getGameProfile());
-        // The grant rides on the decision: only an ask still waiting that this owner may decide (review of #152: an
+        // The grant rides on the decision: only an ask still waiting that this owner may decide (an
         // old line clicked after a [Deny] or after expiry gives nothing and says the request is gone).
         Answer run = decide(nonce, by, true);
         if (!run.decided()) return run;
@@ -284,7 +302,7 @@ public final class Decisions {
         if (why != null) return new Answer(run.line(), run.log() + "; not granted: " + why, true);
         String log = "granted " + (p.grantKinds == null ? p.node.key() : String.join(", ", p.grantKinds)) + " to " + p.grantRole.id() + (always ? " always" : " until 06:00") + "; " + run.log();
         return new Answer(Prompts.line(always ? "almighty.grant.always" : "almighty.grant.tonight", lang,
-                ua.zentix.almighty.feed.GmMessages.raw("almighty.grant.role." + p.grantRole.id(), lang), p.what != null ? p.what : p.node.description()), log, true);
+                GmMessages.raw("almighty.grant.role." + p.grantRole.id(), lang), p.what != null ? p.what : p.node.description()), log, true);
     }
 
     private static Answer refused(String key, String lang, String log) {
@@ -293,38 +311,38 @@ public final class Decisions {
 
     /**
      * Whether the allowed call's run only opened the next question (202 {@code pending}: the offline-identity second
-     * check of a granting profile, G47). That is no failure: the next question is the outcome, and the line "It did not
-     * work" between the two clicks told the owner otherwise (live proof, 03.12).
+     * check of a granting profile). That is no failure: the next question is the outcome, and the line "It did not
+     * work" between the two clicks told the owner otherwise.
      */
     static boolean waitsAgain(Throwable e) {
         for (Throwable t = e; t != null; t = t.getCause()) {
-            if (t instanceof ua.zentix.almighty.bridge.RpcException r && r.status() == 202) return true;
+            if (t instanceof RpcException r && r.status() == 202) return true;
         }
         return false;
     }
 
     /** Whether a call's result reports a failed command ({@code ok: false} in a command list). */
     public static boolean failed(Object result) {
-        if (result instanceof com.google.gson.JsonArray list) {
+        if (result instanceof JsonArray list) {
             for (var r : list) if (r instanceof JsonObject o && o.has("ok") && !o.get("ok").getAsBoolean()) return true;
         }
-        // A function's result is one object with ok (review of #101).
+        // A function's result is one object with ok.
         return result instanceof JsonObject o && o.has("ok") && o.get("ok").isJsonPrimitive() && !o.get("ok").getAsBoolean();
     }
 
     /** Whether a call's result reports anything that ran: of a command list or a function's lines any that did ({@link #failed}: one that did not). */
     public static boolean ranAny(Object result) {
-        if (result instanceof com.google.gson.JsonArray list && !list.isEmpty()) {
+        if (result instanceof JsonArray list && !list.isEmpty()) {
             for (var r : list) if (!failed(r) && !(r instanceof JsonObject o && o.has("ran"))) return true;
             return false;
         }
-        return result instanceof JsonObject o && o.get("results") instanceof com.google.gson.JsonArray lines ? ranAny(lines) : !failed(result);
+        return result instanceof JsonObject o && o.get("results") instanceof JsonArray lines ? ranAny(lines) : !failed(result);
     }
 
     /** The policy's owners (UUIDs), told of every admin decision. */
-    private volatile java.util.function.Supplier<java.util.Set<UUID>> owners = java.util.Set::of;
+    private volatile Supplier<Set<UUID>> owners = Set::of;
 
-    public void owners(java.util.function.Supplier<java.util.Set<UUID>> owners) {
+    public void owners(Supplier<Set<UUID>> owners) {
         this.owners = owners;
     }
 
@@ -336,19 +354,19 @@ public final class Decisions {
     }
 
     /**
-     * The receipt of a grant applied at once from someone's words (E2.14 {@code grant}; G52: a granting policy write or
+     * The receipt of a grant applied at once from someone's words ({@code grant}: a granting policy write or
      * role on a ticket): the server's own rendering of what it grants ({@code words}, never the agent's summary) and by
      * whom, with [Undo] of the call's journal change (which restores the file), to each of {@code to} online. Any thread:
      * the change is read here, the lines go out on the server thread.
      */
-    public void grantReceipt(java.util.Collection<UUID> to, String words, String by) {
-        ua.zentix.almighty.audit.Journal.Change change = ua.zentix.almighty.audit.Journal.current();
-        java.util.List<UUID> players = java.util.List.copyOf(new java.util.LinkedHashSet<>(to));
+    public void grantReceipt(Collection<UUID> to, String words, String by) {
+        Journal.Change change = Journal.current();
+        List<UUID> players = List.copyOf(new LinkedHashSet<>(to));
         server.execute(() -> {
             for (UUID id : players) {
                 ServerPlayer p = id == null ? null : Logins.player(server, id);
                 if (p == null) continue;
-                String lang = ua.zentix.almighty.feed.GmMessages.language(p);
+                String lang = GmMessages.language(p);
                 Component line = Prompts.line("almighty.grant.receipt", lang, words, by);
                 p.sendSystemMessage(change == null ? line : line.copy().append(Prompts.undoButton(change.id, lang)));
             }
@@ -370,20 +388,20 @@ public final class Decisions {
     private void tell(UUID player, String key, Confirmations.Pending pending) {
         if (player == null) return;
         ServerPlayer p = Logins.player(server, player);
-        if (p != null) p.sendSystemMessage(Prompts.outcome(key, pending, ua.zentix.almighty.feed.GmMessages.language(p)));
+        if (p != null) p.sendSystemMessage(Prompts.outcome(key, pending, GmMessages.language(p)));
     }
 
     /** As {@link #tell(UUID, String, Confirmations.Pending)}, naming who decided ("Bob said no: …"). */
     private void tell(UUID player, String key, String by, Confirmations.Pending pending) {
         if (player == null) return;
         ServerPlayer p = Logins.player(server, player);
-        if (p != null) p.sendSystemMessage(Prompts.outcome(key, new Object[]{by}, pending, ua.zentix.almighty.feed.GmMessages.language(p)));
+        if (p != null) p.sendSystemMessage(Prompts.outcome(key, new Object[]{by}, pending, GmMessages.language(p)));
     }
 
     private void event(Confirmations.Pending p) {
         // The call as the asker's work wrote it, and what it answered: both may quote anybody.
-        streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.stream.Words.unknown(
-                ua.zentix.almighty.GmServer.typed("confirmation", p.describe()), "call", "shown", "summary", "result"));
+        streams.append("system", Streams.Source.SERVER, Words.unknown(
+                GmServer.typed("confirmation", p.describe()), "call", "shown", "summary", "result"));
     }
 
     /** Once a second: expiries; the digest when new admin requests wait and the last digest is old enough. */
@@ -402,7 +420,7 @@ public final class Decisions {
         for (ServerPlayer player : Logins.players(server)) {
             for (Confirmations.Pending p : waiting) {
                 if (mayDecide(player.getUUID(), p) && told.add(player.getUUID())) {
-                    player.sendSystemMessage(Prompts.digest(waiting, ua.zentix.almighty.feed.GmMessages.language(player)));
+                    player.sendSystemMessage(Prompts.digest(waiting, GmMessages.language(player)));
                 }
             }
         }

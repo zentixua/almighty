@@ -405,11 +405,12 @@ public final class Tools {
 
     private static Call view(A a) throws ToolError {
         a.allow("kind", "center", "size", "start", "end", "below", "marks", "direction", "properties", "dimension", "wait",
-                "who", "eye", "yaw", "pitch", "image", "width", "height", "fov", "distance", "radius", "since", "until", "by", "page");
+                "who", "eye", "yaw", "pitch", "image", "width", "height", "fov", "distance", "radius", "since", "until", "by", "page", "find");
         a.need("kind");
         String kind = a.get("kind").getAsString();
         String[] historyOnly = {"since", "until", "by", "page"};
         if (!kind.equals("history")) a.only("view " + kind, historyOnly);
+        if (!kind.equals("blocks")) a.only("view " + kind, "find");
         String[] eyeOnly = {"who", "eye", "yaw", "pitch", "width", "height", "fov", "distance", "radius"};
         if (a.has("image") && (kind.equals("blocks") || kind.equals("history"))) throw new ToolError("view " + kind + ": text only; image goes with map, look and eye");
         if (kind.equals("eye")) {
@@ -452,7 +453,8 @@ public final class Tools {
                 a.only("view blocks", "center", "below", "marks", "direction");
                 a.need("start", "end");
                 a.points(3, "start", "end");
-                return call("blocks", "from", a.get("start"), "to", a.get("end"), "properties", a.get("properties"), "dimension", a.get("dimension"));
+                return call("blocks", "from", a.get("start"), "to", a.get("end"), "properties", a.get("properties"), "find", a.get("find"),
+                        "dimension", a.get("dimension"), "wait", a.get("wait"));
             }
             case "history" -> {
                 a.only("view history", "center", "size", "below", "marks", "direction", "properties", "wait");

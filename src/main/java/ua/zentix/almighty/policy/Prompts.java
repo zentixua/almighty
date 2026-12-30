@@ -5,12 +5,15 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import ua.zentix.almighty.feed.GmMessages;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.platform.PlainText;
 
+import java.util.Arrays;
 import java.util.List;
 
 /**
- * What players see of confirmations (plan 4.8) and every other line the server itself sends about the game master:
+ * What players see of confirmations and every other line the server itself sends about the game master:
  * rendered by the server from the parsed call ({@link Facts}, beside the agent's optional, cleaned {@link Summary};
  * the exact call on hover, in the dialog and behind {@code /almighty show}, a long one page by page), marked with the reserved {@value #PREFIX}
  * (agent text can never carry it, {@code Forgery.text}), with clickable buttons that type
@@ -43,7 +46,7 @@ public final class Prompts {
     }
 
     private static MutableComponent t(String key, String lang, Object... args) {
-        return ua.zentix.almighty.feed.GmMessages.get(key, lang, args).copy();
+        return GmMessages.get(key, lang, args).copy();
     }
 
     /** Whether the question goes to someone other than the requester (a teleport partner). */
@@ -59,13 +62,13 @@ public final class Prompts {
 
     /**
      * The question to the player who must decide a requester confirmation, in their language (English or Russian).
-     * On 26.x a request the player made themself also opens a dialog (lead's P14); a teleport partner, whom someone
+     * On 26.x a request the player made themself also opens a dialog; a teleport partner, whom someone
      * else's request concerns, is asked in chat only, never interrupted by a window.
      */
     public static void ask(MinecraftServer server, Confirmations.Pending p) {
         ServerPlayer player = Logins.player(server, p.confirmer);
         if (player == null) return;
-        String lang = ua.zentix.almighty.feed.GmMessages.language(player);
+        String lang = GmMessages.language(player);
         boolean bedrock = Identity.bedrock(player.getUUID());
         player.sendSystemMessage(question(p, lang, bedrock));
         // The chat line stays: Bedrock, and a dialog closed with Later or Escape leaves the request waiting. Not
@@ -213,14 +216,14 @@ public final class Prompts {
     }
 
     /**
-     * As {@link #adminQuestion(Confirmations.Pending, String, boolean)}; {@code grants}: an owner's ask (F10) also offers
+     * As {@link #adminQuestion(Confirmations.Pending, String, boolean)}; {@code grants}: an owner's ask also offers
      * to give the right to the requester's role ("[Members, tonight] [Members, always]"), typed out without clicks.
      */
     public static Component adminQuestion(Confirmations.Pending p, String lang, boolean noClicks, boolean grants) {
         MutableComponent c = start().append(adminText(p, lang)).append(" ");
         buttons(c, p, lang);
         if (grants && p.grantRole != null) {
-            String role = ua.zentix.almighty.feed.GmMessages.raw("almighty.grant.role." + p.grantRole.id(), lang);
+            String role = GmMessages.raw("almighty.grant.role." + p.grantRole.id(), lang);
             String tonight = "/almighty grant " + p.nonce() + " tonight", always = "/almighty grant " + p.nonce() + " always";
             c.append(" ").append(button(t("almighty.prompt.grant_tonight", lang, role), tonight, ChatFormatting.GOLD,
                             t("almighty.prompt.grant_hover", lang, role, p.what != null ? p.what : p.node.description())))
@@ -257,7 +260,7 @@ public final class Prompts {
 
     /** A plain server line in English (owners' and the console's lines). */
     public static Component line(String text) {
-        return line(Component.literal(ua.zentix.almighty.platform.PlainText.fit(text)));
+        return line(Component.literal(PlainText.fit(text)));
     }
 
     /** A server line around text already built (gray unless the text sets its own colour). */
@@ -277,7 +280,7 @@ public final class Prompts {
 
     /** An outcome with names before the call ("Bob said no: …", "Ann allowed Alex's request: …"). */
     public static Component outcome(String key, Object[] names, Confirmations.Pending p, String lang) {
-        Object[] args = java.util.Arrays.copyOf(names, names.length + 1);
+        Object[] args = Arrays.copyOf(names, names.length + 1);
         args[names.length] = done(p.summary, p.facts, p.text, lang);
         return line(t(key, lang, args));
     }
@@ -289,14 +292,14 @@ public final class Prompts {
     }
 
     /**
-     * A receipt with an undo that runs on click (lead's F10): "Done for you: “summary” [Undo]" (or the facts when
+     * A receipt with an undo that runs on click: "Done for you: “summary” [Undo]" (or the facts when
      * there is no summary), in the player's language; facts and the exact call on hover.
      */
     public static Component receipt(String summary, List<Facts.Fact> facts, String exact, Long job, String lang) {
         return receipt(summary, facts, exact, job, false, lang);
     }
 
-    /** The same; {@code partial}: a change of it is not fully undoable (E0.11), said after the button. */
+    /** The same; {@code partial}: a change of it is not fully undoable, said after the button. */
     public static Component receipt(String summary, List<Facts.Fact> facts, String exact, Long job, boolean partial, String lang) {
         MutableComponent c = start().append(t("almighty.receipt.done", lang, done(summary, facts, exact, lang)).withStyle(ChatFormatting.GRAY));
         if (job != null) c.append(button(t("almighty.receipt.undo", lang), "/almighty undo " + job, ChatFormatting.AQUA,

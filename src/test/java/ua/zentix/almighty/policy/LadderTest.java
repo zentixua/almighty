@@ -92,7 +92,7 @@ class LadderTest {
         assertNull(q.charge(a.toString(), java.util.List.of(need("build.blocks", 8, 10))));
         var over = q.charge(a.toString(), java.util.List.of(need("build.blocks", 3, 10)));
         assertNotNull(over);
-        var e = Gate.overLimit(over, null);
+        var e = Charges.overLimit(over, null);
         assertEquals(429, e.status());
         assertEquals("quota", e.code());
         assertEquals("Over the hourly quota build.blocks (8 of 10 used in the last hour; this call needs 3)", e.getMessage());

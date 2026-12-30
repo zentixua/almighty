@@ -43,7 +43,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   `subscopes.test.ts` and its host test (a subagent's calls stamped, its `TaskStop` stops exactly its scope).
 - Deny list: `DenyListTest` (scripts, regions, the plain stop and reload lines), `DispatchTest` (checks first,
   idempotency); GameTest `GmSafetyGameTests` (one case per command entry and near misses on the
-  node's own parse, `deniedAndAllowedCommands`; choke point, a script's run-time `gm.command`, compile guard, queued
+  node's own parse, `deniedAndAllowedCommands`; choke point, a string too long to send refused to the owner too and, once in the
+  world, sent by the real packet encoder and codec, a script's run-time `gm.command`, compile guard, queued
   world calls). `GmGameTests.call` goes through `Dispatch`; `direct` bypasses it for tests of the layers below.
 - Searches off the tick: GameTest `GmSearchGameTests` (a call's searches leave its tick and find what vanilla's do, the job
   and its cancel, where they are refused, a server thread that loads chunks meanwhile, a budget another job takes whole).

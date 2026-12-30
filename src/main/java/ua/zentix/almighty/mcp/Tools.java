@@ -80,15 +80,15 @@ public final class Tools {
      * made for. The server knows who spoke to a mind and takes nobody else; another agent passes the ticket of the
      * person's line. The call then has that person's rights (capped by the agent's ceiling), asks them first only for what
      * the owner listed in confirm_first, and sends them a receipt. Short, since a conversation carries it once per tool:
-     * the whole rule stands once, in {@code status}.
+     * the whole rule stands once, in the description of {@code status}.
      */
     public static final String FOR = "The person whose request this call serves, by name, when several spoke to you: it acts with their "
-            + "rights (without it, only what every one of them may). An agent that is not a mind: the ticket of their line. status has the whole rule.";
+            + "rights (without it, only what every one of them may). An agent that is not a mind: the ticket of their line.";
 
     /** They also take {@code summary}: the agent's short words for the call, shown to the player beside the server's facts. */
     public static final String SUMMARY = "With for: what this call does, in a short plain phrase in the player's words and language (up to "
             + ua.zentix.almighty.policy.Summary.MAX + " characters), e.g. \"snow over your base\". They see it as your words, beside "
-            + "the server's own.";
+            + "the server's own; one that imitates the server's words is not shown.";
 
     /**
      * As S6: {@code for} and {@code summary} are advertised on the tools with effects only (a read acts with the

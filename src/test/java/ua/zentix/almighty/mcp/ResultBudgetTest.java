@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -58,12 +59,16 @@ class ResultBudgetTest {
     void aCutPageOfTheLatestEventsKeepsTheNewest() {
         JsonObject big = page(400, 200);
         big.addProperty("earlier", 7);
+        for (int i : new int[] {20, 30}) big.getAsJsonArray("events").get(i).getAsJsonObject().addProperty("addressed", true);
         ResultBudget.Fitted f = ResultBudget.fit("events", big);
         JsonObject cut = JsonParser.parseString(f.json()).getAsJsonObject();
         JsonArray kept = cut.getAsJsonArray("events");
         assertEquals(500, kept.get(kept.size() - 1).getAsJsonObject().get("seq").getAsInt());
         assertEquals(500, cut.get("next").getAsInt());
         assertEquals(7 + 400 - kept.size(), cut.get("earlier").getAsInt());
+        // A line to the game master among those left out is never lost in silence: the cursor just before the first.
+        assertEquals(big.getAsJsonArray("events").get(20).getAsJsonObject().get("seq").getAsInt() - 1, cut.get("earlier_lines_after").getAsInt());
+        assertTrue(Brief.of("events", cut).contains("LINES TO THE GAME MASTER AMONG THEM: events {after: 120}"), Brief.of("events", cut));
         assertTrue(f.json().length() <= ResultBudget.budget("events") && f.note().contains("events: the last " + kept.size() + " of 400 items"), f.note());
     }
 
@@ -72,11 +77,13 @@ class ResultBudgetTest {
     void anEventSaysWhoItsPlayerIsOnce() {
         String line = "{\"type\":\"gm\",\"player\":\"%s\",\"source\":{\"kind\":\"player\"},\"uuid\":\"%s\",\"verified\":%s,\"text\":\"hi\"}";
         JsonObject page = JsonParser.parseString("{\"next\":4,\"events\":[" + String.join(",", line.formatted("Ann", "1", true), line.formatted("Bob", "2", true),
-                line.formatted("Ann", "1", true), line.formatted("Ann", "1", false)) + "]}").getAsJsonObject();
+                line.formatted("Ann", "1", true), line.formatted("Ann", "1", false), line.formatted("Ann", "1", false)) + "]}").getAsJsonObject();
         JsonArray events = JsonParser.parseString(ResultBudget.fit("events", page).json()).getAsJsonObject().getAsJsonArray("events");
         assertEquals("2", events.get(1).getAsJsonObject().get("uuid").getAsString());
         assertEquals("{\"type\":\"gm\",\"player\":\"Ann\",\"text\":\"hi\"}", events.get(2).toString());
         assertEquals("false", events.get(3).getAsJsonObject().get("verified").getAsString(), "a change is said");
+        assertFalse(events.get(4).getAsJsonObject().has("verified"), "and holds until the next one");
+        assertTrue(Brief.of("events", ResultBudget.fit("events", page).result()).contains("has those of that player's last one"));
         assertTrue(page.getAsJsonArray("events").get(2).getAsJsonObject().has("uuid"), "the result itself, which scripts share, stays whole");
     }
 

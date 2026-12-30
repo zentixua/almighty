@@ -7,6 +7,7 @@ import ua.zentix.almighty.act.Deliveries;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Method;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.mcp.ResultBudget;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.stream.Streams;
 
@@ -50,6 +51,7 @@ final class ApiStreams {
 
     private static CompletableFuture<JsonElement> events(GmServer gm, Args a) throws RpcException {
         // Without a cursor the caller asks what happened lately: the newest events, not the log's first ones.
+        // It walks the whole log (160 ms for a full one of 50,000, on this bridge thread) to say what it leaves out.
         boolean latest = !a.has("after");
         long after = a.longValue("after", 0, 0, Long.MAX_VALUE);
         int wait = a.integer("wait", 0, 0, Api.MAX_WAIT);
@@ -70,9 +72,8 @@ final class ApiStreams {
         }
         JsonArray events = page.getAsJsonArray("events");
         if (latest) {
-            int earlier = Math.max(0, events.size() - limit);
-            page.addProperty("earlier", earlier);
-            events.asList().subList(0, earlier).clear();
+            page.addProperty("earlier", 0);
+            ResultBudget.leaveOutEarlier(page, events, Math.max(0, events.size() - limit));
         }
         // A kept message shows the agent it belongs to now (lead's N6); kept_for names the agent it first went to.
         for (int i = 0; i < events.size(); i++) {
@@ -86,8 +87,10 @@ final class ApiStreams {
         }
         // The away timer reads how far the agent has read people's lines: only a read that covers them counts.
         // The page's next as read, before an MCP result budget may cut it (mcp/ResultBudget): a cut page counts as read
-        // up to here for the away notice; the agent reads on from the kept cursor.
-        if (a.caller().agent() != null && Streams.matches(streams, "player/*")) a.caller().agent().read(page.get("next").getAsLong());
+        // up to here for the away notice; the agent reads on from the kept cursor, or is told where a left-out line is.
+        if (a.caller().agent() != null && Streams.matches(streams, "player/*")) {
+            a.caller().agent().read(page.get(page.has(ResultBudget.LINES_AFTER) ? ResultBudget.LINES_AFTER : "next").getAsLong());
+        }
         // The per-request digest (plan M4): the house norms beside every message addressed to an agent.
         if (ua.zentix.almighty.knowledge.Norms.addressed(events)) {
             page.add("norms", gm.norms().digest());

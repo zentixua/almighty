@@ -110,6 +110,8 @@ final class Brief {
             if (addressed > 0) out.append("; ").append(addressed).append(" addressed to the game master (on player/<p> each names its agent, its mind when a mind took it, and its ticket unless a bot spoke; chat copies carry neither)");
         }
         if (page.has("earlier") && page.get("earlier").getAsInt() > 0) out.append("; the latest ones, ").append(num(page, "earlier")).append(" earlier left out (after reads from a cursor, 0 from the start)");
+        if (page.has(ResultBudget.LINES_AFTER)) out.append(", LINES TO THE GAME MASTER AMONG THEM: events {after: ").append(num(page, ResultBudget.LINES_AFTER)).append("}");
+        if (page.has(ResultBudget.SAID_ONCE)) out.append("; an event without source, uuid, verified and lang has those of that player's last one of its type with them");
         out.append("; next after = ").append(num(page, "next"));
         if (page.has("dropped") && page.get("dropped").getAsLong() > 0) out.append("; ").append(num(page, "dropped")).append(" events of any stream were dropped before this read");
         JsonObject norms = object(page, "norms");

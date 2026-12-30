@@ -53,6 +53,19 @@ class SignInTest {
         }, now::get);
     }
 
+    /** The two files as they stand on servers: who signed in stays signed in; a client without an id is left out. */
+    @Test
+    void readsTheFilesServersHave() throws Exception {
+        java.nio.file.Files.writeString(dir.resolve("clients.json"), "[{\"id\":\"almighty-1\",\"name\":\"Codex\",\"redirect_uris\":[\"http://127.0.0.1/cb\"]},{\"name\":\"broken\"}]");
+        java.nio.file.Files.writeString(dir.resolve("refresh.json"), "{\"agents\":{\"builder\":\"" + SignIn.hash("builder-token") + "\"},\"tokens\":{\""
+                + SignIn.hash("old") + "\":{\"agent\":\"builder\",\"client\":\"almighty-1\",\"issued\":5,\"token\":\"" + SignIn.hash("builder-token") + "\"}}}");
+        SignIn s = signIn();
+        assertEquals(java.util.List.of("http://127.0.0.1/cb"), s.client("almighty-1").redirects());
+        assertEquals("builder-token-1", s.exchange(Map.of("grant_type", "refresh_token", "refresh_token", "old", "client_id", "almighty-1")).get("access_token").getAsString());
+        String saved = java.nio.file.Files.readString(dir.resolve("clients.json")) + java.nio.file.Files.readString(dir.resolve("refresh.json"));
+        assertTrue(saved.contains("\"redirect_uris\"") && saved.contains("\"token\"") && !saved.contains("broken"), saved);
+    }
+
     static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 
     static Map<String, String> authorizeQuery(String clientId, String redirect) {

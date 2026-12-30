@@ -166,12 +166,12 @@ public final class AlmightyCommand {
         if (gm == null) return 0;
         Component text = minds(gm, gm.minds().host().present());
         source.sendSuccess(() -> text, false);
-        return gm.minds().list(n -> true, n -> false).size();
+        return gm.minds().list(n -> true).size();
     }
 
     /** What {@code /almighty minds} answers with the GM host connected or not. Public for GameTest. */
     public static Component minds(GmServer gm, boolean connected) {
-        com.google.gson.JsonArray all = gm.minds().list(n -> true, n -> gm.scopes().paused("mind:" + n));
+        com.google.gson.JsonArray all = gm.minds().list(n -> true);
         StringBuilder out = new StringBuilder(String.format(java.util.Locale.ROOT, "Almighty minds: %d (host %s)", all.size(),
                 connected ? "connected" : "not connected"));
         // #618: the host builds no box for its minds (they keep the bridge): why, and the fix.

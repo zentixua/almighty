@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * #618, the host protocol (C5; contributing/architecture/minds.md): every {@code open} item and {@code host.minds} entry carries
+ * #618, the host protocol (contributing/architecture/minds.md): every {@code open} item and {@code host.minds} entry carries
  * the mind's {@code powers}; a change while it lives (a drop, the table) reaches the host as a {@code set} item; a
  * person's line carries {@code lacks}, the mind's lent powers the speaker does not hold; {@code host.limit workspace}
  * holds no one's line and stays until the host clears it or the mind closes. The powers themselves are the gate's
@@ -208,7 +208,7 @@ class PowersTest {
         m.host().limit("workspace", null, "bwrap cannot start: unprivileged user namespaces are off; ask the admin for an AppArmor profile");
         assertTrue(m.host().workspaceLimit().startsWith("bwrap cannot start"), "/almighty minds shows it");
         m.host().limit("workspace", "judge", "over its 2 GiB disk cap");
-        JsonObject described = named(m.list(n -> true, n -> false), "judge");
+        JsonObject described = named(m.list(n -> true), "judge");
         assertEquals("over its 2 GiB disk cap", described.get("workspace_limit").getAsString());
         long told = streams.stream("system", 0).stream()
                 .filter(x -> x.get("type").getAsString().equals("limit") && x.get("reason").getAsString().equals("workspace")).count();
@@ -223,12 +223,12 @@ class PowersTest {
         assertTrue(m.host().workspaceLimit() != null, "a bridge gap or restart does not hide it while minds still run unboxed");
         m.host().limit("workspace", null, "");
         assertNull(m.host().workspaceLimit(), "an empty detail: the box works again");
-        assertEquals("over its 2 GiB disk cap", named(m.list(n -> true, n -> false), "judge").get("workspace_limit").getAsString(),
+        assertEquals("over its 2 GiB disk cap", named(m.list(n -> true), "judge").get("workspace_limit").getAsString(),
                 "a mind's own stays");
         m.host().limit("workspace", "other", "no room");
         assertTrue(m.close("other", "done"));
         m.open(opening("other", null, List.of()));
-        assertNull(named(m.list(n -> true, n -> false), "other").get("workspace_limit"), "a mind's own ends when it closes");
+        assertNull(named(m.list(n -> true), "other").get("workspace_limit"), "a mind's own ends when it closes");
         long cleared = streams.stream("system", 0).stream().filter(x -> x.has("cleared")).count();
         assertEquals(1, cleared, "the clearing is told once");
     }

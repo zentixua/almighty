@@ -530,7 +530,10 @@ public final class SignIn {
         if (dir == null) return;
         try {
             Path c = dir.resolve("clients.json"), r = dir.resolve("refresh.json");
-            if (Files.isRegularFile(c)) for (Client client : GSON.fromJson(Files.readString(c), Client[].class)) clients.put(client.id(), client);
+            if (Files.isRegularFile(c)) for (Client client : GSON.fromJson(Files.readString(c), Client[].class)) {
+                if (client.id() == null || client.redirects() == null) LOG.warn("Almighty sign-in: {} holds a client without an id or redirects; left out", c);
+                else clients.put(client.id(), client);
+            }
             if (Files.isRegularFile(r)) {
                 Signed signed = GSON.fromJson(Files.readString(r), Signed.class);
                 agents.putAll(signed.agents);

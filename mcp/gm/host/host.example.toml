@@ -21,7 +21,8 @@ effort = "low"
 isolation = "box"
 
 # Claude Code's own settings for every mind, under its own key names. Nothing has to be set: minds run on Claude Code's
-# default model, which moves on to new ones by itself, and Sonnet answers while that one is overloaded.
+# default model, which moves on to new ones by itself, and Sonnet answers while that one is overloaded
+# (Opus where it is Sonnet, as with a token from `claude setup-token`).
 [claude_code]
 # model = "opus"
-# fallbackModel = ["sonnet"]
+# fallbackModel = ["sonnet", "opus"]

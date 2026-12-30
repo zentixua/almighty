@@ -154,7 +154,7 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
   assert.equal(o.env!.CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
   assert.equal(o.env!.CLAUDE_CODE_DISABLE_CRON, '1');
   assert.equal(o.title, 'judge');
-  assert.deepEqual(o.settings, { fallbackModel: ['sonnet'], crossSessionInbound: 'refuse' });
+  assert.deepEqual(o.settings, { fallbackModel: ['sonnet', 'opus'], crossSessionInbound: 'refuse' });
   assert.equal(o.env!.ALMIGHTY_TOKEN, undefined, 'the host\'s own token never reaches a mind');
   assert.equal(o.env!.CLAUDE_CODE_EFFORT_LEVEL, undefined, 'the shell cannot override the mind\'s effort');
   assert.ok(claude.last('judge').seen[0].text.startsWith('[mind companion-alex · 10:02:15 · delivery d1]'));

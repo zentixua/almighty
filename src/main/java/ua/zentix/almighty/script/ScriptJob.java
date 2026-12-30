@@ -78,6 +78,12 @@ public final class ScriptJob extends Job {
         return true;
     }
 
+    /** Its work runs on its own thread: here it only looks for a free slot and for the script's end. */
+    @Override
+    protected boolean working() {
+        return false;
+    }
+
     @Override
     protected void step(Budget budget) {
         if (worker == null) {

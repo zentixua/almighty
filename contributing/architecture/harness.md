@@ -37,7 +37,8 @@ is fitted to it (`fitCall`: tools of unknown types left out, addresses under the
 methods, no upstream connection reuse, and a per-relay random key the box sends in place of every credential (no
 other local process can use the relay), under the name of the owner's own (`ModelAuth.mode`), so that Claude Code knows a subscription
 from a key: its cache time, its limits with their reset. The relay meters every model response's `usage` (JSON or SSE, a cut stream
-too) at the rates Claude Code's own results report per model (`meter.ts`, no price table); that is a boxed mind's
+too) at the rates Claude Code's own results report per model (`meter.ts`, no price table): an estimate per call, because Claude Code
+says its cost only with a turn's result and never sees a script's calls. That is a boxed mind's
 spend, and model calls get 429 while `budget_usd_per_hour` is spent. With `web` the runtime's ask callback allows any
 public host or `[workspace] domains` (`*.x` covers `x`; `api.anthropic.com`, WebFetch's preflight, stays allowed in
 a narrowed list); IP literals and `localhost` never (the runtime refuses names that resolve to local, private or

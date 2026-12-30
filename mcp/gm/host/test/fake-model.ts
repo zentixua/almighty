@@ -13,6 +13,8 @@ export interface ModelRequest {
 export interface Answer {
   text?: string;
   tools?: { name: string; input: Record<string, unknown> }[];
+  /** What the answer used, beside a few tokens. */
+  usage?: Record<string, unknown>;
   /** Milliseconds before the answer goes on after its first event. */
   delay?: number;
   /** An HTTP error instead of an answer, with these headers. */
@@ -62,7 +64,7 @@ export class FakeModel {
     }
     r.writeHead(200, { 'content-type': 'text/event-stream' });
     ev({ type: 'message_start', message: { id: `msg_${n}`, type: 'message', role: 'assistant', model: req.model, content: [],
-      stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } });
+      stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1, ...a.usage } } });
     if (a.delay) await new Promise(res => setTimeout(res, a.delay));
     blocks.forEach((b, index) => {
       ev({ type: 'content_block_start', index, content_block: b.type === 'text' ? { type: 'text', text: '' } : { ...b, input: {} } });
@@ -70,7 +72,7 @@ export class FakeModel {
         : { type: 'input_json_delta', partial_json: JSON.stringify((b as { input: unknown }).input) } });
       ev({ type: 'content_block_stop', index });
     });
-    ev({ type: 'message_delta', delta: { stop_reason: a.tools?.length ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 5 } });
+    ev({ type: 'message_delta', delta: { stop_reason: a.tools?.length ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 5, ...a.usage } });
     ev({ type: 'message_stop' });
     r.end();
   }

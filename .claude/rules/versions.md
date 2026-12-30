@@ -35,7 +35,7 @@ and, for the seam, [core.md](../../contributing/architecture/core.md) ("Common c
   invulnerable until the client reports its level loaded: bots send `ServerboundPlayerLoadedPacket` once their chunks
   are ready (`Bot.reportLoaded`; until then its programs wait, walks aside: `Steps.Walking`), mock players pass the same packet to
   `connection.handleAcceptPlayerLoad`. Player data is loaded in the configuration
-  phase, which bots skip: `Bots.place` loads it itself (`Platform.playerLoaded` fires the loader's event). Ticket
+  phase, which bots skip: `BotLogin.place` loads it itself (`Platform.playerLoaded` fires the loader's event). Ticket
   types are registry entries: ours (`Areas.TICKET`, loading only, not saved, no timeout) is registered by the
   loader. Boats are per-wood entities (`driven_by_rider` lists ids as optional entries). Unit tests of 26.x NeoForge
   nodes run under moddev's `unitTest` (game classes need FML at class init); Fabric nodes run them under Loom's

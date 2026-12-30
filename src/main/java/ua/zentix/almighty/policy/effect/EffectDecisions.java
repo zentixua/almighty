@@ -856,7 +856,7 @@ public final class EffectDecisions {
      * Server thread, as the bot's step runs.
      */
     public String botCommand(String agent, java.util.UUID requester, net.minecraft.commands.CommandSourceStack source, String command) {
-        // The console's and in-process callers' bots act with the owner's rights (Bots.refusal).
+        // The console's and in-process callers' bots act with the owner's rights (BotActs.refusal).
         if (agent == null || ua.zentix.almighty.bridge.Agents.RESERVED.equals(agent)) return null;
         var subject = gm.gate().subject(agent, requester);
         if (subject.role() == ua.zentix.almighty.policy.Role.OWNER) return null;
@@ -877,7 +877,7 @@ public final class EffectDecisions {
      * Server thread, as the bot's step runs.
      */
     public String botItem(String agent, java.util.UUID requester, net.minecraft.server.level.ServerPlayer bot, net.minecraft.world.item.ItemStack stack) {
-        // The console's and in-process callers' bots act with the owner's rights (Bots.refusal).
+        // The console's and in-process callers' bots act with the owner's rights (BotActs.refusal).
         if (agent == null || ua.zentix.almighty.bridge.Agents.RESERVED.equals(agent)) return null;
         var subject = gm.gate().subject(agent, requester);
         if (subject.role() == ua.zentix.almighty.policy.Role.OWNER) return null;

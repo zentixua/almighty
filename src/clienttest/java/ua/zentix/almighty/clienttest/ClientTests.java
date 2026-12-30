@@ -74,7 +74,9 @@ public final class ClientTests {
     private static String waiting;
     private static long since;
     private static int passed, skipped;
-    private static boolean started, done;
+    /** Waits until the client says that it closed a page's window. */
+    private static final String CLOSED = "a window that shows nothing closed";
+    private static boolean started, done, closed;
 
     private ClientTests() {}
 
@@ -229,6 +231,10 @@ public final class ClientTests {
         STEPS.add(() -> stop("page"));
         STEPS.add(() -> keep("page", "render(html`<div><b></b></div>`, document.body); page.window();"));
         STEPS.add(() -> {
+            since = System.currentTimeMillis();
+            waiting = closed ? null : CLOSED;
+        });
+        STEPS.add(() -> {
             if (ClientMc.screen(mc) != null) fail("page", "its window shows nothing and holds the player: " + ClientMc.screen(mc));
             key(mc, InputConstants.KEY_T);
         });
@@ -369,7 +375,9 @@ public final class ClientTests {
             case UiProtocol.PROGRAM_STATE -> {
                 String name = m.get("name").getAsString(), reason = m.has("reason") ? m.get("reason").getAsString() : "";
                 if (!reason.isEmpty() && !reason.equals("stopped")) fail(name, reason);
-                waiting = null;
+                closed |= m.has("page") && m.getAsJsonObject("page").get("state").getAsString().equals("closed");
+                // Word of its page may come long after its start, while another is waited for.
+                if (name.equals(waiting) || closed && CLOSED.equals(waiting)) waiting = null;
             }
             case UiProtocol.PROGRAM_EVENT -> LOG.info("{}: {}", m.get("name").getAsString(), m.get("event"));
             default -> { }

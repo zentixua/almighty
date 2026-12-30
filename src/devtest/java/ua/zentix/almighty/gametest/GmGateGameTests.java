@@ -467,7 +467,7 @@ public final class GmGateGameTests {
             GmGameTests.mind(gm, "self-mind");
             var line = new ua.zentix.almighty.rules.LineClaims.Line(me.getUUID(), "self-me", 1, t, "who is this?", "gm",
                     params("{\"dimension\":\"minecraft:overworld\",\"x\":1,\"y\":2,\"z\":3}"));
-            JsonObject place = gm.place(line, "self-mind");
+            JsonObject place = gm.lines().place(line, "self-mind");
             check(place != null && place.has("x") && !place.has("looking_at"), "nor on their line to a mind: " + place);
             // The requester's own eyes (by name and by UUID), but another player beside them stays hidden: seeing
             // through someone's eyes reaches behind them and through walls, which is observe.players.

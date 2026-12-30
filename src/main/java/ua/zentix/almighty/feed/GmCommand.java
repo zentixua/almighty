@@ -380,7 +380,7 @@ public final class GmCommand {
         String scope = item.scope() == null ? "" : item.scope();
         String who = item.name();
         if (who == null && item.person() != null) {
-            com.mojang.authlib.GameProfile p = gm.knownPlayer(null, item.person());
+            com.mojang.authlib.GameProfile p = gm.people().knownPlayer(null, item.person());
             who = p == null ? item.person().toString() : Mc.name(p);
         }
         // Nobody's request: the agent acting on its own (the scope's root names it).

@@ -108,7 +108,7 @@ public final class GmSetupGameTests {
             check(page.has("setup"), "the hint beside each request until setup is done: " + page.keySet());
             Setup.write(gm.profiles().worldToml(), new Setup.World("survival-friends", false, false));
             gm.profiles().reread();
-            check(SignInCommand.setupHint(gm).isEmpty() && gm.setup() == null, "done: no hint");
+            check(SignInCommand.setupHint(gm).isEmpty() && gm.setup().pending() == null, "done: no hint");
         });
         h.succeed();
     }
@@ -139,7 +139,7 @@ public final class GmSetupGameTests {
             JsonObject r = gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"survival-friends\\\"\",\"for\":\"%s\"}", t))
                     .join().getAsJsonObject();
             check(r.get("how").getAsString().contains("only restricts") && profileOnDisk(gm).equals("survival-friends"), "narrowing at once: " + r);
-            check(gm.setup() == null, "the owner chose: setup done");
+            check(gm.setup().pending() == null, "the owner chose: setup done");
         });
         h.succeed();
     }
@@ -198,10 +198,10 @@ public final class GmSetupGameTests {
                     .join().getAsJsonObject();
             check(gm.norms().text().startsWith("Survival with three friends"), "norms at once: " + gm.norms().text());
             // G45: norms choose no rights, so setup stays open and the answer says the profile is still to choose.
-            check(gm.setup() != null && r.has("setup") && r.get("setup").getAsString().contains("world.toml"), "setup still open after norms: " + r);
+            check(gm.setup().pending() != null && r.has("setup") && r.get("setup").getAsString().contains("world.toml"), "setup still open after norms: " + r);
             check(profileOnDisk(gm).equals("survival-friends"), "the profile stays");
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"survival-friends\\\"\",\"for\":\"%s\"}", t)).join();
-            check(gm.setup() == null, "keeping the same profile is the choice: setup done");
+            check(gm.setup().pending() == null, "keeping the same profile is the choice: setup done");
         });
         h.succeed();
     }
@@ -214,7 +214,7 @@ public final class GmSetupGameTests {
             check(e.status() == 403 || e.status() == 202, "a guest's summon does not just run: " + e.status());
             Setup.write(gm.profiles().worldToml(), new Setup.World("singleplayer", false, false));
             gm.profiles().reread();
-            check(gm.profile().name().equals("singleplayer") && gm.setup() == null, "singleplayer: no setup to do");
+            check(gm.profile().name().equals("singleplayer") && gm.setup().pending() == null, "singleplayer: no setup to do");
             Nodes.host(owner.getUUID());
             String t2 = ticket(h, gm, owner, "summon a pig");
             var r = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"summon pig ~ ~ ~\"],\"for\":\"%s\"}", t2)).join();
@@ -230,11 +230,11 @@ public final class GmSetupGameTests {
             ServerPlayer second = player(h, "lan-second", UUID.randomUUID());
             try {
                 long seen = gm.streams().last();
-                gm.lanGuest(guest, host.getUUID(), false);
-                gm.lanGuest(host, host.getUUID(), true);
+                gm.setup().lanGuest(guest, host.getUUID(), false);
+                gm.setup().lanGuest(host, host.getUUID(), true);
                 check(gm.streams().read(seen, 100, 0).getAsJsonArray("events").isEmpty(), "not on LAN, or the host: nothing");
-                gm.lanGuest(guest, host.getUUID(), true);
-                gm.lanGuest(second, host.getUUID(), true);
+                gm.setup().lanGuest(guest, host.getUUID(), true);
+                gm.setup().lanGuest(second, host.getUUID(), true);
                 var events = gm.streams().read(seen, 100, 0).getAsJsonArray("events");
                 check(events.size() == 1, "asked once per world: " + events);
                 JsonObject ev = events.get(0).getAsJsonObject();

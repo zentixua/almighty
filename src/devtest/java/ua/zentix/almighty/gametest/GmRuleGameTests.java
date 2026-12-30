@@ -451,7 +451,7 @@ public final class GmRuleGameTests {
                     + "\"setblock %d %d %d minecraft:gold_block\"}]}", Gt.BREAK_EVENT, mark.getX(), mark.getY(), mark.getZ()));
             breaks(h, at, p);
             check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "the rule's command ran");
-            gm.closeRuleChanges();
+            gm.ruleChanges().close();
             JsonObject newest = gm.journal().list(1).get(0).getAsJsonObject();
             check(newest.get("method").getAsString().equals("rule journal-rule") && newest.get("agent").getAsString().equals("gm")
                     && newest.get("positions").getAsLong() == 1, "the rule's write is a change of its creator: " + newest);
@@ -500,7 +500,7 @@ public final class GmRuleGameTests {
             for (int i = 0; i < n; i++) ua.zentix.almighty.audit.Journal.with(bench, () -> null);
             System.out.println("E3.5 recording cost per fire: " + (System.nanoTime() - t0) / n + " ns (Journal.with around an empty fire)");
             bench.release();
-            gm.closeRuleChanges();
+            gm.ruleChanges().close();
             JsonObject newest = gm.journal().list(5).asList().stream().map(e -> e.getAsJsonObject())
                     .filter(o -> o.get("method").getAsString().startsWith("rule ")).findFirst().orElseThrow();
             check(newest.get("method").getAsString().equals("rule script-journal") && newest.get("positions").getAsLong() == 1,

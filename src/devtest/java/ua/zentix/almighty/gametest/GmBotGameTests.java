@@ -559,7 +559,7 @@ public final class GmBotGameTests {
                 .thenWaitUntil(() -> finished(place.get()))
                 .thenExecute(() -> {
                     h.assertBlockPresent(Blocks.DIRT, dirt);
-                    gm.closeRuleChanges();
+                    gm.ruleChanges().close();
                     var botChanges = gm.journal().list(1000, c -> c.get("method").getAsString().startsWith("bot "));
                     check(botChanges.isEmpty(), "a bot's work opens no change: " + botChanges);
                     // Nothing in the journal covers the mined or placed block: no undo can put the stone back or take

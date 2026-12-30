@@ -97,9 +97,11 @@ uv run mcp/almighty.py call status       # one bridge call
 ```
 
 One source in `src/`, one Stonecutter node per game version and loader in `versions/`; the committed source is written
-for `1.21.1-neoforge`. Gradle runs on Java 25. CI checks every PR on every node, unless it
-changes only files Gradle never reads (most docs, tools, `.claude/`: the `plan` job in `build.yml`); the required check is
-"Сборка и тесты". Python tools have their own unit tests (`python3 -m unittest discover -s <dir>/tests`); generated
+for `1.21.1-neoforge`. Gradle runs on Java 25. CI checks a PR, draft or not,
+with GameTests on two nodes (1.21.1 on NeoForge, the newest game on Fabric), compiling and unit tests on the others, a real client when
+the client part changed, the GM host when it changed, and nothing of the mod when only files Gradle never reads did (most docs, tools,
+`.claude/`: the `plan` job in `build.yml`); every node, client and system is checked at night, by a manual run of `build` (any
+branch) and before a release. The required check is "Сборка и тесты". Python tools have their own unit tests (`python3 -m unittest discover -s <dir>/tests`); generated
 files are checked with `python3 scripts/export_skills.py --check`, `gen_tools_md.py --check` and `store.py --check`. The
 docs workflow (`docs.yml`) checks links and anchors (lychee, `lychee.toml`), Markdown lint (`.markdownlint-cli2.jsonc`)
 and English/Russian twins (`python3 scripts/docs_check.py`).

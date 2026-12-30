@@ -60,7 +60,12 @@ repositories {
 }
 
 neoForge {
-    version = project.neo_version
+    enable {
+        version = project.neo_version
+        // CI takes NeoForge's patched classes as they are: decompiling the game and compiling it again only gives sources
+        // to read, for minutes and 4.6 GB of memory a node.
+        disableRecompilation = System.getenv('CI') == 'true'
+    }
     // The mod as it ships, and with the GameTests for their run alone: a development run loads and scans every class of
     // its mod, and these need mods only that run has.
     mods {
@@ -220,7 +225,9 @@ dependencies {
 }
 
 test {
-    useJUnitPlatform()
+    // -Pshort (CI's "Other nodes"): without the slow tests of plain Java that say the same on every node.
+    def without = project.hasProperty('short') ? ['same-everywhere'] : []
+    useJUnitPlatform { excludeTags(*without) }
 }
 
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {

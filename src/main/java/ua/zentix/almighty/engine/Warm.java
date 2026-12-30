@@ -65,7 +65,6 @@ public final class Warm {
             "pathing.movement.movements.MovementTraverse",
             "pathing.path.CutoffPath",
             "pathing.path.PathExecutor",
-            "pathing.path.SplicedPath",
             "pathing.path.SprintJump",
             "pathing.precompute.PrecomputedData",
             "pathing.precompute.Ternary",

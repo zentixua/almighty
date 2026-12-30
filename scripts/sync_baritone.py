@@ -21,7 +21,7 @@ MODIFIED = "2026-12-22"
 # Files changed further since then (the licence asks for the date of a change).
 MODIFIED_SINCE = {"pathing/movement/" + name + ".java": "2026-12-30" for name in (
     "MovementHelper", "movements/MovementAscend", "movements/MovementDescend", "movements/MovementDiagonal", "movements/MovementTraverse")}
-MODIFIED_SINCE["pathing/path/PathExecutor.java"] = "2026-12-30"
+MODIFIED_SINCE |= dict.fromkeys(("api/Settings.java", "pathing/path/PathExecutor.java"), "2026-12-30")
 REPO = Path(__file__).resolve().parent.parent
 PACKAGE = "ua.zentix.almighty.engine"
 OUT = REPO / "src/main/java" / PACKAGE.replace(".", "/")
@@ -37,7 +37,9 @@ TAKE += [MAIN + p for p in (
     "utils/accessor/IBlockStateFlags.java")]
 SKIP = {"IPathingControlManager.java", "PathingCommandContext.java",
         # An open set upstream itself no longer uses, and the block kinds of its chunk cache, which is not taken.
-        "LinkedListOpenSet.java", "PathingBlockType.java"}
+        "LinkedListOpenSet.java", "PathingBlockType.java",
+        # Joins a next path to the present one; our PathingBehavior takes the new path instead.
+        "SplicedPath.java"}
 
 # 26.x names (upstream) and the 1.21.1 names of the committed source: the same pairs as in stonecutter.gradle.
 NAMES = [("Enderman", "EnderMan"), ("monster.spider.Spider", "monster.Spider"),
@@ -71,6 +73,8 @@ FILES = {
 """, 1),
         ("    private boolean recalcBP = true;…toWalkInto = new HashSet<>();\n", "", 1),
         ("    public Set<BlockPos> toBreak() {…(toWalkInto);\n    }\n\n", "", 1),
+        # The callers of SplicedPath, which is not taken.
+        ("    public PathExecutor trySplice(…        return this;\n    }\n\n", "", 1),
     ],
     "pathing/movement/MovementHelper.java": [
         # Fluids: 26.4 has one object for a fluid where 1.21.1 to 26.3 have a source and a flowing one.

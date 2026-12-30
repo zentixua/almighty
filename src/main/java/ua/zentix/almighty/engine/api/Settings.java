@@ -14,7 +14,7 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  *
- * Modified for Almighty, 2026-12-22: relocated and changed by scripts/sync_baritone.py from upstream commit
+ * Modified for Almighty, 2026-12-30: relocated and changed by scripts/sync_baritone.py from upstream commit
  * 5bb372eff0cf0da68f7c29f3917ed8d4828e5288.
  */
 
@@ -109,8 +109,6 @@ public final class Settings {
     public final Setting<Integer> itemSaverThreshold = new Setting<>(10);
     public final Setting<Boolean> preferSilkTouch = new Setting<>(false);
     public final Setting<Boolean> walkWhileBreaking = new Setting<>(true);
-    public final Setting<Integer> maxPathHistoryLength = new Setting<>(300);
-    public final Setting<Integer> pathHistoryCutoffAmount = new Setting<>(50);
     public final Setting<Boolean> useSwordToMine = new Setting<>(true);
     public final Setting<Boolean> allowWalkOnMagmaBlocks = new Setting<>(false);
 

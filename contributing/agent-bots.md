@@ -156,7 +156,7 @@ again (a new click for `attack`/`use`).
   lease 100 more ticks, as player tickets enter through a queue). Create `ServerPlayer` in the Overworld, like
   vanilla login (`getPlayerForLogin`): its constructor searches around spawn, which would load chunks in a mod
   dimension with a sky. Bot/player responses (`looking_at`) use `Rays`, not `pick`.
-- The player ticket itself (`PlayerTicketTrackerMixin`): vanilla compares a chunk's level with a record a worker thread
+- The player ticket itself (`PlayerTicketTrackerMixin`, before 26.4, which fixed it): vanilla compares a chunk's level with a record a worker thread
   writes later. With the workers busy, someone who came and left within that time made the next one to come to that place
   get no ticket, and a bot hung there for good. Any player's fault, a bot's only shows it: a person walks on
   (`GmBotGameTests.chunksComeForTheNextOneToo`).

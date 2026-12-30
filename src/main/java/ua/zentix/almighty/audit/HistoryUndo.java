@@ -248,28 +248,32 @@ public final class HistoryUndo {
     private CompletableFuture<Void> unmark(long id, List<WorldHistory.Query> which) {
         CompletableFuture<Void> all = CompletableFuture.completedFuture(null);
         for (WorldHistory.Query q : which) all = all.thenCompose(v -> gm.history().giveBack(q));
-        List<WorldHistory.Query> standing = new ArrayList<>();
+        // What holds its rows marked, anywhere; and of that, what this unmarked too.
+        List<WorldHistory.Query> holders = new ArrayList<>(), standing = new ArrayList<>();
         Map<WorldHistory.Query, Set<Long>> left = new IdentityHashMap<>();
         for (JsonObject e : gm.journal().entries()) {
             if (!(e.get("history") instanceof JsonObject h)) continue;
             WorldHistory.Query other = WorldHistory.Query.of(h);
-            if (which.stream().noneMatch(other::overlaps)) continue;
+            List<WorldHistory.Query> holds = new ArrayList<>();
             boolean own = e.get("id").getAsLong() == id;
             if (!own && stands(e, h)) {
-                standing.add(other);
+                holds.add(other);
                 if (h.has("left")) left.put(other, positions(h, "left"));
-            }
-            else if (h.has("kept")) for (JsonElement p : h.getAsJsonArray("kept")) standing.add(other.at(BlockPos.of(p.getAsLong())));
+            } else if (h.has("kept")) for (JsonElement p : h.getAsJsonArray("kept")) holds.add(other.at(BlockPos.of(p.getAsLong())));
             // A rollback the journal has dropped since: whether it was undone is no longer known, so its rows stay marked.
             if (own && h.has("beside")) for (JsonElement b : h.getAsJsonArray("beside")) {
-                if (gm.journal().describe(b.getAsJsonObject().get("change").getAsLong()) == null) standing.add(WorldHistory.Query.of(b.getAsJsonObject()));
+                if (gm.journal().describe(b.getAsJsonObject().get("change").getAsLong()) == null) holds.add(WorldHistory.Query.of(b.getAsJsonObject()));
             }
+            holders.addAll(holds);
+            if (which.stream().anyMatch(other::overlaps)) standing.addAll(holds);
         }
         // Only marked: that rollback already did their work.
-        for (WorldHistory.Query s : standing) all = all.thenCompose(v -> gm.history().take(s)).thenAccept(t -> {});
-        for (Map.Entry<WorldHistory.Query, Set<Long>> l : left.entrySet()) for (long p : l.getValue()) {
-            WorldHistory.Query there = l.getKey().at(BlockPos.of(p));
-            if (standing.stream().anyMatch(s -> s.overlaps(there) && !left.getOrDefault(s, Set.of()).contains(p))) continue;
+        for (WorldHistory.Query s : standing) {
+            all = all.thenCompose(v -> gm.history().take(s)).thenAccept(t -> {});
+        }
+        for (WorldHistory.Query s : standing) for (long p : left.getOrDefault(s, Set.of())) {
+            WorldHistory.Query there = s.at(BlockPos.of(p));
+            if (holders.stream().anyMatch(o -> o.overlaps(there) && !left.getOrDefault(o, Set.of()).contains(p))) continue;
             all = all.thenCompose(v -> gm.history().giveBack(there));
         }
         return all;
@@ -422,7 +426,10 @@ public final class HistoryUndo {
                 return CompletableFuture.completedFuture("not undone yet: part of it could not be reached, so its rows still count as "
                         + (given ? "standing" : "rolled back") + "; undo it again");
             }
-            List<WorldHistory.Query> left = kept.stream().map(p -> q.at(BlockPos.of(p))).toList();
+            // Marked again: not where nothing was put back, now or by the undo of an undo this one goes back to.
+            Set<Long> leaves = positions(h, "left");
+            if (given) leaves.addAll(kept);
+            List<WorldHistory.Query> left = leaves.stream().map(p -> q.at(BlockPos.of(p))).toList();
             return inTurn(() -> (given ? gm.history().take(q).thenCompose(t -> all ? CompletableFuture.completedFuture(null) : unmark(id, left))
                     : all ? CompletableFuture.<Void>completedFuture(null) : unmark(id, List.of(q))).thenRun(() -> {
                 h.remove("restored");
@@ -433,7 +440,7 @@ public final class HistoryUndo {
                     JsonObject mine = q.json();
                     mine.addProperty("state", "done");
                     if (!given) mine.addProperty("given", true);
-                    else if (!all && !kept.isEmpty()) mine.add("left", positions(kept));
+                    if (!leaves.isEmpty() && !(given && all)) mine.add("left", positions(leaves));
                     gm.journal().history(by, mine, false);
                 }
                 // Within its turn: the next one must not take it for standing.

@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Vanilla decides whether a chunk needs a player's ticket by comparing its new level with {@code queueLevels}, which a
+ * Before 26.4 (which fixed it; {@code MixinPlugin} leaves this out there) vanilla decides whether a chunk needs a player's ticket by comparing its new level with {@code queueLevels}, which a
  * worker thread writes some time after the server thread decided. While the workers are busy (generating chunks), someone
  * who comes and is gone again within that time leaves the record at "a player is here": the next one to come to that very
  * place gets no ticket, and the chunks round them never load until they go elsewhere. A bot stands there for good. Here the

@@ -35,6 +35,7 @@ import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -566,6 +567,7 @@ final class Steps {
         private final boolean sprint;
         private final int maxTicks;
         private final Set<Controls.Key> pressed = EnumSet.noneOf(Controls.Key.class);
+        private Level level;
         private int ticks, sinceBetter;
         private double best = Double.MAX_VALUE;
 
@@ -601,8 +603,10 @@ final class Steps {
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             double dx = x - p.getX(), dz = z - p.getZ();
             double dist = Math.sqrt(dx * dx + dz * dz);
+            if (level == null) level = p.level();
             String reason = null;
-            if (dist <= within) reason = "";
+            if (p.level() != level) reason = "the bot is in another dimension";
+            else if (dist <= within) reason = "";
             else if (p.isDeadOrDying()) reason = "the bot died";
             else if (ticks >= maxTicks) reason = "did not arrive within " + maxTicks + " ticks";
             else if (sinceBetter >= 60) reason = "stuck";

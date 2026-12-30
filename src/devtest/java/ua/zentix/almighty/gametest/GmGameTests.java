@@ -239,7 +239,12 @@ public final class GmGameTests {
      * follows walks on), or a script's seconds. Other threads run meanwhile; only the test's ticks slow down.
      */
     static void pace(int ms) {
-        java.util.concurrent.locks.LockSupport.parkNanos(ms * 1_000_000L);
+        try {
+            // Not parkNanos: a task queued for the server thread meanwhile ends that at once.
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**

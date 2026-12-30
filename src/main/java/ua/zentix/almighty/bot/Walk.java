@@ -131,6 +131,8 @@ final class Walk implements Steps.Walking {
             try {
                 target = whom.find(p);
             } catch (Steps.Failed gone) {
+                // The place they are in may not be loaded yet.
+                if (bot.loading() && ++ticks <= maxTicks) return false;
                 return end(bot, p, out, gone.getMessage());
             }
             if (target == p) return end(bot, p, out, "that is the bot itself");

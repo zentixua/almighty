@@ -40,7 +40,7 @@ public final class Dispatch {
 
         <T, E extends Exception> T within(Object token, ThrowingSupplier<T, E> work) throws E;
 
-        /** The call ended; done once its change is closed, and the call answers only then: what comes next may undo it. */
+        /** The call ended; done once its own hold on its change is released, and it answers only then: what comes next may undo it. */
         CompletableFuture<?> end(Object token);
 
         long id(Object token);

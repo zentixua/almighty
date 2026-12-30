@@ -392,7 +392,9 @@ public final class Dispatch {
             tell(caller, name, shown, text, v, e, start, change);
             return closed;
         });
-        if (token == null) return made;
+        // Answered once the listeners heard it, with effects or without: what the caller does next (a click ends its ticket)
+        // never runs before them.
+        if (token == null) return ended.thenCompose(x -> made);
         // A change that is not fully undoable is said in the result (E0.11): never a silent loss of undo. A copy: a
         // job's description is shared by every waiter.
         return ended.thenCompose(closed -> closed).thenCompose(x -> made).thenApply(v -> {

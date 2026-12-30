@@ -70,6 +70,8 @@ public final class GmGameTests {
         // Tests leave builds started with wait 0 and put their policy back; such a build's requester then lacks its
         // rights and it waits held, as promised, keeping its chunks: each test starts without those leftovers.
         for (var job : gm.jobs().active()) if (job.heldFor() != null) gm.jobs().cancel(job.id());
+        // Nearly every test calls as agent gm: on a fast machine they make more than its 1200 calls in one minute.
+        gm.callRate().forget("gm");
         return gm;
     }
 

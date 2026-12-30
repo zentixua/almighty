@@ -868,6 +868,10 @@ public final class GmServer {
         return cached != null ? cached : id.toString();
     }
 
+    public ua.zentix.almighty.bridge.CallRate callRate() {
+        return callRate;
+    }
+
     public ua.zentix.almighty.act.Searches searches() {
         return searches;
     }

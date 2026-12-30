@@ -90,6 +90,11 @@ public final class CallRate {
         throw new RpcException(429, "rate", over + ": wait " + wait + " s, and look for a loop that repeats a call");
     }
 
+    /** Forget {@code agent}'s calls (GameTest: the tests share an agent, not its minute). */
+    public void forget(String agent) {
+        agents.remove(agent);
+    }
+
     /** Drop calls older than the window, and beyond a limit lowered since (it then applies at once). */
     private static void trim(ArrayDeque<Long> times, long now, long limit) {
         while (!times.isEmpty() && now - times.peekFirst() >= WINDOW_MS) times.pollFirst();

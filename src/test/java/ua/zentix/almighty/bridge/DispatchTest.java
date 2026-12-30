@@ -72,6 +72,31 @@ class DispatchTest {
         assertTrue(heard.get(1).contains("sent"), "sent code is heard: " + heard.get(1));
     }
 
+    /** The listeners have heard a call before its caller has the answer, also of a look answered on another thread. */
+    @Test
+    void aCallerIsAnsweredAfterTheListeners() throws Exception {
+        CompletableFuture<JsonElement> later = new CompletableFuture<>();
+        Dispatch d = new Dispatch(Map.of("look", a -> later));
+        var hearing = new java.util.concurrent.CountDownLatch(1);
+        var heard = new java.util.concurrent.CountDownLatch(1);
+        d.listen((caller, method, params, text, result, error, nanos, change) -> {
+            hearing.countDown();
+            try {
+                assertTrue(heard.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        CompletableFuture<JsonElement> answer = d.invoke(gm, "look", json("{}"));
+        Thread other = new Thread(() -> later.complete(new com.google.gson.JsonPrimitive(1)));
+        other.start();
+        assertTrue(hearing.await(10, java.util.concurrent.TimeUnit.SECONDS));
+        assertFalse(answer.isDone(), "the listener is still hearing it");
+        heard.countDown();
+        assertEquals(1, answer.get(10, java.util.concurrent.TimeUnit.SECONDS).getAsInt());
+        other.join();
+    }
+
     @Test
     void retryWithKeyRunsOnce() throws Exception {
         assertEquals(1, dispatch.invoke(gm, "count", json("{\"x\":1}"), "k1").get().getAsInt());

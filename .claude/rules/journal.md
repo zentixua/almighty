@@ -3,8 +3,7 @@ paths:
   - "src/main/java/ua/zentix/almighty/audit/**"
   - "src/main/java/ua/zentix/almighty/world/Consistency*.java"
   - "src/main/java/ua/zentix/almighty/world/Holds*.java"
-  - "src/main/java/ua/zentix/almighty/world/GlobalLane*.java"
-  - "src/main/java/ua/zentix/almighty/world/Globals*.java"
+  - "src/main/java/ua/zentix/almighty/world/Global*.java"
 ---
 
 # Audit, journal and undo

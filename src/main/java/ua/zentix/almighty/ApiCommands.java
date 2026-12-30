@@ -66,7 +66,7 @@ final class ApiCommands {
                 var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), lines, true);
                 return commandsRecorded(gm, a, as, shapes, lines, searches);
             }).thenCompose(searches::answer)
-                    .thenCompose(out -> settles ? gm.consistency().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
+                    .thenCompose(out -> settles ? gm.globalChanges().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
         });
         m.put("function", a -> {
             if (a.caller().agent() != null && a.has("args") && !a.raw().get("args").isJsonObject()) {
@@ -78,7 +78,7 @@ final class ApiCommands {
             if (r != null) {
                 // Line by line, so each line's global setting reaches the lane (VISION V22) and the result settles.
                 return ProfileNames.known(gm, commands, () -> functionByEffect(gm, a, r))
-                        .thenCompose(out -> settles ? gm.consistency().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
+                        .thenCompose(out -> settles ? gm.globalChanges().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
             }
             return ProfileNames.known(gm, commands, () -> {
                 // In-process: level 4, the whole function at once.
@@ -87,7 +87,7 @@ final class ApiCommands {
                 // Box holds (VISION V22): lines whose edit box is known before they run (no macro, no moving execute).
                 var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), a.strings("lines"), true);
                 // E3.2: the global settings its lines change go into its change.
-                return gm.consistency().recordAround(shapes, () -> functionRecorded(gm, a, as));
+                return gm.globalChanges().recordAround(shapes, () -> functionRecorded(gm, a, as));
             });
         });
     }
@@ -102,7 +102,7 @@ final class ApiCommands {
             throw RpcException.badRequest("commands: 1 to " + CommandRunner.MAX_COMMANDS + " commands");
         }
         searches.admit(CommandRunner.sourceFor(gm.server(), a, as), lines);
-        JsonArray out = gm.consistency().runRecorded(a.caller(), a.raw(), shapes, lines,
+        JsonArray out = gm.globalChanges().runRecorded(a.caller(), a.raw(), shapes, lines,
                 i -> CommandRunner.commands(gm.server(), oneLine(a, lines.get(i)), as, searches).getAsJsonArray());
         searches.submit();
         return out;
@@ -211,7 +211,7 @@ final class ApiCommands {
             var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines, true);
             gm.effectDecisions().record(decided);
             // E3.2: the global settings its lines change go into its change (one go: vanilla runs the function).
-            return undoable(decided.effects(), gm.consistency().recordAround(shapes, () -> functionRecorded(gm, a, decided.as())));
+            return undoable(decided.effects(), gm.globalChanges().recordAround(shapes, () -> functionRecorded(gm, a, decided.as())));
         }
         JsonArray results = new JsonArray();
         boolean ok = true;
@@ -249,7 +249,7 @@ final class ApiCommands {
             gm.effectDecisions().record(decided);
             final ua.zentix.almighty.policy.effect.EffectDecisions.ByEffect lineDecided = decided;
             // The lane and the journal (E3.2): the line's global setting is numbered and recorded once it ran.
-            for (JsonElement res : undoable(lineDecided.effects(), gm.consistency().runRecorded(a.caller(), a.raw(), shapes, java.util.List.of(line),
+            for (JsonElement res : undoable(lineDecided.effects(), gm.globalChanges().runRecorded(a.caller(), a.raw(), shapes, java.util.List.of(line),
                     i -> CommandRunner.commands(server, lineArgs, lineDecided.as()).getAsJsonArray())).getAsJsonArray()) {
                 results.add(res);
                 if (res.isJsonObject() && !res.getAsJsonObject().get("ok").getAsBoolean()) ok = false;

@@ -110,6 +110,7 @@ public final class GmServer {
     private final ua.zentix.almighty.rules.RuleUndo ruleUndo;
     /** Box holds and the global lane (VISION V22): requests never silently overwrite each other. */
     private final ua.zentix.almighty.world.Consistency consistency;
+    private final ua.zentix.almighty.world.GlobalChanges globalChanges;
     private final Policies policies;
     private final Gate gate;
     private final Decisions decisions;
@@ -239,8 +240,9 @@ public final class GmServer {
             return level != null && claims.claimed(level, Mc.chunkX(cp), Mc.chunkZ(cp));
         });
         this.consistency = new ua.zentix.almighty.world.Consistency(this);
+        this.globalChanges = new ua.zentix.almighty.world.GlobalChanges(this);
         // A request that leaves without a receipt (stopped, expired, nothing left) is answered all the same (V22).
-        receipts.onDropped(consistency::answered);
+        receipts.onDropped(globalChanges::answered);
         // GameTest keeps the audit in memory: no files in the test run directory.
         this.audit = new Audit(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
                 : server.getServerDirectory().resolve("logs").resolve("almighty"),
@@ -381,7 +383,7 @@ public final class GmServer {
         ua.zentix.almighty.act.CommandRunner.holdCheck((c, source, command) -> consistency == null ? null
                 : consistency.heldAgainst(ua.zentix.almighty.world.Consistency.owner(c), source, command));
         // G51: a script's or rule's command that changes a global setting leaves its change partly undoable, said so.
-        ua.zentix.almighty.act.CommandRunner.globalCheck((source, command) -> consistency != null && consistency.unrecordedGlobal(source, command));
+        ua.zentix.almighty.act.CommandRunner.globalCheck((source, command) -> globalChanges != null && globalChanges.unrecordedGlobal(source, command));
         // Undo reverts what the GM's own operations recorded: each command records itself, read from the effect tables.
         ua.zentix.almighty.act.CommandRunner.recorder(commandRecord = new ua.zentix.almighty.audit.CommandRecord(effects::table));
         // Principle 4 (G18): every policy refusal names who can allow it, in plain words.
@@ -534,7 +536,7 @@ public final class GmServer {
                 });
             } finally {
                 if (answers != null) server.execute(() -> {
-                    if (!receipts.waiting(answers)) consistency.answered(answers);
+                    if (!receipts.waiting(answers)) globalChanges.answered(answers);
                 });
             }
         });
@@ -1123,7 +1125,7 @@ public final class GmServer {
         }
         status.tick(server.getTickCount(), jobs.active());
         // Settled global changes answer before receipts are due (VISION V22).
-        consistency.tick();
+        globalChanges.tick();
         receiptSender.tick();
         decisions.tick(server.getTickCount());
         if (server.getTickCount() % 20 == 0) {
@@ -1153,7 +1155,7 @@ public final class GmServer {
      * that only reads is answered in a paused server's idle time and wakes nothing. Server thread, once per tick.
      */
     public boolean awake() {
-        boolean now = acted || ticks.waiting() || jobs.goingOn() || bots.arriving() || consistency.settling() || areas.ticketed() > 0;
+        boolean now = acted || ticks.waiting() || jobs.goingOn() || bots.arriving() || globalChanges.settling() || areas.ticketed() > 0;
         acted = false;
         return now;
     }
@@ -1187,7 +1189,7 @@ public final class GmServer {
         scriptWorkers.stopAll();
         status.stop();
         closeRuleChanges(true);
-        consistency.stop();
+        globalChanges.stop();
         journal.stop();
         audit.stop();
         streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("stop", new JsonObject()));
@@ -1739,6 +1741,10 @@ public final class GmServer {
 
     public ua.zentix.almighty.world.Consistency consistency() {
         return consistency;
+    }
+
+    public ua.zentix.almighty.world.GlobalChanges globalChanges() {
+        return globalChanges;
     }
 
     public Audit audit() {

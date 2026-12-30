@@ -221,7 +221,7 @@ public final class CommandRunner {
 
     /**
      * G51: whether a command changes what only the global lane records (time, weather, a game rule, difficulty, the world
-     * border, objectives, teams, boss bars: {@code Consistency.unrecordedGlobal}); set by the server.
+     * border, objectives, teams, boss bars: {@code GlobalChanges.unrecordedGlobal}); set by the server.
      */
     public interface GlobalCheck {
         boolean changesGlobal(CommandSourceStack source, String command);

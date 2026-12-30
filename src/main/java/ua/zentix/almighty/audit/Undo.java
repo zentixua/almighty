@@ -271,7 +271,7 @@ public final class Undo {
     }
 
     /** One piece of a revert, ready to run: its dimension, its blocks and how many positions they are. */
-    private record Piece(String dim, ua.zentix.almighty.building.BuildJob.Snapshot blocks, int positions) {}
+    private record Piece(String dim, ua.zentix.almighty.building.RevertPlan blocks, int positions) {}
 
     /** Runs the step that queues a revert's pieces, on the server thread. */
     public interface Queuing {
@@ -468,7 +468,7 @@ public final class Undo {
                     tags[k] = rec.tag()[i];
                 }
                 String dim = rec.dims().get(rec.dim()[idx.get(0)]);
-                pieces.add(new Piece(dim, ua.zentix.almighty.building.BuildJob.Snapshot.of(pos, before, after, tags, n, rec.contents().get(dim)), n));
+                pieces.add(new Piece(dim, new ua.zentix.almighty.building.RevertPlan(pos, before, after, tags, n, rec.contents().get(dim)), n));
             }
         } catch (RpcException | RuntimeException | Error e) {
             reverting.remove(id);

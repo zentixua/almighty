@@ -2,24 +2,38 @@ package ua.zentix.almighty.building;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.longs.LongSets;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Clearable;
+import net.minecraft.world.Container;
+import net.minecraft.world.RandomizableContainer;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import ua.zentix.almighty.audit.CommandRecord;
 import ua.zentix.almighty.audit.Fingerprints;
 import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.Node;
+import ua.zentix.almighty.policy.rights.RightsTable;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.world.Areas;
 import ua.zentix.almighty.world.Dims;
 
-import java.util.Arrays;
+import java.io.IOException;
+import java.util.Collection;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 /**
  * Build or undo in portions between ticks. First await full chunks for the box and its neighbor ring
@@ -34,9 +48,9 @@ import java.util.Arrays;
  * {@code updateNeighboursOnBlockSet} with the old state, which also runs the old block's removal updates).
  * The snapshot of all changed positions enables undo ({@code undo}), which is itself the same kind
  * of job with its own snapshot. Writes carry {@code UPDATE_SUPPRESS_DROPS}: a neighbour a write breaks (a door's
- * other half, a torch on a removed wall) drops no item (lead's F4); a block broken by the knock-on shape update of a
+ * other half, a torch on a removed wall) drops no item; a block broken by the knock-on shape update of a
  * write (a lantern under a removed ceiling, where vanilla clears that flag) drops nothing only where an undo would put
- * it back ({@code CommandRecord.restores}, {@code mixin/BlockMixin}, lead's N9). An undo's own places hear nothing of its
+ * it back ({@code CommandRecord.restores}, {@code mixin/BlockMixin}). An undo's own places hear nothing of its
  * writes until all of them are done ({@link #holdsBack}). Undo does not restore entities.
  *
  * <p>A structure template's blocks ({@link Cell#state}) are written as an undo writes: exactly the state and data saved,
@@ -52,14 +66,14 @@ public final class BuildJob extends Job {
     //?}
 
     @Override
-    public ua.zentix.almighty.policy.Node needs() {
+    public Node needs() {
         // A build acts for its requester to the end; a revert puts back what was recorded and is never held.
-        return kind().equals("build") ? ua.zentix.almighty.policy.Node.BUILD : null;
+        return kind().equals("build") ? Node.BUILD : null;
     }
 
     @Override
-    public ua.zentix.almighty.policy.rights.RightsTable.Place place() {
-        return new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, new int[]{bounds[0], bounds[1], bounds[2]},
+    public RightsTable.Place place() {
+        return new RightsTable.Place(dim, new int[]{bounds[0], bounds[1], bounds[2]},
                 new int[]{bounds[3], bounds[4], bounds[5]});
     }
 
@@ -70,114 +84,15 @@ public final class BuildJob extends Job {
 
     static final int UNIT = 32;
 
-    /**
-     * A revert's positions: previous states and block entity data in change order (from the journal), and the order they go
-     * back in. Made off the server thread ({@link #of}): two million positions take a third of a second.
-     */
-    public static final class Snapshot {
-        private long[] pos = new long[256];
-        private int[] state = new int[256];
-        private final Int2ObjectOpenHashMap<CompoundTag> nbt = new Int2ObjectOpenHashMap<>();
-        /** For a journal revert: the state each position must still hold to be reverted (conflict-aware undo). */
-        private int[] expect;
-        private int size;
-
-        /** The contents (hash) each write left in a container, by index, from the journal's records; absent: left none. */
-        private final it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap contents = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
-
-        private final int[] bounds = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
-        /** The write order ({@link #bottomUp}). */
-        private int[] order;
-        /**
-         * By position: the index of the next write there, or, once the last one is done, {@code BACK - } its index. Kept until
-         * the last piece ends ({@link BuildJob#release}).
-         */
-        private final Places pending = new Places(NONE);
-        /** By index: the write at the same position that follows it (an earlier one of the change); -1: none. */
-        private int[] following;
-
-        private Snapshot() {}
-
-        /**
-         * One piece of a change: the first {@code n} of its writes, oldest first: what each position held {@code before} (with
-         * its block entity's data, {@code tags}) and {@code after} it. {@code contents}: what the last write at a position left
-         * in a container there, by position; null: none. Any thread.
-         */
-        public static Snapshot of(long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tags, int n,
-                                  it.unimi.dsi.fastutil.longs.Long2IntMap contents) {
-            Snapshot s = new Snapshot();
-            BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-            // What a write left in a container belongs to the last write at that position only (a change may write a
-            // position twice: an earlier write's revert must not expect the last write's contents).
-            it.unimi.dsi.fastutil.longs.LongOpenHashSet lastAt = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
-            boolean[] last = new boolean[n];
-            for (int i = n - 1; i >= 0; i--) last[i] = lastAt.add(pos[i]);
-            for (int i = 0; i < n; i++) {
-                p.set(pos[i]);
-                if (last[i] && contents != null && contents.containsKey(pos[i])) s.contents.put(s.size, contents.get(pos[i]));
-                // No new block (its mod is gone, the owner forced the revert): the world loads it as air, so air is what the
-                // change left there; anything built since is a conflict as usual.
-                s.add(p, before[i], tags[i], Block.getId(after[i] == null ? net.minecraft.world.level.block.Blocks.AIR.defaultBlockState() : after[i]));
-                int[] c = {p.getX(), p.getY(), p.getZ()};
-                for (int a = 0; a < 3; a++) {
-                    s.bounds[a] = Math.min(s.bounds[a], c[a]);
-                    s.bounds[a + 3] = Math.max(s.bounds[a + 3], c[a]);
-                }
-            }
-            s.order = s.bottomUp();
-            s.following = new int[n];
-            // A position written twice goes back through its latest write first (bottomUp).
-            for (int i = 0; i < n; i++) s.following[i] = s.pending.put(s.pos[i], i);
-            return s;
-        }
-
-        /** {@code s} and {@code tag}: what the position held before; {@code now}: the state id the write left there. */
-        void add(BlockPos p, BlockState s, CompoundTag tag, int now) {
-            if (size == pos.length) {
-                pos = Arrays.copyOf(pos, size * 2);
-                state = Arrays.copyOf(state, size * 2);
-            }
-            if (expect == null) expect = new int[pos.length];
-            else if (expect.length < pos.length) expect = Arrays.copyOf(expect, pos.length);
-            pos[size] = p.asLong();
-            state[size] = Block.getId(s);
-            expect[size] = now;
-            if (tag != null) nbt.put(size, tag);
-            size++;
-        }
-
-        /**
-         * The order a revert writes in (#587): lowest position first, and at one height in the reverse of the change's
-         * order, so a position written twice goes back to what it held first. Bottom up, a block that needs support (a
-         * rail, redstone wire, a torch) finds it already there: placed first, redstone wire checks its support at once
-         * and removes itself, which would lose it. A stable counting sort by height: linear in the positions.
-         */
-        int[] bottomUp() {
-            int[] order = new int[size];
-            if (size == 0) return order;
-            int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE;
-            for (int i = 0; i < size; i++) {
-                int y = BlockPos.getY(pos[i]);
-                min = Math.min(min, y);
-                max = Math.max(max, y);
-            }
-            int[] start = new int[max - min + 2];
-            for (int i = 0; i < size; i++) start[BlockPos.getY(pos[i]) - min + 1]++;
-            for (int k = 1; k < start.length; k++) start[k] += start[k - 1];
-            for (int i = size - 1; i >= 0; i--) order[start[BlockPos.getY(pos[i]) - min]++] = i;
-            return order;
-        }
-    }
-
     private final ServerLevel level;
     private final String dim;
     //? if >=26.1
     /*private BlockState lastOld;*/
     private final Areas areas;
     private final int[] bounds;
-    /** Build uses a plan; a revert uses the snapshot it restores ({@link Snapshot#bottomUp}). Both are released when the job ends. */
+    /** Build uses a plan; a revert the places it puts back ({@link RevertPlan#bottomUp}). Both are released when the job ends. */
     private BuildPlan<Cell> plan;
-    private Snapshot restore;
+    private RevertPlan restore;
     private final long total;
     private final BuildPlan.Placement<Cell> cursor = new BuildPlan.Placement<>();
     private Areas.Lease lease;
@@ -186,11 +101,11 @@ public final class BuildJob extends Job {
     /** The journal change this job reverts (0: none). */
     private long revertOf;
     /** Where a revert met what someone changed since. */
-    private it.unimi.dsi.fastutil.longs.LongOpenHashSet conflictAt;
+    private LongOpenHashSet conflictAt;
     /**
      * A piece of a revert that must wait for the piece reverting later writes ({@link #after}): pieces are undone in
      * the reverse order they were made (a block next to a piece edge may rewrite itself when its neighbour changes),
-     * each bottom up ({@link Snapshot#bottomUp}).
+     * each bottom up ({@link RevertPlan#bottomUp}).
      */
     private BuildJob after;
     /** The piece that runs after this one ({@link #after}), and the first of them all. */
@@ -202,29 +117,24 @@ public final class BuildJob extends Job {
         this.first = job.first;
         job.next = this;
     }
-    /** The snapshot index being written now, and how far the revert's write order has come ({@link Snapshot#bottomUp}). */
-    private int restoreAt, step;
-    private static final int NONE = -1, BACK = -2;
-    /**
-     * What each place of this piece did not hear ({@link #holdsBack}): a bit per side its shape follows, and {@link #NEIGHBOUR}.
-     * By section, then by the place in it: one map of two million places takes 0.4 s to grow once, in one tick.
-     */
-    private final it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap<it.unimi.dsi.fastutil.shorts.Short2ByteLinkedOpenHashMap> missed =
-            new it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap<>();
-    private static final int NEIGHBOUR = 1 << 6, EVERYTHING = (1 << 7) - 1;
+    /** The revert's write that goes back now, by its index. */
+    private int restoreAt;
+    /** What the places of this piece did not hear ({@link #holdsBack}). */
+    private final Unheard missed = new Unheard();
     /** Every place is written: the last piece tells them all what they missed ({@link #settle}). */
     private boolean settling;
     /** Every place of the plan or the revert is written. */
     private boolean written;
-    /** The operation of the plan that lays a template now, whose places are held ({@link #holdsBack}); {@link #NONE}: none. */
+    private static final int NONE = -1;
+    /** The operation of the plan that lays a template now, whose places are held ({@link #holdsBack}); {@code NONE}: none. */
     private int template = NONE;
     /** The plan's next position is in the cursor already: it belongs to the operation after a template, which settles first. */
     private boolean ahead;
     /** Positions whose block was broken during this revert before their own write ({@link #dropsNothing}); null: none. */
-    private it.unimi.dsi.fastutil.longs.LongOpenHashSet popped;
+    private LongOpenHashSet popped;
 
     private BuildJob(String kind, ServerLevel level, Areas areas, int[] bounds,
-                     BuildPlan<Cell> plan, Snapshot restore) {
+                     BuildPlan<Cell> plan, RevertPlan restore) {
         super(kind);
         this.level = level;
         this.dim = Mc.id(level.dimension()).toString();
@@ -232,12 +142,12 @@ public final class BuildJob extends Job {
         this.bounds = bounds;
         this.plan = plan;
         this.restore = restore;
-        this.total = plan != null ? plan.size() : restore.size;
+        this.total = plan != null ? plan.size() : restore.size();
     }
 
     /** The structure templates this build saves, and the file work once every position is read. */
-    private java.util.Collection<TemplateSave> saves = java.util.List.of();
-    private java.util.concurrent.CompletableFuture<Void> saving;
+    private Collection<TemplateSave> saves = List.of();
+    private CompletableFuture<Void> saving;
     /** Entities the templates it lays down hold, and blocks written without the data their template has: neither is written. */
     private int entitiesLeft, dataLeft;
 
@@ -245,7 +155,7 @@ public final class BuildJob extends Job {
      * Build from a plan; acquire chunks immediately (no lease capacity is a call error). {@code saves}: the templates its
      * {@code save} operations read into; {@code entitiesLeft}: entities in the templates it lays down.
      */
-    public static BuildJob build(ServerLevel level, Areas areas, BuildPlan<Cell> plan, java.util.Collection<TemplateSave> saves, int entitiesLeft) throws RpcException {
+    public static BuildJob build(ServerLevel level, Areas areas, BuildPlan<Cell> plan, Collection<TemplateSave> saves, int entitiesLeft) throws RpcException {
         BuildJob job = new BuildJob("build", level, areas, plan.bounds(), plan, null);
         job.saves = saves;
         job.entitiesLeft = entitiesLeft;
@@ -254,12 +164,12 @@ public final class BuildJob extends Job {
     }
 
     /**
-     * Revert a journal change in {@code level} (plan 4.9; the one undo, E3.1): positions bottom up ({@link Snapshot#bottomUp}); each
+     * Revert a journal change in {@code level} (the one undo): positions bottom up ({@link RevertPlan#bottomUp}); each
      * goes back to its earlier state only while it still holds the block the change put there (any state of it: wire
      * power, a door opened), and a container only while it holds what the change's write left in it
      * ({@code contents}, the journal's record by position; null: none), otherwise it is a conflict and left.
      */
-    public static BuildJob revert(ServerLevel level, Areas areas, long change, Snapshot s) throws RpcException {
+    public static BuildJob revert(ServerLevel level, Areas areas, long change, RevertPlan s) throws RpcException {
         BuildJob job = new BuildJob("revert", level, areas, s.bounds, null, s);
         job.revertOf = change;
         job.lease(areas);
@@ -267,7 +177,7 @@ public final class BuildJob extends Job {
     }
 
     private boolean strict;
-    private it.unimi.dsi.fastutil.longs.LongOpenHashSet boxesBack;
+    private LongOpenHashSet boxesBack;
 
     /**
      * A container goes back only while it holds exactly what the change left in it: one that was emptied or taken away is a
@@ -276,25 +186,25 @@ public final class BuildJob extends Job {
      */
     public BuildJob strict() {
         strict = true;
-        boxesBack = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        boxesBack = new LongOpenHashSet();
         return this;
     }
 
     /** With {@link #strict}: the containers that held what the change left in them, and were put back. Once it ended. */
-    public it.unimi.dsi.fastutil.longs.LongSet boxesBack() {
+    public LongSet boxesBack() {
         return boxesBack;
     }
 
     /** The positions left as they are, since they changed. Once it ended. */
-    public it.unimi.dsi.fastutil.longs.LongSet conflicts() {
-        return conflictAt == null ? it.unimi.dsi.fastutil.longs.LongSets.EMPTY_SET : conflictAt;
+    public LongSet conflicts() {
+        return conflictAt == null ? LongSets.EMPTY_SET : conflictAt;
     }
 
     /** With {@link #strict}: whether the step here would put items into a container. */
     private boolean fills(BlockPos pos) {
         CompoundTag tag = strict ? restore.nbt.get(restoreAt) : null;
         return tag != null && BlockEntity.loadStatic(pos, Block.stateById(restore.state[restoreAt]), tag, level.registryAccess())
-                instanceof net.minecraft.world.Container box && Fingerprints.contents(level.registryAccess(), box) != 0;
+                instanceof Container box && Fingerprints.contents(level.registryAccess(), box) != 0;
     }
 
     private void lease(Areas areas) throws RpcException {
@@ -318,7 +228,7 @@ public final class BuildJob extends Job {
         if (after != null) {
             if (!after.state().finished()) return;
             if (after.state() != State.DONE) {
-                fail("An earlier piece of this revert (job #" + after.id() + ") did not complete: " + after.state().name().toLowerCase(java.util.Locale.ROOT));
+                fail("An earlier piece of this revert (job #" + after.id() + ") did not complete: " + after.state().name().toLowerCase(Locale.ROOT));
                 return;
             }
             after = null;
@@ -342,13 +252,13 @@ public final class BuildJob extends Job {
 
     /** Every position is read: the files are written off the server thread, the job waiting for them. */
     private void save() {
-        java.util.Collection<TemplateSave> files = saves;
+        Collection<TemplateSave> files = saves;
         var templates = Mc.templates(level.getServer());
-        saving = java.util.concurrent.CompletableFuture.runAsync(() -> {
+        saving = CompletableFuture.runAsync(() -> {
             try {
                 for (TemplateSave s : files) s.write();
-            } catch (java.io.IOException e) {
-                throw new java.util.concurrent.CompletionException(e);
+            } catch (IOException e) {
+                throw new CompletionException(e);
             } finally {
                 // Here, not in the job, which a cancel may have ended: vanilla remembers that a name had no template, and
                 // must look again.
@@ -364,7 +274,7 @@ public final class BuildJob extends Job {
         try {
             saving.join();
             finish();
-        } catch (java.util.concurrent.CompletionException e) {
+        } catch (CompletionException e) {
             fail("The place was not saved: " + e.getCause());
         }
     }
@@ -380,7 +290,7 @@ public final class BuildJob extends Job {
             if (!settling) {
                 writing = this;
                 try {
-                    ua.zentix.almighty.audit.CommandRecord.writing(this::dropsNothing, () -> writeSlices(budget));
+                    CommandRecord.writing(this::dropsNothing, () -> writeSlices(budget));
                 } finally {
                     writing = null;
                 }
@@ -405,7 +315,7 @@ public final class BuildJob extends Job {
      * piece whose box holds the place, and one look at the block, for an update a revert causes; one field read for any
      * other update of the game.
      */
-    public static boolean holdsBack(net.minecraft.world.level.LevelAccessor at, BlockPos pos, net.minecraft.core.Direction side) {
+    public static boolean holdsBack(LevelAccessor at, BlockPos pos, Direction side) {
         BuildJob job = writing;
         if (job == null || !(at instanceof ServerLevel level)) return false;
         BuildJob wrote = null;
@@ -418,24 +328,18 @@ public final class BuildJob extends Job {
             // First the pieces that are done, which put the place back; then this one and those still to come, which write it yet.
             for (BuildJob piece = job.first; piece != null; piece = piece.next) {
                 int i = piece.nextWrite(level, pos);
-                if (i == NONE) continue;
+                if (i == RevertPlan.NONE) continue;
                 if (now == null) now = level.getBlockState(pos);
                 if (i >= 0) {
                     if (holds(now, piece.restore.expect[i])) return true;
                     break;
                 }
-                if (wrote == null && holds(now, piece.restore.state[BACK - i])) wrote = piece;
+                if (wrote == null && holds(now, piece.restore.state[RevertPlan.BACK - i])) wrote = piece;
             }
         }
         if (wrote == null) return false;
-        if (!now.isAir()) wrote.miss(pos, side == null ? NEIGHBOUR : 1 << side.ordinal());
+        if (!now.isAir()) wrote.missed.add(pos, side);
         return true;
-    }
-
-    private void miss(BlockPos pos, int what) {
-        var places = missed.computeIfAbsent(net.minecraft.core.SectionPos.asLong(pos), k -> new it.unimi.dsi.fastutil.shorts.Short2ByteLinkedOpenHashMap());
-        short at = net.minecraft.core.SectionPos.sectionRelativePos(pos);
-        places.put(at, (byte) (places.get(at) | what));
     }
 
     /** The piece of this revert, this one or a later one, that has still to write {@code pos}, where the change's block still stands; null: none. */
@@ -447,10 +351,9 @@ public final class BuildJob extends Job {
         return null;
     }
 
-    /** What {@link Snapshot#pending} says of {@code pos}; {@link #NONE}: this piece does not write there. */
+    /** {@link RevertPlan#next} for {@code pos}; none in another dimension or once this piece let go of its plan. */
     private int nextWrite(ServerLevel at, BlockPos pos) {
-        int x = pos.getX(), z = pos.getZ();
-        return at != level || restore == null || x < bounds[0] || x > bounds[3] || z < bounds[2] || z > bounds[5] ? NONE : restore.pending.get(pos.asLong());
+        return at != level || restore == null ? RevertPlan.NONE : restore.next(pos);
     }
 
     /** Every place of the whole revert, or of the template just laid, hears what it missed, in portions; the build goes on then, or the job ends. */
@@ -467,30 +370,9 @@ public final class BuildJob extends Job {
                     else save();
                     return;
                 }
-                piece.hearNext();
+                piece.missed.tellNext(level, FLAGS);
             }
         } while (budget.left());
-    }
-
-    private void hearNext() {
-        long section = missed.firstLongKey();
-        var places = missed.get(section);
-        // Its own position: a block may keep the one it is given (a piston's block event).
-        BlockPos pos = net.minecraft.core.SectionPos.of(section).relativeToBlockPos(places.firstShortKey());
-        int what = places.removeFirstByte();
-        if (places.isEmpty()) missed.removeFirst();
-        hear(pos, what);
-    }
-
-    private void hear(BlockPos pos, int what) {
-        if (level.getBlockState(pos).isAir()) return;
-        for (net.minecraft.core.Direction side : net.minecraft.core.Direction.values()) {
-            if ((what & 1 << side.ordinal()) == 0) continue;
-            BlockPos beside = pos.relative(side);
-            Mc.shapeUpdate(level, side, pos, level.getBlockState(beside), beside, FLAGS & ~Block.UPDATE_SUPPRESS_DROPS);
-        }
-        // Of no block in particular: a door takes no notice of a change of its own kind.
-        if ((what & NEIGHBOUR) != 0) Mc.neighborChanged(level, pos, net.minecraft.world.level.block.Blocks.AIR);
     }
 
     /**
@@ -511,7 +393,7 @@ public final class BuildJob extends Job {
     private boolean dropsNothing(ServerLevel at, BlockPos pos) {
         BuildJob job = due(at, pos);
         if (job == null) return false;
-        if (job.popped == null) job.popped = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        if (job.popped == null) job.popped = new LongOpenHashSet();
         job.popped.add(pos.asLong());
         return true;
     }
@@ -525,7 +407,6 @@ public final class BuildJob extends Job {
             // A portion is UNIT positions, including unchanged ones (air over air, keep); otherwise an empty box would run in one portion.
             int n = 0;
             boolean more = true;
-            // Lead's N9: a block this change recorded and a knock-on update breaks drops nothing (mixin/BlockMixin).
             for (int k = 0; k < UNIT && (more = advance(pos)); k++) {
                 if (plan != null) {
                     if (template != NONE && plan.operation() != template) {
@@ -573,10 +454,9 @@ public final class BuildJob extends Job {
             pos.set(cursor.x, cursor.y, cursor.z);
             return true;
         }
-        if (step == restore.order.length) return false;
-        restoreAt = restore.order[step++];
+        restoreAt = restore.advance();
+        if (restoreAt == RevertPlan.NONE) return false;
         pos.set(restore.pos[restoreAt]);
-        restore.pending.put(restore.pos[restoreAt], restore.following[restoreAt] < 0 ? BACK - restoreAt : restore.following[restoreAt]);
         return true;
     }
 
@@ -593,14 +473,11 @@ public final class BuildJob extends Job {
             kept++;
             return false;
         }
-        // Conflict-aware (journal revert): a position someone changed since is reported and left, before anything
-        // about it (its container) is touched.
-        // A job's undo too (plan 4.9, critique S3): a player's block built there since stays, and so do its contents.
         // Initialize the fresh chunk's pending block entity so its data does not survive under the new block.
         BlockEntity be = level.getBlockEntity(pos);
         if (strict) {
             int left = restore.contents.containsKey(restoreAt) ? restore.contents.get(restoreAt) : 0;
-            if (left != (be instanceof net.minecraft.world.Container box ? Fingerprints.contents(level.registryAccess(), box) : 0)) {
+            if (left != (be instanceof Container box ? Fingerprints.contents(level.registryAccess(), box) : 0)) {
                 conflict(pos);
                 return false;
             }
@@ -609,10 +486,10 @@ public final class BuildJob extends Job {
         // put in a block entity that is no container (a lectern's book, has_book): only the exact state passes there,
         // or the clear below would destroy it.
         // A block that was broken during this revert (dropsNothing) left air where the change's block stood: that is still
-        // the change's block, so a player's block from before the change comes back (review of #600).
+        // the change's block, so a player's block from before the change comes back.
         boolean poppedHere = plan == null && old.isAir() && popped != null && popped.contains(pos.asLong());
-        if (plan == null && restore.expect != null && !poppedHere && (!holds(old, restore.expect[restoreAt])
-                || be instanceof Clearable && !(be instanceof net.minecraft.world.Container) && Block.getId(old) != restore.expect[restoreAt])) {
+        if (plan == null && !poppedHere && (!holds(old, restore.expect[restoreAt])
+                || be instanceof Clearable && !(be instanceof Container) && Block.getId(old) != restore.expect[restoreAt])) {
             // Already as it was before (the world lost the write in a crash, or someone restored it): nothing to do.
             // An empty container in place of a full one is not that: somebody put it there.
             if (Block.getId(old) == restore.state[restoreAt] && !fills(pos)) unchanged++;
@@ -621,7 +498,7 @@ public final class BuildJob extends Job {
         }
         // An undo never empties a container someone filled since (a player's items in a chest the build placed): a
         // conflict, left as it is, unless the undo puts the same block back (its contents then are the snapshot's).
-        if (plan == null && be instanceof net.minecraft.world.Container box && Block.stateById(restore.state[restoreAt]).getBlock() != old.getBlock()) {
+        if (plan == null && be instanceof Container box && Block.stateById(restore.state[restoreAt]).getBlock() != old.getBlock()) {
             int inIt = Fingerprints.contents(level.registryAccess(), box);
             if (inIt != 0 && !(restore.contents.containsKey(restoreAt) && restore.contents.get(restoreAt) == inIt)) {
                 conflict(pos);
@@ -641,10 +518,10 @@ public final class BuildJob extends Job {
             return false;
         }
         CompoundTag oldTag = be != null ? be.saveWithFullMetadata(level.registryAccess()) : null;
-        if (strict && be instanceof net.minecraft.world.Container) boxesBack.add(pos.asLong());
+        if (strict && be instanceof Container) boxesBack.add(pos.asLong());
         if (be instanceof Clearable container) container.clearContent();
         // Clearing leaves the loot of a chest nobody opened to be rolled, which would spill as it is replaced.
-        if (be instanceof net.minecraft.world.RandomizableContainer unopened) unopened.setLootTable(null);
+        if (be instanceof RandomizableContainer unopened) unopened.setLootTable(null);
         boolean changed;
         int flags = FLAGS;
         boolean between = plan == null && between(pos);
@@ -671,7 +548,7 @@ public final class BuildJob extends Job {
             CompoundTag tag = plan == null ? restore.nbt.get(restoreAt) : cell.data();
             BlockEntity restored = tag != null ? level.getBlockEntity(pos) : null;
             if (restored != null) {
-                // Replaced, not loaded into the live entity: loading merges, so a name or item added since would stay (E3.3).
+                // Replaced, not loaded into the live entity: loading merges, so a name or item added since would stay.
                 if (!Mc.replaceBlockEntity(level, pos, tag)) {
                     Mc.loadBlockEntity(restored, tag, level.registryAccess());
                     restored.setChanged();
@@ -685,10 +562,9 @@ public final class BuildJob extends Job {
         if (changed || oldTag != null) {
             // What this write left in a container (an undo of it brought a chest back full, an owner's chest with
             // items): undoing it later is not "someone filled it since".
-            // Recorded in the journal (record type 8), the one undo's container rule (E3.1).
-            ua.zentix.almighty.audit.Journal.Change jc = ua.zentix.almighty.audit.Journal.current();
+            Journal.Change jc = Journal.current();
             if (jc != null && (be != null || level.getBlockState(pos).hasBlockEntity())) {
-                jc.left(dim, pos, level.getBlockEntity(pos) instanceof net.minecraft.world.Container left ? Fingerprints.contents(level.registryAccess(), left) : 0);
+                jc.left(dim, pos, level.getBlockEntity(pos) instanceof Container left ? Fingerprints.contents(level.registryAccess(), left) : 0);
             }
             placed++;
         } else {
@@ -702,7 +578,7 @@ public final class BuildJob extends Job {
      * drops its item, since no undo of this build puts it back (vanilla clears the flag the same way for its own updates).
      */
     private void shapeAround(BlockPos pos, BlockState state) {
-        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+        for (Direction d : Direction.values()) {
             BlockPos beside = pos.relative(d);
             if (!plan.covers(beside.getX(), beside.getY(), beside.getZ())) Mc.shapeUpdate(level, d.getOpposite(), beside, state, pos, FLAGS & ~Block.UPDATE_SUPPRESS_DROPS);
         }
@@ -723,9 +599,9 @@ public final class BuildJob extends Job {
 
     /** Left as it is. Where that is still the change's block (a chest somebody filled), it hears later what {@link #holdsBack} kept from it. */
     private void conflict(BlockPos pos) {
-        if (holds(level.getBlockState(pos), restore.expect[restoreAt])) miss(pos, EVERYTHING);
+        if (holds(level.getBlockState(pos), restore.expect[restoreAt])) missed.addAll(pos);
         conflicts++;
-        if (conflictAt == null) conflictAt = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        if (conflictAt == null) conflictAt = new LongOpenHashSet();
         conflictAt.add(pos.asLong());
     }
 
@@ -761,12 +637,11 @@ public final class BuildJob extends Job {
             // While the files are being written, that work lets go of it.
             if (saving == null) s.clear();
         }
-        // Undo lives in the journal (E3.1): nothing of a finished job is kept for it.
+        // Undo lives in the journal: nothing of a finished job is kept for it.
         plan = null;
         restore = null;
         popped = null;
         missed.clear();
-        missed.trim();
     }
 
     @Override

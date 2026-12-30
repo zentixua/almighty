@@ -77,7 +77,7 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
     }
 
     private Cell cell(BlockInput block, BlockState state, CompoundTag nbt, boolean dataLeft, String text, BlockState shown) throws RpcException {
-        // Below owner: block states only, never #almighty:never_build (plan 4.3). E2.6: block data or a never-built block a
+        // Below owner: block states only, never #almighty:never_build; block data or a never-built block a
         // row grants these rights (blocks.data, blocks.never_build) is built; what the data holds is still checked by its
         // own kinds, and what it carries is charged per placed block.
         ContentLimits.Amounts carried = limited ? ContentLimits.block(level.getServer(), text, shown, contents(nbt)) : ContentLimits.Amounts.NONE;

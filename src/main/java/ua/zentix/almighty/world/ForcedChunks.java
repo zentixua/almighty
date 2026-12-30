@@ -27,7 +27,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 /**
- * The GM's {@code forceload add}, the safe way (hard-limits proposal, rule 1: refuse a way, never a result). Vanilla's
+ * The GM's {@code forceload add}, the safe way. Vanilla's
  * command calls {@code ServerLevel.setChunkForced}, which loads (and generates) every chunk that becomes newly forced
  * with {@code Level.getChunk} on the server thread (checked in the bytecode of 1.21.1, 26.1.2 and 26.3); a chunk that
  * is already full returns at once. So a {@code forceload add} sent as its own line of a command call (an agent's

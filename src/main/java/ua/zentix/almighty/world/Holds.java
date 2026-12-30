@@ -11,13 +11,13 @@ import java.util.UUID;
 import java.util.function.LongSupplier;
 
 /**
- * Box holds (VISION V22, brief X3): block work made for one request holds the box it writes while it runs and
+ * Box holds: block work made for one request holds the box it writes while it runs and
  * {@code hold} ms after it ends, so another request's block work there is refused as {@code busy} (409) naming the
  * holder, instead of silently overwriting a build its player was just told is done. Work of the same owner (the same
  * mind; for an agent's own calls, the same requester or the agent unasked) never blocks itself.
  *
  * <p>A hold is keyed by the journal change of the call that made it: a build, or a command whose kind holds in the
- * effect tables (E8.6, ADR-12: fill, setblock, clone, a mod's block command by its table), declares its box before it
+ * effect tables (fill, setblock, clone, a mod's block command by its table), declares its box before it
  * runs ({@link #take}); other block work (scripts, functions, commands that move with
  * {@code execute}) is held from the box its journal change actually wrote, once it ends ({@link #ended}). So nothing
  * the journal recorded escapes, though such undeclared work is checked only against holds, not held before it runs.
@@ -69,7 +69,12 @@ public final class Holds {
             return (player != null ? player : "a player") + "'s request" + (mind != null ? ", " + by : "");
         }
 
-        /** The holder as a worker reads it in a {@code busy} refusal: no request text (V23), only who, what and where. */
+        /** Who holds which box, as every refusal begins. */
+        public String where() {
+            return who() + " (" + what + ") holds " + dim + " " + lo[0] + " " + lo[1] + " " + lo[2] + " .. " + hi[0] + " " + hi[1] + " " + hi[2];
+        }
+
+        /** The holder as a worker reads it in a {@code busy} refusal: no request text, only who, what and where. */
         public JsonObject describe(long now, long holdMs) {
             JsonObject o = new JsonObject();
             if (player != null) o.addProperty("player", player);
@@ -182,13 +187,13 @@ public final class Holds {
         }
     }
 
-    /** Live holds, oldest first. */
-    /** Whether no hold is live (the per-command check's fast path, G13). */
+    /** Whether no hold is live (the per-command check's fast path). */
     public boolean empty() {
         prune();
         return holds.isEmpty();
     }
 
+    /** Live holds, oldest first. */
     public JsonArray describe() {
         prune();
         long now = clock.getAsLong();
@@ -199,6 +204,11 @@ public final class Holds {
 
     public long holdMs() {
         return holdMs.getAsLong();
+    }
+
+    /** GameTest: every box free again. */
+    public void clear() {
+        holds.clear();
     }
 
     private void prune() {

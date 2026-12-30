@@ -668,7 +668,7 @@ public final class GmUndoGameTests {
     }
 
     /**
-     * A large change is made ready to go back off the server thread ({@code BuildJob.Snapshot.of}): what is left for the tick
+     * A large change is made ready to go back off the server thread ({@code RevertPlan}): what is left for the tick
      * that starts the job is the lease of its chunks, not a walk over its positions.
      */
     @GameTest(template = "floor", batch = "gm_undo_ready", timeoutTicks = 100)
@@ -685,7 +685,7 @@ public final class GmUndoGameTests {
             after[i] = net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
         }
         long start = System.nanoTime();
-        var ready = java.util.concurrent.CompletableFuture.supplyAsync(() -> ua.zentix.almighty.building.BuildJob.Snapshot.of(pos, before, after,
+        var ready = java.util.concurrent.CompletableFuture.supplyAsync(() -> new ua.zentix.almighty.building.RevertPlan(pos, before, after,
                 new net.minecraft.nbt.CompoundTag[n], n, null)).join();
         long made = System.nanoTime();
         var job = gm.jobs().submit(ua.zentix.almighty.building.BuildJob.revert(h.getLevel(), gm.areas(), 0, ready));

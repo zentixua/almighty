@@ -153,7 +153,8 @@ final class Seen {
             one.addProperty("reason", why);
             all.add(one);
         });
-        if (all.equals(lacks) || now - lacksTold < PICTURES_NS) return;
+        // Before the first word of the page every one counts: the answer waits for that word alone.
+        if (all.equals(lacks) || told != null && now - lacksTold < PICTURES_NS) return;
         lacks = all;
         lacksTold = now;
         JsonObject o = new JsonObject();

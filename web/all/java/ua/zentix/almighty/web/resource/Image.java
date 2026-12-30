@@ -150,8 +150,9 @@ public class Image {
                 frames.forEach(NativeImage::close);
             }
             return decodedImage;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             frames.forEach(NativeImage::close);
+            if (e instanceof Error error) throw error;
             return null;
         }
     }
@@ -237,11 +238,12 @@ public class Image {
 
         try {
             int steps = sequence.isEmpty() ? iconChunks.size() : sequence.size();
+            if (steps > Pictures.FRAMES) throw new IOException("too long");
             for (int i = 0; i < steps; i++) {
                 int iconIndex = sequence.isEmpty() ? i : sequence.get(i);
                 if (iconIndex < 0 || iconIndex >= iconChunks.size()) continue;
                 CursorFrame frame = decodeCursorContainer(iconChunks.get(iconIndex));
-                if (frame == null || frame.image == null) continue;
+                if (frame == null || frame.image == null) throw new IOException("a broken icon");
                 if (frames.isEmpty()) {
                     hotspotX = frame.hotspotX;
                     hotspotY = frame.hotspotY;
@@ -258,8 +260,9 @@ public class Image {
                 frames.forEach(NativeImage::close);
             }
             return decodedImage;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             frames.forEach(NativeImage::close);
+            if (e instanceof Error error) throw error;
             return null;
         }
     }
@@ -329,13 +332,6 @@ public class Image {
                 Pictures.check(imageData);
                 return NativeImage.read(input);
             } catch (IOException e) {
-                ApricityUI.LOGGER.error(
-                        "[AUI Image] cursor PNG frame decode failed bytes={} entry={}x{}",
-                        imageData.length,
-                        entryWidth,
-                        entryHeight,
-                        e
-                );
                 return null;
             }
         }

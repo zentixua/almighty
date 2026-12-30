@@ -347,6 +347,27 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         ("            try (InputStream input = new ByteArrayInputStream(imageData)) {\n                return NativeImage.read(input);\n", "            try (InputStream input = new ByteArrayInputStream(imageData)) {\n                Pictures.check(imageData);\n                return NativeImage.read(input);\n", 1),
         ("        if (height <= 0) height = entryHeight;\n", "        if (height <= 0) height = entryHeight;\n        if ((long) width * height > Pictures.MOST) return null;\n", 1),
         ("                frames.add(frame.image);\n", "                frames.add(frame.image);\n                pixels += (long) frame.image.getWidth() * frame.image.getHeight();\n                if (pixels > Pictures.MOST || frames.size() > Pictures.FRAMES) throw new IOException(\"too large\");\n", 1),
+        # A step names an icon by its number: a broken one ends the picture, or a small file could name it a million times.
+        ("            for (int i = 0; i < steps; i++) {\n                int iconIndex", "            if (steps > Pictures.FRAMES) throw new IOException(\"too long\");\n            for (int i = 0; i < steps; i++) {\n                int iconIndex", 1),
+        ("                if (frame == null || frame.image == null) continue;\n", "                if (frame == null || frame.image == null) throw new IOException(\"a broken icon\");\n", 1),
+        ("""            } catch (IOException e) {
+                ApricityUI.LOGGER.error(
+                        "[AUI Image] cursor PNG frame decode failed bytes={} entry={}x{}",
+                        imageData.length,
+                        entryWidth,
+                        entryHeight,
+                        e
+                );
+""", "            } catch (IOException e) {\n", 1),
+        # Out of memory, too, what is unpacked already goes.
+        ("""        } catch (Exception e) {
+            frames.forEach(NativeImage::close);
+            return null;
+""", """        } catch (Throwable e) {
+            frames.forEach(NativeImage::close);
+            if (e instanceof Error error) throw error;
+            return null;
+""", 2),
         ("        int hotspotX = 0;\n        int hotspotY = 0;\n\n        try {\n", "        int hotspotX = 0;\n        int hotspotY = 0;\n        long pixels = 0;\n\n        try {\n", 1)],
     "resource/ImageFormatSniffer.java": [("    public static boolean isGif(byte[] data) {\n", """    public static boolean isPng(byte[] data) {
         return starts(data, 1, "PNG");

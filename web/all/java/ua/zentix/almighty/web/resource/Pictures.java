@@ -121,7 +121,13 @@ public final class Pictures {
                 frames = reader.getNumImages(true);
                 all = 0;
                 for (int i = 0; i < Math.min(frames, FRAMES) && all <= MOST; i++) all += (long) reader.getWidth(i) * reader.getHeight(i);
-                all = Math.max(all, (long) unsigned(data, 6) * unsigned(data, 8));
+                long screen = (long) unsigned(data, 6) * unsigned(data, 8);
+                if (screen > MOST) {
+                    width = unsigned(data, 6);
+                    height = unsigned(data, 8);
+                    all = screen;
+                    frames = Math.min(frames, 1);
+                }
             }
         } catch (IOException | RuntimeException broken) {
             throw new IOException("the file is broken");

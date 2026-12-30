@@ -2,6 +2,7 @@ package ua.zentix.almighty.bot;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -12,6 +13,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.LastSeenMessages;
 import net.minecraft.network.chat.PlayerChatMessage;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.DiscardedPayload;
 import net.minecraft.network.protocol.game.ServerboundChatCommandPacket;
@@ -38,9 +40,14 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.platform.Platform;
+import ua.zentix.almighty.platform.Uuids;
+import ua.zentix.almighty.policy.DenyList;
 import ua.zentix.almighty.world.Observe;
 
 import java.time.Instant;
@@ -240,7 +247,7 @@ final class Steps {
 
         Entity find(ServerPlayer p) {
             Entity target = null;
-            UUID id = ua.zentix.almighty.platform.Uuids.parse(entity);
+            UUID id = Uuids.parse(entity);
             ServerPlayer player = id == null ? Mc.playerByName(Mc.server(p), entity) : Mc.server(p).getPlayerList().getPlayer(id);
             if (player != null && player.level() != p.level()) throw new Failed(entity + " is in another dimension");
             if (player != null) target = player;
@@ -251,7 +258,7 @@ final class Steps {
         }
     }
 
-    private static Step packet(String kind, net.minecraft.network.protocol.Packet<?> packet) {
+    private static Step packet(String kind, Packet<?> packet) {
         return (bot, p, out) -> {
             out.addProperty("do", kind);
             bot.send(packet);
@@ -331,7 +338,7 @@ final class Steps {
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             out.addProperty("do", "payload");
             out.addProperty("id", id.toString());
-            RegistryFriendlyByteBuf buf = ua.zentix.almighty.platform.Platform.get().registryBuffer(Unpooled.buffer(data.length + 64), Mc.server(p).registryAccess());
+            RegistryFriendlyByteBuf buf = Platform.get().registryBuffer(Unpooled.buffer(data.length + 64), Mc.server(p).registryAccess());
             ServerboundCustomPayloadPacket packet;
             int left;
             try {
@@ -361,10 +368,10 @@ final class Steps {
             for (Controls.Key key : keys) bot.controls.release(p, key);
             int broken = bot.controls.takeBroken();
             if (broken > 0) out.addProperty("blocks_broken", broken);
-            java.util.List<net.minecraft.core.BlockPos> at = bot.controls.takeBrokenAt();
+            List<BlockPos> at = bot.controls.takeBrokenAt();
             if (!at.isEmpty()) {
-                com.google.gson.JsonArray list = new com.google.gson.JsonArray();
-                for (net.minecraft.core.BlockPos b : at) list.add(ua.zentix.almighty.world.Observe.pos(b));
+                JsonArray list = new JsonArray();
+                for (BlockPos b : at) list.add(Observe.pos(b));
                 out.add("broken_at", list);
             }
             return true;
@@ -480,20 +487,20 @@ final class Steps {
                 CommandSourceStack source = p.createCommandSourceStack();
                 // The deny list at run time, as CommandRunner checks every GM command: a bot's command reaches vanilla
                 // as its player, past the bridge's pre-check (the place it resolves ~ from is the bot's own here).
-                String denied = ua.zentix.almighty.policy.DenyList.botCommand(ua.zentix.almighty.platform.CommandTree.of(server), source, command);
+                String denied = DenyList.botCommand(CommandTree.of(server), source, command);
                 // Below the owner, the content limits a GM command gets, on the parse (clicks, the marker; #591).
-                if (denied == null && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
+                if (denied == null && GmServer.of(server) instanceof GmServer gm) {
                     denied = gm.effectDecisions().botCommand(bot.agent(), bot.requester(), source, command);
                 }
                 if (denied != null) {
                     out.addProperty("refused", denied);
                     // As every refused act: who can allow it in the bot's inbox, and the requester told.
-                    if (ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
+                    if (GmServer.of(server) instanceof GmServer gm) {
                         gm.bots().acts().refused(bot, "chat /" + command, denied, bot.requester());
                     }
                     return true;
                 }
-                if (unsigned && Mc.signable(ua.zentix.almighty.platform.CommandTree.of(server).parse(command, source))) {
+                if (unsigned && Mc.signable(CommandTree.of(server).parse(command, source))) {
                     out.addProperty("unsigned", true);
                     server.getCommands().performPrefixedCommand(source, command);
                 } else {
@@ -501,7 +508,7 @@ final class Steps {
                 }
             } else if (unsigned) {
                 out.addProperty("unsigned", true);
-                Component decorated = ua.zentix.almighty.platform.Platform.get().decorateChat(p, Component.literal(text));
+                Component decorated = Platform.get().decorateChat(p, Component.literal(text));
                 if (decorated != null) server.getPlayerList().broadcastChatMessage(PlayerChatMessage.system(text).withUnsignedContent(decorated), p, ChatType.bind(ChatType.CHAT, p));
             } else {
                 //? if >=26.3 {
@@ -543,7 +550,7 @@ final class Steps {
 
     /** Item for a step result: id and count; null if empty. */
     static JsonElement item(ItemStack stack) {
-        if (stack.isEmpty()) return com.google.gson.JsonNull.INSTANCE;
+        if (stack.isEmpty()) return JsonNull.INSTANCE;
         JsonObject o = new JsonObject();
         o.addProperty("item", BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
         o.addProperty("count", stack.getCount());

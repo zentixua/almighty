@@ -8,7 +8,7 @@ GM skills in Claude and Agent Plugins formats, generated from the jar's notes `d
 Agent SDK (`@anthropic-ai/claude-agent-sdk`, pinned with a lock file). One stock Claude Code session (`query()` with
 streaming input) per mind the mod opens; the mod owns routing, rights, scopes, files, the fence and every inbox, the
 host only keeps processes. It is the mod's host agent on `/rpc` (`host.minds`, then a long poll `host.poll {after,
-wait}` with `open|set|close|line|note|stop` items; the cursor is the mod's, the last one also in the host's state
+wait}` with `open|set|close|line|note|stop` items; the mod numbers the items, the host keeps the last number in its state
 file). Each mind connects the bridge's `/mcp` with its own token from the mod; its system prompt is the `claude_code`
 preset with the base instruction (`file` `notes/almighty/base.md`, front matter stripped), the mind's brief and a
 line on its own tools appended (not recorded, so a new brief or base applies at the next start); `settingSources: []`,

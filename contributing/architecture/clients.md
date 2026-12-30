@@ -46,7 +46,8 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **`Door`** does the operations by reflection, on the client thread; **`Values`** carries values. An object goes to the program as
   a handle to a `Ref`, which only Java makes, so a program cannot pass its own list off as the game's. A function of the
   program becomes any interface with one method (an object of functions: any interface). It answers on the client thread only; from
-  another thread, and after the program's end, it does nothing.
+  another thread, and after the program's end, it does nothing. Of a field and a method of one name the class' public field is shown, but a
+  record's and a flag's method: other mods open such fields (`Door.shows`); `#name` is always the field.
 - **`game.js`** is JavaScript's side and the helpers for events, settings, commands, screens and keys: a few lines each, through
   the same door. New needs go there, or into the game master's own program, not into Java.
 - **Put back at the end**: every field and array element a program wrote, unless the game itself has written there since; every
@@ -58,15 +59,22 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   list is a way out, so an unknown one is closed. A lambda or task made while held is held wherever it runs, and so are the
   player's clicks in a window a program opened.
 - **Left for later**: the game goes by itself to an address in its server list. `Words` remembers the words programs brought, and a
-  host made of them is refused to the unheld game too.
+  host made of them is refused to the unheld game too. A place is known with its port: a host looked up or gone to before opens none of its other ports.
 - **Memory**: a class that works on raw addresses is closed, and so is a method that passes a `long` on to one (`Addresses`, read from
   the bytecode): such a number would write past every check in Java.
 - **The player's own**: the account token (hidden in every text and error, `User` gives a held thread nothing), chat and commands in
-  the player's name (refused at `Connection.send`), joining a server.
+  the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), joining a server.
+- **A window of a program's** is one it made, brought to the screen by any way, or wrote or typed into (`Guard.mark`, `Guard.typed`). The player's keys and
+  clicks in it are held, but the game goes on: a packet in the player's name is dropped (`Guard.said`, `packet`, `line`), so the window closes as ever, and any
+  other refusal ends the key, not the game (`Guard.refused`). The mark goes with the window object, which may come back with the program's text still in it.
 - **Its place in the loader**: behind Mixin, put there by our Mixin plugin before the game's first class (`NeoForgeGuard`,
   `FabricGuard`). It needs no agent, flag or Unsafe, but it does reach into one private list of each loader. Where that fails, no
   class is seen and the part says it is shut: `Rewriter.stands`. Half a second at start; NeoForge 26.x logs that
-  `almighty:guard` handles all classes, which is so. A check while nothing is held is one read of a counter.
+  `almighty:guard` handles all classes, which is so. A check while nothing is held is one read of a counter. What each loader asks
+  for: no frames computed anew (a class with an absent optional dependency would no longer load); on NeoForge a library with a module-info of its own
+  reads our module (`NeoForgeGuard.reads`); on Fabric the loader stands in its own list of mods and is a library all the same.
+- **Between game versions** the guard's lists of names are what goes silent: `Guard.SPEECH` (packets), `Rewriter.INPUT` (keys, clicks,
+  typed text, the window's size), `Exits` (from 26.3 on links and folders open by SDL, not by a process). Compare them at each new version.
 - **What it is not**: a wall proven complete. It is a list of exits inside one JVM, attacked by hand and by tests, not fuzzed. A mod
   that starts a fixed program of its own from a planted number, or a fault in a graphics driver, is outside it.
 - **Tests**: `GuardTest` (the rewriting, on a class like a mod's); `src/clienttest`, a mod that runs programs beside the packaged jar

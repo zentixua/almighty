@@ -107,8 +107,10 @@ The unit tests and GameTests behind the promises in the other architecture pages
   stopped before and after its first write, overlapping rollbacks, a container in an unloaded chunk) or found in review
   (a chest placed and broken in between, chests emptied or broken before the undo, rows the logger's own command
   turned, a logger that fails at the undo's end, an admin's own undo), `HistoryJournalTest` (cut off by a stop), and the robbery with the real mod in `GmLedgerGameTests`.
-  What an undo has still to write hears no neighbour (#817): `aSecondRollbackAfterAnUndoLeavesNothingOut` with the real mod,
-  `aTorchInALaterPieceWaitsForItsTurn`, `GmJournalGameTests.whatAChangeClearedAndPlacedAgainComesBackWhole`, `GmJournalGameTests.aPlaceTheUndoLeavesHearsWhatChangedBesideIt`.
+  An undo's places hear no neighbour until all are written (#817, #859): `aSecondRollbackAfterAnUndoLeavesNothingOut` with the real mod,
+  `aTorchInALaterPieceWaitsForItsTurn`, `GmJournalGameTests.whatAChangeClearedAndPlacedAgainComesBackWhole`, `GmJournalGameTests.aPlaceTheUndoLeavesHearsWhatChangedBesideIt`,
+  `GmJournalGameTests.whatAnUndoPutBackWaitsForWhatHoldsIt`, `aVineWaitsForItsWallInALaterPiece`. Loot nobody has rolled:
+  `GmTemplateGameTests.anUnopenedChestKeepsItsLootUnrolled`.
 - Sable ship GameTest: `GmSableGameTests`: assemble with `sable assemble area`, a lease on its plot places no
   tickets, building there refuses immediately, releasing the lease leaves the live ship's chunk level unchanged;
   remove the ship with a lease active, then lease nearby again without a generation crash. Autopilot ship:
@@ -127,6 +129,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   response (and its `job` response) is completed off the server thread (`thenApplyAsync`, PNG): GameTest runs
   through the tick timeout before it finishes (CI: 200 ticks in 0.3 s). Await job completion by ticks, the response
   with timed `get`.
+- CI starts every node's development server (`scripts/check_run_server.sh <node>`, #857): it runs the mod without the GameTest
+  classes, which need mods only the GameTest run has.
 - Trial server: `./gradlew :1.21.1-neoforge:runServer` (directory `run/1.21.1-neoforge/server`, `eula.txt`,
   `server.properties` with `server-ip=127.0.0.1`), then
   `ALMIGHTY_TOKEN_FILE=run/1.21.1-neoforge/server/config/almighty/token uv run mcp/almighty.py call status`.

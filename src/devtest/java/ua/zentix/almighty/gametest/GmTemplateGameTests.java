@@ -184,6 +184,79 @@ public final class GmTemplateGameTests {
                 .thenSucceed();
     }
 
+    private static final long SEED = 42;
+
+    private static void unopened(GameTestHelper h, BlockPos p, String what) {
+        ChestBlockEntity chest = Gt.blockEntity(h, p, ChestBlockEntity.class);
+        check(net.minecraft.world.level.storage.loot.BuiltInLootTables.SIMPLE_DUNGEON.equals(chest.getLootTable()) && chest.getLootTableSeed() == SEED,
+                what + ": the loot is still to be rolled, not " + chest.getLootTable() + " " + chest.getLootTableSeed());
+    }
+
+    /**
+     * The loot of a chest nobody has opened stays unrolled, with its table and its seed: when the place is saved, laid down
+     * again, and when a build or a command over the chest is undone. Laid down by a change, such a chest is the change's until
+     * somebody opens it.
+     */
+    @GameTest(template = "floor", batch = "gm_template_loot", timeoutTicks = 30_000, skyAccess = true)
+    public static void anUnopenedChestKeepsItsLootUnrolled(GameTestHelper h) {
+        load(h);
+        BlockPos chest = new BlockPos(3, 2, 3), copy = new BlockPos(6, 2, 3), opened = new BlockPos(9, 2, 3);
+        String name = name("loot");
+        h.setBlock(chest, Blocks.CHEST);
+        Gt.blockEntity(h, chest, ChestBlockEntity.class).setLootTable(net.minecraft.world.level.storage.loot.BuiltInLootTables.SIMPLE_DUNGEON, SEED);
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, save(h, chest, chest, name)));
+        Runnable undo = () -> f.set(GmGameTests.call(h, "undo", params("{\"change\":%d,\"wait\":50}", f.get().join().getAsJsonObject().get("change").getAsLong())));
+        java.util.function.Supplier<JsonObject> undone = () -> {
+            inRealTime(f.get().isDone(), "the undo is still running");
+            JsonObject r = f.get().join().getAsJsonObject().getAsJsonObject("job");
+            check(r != null && r.get("state").getAsString().equals("done"), "undo: " + f.get().join());
+            return r;
+        };
+        h.startSequence()
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    unopened(h, chest, "saved");
+                    f.set(build(h, Caller.INTERNAL, template(h, copy, name) + "," + template(h, opened, name)));
+                })
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    unopened(h, copy, "laid down");
+                    check(!Gt.blockEntity(h, opened, ChestBlockEntity.class).isEmpty(), "somebody looks into the other one");
+                    undo.run();
+                })
+                .thenWaitUntil(undone::get)
+                .thenExecute(() -> {
+                    JsonObject r = undone.get();
+                    check(h.getBlockState(copy).isAir() && r.get("conflicts").getAsInt() == 1 && h.getBlockState(opened).is(Blocks.CHEST),
+                            "the unopened one goes, the opened one stays: " + r);
+                    f.set(build(h, Caller.INTERNAL, "{\"op\":\"set\",\"pos\":" + xyz(h.absolutePos(chest)) + ",\"block\":\"stone\"}"));
+                })
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    check(h.getBlockState(chest).is(Blocks.STONE), "built over");
+                    undo.run();
+                })
+                .thenWaitUntil(undone::get)
+                .thenExecute(() -> {
+                    unopened(h, chest, "a build over it undone");
+                    BlockPos at = h.absolutePos(chest);
+                    f.set(GmGameTests.call(h, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\"]}", at.getX(), at.getY(), at.getZ())));
+                })
+                .thenWaitUntil(() -> inRealTime(f.get().isDone(), "the command is still running"))
+                .thenExecute(() -> {
+                    check(h.getBlockState(chest).is(Blocks.STONE), "a command over it");
+                    long change = gm(h).journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
+                    f.set(GmGameTests.call(h, "undo", params("{\"change\":%d,\"wait\":50}", change)));
+                })
+                .thenWaitUntil(undone::get)
+                .thenExecute(() -> {
+                    unopened(h, chest, "a command over it undone");
+                    items(h, chest).forEach(net.minecraft.world.entity.Entity::discard);
+                    delete(h, name);
+                })
+                .thenSucceed();
+    }
+
     /**
      * Below the owner a template lays down blocks without the data they were saved with (a chest's items would be made
      * twice), and says so; a block nobody but the owner builds refuses it whole, as in any build. A name nobody saved and

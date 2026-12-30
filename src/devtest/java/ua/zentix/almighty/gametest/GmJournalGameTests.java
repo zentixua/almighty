@@ -563,6 +563,71 @@ public final class GmJournalGameTests {
     }
 
     /**
+     * #859: what an undo has put back stays while the rest comes back: a vine beside a wall and a rail on a slope hang on
+     * blocks at their own height, and on either side, so whichever way a layer is written one of each is back before what
+     * holds it. Where what holds it does not come back, since somebody built there, it comes off as it would for anyone.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_support_later", timeoutTicks = 300)
+    public static void whatAnUndoPutBackWaitsForWhatHoldsIt(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var level = h.getLevel();
+        BlockPos lo = h.absolutePos(new BlockPos(2, 2, 2)), wall = h.absolutePos(new BlockPos(4, 2, 4)), lost = h.absolutePos(new BlockPos(9, 2, 4)),
+                slope = h.absolutePos(new BlockPos(6, 3, 8)), hi = h.absolutePos(new BlockPos(12, 5, 10));
+        var stone = Blocks.STONE.defaultBlockState();
+        for (BlockPos w : new BlockPos[] {wall, lost}) {
+            level.setBlock(w, stone, 2);
+            for (var side : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                var vine = Blocks.VINE.defaultBlockState().setValue(net.minecraft.world.level.block.VineBlock.getPropertyForFace(side.getOpposite()), true);
+                level.setBlock(w.relative(side), vine, 2);
+                // Beside each vine, so that it hears of a block on either side of it.
+                level.setBlock(w.relative(side).relative(side.getClockWise()), stone, 2);
+            }
+        }
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) level.setBlock(slope.offset(dx, -1, dz), stone, 2);
+        level.setBlock(slope, stone, 2);
+        level.setBlock(slope.above(), Blocks.RAIL.defaultBlockState(), 2);
+        for (var side : net.minecraft.core.Direction.Plane.HORIZONTAL) level.setBlock(slope.relative(side), Blocks.RAIL.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.RailBlock.SHAPE, switch (side) {
+                    case EAST -> net.minecraft.world.level.block.state.properties.RailShape.ASCENDING_WEST;
+                    case WEST -> net.minecraft.world.level.block.state.properties.RailShape.ASCENDING_EAST;
+                    case SOUTH -> net.minecraft.world.level.block.state.properties.RailShape.ASCENDING_NORTH;
+                    default -> net.minecraft.world.level.block.state.properties.RailShape.ASCENDING_SOUTH;
+                }), 2);
+        java.util.function.Supplier<java.util.Map<BlockPos, net.minecraft.world.level.block.state.BlockState>> place = () -> {
+            java.util.Map<BlockPos, net.minecraft.world.level.block.state.BlockState> out = new java.util.LinkedHashMap<>();
+            for (BlockPos p : BlockPos.betweenClosed(lo, hi)) out.put(p.immutable(), level.getBlockState(p));
+            return out;
+        };
+        var before = place.get();
+        for (var side : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            check(before.get(wall.relative(side)).is(Blocks.VINE) && before.get(lost.relative(side)).is(Blocks.VINE), "the vines hang");
+            check(before.get(slope.relative(side)).getValue(net.minecraft.world.level.block.RailBlock.SHAPE).getSerializedName().startsWith("ascending"), "the rails climb: " + before.get(slope.relative(side)));
+        }
+        gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"fill %d %d %d %d %d %d minecraft:air\"]}",
+                lo.getX(), lo.getY(), lo.getZ(), hi.getX(), hi.getY(), hi.getZ())).join();
+        long id = newest(gm);
+        check(place.get().values().stream().allMatch(net.minecraft.world.level.block.state.BlockState::isAir), "cleared");
+        level.setBlock(lost, Blocks.OAK_FENCE.defaultBlockState(), 2);
+        gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id));
+        h.succeedWhen(() -> {
+            check(gm.journal().describe(id).has("undone_by"), "undone");
+            var now = place.get();
+            for (var side : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                check(now.remove(lost.relative(side)).isAir() && before.get(lost.relative(side)).is(Blocks.VINE), "no vine hangs on a fence");
+            }
+            check(now.remove(lost).is(Blocks.OAK_FENCE), "what was built since stays");
+            now.forEach((p, s) -> check(s.getBlock() == before.get(p).getBlock(), "back at " + p.toShortString() + ": " + s + ", was " + before.get(p)));
+            for (var side : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                BlockPos vine = wall.relative(side);
+                check(now.get(vine) == before.get(vine), "the vine as it hung: " + now.get(vine));
+            }
+            var dropped = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(lo).minmax(new net.minecraft.world.phys.AABB(hi)).inflate(3));
+            check(dropped.isEmpty(), "nothing dropped: " + dropped);
+        });
+    }
+
+    /**
      * #817: a place an undo has still to write hears no neighbour change, but one it then leaves (a hopper a player put
      * something in) hears what it missed: the redstone block that held it still is gone, so it works again.
      */

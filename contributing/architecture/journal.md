@@ -38,12 +38,15 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   redstone wire popping off) drops nothing where an undo would put
   it back (`CommandRecord.restores`: the open change covers it or a running command's copied box holds it; N9);
   elsewhere vanilla drops it (one thread-local read per `Block.dropResources` with no change open; NeoForge's `BlockDropsEvent` would serve
-  there, Fabric has no such event). `mixin/NeighborUpdaterMixin` (#817): a block a running revert has still to write
-  (`BuildJob.holdsBack`: in this piece or a later one, while the change's block stands there) hears neither shape updates
-  nor neighbour changes from the revert's writes, since between its first write and its last the revert's places stand
-  as they stood at no time: a torch popped off the floor that went first, and a logging mod recorded that as the
-  world's doing (Ledger's `gravity`), so the next rollback took the place for changed since. Its own write ends it as
-  recorded; where that write leaves it (a chest somebody filled), it hears then what it missed (`BuildJob.conflict`).
+  there, Fabric has no such event). `mixin/NeighborUpdaterMixin` (#817, #859): the places of a running revert
+  (`BuildJob.holdsBack`: every piece of it, while the change's block or what the revert put back stands there) hear neither
+  shape updates nor neighbour changes from the revert's writes, since between its first write and its last they stand
+  as they stood at no time. One still to be written popped off the floor that went first, and a logging mod recorded that as the
+  world's doing (Ledger's `gravity`), so the next rollback took the place for changed since; its own write ends it as
+  recorded. One already back came off because what holds it comes later at the same height (a vine beside its wall, a rail
+  on a slope). What a place missed is kept, a byte each, and told once everything is written (`BuildJob.settle`, a last pass of the last
+  piece, in portions like the writes), also to a place the revert left (a chest somebody filled, `BuildJob.conflict`). The pieces
+  before the last keep their places and chunks until then. A revert cut off tells nothing; the next one goes on from there.
   A place the change wrote more than once speaks only at its last write (`BuildJob.between`): the state in between breaks
   nothing already back. Blocks outside the revert hear everything else. It reaches as far as the portion being written:
   what the world does between two ticks of a long revert is the world's. One field read per neighbour update of the game while no revert writes. The journal has no
@@ -99,7 +102,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   finds its support already back; at one height, reverse write order, so a position written twice ends as it was first) (G123: the player who asked hears in one line what stayed and what could not be reached, `RevertReport.left`), conflict-aware: a position goes back only if it still
   holds the block the change put there (any state of it: wire power, a door opened), and a container only while it
   holds what the change's build write left in it (journal record type 8, a contents hash of ids and
-  saved components, the same after a restart); the rest are `conflicts` in the job (`BuildJob.revert`). Every revert result carries `report` (`audit/RevertReport`, E3.8): `restored`,
+  saved components, the same after a restart; loot nobody has rolled yet counts by its table and seed, since looking into
+  a slot would roll it: `Fingerprints.contents`); the rest are `conflicts` in the job (`BuildJob.revert`). Every revert result carries `report` (`audit/RevertReport`, E3.8): `restored`,
   `kept` (changed since, left), `missed` (unloaded, offline, a gone mod's blocks, what the journal did not record) by
   part, blocks `pending` until the pieces finish (a wait waits for the last piece). Another agent's or
   requester's change needs `undo.any`; reverting an undo (a redo) needs the owner. `changes {limit?}` lists them;

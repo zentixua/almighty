@@ -13,15 +13,21 @@ public final class Fingerprints {
 
     /**
      * What a container holds, as record type 8 keeps it ({@link Journal.Change#left}): 0 when empty, else a hash of every
-     * slot's item, components and count (never 0).
+     * slot's item, components and count (never 0). Loot nobody has rolled yet counts as itself: a look into any slot, or
+     * the question whether it is empty, would roll it, as opening the chest does.
      */
     public static int contents(net.minecraft.core.HolderLookup.Provider registries, net.minecraft.world.Container box) {
+        if (box instanceof net.minecraft.world.RandomizableContainer r && r.getLootTable() != null) return loot(r.getLootTable(), r.getLootTableSeed());
         if (box.isEmpty()) return 0;
         int h = 1;
         for (int i = 0; i < box.getContainerSize(); i++) {
             h = 31 * h + stack(registries, box.getItem(i));
         }
         return h == 0 ? 1 : h;
+    }
+
+    private static int loot(net.minecraft.resources.ResourceKey<net.minecraft.world.level.storage.loot.LootTable> table, long seed) {
+        return 31 * Mc.id(table).toString().hashCode() + Long.hashCode(seed) | 1;
     }
 
     /**

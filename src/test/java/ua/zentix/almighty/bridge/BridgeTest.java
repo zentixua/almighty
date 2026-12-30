@@ -66,7 +66,7 @@ class BridgeTest {
         methods.put("holdjob", methods.get("hold"));
         Agents agents = Agents.of(Map.of("gm", "secret-abc", "builder", "secret-builder"));
         bridge = new Bridge(new InetSocketAddress("127.0.0.1", 0), agents, new Dispatch(methods), new Lanes(Set.of("hold"), Set.of("jobwait", "holdjob")),
-                Set.of("https://allowed.example"), clock::get);
+                Set.of("https://allowed.example"), null, clock::get);
         bridge.start();
     }
 
@@ -117,6 +117,15 @@ class BridgeTest {
         JsonObject body = json(r);
         assertTrue(body.get("ok").getAsBoolean());
         assertEquals("привет", body.getAsJsonObject("result").get("слово").getAsString());
+    }
+
+    /**
+     * An answer never waits for the client's delayed acknowledgement (Java 21: 44 ms a call over a kept connection, 0.2 ms
+     * with it). Checked by the property, not the clock: the JDK reads it once per JVM, and another test's server may come first.
+     */
+    @Test
+    void answersAreSentAtOnce() {
+        assertEquals("true", System.getProperty("sun.net.httpserver.nodelay"));
     }
 
     @Test
@@ -253,7 +262,7 @@ class BridgeTest {
                         f.complete(new JsonPrimitive("released"));
                     });
                     return f;
-                })), new Lanes(Set.of("hold"), Set.of()).sized(Map.of(Lanes.Lane.POLL, new Lanes.Size(2, 3))), Set.of(), clock::get);
+                })), new Lanes(Set.of("hold"), Set.of()).sized(Map.of(Lanes.Lane.POLL, new Lanes.Size(2, 3))), Set.of(), null, clock::get);
         bridge.start();
         List<CompletableFuture<HttpResponse<String>>> held = holds("hold", 2 + 3 + 4);
         int busy = 0;

@@ -110,6 +110,34 @@ final class PageScriptTest implements Box.Out {
         box.stop("done");
     }
 
+    /** A chart draws once more as it goes, and a field gets its value before it is in the page: the game must know the element. */
+    @Test
+    void anElementIsSpokenOfOnlyWhileItIsThere() {
+        Box box = run("""
+                const c = document.createElement('canvas'), field = document.createElement('input');
+                c.getContext('2d').fillRect(1, 1, 1, 1);
+                field.value = 'early';
+                document.body.append(c, field);
+                field.value = 'later';
+                page.window();
+                c.remove();
+                setTimeout(() => {
+                  c.getContext('2d').fillRect(9, 9, 9, 9);
+                  emit(c.getBoundingClientRect().width + c.clientWidth);
+                  document.body.append(document.createElement('hr'));
+                  page.window();
+                }, 1);
+                """, b -> asked.stream().anyMatch(a -> a.contains("\"hr\"")) || b.ended() != null);
+        assertNull(box.ended());
+        String all = String.join("\n", asked);
+        int in = all.indexOf("\"element\":\"canvas\""), drawn = all.indexOf("[\"fillRect\",1,1,1,1]"), out = all.indexOf("[1,\"body\",0]");
+        assertTrue(in >= 0 && in < drawn && drawn < out, all);
+        assertTrue(all.indexOf("early") > all.indexOf("\"element\":\"input\"") && all.indexOf("early") < all.indexOf("later"), all);
+        assertTrue(!all.contains("\"fillRect\",9"), all);
+        assertEquals(List.of("0"), emitted);
+        box.stop("done");
+    }
+
     @Test
     void aProgramWithoutAPagePaysNothing() {
         Box box = run("return typeof html + typeof page", b -> b.result() != null || b.ended() != null);

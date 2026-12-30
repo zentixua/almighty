@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.commons.ClassRemapper;
@@ -20,6 +22,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.CompletionException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -201,6 +204,53 @@ final class GuardTest {
     }
 
     /** A key in a program's window: a refusal ends there, since the game above would end with it; a fault of the game goes on. */
+    /** The game as shipped, unlike a development run's: {@code this} is in no late frame, and its place is used again. */
+    @Test
+    void aConstructorWhoseLastFrameHasNoThisStillLoads() throws Exception {
+        ClassNode task = new ClassNode();
+        task.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "some/mod/Shipped", null, "java/lang/Object", new String[]{"java/lang/Runnable"});
+        MethodVisitor m = task.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "(Ljava/lang/Object;)V", null, null);
+        Label end = new Label();
+        m.visitVarInsn(Opcodes.ALOAD, 0);
+        m.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        m.visitVarInsn(Opcodes.ALOAD, 1);
+        m.visitVarInsn(Opcodes.ASTORE, 0);
+        m.visitVarInsn(Opcodes.ALOAD, 0);
+        m.visitJumpInsn(Opcodes.IFNULL, end);
+        m.visitLabel(end);
+        m.visitFrame(Opcodes.F_NEW, 0, new Object[0], 0, new Object[0]);
+        m.visitInsn(Opcodes.RETURN);
+        m.visitMaxs(1, 2);
+        m = task.visitMethod(Opcodes.ACC_PUBLIC, "run", "()V", null, null);
+        m.visitInsn(Opcodes.RETURN);
+        m.visitMaxs(0, 1);
+        assertTrue(Rewriter.rewrite(task));
+        ClassWriter w = new ClassWriter(0);
+        task.accept(w);
+        Class<?> made = new ClassLoader(GuardTest.class.getClassLoader()) {
+            Class<?> define(byte[] b) {
+                return defineClass("some.mod.Shipped", b, 0, b.length);
+            }
+        }.define(w.toByteArray());
+        Guard.hold();
+        Object left;
+        try {
+            left = made.getConstructor(Object.class).newInstance("a text");
+        } finally {
+            Guard.release();
+        }
+        int entered = Guard.enter(left);
+        assertTrue(entered > 0, "made while held, it runs held");
+        Guard.leave(entered);
+    }
+
+    @Test
+    void whatTheGameSaysOfTheChatByItselfIsNoSpeech() {
+        String game = "net.minecraft.network.protocol.game.Serverbound";
+        for (String own : List.of("ChatAckPacket", "ChatSessionUpdatePacket")) assertFalse(Guard.SPEECH.matcher(game + own).matches(), own);
+        for (String speech : List.of("ChatPacket", "ChatCommandPacket", "ChatCommandSignedPacket")) assertTrue(Guard.SPEECH.matcher(game + speech).matches(), speech);
+    }
+
     @Test
     void aRefusedKeyDoesNotEndTheGame() {
         Object window = new Object();

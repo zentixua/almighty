@@ -83,6 +83,12 @@ final class FabricPlatform implements Platform {
     }
 
     @Override
+    public boolean containerClick(ServerPlayer player, net.minecraft.core.BlockPos pos, net.minecraft.world.inventory.Slot slot, ua.zentix.almighty.platform.Mc.ContainerClick click) {
+        return ContainerClickCallback.EVENT.invoker().onContainerClick(player, pos, click.slot(), click.button(), click.type(),
+                slot == null ? net.minecraft.world.item.ItemStack.EMPTY : slot.getItem(), player.containerMenu.getCarried()) == net.minecraft.world.InteractionResult.FAIL;
+    }
+
+    @Override
     public boolean permissionPlugin() {
         return FabricLoader.getInstance().isModLoaded(PERMISSIONS_MOD);
     }

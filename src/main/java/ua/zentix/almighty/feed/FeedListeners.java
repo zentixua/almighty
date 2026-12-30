@@ -131,6 +131,14 @@ public final class FeedListeners {
         add(p, "dimension", d);
     }
 
+    /** A player's client has loaded a pack of the game master's, or declined it, or failed to. */
+    public static void onPack(ServerPlayer p, String pack, String state) {
+        JsonObject d = who(p);
+        d.addProperty("pack", pack);
+        d.addProperty("state", state);
+        add(p, "pack", d);
+    }
+
     /** A command about to run (the loader's command event, before execution). */
     public static void onCommand(CommandSourceStack source, String command) {
         // Only commands typed by the player: a GM command as the player (commandAs) is not their command.

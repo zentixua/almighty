@@ -185,4 +185,6 @@ tasks.named('jar', Jar) {
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.compilerArgs += ['-Xlint:all,-processing,-serial,-classfile,-this-escape', '-Xmaxerrs', '1000']
+    // A rule names a callback's arguments (fabric/FabricEvent): our own callbacks' as they are written.
+    options.compilerArgs << '-parameters'
 }

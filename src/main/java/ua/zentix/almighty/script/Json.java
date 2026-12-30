@@ -289,7 +289,7 @@ public final class Json {
 
     private static void property(JsonObject out, String name, Object v, int depth, Size size, List<String> words) {
         Size own = new Size(0);
-        out.add(name, from(v, depth - 1, own));
+        out.add(name, v instanceof Tag t ? data(t, own) : from(v, depth - 1, own));
         if (!own.words || Platform.present() && Platform.get().events().names(name)) return;
         size.words = true;
         if (words != null) words.add(name);
@@ -355,13 +355,27 @@ public final class Json {
         // What the item was marked with (#745): a rule tells its own item from any other by it; a name is anyone's to copy.
         var marked = s.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
         if (marked != null && !marked.isEmpty()) {
-            Tag tag = marked.copyTag();
-            size.words = true;
-            // On every event a rule listens to: a large one is copied but not written out, and named by its size.
-            out.add("data", tag.sizeInBytes() > 4 * MAX_TEXT ? new com.google.gson.JsonPrimitive(tag.sizeInBytes() + " bytes: too large to show")
-                    : net.minecraft.nbt.NbtOps.INSTANCE.convertTo(com.mojang.serialization.JsonOps.INSTANCE, tag));
+            out.add("data", data(marked.copyTag(), size));
         }
         return out;
+    }
+
+    /**
+     * NBT an event carries (an item's mark, what a dialog's button sends), by its fields, so that {@code when} and
+     * {@code then} name them. Read on every event a rule listens to: a large one is not written out, and named by its size.
+     */
+    private static JsonElement data(Tag tag, Size size) {
+        size.words = true;
+        return tag.sizeInBytes() > 4 * MAX_TEXT ? new JsonPrimitive(tag.sizeInBytes() + " bytes: too large to show")
+                : whole(net.minecraft.nbt.NbtOps.INSTANCE.convertTo(com.mojang.serialization.JsonOps.INSTANCE, tag));
+    }
+
+    /** A decimal without a fraction as a whole number: a dialog's slider sends 3 as 3.0, which no command takes for a count. */
+    private static JsonElement whole(JsonElement e) {
+        if (e instanceof JsonObject o) o.entrySet().forEach(x -> x.setValue(whole(x.getValue())));
+        else if (e instanceof JsonArray a) a.asList().replaceAll(Json::whole);
+        else if (e instanceof JsonPrimitive p && p.isNumber() && p.getAsDouble() == p.getAsLong()) return new JsonPrimitive(p.getAsLong());
+        return e;
     }
 
     private static JsonObject damage(DamageSource d, Size size) {

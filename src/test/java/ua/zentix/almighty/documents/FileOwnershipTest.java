@@ -241,16 +241,26 @@ class FileOwnershipTest {
         call(t, HOST, "{'action':'write','path':'notes/a.md','text':'one'}");
         long id = change(() -> call(t, HOST, "{'action':'write','path':'notes/a.md','text':'two'}"));
         DocumentStore st = DocumentStore.at(root.resolve("config"));
-        st.keep("files/notes/a.md", "named by no change");
+        st.keep("files/notes/a.md", "named by no change", DocumentStore.sha("named by no change"));
         FileTime old = FileTime.fromMillis(System.currentTimeMillis() - journal.maxAge() - 86_400_000L);
         try (var s = Files.walk(root.resolve("config"))) {
             for (Path p : s.filter(p -> p.getParent().endsWith("texts")).toList()) Files.setLastModifiedTime(p, old);
         }
         assertNotNull(journal.describe(id));
-        changes.forgetTexts();
+        changes.cleanUp();
         assertEquals(null, st.kept("files/notes/a.md", DocumentStore.sha("named by no change")));
         JsonObject r = undo(t, id, HOST);
         assertEquals(0, r.getAsJsonArray("conflicts").size(), r.toString());
+    }
+
+    /** The list of a change the journal dropped goes with the daily cleanup; a kept change's stays. */
+    @Test
+    void theListOfADroppedChangeGoesWithTheCleanup() throws Exception {
+        long id = change(() -> call(tree(), HOST, "{'action':'write','path':'notes/a.md','text':'one'}"));
+        Path dropped = Files.writeString(root.resolve("a/changes/999.files.json"), "[]");
+        changes.cleanUp();
+        assertFalse(Files.exists(dropped));
+        assertTrue(changes.has(id));
     }
 
     /** Create, rewrite, open, undo each, redo: each step gives back the text and its readers together. */

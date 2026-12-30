@@ -285,8 +285,7 @@ public final class RuleActions implements Guard {
     public boolean linesGranted(Declarative.Creator c, String person) {
         ua.zentix.almighty.policy.Grants grants = gm.grants();
         if (grants == null || person == null || person.isEmpty() || person.contains("/")) return false;
-        java.util.Map<String, String> scoped = gm.minds().scoped();
-        return grants.lines(person, ua.zentix.almighty.policy.Grants.acting(c.mind(), c.scope(), scoped::get), gm.minds()::openedAt);
+        return grants.lines(person, ua.zentix.almighty.policy.Grants.acting(c.mind(), c.scope(), gm.minds()::scope), gm.minds()::openedAt);
     }
 
     /** Every fire, a script's included, writes into the rule's minute change. */

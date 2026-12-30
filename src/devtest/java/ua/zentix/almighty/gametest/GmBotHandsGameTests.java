@@ -39,6 +39,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.now;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.json;
 
 /**
  * A bot's hands: where {@code click} with {@code at} lands (#689), measured over faces, distances, points, shapes, modes
@@ -79,10 +80,6 @@ public final class GmBotHandsGameTests {
         return String.format(Locale.ROOT, "[%.4f,%.4f,%.4f]", v.x, v.y, v.z);
     }
 
-    private static String ints(BlockPos p) {
-        return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
-    }
-
     /** One click asked for: what may be hit, and whether an exact ray from the bot's eyes gets there. */
     private record Ask(String row, String at, List<BlockPos> blocks, List<Direction> faces, boolean possible) {}
 
@@ -101,7 +98,7 @@ public final class GmBotHandsGameTests {
         boolean said = r.has("ignored") || r.has("missed");
         JsonObject target = r.get("target") instanceof JsonObject o ? o : null;
         boolean made = !r.has("ignored") && target != null;
-        boolean right = made && target.has("pos") && ask.blocks.stream().anyMatch(b -> target.get("pos").toString().equals(ints(b)))
+        boolean right = made && target.has("pos") && ask.blocks.stream().anyMatch(b -> target.get("pos").toString().equals(json(b)))
                 && ask.faces.stream().anyMatch(f -> f.getSerializedName().equals(target.get("face").getAsString()));
         if (ask.possible) {
             t.possible++;
@@ -202,7 +199,7 @@ public final class GmBotHandsGameTests {
      * from aside, in both modes; points inside the face, on its edges and corners, and the block's whole numbers. A click
      * that can land lands, and one that cannot (out of reach, facing away, covered) says why.
      */
-    @GameTest(template = "floor", batch = "gm_bot_aim", timeoutTicks = 600, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_aim", timeoutTicks = 600, skyAccess = true)
     public static void clicksLandWhereTheyAreAimed(GameTestHelper h) {
         BlockPos rel = new BlockPos(20, 9, 20), abs = h.absolutePos(rel);
         List<Stand> stands = new ArrayList<>();
@@ -287,7 +284,7 @@ public final class GmBotHandsGameTests {
                 Vec3 at = on(box, f, 0.5, 0.5);
                 if (!facesAt(box, at, eye).isEmpty()) seen |= possible(h, p, abs, box, facesAt(box, at, eye), at);
             }
-            asked.add(new Ask(s.shape + ", whole numbers, " + s.reach, ints(abs), List.of(abs), List.of(Direction.values()), seen));
+            asked.add(new Ask(s.shape + ", whole numbers, " + s.reach, json(abs), List.of(abs), List.of(Direction.values()), seen));
             for (Ask a : asked) steps.append(steps.length() == 1 ? "" : ",").append("{\"click\":\"use\",\"at\":").append(a.at).append("}");
             running[0] = act(h, "GmTestAim", steps.append("]").toString());
         });
@@ -297,7 +294,7 @@ public final class GmBotHandsGameTests {
      * Moving: a bot sprinting on foot and one flying past a wall click a point of it every tick, and hit while the point
      * is within reach; past reach the click says so. On the wall the points lie where blocks meet, too.
      */
-    @GameTest(template = "floor", batch = "gm_bot_aim_moving", timeoutTicks = 600, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_aim_moving", timeoutTicks = 600, skyAccess = true)
     public static void aMovingBotsClicksLand(GameTestHelper h) {
         for (int x = 14; x <= 40; x++) for (int y = GROUND; y < GROUND + 4; y++) h.setBlock(new BlockPos(x, y, 23), Blocks.STONE);
         Bot bot = spawn(h, "GmTestRun", 12.5, 20.5, "survival");
@@ -358,7 +355,7 @@ public final class GmBotHandsGameTests {
      * has just placed. From the farthest to the nearest all are placed; from the nearest, blocks just placed hide the
      * points behind them: those clicks are not made and say what is in the way. Never a block anywhere else.
      */
-    @GameTest(template = "floor", batch = "gm_bot_aim_build", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_aim_build", timeoutTicks = 200, skyAccess = true)
     public static void clicksOfOneTickBuildOnEachOther(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestStack", 14.5, 14.5, "creative");
         List<BlockPos> cells = new ArrayList<>();
@@ -411,7 +408,7 @@ public final class GmBotHandsGameTests {
      * What callers mean by a cell: a point naming an empty cell (its whole numbers, or its middle) is clicked only when
      * the block a use there would place lands in that very cell; else the click is not made and says why.
      */
-    @GameTest(template = "floor", batch = "gm_bot_aim_cells", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_aim_cells", timeoutTicks = 200, skyAccess = true)
     public static void anEmptyCellIsNeverClickedElsewhere(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestCells", 14.5, 14.5, "creative");
         Map<String, List<BlockPos>> cells = new TreeMap<>();
@@ -427,7 +424,7 @@ public final class GmBotHandsGameTests {
             for (BlockPos c : all) {
                 order.add(c);
                 rows.add((whole ? "whole numbers" : "middle") + " of a cell " + where);
-                steps.append(steps.length() == 1 ? "" : ",").append("{\"click\":\"use\",\"at\":").append(whole ? ints(c) : vec(Vec3.atCenterOf(c).add(0.01, 0, 0))).append("}");
+                steps.append(steps.length() == 1 ? "" : ",").append("{\"click\":\"use\",\"at\":").append(whole ? json(c) : vec(Vec3.atCenterOf(c).add(0.01, 0, 0))).append("}");
             }
             programs.add(act(h, "GmTestCells", steps.append("]").toString()));
         });
@@ -474,12 +471,12 @@ public final class GmBotHandsGameTests {
      * #690: in creative a bot takes an item by name into its hotbar and picks the block or mob in front of it; asking again
      * for what it holds only selects it; more than one slot holds, and text after the item, are refused.
      */
-    @GameTest(template = "floor", batch = "gm_bot_pick_creative", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_pick_creative", timeoutTicks = 200, skyAccess = true)
     public static void aCreativeBotPicks(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestPick", 10.5, 10.5, "creative");
         BlockPos wall = new BlockPos(12, GROUND + 1, 10);
         h.setBlock(wall, Blocks.BRICKS);
-        String at = ints(h.absolutePos(wall));
+        String at = json(h.absolutePos(wall));
         String[] steps = {"{\"pick\":\"minecraft:oak_planks\",\"count\":16}", "{\"pick\":\"block\",\"at\":" + at + "}", "{\"pick\":\"oak_planks\"}",
                 "{\"pick\":\"block\",\"at\":" + at + "}", "{\"pick\":\"ender_pearl\",\"count\":17}", "{\"pick\":\"stone nonsense\"}", "{\"pick\":\"block\",\"at\":[%d,%d,%d]}"};
         BlockPos far = h.absolutePos(wall).east(20);
@@ -509,7 +506,7 @@ public final class GmBotHandsGameTests {
      * Beside a shape and beside a mob's own box: the middle of a door's cell clicks the door, a mob and an ender dragon
      * (hit only by its parts) are hit by name, and a bucket takes the very water cell named, not the one the ray enters first.
      */
-    @GameTest(template = "floor", batch = "gm_bot_aim_things", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_aim_things", timeoutTicks = 200, skyAccess = true)
     public static void clicksReachDoorsMobsAndWater(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestThings", 10.5, 10.5, "creative");
         BlockPos door = new BlockPos(12, GROUND, 10);
@@ -526,7 +523,7 @@ public final class GmBotHandsGameTests {
                     f.add(act(h, "GmTestThings", "[{\"click\":\"use\",\"at\":" + vec(h.absoluteVec(new Vec3(12.5, GROUND + 0.51, 10.5))) + "}]"));
                     f.add(act(h, "GmTestThings", "[{\"click\":\"attack\",\"at\":\"" + mobs.get(0).getUUID() + "\"}]"));
                     bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BUCKET));
-                    f.add(act(h, "GmTestThings", "[{\"click\":\"use\",\"at\":" + ints(h.absolutePos(water)) + "}]"));
+                    f.add(act(h, "GmTestThings", "[{\"click\":\"use\",\"at\":" + json(h.absolutePos(water)) + "}]"));
                 })
                 .thenWaitUntil(() -> f.forEach(GmBotHandsGameTests::results))
                 .thenExecute(() -> {
@@ -554,12 +551,12 @@ public final class GmBotHandsGameTests {
      * #690: outside creative the pick key only brings what the bot already carries (from the hotbar or the rest of its
      * inventory) and never makes an item; the creative inventory is refused.
      */
-    @GameTest(template = "floor", batch = "gm_bot_pick_survival", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_pick_survival", timeoutTicks = 200, skyAccess = true)
     public static void aSurvivalBotPicksOnlyWhatItCarries(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestPickS", 10.5, 10.5, "survival");
         BlockPos wall = new BlockPos(12, GROUND + 1, 10);
         h.setBlock(wall, Blocks.BRICKS);
-        String block = "[{\"pick\":\"block\",\"at\":" + ints(h.absolutePos(wall)) + "}]";
+        String block = "[{\"pick\":\"block\",\"at\":" + json(h.absolutePos(wall)) + "}]";
         List<CompletableFuture<JsonElement>> f = new ArrayList<>();
         f.add(act(h, "GmTestPickS", block));
         f.add(act(h, "GmTestPickS", "[{\"pick\":\"minecraft:diamond\"}]"));
@@ -589,7 +586,7 @@ public final class GmBotHandsGameTests {
      * hand its bot it may also pick, and one {@code give} is refused (never-given, a spawn egg, components beyond survival,
      * past the hour's quota) is refused to the pick too, by name and off a block, with no item left behind.
      */
-    @GameTest(template = "floor", batch = "gm_bot_pick_rights", timeoutTicks = 600, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_pick_rights", timeoutTicks = 600, skyAccess = true)
     public static void aPickIsDecidedAsTheGiveOfTheItem(GameTestHelper h) throws Exception {
         ua.zentix.almighty.GmServer gm = gm(h);
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
@@ -630,10 +627,10 @@ public final class GmBotHandsGameTests {
                         if (viaCommand[0]) {
                             // The same quota again for the other way.
                             viaCommand[0] = false;
-                            gm.gate().usage(new ua.zentix.almighty.policy.rights.Usage(System::currentTimeMillis));
+                            gm.charges().forget();
                         } else {
                             i[0] = -1;
-                            calls.add(gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestPickR\",\"actions\":[{\"pick\":\"block\",\"at\":%s}],\"wait\":50}", ints(h.absolutePos(wall)))));
+                            calls.add(gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestPickR\",\"actions\":[{\"pick\":\"block\",\"at\":%s}],\"wait\":50}", json(h.absolutePos(wall)))));
                             return;
                         }
                     }
@@ -651,7 +648,7 @@ public final class GmBotHandsGameTests {
                 .thenExecute(() -> {
                     offWorld.add(calls.getLast());
                     // Of a fresh 100: a middle click on a stack takes 64, so the middle-button drag of another 64 is over.
-                    gm.gate().usage(new ua.zentix.almighty.policy.rights.Usage(System::currentTimeMillis));
+                    gm.charges().forget();
                     bot.player().getInventory().clearContent();
                     bot.player().getInventory().setItem(0, new ItemStack(Items.COMMAND_BLOCK));
                     bot.player().getInventory().setItem(1, new ItemStack(Items.DIRT));

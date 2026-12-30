@@ -94,7 +94,7 @@ final class Gt {
     //?}
 
     /**
-     * A rule action that marks each fire (gm-sessions WP4: the declarative emit is gone): a line to the outside stream
+     * A rule action that marks each fire (the declarative emit is gone): a line to the outside stream
      * {@code out/gm-test}, counted by {@link #fires}. Raw JSON for a rule's {@code then}.
      */
     static final String EMIT = "{\"say\":[{\"to\":\"out/gm-test\",\"text\":\"fired\"}]}";

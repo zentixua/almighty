@@ -17,7 +17,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 
 /**
- * The host protocol (gm-sessions C5) over the registry ({@link Minds}): what {@code host.poll} hands the host agent
+ * The host protocol over the registry ({@link Minds}): what {@code host.poll} hands the host agent
  * ({@code open}, {@code set}, {@code close}, {@code line}, {@code note}, {@code stop} items), and what the host says
  * back ({@code host.minds}, {@code host.session}, {@code host.ack}, {@code host.report}, {@code host.stopped},
  * {@code host.limit}).
@@ -223,7 +223,7 @@ public final class Host {
         if (quiet <= 0) return false;
         long first = Long.MAX_VALUE, last = Long.MIN_VALUE;
         for (Mind.Delivery d : m.inbox.values()) {
-            if (d.item > 0 || d.person == null || !"line".equals(d.kind)) continue;
+            if (d.item > 0 || !d.line()) continue;
             first = Math.min(first, d.time);
             last = Math.max(last, d.time);
         }
@@ -232,20 +232,18 @@ public final class Host {
 
     /** The item for a delivery: the event's own words and source, what was done for it already when it goes again. */
     private JsonObject item(Mind m, Mind.Delivery d) {
-        JsonObject e = null;
-        for (JsonObject x : minds.streams.stream("mind/" + m.name, d.seq - 1)) {
-            if (x.get("seq").getAsLong() == d.seq) e = x;
-            break;
-        }
+        // By its number, and only from this inbox: streams that started anew (their files gone) number other events so.
+        JsonObject e = minds.streams.get(d.seq);
+        if (e != null && !e.get("stream").getAsString().equals("mind/" + m.name)) e = null;
         JsonObject o = new JsonObject();
         o.addProperty("kind", d.kind);
         o.addProperty("mind", m.name);
         o.addProperty("delivery", d.id);
         if (e != null) {
-            o.add("source", e.get("source").deepCopy());
+            o.add("source", e.get("source"));
             if (e.has("via")) o.add("via", e.get("via"));
             // As they spoke, so also on a redelivery: it says what "here" and "this" in the text were.
-            for (String k : Minds.PLACE) if (e.has(k)) o.add(k, e.get(k).deepCopy());
+            for (String k : Minds.PLACE) if (e.has(k)) o.add(k, e.get(k));
             // What touched the person when the line came; after a restart it may be stale, so a redelivery leaves it out.
             if (e.has("touching") && !d.redelivered) o.add("touching", e.get("touching"));
             // Which of the mind's lent powers the speaker lacks (#618): kept on a redelivery, a warning is never dropped.
@@ -339,7 +337,7 @@ public final class Host {
                     if (until <= 0 && global != null && global.reason.equals(l.reason)) until = global.until;
                 }
                 for (Mind.Delivery d : m.inbox.values()) {
-                    if (d.person == null || !"line".equals(d.kind)) continue;
+                    if (!d.line()) continue;
                     if (why != null) all.add(new Held(d.seq, d.person, why, until));
                     if (!d.person.equals(person)) continue;
                     any = true;
@@ -422,7 +420,7 @@ public final class Host {
                 Mind.Delivery d = m.inbox.remove(delivery);
                 if (d == null) continue;
                 if (d.item > 0) sent.remove(d.item);
-                if ("line".equals(d.kind) && d.person != null) {
+                if (d.line()) {
                     // One person's lines (the host gathers by person); another's line in the list is answered on its own.
                     if (person != null && !person.equals(d.person)) {
                         if (d.effects.isEmpty() && !d.spokenTo && d.personName != null) minds.told.unanswered(d.person);
@@ -455,7 +453,7 @@ public final class Host {
     /**
      * {@code host.report}: the mind's live tasks (the full set), what it spent since the last report (USD), and whether
      * it is busy (a turn runs or a background task lives). Work goes on as whom it acts for until the
-     * host says the mind is idle (P1): a background task keeps the authority of the turn that started it.
+     * host says the mind is idle: a background task keeps the authority of the turn that started it.
      */
     public void report(String mind, JsonArray tasks, double spendUsd, boolean busy) throws RpcException {
         seen();
@@ -465,12 +463,12 @@ public final class Host {
             minds.busy(m, busy || !tasks.isEmpty());
             if (spendUsd > 0) {
                 m.spendUsd += spendUsd;
-                // Rolls up the tree (C2): the mind's own root, and the scope it was opened in (the game it serves).
+                // Rolls up the tree: the mind's own root, and the scope it was opened in (the game it serves).
                 minds.scopes.spend(m.root(), spendUsd);
                 if (m.scope != null) minds.scopes.spend(m.scope, spendUsd);
             }
             // A busy report says a turn or task runs: whatever held the mind has passed, unless the host named a later
-            // end. An idle report (after a turn the provider refused, the minute's egress) lifts nothing (game 08.12).
+            // end. An idle report (after a turn the provider refused, the minute's egress) lifts nothing.
             Limit l = limits.get(mind);
             if (busy && l != null && l.until <= minds.clock.getAsLong()) limits.remove(mind);
             held(m);
@@ -513,7 +511,7 @@ public final class Host {
 
     /**
      * As {@link #limit(String, String, String)}, with {@code until}: when the host knows the hold lifts (the provider's
-     * reset, the hourly budget's free time; epoch ms, 0: unknown). The hold then lasts until that time (game 08.12: a
+     * reset, the hourly budget's free time; epoch ms, 0: unknown). The hold then lasts until that time (a
      * weekly model limit was cleared by the host's next report and the owner read "thinking…" for minutes), and the
      * people whose lines wait are told how long ({@code Status}).
      */
@@ -535,23 +533,15 @@ public final class Host {
                 limits.put(key, new Limit(reason, now, ends));
             }
         }
-        if (cleared) {
-            JsonObject e = new JsonObject();
-            e.addProperty("type", "limit");
-            e.addProperty("reason", reason);
-            e.addProperty("cleared", true);
-            if (mind != null) e.addProperty("mind", mind);
-            minds.streams.append("system", new Streams.Source("agent", minds.hostAgent()), e);
-            return;
-        }
         JsonObject e = new JsonObject();
         e.addProperty("type", "limit");
         e.addProperty("reason", reason);
+        if (cleared) e.addProperty("cleared", true);
         if (mind != null) e.addProperty("mind", mind);
-        if (detail != null) e.addProperty("detail", detail);
-        if (ends > 0) e.addProperty("until", ends);
+        if (!cleared && detail != null) e.addProperty("detail", detail);
+        if (!cleared && ends > 0) e.addProperty("until", ends);
         minds.streams.append("system", new Streams.Source("agent", minds.hostAgent()), e);
-        minds.told.limits();
+        if (!cleared) minds.told.limits();
     }
 
     // ---- persistence ----

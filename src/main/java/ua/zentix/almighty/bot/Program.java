@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -26,20 +27,18 @@ final class Program {
     volatile boolean detached;
 
     /** The player whose request gave this program (the call's ticket), or null when the agent acted on its own. */
-    final java.util.UUID requester;
-    /** The agent whose call gave this program ({@code internal} for scripts and rules): its work is that agent's (E3.6). */
-    String agent = "internal";
+    final UUID requester;
+    /** The agent whose call gave this program ({@code internal} for scripts and rules): its work is that agent's. */
+    final String agent;
     /** The scope it joined ({@code scope/Scopes}): a stop of it cancels the program, a pause holds it in place. */
-    String scope;
+    final String scope;
 
-    Program(long id, List<Steps.Step> steps) {
-        this(id, steps, null);
-    }
-
-    Program(long id, List<Steps.Step> steps, java.util.UUID requester) {
+    Program(long id, List<Steps.Step> steps, UUID requester, String agent, String scope) {
         this.id = id;
         this.steps = steps;
         this.requester = requester;
+        this.agent = agent;
+        this.scope = scope;
     }
 
     CompletableFuture<JsonObject> done() {
@@ -84,7 +83,7 @@ final class Program {
             try {
                 steps.get(index).cancel(bot, bot.player());
             } catch (RuntimeException e) {
-                // Also removed during bot disconnection, when an error would crash the server tick; cancelAll releases the keys.
+                // Also removed during bot disconnection, when an error would crash the server tick; its channel is closed, so no key matters any more.
                 error = why + " (the step failed to release what it held: " + e + ")";
                 state = "cancelled";
                 return;

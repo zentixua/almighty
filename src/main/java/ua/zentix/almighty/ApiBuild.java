@@ -35,7 +35,7 @@ final class ApiBuild {
         CellReader cells = new CellReader(level, limited, lifted);
         BuildPlan<Cell> plan = ContentLimits.collect(() -> BuildPlan.parse(a.array("ops"), cells, Mc.minBuildHeight(level),
                 Mc.maxBuildHeight(level) - 1, GmConfig.BUILD_MAX_BLOCKS.get())).within(lifted);
-        // Below the owner, what block data carries and explosives (G65) are charged per placed block: the plan is walked
+        // Below the owner, what block data carries and explosives are charged per placed block: the plan is walked
         // for them, only where it has any.
         ContentLimits.Amounts held = ContentLimits.Amounts.NONE;
         long explosives = 0;
@@ -102,28 +102,28 @@ final class ApiBuild {
         java.util.UUID requester = a.caller().requester();
         ContentLimits.Amounts takes = new ContentLimits.Amounts(read.carried().items(), plan.size(), read.carried().summons());
         return gm.submit(() -> {
-            // Claims (plan 4.7): below owner, as the requester (or a stranger, unasked), on the server thread.
+            // Claims: below owner, as the requester (or a stranger, unasked), on the server thread.
             if (limited) {
-                String claimed = gm.claimRefusal(ua.zentix.almighty.policy.Gate.subject(buildRights), requester, level, b[0], b[2], b[3], b[5]);
+                String claimed = gm.claimRights().refusal(ua.zentix.almighty.policy.Gate.subject(buildRights), requester, level, b[0], b[2], b[3], b[5]);
                 if (claimed != null) throw ContentLimits.refusal(ContentLimits.CLAIMS, "Not built: " + claimed);
-                // G117: a plan that fills another player's feet or head with what kills them is harm undo cannot bring
-                // back (G114's test, shared with setblock, fill and clone): the owner's to decide.
+                // A plan that fills another player's feet or head with what kills them is harm undo cannot bring
+                // back (shared with setblock, fill and clone): the owner's to decide.
                 if (cells.any(Cell::kills)) {
                     // The look costs a walk of the operations per player, on this thread: never for a plan the quota refuses.
-                    gm.gate().affords(a.caller().name(), requester, takes, explosiveBlocks, 0);
+                    gm.charges().affords(a.caller().name(), requester, takes, explosiveBlocks, 0);
                     int[] lo = {b[0], b[1], b[2]}, hi = {b[3], b[4], b[5]};
                     java.util.Set<Long> stand = new java.util.HashSet<>();
-                    ua.zentix.almighty.policy.effect.EffectReader.buried(level, requester, gm.bots()::isBotName, lo, hi, q -> stand.add(q.asLong()));
+                    ua.zentix.almighty.policy.effect.Hazards.buried(level, requester, gm.bots()::isBotName, lo, hi, q -> stand.add(q.asLong()));
                     if (!stand.isEmpty()) {
                         // The last op at each such position decides (a room carved out of a fill leaves air), one look per
-                        // op and position, never a walk of the plan on the server thread (review of #537).
+                        // op and position, never a walk of the plan on the server thread.
                         java.util.Set<Long> fills = new java.util.HashSet<>();
                         for (long k : stand) {
                             net.minecraft.core.BlockPos q = net.minecraft.core.BlockPos.of(k);
                             BuildPlan.Placement<Cell> at = plan.finalAt(q.getX(), q.getY(), q.getZ());
                             if (at != null && at.block.kills() && (!at.keep || level.getBlockState(q).isAir())) fills.add(k);
                         }
-                        var hit = ua.zentix.almighty.policy.effect.EffectReader.buried(level, requester, gm.bots()::isBotName, lo, hi,
+                        var hit = ua.zentix.almighty.policy.effect.Hazards.buried(level, requester, gm.bots()::isBotName, lo, hi,
                                 q -> fills.contains(q.asLong()));
                         if (!hit.isEmpty()) {
                             throw new RpcException(403, "policy", "Not built: it would bury or burn " + String.join(", ", hit.values())
@@ -131,7 +131,7 @@ final class ApiBuild {
                         }
                     }
                 }
-                // G66: decided by kind (blocks; world.explosive for TNT, G65) where it builds, as a command's fill is.
+                // Decided by kind (blocks; world.explosive for TNT) where it builds, as a command's fill is.
                 gm.effectDecisions().decideBuild(buildRights, a.raw(), level, read.effect());
                 // Principle 5: fire, a fluid or an explosive it places spreads, flows or explodes on later ticks, which
                 // undo cannot take back (a command placing them asks the same row, Effect.spreads): an owner decides first.
@@ -146,11 +146,11 @@ final class ApiBuild {
                 ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
                 if (c != null) c.unrestorable();
             }
-            // Box hold (VISION V22): another request's running or recent work in this box refuses it as busy.
+            // Box hold: another request's running or recent work in this box refuses it as busy.
             gm.consistency().claim(a.caller(), a.raw(), !limited, List.of(new ua.zentix.almighty.world.Consistency.Box("build",
                     Dims.id(level), new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]})));
             // Charged only once nothing refuses it (a busy box charges nothing).
-            if (limited) gm.gate().charge(a.caller().name(), requester, takes, explosiveBlocks, 0);
+            if (limited) gm.charges().charge(a.caller().name(), requester, takes, explosiveBlocks, 0);
             return BuildJob.build(level, gm.areas(), plan, cells.saves(), cells.entities());
         }, Api.waitSeconds(a));
     }

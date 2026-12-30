@@ -1,6 +1,5 @@
 package ua.zentix.almighty.gametest;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
@@ -14,13 +13,13 @@ import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.mcp.signin.SignInCommand;
-import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Confirmations;
 import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.policy.Policy;
 import ua.zentix.almighty.policy.Setup;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
@@ -28,9 +27,11 @@ import java.util.concurrent.CompletionException;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
- * Setup by conversation (feedback F16) on the live server: the approve reply and every request carry the setup hint
+ * Setup by conversation on the live server: the approve reply and every request carry the setup hint
  * until the owner answers; a profile that grants waits for the owner's click on the server's own summary (twice on a
  * server that verifies nobody), one that narrows and the house norms apply at once; a single-player host is the
  * owner and is asked nothing; a LAN world asks its host once, at the first guest.
@@ -41,22 +42,6 @@ public final class GmSetupGameTests {
     private GmSetupGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
-        }
-        throw new GameTestAssertException("no /gm event for " + Mc.name(p.getGameProfile()));
-    }
 
     /** The 202 of a call, or a failure if it ran. */
     private static RpcException waits(GmServer gm, String method, JsonObject p) {
@@ -124,7 +109,7 @@ public final class GmSetupGameTests {
             check(page.has("setup"), "the hint beside each request until setup is done: " + page.keySet());
             Setup.write(gm.profiles().worldToml(), new Setup.World("survival-friends", false, false));
             gm.profiles().reread();
-            check(SignInCommand.setupHint(gm).isEmpty() && gm.setup() == null, "done: no hint");
+            check(SignInCommand.setupHint(gm).isEmpty() && gm.setup().pending() == null, "done: no hint");
         });
         h.succeed();
     }
@@ -146,6 +131,38 @@ public final class GmSetupGameTests {
         h.succeed();
     }
 
+    /** A broken copy of the profile in use leaves the owner alone acting, so mending or removing it grants: the owner's click, as for any wider profile. */
+    @GameTest(template = "floor", batch = "gm_setup_broken_copy")
+    public static void mendingABrokenCopyWaitsForTheOwner(GameTestHelper h) throws Exception {
+        withOwner(h, FRIENDS, (gm, owner, t) -> {
+            String name = ua.zentix.almighty.policy.Profiles.DEFAULT;
+            Path copy = gm.profiles().ownerDir().resolve(name + ".toml");
+            String good;
+            try (var in = GmSetupGameTests.class.getResourceAsStream("/data/almighty/almighty/profiles/" + name + ".toml")) {
+                good = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+            Files.createDirectories(copy.getParent());
+            try {
+                Files.writeString(copy, "version = 2\n");
+                gm.profiles().reread();
+                check(gm.profile().name().equals("locked"), "never the template under it: " + gm.profile().name());
+                JsonObject p = params("{\"action\":\"write\",\"path\":\"profiles/%s.toml\",\"text\":\"\",\"for\":\"%s\"}", name, t);
+                check(waits(gm, "file", p).status() == 202, "removing it brings the template's rights back");
+                p.addProperty("text", good);
+                RpcException e = waits(gm, "file", p);
+                check(e.status() == 202 && Files.readString(copy).equals("version = 2\n"), "nothing written before the click: " + e.getMessage());
+                Confirmations.Pending asked = gm.decisions().confirmations().get(e.details().get("id").getAsString());
+                check(gm.decisions().decide(asked.nonce(), owner, true).decided(), "the owner applies it");
+                gm.profiles().reread();
+                check(gm.profile().name().equals(name) && gm.profile().source().equals("config"), "mended after the click: " + gm.profile().name());
+            } finally {
+                Files.deleteIfExists(copy);
+                gm.profiles().reread();
+            }
+        });
+        h.succeed();
+    }
+
     @GameTest(template = "floor", batch = "gm_setup_restrict")
     public static void restrictAppliesAtOnce(GameTestHelper h) throws Exception {
         withOwner(h, FRIENDS, (gm, owner, t) -> {
@@ -155,7 +172,7 @@ public final class GmSetupGameTests {
             JsonObject r = gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"survival-friends\\\"\",\"for\":\"%s\"}", t))
                     .join().getAsJsonObject();
             check(r.get("how").getAsString().contains("only restricts") && profileOnDisk(gm).equals("survival-friends"), "narrowing at once: " + r);
-            check(gm.setup() == null, "the owner chose: setup done");
+            check(gm.setup().pending() == null, "the owner chose: setup done");
         });
         h.succeed();
     }
@@ -213,11 +230,11 @@ public final class GmSetupGameTests {
             JsonObject r = gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"norms.md\",\"text\":\"Survival with three friends, small pranks are fine.\",\"for\":\"%s\"}", t))
                     .join().getAsJsonObject();
             check(gm.norms().text().startsWith("Survival with three friends"), "norms at once: " + gm.norms().text());
-            // G45: norms choose no rights, so setup stays open and the answer says the profile is still to choose.
-            check(gm.setup() != null && r.has("setup") && r.get("setup").getAsString().contains("world.toml"), "setup still open after norms: " + r);
+            // Norms choose no rights, so setup stays open and the answer says the profile is still to choose.
+            check(gm.setup().pending() != null && r.has("setup") && r.get("setup").getAsString().contains("world.toml"), "setup still open after norms: " + r);
             check(profileOnDisk(gm).equals("survival-friends"), "the profile stays");
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"survival-friends\\\"\",\"for\":\"%s\"}", t)).join();
-            check(gm.setup() == null, "keeping the same profile is the choice: setup done");
+            check(gm.setup().pending() == null, "keeping the same profile is the choice: setup done");
         });
         h.succeed();
     }
@@ -230,7 +247,7 @@ public final class GmSetupGameTests {
             check(e.status() == 403 || e.status() == 202, "a guest's summon does not just run: " + e.status());
             Setup.write(gm.profiles().worldToml(), new Setup.World("singleplayer", false, false));
             gm.profiles().reread();
-            check(gm.profile().name().equals("singleplayer") && gm.setup() == null, "singleplayer: no setup to do");
+            check(gm.profile().name().equals("singleplayer") && gm.setup().pending() == null, "singleplayer: no setup to do");
             Nodes.host(owner.getUUID());
             String t2 = ticket(h, gm, owner, "summon a pig");
             var r = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"summon pig ~ ~ ~\"],\"for\":\"%s\"}", t2)).join();
@@ -246,11 +263,11 @@ public final class GmSetupGameTests {
             ServerPlayer second = player(h, "lan-second", UUID.randomUUID());
             try {
                 long seen = gm.streams().last();
-                gm.lanGuest(guest, host.getUUID(), false);
-                gm.lanGuest(host, host.getUUID(), true);
+                gm.setup().lanGuest(guest, host.getUUID(), false);
+                gm.setup().lanGuest(host, host.getUUID(), true);
                 check(gm.streams().read(seen, 100, 0).getAsJsonArray("events").isEmpty(), "not on LAN, or the host: nothing");
-                gm.lanGuest(guest, host.getUUID(), true);
-                gm.lanGuest(second, host.getUUID(), true);
+                gm.setup().lanGuest(guest, host.getUUID(), true);
+                gm.setup().lanGuest(second, host.getUUID(), true);
                 var events = gm.streams().read(seen, 100, 0).getAsJsonArray("events");
                 check(events.size() == 1, "asked once per world: " + events);
                 JsonObject ev = events.get(0).getAsJsonObject();
@@ -294,16 +311,4 @@ public final class GmSetupGameTests {
             throw e;
         }
     }
-
-    /**
-     * Refused or asked (202) on today's rules (a member: level 0; that night ENOT was a builder, and was asked): a
-     * question is cancelled at once, as by a player who moved on (at most 3 questions wait per player).
-     */
-    private static void askedAndCancelled(GmServer gm, ServerPlayer requester, Object answer, String what) {
-        check(answer instanceof RpcException e && (e.status() == 202 || e.status() == 403), what + " refused or asked on today's rules: " + answer);
-        if (((RpcException) answer).status() != 202) return;
-        Confirmations.Pending p = gm.decisions().confirmations().get(((RpcException) answer).details().get("id").getAsString());
-        gm.decisions().decide(p.nonce(), requester, false);
-    }
-
 }

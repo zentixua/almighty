@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/** E6.6: the game port tells HTTP from Minecraft by its first bytes; only pack paths are ours; the document round-trips. */
+/** The game port tells HTTP from Minecraft by its first bytes; only pack paths are ours; the document round-trips. */
 class PackHostTest {
     private static ByteBuf bytes(int... b) {
         ByteBuf buf = Unpooled.buffer();

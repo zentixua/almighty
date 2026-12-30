@@ -26,7 +26,7 @@ public final class ScopePaths {
 
     /**
      * Whether what joined {@code path} is mind {@code mind}'s own (its scope root is {@code mind:<mind>}): a mind's work
-     * is its own whoever it was made for (06.12 session B1, B9: rules, jobs, changes).
+     * is its own whoever it was made for (rules, jobs, changes).
      */
     public static boolean ofMind(String path, String mind) {
         return path != null && mind != null && root(path).equals("mind:" + mind);
@@ -47,7 +47,7 @@ public final class ScopePaths {
 
     /** Whether {@code path} is {@code scope} or lies below it. Null is in no scope. */
     public static boolean within(String path, String scope) {
-        return path != null && (path.equals(scope) || path.startsWith(scope + "/"));
+        return path != null && path.startsWith(scope) && (path.length() == scope.length() || path.charAt(scope.length()) == '/');
     }
 
     public static boolean isRoot(String path) {

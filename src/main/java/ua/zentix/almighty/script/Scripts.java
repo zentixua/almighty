@@ -5,6 +5,10 @@ import groovy.lang.GroovyClassLoader;
 import groovy.lang.GroovyCodeSource;
 import groovy.lang.Script;
 import groovy.transform.ConditionalInterrupt;
+import com.mojang.logging.LogUtils;
+import net.minecraft.server.ServerScoreboard;
+import net.minecraft.server.dedicated.DedicatedServer;
+import net.minecraft.server.players.PlayerList;
 import org.codehaus.groovy.ast.ClassHelper;
 import org.codehaus.groovy.ast.Parameter;
 import org.codehaus.groovy.ast.VariableScope;
@@ -18,11 +22,14 @@ import org.codehaus.groovy.control.customizers.ASTTransformationCustomizer;
 import org.codehaus.groovy.control.customizers.ImportCustomizer;
 import org.codehaus.groovy.runtime.InvokerHelper;
 import org.codehaus.groovy.runtime.InvokerInvocationException;
+import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.work.CpuTime;
 
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.Writer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeoutException;
@@ -40,6 +47,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * and its classes unload after {@link Compiled#close}.
  */
 public final class Scripts {
+    /** Maximum script text size (one-shot and rule). */
+    public static final int MAX_SCRIPT = 64 * 1024;
     /** Maximum {@code println} output; truncate anything beyond it. */
     static final int MAX_OUTPUT = 64 * 1024;
     private static final AtomicLong NEXT = new AtomicLong(1);
@@ -89,11 +98,12 @@ public final class Scripts {
             "net.minecraft.world.level.block.state.BlockState", "net.minecraft.world.phys.AABB", "net.minecraft.world.phys.Vec3",
     };
 
-    static {
-        ScriptMetaClasses.install();
-    }
-
     private Scripts() {}
+
+    /** The refusal while the owner has scripts turned off. */
+    public static RpcException disabled() {
+        return RpcException.unavailable("Scripts are disabled: scripts.enabled = false in " + ua.zentix.almighty.policy.ConfigFiles.SETTINGS_WHERE);
+    }
 
     /** Compiled script: a class in its own loader, a deadline for one run and the guard it passed. */
     public record Compiled(Class<? extends Script> type, GroovyClassLoader loader, String file, long timeoutMs, ScriptGuard guard) implements AutoCloseable {
@@ -177,20 +187,64 @@ public final class Scripts {
         return instance;
     }
 
+    private static volatile boolean ready;
+
+    /**
+     * Before the first compile: Groovy reads what nearly every script touches and runs once, as a rule on a bridge thread (a server with
+     * saved scripts compiles them as it starts). Left to the first
+     * {@code gm.sync} after a start, that held the server thread for some 200 ms, and the block was cut at its cap.
+     */
+    private static synchronized void ready() {
+        if (ready) return;
+        ScriptMetaClasses.install();
+        for (Class<?> c : List.of(DedicatedServer.class, PlayerList.class, ServerScoreboard.class, String.class, Integer.class, ArrayList.class)) read(c);
+        for (String name : IMPORTS) {
+            try {
+                read(Class.forName(name, false, Scripts.class.getClassLoader()));
+            } catch (ClassNotFoundException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        ready = true;
+        // The rest is Groovy's own way through a loop, a closure and a call, which its first run loads.
+        try (Compiled first = parse(Scripts.class.getClassLoader(), "first", "int n = 0; for (i in 0..2) n += [i].collect { it + 1 }.size()\n\"${new BlockPos(n, 0, 0).above().y}\"",
+                1000, new ScriptGuard())) {
+            Result r = run(first, Map.of());
+            if (!r.ok()) LogUtils.getLogger().warn("Almighty: Groovy was not made ready ({}): the first script is slow", r.message());
+        }
+    }
+
+    private static void read(Class<?> c) {
+        try {
+            InvokerHelper.getMetaClass(c);
+        } catch (RuntimeException | Error e) {
+            // The run that needs it says so (Mixin answers some lookups with a plain Error); the JVM's trouble goes on.
+            if (e instanceof VirtualMachineError) throw e;
+        }
+    }
+
     /** The one way script text becomes a class. */
     @SuppressWarnings("unchecked")
     private static Compiled parse(ClassLoader parent, String name, String code, long timeoutMs, ScriptGuard guard) {
+        if (!ready) ready();
         CompilerConfiguration config = new CompilerConfiguration();
         config.setScriptBaseClass(ScriptBase.class.getName());
+        // Call sites that link by themselves: Groovy's invokedynamic ones settle after thousands of calls each, which a script that
+        // runs once or a rule fired now and then never reaches, and are several times slower until then (Groovy 6 has these in a
+        // module of its own, groovy-callsite).
+        config.setOptimizationOptions(Map.of(CompilerConfiguration.INVOKEDYNAMIC, false));
         ImportCustomizer imports = new ImportCustomizer();
         imports.addImports(IMPORTS);
-        // Accident guard (plan 4.11, E2.9): calls known to crash or freeze the server are refused from the parse.
+        // Accident guard: calls known to crash or freeze the server are refused from the parse.
         config.addCompilationCustomizers(guard, imports, new ASTTransformationCustomizer(
                 Map.of("value", expiredCondition(), "thrown", TimeoutException.class), ConditionalInterrupt.class));
         GroovyClassLoader loader = new GroovyClassLoader(parent, config);
         String file = name + "_" + NEXT.getAndIncrement() + ".groovy";
         try {
-            return new Compiled(loader.parseClass(new GroovyCodeSource(code, file, "/groovy/almighty")), loader, file, timeoutMs, guard);
+            Class<? extends Script> type = loader.parseClass(new GroovyCodeSource(code, file, "/groovy/almighty"));
+            // What Groovy reads of the script and its closures before their first call, here and not on the server thread.
+            for (Class<?> c : loader.getLoadedClasses()) read(c);
+            return new Compiled(type, loader, file, timeoutMs, guard);
         } catch (CompilationFailedException e) {
             closeQuietly(loader);
             throw e;

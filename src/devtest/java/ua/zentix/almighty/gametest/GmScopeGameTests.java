@@ -29,9 +29,13 @@ import java.util.concurrent.atomic.AtomicReference;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.loadNow;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
+import static ua.zentix.almighty.gametest.GmGameTests.at;
 
 /**
- * The ownership tree (gm-sessions C2, the scope tool's description): a stop removes the subtree's rule, job, bot and
+ * The ownership tree (the scope tool's description): a stop removes the subtree's rule, job, bot and
  * area in one tick and leaves a sibling's; a call already in flight in a stopped scope places nothing; a pause freezes a
  * rule and a job until resume; a scope's undo reverts only its own changes; a person's {@code /gm stop} stops the
  * scopes that serve them and no one else's. Each test acts as its own agent: an agent's current scope is
@@ -45,10 +49,6 @@ public final class GmScopeGameTests {
     private static final Agents AGENTS = Agents.of(Map.of("scope-a", "a".repeat(32), "scope-f", "f".repeat(32), "scope-p", "p".repeat(32),
             "scope-u", "u".repeat(32), "scope-i", "i".repeat(32), "gm", "g".repeat(32)));
 
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
     private static CompletableFuture<JsonElement> as(GmServer gm, Caller c, String method, String json, Object... args) {
         try {
             return gm.dispatch().invoke(c, method, params(json, args));
@@ -59,20 +59,6 @@ public final class GmScopeGameTests {
 
     private static JsonObject now(CompletableFuture<JsonElement> f) {
         return GmGameTests.now(f).getAsJsonObject();
-    }
-
-    private static String at(GameTestHelper h, int x, int y, int z) {
-        BlockPos p = h.absolutePos(new BlockPos(x, y, z));
-        return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
-    }
-
-    private static void loadNow(GameTestHelper h, int x1, int z1, int x2, int z2) {
-        BlockPos a = h.absolutePos(new BlockPos(x1, 0, z1)), b = h.absolutePos(new BlockPos(x2, 0, z2));
-        for (int cx = (Math.min(a.getX(), b.getX()) >> 4) - 1; cx <= (Math.max(a.getX(), b.getX()) >> 4) + 1; cx++) {
-            for (int cz = (Math.min(a.getZ(), b.getZ()) >> 4) - 1; cz <= (Math.max(a.getZ(), b.getZ()) >> 4) + 1; cz++) {
-                h.getLevel().getChunk(cx, cz);
-            }
-        }
     }
 
     /** The newest build job of {@code agent}. */
@@ -181,7 +167,7 @@ public final class GmScopeGameTests {
     }
 
     /**
-     * Game 07.12: a call's own {@code scope} (a mind's host sets it per subagent) is where it acts. Two concurrent builds
+     * A call's own {@code scope} (a mind's host sets it per subagent) is where it acts. Two concurrent builds
      * in w/a and w/b each carry their own scope, a rule and a script job started in a join a, the script's own
      * {@code gm.call}s act in a too, and the principal's current scope never moves. {@code scope stop} of a cancels a's
      * build and removes a's rules in that tick while b's build runs on; a's later calls with effects are refused 409.
@@ -480,7 +466,7 @@ public final class GmScopeGameTests {
 
     /**
      * "A person's /gm stop stops every scope that serves them": Alex's companion's build stops and its next call meets
-     * the fence until the host confirms the companion read the stop (C5: Alex speaking again does not lift it before);
+     * the fence until the host confirms the companion read the stop (Alex speaking again does not lift it before);
      * Bob's companion goes on.
      */
     @GameTest(template = "floor", batch = "gm_scope_gmstop", timeoutTicks = 200, skyAccess = true)
@@ -545,19 +531,6 @@ public final class GmScopeGameTests {
             h.getLevel().getServer().getPlayerList().remove(bob);
         }
         h.succeed();
-    }
-
-    /** A /gm line's ticket, as the agent reads it from player/<p>. */
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
-        }
-        throw new GameTestAssertException("no /gm event");
     }
 
     /**

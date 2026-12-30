@@ -28,9 +28,11 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
   has no public certificate builder): owners put a reverse proxy or tunnel in front, or bring a certificate.
   `bridge.integrated` starts the bridge on single-player/LAN worlds, loopback only.
 
-- `bridge/`: Java's own HTTP (`com.sun.net.httpserver`): `POST /rpc` `{"method", "params"}` → `{"ok": true, "result"}`
+- `bridge/`: Java's own HTTP (`com.sun.net.httpserver`), with `sun.net.httpserver.nodelay` set (on Java 21 each answer
+  otherwise waits 40 ms for the client's acknowledgement; the JDK reads it once, so another mod's earlier server keeps the
+  wait): `POST /rpc` `{"method", "params"}` → `{"ok": true, "result"}`
   or `{"ok": false, "error": {code, message}}`. Threads: a 4-thread accept pool checks the request and hands it to one
-  of three bounded pools (`bridge/Lanes`, `Api.LANES`; VISION V21, E1): calls (8 threads; every pool's threads and queue are owner defaults in `[bridge]`, E8.5), waits for jobs and answers
+  of three bounded pools (`bridge/Lanes`, `Methods.LANES`; VISION V21, E1): calls (8 threads; every pool's threads and queue are owner defaults in `[bridge]`, E8.5), waits for jobs and answers
   (64: `command` (its searches and settled settings), `build`, `map`, `look`, `see`, `undo`, `area.prepare`, `bot.act`, `bot.spawn`, `job`, `pending`)
   and parked polls (128: `events`, `host.poll`), so standing polls never starve a build's wait (`BridgeTest.pollersCannotStarveJobWaits`);
   threads start on demand; a full queue (64; feed polls 128, so an event re-sending every standing poll at once fits) → 503 `busy`; jobs waiting or running are bounded per worker (32, `Jobs.MAX_PER_WORKER`) and per agent (256); `status` has `bridge` (`Bridge.saturation`: per pool
@@ -38,7 +40,8 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
   (stop runs on the server thread). A client names its worker with `X-Almighty-Worker` (on `/mcp` also `?worker=`;
   `Caller.worker`, 1–64 of `[A-Za-z0-9._:-]`, else 400): it only keys the call rate. Without it, the call rate is
   keyed by `Caller.scope` (a mind's host stamps each subagent's calls with a scope of its own; game 08.12: one looping
-  worker's script starved its siblings and its own `job cancel`), and `PAUSE_ALLOWS` cleanup counts only under the agent's ceiling.
+  worker's script starved its siblings and its own `job cancel`), a mind's own calls by `mind:<name>`; cleanup (`Methods.Trait.CLEANS`) and the
+  GM host's `host.*` count only under the agent's ceiling (#743).
   Agents (`Agents`): one bearer token per agent; `gm` is `config/almighty/token`, others
   `config/almighty/agents/<name>.token` (32 bytes in hex, permissions 600; never logged or printed), compared in
   constant time; `/almighty agent add|remove`, `revoke` (rotate), `reload`, `agents` (presence). A present `Origin`
@@ -52,9 +55,9 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 
 `status`, `players`, `player {name}`, `entities {center+radius | from/to, type, limit}`,
 `command {commands, pos?, dimension?}`, `function {lines, args?, pos?}`, `say {deliveries: [{to, text | component, style?, as?, buttons?}]}`,
-`map {center+size | from/to [x,z], below?, marks?, image?}`, `look {from, to, look, image?}`, `blocks {from, to, properties?}`,
+`map {center+size | from/to [x,z], below?, image?}`, `look {from, to, look, image?}`, `blocks {from, to, properties?}`,
 `build {ops, override?}`, `jobs`, `job {id, wait?}`, `cancel {id}`, `area.prepare {from, to [x,z], ttl_seconds?, wait?}`,
-`area.release {id}`, `areas`, `events {streams?, after?, wait? ≤50, limit? ≤1000}`,
+`area.release {id}`, `areas`, `events {streams?, after? (without it the latest), wait? ≤50, limit? ≤1000}`,
 `script {code | name, args?, wait? ≤50, timeout_s?, sync_ms? ≤1000}` → its job, ended `{ok, value | error+line, output, ms, calls, change}` or running `{id, state, calls, output}`,
 `rule.add {on, script? | when?+then?, files?, name?, every?, limit?, priority?, budget_ms?, persist? (true | "server" | false), ttl_hours?, claim?, missed?}` → the rule and `kept` (`file` is set only by `RuleFiles`; a call's is dropped), `rule.remove {id | name}`,
 `rules {query?, detail?}`, `event.types {query, limit?}`, `bots`, `bot {name, after?}`,
@@ -94,13 +97,15 @@ add a separate tool only if it really prevents errors. `from`/`to` are `start`/`
 
 Results (06.12 P4, Anthropic's "Writing effective tools for agents"): a plain summary line (`mcp/Brief`), then the
 result as compact JSON (no indentation), within its method's budget (`mcp/ResultBudget`: 20,000 characters by
-default; `blocks` 60,000, `file`, `events` and `rules` 30,000; at most 80,000, under Claude Code's 25,000-token
+default; `blocks` 60,000, `file` and `rules` 30,000, `events` 12,000, `jobs` 3,000; at most 80,000, under Claude Code's 25,000-token
 cut; a `file` read comes whole, up to `WHOLE_FILE`, since it is needed whole to write back; a longer one comes as its first part without a version, read on by `offset`; a longer datapack comes as the list of its files, read one by one). The tools that may answer over 50,000 characters
 (`view`, `file`) declare it in `tools/list` (`_meta`, `anthropic/maxResultSizeChars`): without that Claude Code saves
 the result to a file and shows its first 2 KB. The declared size also replaces the client's token cut for these two tools, so the
 mod's own bounds are all that protects the context there. Past its budget the result keeps its shape: the largest array keeps its leading items (the largest string is cut where
 no array is), the object says `truncated {cut, rest}` and a plain line after the JSON names the call that reads the
-rest; a cut `events` page moves `next` to its last kept event, and the summary line is made from the kept result. `status` is concise by default (players, tick rate, measured tps
+rest; a cut `events` page moves `next` to its last kept event (read without `after` it is the latest events and loses its oldest),
+events say who their player is once per type and player, and the summary line is made from the kept result (a list's from the whole list); a line to the game
+master that a page of the latest events leaves out is named (`earlier_lines_after`) and not counted as read. `status` is concise by default (players, tick rate, measured tps
 and mspt, the caller's work and guards, who it is and whose rights it carries, `reply_privately`, and only when
 present a setup to finish, connection problems or profile errors); `detail: true` or a list of `world, work, rights, connection,
 norms, profile, style, setup, voice, bridge, friction` adds sections (`ApiDetail`). `job {id}` leaves out what the

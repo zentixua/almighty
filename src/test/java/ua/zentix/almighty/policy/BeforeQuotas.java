@@ -10,7 +10,7 @@ import java.util.function.LongSupplier;
 
 /**
  * The quota charge before the rights table decided it (frozen for {@link RightsTableDiffTest}'s oracle,
- * {@link BeforeTable}): per-player quotas over a sliding hour (plan 4.3 {@code almighty.quota.<counter>}): how much one player's requests
+ * {@link BeforeTable}): per-player quotas over a sliding hour ({@code almighty.quota.<counter>}): how much one player's requests
  * may take. Charged before the work runs; a request over the quota is refused (429) and nothing is charged.
  * Thread-safe.
  */
@@ -33,7 +33,7 @@ final class BeforeQuotas {
 
     /**
      * One counter's share of a call: {@code amount} against {@code limit} over a sliding {@code windowMs}; {@code limit}
-     * true for the owner's limits (F9: 429 {@code limit}, "N in 10 minutes is this server's limit") rather than an
+     * true for the owner's limits (429 {@code limit}, "N in 10 minutes is this server's limit") rather than an
      * hourly quota.
      */
     public record Charge(String counter, long amount, long perHour, long windowMs, boolean ownerLimit) {

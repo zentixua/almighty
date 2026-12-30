@@ -35,8 +35,13 @@ final class ScriptMetaClasses extends MetaClassRegistry.MetaClassCreationHandle 
         this.before = before;
     }
 
-    static void install() {
+    /**
+     * With the first compile, not as a class is loaded: a logger that prints a stack trace loads the classes in it by name, from
+     * whatever loader answers, and a second copy of ours would take the place of the one in use.
+     */
+    static synchronized void install() {
         MetaClassRegistry registry = GroovySystem.getMetaClassRegistry();
+        if (registry.getMetaClassCreationHandler() instanceof ScriptMetaClasses) return;
         registry.setMetaClassCreationHandle(new ScriptMetaClasses(registry.getMetaClassCreationHandler()));
     }
 
@@ -150,6 +155,13 @@ final class ScriptMetaClasses extends MetaClassRegistry.MetaClassCreationHandle 
                 // Below a class Java cannot list, which says so.
                 unread(e);
             }
+        }
+
+        /** The class it was made for: a call site asks which class its receivers have, and would look for another without end. */
+        @Override
+        @SuppressWarnings("rawtypes")
+        public Class getTheClass() {
+            return type;
         }
 
         /** Whether the class itself is asked while Groovy could only start above it: then only what every class has is known. */

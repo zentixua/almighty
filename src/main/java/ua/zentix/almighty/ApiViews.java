@@ -2,6 +2,7 @@ package ua.zentix.almighty;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -11,14 +12,13 @@ import ua.zentix.almighty.bot.Bot;
 import ua.zentix.almighty.bot.Eye;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.view.BlockCount;
+import ua.zentix.almighty.view.BlockText;
 import ua.zentix.almighty.view.EyeView;
 import ua.zentix.almighty.view.MapView;
 import ua.zentix.almighty.view.View;
 import ua.zentix.almighty.world.Dims;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -45,8 +45,8 @@ final class ApiViews {
         double[] at = a.has("at") ? numbers(a, "at") : null;
         float yaw = (float) a.number("yaw", 0, -360, 360), pitch = (float) a.number("pitch", 0, -90, 90);
         if ((name != null ? 1 : 0) + (uuid != null ? 1 : 0) + (at != null ? 1 : 0) != 1) throw RpcException.badRequest("see: exactly one of name, uuid or at");
-        // A free camera (at) is no one's eyes: without observe.players it lists no players but bots (rights audit M4).
-        // A player's own eyes (observe.self, F3) see around corners and behind them (the 48-block box): other players
+        // A free camera (at) is no one's eyes: without observe.players it lists no players but bots.
+        // A player's own eyes (observe.self) see around corners and behind them (the 48-block box): other players
         // there are observe.players too. A bot's eyes are the agent's own, as before.
         boolean ownEyes = name != null ? !gm.bots().isBotName(name) : uuid != null;
         boolean hide = (at != null || ownEyes) && !Api.seesPlayers(gm, a, at != null ? "players seen from a free camera" : "players seen through a player's eyes");
@@ -60,7 +60,7 @@ final class ApiViews {
                 eye = new Vec3(at[0], at[1], at[2]);
             } else {
                 if (name != null) {
-                    viewer = Mc.playerByName(server, name);
+                    viewer = ua.zentix.almighty.policy.Logins.byName(server, name);
                     if (viewer == null) throw RpcException.notFound("Not online: " + name);
                 } else {
                     UUID id = ua.zentix.almighty.platform.Uuids.parse(uuid);
@@ -96,10 +96,24 @@ final class ApiViews {
         if (!image) return gm.onMain(() -> (JsonObject) look.run()[3]);
         return view(gm, a, () -> {
             Object[] l = look.run();
-            // The picture hides players as the text does (final audit m3: boxes drew every entity).
+            // The picture hides players as the text does (boxes drew every entity).
             return new EyeView((ServerLevel) l[0], (Eye.Camera) l[1], width, height, distance, (Entity) l[2], (JsonObject) l[3],
                     hide ? e -> !(e instanceof ServerPlayer sp) || gm.bots().of(sp) != null : e -> true);
         });
+    }
+
+    /** A box as text ({@link BlockText}), or, where it is too large for that or {@code find} asks for some blocks only, counted as a job ({@link BlockCount}). */
+    static CompletableFuture<JsonElement> blocks(GmServer gm, Args a) throws RpcException {
+        MinecraftServer server = gm.server();
+        int[] from = a.ints("from", 3), to = a.ints("to", 3);
+        boolean properties = a.bool("properties", true);
+        if (!a.has("find") && BlockText.fits(from, to)) return gm.onMain(() -> BlockText.read(Dims.level(server, a), from, to, properties));
+        var wanted = a.has("find") ? BlockCount.wanted(server.registryAccess().lookupOrThrow(Registries.BLOCK), a.strings("find")) : null;
+        int wait = Api.waitSeconds(a);
+        return gm.onMain(() -> {
+            gm.jobs().admit();
+            return gm.await(gm.jobs().submit(new BlockCount(Dims.level(server, a), from, to, wanted)), wait);
+        }).thenCompose(answer -> answer);
     }
 
     static double[] numbers(Args a, String name) throws RpcException {
@@ -146,14 +160,6 @@ final class ApiViews {
             if (sx > MapView.MAX_SIDE || sz > MapView.MAX_SIDE) throw RpcException.badRequest("Map: at most " + MapView.MAX_SIDE + " blocks per side");
         }
         Integer below = a.has("below") ? a.integer("below", -2048, 4096) : null;
-        List<MapView.Mark> marks = new ArrayList<>();
-        if (a.has("marks")) {
-            for (JsonElement e : a.array("marks")) {
-                if (!e.isJsonObject()) throw RpcException.badRequest("marks: objects {label, x, z}");
-                Args mark = new Args(e.getAsJsonObject());
-                marks.add(new MapView.Mark(mark.string("label", "?"), mark.integer("x", -30_000_000, 30_000_000), mark.integer("z", -30_000_000, 30_000_000)));
-            }
-        }
-        return new MapView(level, x0, z0, sx, sz, below, marks);
+        return new MapView(level, x0, z0, sx, sz, below);
     }
 }

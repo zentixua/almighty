@@ -10,6 +10,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.coordinates.Coordinates;
 import net.minecraft.world.phys.Vec3;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.effect.EffectTable;
 import ua.zentix.almighty.world.Dims;
 
 import java.util.ArrayList;
@@ -17,7 +18,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Zones for commands (plan 4.7): a command below owner is checked where it runs and at every coordinate it names,
+ * Zones for commands: a command below owner is checked where it runs and at every coordinate it names,
  * parsed by vanilla's own dispatcher with the source it will run with. A command that changes blocks there
  * ({@code fill}, {@code setblock}, {@code clone}, {@code place}, {@code fillbiome}, block data and loot, {@code execute
  * store … block}) is checked as {@code build} over its whole box. A command that moves where it runs ({@code execute
@@ -42,13 +43,14 @@ public final class CommandZones {
     static final int PLACE_REACH = 128;
 
     /**
-     * One command as vanilla's dispatcher parses it with its source: the literal path (execute's included), whether an
+     * One command as vanilla's dispatcher parses it with its source: its literals (execute's included) and those of the command that
+     * finally runs, whatever runs it ({@code path}: past execute and return run, aliases named by what they stand for), whether an
      * execute modifier moves where it runs, the box it edits blocks in ({@code lo}/{@code hi}, null if it edits none),
      * every coordinate it names, the global setting it changes ({@code global}: null if none) and the box it holds for
-     * its request ({@code hold}: null if none), both read from the effect tables (E8.6, ADR-12). Null as a whole if the
+     * its request ({@code hold}: null if none), both read from the effect tables. Null as a whole if the
      * command does not parse (vanilla refuses it when it runs).
      */
-    public record Shape(List<String> literals, boolean moved, String dim, int[] here, List<int[]> points, int[] lo, int[] hi, String global,
+    public record Shape(List<String> literals, List<String> path, boolean moved, String dim, int[] here, List<int[]> points, int[] lo, int[] hi, String global,
                         int[][] hold) {
         /**
          * Whether the command holds a box known before it runs: its kind holds ({@code "holds"} in the effect tables:
@@ -68,14 +70,15 @@ public final class CommandZones {
     }
 
     /**
-     * The command's shape; {@code table} decides what it holds and whether it is a shared setting (an empty table: neither).
+     * A parsed command's shape, from where its source stands; {@code table} decides what it holds and whether it is a shared
+     * setting (an empty table: neither).
      */
-    public static Shape shape(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command,
-                              ua.zentix.almighty.policy.effect.EffectTable table) {
-        String text = CommandWalk.unslash(command);
+    public static Shape shape(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed,
+                              EffectTable table) {
+        CommandSourceStack source = parsed.getContext().getSource();
+        String text = parsed.getReader().getString();
         Vec3 at = source.getPosition();
         int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
-        ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, source);
         if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return null;
         List<String> literals = new ArrayList<>();
         List<int[]> points = new ArrayList<>();
@@ -129,7 +132,7 @@ public final class CommandZones {
             }
         }
         var conflicts = table.conflicts(path);
-        // A shared setting (the global lane, VISION V22): a command of a lane kind that names a value beyond the
+        // A shared setting (the global lane): a command of a lane kind that names a value beyond the
         // setting's own nodes (gamerule <rule> alone, difficulty alone are queries; queries the tables call read). The
         // setting is named by the text of those nodes, as typed: a rule is a literal on 1.21.1, an argument on 26.x.
         int depth = conflicts.laneDepth();
@@ -147,13 +150,14 @@ public final class CommandZones {
             }
             hold = new int[][]{hl, hh};
         }
-        return new Shape(List.copyOf(literals), moved, Dims.id(source.getLevel()), here, points, lo, hi, global, hold);
+        return new Shape(List.copyOf(literals), List.copyOf(path), moved, Dims.id(source.getLevel()), here, points, lo, hi, global, hold);
     }
 
-    /** Check one command (with or without {@code /}). Unparseable commands pass: vanilla refuses them when they run. */
-    public static void check(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Check check)
+    /** Check one line ({@link CommandWalk#parse}). One that does not parse passes: vanilla refuses it when it runs. */
+    public static void check(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed, Check check)
             throws RpcException {
-        Shape shape = shape(dispatcher, source, command, ua.zentix.almighty.policy.effect.EffectTable.EMPTY);
+        CommandSourceStack source = parsed.getContext().getSource();
+        Shape shape = shape(dispatcher, parsed, EffectTable.EMPTY);
         String dim = Dims.id(source.getLevel());
         Vec3 at = source.getPosition();
         int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};

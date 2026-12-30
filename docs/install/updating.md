@@ -23,6 +23,9 @@ Move a server to a new release of Almighty: the mod, the GM host, the plugin and
   `likes.history/`, and in `files.meta/`, `likes.md.json` and the folder `likes.md.history/`: they become
   `likes-map2.md`, `likes-map2.history/`, `likes-map2.md.json` and `likes-map2.md.history/`. The game master can merge the
   two later. What you leave in a map's folder is not read, and erasing does not reach it.
+- From 1.0.0-alpha.6 or older, undo what you may still want undone before you update: the first start of the new
+  version deletes a world's old undo records, and `undo` then reaches only what is done after it. The world itself, what
+  was built and the audit log stay.
 - Update the mod and the GM host together: the host must come from the same release as the mod. Stop the host
   first (step 1 below), update the mod, then finish the host. From 1.0.0-alpha.4 or older, move the host once
   ([below](#move-the-gm-host-from-100-alpha4)).

@@ -14,14 +14,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Policy and norms edits by asking (feedback F11): the house norms keep every earlier text, and undo walks back one
+ * Policy and norms edits by asking: the house norms keep every earlier text, and undo walks back one
  * step at a time, keeping what it undid; a norms write never changes a right.
  */
 class PolicyEditsTest {
     @TempDir
     Path tmp;
 
-    /** G72: an agent answering to more names, or changing its display name, is a grant the owner approves. */
+    /** An agent answering to more names, or changing its display name, is a grant the owner approves. */
     @Test
     void namesAreAGrant() throws Exception {
         Policy old = Policy.parse("preset = \"friends\"\n[agents.chaos]\nnames = [\"chaos\"]\n");
@@ -51,14 +51,13 @@ class PolicyEditsTest {
         assertThrows(RpcException.class, () -> norms.undo(true, false), "nothing earlier");
         norms.write("Survival.", true, false);
         Files.writeString(norms.file(false), "Edited by hand.\n");
-        assertEquals(409, assertThrows(RpcException.class, () -> norms.undo(true, false)).status(), "E4.1: a hand edit since is a conflict");
+        assertThrows(ua.zentix.almighty.documents.DocumentStore.Conflict.class, () -> norms.undo(true, false), "E4.1: a hand edit since is a conflict");
         assertEquals("Edited by hand.", norms.text());
         norms.write("", true, false);
         try (var undone = Files.list(tmp.resolve("norms.history").resolve("undone"))) {
             assertEquals(2, undone.count(), "what was undone is kept");
         }
-        RpcException tooLong = assertThrows(RpcException.class, () -> norms.write("x".repeat(Norms.maxChars() + 1), true, false));
-        assertEquals(400, tooLong.status());
+        assertThrows(ua.zentix.almighty.documents.DocumentStore.Invalid.class, () -> norms.write("x".repeat(Norms.maxChars() + 1), true, false));
         for (int i = 0; i < 60; i++) norms.write("version " + i, true, false);
         assertTrue(norms.saved(false).size() <= 50, "history is bounded: " + norms.saved(false).size());
     }

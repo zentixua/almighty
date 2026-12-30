@@ -1,7 +1,5 @@
 package ua.zentix.almighty.mcp.signin;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -11,6 +9,7 @@ import com.mojang.logging.LogUtils;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import org.slf4j.Logger;
+import ua.zentix.almighty.bridge.Bridge;
 import ua.zentix.almighty.mcp.McpEndpoint;
 
 import java.io.IOException;
@@ -36,7 +35,6 @@ import java.util.function.Consumer;
  */
 public final class SignInEndpoints implements HttpHandler {
     private static final Logger LOG = LogUtils.getLogger();
-    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final int MAX_BODY = 64 * 1024;
 
     private final SignIn signIn;
@@ -49,17 +47,10 @@ public final class SignInEndpoints implements HttpHandler {
     private final int port;
     private final Consumer<SignIn.Pending> notifyOwners;
 
-    public SignInEndpoints(SignIn signIn, String publicUrl, String bridgeHost, int port, Consumer<SignIn.Pending> notifyOwners) {
-        this(signIn, publicUrl, bridgeHost, port, java.util.Set.of(), notifyOwners);
-    }
-
-    /** {@code allowedOrigins}: browser origins that may register clients and redeem codes (bridge.allowed_origins). */
-    public SignInEndpoints(SignIn signIn, String publicUrl, String bridgeHost, int port, java.util.Set<String> allowedOrigins,
-                           Consumer<SignIn.Pending> notifyOwners) {
-        this(signIn, publicUrl, bridgeHost, port, false, allowedOrigins, notifyOwners);
-    }
-
-    /** {@code https}: the bridge itself speaks HTTPS, so its own addresses are https. */
+    /**
+     * {@code https}: the bridge itself speaks HTTPS, so its own addresses are https. {@code allowedOrigins}: browser
+     * origins that may register clients and redeem codes (bridge.allowed_origins).
+     */
     public SignInEndpoints(SignIn signIn, String publicUrl, String bridgeHost, int port, boolean https, java.util.Set<String> allowedOrigins,
                            Consumer<SignIn.Pending> notifyOwners) {
         this.scheme = https ? "https://" : "http://";
@@ -86,7 +77,7 @@ public final class SignInEndpoints implements HttpHandler {
             String verb = exchange.getRequestMethod();
             String base = base(exchange);
             if (base == null) {
-                json(exchange, 400, error("invalid_request", "Unknown host: use the server's address (127.0.0.1) or bridge.public_url"));
+                Bridge.send(exchange, 400, error("invalid_request", "Unknown host: use the server's address (127.0.0.1) or bridge.public_url"));
                 return;
             }
             if (verb.equals("OPTIONS")) {
@@ -94,9 +85,9 @@ public final class SignInEndpoints implements HttpHandler {
                 return;
             }
             switch (path) {
-                case "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp" -> json(exchange, 200, resource(base));
+                case "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp" -> Bridge.send(exchange, 200, resource(base));
                 case "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration",
-                     "/.well-known/oauth-authorization-server/mcp", "/.well-known/openid-configuration/mcp" -> json(exchange, 200, metadata(base));
+                     "/.well-known/oauth-authorization-server/mcp", "/.well-known/openid-configuration/mcp" -> Bridge.send(exchange, 200, metadata(base));
                 case "/oauth/register" -> {
                     if (!verb.equals("POST")) throw new SignIn.OAuthError(405, "invalid_request", "POST only");
                     crossSite(exchange);
@@ -107,7 +98,7 @@ public final class SignInEndpoints implements HttpHandler {
                     }
                     JsonElement body = parse(read(exchange));
                     if (!body.isJsonObject()) throw new SignIn.OAuthError(400, "invalid_client_metadata", "Expected a JSON object");
-                    json(exchange, 201, signIn.register(body.getAsJsonObject()));
+                    Bridge.send(exchange, 201, signIn.register(body.getAsJsonObject()));
                 }
                 case "/oauth/authorize" -> authorize(exchange, base);
                 case "/oauth/status" -> status(exchange, base);
@@ -116,13 +107,13 @@ public final class SignInEndpoints implements HttpHandler {
                     crossSite(exchange);
                     Map<String, String> form = McpEndpoint.query(new String(read(exchange), StandardCharsets.UTF_8));
                     exchange.getResponseHeaders().set("Cache-Control", "no-store");
-                    json(exchange, 200, signIn.exchange(form, exchange.getRemoteAddress().getAddress().getHostAddress()));
+                    Bridge.send(exchange, 200, signIn.exchange(form, exchange.getRemoteAddress().getAddress().getHostAddress()));
                 }
-                default -> json(exchange, 404, error("not_found", "No " + path));
+                default -> Bridge.send(exchange, 404, error("not_found", "No " + path));
             }
         } catch (SignIn.OAuthError e) {
             try {
-                json(exchange, e.status(), error(e.error(), e.getMessage()));
+                Bridge.send(exchange, e.status(), error(e.error(), e.getMessage()));
             } catch (IOException ignored) {
                 // The client disconnected.
             }
@@ -131,7 +122,7 @@ public final class SignInEndpoints implements HttpHandler {
         } catch (RuntimeException e) {
             LOG.warn("Almighty sign-in: request failed", e);
             try {
-                json(exchange, 500, error("server_error", e.getClass().getSimpleName()));
+                Bridge.send(exchange, 500, error("server_error", e.getClass().getSimpleName()));
             } catch (IOException ignored) {
                 // The client disconnected.
             }
@@ -145,18 +136,18 @@ public final class SignInEndpoints implements HttpHandler {
         if (publicUrl != null) {
             String host = exchange.getRequestHeaders().getFirst("Host");
             // Behind the owner's reverse proxy or tunnel the public URL is the issuer; local clients may still use loopback.
-            if (host == null || !loopbackHost(host)) return publicUrl;
+            if (host == null || !Bridge.loopback(hostName(host))) return publicUrl;
         }
         String host = exchange.getRequestHeaders().getFirst("Host");
         if (host == null) return scheme + "127.0.0.1:" + port;
-        String name = host.startsWith("[") ? host.substring(0, host.indexOf(']') + 1) : host.contains(":") ? host.substring(0, host.lastIndexOf(':')) : host;
-        if (!SignIn.loopback(name) && !name.equalsIgnoreCase(bridgeHost)) return null;
+        String name = hostName(host);
+        if (!Bridge.loopback(name) && !name.equalsIgnoreCase(bridgeHost)) return null;
         return scheme + host;
     }
 
-    private static boolean loopbackHost(String host) {
-        String name = host.startsWith("[") ? host.substring(0, host.indexOf(']') + 1) : host.contains(":") ? host.substring(0, host.lastIndexOf(':')) : host;
-        return SignIn.loopback(name);
+    /** A Host header without its port. */
+    private static String hostName(String host) {
+        return host.startsWith("[") ? host.substring(0, host.indexOf(']') + 1) : host.contains(":") ? host.substring(0, host.lastIndexOf(':')) : host;
     }
 
     static JsonObject resource(String base) {
@@ -228,7 +219,7 @@ public final class SignInEndpoints implements HttpHandler {
                 + "<pre class=\"notranslate\" translate=\"no\">/almighty approve " + p.code() + "</pre>"
                 + "<p class=\"small\">Only the person running the server can do this. To refuse: <code class=\"notranslate\" translate=\"no\">/almighty deny " + p.code()
                 + "</code>. The code expires in 10 minutes.</p>"
-                // G29 (VISION Limits): the app's own tools are its owner's choice, said where an agent is connected.
+                // The app's own tools are its owner's choice, said where an agent is connected.
                 + "<p class=\"small\">Almighty decides only what the app does in the game. The app's own tools (shell, files, web)"
                 + " are the app's and its machine's to decide, and the server's journal cannot undo them: see"
                 + " <a rel=\"noreferrer\" href=\"" + ua.zentix.almighty.Docs.url("admin/safety.md#your-apps-own-tools", null) + "\">your app's own tools</a>.</p>"
@@ -248,11 +239,11 @@ public final class SignInEndpoints implements HttpHandler {
             if (next != null) out.addProperty("redirect", next);
         }
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
-        json(exchange, 200, out);
+        Bridge.send(exchange, 200, out);
     }
 
     private static String page(String title, String body, String pendingId) {
-        String script = pendingId == null ? "" : "<script>const id=" + GSON.toJson(pendingId) + ";"
+        String script = pendingId == null ? "" : "<script>const id=" + Bridge.GSON.toJson(pendingId) + ";"
                 + "async function poll(){try{const r=await fetch('/oauth/status?id='+encodeURIComponent(id),{cache:'no-store'});"
                 + "const s=await r.json();if(s.redirect){document.getElementById('state').textContent=s.state==='denied'?'Refused.':'Approved — returning to your app…';"
                 + "location.replace(s.redirect);return;}if(s.state==='expired'){document.getElementById('state').textContent='This sign-in expired. Start again from your app.';return;}}"
@@ -297,15 +288,6 @@ public final class SignInEndpoints implements HttpHandler {
         JsonArray a = new JsonArray();
         for (String v : values) a.add(v);
         return a;
-    }
-
-    private static void json(HttpExchange exchange, int status, JsonObject body) throws IOException {
-        byte[] bytes = GSON.toJson(body).getBytes(StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", "application/json");
-        exchange.sendResponseHeaders(status, bytes.length);
-        try (OutputStream out = exchange.getResponseBody()) {
-            out.write(bytes);
-        }
     }
 
     private static void html(HttpExchange exchange, int status, String page) throws IOException {

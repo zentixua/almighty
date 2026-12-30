@@ -53,6 +53,19 @@ class SignInTest {
         }, now::get);
     }
 
+    /** The two files as they stand on servers: who signed in stays signed in; a client without an id is left out. */
+    @Test
+    void readsTheFilesServersHave() throws Exception {
+        java.nio.file.Files.writeString(dir.resolve("clients.json"), "[{\"id\":\"almighty-1\",\"name\":\"Codex\",\"redirect_uris\":[\"http://127.0.0.1/cb\"]},{\"name\":\"broken\"}]");
+        java.nio.file.Files.writeString(dir.resolve("refresh.json"), "{\"agents\":{\"builder\":\"" + SignIn.hash("builder-token") + "\"},\"tokens\":{\""
+                + SignIn.hash("old") + "\":{\"agent\":\"builder\",\"client\":\"almighty-1\",\"issued\":5,\"token\":\"" + SignIn.hash("builder-token") + "\"}}}");
+        SignIn s = signIn();
+        assertEquals(java.util.List.of("http://127.0.0.1/cb"), s.client("almighty-1").redirects());
+        assertEquals("builder-token-1", s.exchange(Map.of("grant_type", "refresh_token", "refresh_token", "old", "client_id", "almighty-1")).get("access_token").getAsString());
+        String saved = java.nio.file.Files.readString(dir.resolve("clients.json")) + java.nio.file.Files.readString(dir.resolve("refresh.json"));
+        assertTrue(saved.contains("\"redirect_uris\"") && saved.contains("\"token\"") && !saved.contains("broken"), saved);
+    }
+
     static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 
     static Map<String, String> authorizeQuery(String clientId, String redirect) {
@@ -94,7 +107,7 @@ class SignInTest {
         assertThrows(SignIn.OAuthError.class, () -> s.exchange(form), "a code works once");
 
         Map<String, String> refresh = Map.of("grant_type", "refresh_token", "refresh_token", tokens.get("refresh_token").getAsString(), "client_id", c.id());
-        // allow_from (plan 9.1): a refresh from an address the owner did not list is refused and spends nothing.
+        // allow_from: a refresh from an address the owner did not list is refused and spends nothing.
         ua.zentix.almighty.policy.Policy limited = ua.zentix.almighty.policy.Policy.parse("[agents.claude-code]\nallow_from = [\"10.0.0.0/8\"]\n");
         ua.zentix.almighty.policy.Nodes.start(null, () -> limited);
         try {
@@ -237,7 +250,7 @@ class SignInTest {
         assertTrue(s.waiting().isEmpty(), "waiting logins expire after 10 minutes");
     }
 
-    /** Lead's F9: a refused app does not start a new sign-in at once (its page used to restart with a new code). */
+    /** A refused app does not start a new sign-in at once (its page used to restart with a new code). */
     @Test
     void aRefusedAppWaitsBeforeAskingAgain() throws Exception {
         SignIn s = signIn();
@@ -279,8 +292,8 @@ class SignInTest {
         assertEquals("claude-code", SignIn.agentName("Claude Code"));
         assertEquals("visual-studio-code", SignIn.agentName("Visual Studio Code"));
         assertEquals("agent", SignIn.agentName("☃"));
-        assertTrue(SignIn.loopback("127.0.0.1") && SignIn.loopback("[::1]") && SignIn.loopback("localhost"));
-        assertFalse(SignIn.loopback("127.evil.example") || SignIn.loopback("127.0.0.1.nip.io") || SignIn.loopback("127.0.0.999"));
+        assertTrue(ua.zentix.almighty.bridge.Bridge.loopback("127.0.0.1") && ua.zentix.almighty.bridge.Bridge.loopback("[::1]") && ua.zentix.almighty.bridge.Bridge.loopback("localhost"));
+        assertFalse(ua.zentix.almighty.bridge.Bridge.loopback("127.evil.example") || ua.zentix.almighty.bridge.Bridge.loopback("127.0.0.1.nip.io") || ua.zentix.almighty.bridge.Bridge.loopback("127.0.0.999"));
         assertEquals("Evil  name", SignIn.displayName("Evil\n\rname", null), "names reach logs and chat on one line");
         assertFalse(SignIn.agentName("x".repeat(80)).length() > 28);
         assertNotEquals(SignIn.s256("a"), SignIn.s256("b"));

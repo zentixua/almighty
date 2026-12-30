@@ -26,6 +26,8 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
  * Origins and confirmations (plan step 6): a request's command runs as the requesting player at their level; an
@@ -38,22 +40,6 @@ public final class GmConfirmGameTests {
     private GmConfirmGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
-    static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
-        }
-        throw new GameTestAssertException("no /gm event");
-    }
 
     /** Whether the player may run the whole command line (parsed to its end, to a node that executes). */
     private static boolean runs(com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack> dispatcher, String cmd, ServerPlayer p) {
@@ -82,7 +68,7 @@ public final class GmConfirmGameTests {
     }
 
     /**
-     * Lead's N1: at first setup the app approved with the plain command the sign-in page shows is the owner's own app
+     * At first setup the app approved with the plain command the sign-in page shows is the owner's own app
      * (ceiling owner), so players' /gm reaches it (the route takes only an owner-ceiling app); an agent policy.toml
      * already lists keeps its own ceiling; once an owner exists, the plain form keeps the default (admin).
      */
@@ -168,7 +154,7 @@ public final class GmConfirmGameTests {
         h.succeed();
     }
 
-    /** Lead's F10: [Undo] on a player's receipt runs on click, as [Allow] does (it used to be typed into the chat box). */
+    /** [Undo] on a player's receipt runs on click, as [Allow] does (it used to be typed into the chat box). */
     @GameTest(template = "floor", batch = "gm_receipt_undo")
     public static void undoOnAReceiptRunsOnClick(GameTestHelper h) {
         String c = ua.zentix.almighty.policy.Prompts.receipt(null, ua.zentix.almighty.policy.Facts.of("build", new com.google.gson.JsonObject(), "Bob", null), "build {}", 5L, "en_us").toString();
@@ -205,12 +191,12 @@ public final class GmConfirmGameTests {
             boolean english = lang.equals("en_us");
             check(shown.startsWith(english ? "[Almighty] Almighty asks to “give you a cake”" : "[Almighty] Almighty просит разрешения: «give you a cake»"),
                     lang + " the summary in quotes, as the GM's words: " + shown);
-            // E1.5: no claim of undo for a kill (what undo covers becomes data per kind in E3.8).
+            // No claim of undo for a kill.
             check(shown.contains(english ? ". Will run: kill (Alex). ["
                     : ". Выполнится: убить (Alex). ["), lang + " the server's facts after it: " + shown);
             check(shown.endsWith(english ? "[Allow] [Deny] [Details] (answer within 2 min)" : "[Разрешить] [Отклонить] [Подробнее] (ответ в течение 2 мин)"),
                     lang + " the buttons say what they do, and how long it waits: " + shown);
-            // Lead's P1: nothing in a question is bold, so no part of it inherits the marker's style.
+            // Nothing in a question is bold, so no part of it inherits the marker's style.
             for (var part : Gt.runs(q)) check(!part.getStyle().isBold(), lang + " bold: " + part.getString());
             check(!shown.contains("/kill @s"), lang + " the exact call is on hover, not in the line: " + shown);
             java.util.Set<String> clicks = new java.util.HashSet<>();
@@ -507,7 +493,7 @@ public final class GmConfirmGameTests {
     public static void askAdminOnlyForListedKinds(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        // ask_admin by effect kind (time set: world.shared, which a guest lacks here) or method (E1.6: the one admin-ask outcome).
+        // ask_admin by effect kind (time set: world.shared, which a guest lacks here) or method (the one admin-ask outcome).
         ServerPlayer guest = player(h, "confirm-guest", UUID.randomUUID());
         ServerPlayer admin = player(h, "confirm-admin", UUID.randomUUID());
         ServerPlayer second = player(h, "confirm-guest2", UUID.randomUUID());
@@ -562,7 +548,7 @@ public final class GmConfirmGameTests {
             var server = h.getLevel().getServer();
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "almighty deny " + p3.nonce());
             check(p3.describe().get("state").getAsString().equals("denied"), "the console's typed deny: " + p3.describe());
-            // The agent's own elevation (plan 4.8 item 5): unasked, above its floor, a listed kind waits for an admin
+            // The agent's own elevation: unasked, above its floor, a listed kind waits for an admin
             // too, at most once per 10 minutes per agent.
             try {
                 gm.dispatch().invoke(GM, "area.prepare", params("{\"from\":[128,128],\"to\":[129,129]}"));
@@ -603,7 +589,7 @@ public final class GmConfirmGameTests {
     public static void adminRequestsAreAskedDirectlyWithinLimits(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        // ask_admin by effect kind (time set: world.shared, which a guest lacks here) or method (E1.6: the one admin-ask outcome).
+        // ask_admin by effect kind (time set: world.shared, which a guest lacks here) or method (the one admin-ask outcome).
         ServerPlayer admin = player(h, "direct-admin", UUID.randomUUID());
         java.util.List<ServerPlayer> guests = new java.util.ArrayList<>();
         try {

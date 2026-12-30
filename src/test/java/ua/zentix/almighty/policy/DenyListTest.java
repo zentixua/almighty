@@ -31,7 +31,7 @@ class DenyListTest {
         UnsafeRegions.set(java.util.List.of());
     }
 
-    /** E2.9: the 20 M band is Sable's, declared by its compat module: without the mod nothing is refused there. */
+    /** The 20 M band is Sable's, declared by its compat module: without the mod nothing is refused there. */
     /** The server-thread parse is bounded first, on the bridge thread: past the call's line caps nothing is parsed. */
     @Test
     void oversizedCallsAreRefusedBeforeTheParse() {
@@ -68,7 +68,7 @@ class DenyListTest {
             "NeoForge.EVENT_BUS.post(e)", "bus.addListener(x)", "bus.register(this)",
             "Thread.sleep(1000)", "sleep(100)", "lock.wait()",
             "System.exit(0)", "Runtime.getRuntime().exec('ls')", "Runtime.getRuntime().halt(1)", "new ProcessBuilder('sh')",
-            // E2.9 review: Groovy's own thread starters, an explicit this, and imports that hide a name.
+            // Groovy's own thread starters, an explicit this, and imports that hide a name.
             "Thread.startDaemon { gm.command('say hi') }", "Thread.startVirtualThread { }", "this.sleep(1000)",
             "import static java.lang.Thread.sleep as nap\nnap(1000)", "import java.util.concurrent.Executors as E\nE.newCachedThreadPool()",
             "import java.lang.Thread as T\nnew T({ }).start()",
@@ -85,7 +85,7 @@ class DenyListTest {
     @ValueSource(strings = {
             "level.getChunkNow(0, 0)", "gm.command('say hi')", "1 + 2", "player.sleeping", "state.registered = true",
             "list.collect { it * 2 }",
-            // E2.9: read from the parse, so words that only name a call are not refused.
+            // Read from the parse, so words that only name a call are not refused.
             "// never Thread.sleep(5) here\n1", "gm.command('say do not getChunk(0,0)')", "def note = 'System.exit(0)'; note",
             "/* new Thread() */ 2", "entity.sleep(pos)", "mob.navigation.createPath(pos, 1)", "gm.command('say Files are fine')"})
     void allowedScripts(String code) {
@@ -171,7 +171,7 @@ class DenyListTest {
         assertEquals("denied", e.code());
     }
 
-    /** E6.1: only the exact stop line reaches the restart wrapper (reload lines are read on the parse: GmSafetyGameTests). */
+    /** Only the exact stop line reaches the restart wrapper (reload lines are read on the parse: GmSafetyGameTests). */
     @Test
     void plainStopLines() {
         org.junit.jupiter.api.Assertions.assertTrue(DenyList.plainStop("stop") && DenyList.plainStop("/stop"));

@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Lead's F1: a confirmed call that ran but failed is told as failed, for commands and functions alike. */
+/** A confirmed call that ran but failed is told as failed, for commands and functions alike. */
 class OutcomeTest {
     @Test
     void failedCommandsAndFunctions() {

@@ -28,6 +28,7 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * Whatever reaches a mind carries whose words it holds ({@code stream/Words}), by whichever way it came; and a rule that
@@ -40,10 +41,6 @@ public final class GmWordsGameTests {
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
     private static final String SAID = "please open the gate";
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static JsonElement call(GmServer gm, Caller by, String method, String json, Object... args) throws RpcException {
         return GmGameTests.now(gm.dispatch().invoke(by, method, params(json, args)));
@@ -208,6 +205,7 @@ public final class GmWordsGameTests {
         // Whom the other mind works for may speak on an outside stream; what that mind gave up stays given up.
         gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + guest + "\"]"));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        Gt.answered(guest);
         call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"%s\"}", file, SAID);
         open(gm, name);
         open(gm, emits);

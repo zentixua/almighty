@@ -95,15 +95,24 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   popping off), bots' work, players' state other than slots.
 
 - `audit/Journal` (step 8): every call with effects opens a change (`Dispatch.Around`); what its operations record on
-  the server thread (world calls via `GmServer.onMain`, and its jobs, which retain the change) is appended to
-  `<world>/almighty/changes/<id>.bin` (header, block-state palette, position, state before and after, block entity
-  data before; the record types and the index lines are encoded in `audit/JournalFiles`), flushed every tick and after each turn between ticks (`flushRecords`: before a tick can save the blocks), so a crash
-  mid-build leaves an undoable change (`index.json`, rebuilt from file headers after a crash: `interrupted`). Kept by age and bytes (E3.7, owner settings `journal.max_days` 30 and
-  `journal.max_mb` 256: change files plus index entries; a safety cap of 20 000 changes, since restore lists, summon
-  caps and `status` walk the index on the server thread, so one busy rule's minute changes keep about 14 days, not 17 h), oldest dropped first and counted (`status.gm.journal`: `bytes`, `max_bytes`, `oldest`,
+  the server thread (world calls via `GmServer.onMain`, and its jobs, which retain the change) goes into
+  `<world>/almighty/changes/<id>.bin` (block-state palette, position, state before and after, block entity
+  data before, about 12 bytes for a plain block; the record types: `audit/JournalFiles`). It is encoded in memory and handed to the
+  journal's own thread every tick and after each turn between ticks (`flushRecords`: before a tick can save the blocks), so
+  the server thread never waits for the disk and a crash mid-build leaves an undoable change. That thread
+  (`audit/JournalStore`) does every write of the folder in the order it was handed over; only a disk that stalls while the
+  world's own writes go through could lose a crash's last moment
+  (so could the index put in order, below, while records wait behind it), and what waits for such a disk stays in memory, at most half of
+  `journal.max_mb` for each change. The index (`index.jsonl`) is appended to: one line when a change
+  first records past a tick, one when it ends, one for each later mark, the last line of a change counts; it is put back to one line for each change at
+  the start, and after 80 000 lines. A change is in the index before its records are in its file (unless the disk refuses the index and takes the records), so at the start a change that was open is
+  `interrupted` with what it holds, and a file no change names is deleted (`JournalRecoveryTest`). A change that recorded nothing but is
+  kept (documents) has no `.bin`; with the change its `<id>.files.json` goes too. Kept by age and bytes (E3.7, owner settings `journal.max_days` 30 and
+  `journal.max_mb` 256: change files plus index entries; a safety cap of 20 000 changes, since restore lists walk the index
+  on the server thread and it is in memory, so one busy rule's minute changes keep about 14 days, not 17 h), oldest dropped first and counted (`status.gm.journal`: `bytes`, `max_bytes`, `oldest`,
   `dropped_by_age`, `dropped_by_size`, `dropped_by_count`; an INFO line at most hourly; age also pruned once a minute on a quiet server;
   `JournalBoundsTest`); the newest change and the one ending are never dropped: one
-  that alone outgrows half the byte bound or 2 million positions stops recording and is kept `truncated`, a change whose file write fails is kept `failed` (both
+  that alone outgrows half the byte bound or 2 million positions stops recording and is kept `truncated`, a change whose file write fails is kept `failed` (known a moment after the write, so a call may have answered before; both
   `undo: partial` in the index and `changes`, `undo_partial` in the call's result and its jobs, "not fully undoable" on
   the receipt; `status.gm.journal` gives the pressure; E0.11, `DispatchTest.aPartlyRecordedChangeIsSaidInTheResult`,
   `GmJournalGameTests.anOversizedChangeIsKeptTruncatedAndAFailedOneMarked`). `undo {change}` /
@@ -118,11 +127,11 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   requester's change needs `undo.any`; reverting an undo (a redo) needs the owner. `changes {limit?}` lists them;
   receipts and audit lines carry the change id. A rule's records, every fire of it (its commands, each at the command;
   a script rule's own Java edits are not recorded and mark the change partial), go to one change per rule (`Guard.recorded`) (method `rule <name>`,
-  its creator as agent and requester), open for up to a minute (`GmServer.RULE_CHANGE_TICKS`), then revertible
+  its creator as agent and requester), open for up to a minute (`RuleChanges.TICKS`), then revertible
   (`GmRuleGameTests.scriptRuleWritesAreJournaled`; about 0.1 µs per fire). A GM bot acts as a player does: what it
   mines, places or moves between containers and itself opens no change and is not undoable (undo reverts only what
   the GM's own operations recorded; `GmBotGameTests.aBotsWorkIsNotJournaled`); its acts that touch others' things or
-  spread (explosives, fire, emptying a bucket) ask the owner at the act (`Bots.refusal`, `Bots.useSpreads`), its own
+  spread (explosives, fire, emptying a bucket) ask the owner at the act (`BotActs.refusal`, `BotActs.useSpreads`), its own
   block work does not. A command's `setblock|fill … destroy` is not undoable either (`fill.destroy`,
   `fill.replace.destroy` on 26.x and `setblock.destroy` read `undoable: none`, keeping their `box` for the volume bound
   and the quota; the call's change is partial, and below the owner it asks the owner where it breaks others' blocks): its loot lies for anyone to pick up, so its box is not copied
@@ -130,7 +139,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   a block a recorded command's knock-on update breaks inside its box drops nothing, `CommandRecord.restores`, so
   putting it back duplicates nothing). Players and summons (F6): around an item command (`ITEMS` above) the players it targets
   are copied before and after (`audit/PlayerSnapshot`, about 8 µs per player), and an undo records its own slot
-  changes the same way (`Undo.revertOthers`, so a redo gives them back); only inventory slots are copied (the GM
+  changes the same way (`Revert.others`, so a redo gives them back); only inventory slots are copied (the GM
   gives and takes items; nothing else about a player is its to put back), what changed is one delta record per
   player, and the index lists `players`. A player's
   effects, experience, game mode and place are not recorded: `teleport`, `spreadplayers`, `rotate`, `ride`, `effect`,
@@ -152,7 +161,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   reading the change's file (`Journal.summonedFor`); a player's click that changes it takes it off the list. The entity's tags
   prove nothing there, since a command can write, remove or fill them up; nor does a UUID the command's NBT chose, or a
   passenger's, so those are not listed. Undo
-  (`Undo.revertOthers`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged
+  (`Revert.others`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged
   entities nobody changed (`Fingerprints.changed`, #575; `missing`, `kept` for the rest) and
   restores players as one plan per change (`PlayerSnapshot.restore`): a slot goes back only where it still holds
   what the change left (more of the same item keeps the later count, `slotBack`), and what the change took comes
@@ -179,7 +188,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `undoable: none`, so no box is copied), so an undo cannot put a chest back full beside its drops
   (`GmJournalGameTests.aBlastInsideACallIsNotUndoneAndDuplicatesNothing`). A falling block is ordinary building: undoable, and where it lands is kept
   (a conflict, never a duplicate; `fallenSandIsKeptAndNothingDuplicated`). A GM bot that lights or places an
-  explosive, sets fire or empties a full bucket meets the same row at its act (`Bots.useSpreads`).
+  explosive, sets fire or empties a full bucket meets the same row at its act (`BotActs.useSpreads`).
   Entities the GM kills, moves or rewrites are not recorded and do not come back (undo reverts only what the GM's own
   operations recorded): `kill`, `damage`, `data … entity`, `attribute`,
   `enchant`, `item|loot replace entity` and `tag` of entities read `undoable: none`; whatever the table says, a command
@@ -193,20 +202,20 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   Global settings (E3.2, `world/Globals`): a `command` or `function` line the global lane parses as time, weather, a game rule,
   difficulty or the world border records (type 9) the fingerprint it left and the vanilla commands that restore the value
   before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective, a team or a boss bar it
-  adds records its removal (G17: `team add` and `bossbar add` are journal in the vanilla table); an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
+  adds, whatever runs the command (`execute … run`, `return run`), records its removal (G17: `team add` and `bossbar add` are journal in the vanilla table); an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
   `conflicts`); other objective, team and boss bar edits make the change's undo partial (`unrecorded`). A command call that ran an
   effect whose table `undoable` is none or partial (not a read or chat) marks its change partial too (`effects`, G59, `ApiCommands.markUnrestorable`;
   the receipt then says "not fully undoable"; `GmJournalGameTests.anUnrestorableEffectLeavesItsChangePartial`). Rules' commands
   and a `gm.sync` block's are not recorded, and one that changes a lane setting, objective, team or boss bar marks its change `unrecorded` (G51,
-  `Consistency.unrecordedGlobal` on the lane's parse); a `script` call's commands are command calls (`gm.call`), so the
+  `GlobalChanges.unrecordedGlobal` on the lane's parse); a `script` call's commands are command calls (`gm.call`), so the
   lane records them (`GmJournalGameTests.aScriptsGlobalSettingIsRecordedByTheLane`); a function the owner runs in one go records the settings its lines name, read around the whole run
-  (`Consistency.recordAround`); the border is per dimension on 26.x (`worldborder <dim>`), its size the target it moves to
+  (`GlobalChanges.recordAround`); the border is per dimension on 26.x (`worldborder <dim>`), its size the target it moves to
   (`GmJournalGameTests.undoRestoresGlobalSettings`, `undoRestoresAFunctionsGlobalSettings`).
   Block-entity-only edits (E3.3): a command whose box copy finds a block entity changed under the same state
   (`item replace block`, `data merge|modify block`, `loot insert`) keeps the entity's data before the change's first
   edit there (record type 10, `Change.beforeEdit`; a loot chest before its loot rolls, since the copy saves it whole), and
   what it holds when the change ends (type 11); an undo
-  replaces the entity with the data before (`Mc.replaceBlockEntity`: loading merges, so a name added since would survive;
+  replaces the entity with the data before (`Journal.replaceBlockEntity`: loading merges, so a name added since would survive;
   `BuildJob`'s own restore replaces too) only while it still holds exactly what the change left, so nothing taken or put in
   since is duplicated or lost; a block the change also wrote keeps the pre-edit data in its write's record; an edit in an
   unloaded chunk leaves the change revertible (`GmJournalGameTests.blockEntityEditsAreUndone`). Not recorded: a
@@ -216,7 +225,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (tick end), one line per change, each serialized again only when touched, written by its own thread (50 000 changes:
   under a millisecond of the server thread); a change still running cannot be reverted; a revert is split into
   pieces of consecutive writes within 128×128 blocks (so spread-out changes stay within the chunk budget) that run
-  one after another from the last writes back (`BuildJob.after`: pieces in reverse write order, each bottom up, `BuildJob.Snapshot.bottomUp`;
+  one after another from the last writes back (`BuildJob.after`: pieces in reverse write order, each bottom up, `RevertPlan.bottomUp`;
   over 64 such pieces, as when writes alternate between far places, pieces are 128×128-block regions instead),
   all or nothing, and the change is marked undone only when every piece finished. A block whose mod is gone is never written as air: its positions
   are skipped as conflicts named in `missing_mod` and the rest reverts (E0.10, `JournalFiles.Records.missing`); the owner's
@@ -265,7 +274,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   make them stand again.
   (`GmHistoryUndoGameTests`, `HistoryJournalTest`, `GmLedgerGameTests`.)
 
-- Consistency under parallel workers (VISION V22; `world/Consistency`, `Holds`, `GlobalLane`): block work for
+- Consistency under parallel workers (`world/Consistency` with `Holds` for blocks, `world/GlobalChanges` with `GlobalLane` for shared settings): block work for
   one request holds its box while its journal change is open and `consistency.hold_seconds` (60) after it ends;
   `build` (plan bounds; claimed before the block quota is charged) and a `command`'s or `function`'s
   commands whose kind holds (E8.6, ADR-12: the effect tables' `holds`, vanilla's `blocks` and `world.explosive`, so a
@@ -274,7 +283,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   nothing, entity holds deferred; boxes known only without a moving `execute`), held
   one hold per box (never their hull; at most 256 per change) and never dropped while their change is open, meeting
   another owner's hold (G13: below the owner, a script's or rule's command whose parsed box meets one does not run,
-  `CommandRunner.HoldCheck`, decided before it writes; a script call's result says `busy` with its change; a GM bot's
+  `CommandRunner.run` (`Consistency.heldAgainst`), decided before it writes; a script call's result says `busy` with its change; a GM bot's
   break or placement there is refused at the world event, `Consistency.heldAgainst`; a script's own Java writes are
   neither recorded nor held; `GmConsistencyGameTests.scriptsAndBotsMeetHoldsToo`) are refused 409 `busy` with `holder` (player, agent, mind, what, where, change, `running`/`free_in_seconds`; never the agent's
   summary, V23) and write nothing. Owner (`Holds.owner`) = the mind (`Caller.principal`; a change's or a bot
@@ -283,15 +292,14 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   requester, else the agent unasked. The same owner never blocks itself. The global lane below stays between people;
   in-process calls neither wait nor hold; `override: true` passes for the owner's work only (else 403). Undeclared
   writes (scripts, moving `execute`, macro lines) are held from the change's written bounds once it ends
-  (`Journal.onEnd`) unless 128 blocks wide or more (writes far apart); a change that wrote nothing holds nothing; on the
-  GameTest server only the owners a test names hold and meet holds (`Consistency.testHolds`: tests share one
-  agent and nearby places). Global settings (E8.6: a command of a kind the effect tables put in the `lane`,
+  (`Journal.onEnd`) unless 128 blocks wide or more (writes far apart); a change that wrote nothing holds nothing; holds are
+  off in GameTests but where a test turns them on (`SharedState`: tests share one agent and nearby places). Global settings (E8.6: a command of a kind the effect tables put in the `lane`,
   vanilla's `world.shared` and `world.rules` but scores, teams, storage, forceloads and waypoints, that names a value
   beyond the setting's own nodes: time set/add, weather, gamerule <rule> with a value (an entry's `"lane": 2`),
   difficulty with a value, worldborder but get, tick, the world spawn, the default game mode, and a mod's or
   datapack's command its table classifies so; parsed, the command `execute … run` runs; an `execute` whose
   condition ran no branch, `ran: false`, changed nothing) run one at a time on the server thread and are numbered in
-  the lane as each line runs (`Consistency.runRecorded`: a later line refused at run time loses none); each result gets `global {kind, lane, state}` and answers after
+  the lane as each line runs (`GlobalChanges.runRecorded`: a later line refused at run time loses none); each result gets `global {kind, lane, state}` and answers after
   `consistency.global_settle_ms` (1000, counted as server ticks: 20, run at tick end in the caller's scope, so a
   call queued before it always lands first, whatever the tick speed) with the state then and `then` (a later change of the same kind by another
   owner within `consistency.global_window_seconds`, 60); a feed event `global` names what it `overrides`; the earlier

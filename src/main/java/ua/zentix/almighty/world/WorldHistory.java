@@ -107,6 +107,11 @@ public final class WorldHistory {
     public interface Source {
         String name();
 
+        /** The longest one call waits for its answer. */
+        default int seconds() {
+            return 10;
+        }
+
         CompletableFuture<Page> read(Query query, int page);
 
         /**
@@ -144,32 +149,14 @@ public final class WorldHistory {
         return s == null ? null : s.name();
     }
 
-    /** One page of what the logging mod recorded; fails when there is none. */
-    public CompletableFuture<Page> read(Query query, int page) {
-        return ask(s -> s.read(query, page));
+    /** The longest a call waits for the logging mod. */
+    public int seconds() {
+        Source s = source;
+        return s == null ? 0 : s.seconds();
     }
 
-    /** {@link Source#unwritten}. */
-    public CompletableFuture<Integer> unwritten(Query query) {
-        return ask(s -> s.unwritten(query));
-    }
-
-    /** {@link Source#count}. */
-    public CompletableFuture<Long> count(Query query, boolean rolledBack) {
-        return ask(s -> s.count(query, rolledBack));
-    }
-
-    /** {@link Source#take}. */
-    public CompletableFuture<Taken> take(Query query) {
-        return ask(s -> s.take(query));
-    }
-
-    /** {@link Source#giveBack}. */
-    public CompletableFuture<Void> giveBack(Query query) {
-        return ask(s -> s.giveBack(query));
-    }
-
-    private <T> CompletableFuture<T> ask(Function<Source, CompletableFuture<T>> call) {
+    /** Asks the logging mod; fails when there is none. */
+    public <T> CompletableFuture<T> ask(Function<Source, CompletableFuture<T>> call) {
         Source s = source;
         return s == null ? CompletableFuture.failedFuture(new IllegalStateException("no logging mod")) : guarded(s, () -> call.apply(s));
     }

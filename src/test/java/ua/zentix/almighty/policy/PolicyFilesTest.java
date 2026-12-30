@@ -32,7 +32,7 @@ class PolicyFilesTest {
         Files.writeString(dir.resolve("policy.toml"), toml);
         Policies p = new Policies(dir.resolve("policy.toml"));
         assertNull(p.reload());
-        Gate gate = new Gate(p, new Tickets(System::currentTimeMillis), (id, node) -> false, name -> false);
+        Gate gate = GateTest.gate(p, new Tickets(System::currentTimeMillis), (id, node) -> false, name -> false);
         return new ConfigFiles(dir, p, gate, new ConfigFiles.Asker() {
             @Override
             public RpcException ask(Args a, String grants) {
@@ -68,7 +68,7 @@ class PolicyFilesTest {
         assertNotNull(PolicyEdits.grants(friends, Policy.parse(friends("").replace(OWNER + "\"]", OWNER + "\", \"" + UUID.randomUUID() + "\"]"))), "a new owner");
         assertNotNull(PolicyEdits.grants(Policy.parse(friends("").replace(OWNER + "\"]", OWNER + "\", \"" + UUID.randomUUID() + "\"]")), friends),
                 "removing an owner is never the agent's own decision");
-        // G31: a permission plugin's almighty:zone=<name> grants apply in the zone's box, whatever it denies: adding a
+        // A permission plugin's almighty:zone=<name> grants apply in the zone's box, whatever it denies: adding a
         // zone or making it cover more is a grant; shrinking it, or denying more in the same box, only restricts.
         Policy spawn = Policy.parse(friends("[zones.spawn]\nfrom = [0,0,0]\nto = [9,9,9]\ndeny = [\"build\"]"));
         assertNotNull(PolicyEdits.grants(friends, spawn), "a zone added widens a plugin's zone grants");
@@ -111,7 +111,7 @@ class PolicyFilesTest {
         assertNotNull(f.undoByOwner(), "nothing earlier");
     }
 
-    /** E4.1: an undo after a hand edit of policy.toml is a conflict (409) and keeps the hand edit; owner edits keep history. */
+    /** An undo after a hand edit of policy.toml is a conflict (409) and keeps the hand edit; owner edits keep history. */
     @Test
     void anUndoAfterAHandEditIsAConflict(@TempDir Path dir) throws Exception {
         ConfigFiles f = files(dir, friends(""));
@@ -192,7 +192,7 @@ class PolicyFilesTest {
     }
 
     /**
-     * WP5: the owner's tables are paths of the one file tree, handed to their own writer with its validators, rights rows
+     * The owner's tables are paths of the one file tree, handed to their own writer with its validators, rights rows
      * and friction (the agent unasked writes no rights table; the console does); a read gives the version a write may
      * name as base; a path outside the tables (notes/) is the world's file tree, never the config folder.
      */
@@ -278,14 +278,14 @@ class PolicyFilesTest {
         ConfigFiles f = files(dir, friends(""));
         Files.createDirectories(dir.resolve("scripts"));
         Files.writeString(dir.resolve("scripts/hello.groovy"), "return 1");
-        assertEquals(403, assertThrows(RpcException.class, () -> f.approvedScript("hello")).status(), "not approved yet");
-        assertNull(f.approve("hello", true));
-        assertEquals("return 1", f.approvedScript("hello"));
+        assertEquals(403, assertThrows(RpcException.class, () -> f.scripts().code("hello")).status(), "not approved yet");
+        assertNull(f.scripts().approve("hello", true));
+        assertEquals("return 1", f.scripts().code("hello"));
         Files.writeString(dir.resolve("scripts/hello.groovy"), "return 2");
-        assertTrue(assertThrows(RpcException.class, () -> f.approvedScript("hello")).getMessage().contains("changed"), "an edit needs a new approval");
-        assertNull(f.approve("hello", false));
-        assertNotNull(f.approve("nope", true));
-        assertEquals(400, assertThrows(RpcException.class, () -> f.approvedScript("../token")).status());
+        assertTrue(assertThrows(RpcException.class, () -> f.scripts().code("hello")).getMessage().contains("changed"), "an edit needs a new approval");
+        assertNull(f.scripts().approve("hello", false));
+        assertNotNull(f.scripts().approve("nope", true));
+        assertEquals(400, assertThrows(RpcException.class, () -> f.scripts().code("../token")).status());
     }
 
     /** /almighty owner remove takes the same rule as the file route: the last owner stays. */

@@ -20,10 +20,10 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
- * The game master's datapacks (E6.3, layer 1; ADR-8: the owner's by default, since vanilla runs a pack's functions at
+ * The game master's datapacks (the owner's by default, since vanilla runs a pack's functions at
  * level 2 every tick). A pack is one document of the world's store, {@code <world>/almighty/datapacks/almighty-<name>.json}
  * ({@code {"description": …, "files": {"data/<ns>/…": text}}}), so it has history and the change of the call that wrote
- * it points at it (E4.3): {@code undo {change}} puts the earlier pack back, or none. Its reloader writes the pack out to
+ * it points at it: {@code undo {change}} puts the earlier pack back, or none. Its reloader writes the pack out to
  * {@code <world>/datapacks/almighty-<name>/} (with a {@code pack.mcmeta} of the running version) and, while the pack is
  * enabled, reloads the server's data off the tick ({@link Reloads}); a removed pack is disabled first. Enabling one is the
  * reload lever's {@code datapack enable "file/almighty-<name>"}.
@@ -54,7 +54,7 @@ public final class DataPacks {
 
 
     /**
-     * The server whose dispatcher reads a pack's function lines for the deny list (G125, on the parse): the fence is a
+     * The server whose dispatcher reads a pack's function lines for the deny list (on the parse): the fence is a
      * static validator (the store, an import), and parsing only reads the dispatcher and registries.
      */
     private static volatile MinecraftServer parsing;
@@ -67,7 +67,7 @@ public final class DataPacks {
         this.reloads = reloads;
         this.store = DocumentStore.at(worldAlmighty);
         // Packs written in an earlier run: their documents get their fence and reloader again, so an undo restores
-        // the folder too. A document without its folder (an import, G6) is written out now, disabled until the owner
+        // the folder too. A document without its folder (an import) is written out now, disabled until the owner
         // enables it; one the fence refuses (a hand edit) is left unwritten and named in the log.
         try {
             for (String name : names()) {
@@ -138,7 +138,7 @@ public final class DataPacks {
             }
             if (seg.length < 4) return path + ": a file under data/<namespace>/<folder>/";
             if (!(f.getValue().isJsonPrimitive() && f.getValue().getAsJsonPrimitive().isString())) return path + ": the file's text";
-            // G125: a function's lines meet the deny list as a function call's do, for every writer, the owner too: a
+            // A function's lines meet the deny list as a function call's do, for every writer, the owner too: a
             // pack's stop, forceload or crash-sized game rule would run at every start, where no undo reaches.
             MinecraftServer s = parsing;
             if (s != null && seg.length > 3 && seg[2].equals("function") && path.endsWith(".mcfunction")) {
@@ -158,7 +158,7 @@ public final class DataPacks {
 
     /**
      * Whether {@code path} (data/<ns>/<folder>/…) is start-up data: registries vanilla reads only at start (worldgen,
-     * dimension types, enchantments, damage types …) and their tags. A pack may hold it (hard-limits proposal G99): it
+     * dimension types, enchantments, damage types …) and their tags. A pack may hold it: it
      * acts at the next start, and {@link PackKinds} reads it as kind {@code code}, the owner's, since a bad one stops
      * that start (vanilla's own message; removing the pack folder recovers).
      */
@@ -167,10 +167,10 @@ public final class DataPacks {
         return seg.length >= 4 && (!LIVE.contains(seg[2]) || seg[2].equals("tags") && (seg.length < 5 || !LIVE_TAGS.contains(seg[3])));
     }
 
-    /** Folders under data/<namespace>/ that vanilla's reload replaces while the server runs (G99). */
+    /** Folders under data/<namespace>/ that vanilla's reload replaces while the server runs. */
     static final java.util.Set<String> LIVE = java.util.Set.of("function", "tags", "recipe", "loot_table", "advancement",
             "predicate", "item_modifier");
-    /** Tags of the static registries only: worldgen and other start-up registries' tags load with them (G99). */
+    /** Tags of the static registries only: worldgen and other start-up registries' tags load with them. */
     static final java.util.Set<String> LIVE_TAGS = java.util.Set.of("function", "block", "item", "entity_type", "fluid", "game_event");
 
     /** The reloader: the pack's folder follows its document; an enabled pack reloads, a removed one is disabled first. */
@@ -196,7 +196,7 @@ public final class DataPacks {
     }
 
     /**
-     * G11: a GM pack written but not enabled goes on the world's disabled list (saved in {@code level.dat}). Vanilla
+     * A GM pack written but not enabled goes on the world's disabled list (saved in {@code level.dat}). Vanilla
      * enables by itself every world pack in neither list, at start ({@code MinecraftServer.configurePackRepository}) and on
      * a plain {@code /reload} ({@code ReloadCommand.discoverNewPacks}); only {@code datapack enable} may turn it on. Server
      * thread.
@@ -231,7 +231,7 @@ public final class DataPacks {
         Files.move(tmp, folder);
     }
 
-    /** What a pack's files define, read into kinds on the server thread (E6.4; set by the server, {@link PackKinds}). */
+    /** What a pack's files define, read into kinds on the server thread (set by the server, {@link PackKinds}). */
     private volatile Function<JsonObject, JsonObject> classifier;
 
     /** Another classifier from now on; returns the one it replaces (GameTest puts it back). */
@@ -242,7 +242,7 @@ public final class DataPacks {
     }
 
     /**
-     * What pack {@code name} defines, classified from its document (E6.4, {@link PackKinds}): {@code kinds},
+     * What pack {@code name} defines, classified from its document ({@link PackKinds}): {@code kinds},
      * {@code files}, {@code runs}; null without the pack or a classifier. Any thread (the classifier runs on the server's).
      */
     public JsonObject kinds(String name) throws IOException {
@@ -251,7 +251,7 @@ public final class DataPacks {
         if (c == null || !Files.isRegularFile(file)) return null;
         String text = Files.readString(file, StandardCharsets.UTF_8);
         if (text.isBlank()) return null;
-        // Classified once per text (a read by any agent must not re-run it on the server thread; review of E6.4).
+        // Classified once per text (a read by any agent must not re-run it on the server thread).
         String sha = ua.zentix.almighty.documents.DocumentStore.sha(text);
         Classified cached = classified.get(name);
         if (cached != null && cached.sha().equals(sha)) return cached.kinds().deepCopy();
@@ -262,7 +262,7 @@ public final class DataPacks {
     }
 
     /**
-     * The kinds a pack document's text defines (G91: a write is decided by them before it lands), or null without a
+     * The kinds a pack document's text defines (a write is decided by them before it lands), or null without a
      * classifier or files; {@code error} when it could not be read. Any thread.
      */
     public JsonObject classify(String text) {
@@ -295,7 +295,7 @@ public final class DataPacks {
     }
 
     /**
-     * {@code /almighty stop} (E6.3): every enabled GM pack is disabled (its functions stop running), off the tick.
+     * {@code /almighty stop}: every enabled GM pack is disabled (its functions stop running), off the tick.
      * Returns how many were enabled.
      */
     public int disableAll() {

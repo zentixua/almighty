@@ -7,8 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * BUG-329: a stream of heavy world calls must not push the server behind its tick schedule until vanilla's watchdog
- * (60 s behind) stops it. The simulation replays E8.3's load run: a 1 s snapshot script always queued.
+ * A stream of heavy world calls must not push the server behind its tick schedule until vanilla's watchdog
+ * (60 s behind) stops it. The simulation replays the load run: a 1 s snapshot script always queued.
  */
 class PacerTest {
     private static final long MS = 1_000_000L;

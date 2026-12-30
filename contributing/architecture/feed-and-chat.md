@@ -20,9 +20,9 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   `EffectDecisions.senderRefusal`), any other tool when the sender lacks its node. A click that runs is the clicker's
   line on `player/<p>` (type `click`, with the button's label and call, for the sending agent or mind;
   `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). It is a request of its own, keyed by the click's
-  ticket and never by a line of theirs the mind holds (`GmServer.ticket`): whatever the call was, its receipt is the answer
+  ticket and never by a line of theirs the mind holds (`CallReceipts.ticket`): whatever the call was, its receipt is the answer
   (`Receipts.clicked`; the label is the call's `summary` when it has none), at once when its jobs are done, and the "thinking" line of
-  another request stays; only a consent grant is told by its own words instead (`GmServer.granted`; `GmMarkupGameTests.aClickOnAMindsButtonIsAnswered`). A click refused before it runs (expired, not its
+  another request stays; only a consent grant is told by its own words instead (`ConsentNotice.changed`; `GmMarkupGameTests.aClickOnAMindsButtonIsAnswered`). A click refused before it runs (expired, not its
   recipient's, paused, used, beyond its sender) is a `click` event with `refused: <reason>` and `button` on the
   clicker's `player/<p>` and an audit entry (method `click`, outcome `refused`); one whose call the gate refused or
   that failed is already audited as that call (a markup button's click also gets the `refused` event). Either way a
@@ -45,14 +45,16 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   queue: a full queue keeps events in memory only and says so once); `seq` holds the newest number flushed to disk
   (written after the lines, never past them), so numbering continues even when every segment is gone. A torn last line
   is cut before a segment is appended to again; an unreadable line is skipped and the rest kept: seq has gaps
-  (events are found by seq, never by index arithmetic). Retention `[streams] days` (7), then `max_events` (50000): past the
+  (events are found by seq, never by index arithmetic). In memory an event is its line as on disk (`stream/Event`): a parsed tree takes eight times
+  the heap (50,000 events of a game: 266 MB against 33), so every read parses, and what is asked often is followed and kept ready instead (`Streams.follow`:
+  `feed/Joined`, who joined under a name or id; `feed/Kept`, what waits for an absent player). Retention `[streams] days` (7), then `max_events` (50000): past the
   count the stream with the most events loses its oldest, so one noisy stream (`game/bot_done` of a battle) does
   not push out a quieter one, nor the text of a line its mind has not read yet. On disk each new segment brings the older ones in line
   (`StreamFiles.compact`: written again with the kept events, deleted when none is left, the newest never touched), so
   an old line does not keep the noise around it for `days`, and a start does not load it. A read walks every kept
   event after the cursor (`Patterns`: names and a plain glob, case-insensitive, no regex); `dropped` counts the gaps between the
   cursor and `next`, of any stream, each once over a run of pages. `read(patterns, after, limit, wait, reader)` long-polls and returns `{next, dropped, events}`; the lock is held only
-  to copy references (`Streams.HOLD`, 1024 events a hold), the reader's view runs outside it, so an append on the
+  to copy references (`Streams.HOLD`, 1024 events a hold), the reader's view, given a copy of its own, runs outside it, so an append on the
   server thread never waits on a reader;
   `next` passes events the reader may not see. GameTest servers keep streams in memory only. `StreamsTest`.
 - A typed command (`feed/TypedCommand`, the one function for `game/command`, a rule's fields and `gm.fields`): only a parse
@@ -73,7 +75,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   `to/` of others also to holders of `observe.lines` (a rights-table row, admin by default); player-authored events only
   from players who may reach the reader; places hidden without `observe.players` (G71). Only a read whose patterns cover
   `player/*` moves the agent's away cursor. `GmStreamsGameTests.eventsReadsOnlyWhatTheCallerMay`.
-- `say {deliveries: [{to, text | component, style, as, buttons}], done, ask, keep_private}` (`act/Deliveries`):
+- `say {deliveries: [{to, text | component, style, as, buttons}]}` (`act/Deliveries`):
   parsed on the bridge thread (at most 32 deliveries and 8 buttons each; selectors by vanilla's `EntitySelectorParser`),
   delivered on the server thread in one tick: every audience is resolved and every text rendered and checked first, so
   a refused delivery sends none. One string in a packet's text holds at most 65,535 bytes of modified UTF-8
@@ -82,7 +84,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   reached the world otherwise is sent empty or its packet dropped (`platform/PacketText`), and what the server
   itself puts in a line is cut to it (`GmMessages.get`, `Prompts.line`); a receipt's hover is short long before that
   (`ReceiptSender.exact`). Addresses: `to/<player>` (a whisper, under the speaking agent's display name; offline, kept on `to/<p>` with that name as `speaker` and shown at the next
-  join by `GmServer.showKept`, the newest `streams.kept_lines`, the first counting what was cut; a player the server
+  join by `KeptLines.showKept`, the newest `streams.kept_lines`, the first counting what was cut; a player the server
   never saw is 404), `to/@a[...]`, `to/@near(x,y,z,r[,dim])`, `to/@all` (spoken lines; muted players skipped), `mind/<m>`
   (a `note` on `mind/<m>`; its delivery id `d<seq>` in the answer), `out/<n>`. Each person-delivery is appended to that
   person's `to/` stream. `as` speaks as a character below the owner only when `Forgery.text` passes and it is no
@@ -111,7 +113,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   removed, all of them without a name; `Grants.onLeave` listeners hear it; stream event `gm_leave`; "leave <word>" is a control only when the word
   names a live mind, a scope or something they granted, else it is a message), `/gm undo` their latest change (rules of `/almighty undo`), `/gm mute|unmute`
   hides the GM's lines to everyone from them (`feed/Mutes`, `<world>/almighty/mutes.json`); `/gm` alone opens the long-text box
-  (`feed/LongText`, 06.12 P3: the chat box cuts a typed line at 256): on 26.x a vanilla dialog (`Mc.textDialog`) with a
+  (`feed/LongText`, 06.12 P3: the chat box cuts a typed line at 256): on 26.x a vanilla dialog (`Dialogs.text`) with a
   multiline `minecraft:text` input up to 2000 characters and the menu's actions as buttons, submitted as a custom click
   action (`dynamic/custom`, id `almighty:gm_text`, payload `{text}`; not `run_command`: a command string may not hold a
   line break) that NeoForge's `CustomClickActionEvent` or Fabric's `CustomClickMixin` (no Fabric API event; vanilla's
@@ -140,7 +142,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   below the agent's floor is a `gm_dropped` told to the player (input `conversation`), and one to a paused or away agent
   gets the paused or away notice, as `/gm` lines do; a solo player's unaddressed chat stays quiet: it was not
   meant for the GM; `GmInboxGameTests.aConversationLineIsNeverSilent`), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), hands the line to
-  `feed.default_agent` (the host; which mind takes it is the rules', `Rules.take`, in the same tick: a line nobody
+  `feed.default_agent` (the host; which mind takes it is the rules', `LineClaims.take`, in the same tick: a line nobody
   takes is told why, `almighty.gm.nobody.*`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event;
   10 minutes from its message, never extended; rights are evaluated live at each call; a mind never acts on a ticket:
   its turn acts as whom its delivery carries, minds.md#rights). Addressed events: `addressed`, `via` (gm, name, conversation, alone), `agent`,

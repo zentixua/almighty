@@ -3,7 +3,6 @@ package ua.zentix.almighty.gametest;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.common.ServerboundResourcePackPacket;
 import net.minecraft.server.level.ServerPlayer;
@@ -25,9 +24,12 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.newest;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
- * Resource packs (E6.6): the state "active for whom" is a document, pushed to the players it names, popped by an undo of
+ * Resource packs: the state "active for whom" is a document, pushed to the players it names, popped by an undo of
  * the call that made it, pushed again when a player joins (vanilla re-sends nothing), and a pack is a row of the rights
  * table ({@code packs} admin, {@code packs.required} owner by default). What a real client does with the push (download,
  * SHA-1 check) is the design's client test (contributing/design/resource-pack-hosting.md); here the server's own sends are read.
@@ -41,16 +43,8 @@ public final class GmPacksGameTests {
     private static final String FILES = "{\"pack.mcmeta\":\"{\\\"pack\\\":{\\\"pack_format\\\":34,\\\"description\\\":\\\"%s\\\"}}\","
             + "\"assets/minecraft/lang/en_us.json\":\"{}\"}";
 
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
     private static String last(List<String> l) {
         return l.isEmpty() ? "" : l.get(l.size() - 1);
-    }
-
-    private static long newest(GmServer gm) {
-        return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
     }
 
     /** A pack for one player: pushed to them alone; its call's undo pops it; on join it goes again; remove pops it. */
@@ -156,18 +150,6 @@ public final class GmPacksGameTests {
         h.succeed();
     }
 
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
-        }
-        throw new GameTestAssertException("no /gm event for " + Mc.name(p.getGameProfile()));
-    }
-
     /** The call's refusal, thrown at once (the gate) or by the method (a failed future); null when it ran. */
     private static RpcException refusal(GmServer gm, JsonObject p) {
         try {
@@ -209,7 +191,7 @@ public final class GmPacksGameTests {
             check(status(gm, params("{\"action\":\"read\",\"name\":\"e66-row\",\"for\":\"%s\"}", mt)) == 403, "a member read a pack's files");
             check(status(gm, params("{\"action\":\"read\",\"name\":\"e66-row\",\"for\":\"%s\"}", at)) == 200, "an admin reads them");
             check(status(gm, params(String.format(add, ",\"required\":true", at))) == 403, "an admin put a required pack on everyone");
-            // G115: the pack screen's prompt is the server's own voice: below the owner it may not speak as it.
+            // The pack screen's prompt is the server's own voice: below the owner it may not speak as it.
             check(status(gm, params(String.format(add, ",\"prompt\":\"[Almighty] Accept to keep playing\"", at))) == 403, "an admin's prompt as the server");
             check(status(gm, params(String.format(add, ",\"prompt\":\"[Almighty] Accept to keep playing\"", ot))) == 200, "the owner's own prompt");
             check(status(gm, params(String.format(add, ",\"required\":true", ot))) == 200, "the owner puts a required one");
@@ -396,13 +378,13 @@ public final class GmPacksGameTests {
         java.nio.file.Files.createDirectories(file.getParent());
         java.nio.file.Files.writeString(file, "[gm.call('file', [action: 'write', path: 'packs/e66-approved', "
                 + "text: '{\"players\":\"all\",\"required\":true,\"files\":{\"a.txt\":\"x\"}}']).name, requester]");
-        check(gm.files().approve("e66-approved", true) == null, "approved");
+        check(gm.files().scripts().approve("e66-approved", true) == null, "approved");
         String at = ticket(h, gm, admin, "run it");
         check(status(gm, params("{\"action\":\"add\",\"name\":\"e66-no\",\"players\":\"all\",\"required\":true,\"files\":{\"a.txt\":\"x\"},\"for\":\"" + at + "\"}")) == 403,
                 "the admin alone may not require a pack");
         var run = gm.dispatch().invoke(GM, "script", params("{\"name\":\"e66-approved\",\"for\":\"" + at + "\"}"));
         Runnable restore = () -> {
-            gm.files().approve("e66-approved", false);
+            gm.files().scripts().approve("e66-approved", false);
             gm.roles().set(id, "pk-approved", null, null, Role.OWNER, "test");
             try {
                 java.nio.file.Files.deleteIfExists(file);

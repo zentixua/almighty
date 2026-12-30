@@ -18,7 +18,7 @@ public final class AskBridge {
     /**
      * Ask the game master; the refusal key, or null when delivered: {@code too_long}, {@code empty}, or why the /gm
      * path did not take it ({@code not_heard}, {@code limit}, {@code unavailable}), which the
-     * client's HUD shows (F12: never a bare "not sent"). Refusals are logged for the owner, never the text.
+     * client's HUD shows (never a bare "not sent"). Refusals are logged for the owner, never the text.
      */
     public static String ask(ServerPlayer player, String text) {
         if (text == null) return "empty";

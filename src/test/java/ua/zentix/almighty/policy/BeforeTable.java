@@ -14,15 +14,15 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * The rights decisions as they were before the rights table (frozen from {@code main} before E2.2, when they were the
+ * The rights decisions as they were before the rights table (frozen from {@code main} before the rights table, when they were the
  * only path): the gate's node holding and zone markers, the zone check at a box, the allowance by effect and the
  * quota charge. {@link RightsTableDiffTest}'s oracle; nothing in the mod calls this. Node defaults are read from
- * {@link Node#defaultRole} (data since E2.3), as the table reads them.
+ * {@link Node#defaultRole} (data now), as the table reads them.
  */
 final class BeforeTable {
     private BeforeTable() {}
 
-    /** Whether a call passes the gate before E2.2 and, with a box, the zone check there (confirmations off). */
+    /** Whether a call passes the gate before the rights table and, with a box, the zone check there (confirmations off). */
     static boolean passes(Gate gate, Caller caller, String method, JsonObject params, Node node, Policy policy, int[][] box) {
         Gate.Rights r;
         try {
@@ -62,7 +62,7 @@ final class BeforeTable {
         return true;
     }
 
-    /** The allowance by effect before E2.2 (no player: no plugin and no ceiling cap). */
+    /** The allowance by effect before the rights table (no player: no plugin and no ceiling cap). */
     static Decide.Allowance allowance(Profiles.Profile profile, Role role, int opLevel, Role ceiling, int levelNeeded, Set<String> granted) {
         boolean owner = role == Role.OWNER;
         Set<String> kinds = owner ? Set.copyOf(EffectTable.KINDS) : Set.copyOf(profile.kinds(role.id()));
@@ -83,7 +83,7 @@ final class BeforeTable {
             }
         }
         return new Decide.Allowance(profile.name(), role.id(), owner, kinds, max, opLevel, ceiling.commandLevel(), levelNeeded,
-                // E3.9: principle 5's row is below the owner (the map reset's asked the owner too); the owner is never asked.
+                // Principle 5's row is below the owner (the map reset's asked the owner too); the owner is never asked.
                 profile.ownerDecidesUnrestorable() && role != Role.OWNER);
     }
 
@@ -110,7 +110,7 @@ final class BeforeTable {
                 a.ceilingLevel(), a.levelNeeded(), a.ownerDecidesUnrestorable());
     }
 
-    /** The quota charge before E2.2: the policy's hourly quotas (a plugin's per player) and the profile's owner limits. */
+    /** The quota charge before the rights table: the policy's hourly quotas (a plugin's per player) and the profile's owner limits. */
     static void charge(BeforeQuotas quotas, Policy policy, Map<String, Integer> ownerLimits, String agent, UUID requester,
                        ContentLimits.Amounts a, long explosions, double size) throws RpcException {
         if (a.none() && explosions <= 0 && size <= 0) return;

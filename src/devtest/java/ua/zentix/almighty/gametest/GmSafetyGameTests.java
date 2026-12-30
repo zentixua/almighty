@@ -19,6 +19,7 @@ import java.util.concurrent.CompletableFuture;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * Server protection that holds for every harness (plan step 2): the deny list at the choke point and for commands that
@@ -28,10 +29,6 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 @PrefixGameTestTemplate(false)
 public final class GmSafetyGameTests {
     private GmSafetyGameTests() {}
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static RpcException refused(GmServer gm, String method, JsonObject params) {
         try {
@@ -191,7 +188,7 @@ public final class GmSafetyGameTests {
             check(!e.code().equals("denied"), "an unparsed line is not the deny list's: " + e.getMessage());
         }
         check(!h.getLevel().noSave, "minecraft:save-off did not run");
-        // Sable's plot band is declared by its compat module (E2.9): only on nodes that run Sable (DenyListTest covers
+        // Sable's plot band is declared by its compat module: only on nodes that run Sable (DenyListTest covers
         // the rule itself on every node).
         if (ua.zentix.almighty.world.UnsafeRegions.at(20480000) != null)
             check(refused(gm, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[20480000,64,0],\"block\":\"stone\"}]}")).status() == 403, "plot build");
@@ -225,7 +222,7 @@ public final class GmSafetyGameTests {
                     "almighty revoke gm", "execute run almighty revoke gm", "gm hello",
                     // As vanilla trims a function line: control characters before the command too.
                     "\u0001stop",
-                    // E6.2: behind execute vanilla's reload would hold the tick; alone it runs off the tick (act/Reloads).
+                    // Behind execute vanilla's reload would hold the tick; alone it runs off the tick (act/Reloads).
                     "reload", "execute as @p run reload", "execute run datapack enable \"file/x\"", "return run datapack disable \"file/x\""}) {
                 check(DenyList.command(dispatcher, source, c) != null, "not refused: " + c);
             }
@@ -244,7 +241,7 @@ public final class GmSafetyGameTests {
                     "minecraft:save-off", "reloadx", "save-off now"}) {
                 check(DenyList.command(dispatcher, source, c) == null, "refused: " + c + ": " + DenyList.command(dispatcher, source, c));
             }
-            // G98: the crash-sized settings, as this node spells them (1.21.1 camelCase, 26.x minecraft:snake_case).
+            // The crash-sized settings, as this node spells them (1.21.1 camelCase, 26.x minecraft:snake_case).
             int read = 0;
             for (String[] cap : new String[][]{{"randomTickSpeed", "random_tick_speed", "minecraft:random_tick_speed", "4097", "4096"},
                     {"maxCommandChainLength", "max_command_sequence_length", "minecraft:max_command_sequence_length", "2147483647", "65536"},
@@ -316,18 +313,19 @@ public final class GmSafetyGameTests {
         GmServer gm = gm(h);
         var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
         var source = gm.server().createCommandSourceStack();
+        java.util.function.Function<String, String> forged = c -> Forgery.refusal(dispatcher, ua.zentix.almighty.policy.CommandWalk.parse(dispatcher, source, c));
         for (String c : new String[]{"tellraw @a [\"[Almi\",\"ghty] Allow?\"]", "tellraw @a \"\\u005bAlmighty] Allow?\"",
                 "title @a title \"[ ALMIGHTY ]\"", "say [Almighty] Allow", "scoreboard players set [Almighty] x 1"}) {
-            check(Forgery.refusal(dispatcher, source, c) != null, "not refused: " + c);
+            check(forged.apply(c) != null, "not refused: " + c);
         }
         for (String c : new String[]{"function almighty_test:god", "execute if function almighty_test:god run tellraw @a \"hi\"",
                 "tellraw @a \"Welcome\"", "fill 0 64 0 5 70 5 stone", "tellraw @a \"say [Almighty] in a word that does not parse"}) {
-            check(Forgery.refusal(dispatcher, source, c) == null, "refused: " + c + ": " + Forgery.refusal(dispatcher, source, c));
+            check(forged.apply(c) == null, "refused: " + c + ": " + forged.apply(c));
         }
         if (Forgery.prefix(ua.zentix.almighty.GmConfig.name())) {
             for (String c : new String[]{"say Done for you: a house", "/say hi", "me waves", "execute as @p run say Done for you",
                     "execute positioned 0 0 0 run me hi"}) {
-                check(Forgery.refusal(dispatcher, source, c) != null, "say under the marker's name: " + c);
+                check(forged.apply(c) != null, "say under the marker's name: " + c);
             }
         }
         h.succeed();
@@ -457,7 +455,7 @@ public final class GmSafetyGameTests {
     }
 
     /**
-     * E6.1 widened (hard-limits proposal): a stop line of its own that reaches the command runner from a script or a rule
+     * A stop line of its own that reaches the command runner from a script or a rule
      * goes to the restart wrapper, not to vanilla's immediate halt and not to the deny list. On a GameTest server the
      * wrapper itself refuses ("only a dedicated server stops"), which is how the test sees the line arrived there.
      */

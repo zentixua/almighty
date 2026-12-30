@@ -1,5 +1,6 @@
 package ua.zentix.almighty.packs;
 
+import com.google.common.hash.Hashing;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -23,10 +24,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -44,10 +42,10 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Resource packs the game master puts on players (E6.6, layer 1; the one mechanism E6 adds: vanilla has a per-pack push
+ * Resource packs the game master puts on players (our own mechanism: vanilla has a per-pack push
  * and pop but no command for them). The state is a document, {@code <world>/almighty/packs.json}: which pack is active
  * for whom ({@code for}: {@code "all"} or player UUIDs), whether it is required, its prompt. It goes through the world's
- * document store, so it has history and a call's change points at it (E4.3): {@code undo {change}} puts the earlier
+ * document store, so it has history and a call's change points at it: {@code undo {change}} puts the earlier
  * {@code packs.json} back, and this document's reloader pops what is no longer active and pushes what is. The pack files
  * themselves are content-addressed and immutable ({@code packs/<sha1>.zip}, the name the client checks), so an undo
  * never needs their bytes back.
@@ -484,21 +482,21 @@ public final class Packs {
         }
     }
 
-    /** A language file and a font definition at any depth (overlays included), G93. */
+    /** A language file and a font definition at any depth (overlays included). */
     private static final java.util.regex.Pattern LANG = java.util.regex.Pattern.compile("(^|/)assets/[^/]+/lang/[^/]+\\.json$"),
             FONT = java.util.regex.Pattern.compile("(^|/)assets/[^/]+/font/");
     /** The most a language file is read for the check (a zip bomb never inflates past it). */
     static final int MAX_LANG = 4 << 20;
 
     /**
-     * G92: whether a pack's language files define one of the server's own keys ({@code almighty.*}): a client takes a
+     * Whether a pack's language files define one of the server's own keys ({@code almighty.*}): a client takes a
      * resource pack's translation before the server's fallback, so such a pack rewrites prompts, facts and notices.
      */
     public static boolean definesServerText(byte[] zip) {
         try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zip))) {
             for (ZipEntry e; (e = in.getNextEntry()) != null; ) {
                 String n = e.getName();
-                // At any depth (an overlay directory is a pack inside the pack, G93). A font can redraw any character, so
+                // At any depth (an overlay directory is a pack inside the pack). A font can redraw any character, so
                 // the server's lines with it: a font file counts as redefining them.
                 if (FONT.matcher(n).find()) return true;
                 if (!LANG.matcher(n).find()) continue;
@@ -587,11 +585,9 @@ public final class Packs {
         return out.toByteArray();
     }
 
-    static String sha1(byte[] bytes) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(bytes));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+    /** SHA-1, in hex: what the game knows a resource pack by. */
+    @SuppressWarnings("deprecation")   // Guava discourages the algorithm, not the call
+    public static String sha1(byte[] bytes) {
+        return Hashing.sha1().hashBytes(bytes).toString();
     }
 }

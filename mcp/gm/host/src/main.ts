@@ -40,7 +40,7 @@ async function main() {
   const configFile = given ?? await firstRun({ server: values.server, signIn: claudeSignIn,
     terminal: process.stdin.isTTY && process.stdout.isTTY ? terminal : null });
   const cfg = loadConfig(configFile);
-  const bridge = new Bridge(cfg.url, readToken(cfg), cfg.worker);
+  const bridge = new Bridge(cfg.url, readToken(cfg));
   const auth = authMode();
   const { ignored } = mindSettings(cfg.claude_code);
   let unreadable: Unreadable[] = [];
@@ -57,7 +57,7 @@ async function main() {
   // Files a box must never read: the canary tries each (box.ts, probe).
   const secrets = [cfg.token_file, configFile, path.join(settingsDir(), 'host.env'), path.join(cfg.state_dir, 'host-state.json'),
     path.join(os.homedir(), '.claude', '.credentials.json')].filter((f): f is string => !!f && fs.existsSync(f));
-  /** Whether minds get boxes (FINAL §5): the probe passes and the relay has a credential to add. */
+  /** Whether minds get boxes : the probe passes and the relay has a credential to add. */
   const boxes = async (): Promise<Boxes & { steps: { ok: boolean; what: string; fix?: string }[] }> => {
     if (cfg.isolation === 'none') return { ok: false, reason: 'isolation = "none" in the host config', steps: [] };
     const p = await probe(cfg, secrets);

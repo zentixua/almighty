@@ -6,7 +6,7 @@ import java.time.ZoneId;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** Lead's F11: /almighty log shows times in the policy's zone (the JVM's by default), not UTC. */
+/** /almighty log shows times in the policy's zone (the JVM's by default), not UTC. */
 class AuditClockTest {
     @Test
     void auditTimesShowInTheServersZone() {

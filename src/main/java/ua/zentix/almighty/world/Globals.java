@@ -9,6 +9,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.ReadOnlyScoreInfo;
 import net.minecraft.world.scores.ScoreHolder;
 import ua.zentix.almighty.act.CommandRunner;
 import ua.zentix.almighty.platform.Mc;
@@ -21,7 +22,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Global settings for undo (E3.2, ADR-3): what a setting the global lane knows is now (a fingerprint) and the vanilla
+ * Global settings for undo: what a setting the global lane knows is now (a fingerprint) and the vanilla
  * commands that put it back. Restoring through vanilla's own commands, run as the GM, works the same on every node:
  * the settings' Java APIs differ between 1.21.1 and 26.x (game rules became registry entries, weather moved to
  * {@code WeatherData}), their commands do not. A change records, per global line, the commands that restore the value
@@ -98,7 +99,7 @@ public final class Globals {
             }
             default -> kind.startsWith("gamerule ") ? String.valueOf(query(server, kind.substring("gamerule ".length())))
                     : kind.startsWith("objective ") ? (objectives(server).contains(kind.substring("objective ".length())) ? "exists" : "absent")
-                    // G17: a team or boss bar a line added is undone by removing it while it still exists.
+                    // A team or boss bar a line added is undone by removing it while it still exists.
                     : kind.startsWith("team ") ? team(server, kind.substring("team ".length()))
                     : kind.startsWith("bossbar ") ? bossbar(server, kind.substring("bossbar ".length()))
                     : kind.startsWith("score ") ? score(server, kind.substring("score ".length()))
@@ -145,12 +146,12 @@ public final class Globals {
         return true;
     }
 
-    /** Teams now (G17: a line that adds one is undone by removing it). */
+    /** Teams now (a line that adds one is undone by removing it). */
     public static Set<String> teams(MinecraftServer server) {
         return new TreeSet<>(server.getScoreboard().getTeamNames());
     }
 
-    /** Custom boss bars now, by id (G17: a line that adds one is undone by removing it). */
+    /** Custom boss bars now, by id (a line that adds one is undone by removing it). */
     public static Set<String> bossbars(MinecraftServer server) {
         Set<String> out = new TreeSet<>();
         for (var id : server.getCustomBossEvents().getIds()) out.add(id.toString());
@@ -158,7 +159,7 @@ public final class Globals {
     }
 
     /**
-     * A team as it stands (G17 review): its members and settings, so one someone joined or changed since is a conflict
+     * A team as it stands: its members and settings, so one someone joined or changed since is a conflict
      * an undo leaves, never removes; "absent" when there is none.
      */
     static String team(MinecraftServer server, String name) {
@@ -168,7 +169,7 @@ public final class Globals {
                 + t.getPlayerPrefix().getString() + "|" + t.getPlayerSuffix().getString() + "|" + t.isAllowFriendlyFire();
     }
 
-    /** A boss bar as it stands (G17 review): its players, value, maximum, visibility and name; "absent" when there is none. */
+    /** A boss bar as it stands: its players, value, maximum, visibility and name; "absent" when there is none. */
     static String bossbar(MinecraftServer server, String id) {
         for (var key : server.getCustomBossEvents().getIds()) {
             if (!key.toString().equals(id)) continue;
@@ -184,10 +185,14 @@ public final class Globals {
 
     /** One holder's score as it stands ({@code "<objective> <holder>"}: an objective's name has no space); "absent" when there is none. */
     private static String score(MinecraftServer server, String of) {
+        ReadOnlyScoreInfo score = info(server, of);
+        return score == null ? "absent" : String.valueOf(score.value());
+    }
+
+    private static ReadOnlyScoreInfo info(MinecraftServer server, String of) {
         int space = of.indexOf(' ');
         var objective = server.getScoreboard().getObjective(of.substring(0, space));
-        var score = objective == null ? null : server.getScoreboard().getPlayerScoreInfo(ScoreHolder.forNameOnly(of.substring(space + 1)), objective);
-        return score == null ? "absent" : String.valueOf(score.value());
+        return objective == null ? null : server.getScoreboard().getPlayerScoreInfo(ScoreHolder.forNameOnly(of.substring(space + 1)), objective);
     }
 
     /**
@@ -247,13 +252,11 @@ public final class Globals {
 
     /** Whether a trigger is open to the holder of a score now: vanilla fails to open it twice. */
     private static boolean open(MinecraftServer server, String of) {
-        int space = of.indexOf(' ');
-        var objective = server.getScoreboard().getObjective(of.substring(0, space));
-        var score = objective == null ? null : server.getScoreboard().getPlayerScoreInfo(ScoreHolder.forNameOnly(of.substring(space + 1)), objective);
+        ReadOnlyScoreInfo score = info(server, of);
         return score != null && !score.isLocked();
     }
 
-    /** What a line may add, by its registry: names now (G17: objectives, teams, boss bars). */
+    /** What a line may add, by its registry: names now. */
     public static Map<String, Set<String>> added(MinecraftServer server) {
         return Map.of("objective", objectives(server), "team", teams(server), "bossbar", bossbars(server));
     }

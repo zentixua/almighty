@@ -29,9 +29,11 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.xyz;
 
 /**
- * Rights by effect (feedback F5): a request within the player's rights runs at
+ * Rights by effect: a request within the player's rights runs at
  * once at the role's level (no [Allow]), one beyond them is refused with the missing kind, an unclassified mod command
  * runs only at the player's own level, function lines are decided one by one, and what undo cannot restore asks the owner.
  * Each test sets the world to its profile and back to the tests' default.
@@ -41,11 +43,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 public final class GmDecideGameTests {
     private GmDecideGameTests() {}
 
-    private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
+    static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
 
     /** The world on {@code profile} (world.toml), with friends, verified players and one owner. */
     static void byEffect(GameTestHelper h, GmServer gm, String profile, UUID owner) throws Exception {
@@ -71,9 +69,12 @@ public final class GmDecideGameTests {
         long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
         for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            if (e.getAsJsonObject().get("type").getAsString().equals("gm")) return e.getAsJsonObject().get("ticket").getAsString();
+            JsonObject o = e.getAsJsonObject();
+            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(ua.zentix.almighty.platform.Mc.name(p.getGameProfile()))) {
+                return o.get("ticket").getAsString();
+            }
         }
-        throw new GameTestAssertException("no ticket for " + text);
+        throw new GameTestAssertException("no /gm event of theirs for " + text);
     }
 
     static JsonObject commands(String ticket, String... commands) {
@@ -111,10 +112,6 @@ public final class GmDecideGameTests {
     static boolean allOk(JsonElement result) {
         for (JsonElement r : result.getAsJsonArray()) if (!r.getAsJsonObject().get("ok").getAsBoolean()) return false;
         return true;
-    }
-
-    private static String xyz(BlockPos p) {
-        return p.getX() + " " + p.getY() + " " + p.getZ();
     }
 
     private static void remove(GameTestHelper h, ServerPlayer... players) {
@@ -210,7 +207,7 @@ public final class GmDecideGameTests {
         h.succeed();
     }
 
-    /** Builders and admins acting within their rights are never asked (design 3.1). */
+    /** Builders and admins acting within their rights are never asked. */
     @GameTest(template = "floor", batch = "gm_decide_builder")
     public static void builderNotAskedForOwnRights(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -277,7 +274,7 @@ public final class GmDecideGameTests {
             check(bob.isAlive(), "Bob alive");
             gm.roles().set(aid, "dc-admin6", Role.ADMIN, null, Role.OWNER, "test");
             String ta = ticket(h, gm, admin, "kill Bob");
-            // An admin holds the kind, but a kill undo cannot bring back is the owner's to decide first (E3.9), and no owner is online.
+            // An admin holds the kind, but a kill undo cannot bring back is the owner's to decide first, and no owner is online.
             RpcException ask = refused(gm, "command", commands(ta, "kill dc-bob6"));
             check(ask.status() == 403 && ask.details().get("layer").getAsString().equals(Decide.UNRESTORABLE)
                     && ask.details().get("not_online").getAsBoolean(), "an admin's kill waits for the owner: " + ask.getMessage() + " " + ask.details());
@@ -370,8 +367,8 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * The owner's own {@code [safety] confirm_first} still asks the requester by effect (review of F5): the only requester
-     * question left (E1.5), keyed by effect kinds or command names; and the gate's reading of the profile is the one the
+     * The owner's own {@code [safety] confirm_first} still asks the requester by effect: the only requester
+     * question left, keyed by effect kinds or command names; and the gate's reading of the profile is the one the
      * call runs with.
      */
     @GameTest(template = "floor", batch = "gm_decide_confirm_first")
@@ -387,7 +384,7 @@ public final class GmDecideGameTests {
             String t = ticket(h, gm, alex, "make it day");
             RpcException asked = refused(gm, "command", commands(t, "time set day"));
             check(asked.status() == 202, "confirm_first asks the requester: " + asked.getMessage());
-            // E1.5: keyed by effect kinds too: the requester's own teleport is self.move, wherever the command comes from.
+            // Keyed by effect kinds too: the requester's own teleport is self.move, wherever the command comes from.
             RpcException move = refused(gm, "command", commands(t, "tp @s ~ ~5 ~"));
             check(move.status() == 202, "a listed effect kind asks: " + move.getMessage());
             // A fill is blocks: the question says the requester can undo it (the effects say it is block writes only).
@@ -409,7 +406,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * E1.6: {@code [safety] ask_admin} by effect kind on a profile, the one admin-ask outcome: a member's call of a listed
+     * {@code [safety] ask_admin} by effect kind on a profile, the one admin-ask outcome: a member's call of a listed
      * kind they lack waits for an admin (202); one of a kind not listed is refused as before.
      */
     @GameTest(template = "floor", batch = "gm_decide_ask_admin")
@@ -433,7 +430,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * Principle 5 (E3.9, ADR-2): a member's act undo cannot restore on another player (a spawn point set for them) asks
+     * Principle 5: a member's act undo cannot restore on another player (a spawn point set for them) asks
      * the owner online, once, and nothing runs; so does lava they pour (its flow is not undoable), and a build placing
      * lava is refused until an owner decides; the owner's own request runs; a cow killed (not brought back, but no one's)
      * runs without a question; with no owner online it is refused, saying who can allow it and that they are not online;
@@ -605,7 +602,7 @@ public final class GmDecideGameTests {
                     + " to minecraft:overworld " + xyz(to)), alex.getUUID()).get(0);
             check(!elsewhere.spreads(), "clone from the Nether reads the Nether, not the lava here: " + elsewhere.plain());
             // The scan is bounded: a box past the per-call bound is not read and counts as spreading.
-            check(ua.zentix.almighty.policy.ContentLimits.scanSource(h.getLevel(), stone, stone.offset(1000, 100, 1000), null, new boolean[2])
+            check(ua.zentix.almighty.policy.CommandContent.scanSource(h.getLevel(), stone, stone.offset(1000, 100, 1000), null, new boolean[2])
                     == ua.zentix.almighty.policy.ContentLimits.COPIES_SPREADING, "a box past the bound counts as spreading");
             if (!gm.claims().active()) {
                 RpcException asked = refused(gm, "command", commands(ticket(h, gm, alex, "copy the lava moat"), cloneLava));
@@ -723,7 +720,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * E6.1: {@code stop} alone runs through the restart wrapper, decided as any command: a member's request is refused by
+     * {@code stop} alone runs through the restart wrapper, decided as any command: a member's request is refused by
      * kind ({@code server.restart}, the owner's by default); the owner's request passes the decision and reaches the
      * wrapper, which never stops a GameTest server (409).
      */
@@ -739,7 +736,7 @@ public final class GmDecideGameTests {
             RpcException member = refused(gm, "command", commands(ticket(h, gm, alex, "restart the server"), "stop"));
             check(member.status() == 403 && member.details().get("kinds").toString().contains("server.restart"),
                     "a member may not stop the server: " + member.getMessage() + " " + member.details());
-            // Any other spelling is not the wrapper's line: the deny list refuses it (review of E6.1).
+            // Any other spelling is not the wrapper's line: the deny list refuses it.
             for (String loose : new String[]{"STOP", " stop", "stop ", "//stop"}) {
                 RpcException e = refused(gm, "command", commands(ticket(h, gm, alex, "restart"), loose));
                 check(e.status() == 403, "\"" + loose + "\" is refused: " + e.getMessage());
@@ -755,7 +752,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * G100: {@code op} makes someone a vanilla operator for good, beyond any role (and a GM bot driven by anyone): its
+     * {@code op} makes someone a vanilla operator for good, beyond any role (and a GM bot driven by anyone): its
      * own kind {@code server.op}, which no template gives, so an admin's request for themselves is refused.
      */
     @GameTest(template = "floor", batch = "gm_decide_op")
@@ -778,7 +775,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * E0.6: by effect, a member's level-2 commands (give, fill, summon) are charged to the hourly quotas as they run.
+     * By effect, a member's level-2 commands (give, fill, summon) are charged to the hourly quotas as they run.
      * They were read at a probe level 0, where they cannot run, and charged nothing (130 items of 128 ran).
      */
     @GameTest(template = "floor", batch = "gm_decide_quotas")
@@ -816,6 +813,41 @@ public final class GmDecideGameTests {
         h.succeed();
     }
 
+    /** A later line over a quota, or in a place a zone closes, ends a function as any refused line does: the call says which lines ran. */
+    @GameTest(template = "floor", batch = "gm_decide_function_later")
+    public static void aLaterLineOverAQuotaOrInAZoneSaysWhatRan(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-later", UUID.randomUUID());
+        BlockPos in = h.absolutePos(new BlockPos(2, 2, 2));
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[quotas]\ngive_items = 3");
+            JsonObject quota = stoppedAtSecond(h, gm, alex, "give @s minecraft:bread 2", "give @s minecraft:bread 2");
+            check(quota.get("status").getAsInt() == 429 && alex.getInventory().countItem(Items.BREAD) == 2, "the first gift only: " + quota);
+            byEffect(h, gm, "survival-friends", UUID.randomUUID(), String.format(java.util.Locale.ROOT,
+                    "[zones.arena]\nfrom = [%d, %d, %d]\nto = [%d, %d, %d]\ndeny = [\"command\"]", in.getX(), in.getY(), in.getZ(), in.getX(), in.getY(), in.getZ()));
+            JsonObject zone = stoppedAtSecond(h, gm, alex, "give @s minecraft:stick", "tp @s " + xyz(in));
+            check(zone.get("status").getAsInt() == 403 && alex.getInventory().countItem(Items.STICK) == 1 && !alex.blockPosition().equals(in), "not into the zone: " + zone);
+        } finally {
+            restore(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
+
+    private static JsonObject stoppedAtSecond(GameTestHelper h, GmServer gm, ServerPlayer p, String first, String second) throws Exception {
+        JsonObject call = commands(ticket(h, gm, p, "two things"));
+        call.remove("commands");
+        JsonArray lines = new JsonArray();
+        lines.add(first);
+        lines.add(second);
+        call.add("lines", lines);
+        JsonObject out = run(gm, "function", call).getAsJsonObject(), stopped = out.getAsJsonObject("stopped");
+        check(!out.get("ok").getAsBoolean() && out.getAsJsonArray("results").size() == 1 && stopped.get("ran_lines").getAsInt() == 1
+                && stopped.get("line").getAsString().equals(second), "one line ran, the second is named: " + out);
+        return stopped;
+    }
+
     /** #856: a plan the quota refuses is refused before anyone it would bury is looked for, a walk of the plan on the tick. */
     @GameTest(template = "floor", batch = "gm_decide_quota_first")
     public static void aBuildOverItsQuotaIsRefusedFirst(GameTestHelper h) throws Exception {
@@ -842,7 +874,7 @@ public final class GmDecideGameTests {
         h.succeed();
     }
 
-    /** E0.6: the profile's {@code [limits] blocks} (an owner's copy with a small one) is charged by effect too. */
+    /** The profile's {@code [limits] blocks} (an owner's copy with a small one) is charged by effect too. */
     @GameTest(template = "floor", batch = "gm_decide_limit_blocks")
     public static void memberProfileBlocksLimitChargedByEffect(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -877,7 +909,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * E2.2: the rights table decides a command call (the allowance by kind, the level) and {@code /almighty check} shows
+     * The rights table decides a command call (the allowance by kind, the level) and {@code /almighty check} shows
      * its rows. A member's {@code execute} that forks 100 times runs; its kind is held by the profile's row, and a kind
      * the member lacks is refused by the table. The cost of the table's allowance per call and of the whole 100-fork call
      * is logged ("Almighty E2.2 rights cost").
@@ -930,10 +962,12 @@ public final class GmDecideGameTests {
         java.util.Arrays.sort(calls);
         var profile = gm.profile();
         int n = 2000;
+        var subject = new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.MEMBER, alex.getUUID(), true, "gm", Role.OWNER, 0);
+        var read = gm.effects().read(alex.createCommandSourceStack(), java.util.List.of(cmd), alex.getUUID());
         long start = System.nanoTime();
-        for (int i = 0; i < n; i++) gm.effectDecisions().allowance(profile, Role.MEMBER, 0, Role.OWNER, 2, alex.getUUID(), "gm");
+        for (int i = 0; i < n; i++) gm.effectDecisions().allowance(profile, subject, read, 2);
         long perAllowance = (System.nanoTime() - start) / n;
-        var a = gm.effectDecisions().allowance(profile, Role.MEMBER, 0, Role.OWNER, 2, alex.getUUID(), "gm");
+        var a = gm.effectDecisions().allowance(profile, subject, read, 2);
         check(a.kinds().contains("read") && a.maxLevel() == 2, "the table gives a member read at level 2: " + a);
         com.mojang.logging.LogUtils.getLogger().info("Almighty E2.2 rights cost: the table's allowance {} ns per call; a member's {} {} µs per call (median of 5, decided and run)",
                 perAllowance, cmd.startsWith("execute") ? "100-fork execute" : "read (claims active: no forks)", calls[2] / 1000);
@@ -971,7 +1005,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * E2.4: a zone keyed by an effect kind. Zone {@code spawn} denying {@code world.explosive} refuses a member's TNT
+     * A zone keyed by an effect kind. Zone {@code spawn} denying {@code world.explosive} refuses a member's TNT
      * summon inside it (layer {@code zone}); outside, on creative-friends where members may use explosives, the same
      * summon passes the zone and asks the owner (a blast is not undoable).
      */
@@ -1000,7 +1034,7 @@ public final class GmDecideGameTests {
                 check(!(outside.details().has("layer") && outside.details().get("layer").getAsString().equals("zone"))
                         && outside.getMessage().contains("owner decides"), "outside spawn the owner decides: " + outside.getMessage() + " " + outside.details());
                 // A box write is judged as its box, not its corners: a fill from outside across the zone is refused
-                // where the zone denies its kind (review of E2.4).
+                // where the zone denies its kind.
                 gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n"
                         + "[zones.spawn]\ndim = \"" + dim + "\"\nfrom = [" + (in.getX() - 1) + ", " + (in.getY() + 3) + ", " + (in.getZ() - 1) + "]\nto = ["
                         + (in.getX() + 1) + ", " + (in.getY() + 4) + ", " + (in.getZ() + 1) + "]\ndeny = [\"blocks\"]\n"));
@@ -1018,7 +1052,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * G65, G66: a build is decided by the kind {@code blocks} where it builds, as a command's fill is, and TNT placed
+     * A build is decided by the kind {@code blocks} where it builds, as a command's fill is, and TNT placed
      * (by a setblock or a build) or set up in an entity's NBT (an explosive passenger, an ignited creeper) is an
      * explosion: a zone denying {@code world.explosive} refuses each; one denying {@code blocks} refuses the build.
      */
@@ -1032,10 +1066,10 @@ public final class GmDecideGameTests {
         String dim = ua.zentix.almighty.world.Dims.id(h.getLevel());
         String zone = "[zones.spawn]\ndim = \"" + dim + "\"\nfrom = [" + (in.getX() - 2) + ", " + (in.getY() - 2) + ", " + (in.getZ() - 2)
                 + "]\nto = [" + (in.getX() + 2) + ", " + (in.getY() + 2) + ", " + (in.getZ() + 2) + "]\ndeny = ";
-        // A bot placing TNT is decided as world.explosive at the placement event, as a setblock of it (G65).
-        check(ua.zentix.almighty.bot.Bots.explosivePlacement(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.TNT),
+        // A bot placing TNT is decided as world.explosive at the placement event, as a setblock of it.
+        check(ua.zentix.almighty.bot.BotActs.explosivePlacement(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.TNT),
                 net.minecraft.world.level.block.Blocks.AIR.defaultBlockState()), "TNT in a bot's hand is an explosive placement");
-        check(!ua.zentix.almighty.bot.Bots.explosivePlacement(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE),
+        check(!ua.zentix.almighty.bot.BotActs.explosivePlacement(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE),
                 net.minecraft.world.level.block.Blocks.STONE.defaultBlockState()), "stone is not");
         try {
             byEffect(h, gm, "creative-friends", UUID.randomUUID(), zone + "[\"world.explosive\"]\n");
@@ -1051,7 +1085,7 @@ public final class GmDecideGameTests {
                 RpcException tnt = refused(gm, "build", build(t, in, "minecraft:tnt"));
                 check(tnt.details().has("layer") && tnt.details().get("layer").getAsString().equals("zone"), "TNT built in the zone: " + tnt.getMessage());
                 run(gm, "build", build(t, in, "minecraft:stone"));
-                // A zone denying blocks refuses a build there, as it does a fill (G66); outside it builds.
+                // A zone denying blocks refuses a build there, as it does a fill; outside it builds.
                 gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n" + zone + "[\"blocks\"]\n"));
                 RpcException stone = refused(gm, "build", build(t, in, "minecraft:glass"));
                 check(stone.details().has("layer") && stone.details().get("layer").getAsString().equals("zone"), "a build in the zone: " + stone.getMessage());
@@ -1072,7 +1106,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * E2.11 (layer 4): each GM has its own rows. Agent "careful" refuses explosives in its [agents.careful] rows; the
+     * Each GM has its own rows. Agent "careful" refuses explosives in its [agents.careful] rows; the
      * same member's TNT summon is refused through careful and, through gm, reaches the owner's decision.
      */
     @GameTest(template = "floor", batch = "gm_decide_agent_rows")
@@ -1117,7 +1151,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * 06.12 P1: a rights-table section through one mind reaches decisions by effect. With {@code [agents.gm.minds.dc-calm]
+     * A rights-table section through one mind reaches decisions by effect. With {@code [agents.gm.minds.dc-calm]
      * deny = ["world.explosive"]} a TNT summon through that mind is refused by kind, while through another mind of the
      * same agent, for the same member, it reaches the owner's decision as the agent's own call does.
      */
@@ -1227,5 +1261,220 @@ public final class GmDecideGameTests {
         } catch (RpcException r) {
             return r;
         }
+    }
+
+    /**
+     * A long function below the owner takes the GM's share of a tick, not the tick ({@code FunctionRun}): the rest of its
+     * lines go on in the next ones, in order, as a job of the call's change, which a cancel ends between two lines.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_long_function", timeoutTicks = 100_000)
+    public static void aLongFunctionGoesOnOverTicks(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex-long", UUID.randomUUID());
+        byEffect(h, gm, "survival-friends", UUID.randomUUID());
+        Runnable end = () -> {
+            if (gm.policies().current() == before) return;
+            restore(h, gm, before);
+            remove(h, alex);
+        };
+        h.runAtTickTime(99_999, end);
+        String t = ticket(h, gm, alex, "dance");
+        BlockPos[] steps = {h.absolutePos(new BlockPos(1, 2, 1)), h.absolutePos(new BlockPos(2, 2, 1)), h.absolutePos(new BlockPos(3, 2, 1))};
+        int all = 3000;
+        JsonArray lines = new JsonArray();
+        for (int i = 0; i < all; i++) lines.add("tp @s " + xyz(steps[i % 3]));
+        JsonObject whole = commands(t), cut = commands(t);
+        whole.remove("commands");
+        cut.remove("commands");
+        whole.add("lines", lines);
+        cut.add("lines", lines);
+        int asked = h.getLevel().getServer().getTickCount();
+        var first = later(gm, whole);
+        java.util.concurrent.CompletableFuture<?>[] second = {null};
+        h.succeedWhen(() -> {
+            GmGameTests.inRealTime(first.isDone(), "running");
+            try {
+                JsonObject out = first.join().getAsJsonObject();
+                if (second[0] == null) {
+                    check(h.getLevel().getServer().getTickCount() > asked + 1, "over ticks");
+                    check(out.get("ok").getAsBoolean() && !out.has("id") && out.getAsJsonArray("results").size() == all, "every line ran, answered as a function: " + out.keySet());
+                    for (int i = 0; i < all; i += 997) {
+                        check(out.getAsJsonArray("results").get(i).getAsJsonObject().get("command").equals(lines.get(i)), "in order: " + i);
+                    }
+                    check(alex.blockPosition().equals(steps[(all - 1) % 3]), "the last line's place");
+                    second[0] = later(gm, cut);
+                }
+            } catch (RuntimeException | Error e) {
+                end.run();
+                throw e;
+            }
+            if (!second[0].isDone()) {
+                for (var job : gm.jobs().active()) if (job.kind().equals("function")) gm.jobs().cancel(job.id());
+            }
+            GmGameTests.inRealTime(second[0].isDone(), "cancelling");
+            JsonObject out = ((JsonElement) second[0].join()).getAsJsonObject();
+            end.run();
+            int ran = out.getAsJsonObject("stopped").get("ran_lines").getAsInt();
+            check(out.getAsJsonObject("stopped").get("error").getAsString().equals("Cancelled") && !out.get("ok").getAsBoolean() && ran > 0 && ran < all
+                    && out.getAsJsonArray("results").size() == ran, "cancelled between two lines, saying what ran: " + ran);
+        });
+    }
+
+    /**
+     * A line that breaks past the call's own tick (a mod's command that throws an error) ends the function, never the server,
+     * and says what ran; one undo takes back the lines of the call's tick and those of the job.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_long_function_breaks", timeoutTicks = 20_000)
+    public static void aLongFunctionThatBreaksIsOneChange(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex-breaks", UUID.randomUUID());
+        byEffect(h, gm, "survival-friends", UUID.randomUUID());
+        Runnable end = () -> {
+            if (gm.policies().current() == before) return;
+            restore(h, gm, before);
+            remove(h, alex);
+        };
+        h.runAtTickTime(19_999, end);
+        Gt.command(h.getLevel().getServer(), net.minecraft.commands.Commands.literal("gm_test_breaks").executes(c -> {
+            throw new NoSuchMethodError("gm_test_breaks");
+        }));
+        JsonArray lines = new JsonArray();
+        lines.add("give @s minecraft:bread");
+        for (int i = 0; i < 2000; i++) lines.add("time query daytime");
+        lines.add("give @s minecraft:bread");
+        lines.add("gm_test_breaks");
+        lines.add("give @s minecraft:bread");
+        JsonObject p = commands(ticket(h, gm, alex, "break it"));
+        p.remove("commands");
+        p.add("lines", lines);
+        long mark = gm.journal().list(Integer.MAX_VALUE, e -> true).asList().stream().mapToLong(e -> e.getAsJsonObject().get("id").getAsLong()).max().orElse(0);
+        var call = later(gm, p);
+        boolean[] undone = {false};
+        java.util.concurrent.CompletableFuture<?>[] undo = {null};
+        h.succeedWhen(() -> {
+            GmGameTests.inRealTime(call.isDone(), "running");
+            try {
+                if (!undone[0]) {
+                    JsonObject stopped = call.join().getAsJsonObject().getAsJsonObject("stopped");
+                    check(stopped.get("ran_lines").getAsInt() == 2002 && stopped.get("line").getAsString().equals("gm_test_breaks"), "said what ran: " + stopped);
+                    check(alex.getInventory().countItem(Items.BREAD) == 2, "both before it: " + alex.getInventory().countItem(Items.BREAD));
+                    JsonArray made = gm.journal().list(Integer.MAX_VALUE, e -> e.get("id").getAsLong() > mark && e.get("method").getAsString().equals("function"));
+                    check(made.size() == 1, "one change: " + made);
+                    undo[0] = gm.dispatch().invoke(Caller.INTERNAL, "undo", params("{\"change\":%d,\"wait\":0}", made.get(0).getAsJsonObject().get("id").getAsLong()));
+                    undone[0] = true;
+                }
+            } catch (Exception e) {
+                throw e instanceof RuntimeException r ? r : new GameTestAssertException(e.toString());
+            }
+            GmGameTests.inRealTime(alex.getInventory().countItem(Items.BREAD) == 0, "one undo takes both back: " + undo[0].handle((v, e) -> e != null ? e : v).getNow(null));
+            end.run();
+        });
+    }
+
+    /** Who loses a right while their function runs loses it for the lines still to come (an admin by their op level, taken from them). */
+    @GameTest(template = "floor", batch = "gm_decide_long_function_right", timeoutTicks = 100_000)
+    public static void aRightLostHalfwayEndsALongFunction(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex-lost", UUID.randomUUID());
+        byEffect(h, gm, "survival-friends", UUID.randomUUID());
+        Gt.op(server, alex.getGameProfile(), 3);
+        ua.zentix.almighty.policy.Nodes.refresh(server);
+        Runnable end = () -> {
+            if (gm.policies().current() == before) return;
+            Gt.deop(server, alex.getGameProfile());
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "scoreboard objectives remove gmdc_lost");
+            restore(h, gm, before);
+            remove(h, alex);
+        };
+        h.runAtTickTime(99_999, end);
+        int all = 9000;
+        JsonArray lines = new JsonArray();
+        for (int i = 0; i < all; i++) lines.add("scoreboard players set @s gmdc_lost " + (i + 1));
+        JsonObject call = commands(ticket(h, gm, alex, "count for me"));
+        call.remove("commands");
+        call.add("lines", lines);
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "scoreboard objectives add gmdc_lost dummy");
+        var score = server.getScoreboard().getOrCreatePlayerScore(alex, server.getScoreboard().getObjective("gmdc_lost"));
+        var answer = later(gm, call);
+        boolean[] taken = {false};
+        h.onEachTick(() -> {
+            if (taken[0] || answer.isDone() || score.get() == 0) return;
+            taken[0] = true;
+            Gt.deop(server, alex.getGameProfile());
+        });
+        h.succeedWhen(() -> {
+            GmGameTests.inRealTime(answer.isDone(), "running");
+            try {
+                check(taken[0], "it ran over ticks: " + answer.handle((v, e) -> e != null ? e.toString() : v.toString().substring(0, 200)).join());
+                JsonObject out = answer.join().getAsJsonObject();
+                check(!out.get("ok").getAsBoolean() && out.has("stopped"), "the rest did not run");
+                JsonObject stopped = out.getAsJsonObject("stopped");
+                int ran = stopped.get("ran_lines").getAsInt();
+                check(stopped.get("status").getAsInt() == 403 && ran == score.get() && ran < all, "refused for the right, naming what ran: " + stopped);
+            } finally {
+                end.run();
+            }
+        });
+    }
+
+    /**
+     * The right to commands itself taken halfway, while each line alone would still be allowed by effect: the function ends
+     * there. It is not held for someone to adopt, since its lines would go on as whoever asked.
+     */
+    @GameTest(template = "floor", timeoutTicks = 100_000, batch = "gm_decide_lost_command")
+    public static void commandsTakenHalfwayEndALongFunction(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex-taken", UUID.randomUUID());
+        UUID owner = UUID.randomUUID();
+        byEffect(h, gm, "survival-friends", owner);
+        Runnable end = () -> {
+            if (gm.policies().current() == before) return;
+            restore(h, gm, before);
+            remove(h, alex);
+        };
+        h.runAtTickTime(99_999, end);
+        BlockPos[] steps = {h.absolutePos(new BlockPos(1, 2, 1)), h.absolutePos(new BlockPos(2, 2, 1))};
+        int all = 9000;
+        JsonArray lines = new JsonArray();
+        for (int i = 0; i < all; i++) lines.add("tp @s " + xyz(steps[i % 2]));
+        JsonObject call = commands(ticket(h, gm, alex, "dance"));
+        call.remove("commands");
+        call.add("lines", lines);
+        var answer = later(gm, call);
+        Policy without = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]\n[agents.gm]\ndeny = [\"command\"]\n");
+        boolean[] taken = {false};
+        h.onEachTick(() -> {
+            if (taken[0] || answer.isDone() || gm.jobs().active().stream().noneMatch(j -> j.kind().equals("function"))) return;
+            taken[0] = true;
+            gm.policies().set(without);
+        });
+        h.succeedWhen(() -> {
+            GmGameTests.inRealTime(answer.isDone(), "running");
+            try {
+                check(taken[0], "it ran over ticks");
+                JsonObject out = answer.join().getAsJsonObject(), stopped = out.getAsJsonObject("stopped");
+                check(!out.get("ok").getAsBoolean() && stopped != null && stopped.get("status").getAsInt() == 403
+                        && stopped.get("node").getAsString().equals(ua.zentix.almighty.policy.Node.COMMAND.key()), "it ends for the right: " + stopped);
+                check(stopped.get("ran_lines").getAsInt() < all && gm.held().in(call.has("scope") ? call.get("scope").getAsString() : "agent:gm").isEmpty(), "nothing is held: " + stopped);
+            } finally {
+                end.run();
+            }
+        });
+    }
+
+    /** A function call as the bridge makes it, from a thread of its own. */
+    private static java.util.concurrent.CompletableFuture<JsonElement> later(GmServer gm, JsonObject p) {
+        return java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try {
+                return gm.dispatch().invoke(GM, "function", p);
+            } catch (RpcException e) {
+                throw new java.util.concurrent.CompletionException(e);
+            }
+        }).thenCompose(f -> f);
     }
 }

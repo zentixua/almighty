@@ -6,7 +6,10 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import ua.zentix.almighty.feed.Inbox;
+import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.policy.Gate.Actor;
+import ua.zentix.almighty.script.Json;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -15,7 +18,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Whose words an event holds (P1). The place that makes an event says it, since only it knows; whatever hands the event
+ * Whose words an event holds. The place that makes an event says it, since only it knows; whatever hands the event
  * on to a mind reads it here ({@link #of}), so a new way to a mind needs no rule of its own:
  * <ul>
  * <li>{@code untrusted}: the fields that hold free text somebody wrote; alone, their author is the event's player
@@ -41,16 +44,16 @@ public final class Words {
 
     /** {@code fields} of {@code event} hold words whose author the server does not know. Returns it. */
     public static JsonObject unknown(JsonObject event, String... fields) {
-        event.add(UNTRUSTED, ua.zentix.almighty.feed.Inbox.untrusted(fields));
+        event.add(UNTRUSTED, Inbox.untrusted(fields));
         return by(event, List.of(Actor.FLOOR));
     }
 
     /** What a script emits: the words of {@code by}, whose script it is, and, when it holds free text, of whoever the script read it from. */
-    public static JsonObject emitted(JsonObject event, ua.zentix.almighty.script.Json.Read data, List<Actor> by) {
+    public static JsonObject emitted(JsonObject event, Json.Read data, List<Actor> by) {
         event.add("data", data.json());
         List<Actor> authors = new ArrayList<>(by);
         if (data.words()) {
-            event.add(UNTRUSTED, ua.zentix.almighty.feed.Inbox.untrusted("data"));
+            event.add(UNTRUSTED, Inbox.untrusted("data"));
             authors.add(Actor.FLOOR);
         }
         return by(event, authors);
@@ -134,7 +137,7 @@ public final class Words {
             if (o.get("drop") instanceof JsonArray d) d.forEach(v -> drop.add(v.getAsString()));
             boolean person = o.has("person");
             out.add(new Actor(person ? UUID.fromString(o.get("person").getAsString()) : null,
-                    person ? ua.zentix.almighty.platform.JsonFields.string(o, "name") : null, ua.zentix.almighty.platform.JsonFields.string(o, "via"), drop));
+                    person ? JsonFields.string(o, "name") : null, JsonFields.string(o, "via"), drop));
         }
         return out;
     }

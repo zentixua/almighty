@@ -45,7 +45,7 @@ class DispatchTest {
     }
 
     /**
-     * WP5 (file: purge leaves no copy; a private file's text is not the audit's): listeners (the audit, receipts) never
+     * Listeners (the audit, receipts) never
      * see a file write's text, only its length; the method itself gets it whole.
      */
     @Test
@@ -182,7 +182,7 @@ class DispatchTest {
         assertEquals(Dispatch.MAX_KEYS + 10, runs.get());
     }
 
-    /** Stability audit M1: one agent's many keys never push out another agent's retry protection. */
+    /** One agent's many keys never push out another agent's retry protection. */
     @Test
     void keysAreKeptPerAgent() throws Exception {
         dispatch.invoke(builder, "count", null, "mine").get();
@@ -192,7 +192,7 @@ class DispatchTest {
         assertEquals(before, runs.get(), "the builder's retry still gets its first result");
     }
     /**
-     * gm-sessions C4: a mind's {@code for} names a person; the binder turns it into the ticket of their line delivered
+     * A mind's {@code for} names a person; the binder turns it into the ticket of their line delivered
      * to that mind before the requester is resolved, so the call acts as that person; a refused for is refused before
      * the method runs. Other callers' params pass unchanged.
      */
@@ -226,7 +226,7 @@ class DispatchTest {
     }
 
     /**
-     * P1: a mind's call needs no for: the server works out whom its turn acts as (the requester hook), the call runs
+     * A mind's call needs no for: the server works out whom its turn acts as (the requester hook), the call runs
      * with that person's rights, and its result says so ({@code as}); a caller's own {@code as} field is not taken for it.
      */
     @Test
@@ -255,7 +255,7 @@ class DispatchTest {
     }
 
     /**
-     * E0.11: a call whose change is not fully undoable says so in its result (on a copy: results can be shared). Either way
+     * A call whose change is not fully undoable says so in its result (on a copy: results can be shared). Either way
      * it answers once its change is closed.
      */
     @Test
@@ -297,7 +297,7 @@ class DispatchTest {
     }
 
     /**
-     * G18 (principle 4): every 403 {@code policy} refusal reaches the caller with {@code who_can_allow} and {@code plain},
+     * Every 403 {@code policy} refusal reaches the caller with {@code who_can_allow} and {@code plain},
      * whether a check refused it before the method ran, the method threw, or its future failed; what a refusal says
      * itself is kept.
      */
@@ -312,12 +312,12 @@ class DispatchTest {
                 "later", a -> CompletableFuture.failedFuture(new RpcException(403, "policy", "inside a zone that denies build")),
                 "said", a -> CompletableFuture.failedFuture(new RpcException(403, "policy", "x")
                         .detail("who_can_allow", new com.google.gson.JsonArray()).detail("plain", "Its own words.")),
-                // G34: the 429s of owner defaults (an hourly quota, prepared areas per agent).
+                // The 429s of owner defaults (an hourly quota, prepared areas per agent).
                 "quota", a -> {
                     throw new RpcException(429, "quota", "Over the hourly quota build.blocks");
                 },
                 "areas", a -> CompletableFuture.failedFuture(new RpcException(429, "areas", "Agent gm holds 16 prepared areas")),
-                // G56: the calls per minute, the jobs per worker and the admin asks are owner defaults too; a cap marked
+                // The calls per minute, the jobs per worker and the admin asks are owner defaults too; a cap marked
                 // hard (a player's waiting questions) says no right raises it.
                 "busy", a -> {
                     throw new RpcException(429, "rate", "slow down");

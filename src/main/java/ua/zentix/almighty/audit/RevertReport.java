@@ -12,7 +12,7 @@ import static ua.zentix.almighty.platform.JsonFields.object;
 import static ua.zentix.almighty.platform.JsonFields.string;
 
 /**
- * What one revert actually did (E3.8, ADR-2): {@code restored} (put back), {@code kept} (left as it is because it changed
+ * What one revert actually did: {@code restored} (put back), {@code kept} (left as it is because it changed
  * since: a conflict, a player's later items, a summoned entity a player dressed)
  * and {@code missed} (not reached now or never recorded: an unloaded chunk, an offline player, a block whose mod is
  * gone, what the journal does not record), each by part, from the revert result's own fields and its block jobs. The
@@ -23,10 +23,10 @@ public final class RevertReport {
     private RevertReport() {}
 
     /**
-     * @param result   the revert's result ({@code entities}, {@code players}, {@code globals}, {@code files}, {@code rules},
+     * @param result the revert's result ({@code entities}, {@code players}, {@code globals}, {@code files}, {@code rules},
      *                 {@code block_entities}, {@code skipped}, {@code incomplete}, {@code positions})
-     * @param jobs     its block jobs' descriptions, in any order
-     * @param partial  the journal's reason the change is only partly recorded ({@code truncated}, {@code unrecorded},
+     * @param jobs its block jobs' descriptions, in any order
+     * @param partial the journal's reason the change is only partly recorded ({@code truncated}, {@code unrecorded},
      *                 {@code failed}); null if whole
      */
     public static JsonObject of(JsonObject result, List<JsonObject> jobs, String partial) {
@@ -101,7 +101,7 @@ public final class RevertReport {
     }
 
     /**
-     * G123: how many things a finished revert left as they are ({@code kept}: changed since) and could not reach
+     * How many things a finished revert left as they are ({@code kept}: changed since) and could not reach
      * ({@code missed}: unloaded, offline, a gone mod, not recorded), for the one line the player who asked is told.
      */
     public static long[] left(JsonObject report) {

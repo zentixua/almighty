@@ -86,7 +86,7 @@ class UiProtocolTest {
     }
 
     /**
-     * 06.12 P3: the long-text box (the 26.x dialog, the 1.21.1 client's screen) keeps line breaks, is refused whole
+     * The long-text box (the 26.x dialog, the 1.21.1 client's screen) keeps line breaks, is refused whole
      * past 2000 characters (never cut) and when empty; other control characters and § are spaces.
      */
     @Test

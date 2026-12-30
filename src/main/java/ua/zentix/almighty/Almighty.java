@@ -31,20 +31,20 @@ public final class Almighty {
     }
 
     /**
-     * A player's world act at the loader's interaction event (E2.12, ADR-15): true when it must be cancelled (a GM bot's
+     * A player's world act at the loader's interaction event: true when it must be cancelled (a GM bot's
      * act the driving subject may not do; never a real player's).
      */
-    public static boolean botActRefused(net.minecraft.world.entity.player.Player player, ua.zentix.almighty.bot.Bots.Act act,
+    public static boolean botActRefused(net.minecraft.world.entity.player.Player player, ua.zentix.almighty.bot.BotActs.Act act,
                                         net.minecraft.world.level.LevelAccessor level, net.minecraft.core.BlockPos pos,
                                         net.minecraft.world.entity.Entity target) {
         if (!(player instanceof net.minecraft.server.level.ServerPlayer p) || !(level instanceof net.minecraft.server.level.ServerLevel l)) return false;
         GmServer gm = GmServer.of(l.getServer());
-        return gm != null && gm.bots().refusal(p, act, l, pos, target) != null;
+        return gm != null && gm.bots().acts().refusal(p, act, l, pos, target) != null;
     }
 
     /**
      * Damage the GM deals that the rights table refuses; false for anyone else's: a GM bot's (its blow, arrow, potion or
-     * lit TNT, G62) and, G110, whatever a GM change summoned (its mobs, their arrows, its TNT and other blasts: the
+     * lit TNT) and whatever a GM change summoned (its mobs, their arrows, its TNT and other blasts: the
      * entity carries the change's tag), decided as that change's requester's blow.
      */
     public static boolean gmDamageRefused(net.minecraft.world.entity.LivingEntity victim, net.minecraft.world.damagesource.DamageSource source) {
@@ -54,14 +54,14 @@ public final class Almighty {
                 ua.zentix.almighty.audit.Journal.changeOf(source.getDirectEntity()));
         GmServer gm = null;
         if (!bot && change == 0 && !(victim instanceof net.minecraft.server.level.ServerPlayer && source.getEntity() == victim)) {
-            // G118: what a mob a change summoned made (a vex's owner, an arrow's shooter).
+            // What a mob a change summoned made (a vex's owner, an arrow's shooter).
             gm = GmServer.of(l.getServer());
-            if (gm != null) change = gm.attributed(victim, source);
+            if (gm != null) change = gm.summonedDamage().attributed(victim, source);
         }
         if (!bot && change == 0) return false;
         if (gm == null) gm = GmServer.of(l.getServer());
         if (gm == null) return false;
-        return bot ? gm.bots().damageRefusal(victim, source) != null : gm.summonedDamageRefusal(victim, change) != null;
+        return bot ? gm.bots().acts().damageRefusal(victim, source) != null : gm.summonedDamage().refusal(victim, change) != null;
     }
 
     public static void tickEnd(MinecraftServer server) {

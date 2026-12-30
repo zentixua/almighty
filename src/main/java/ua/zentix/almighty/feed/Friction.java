@@ -11,13 +11,14 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.LongSupplier;
 
 /**
- * Friction per player (F12, "never silent"): how often the GM's players were asked, refused or not heard, and how long
+ * Friction per player ("never silent"): how often the GM's players were asked, refused or not heard, and how long
  * they waited for the first word and for the work. {@code status.friction} shows the last hour, {@code /almighty
  * friction} the last 24 hours. In memory, reset by a restart (the audit keeps the lasting record). Synchronized: the
  * bridge's threads and the server thread both report.
@@ -80,14 +81,6 @@ public final class Friction {
         add(player, new Event("question", clock.getAsLong(), 0, null));
     }
 
-    /**
-     * The GM asked this player something back before acting (a reply marked {@code say {ask: true}}): within the
-     * player's rights such a question is friction, so the owner can count needless ones per request.
-     */
-    public synchronized void askedBack(UUID player) {
-        add(player, new Event("ask_back", clock.getAsLong(), 0, null));
-    }
-
     /** A refusal by the policy of something the GM tried to do for this player (403 on a call with effects). */
     public synchronized void refused(UUID player) {
         add(player, new Event("refusal", clock.getAsLong(), 0, null));
@@ -131,7 +124,7 @@ public final class Friction {
         out.addProperty("window_minutes", windowMs / 60_000);
         JsonArray players = new JsonArray();
         for (var entry : events.entrySet()) {
-            int messages = 0, questions = 0, refusals = 0, drops = 0, askBacks = 0;
+            int messages = 0, questions = 0, refusals = 0, drops = 0;
             Map<String, Integer> why = new TreeMap<>();
             List<Long> first = new ArrayList<>(), done = new ArrayList<>();
             for (Event e : entry.getValue()) {
@@ -139,7 +132,6 @@ public final class Friction {
                 switch (e.kind) {
                     case "message" -> messages++;
                     case "question" -> questions++;
-                    case "ask_back" -> askBacks++;
                     case "refusal" -> refusals++;
                     case "drop" -> {
                         drops++;
@@ -150,13 +142,12 @@ public final class Friction {
                     default -> { }
                 }
             }
-            if (messages + questions + refusals + drops + askBacks + first.size() + done.size() == 0) continue;
+            if (messages + questions + refusals + drops + first.size() + done.size() == 0) continue;
             JsonObject p = new JsonObject();
             p.addProperty("uuid", entry.getKey().toString());
             if (names.containsKey(entry.getKey())) p.addProperty("player", names.get(entry.getKey()));
             p.addProperty("messages", messages);
             p.addProperty("questions", questions);
-            p.addProperty("ask_backs", askBacks);
             p.addProperty("refusals", refusals);
             p.addProperty("drops", drops);
             if (!why.isEmpty()) {
@@ -193,11 +184,10 @@ public final class Friction {
                     .append(p.get("refusals").getAsInt()).append(" refusals, ")
                     .append(p.get("drops").getAsInt()).append(" not passed on");
             if (p.has("drop_reasons")) b.append(" ").append(p.get("drop_reasons"));
-            if (p.has("ask_backs") && p.get("ask_backs").getAsInt() > 0) b.append(", ").append(p.get("ask_backs").getAsInt()).append(" asked back by the GM");
             for (String k : new String[] {"first_reply_ms", "done_ms"}) {
                 if (!p.has(k)) continue;
                 JsonObject l = p.getAsJsonObject(k);
-                b.append(String.format(java.util.Locale.ROOT, "; %s median %.1f s (max %.1f s, %d)",
+                b.append(String.format(Locale.ROOT, "; %s median %.1f s (max %.1f s, %d)",
                         k.equals("first_reply_ms") ? "first reply" : "done", l.get("median").getAsLong() / 1000.0,
                         l.get("max").getAsLong() / 1000.0, l.get("n").getAsInt()));
             }

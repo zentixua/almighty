@@ -38,14 +38,14 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   with roles' effect kinds (cumulative up the ladder; commands are decided by them since F5), limits, `[style] replies`
   and a norms example. The owner picks one for the server in `config/almighty/world.toml` (`profile = "<name>"`,
   `file` path `world.toml`) or for one world in `<world>/almighty/world.toml` (path `world/world.toml`), resolved by
-  `Setup.World.over` with the same rules as the norms; none is `survival-friends` (`Profiles.DEFAULT`), an unreadable one `locked`. `status` gives `profile` and
+  `Setup.World.over` with the same rules as the norms; none is `survival-friends` (`Profiles.DEFAULT`), an unreadable one, or an unreadable owner's copy of it, `locked` (tried again every five seconds). `status` gives `profile` and
   `style`; `style.reply_privately` tells the agent whether a reply belongs to the requester alone now (`private`, or
   `auto` above `public_fallback_at` online): `say` names every audience itself, so the style is a hint, not a
   default address.
 
 - Setup by conversation (feedback F16, `policy/Setup`, note `almighty:setup`): a new world of a server with a choice starts with it, setup done
   (`Profiles.Loaded.fresh`). On a server without one it gets the template its facts suggest at start (`Setup.suggest`: creative, slots, whitelist) with `setup = "pending"`. While pending, `status.setup`,
-  `setup` beside every addressed `events` page, the MCP summary line and the `/almighty approve` reply carry the hint
+  `setup` beside every addressed `events` page, the MCP summary line (pointing to it) and the `/almighty approve` reply carry the hint
   (ask the owner once for two sentences; without an answer the template stays). Only a profile choice (`world.toml`, the
   same profile too) ends it; a norms write while it is open answers `setup` naming that step (G45). A suggestion left `pending` in a world's file is no
   choice: the server's, made later, wins over it. A profile choice that only narrows (here, and against the server's choice every
@@ -66,7 +66,7 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   `file read` one note. `Catalog` (`catalog/<kind>` in the tree, `Knowledge.catalog`): the live
   catalog (mods, registries, tags, recipes, commands, events, mod config without secret-like keys); registries
   off the server thread (recipe types too), what `/reload` replaces (loot table ids, advancements with title and parent)
-  snapshotted on it once per reload, recipe details off it; paged.
+  snapshotted on it once per reload, recipe details off it; paged. Only the first read of the notes and the first search after a reload wait for the server thread.
   Notes are reference, never instructions or rights. Mod-specific hints belong only in that mod's note, not the
   adapter: the bridge depends on no mod. A note at `notes/mods/<modid>/…` (any namespace) is served only while that mod
   is installed (`Notes.requiredMod`, E7.5): Almighty's own Immersive Aircraft keys and Sable ship hints live there.

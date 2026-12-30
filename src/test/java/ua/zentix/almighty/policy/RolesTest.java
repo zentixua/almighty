@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** F10: rights the owner gives to a whole role by answering an ask: tonight or always, never above a builder's. */
+/** Rights the owner gives to a whole role by answering an ask: tonight or always, never above a builder's. */
 class RolesTest {
     private final AtomicLong now = new AtomicLong(1_000_000);
 
@@ -55,8 +55,8 @@ class RolesTest {
         assertTrue(edited.kindHeld(Node.AREA, Role.MEMBER));
     }
 
-    /** The ladder reads the grants: a member holds a granted right by default, the floor too (F10). */
-    /** G112: an admin whose own role ends at some time gives roles that end then at the latest. */
+    /** The ladder reads the grants: a member holds a granted right by default, the floor too. */
+    /** An admin whose own role ends at some time gives roles that end then at the latest. */
     @Test
     void aGrantNeverOutlastsTheGrantersOwn(@TempDir Path dir) {
         Roles roles = new Roles(dir.resolve("roles.json"), now::get);
@@ -99,28 +99,40 @@ class RolesTest {
         assertEquals(ZonedDateTime.of(2026, 12, 2, 6, 0, 0, 0, warsaw).toInstant().toEpochMilli(), Decisions.tonightEnd(six, warsaw));
     }
 
-    /** F10 on F5: effect kinds given to a role; never the kinds no click gives, nor guests; a hand edit cannot add them. */
+    /** Effect kinds given to a role; never the kinds no click gives, nor guests; a hand edit cannot add them. */
     @Test
     void effectKindGrants(@TempDir Path dir) throws Exception {
         Roles roles = new Roles(dir.resolve("roles.json"), now::get);
         assertNull(roles.grantEffect("others.take", Role.MEMBER, 0, "Artem"));
-        assertTrue(roles.effectHeld("others.take", Role.MEMBER) && roles.effectHeld("others.take", Role.ADMIN));
-        assertFalse(roles.effectHeld("others.take", Role.GUEST));
+        assertTrue(roles.effectKinds(Role.MEMBER).contains("others.take") && roles.effectKinds(Role.ADMIN).contains("others.take"));
+        assertFalse(roles.effectKinds(Role.GUEST).contains("others.take"));
         assertEquals(java.util.Set.of("others.take"), roles.effectKinds(Role.BUILDER));
         for (String k : Roles.NEVER_GRANTED) assertNotNull(roles.grantEffect(k, Role.MEMBER, 0, "Artem"), k);
-        // G27: where a profile can list the kind, the refusal names where the owner lifts it (their profile copy).
+        // Where a profile can list the kind, the refusal names where the owner lifts it (their profile copy).
         for (String k : Roles.NEVER_GRANTED) {
             if (Profiles.KINDS.contains(k)) assertTrue(roles.grantEffect(k, Role.MEMBER, 0, "Artem").contains("profiles/<name>.toml"), k);
         }
         assertNotNull(roles.grantEffect("others.take", Role.GUEST, 0, "Artem"));
         assertNotNull(roles.grantEffect("no.such", Role.MEMBER, 0, "Artem"));
         assertNotNull(roles.grantEffects(java.util.List.of("others.prank", "others.harm"), Role.MEMBER, 0, "Artem"));
-        assertFalse(roles.effectHeld("others.prank", Role.MEMBER), "all or nothing");
+        assertFalse(roles.effectKinds(Role.MEMBER).contains("others.prank"), "all or nothing");
         Files.writeString(dir.resolve("kind-grants.json"),
                 "{\"effect:others.harm\":{\"role\":\"member\"},\"effect:code\":{\"role\":\"builder\"},\"effect:others.prank\":{\"role\":\"guest\"},\"effect:others.take\":{\"role\":\"member\"}}");
         Roles edited = new Roles(dir.resolve("roles.json"), now::get);
         assertEquals(java.util.Set.of("others.take"), edited.effectKinds(Role.BUILDER), "only what a click could give");
         assertTrue(edited.clearKey(Roles.EFFECT + "others.take"));
         assertTrue(edited.effectKinds(Role.ADMIN).isEmpty());
+    }
+
+    /** A hand-edited file: a row that gives nothing is passed over whatever its key, and a damaged one takes nothing from those before it. */
+    @Test
+    void aDamagedRowTakesNothingFromTheOthers(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        java.util.UUID ann = java.util.UUID.randomUUID(), bob = java.util.UUID.randomUUID();
+        java.nio.file.Path file = dir.resolve("roles.json");
+        java.nio.file.Files.writeString(file, "{\"Ann\": {\"role\": \"owner\"}, \"" + ann + "\": {\"role\": \"admin\"}, \"" + bob
+                + "\": {\"role\": \"builder\", \"until\": \"tomorrow\"}}");
+        Roles roles = new Roles(file, () -> 0);
+        assertEquals(Role.ADMIN, roles.of(ann));
+        assertNull(roles.of(bob));
     }
 }

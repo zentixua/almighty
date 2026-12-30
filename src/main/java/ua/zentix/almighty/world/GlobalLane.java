@@ -11,8 +11,8 @@ import java.util.UUID;
 import java.util.function.LongSupplier;
 
 /**
- * The global lane (VISION V22, brief X3): changes to settings the whole server shares — the time, the weather, a game
- * rule, the difficulty, the world border, any command the effect tables put in the {@code lane} (E8.6) — run one at a time on the server thread, each numbered here
+ * The global lane: changes to settings the whole server shares — the time, the weather, a game
+ * rule, the difficulty, the world border, any command the effect tables put in the {@code lane} — run one at a time on the server thread, each numbered here
  * in the order it ran. When a later change of the same kind by another request lands within {@code window} ms of an
  * earlier one, the earlier one is {@link Entry#overriddenBy overridden}: its call's result (after the settle) tells the
  * agent, and the server tells that player what holds now beside the request's receipt, or at once once the request has
@@ -55,7 +55,7 @@ public final class GlobalLane {
             this.time = time;
         }
 
-        /** The later change as an agent reads it in a result: who, what, how long after. No request text (V23). */
+        /** The later change as an agent reads it in a result: who, what, how long after. No request text. */
         public JsonObject describeLater() {
             Entry o = overriddenBy;
             JsonObject j = new JsonObject();
@@ -125,6 +125,11 @@ public final class GlobalLane {
         return out;
     }
 
+    /** The earlier changes {@code by} overrides, newest first. */
+    public List<Entry> overriddenBy(Entry by) {
+        return entries.reversed().stream().filter(e -> e.overriddenBy == by).toList();
+    }
+
     public Entry get(long seq) {
         for (Entry e : entries) if (e.seq == seq) return e;
         return null;
@@ -150,4 +155,8 @@ public final class GlobalLane {
         return out;
     }
 
+    /** GameTest: nobody changed anything yet. */
+    public void clear() {
+        entries.clear();
+    }
 }

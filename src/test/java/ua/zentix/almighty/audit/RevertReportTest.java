@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** E3.8 (ADR-2): every revert result says what it restored, kept and missed, from its own fields and its block jobs. */
+/** Every revert result says what it restored, kept and missed, from its own fields and its block jobs. */
 class RevertReportTest {
     private static JsonObject json(String s) {
         return JsonParser.parseString(s).getAsJsonObject();
@@ -71,7 +71,7 @@ class RevertReportTest {
         assertEquals(json("{\"files\": 1}"), RevertReport.of(json("{\"files\": {\"error\": \"x\"}}"), List.of(), null).get("missed"));
     }
 
-    /** G123: what a finished revert left, summed for the player's one line; nothing when everything came back. */
+    /** What a finished revert left, summed for the player's one line; nothing when everything came back. */
     @org.junit.jupiter.api.Test
     void leftSumsKeptAndMissed() {
         com.google.gson.JsonObject r = com.google.gson.JsonParser.parseString(

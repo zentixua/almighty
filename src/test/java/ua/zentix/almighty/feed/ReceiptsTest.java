@@ -1,5 +1,6 @@
 package ua.zentix.almighty.feed;
 
+import ua.zentix.almighty.policy.Methods;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
@@ -14,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** One receipt per request, only once its jobs are done (P2, P11). */
+/** One receipt per request, only once its jobs are done. */
 class ReceiptsTest {
     private final AtomicLong now = new AtomicLong(1_000_000);
     private final Receipts receipts = new Receipts(now::get);
@@ -112,11 +113,11 @@ class ReceiptsTest {
 
     @Test
     void bookkeepingNeverMakesAReceipt() {
-        for (String m : List.of("say", "area.prepare", "area.release", "file", "pending", "events", "cancel")) {
-            assertTrue(Receipts.bookkeeping(m), m);
+        for (String m : List.of("say", "area.prepare", "area.release", "file", "cancel", "client.run")) {
+            assertTrue(Methods.is(m, Methods.Trait.NO_RECEIPT), m);
         }
-        assertFalse(Receipts.bookkeeping("build"));
-        assertFalse(Receipts.bookkeeping("command"));
+        assertFalse(Methods.is("build", Methods.Trait.NO_RECEIPT));
+        assertFalse(Methods.is("command", Methods.Trait.NO_RECEIPT));
     }
 
     @Test
@@ -126,7 +127,7 @@ class ReceiptsTest {
         assertTrue(Receipts.jobs(JsonParser.parseString("[{\"ok\":true}]")).isEmpty());
     }
 
-    /** A request that leaves without a receipt is named, so a setting it changed is told without one (VISION V22). */
+    /** A request that leaves without a receipt is named, so a setting it changed is told without one. */
     @Test
     void droppedRequestsAreNamed() {
         List<String> dropped = new java.util.ArrayList<>();

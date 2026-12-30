@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The ownership tree (gm-sessions C2, the scope tool's description): roots per principal, children by path, the current
+ * The ownership tree (the scope tool's description): roots per principal, children by path, the current
  * scope, what a stop removes (and only there), the fence on new and in-flight calls, pause, persistence and select.
  */
 class ScopesTest {
@@ -189,7 +189,7 @@ class ScopesTest {
         assertFalse(ScopePaths.within(null, "a:x"), "no stamp is in no scope");
     }
 
-    /** The person a scope serves: the for person at open, inherited by its children; a root's is set by WP3. */
+    /** The person a scope serves: the for person at open, inherited by its children; a root's is set by {@code serve}. */
     @Test
     void servesIsTheForPersonAtOpenAndInherited() throws RpcException {
         Scopes s = scopes();
@@ -263,14 +263,16 @@ class ScopesTest {
         assertFalse(s.isStopped("agent:gm"), "a principal always has its root: live again, empty");
     }
 
-    /** Minds join by join (until WP3 holds them); a stopped mind's own tree stops with it. */
+    /** A mind opened in a stopped scope closes with it, and its own tree stops too. */
     @Test
     void aStoppedMindsTreeStopsToo() throws RpcException {
         Scopes s = scopes();
         Fake rules = new Fake();
         s.hold(Scopes.Kind.RULE, rules);
         s.open(GM, "agent:gm/bb", null, null);
-        s.join("agent:gm/bb", Scopes.Kind.MIND, "judge");
+        Fake minds = new Fake();
+        s.hold(Scopes.Kind.MIND, minds);
+        minds.live.put("judge", "agent:gm/bb");
         Caller judge = GM.withMind("judge");
         s.open(judge, "mind:judge/round", null, null);
         rules.live.put("judge-rule", "mind:judge/round");
@@ -317,7 +319,7 @@ class ScopesTest {
         assertTrue(battle.has("current_of"), "who acts there now");
     }
 
-    /** scopes.json keeps the tree, states, totals, minds and current scopes; a restart ends fences and other artifacts. */
+    /** scopes.json keeps the tree, states, totals and current scopes. */
     @Test
     void theTreeSurvivesARestart(@TempDir Path dir) throws RpcException {
         Path file = dir.resolve("almighty").resolve("scopes.json");
@@ -327,8 +329,6 @@ class ScopesTest {
         s.open(MIND, "mind:companion-Alex/build", null, null);
         s.pause("mind:companion-Alex/war");
         s.spend("mind:companion-Alex/war", 1.5);
-        s.join("mind:companion-Alex/war", Scopes.Kind.MIND, "judge");
-        s.join("mind:companion-Alex/war", Scopes.Kind.JOB, "3");
         s.close();
         Scopes again = new Scopes(file, () -> 2000L);
         assertEquals("mind:companion-Alex/build", again.current(MIND));
@@ -337,12 +337,10 @@ class ScopesTest {
         JsonObject war = null;
         for (var e : again.list(p -> true, p -> null)) if (e.getAsJsonObject().get("path").getAsString().endsWith("/war")) war = e.getAsJsonObject();
         assertEquals(1.5, war.get("usd").getAsDouble(), 1e-9);
-        assertEquals("[\"judge\"]", war.getAsJsonObject("items").get("mind").toString(), "minds stay");
-        assertNull(war.getAsJsonObject("items").get("job"), "jobs end with the server");
     }
 
     /**
-     * {@code /gm adopt} (06.12 P1): the adopted piece's own scope serves the adopter too; the person it served keeps
+     * {@code /gm adopt}: the adopted piece's own scope serves the adopter too; the person it served keeps
      * their stop, and the rest of their tree stays theirs alone. It survives a restart.
      */
     @Test
@@ -381,7 +379,7 @@ class ScopesTest {
     }
 
     /**
-     * Game 07.12: a call carrying its own scope (a mind's subagent, set by its host) acts there, made on first use as an
+     * A call carrying its own scope (a mind's subagent, set by its host) acts there, made on first use as an
      * implicit child that is nobody's current scope; two workers of one mind act in two scopes, and neither moves the
      * mind's current scope, not even by opening one. A stopped one refuses calls with effects; another principal's tree is
      * 400; a call for a person still lands in their for- child.
@@ -472,5 +470,34 @@ class ScopesTest {
         s.stop("mind:judge/w1", null, "mind:judge", false);
         assertTrue(rules.live.isEmpty(), "the pruned scope's rule stopped with it");
         assertEquals(404, assertThrows(RpcException.class, () -> s.stop("mind:judge/nothing", null, "mind:judge", false)).status());
+    }
+
+    /** Opening a scope in a full tree makes room among the idle ones, never by dropping the parent it opens below. */
+    @Test
+    void aFullTreeKeepsTheParentOfWhatOpens() throws RpcException {
+        long[] now = {1000};
+        Scopes s = new Scopes(null, () -> now[0]);
+        s.callScope(GM, "old", true);
+        s.callScope(GM, "older", true);
+        for (int i = 3; i < Scopes.MAX; i++) s.open(GM, "agent:gm/kept" + i, null, null);
+        now[0] += Scopes.IDLE_MS + 1;
+        s.open(GM, "agent:gm/old/game", null, null);
+        assertTrue(s.exists("agent:gm/old/game") && s.exists("agent:gm/old"));
+        assertFalse(s.exists("agent:gm/older"), "the other idle one made room");
+    }
+
+    /** "war-2" sorts between "war" and "war/x": neither a stop nor a total of "war" reaches it. */
+    @Test
+    void aNameThatOnlyBeginsAlikeIsNoChild() throws RpcException {
+        Scopes s = scopes();
+        for (String p : List.of("war", "war-2", "war/x", "war0")) s.open(GM, "agent:gm/" + p, null, null);
+        s.spend("agent:gm/war-2", 1);
+        s.spend("agent:gm/war0", 1);
+        s.budget("agent:gm/war", 0.5);
+        assertNull(s.overBudget("agent:gm/war/x"));
+        s.spend("agent:gm/war/x", 0.5);
+        assertEquals("agent:gm/war", s.overBudget("agent:gm/war/x"));
+        assertEquals("[\"agent:gm/war\",\"agent:gm/war/x\"]", s.stop("agent:gm/war", null, null, false).get("scopes").toString());
+        assertFalse(s.isStopped("agent:gm/war-2") || s.isStopped("agent:gm/war0"));
     }
 }

@@ -6,10 +6,10 @@ import java.util.List;
 
 /**
  * The block volume one {@code command} or {@code function} call may write with {@code fill}, {@code clone} and
- * {@code fillbiome} (plan 4.11, F3), or any command whose effect-table entry names a {@code box}: those run in one go
+ * {@code fillbiome}, or any command whose effect-table entry names a {@code box}: those run in one go
  * on the server thread, so past {@value #MAX_PER_CALL} positions a call is refused with "use build", which runs in
  * portions between ticks. Read from vanilla's own parse ({@link ua.zentix.almighty.policy.CommandWalk.Walked#volume},
- * E2.10: "parse, do not pattern-match"): each box from its parsed corners with the source of each {@code execute}
+ * "parse, do not pattern-match"): each box from its parsed corners with the source of each {@code execute}
  * fork, summed over the forks, so a write repeated per entity ({@code execute as @e run fill …}) counts once per
  * entity it really runs for instead of being refused as unknown. The owner's calls are bounded the
  * same way: the bound is the tick's, not a right.

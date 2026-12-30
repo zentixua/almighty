@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * One decision path (E2.6): a content check classifies and the rights decide. {@link ContentLimits#collect} finds every
+ * One decision path: a content check classifies and the rights decide. {@link ContentLimits#collect} finds every
  * kind (a nested scope's count for the outer one), a scope is gone after a throw, outside one a kind refuses at once,
  * and {@code within} refuses the first kind not held.
  */
@@ -18,14 +18,14 @@ class ContentCollectTest {
     /** #571: only vanilla's reads of an NBT path pass; writes and any other command's path need the owner. */
     @Test
     void onlyVanillasReadsOfAPathPass() {
-        org.junit.jupiter.api.Assertions.assertTrue(ContentLimits.readsPath("path", List.of("data", "get", "entity")));
-        org.junit.jupiter.api.Assertions.assertTrue(ContentLimits.readsPath("path", List.of("execute", "store", "result", "score", "run", "data", "get", "block")));
-        org.junit.jupiter.api.Assertions.assertTrue(ContentLimits.readsPath("path", List.of("execute", "unless", "data", "entity")));
-        org.junit.jupiter.api.Assertions.assertTrue(ContentLimits.readsPath("sourcePath", List.of("data", "modify", "storage", "set", "from", "entity")));
-        org.junit.jupiter.api.Assertions.assertFalse(ContentLimits.readsPath("path", List.of("data", "remove", "entity")));
-        org.junit.jupiter.api.Assertions.assertFalse(ContentLimits.readsPath("path", List.of("execute", "store", "result", "entity")));
-        org.junit.jupiter.api.Assertions.assertFalse(ContentLimits.readsPath("targetPath", List.of("data", "modify", "entity")));
-        org.junit.jupiter.api.Assertions.assertFalse(ContentLimits.readsPath("path", List.of("nbtedit", "entity")));
+        org.junit.jupiter.api.Assertions.assertTrue(CommandContent.readsPath("path", List.of("data", "get", "entity")));
+        org.junit.jupiter.api.Assertions.assertTrue(CommandContent.readsPath("path", List.of("execute", "store", "result", "score", "run", "data", "get", "block")));
+        org.junit.jupiter.api.Assertions.assertTrue(CommandContent.readsPath("path", List.of("execute", "unless", "data", "entity")));
+        org.junit.jupiter.api.Assertions.assertTrue(CommandContent.readsPath("sourcePath", List.of("data", "modify", "storage", "set", "from", "entity")));
+        org.junit.jupiter.api.Assertions.assertFalse(CommandContent.readsPath("path", List.of("data", "remove", "entity")));
+        org.junit.jupiter.api.Assertions.assertFalse(CommandContent.readsPath("path", List.of("execute", "store", "result", "entity")));
+        org.junit.jupiter.api.Assertions.assertFalse(CommandContent.readsPath("targetPath", List.of("data", "modify", "entity")));
+        org.junit.jupiter.api.Assertions.assertFalse(CommandContent.readsPath("path", List.of("nbtedit", "entity")));
     }
 
     @Test

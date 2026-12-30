@@ -23,7 +23,7 @@ import java.util.Map;
  * <li>{@code {"op": "layers", "origin": [x,y,z], "palette": {"#": "stone", ...}, "layers": [[rows], ...]}}:
  * layers from bottom to top starting at {@code origin}; rows run north to south along z, characters west to east
  * along x; characters absent from the palette (space, dot) leave the position unchanged. A layer can also be
- * an object {@code {"rows": [...]}} as returned by {@code blocks};</li>
+ * an object {@code {"rows": [...], "times": n}} as returned by {@code blocks}: {@code n} layers alike, one above another;</li>
  * <li>{@code {"op": "template", "origin": [x,y,z], "template": "name"}}: a structure template laid down with its lowest
  * corner at {@code origin};</li>
  * <li>{@code {"op": "save", "from": [x,y,z], "to": [x,y,z], "template": "name"}}: the box read into a new structure
@@ -32,6 +32,9 @@ import java.util.Map;
  * Positions run bottom to top, then north to south and west to east within each layer.
  */
 public final class BuildPlan<B> {
+    /** The most layers of one operation: the height a world can have at most. */
+    private static final int MAX_LAYERS = 4064;
+
     @FunctionalInterface
     public interface Resolver<B> {
         B resolve(String block) throws RpcException;
@@ -84,7 +87,7 @@ public final class BuildPlan<B> {
 
         int[] bounds();
 
-        /** What this operation places at one position, or null where it places nothing (G117: no walk of the plan). */
+        /** What this operation places at one position, or null where it places nothing. */
         Placement<B> at(int x, int y, int z);
 
         /** Begin again at the first position. */
@@ -124,7 +127,7 @@ public final class BuildPlan<B> {
 
     /**
      * What the plan finally places at one position (the last operation covering it wins, as building does), or null:
-     * costs one look per operation, never a walk of the plan's positions (G117, review of #537).
+     * costs one look per operation, never a walk of the plan's positions.
      */
     public Placement<B> finalAt(int x, int y, int z) {
         for (int i = ops.size() - 1; i >= 0; i--) {
@@ -166,28 +169,6 @@ public final class BuildPlan<B> {
     /** Parse operations; heights within {@code [minY, maxY]}, at most {@code maxBlocks} positions. How many operations there are is bounded by those positions and by the request. */
     public static <B> BuildPlan<B> parse(JsonArray json, Resolver<B> resolver, int minY, int maxY, long maxBlocks) throws RpcException {
         if (json.isEmpty()) throw RpcException.badRequest("ops: at least one operation");
-        Map<String, B> cache = new HashMap<>();
-        Resolver<B> cached = new Resolver<>() {
-            @Override
-            public B resolve(String s) throws RpcException {
-                B b = cache.get(s);
-                if (b == null) {
-                    b = resolver.resolve(s);
-                    cache.put(s, b);
-                }
-                return b;
-            }
-
-            @Override
-            public Cells<B> template(String name) throws RpcException {
-                return resolver.template(name);
-            }
-
-            @Override
-            public B save(String name, int[] lo, int[] hi) throws RpcException {
-                return resolver.save(name, lo, hi);
-            }
-        };
         List<Op<B>> ops = new ArrayList<>();
         long total = 0;
         for (int i = 0; i < json.size(); i++) {
@@ -195,12 +176,12 @@ public final class BuildPlan<B> {
             if (!e.isJsonObject()) throw RpcException.badRequest("ops[" + i + "]: expected an object");
             Op<B> op;
             try {
-                op = op(new Args(e.getAsJsonObject()), cached);
+                op = op(new Args(e.getAsJsonObject()), resolver);
             } catch (RpcException x) {
                 // Keep a refusal a refusal (403 policy); only parse errors become 400.
                 if (x.status() != 400) {
                     RpcException kept = new RpcException(x.status(), x.code(), "ops[" + i + "]: " + x.getMessage());
-                    // A content refusal's kind (E2.6) and any other detail go with it.
+                    // A content refusal's kind and any other detail go with it.
                     if (x.details() != null) x.details().entrySet().forEach(d -> kept.detail(d.getKey(), d.getValue()));
                     throw kept;
                 }
@@ -281,15 +262,18 @@ public final class BuildPlan<B> {
             return volume - (long) Math.max(0, maxX - minX - 1) * Math.max(0, maxY - minY - 1) * Math.max(0, maxZ - minZ - 1);
         }
 
+        private boolean shell(int x, int y, int z) {
+            return x == minX || x == maxX || y == minY || y == maxY || z == minZ || z == maxZ;
+        }
+
+        private void place(Placement<B> out, int x, int y, int z) {
+            out.set(x, y, z, mode.equals("hollow") && !shell(x, y, z) ? air : block, mode.equals("keep"));
+        }
+
         @Override
         public boolean next(Placement<B> out) {
             if (y > maxY) return false;
-            boolean shell = x == minX || x == maxX || y == minY || y == maxY || z == minZ || z == maxZ;
-            switch (mode) {
-                case "keep" -> out.set(x, y, z, block, true);
-                case "hollow" -> out.set(x, y, z, shell ? block : air, false);
-                default -> out.set(x, y, z, block, false);
-            }
+            place(out, x, y, z);
             // outline: in interior rows, jump directly from the west wall to the east wall.
             if (mode.equals("outline") && x == minX && maxX > minX && y > minY && y < maxY && z > minZ && z < maxZ) x = maxX;
             else x++;
@@ -311,16 +295,16 @@ public final class BuildPlan<B> {
         @Override
         public Placement<B> at(int px, int py, int pz) {
             if (mode.equals("save") || px < minX || px > maxX || py < minY || py > maxY || pz < minZ || pz > maxZ) return null;
-            boolean shell = px == minX || px == maxX || py == minY || py == maxY || pz == minZ || pz == maxZ;
-            if (mode.equals("outline") && !shell) return null;
+            if (mode.equals("outline") && !shell(px, py, pz)) return null;
             Placement<B> out = new Placement<>();
-            switch (mode) {
-                case "keep" -> out.set(px, py, pz, block, true);
-                case "hollow" -> out.set(px, py, pz, shell ? block : air, false);
-                default -> out.set(px, py, pz, block, false);
-            }
+            place(out, px, py, pz);
             return out;
         }
+    }
+
+    /** How many layers alike one of {@code layers} stands for. */
+    public static int times(JsonElement layer) throws RpcException {
+        return layer.isJsonObject() ? new Args(layer.getAsJsonObject()).integer("times", 1, 1, MAX_LAYERS) : 1;
     }
 
     private static <B> Op<B> layers(Args args, Resolver<B> resolver) throws RpcException {
@@ -343,7 +327,10 @@ public final class BuildPlan<B> {
                 if (!row.isJsonPrimitive() || !row.getAsJsonPrimitive().isString()) throw RpcException.badRequest("layers[" + i + "]: rows must be strings");
                 list.add(row.getAsString());
             }
-            layers.add(list.toArray(String[]::new));
+            String[] same = list.toArray(String[]::new);
+            int times = times(layer);
+            if (layers.size() + times > MAX_LAYERS) throw RpcException.badRequest("layers: more than " + MAX_LAYERS + ", the height a world can have");
+            for (int n = 0; n < times; n++) layers.add(same);
         }
         return new Layers<>(origin, layers, palette);
     }
@@ -360,14 +347,23 @@ public final class BuildPlan<B> {
             this.origin = origin;
             this.layers = layers;
             this.palette = palette;
-            long n = 0;
+            long n = 0, one = 0;
             int maxRow = 0, maxCol = 0;
+            String[] last = null;
             for (String[] rows : layers) {
+                // Layers alike are one array: read once, however often it stands.
+                if (rows == last) {
+                    n += one;
+                    continue;
+                }
+                last = rows;
+                one = 0;
                 maxRow = Math.max(maxRow, rows.length);
                 for (String r : rows) {
                     maxCol = Math.max(maxCol, r.length());
-                    for (int i = 0; i < r.length(); i++) if (palette.containsKey(r.charAt(i))) n++;
+                    for (int i = 0; i < r.length(); i++) if (palette.containsKey(r.charAt(i))) one++;
                 }
+                n += one;
             }
             this.size = n;
             this.bounds = new int[] {origin[0], origin[1], origin[2],

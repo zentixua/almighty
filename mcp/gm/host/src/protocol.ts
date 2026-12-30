@@ -1,10 +1,10 @@
-// The host protocol (contract C5): what the mod sends the host agent over `/rpc` and what the host answers. The mod
+// The host protocol: what the mod sends the host agent over `/rpc` and what the host answers. The mod
 // owns routing, scopes, files, the fence and the inbox; these types are the whole of what crosses to the host.
 
 /** One live mind as `host.minds` lists it and an `open` item carries it. */
 export interface MindInfo {
   name: string;
-  /** The mind's own bearer token for `/mcp` (C1). Never logged. */
+  /** The mind's own bearer token for `/mcp`. Never logged. */
   token: string;
   brief: string;
   /** Any Claude Code model alias or id, passed to Claude Code as it is. Empty: Claude Code's default (no option). */
@@ -26,13 +26,13 @@ export interface MindInfo {
   allow?: Record<string, string>;
 }
 
-/** Who a delivery is from, stamped by the mod (C3 `source`). */
+/** Who a delivery is from, stamped by the mod (`source`). */
 export interface Source {
   kind: string;
   name?: string;
 }
 
-/** An effect already made for a delivery before a restart (C4 redelivery). */
+/** An effect already made for a delivery before a restart (a redelivery). */
 export interface Effect {
   summary: string;
 }
@@ -121,14 +121,14 @@ export interface Task {
  * can be built here, or a mind's box went over its disk cap; `detail` says why and the fix). */
 export type LimitReason = 'budget' | 'model_limit' | 'limit' | 'failed' | 'workspace';
 
-/** Destinations one mind's box asked for since the last report (the egress audit, FINAL §6.5). */
+/** Destinations one mind's box asked for since the last report (the egress audit). */
 export interface EgressCount {
   host: string;
   allowed: number;
   denied: number;
 }
 
-/** The host's side of C5, as the host calls it. `Bridge` implements it over HTTP; tests use a fake bridge server. */
+/** The host's side of the protocol, as the host calls it. `Bridge` implements it over HTTP; tests use a fake bridge server. */
 export interface HostApi {
   poll(after: number | undefined, waitS: number): Promise<PollResult>;
   minds(): Promise<MindInfo[]>;
@@ -137,7 +137,7 @@ export interface HostApi {
    * it to the person when the turn said and did nothing for them. `also`: the person's further lines handed over with
    * `delivery` as one message; the mod answers the person once for all of them. */
   ack(mind: string, delivery: string, reply?: string, also?: string[]): Promise<void>;
-  /** `busy`: a turn runs, a background task lives, or one just ended (P1: the mod keeps whom the work acts for). */
+  /** `busy`: a turn runs, a background task lives, or one just ended (the mod keeps whom the work acts for). */
   report(mind: string, tasks: Task[], spendUsd: number, busy: boolean, egress?: EgressCount[]): Promise<void>;
   stopped(mind: string, stop: string): Promise<void>;
   /** `until`: when the hold lifts (epoch ms), when the host knows (the provider's reset time, the budget's free

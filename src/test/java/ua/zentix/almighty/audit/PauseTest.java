@@ -10,7 +10,7 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Hard rule 2 (E0.8): the owner's red button pauses agents, never the console, internal callers or the owner's commands. */
+/** Hard rule 2: the owner's red button pauses agents, never the console, internal callers or the owner's commands. */
 class PauseTest {
     @Test
     void pauseOfAllNeverPausesInternalCallers() {
@@ -26,7 +26,7 @@ class PauseTest {
         assertFalse(pause.paused(Caller.INTERNAL.name()));
     }
 
-    /** E0.9: the owner's pause survives a restart (the state file read again); a missing file is not paused. */
+    /** The owner's pause survives a restart (the state file read again); a missing file is not paused. */
     @Test
     void pauseSurvivesAReload(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("pause.json");

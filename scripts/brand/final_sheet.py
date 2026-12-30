@@ -40,7 +40,6 @@ def main():
     d.rounded_rectangle([x0, y, x0 + w, y + 700], 14, fill=PANEL)
     ban = fit(img('store/modrinth-banner-1920x480.png'), w - 40)
     S.alpha_composite(ban, (x0 + 20, y + 20))
-    icon = img('icon/icon-128.png').resize((112, 112), Image.LANCZOS)
     yy = y + 20 + ban.height + 18
     S.alpha_composite(img('icon/icon-512.png').resize((112, 112), Image.LANCZOS), (x0 + 24, yy))
     d.text((x0 + 156, yy + 4), 'Almighty', font=f(34, True), fill=TXT)

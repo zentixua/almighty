@@ -1,6 +1,5 @@
 package ua.zentix.almighty.scope;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import ua.zentix.almighty.GmServer;
@@ -32,7 +31,7 @@ public final class ScopeMethods {
             java.util.UUID person = a.caller().requester();
             String name = person == null ? null : gm.gate().rights(a.caller(), a.raw()).ticket() instanceof ua.zentix.almighty.policy.Tickets.Ticket t
                     ? t.name() : null;
-            // A game's budget (gm-sessions WP3): set at open, or changed by opening the open scope again with another one.
+            // A game's budget: set at open, or changed by opening the open scope again with another one.
             Double budget = a.has("budget_usd") ? a.number("budget_usd", 0, 0, 1_000_000) : null;
             return gm.onMain(() -> {
                 // The budget of a scope that runs already holds back its minds, as a pause does.
@@ -63,7 +62,7 @@ public final class ScopeMethods {
             String by = a.caller().principal();
             // The fence goes up. The stopper knowing it, it lifts at once (new calls move to the scope above; calls already
             // in flight in the stopped scope stay refused, onMain), unless the scope is in another mind's tree: that mind's
-            // host must read the stop first, and the fence lifts on its host.stopped (gm-sessions C5).
+            // host must read the stop first, and the fence lifts on its host.stopped.
             return gm.onMain(() -> {
                 requireOwn(gm, a, path);
                 return scopes.stop(path, null, by, gm.minds().reaches(path, by));
@@ -150,9 +149,8 @@ public final class ScopeMethods {
     /** The journal's changes by scope (count, undone, still open, newest), for the scopes {@code visible} accepts. */
     private static Map<String, JsonObject> changes(GmServer gm, Predicate<String> visible) {
         Map<String, JsonObject> out = new HashMap<>();
-        for (JsonElement el : gm.journal().list(ua.zentix.almighty.audit.Undo.UNDO_SINCE_MAX,
-                e -> e.get("scope") instanceof JsonPrimitive p && visible.test(p.getAsString()))) {
-            JsonObject e = el.getAsJsonObject();
+        gm.journal().each(e -> {
+            if (!(e.get("scope") instanceof JsonPrimitive p) || !visible.test(p.getAsString())) return;
             JsonObject c = out.computeIfAbsent(e.get("scope").getAsString(), k -> {
                 JsonObject o = new JsonObject();
                 o.addProperty("count", 0);
@@ -163,7 +161,7 @@ public final class ScopeMethods {
             if (e.has("undone_by")) c.addProperty("undone", c.get("undone").getAsInt() + 1);
             if (e.has("open")) c.addProperty("open", (c.has("open") ? c.get("open").getAsInt() : 0) + 1);
             if (!c.has("newest")) c.addProperty("newest", e.get("id").getAsLong());
-        }
+        });
         return out;
     }
 }

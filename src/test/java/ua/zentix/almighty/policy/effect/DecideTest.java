@@ -19,14 +19,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Rights by effect (feedback F5), the whole table: every kind × every role × the friends and public templates as
- * shipped, against design 2.2 written out here. A change to a template or to {@link Decide} that moves one cell fails
+ * Rights by effect, the whole table: every kind × every role × the friends and public templates as
+ * shipped, against the design written out here. A change to a template or to {@link Decide} that moves one cell fails
  * with the cell named.
  */
 class DecideTest {
     static final List<String> GUEST = List.of("read", "chat.reply");
 
-    /** Design 2.2, cumulative per role (owner: every kind). */
+    /** Cumulative per role (owner: every kind). */
     static final Map<String, List<List<String>>> TABLE = Map.of(
             "creative-friends", List.of(GUEST,
                     List.of("chat.all", "blocks", "self.move", "self.state", "self.creative", "self.items", "spawn", "world.shared",
@@ -70,7 +70,7 @@ class DecideTest {
                 if (role.ordinal() < t.getValue().size()) held.addAll(t.getValue().get(role.ordinal()));
                 for (String kind : EffectTable.KINDS) {
                     cells++;
-                    Decide.Decision d = Decide.decide(List.of(effect(kind)), Effects.allowance(p, role, 0, Role.OWNER, 0));
+                    Decide.Decision d = Decide.decide(List.of(effect(kind)), Allowances.of(p, role, 0, Role.OWNER, 0));
                     Decide.Outcome expected;
                     if (kind.equals(Effect.MODS) || role == Role.OWNER || held.contains(kind)) expected = Decide.Outcome.RUN;
                     else expected = Decide.Outcome.REFUSE;
@@ -79,7 +79,7 @@ class DecideTest {
                         wrong.add(t.getKey() + " " + role.id() + " " + kind + ": refusal does not name the kind");
                     }
                 }
-                int level = Effects.allowance(p, role, 0, Role.OWNER, 0).power();
+                int level = Allowances.of(p, role, 0, Role.OWNER, 0).power();
                 if (level != MAX_LEVEL.get(t.getKey())[role.ordinal()]) wrong.add(t.getKey() + " " + role.id() + " runs at " + level);
             }
         }
@@ -91,14 +91,14 @@ class DecideTest {
     @Test
     void powerIsTheRoleUnderTheCeilingNeverBelowOwnLevel() throws Exception {
         Profiles.Profile p = template("survival-friends");
-        assertEquals(2, Effects.allowance(p, Role.MEMBER, 0, Role.ADMIN, 0).power());
-        assertEquals(3, Effects.allowance(p, Role.MEMBER, 3, Role.ADMIN, 0).power(), "an op member keeps level 3");
-        assertEquals(3, Effects.allowance(p, Role.MEMBER, 4, Role.ADMIN, 0).power(), "the ceiling caps the op level");
+        assertEquals(2, Allowances.of(p, Role.MEMBER, 0, Role.ADMIN, 0).power());
+        assertEquals(3, Allowances.of(p, Role.MEMBER, 3, Role.ADMIN, 0).power(), "an op member keeps level 3");
+        assertEquals(3, Allowances.of(p, Role.MEMBER, 4, Role.ADMIN, 0).power(), "the ceiling caps the op level");
         // A member's request needing level 3 (a gamerule they hold the kind for elsewhere) is refused with the number.
-        Decide.Decision d = Decide.decide(List.of(effect("self.state")), Effects.allowance(p, Role.MEMBER, 0, Role.ADMIN, 3));
+        Decide.Decision d = Decide.decide(List.of(effect("self.state")), Allowances.of(p, Role.MEMBER, 0, Role.ADMIN, 3));
         assertEquals(Decide.LEVEL, d.layer());
         // An unclassified mod command never runs above the player's own level, whatever the role.
-        Decide.Decision mod = Decide.decide(List.of(effect(Effect.MODS)), Effects.allowance(p, Role.ADMIN, 0, Role.OWNER, 2));
+        Decide.Decision mod = Decide.decide(List.of(effect(Effect.MODS)), Allowances.of(p, Role.ADMIN, 0, Role.OWNER, 2));
         assertEquals(Decide.Outcome.REFUSE, mod.outcome());
         assertEquals(0, mod.level());
     }
@@ -107,7 +107,7 @@ class DecideTest {
     @Test
     void oneForbiddenCommandRefusesTheCall() throws Exception {
         Profiles.Profile p = template("survival-friends");
-        Decide.Decision d = Decide.decide(List.of(effect("self.items"), effect("others.harm")), Effects.allowance(p, Role.MEMBER, 0, Role.OWNER, 0));
+        Decide.Decision d = Decide.decide(List.of(effect("self.items"), effect("others.harm")), Allowances.of(p, Role.MEMBER, 0, Role.OWNER, 0));
         assertEquals(Decide.Outcome.REFUSE, d.outcome());
         assertEquals(Set.of("others.harm"), d.missing());
     }
@@ -118,29 +118,29 @@ class DecideTest {
     }
 
     /**
-     * 06.12 B4: a refusal of a call of several commands names the refused ones; a mod command that takes a batch to the
+     * A refusal of a call of several commands names the refused ones; a mod command that takes a batch to the
      * player's own level is named with the way out (its own call), so it does not hide the commands that would run.
      */
     @Test
     void aBatchRefusalNamesTheRefusedCommands() throws Exception {
         Profiles.Profile p = template("survival-friends");
         Decide.Decision kinds = Decide.decide(List.of(effect("self.items", "give @s apple"), effect("others.harm", "kill Bob")),
-                Effects.allowance(p, Role.MEMBER, 0, Role.OWNER, 0));
+                Allowances.of(p, Role.MEMBER, 0, Role.OWNER, 0));
         assertTrue(kinds.reason().contains("/kill Bob") && !kinds.reason().contains("/give"), kinds.reason());
         List<Effect> batch = List.of(effect("self.state", "scoreboard players get #a war"), effect("self.state", "scoreboard players get #b war"),
                 effect(Effect.MODS, "incoming status"));
-        Decide.Decision level = Decide.decide(batch, Effects.allowance(p, Role.MEMBER, 0, Role.OWNER, 2), List.of(2, 2, 2));
+        Decide.Decision level = Decide.decide(batch, Allowances.of(p, Role.MEMBER, 0, Role.OWNER, 2), List.of(2, 2, 2));
         assertEquals(Decide.LEVEL, level.layer());
         assertTrue(level.reason().contains("/scoreboard players get #a war") && level.reason().contains("/incoming status runs at the player's own level")
                 && level.reason().contains("a call of its own"), level.reason());
         // A command beyond the member's own power is not helped by splitting: no such advice.
         Decide.Decision beyond = Decide.decide(List.of(effect("self.state", "gamerule x true"), effect(Effect.MODS, "incoming status")),
-                Effects.allowance(p, Role.MEMBER, 0, Role.OWNER, 3), List.of(3, 2));
+                Allowances.of(p, Role.MEMBER, 0, Role.OWNER, 3), List.of(3, 2));
         assertTrue(beyond.reason().contains("/gamerule x true") && !beyond.reason().contains("a call of its own"), beyond.reason());
         // Without the mod command the reads run at the member's level 2.
-        assertEquals(Decide.Outcome.RUN, Decide.decide(batch.subList(0, 2), Effects.allowance(p, Role.MEMBER, 0, Role.OWNER, 2), List.of(2, 2)).outcome());
+        assertEquals(Decide.Outcome.RUN, Decide.decide(batch.subList(0, 2), Allowances.of(p, Role.MEMBER, 0, Role.OWNER, 2), List.of(2, 2)).outcome());
         // One command: the reason is as before, naming no command.
-        assertFalse(Decide.decide(List.of(effect("self.state", "gamerule x")), Effects.allowance(p, Role.MEMBER, 0, Role.ADMIN, 3), List.of(3)).reason().contains("/"));
+        assertFalse(Decide.decide(List.of(effect("self.state", "gamerule x")), Allowances.of(p, Role.MEMBER, 0, Role.ADMIN, 3), List.of(3)).reason().contains("/"));
     }
 
     /**
@@ -165,7 +165,7 @@ class DecideTest {
     void aVisitDoesNotLandOnTheOneVisited() {
         java.util.function.Function<Boolean, Effect> tp = visit -> new Effect("tp", true, List.of("teleport"), "teleport", "others.move", Set.of(),
                 EffectTable.Target.OTHERS, Map.of(java.util.UUID.randomUUID(), "Bob"), false, "minecraft:overworld", List.of(),
-                ContentLimits.Amounts.NONE, 0, 1, null, 0, 0, "none", List.of(), true, false, Map.of(), visit);
+                ContentLimits.Amounts.NONE, 0, 1, null, 0, 0, "none", List.of(), true, false, Map.of(), visit, Map.of(), Effect.Unusual.NONE);
         assertEquals(true, tp.apply(false).unrestorable(), "Bob moved: the owner decides");
         assertEquals(false, tp.apply(true).unrestorable(), "a visit to Bob: within the kind");
     }

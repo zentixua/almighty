@@ -39,6 +39,8 @@ export class FakeBridge {
   down = false;
   /** Methods answered with an error (recorded all the same). */
   refuse = new Set<string>();
+  /** The status they are answered with. */
+  refusal = 503;
   /** A mind's current scope as `scopes` answers its own token (absent: its root, `mind:<name>`). */
   current = new Map<string, string>();
   private seq = 0;
@@ -52,14 +54,29 @@ export class FakeBridge {
   }
 
   async close() {
-    for (const w of this.waiters.splice(0)) w();
+    this.wake();
     this.server.closeAllConnections();
     await new Promise<void>(r => this.server.close(() => r()));
   }
 
+  /** Answers the waiting poll now, with nothing: a host that is stopping need not sit it out. */
+  wake() { for (const w of this.waiters.splice(0)) w(); }
+
   push(...items: Item[]) {
     for (const item of items) this.log.push({ seq: ++this.seq, item });
-    for (const w of this.waiters.splice(0)) w();
+    this.wake();
+  }
+
+  /** The bridge goes away under the host's poll and comes back, as when the server restarts. */
+  async gap(meanwhile = () => {}) {
+    const before = this.of('host.minds').length;
+    this.down = true;
+    this.wake();
+    this.server.closeAllConnections();
+    await new Promise(r => setTimeout(r, 300));
+    meanwhile();
+    this.down = false;
+    await waitFor(() => this.of('host.minds').length > before, 'minds read again', 5000);
   }
 
   of(method: string) { return this.calls.filter(c => c.method === method).map(c => c.params); }
@@ -74,7 +91,7 @@ export class FakeBridge {
     const mind = this.minds.find(m => m.token === token);
     if (token !== 'host-token' && !mind) return this.reply(res, 401, { ok: false, error: { code: 'auth', message: 'no' } });
     this.calls.push({ method, params, token });
-    if (this.refuse.has(method)) return this.reply(res, 503, { ok: false, error: { code: 'busy', message: 'refused' } });
+    if (this.refuse.has(method)) return this.reply(res, this.refusal, { ok: false, error: { code: 'busy', message: 'refused' } });
     if (req.url === '/mcp') return this.mcp(res, id, method, params);
     const ok = (result: unknown) => this.reply(res, 200, { ok: true, result });
     switch (method) {
@@ -104,14 +121,15 @@ export class FakeBridge {
     }
   }
 
-  /** The bridge's MCP endpoint, for the real Claude Code (engine.test.ts): one tool, `say`, which takes `callMs`. */
+  /** The bridge's MCP endpoint, for the real Claude Code (engine.test.ts): its tools take `callMs`. */
   callMs = 0;
+  tools = ['say'];
   private async mcp(res: http.ServerResponse, id: unknown, method: string, params: any) {
     if (id === undefined) { res.writeHead(202).end(); return; }
     if (method === 'tools/call' && this.callMs) await new Promise(r => setTimeout(r, this.callMs));
     const result = method === 'initialize'
       ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'almighty', version: '1' } }
-      : method === 'tools/list' ? { tools: [{ name: 'say', description: 'Say.', inputSchema: { type: 'object', properties: { text: { type: 'string' } } } }] }
+      : method === 'tools/list' ? { tools: this.tools.map(name => ({ name, description: 'Say.', inputSchema: { type: 'object', properties: { text: { type: 'string' } } } })) }
         : method === 'tools/call' ? { content: [{ type: 'text', text: 'said' }] } : {};
     this.reply(res, 200, { jsonrpc: '2.0', id, result });
   }

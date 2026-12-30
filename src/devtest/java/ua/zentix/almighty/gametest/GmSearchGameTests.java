@@ -101,7 +101,7 @@ public final class GmSearchGameTests {
     }
 
     /** A search is a job like any other: an open one names its job, and a cancelled one says so to the call that waits. */
-    @GameTest(template = "floor", batch = "gm_search_job", timeoutTicks = LONG)
+    @GameTest(template = "field", batch = "gm_search_job", timeoutTicks = LONG)
     public static void aSearchIsAJob(GameTestHelper h) {
         GmServer gm = gm(h);
         BlockPos far = new BlockPos(60_000, 64, 60_000);
@@ -170,7 +170,9 @@ public final class GmSearchGameTests {
                     gm.server().createCommandSourceStack(), c[0], params(c[1]));
             check(why != null && why.contains("line of a command call"), c[0] + ": " + why);
         }
-        check(ua.zentix.almighty.Api.LANES.of("command") == ua.zentix.almighty.bridge.Lanes.Lane.WAIT, "calls that search wait beside those that answer at once");
+        for (String waits : List.of("command", "function", "blocks", "script")) {
+            check(ua.zentix.almighty.policy.Methods.LANES.of(waits) == ua.zentix.almighty.bridge.Lanes.Lane.WAIT, waits + " waits beside the calls that answer at once");
+        }
         // A rule's and gm.sync's commands run here, on the server thread.
         try {
             ua.zentix.almighty.act.CommandRunner.run(gm.server(), h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, null, List.of("locate biome minecraft:plains"), true);
@@ -187,7 +189,7 @@ public final class GmSearchGameTests {
      * chunks of the same dimension (each writes into the level's record of structures), they find exactly what the server
      * thread then finds itself. The chunks they need take many of the test's short ticks, so they are held, not given up.
      */
-    @GameTest(template = "floor", batch = "gm_search_threads", timeoutTicks = LONG)
+    @GameTest(template = "field", batch = "gm_search_threads", timeoutTicks = LONG)
     public static void offTheServerThreadTheySeeTheSameWorld(GameTestHelper h) {
         ServerLevel nether = searched(h.getLevel().getServer());
         List<BlockPos> origins = new ArrayList<>();
@@ -268,5 +270,43 @@ public final class GmSearchGameTests {
         Holder<Structure> fortress = level.registryAccess().lookupOrThrow(Registries.STRUCTURE).getOrThrow(BuiltinStructures.FORTRESS);
         Pair<BlockPos, Holder<Structure>> p = level.getChunkSource().getGenerator().findNearestMapStructure(level, HolderSet.direct(fortress), from, 100, false);
         return p == null ? null : p.getFirst();
+    }
+
+    /**
+     * A call that teleports somewhere nobody has been waits for the place while the server ticks on ({@code act/Landings}):
+     * NeoForge would generate the chunk inside the command, 1 to 3.5 s of the server thread. The lines after it still run after it
+     * (as absolute places: where a node has a claims mod, a relative one after a move is refused).
+     */
+    @GameTest(template = "floor", batch = "gm_landing", timeoutTicks = LONG)
+    public static void aTeleportWaitsForItsPlaceOffTheTick(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        var before = gm.policies().current();
+        var alex = GmGameTests.player(h, "landing-alex", java.util.UUID.randomUUID());
+        GmDecideGameTests.byEffect(h, gm, "survival-friends", java.util.UUID.randomUUID());
+        h.runAtTickTime(LONG - 1, () -> landed(h, gm, before, alex));
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "execute in " + Gt.SEARCHED + " run tp landing-alex 3000 100 3000");
+        ServerLevel nether = searched(server);
+        check(alex.level() == nether && nether.getChunkSource().getChunkNow(60_000 >> 4, 60_000 >> 4) == null, "a place nobody has been, in the player's own dimension");
+        String t = GmDecideGameTests.ticket(h, gm, alex, "far away, please");
+        var answer = gm.dispatch().invoke(GmDecideGameTests.GM, "command", GmDecideGameTests.commands(t, "tp @s 60000 100 60000", "tp @s 60000 101 60000"));
+        check(!answer.isDone() && alex.getX() < 4000, "nothing ran in the call's tick");
+        check(gm.areas().describe().toString().contains("\"owner\":\"teleport\""), "held as a counted lease, so letting go never takes another's chunk: " + gm.areas().describe());
+        int asked = server.getTickCount();
+        h.succeedWhen(() -> {
+            inRealTime(answer.isDone(), "loading");
+            try {
+                check(server.getTickCount() > asked, "ticks went by meanwhile");
+                check(alex.blockPosition().equals(new BlockPos(60_000, 101, 60_000)), "there, each line in its turn: " + alex.blockPosition() + " " + answer.join());
+            } finally {
+                landed(h, gm, before, alex);
+            }
+        });
+    }
+
+    private static void landed(GameTestHelper h, GmServer gm, ua.zentix.almighty.policy.Policy before, net.minecraft.server.level.ServerPlayer alex) {
+        if (gm.policies().current() == before) return;
+        GmDecideGameTests.restore(h, gm, before);
+        gm.server().getPlayerList().remove(alex);
     }
 }

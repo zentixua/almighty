@@ -23,7 +23,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Player inventory slots for undo (feedback F6): an item command the GM runs ({@code give}, {@code clear},
+ * Player inventory slots for undo: an item command the GM runs ({@code give}, {@code clear},
  * {@code item … entity}, {@code loot give}, {@code enchant}: kind {@code ITEMS} in the effect tables) has the slots of
  * the players it targets copied before and after it ({@code CommandRecord}); what it changed is written into its journal
  * change as one delta per player, and an undo's own slot changes likewise. Undo restores each slot only where it still
@@ -176,7 +176,7 @@ public final class PlayerSnapshot {
     /**
      * Put back what one change did to players' inventories (server thread), each slot only where it still holds what
      * the change left. {@code deltas}: the change's deltas in record order. {@code victim} null: every player wholly (an undo);
-     * otherwise that player wholly (their restore, F7) and, from the others, only the items the change gave them, so
+     * otherwise that player wholly (their restore) and, from the others, only the items the change gave them, so
      * what was taken from the victim comes back only if it is taken back where it went.
      *
      * <p>Items are one plan for the whole change: an item the change took from someone comes back only if every item

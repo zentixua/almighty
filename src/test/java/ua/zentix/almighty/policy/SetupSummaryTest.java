@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Setup by conversation (feedback F16, design 9.1): what the owner reads before applying a profile is rendered by the
+ * Setup by conversation: what the owner reads before applying a profile is rendered by the
  * server from the parsed profiles, so nothing the agent writes can reach it or hide a grant; a narrowing renders no
  * grants (it applies at once); a fresh world's facts suggest a template.
  */
@@ -37,7 +37,7 @@ class SetupSummaryTest {
     void narrowingGrantsNothing() throws Exception {
         assertNull(Setup.grants(profile("creative-friends"), profile("survival-friends")), "creative → survival only narrows");
         assertNull(Setup.grants(profile("survival-friends"), profile("survival-friends")));
-        // Who may ask the GM is the policy's preset, not the profile (E10.2 deleted the profile's unused reach).
+        // Who may ask the GM is the policy's preset, not the profile .
         String toPublic = Setup.grants(profile("survival-friends"), profile("public"));
         assertTrue(toPublic == null || !toPublic.contains("Who may ask"), "a profile does not decide who may ask: " + toPublic);
         assertTrue(Setup.grants(profile("survival-friends"), profile("creative-friends")).contains("switch themselves to creative"));
@@ -45,7 +45,7 @@ class SetupSummaryTest {
 
     @Test
     void liftingPrinciplesFiveRowsGrants() throws Exception {
-        // G32: minigames lifts owner_decides_unrestorable: from survival-friends that is a grant (the owner's click).
+        // Minigames lifts owner_decides_unrestorable: from survival-friends that is a grant (the owner's click).
         String toMinigames = Setup.grants(profile("survival-friends"), profile("minigames"));
         assertTrue(toMinigames != null && toMinigames.contains("undo cannot restore"), String.valueOf(toMinigames));
         assertNull(Setup.grants(profile("minigames"), profile("minigames")));

@@ -22,12 +22,12 @@ class DeliveriesTest {
         return Deliveries.parse(new Args(JsonParser.parseString(json).getAsJsonObject(), CONSOLE));
     }
 
-    /** Every address form of C6, and a wrong one is the sender's 400 before anything is sent. */
+    /** Every address form, and a wrong one is the sender's 400 before anything is sent. */
     @Test
     void addresses() throws RpcException {
         assertEquals(new Deliveries.ToPlayer("Alex"), Deliveries.audience("to/Alex"));
         assertEquals(new Deliveries.ToAll(), Deliveries.audience("to/@all"));
-        // Review of WP1: a player may be named All; everyone is a form no name can take.
+        // A player may be named All; everyone is a form no name can take.
         assertEquals(new Deliveries.ToPlayer("All"), Deliveries.audience("to/All"));
         assertEquals(new Deliveries.ToPlayer("all"), Deliveries.audience("to/all"));
         assertEquals("All", Deliveries.personName("to/All"));
@@ -47,7 +47,7 @@ class DeliveriesTest {
         }
     }
 
-    /** C6: buttons are routed when said (a wrong call fails the say), carry no sender ticket, and live ttl_minutes. */
+    /** Buttons are routed when said (a wrong call fails the say), carry no sender ticket, and live ttl_minutes. */
     @Test
     void buttonsAreRoutedCalls() throws RpcException {
         List<Deliveries.Delivery> ds = parse("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"Day?\",\"buttons\":[{\"label\":\"day\","
@@ -79,7 +79,7 @@ class DeliveriesTest {
         assertThrows(RpcException.class, () -> Deliveries.parse(new Args(one, CONSOLE)), "deliveries is required");
     }
 
-    /** Review of WP1: a line kept for an offline requester reaches them (it answers their request); everyone is many. */
+    /** A line kept for an offline requester reaches them (it answers their request); everyone is many. */
     @Test
     void reachedCountsKeptLines() {
         JsonObject result = JsonParser.parseString("{\"deliveries\":[{\"to\":\"to/Ann\",\"style\":\"chat\",\"received\":[],\"kept\":true},"

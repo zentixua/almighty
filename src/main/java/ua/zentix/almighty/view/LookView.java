@@ -1,16 +1,16 @@
 package ua.zentix.almighty.view;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.MapColor;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.world.Dims;
+import ua.zentix.almighty.world.Observe;
+import ua.zentix.almighty.world.Rays;
 
 import java.util.Locale;
 
@@ -95,10 +95,10 @@ public final class LookView extends View {
     protected void step(Budget budget) {
         running();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        int minY = Mc.minBuildHeight(level), maxY = Mc.maxBuildHeight(level) - 1;
+        Rays.Chunks chunks = new Rays.Chunks(level, 32);
         do {
             int i = next % width, j = next / width;
-            png.set(i, j, ray(i, j, pos, minY, maxY));
+            png.set(i, j, ray(i, j, pos, chunks));
             if (++next == width * height) {
                 complete();
                 return;
@@ -106,27 +106,20 @@ public final class LookView extends View {
         } while (budget.left());
     }
 
-    private int ray(int i, int j, BlockPos.MutableBlockPos pos, int minY, int maxY) {
-        LevelChunk chunk = null;
-        int cx = Integer.MIN_VALUE, cz = Integer.MIN_VALUE;
+    private int ray(int i, int j, BlockPos.MutableBlockPos pos, Rays.Chunks chunks) {
         boolean glass = false;
         for (int k = 0; k < depth; k++) {
             int x = origin[0] + i * look.u[0] + j * look.v[0] + k * look.d[0];
             int y = origin[1] + i * look.u[1] + j * look.v[1] + k * look.d[1];
             int z = origin[2] + i * look.u[2] + j * look.v[2] + k * look.d[2];
-            if (y < minY || y > maxY) continue;
-            if (x >> 4 != cx || z >> 4 != cz) {
-                cx = x >> 4;
-                cz = z >> 4;
-                chunk = level.getChunkSource().getChunkNow(cx, cz);
-            }
-            if (chunk == null) return ((i / 4 + j / 4) & 1) == 0 ? 0x303030 : 0x484848;
+            BlockState state = chunks.state(x, y, z);
+            if (state == null) return ((i / 4 + j / 4) & 1) == 0 ? 0x303030 : 0x484848;
+            if (state.isAir()) continue;
             pos.set(x, y, z);
-            BlockState state = chunk.getBlockState(pos);
-            MapColor color = state.getMapColor(chunk, pos);
+            MapColor color = state.getMapColor(chunks.at(x, z), pos);
             if (color != MapColor.NONE) return tinted(Png.shade(color.col, 1.0 - 0.6 * k / Math.max(1, depth - 1)), glass);
             // Glass, barriers and other blocks without map color do not hide what lies behind, but remain visible as a tint.
-            if (!state.isAir()) glass = true;
+            glass = true;
         }
         return tinted(SKY, glass);
     }
@@ -142,21 +135,15 @@ public final class LookView extends View {
     private void complete() {
         legend.addProperty("dimension", Dims.id(level));
         legend.addProperty("look", look.name().toLowerCase(Locale.ROOT));
-        legend.add("cell_0_0_front_block", vector(origin));
-        legend.add("right", vector(look.u));
-        legend.add("down", vector(look.v));
-        legend.add("depth_dir", vector(look.d));
+        legend.add("cell_0_0_front_block", Observe.ints(origin));
+        legend.add("right", Observe.ints(look.u));
+        legend.add("down", Observe.ints(look.v));
+        legend.add("depth_dir", Observe.ints(look.d));
         legend.addProperty("cells", width + "×" + height);
         legend.addProperty("depth", depth);
         legend.addProperty("shading", "darker is farther from the near face; light blue: empty all the way through; whitish film: glass, barriers and other blocks without a map colour on the way; checkerboard: chunk not loaded");
         image(png, 0, 0, 0);
         finish();
-    }
-
-    private static JsonArray vector(int[] v) {
-        JsonArray out = new JsonArray();
-        for (int c : v) out.add(c);
-        return out;
     }
 
     @Override

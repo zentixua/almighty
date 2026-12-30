@@ -38,7 +38,7 @@ public final class GmConfig {
      * and entities: about 300 KiB for dense terrain, so 512 KiB leaves room.
      */
     static final long CHUNK_BYTES = 512L * 1024;
-    /** The work.max_chunks ceiling: half the heap (hard-limits proposal F4: a fixed 4000 was too low for a large heap),
+    /** The work.max_chunks ceiling: half the heap (a fixed 4000 was too low for a large heap),
      * never below the default 1500, which every heap a server runs on already holds. */
     static final int CHUNK_CEILING = (int) Math.max(1500, Math.min(1_000_000, Runtime.getRuntime().maxMemory() / 2 / CHUNK_BYTES));
     public static final Setting<Integer> LAG_MS;
@@ -50,7 +50,7 @@ public final class GmConfig {
     public static final Setting<Integer> FEED_AWAY_SECONDS;
     public static final Setting<Boolean> SCRIPTS_ENABLED;
     public static final Setting<Integer> SCRIPTS_THREADS;
-    /** The game master's name when policy.toml gives the default agent no {@code display_name} (E7.3). */
+    /** The game master's name when policy.toml gives the default agent no {@code display_name}. */
     public static final String DEFAULT_NAME = "Almighty";
     public static final Setting<Boolean> RESTART_SUPERVISED;
     public static final Setting<Integer> RESTART_EXIT_CODE, RESTART_COUNTDOWN;
@@ -84,7 +84,7 @@ public final class GmConfig {
                         "machine reaches (a container's private address whose port is not published). Never on a public address.");
         BRIDGE_INTEGRATED = b.bool("integrated", false, "Also start the bridge on the integrated server of single-player and LAN worlds (for mod developers and",
                         "filming). Loopback only: with another host the bridge does not start there.");
-        // E8.5: no ceiling on players from our side, only the owner's defaults; every queue stays bounded.
+        // No ceiling on players from our side, only the owner's defaults; every queue stays bounded.
         BRIDGE_CALL_THREADS = b.integer("call_threads", 8, 1, 1024, "Threads for ordinary calls (answered at once or after one world call). Measured: 8 serve hundreds of",
                         "workers at 275 calls a second.");
         BRIDGE_CALL_QUEUE = b.integer("call_queue", 64, 1, 65_536, "Ordinary calls that may wait for a thread; past it the bridge answers 503 busy at once.");
@@ -110,7 +110,7 @@ public final class GmConfig {
         FEED_DEFAULT_AGENT = b.string("default_agent", "gm", "Agent that receives messages addressed to the game master while it has made a call in the last minute. Otherwise they go to the most recently active agent with an owner ceiling, if it called within the last minute; if none is, they wait for this agent. /gm @<agent> <text> picks another.");
         FEED_AWAY_SECONDS = b.integer("away_seconds", 30, 5, 3600, "If the agent has not read a message this many seconds after it arrived, the server tells the player",
                         "the game master is away (the message is kept).");
-        // gm-sessions WP3: the minds the GM host runs (one Claude Code session each), <world>/almighty/minds.json.
+        // The minds the GM host runs (one Claude Code session each), <world>/almighty/minds.json.
         b.section("minds");
         MINDS_HOST_AGENT = b.string("host_agent", "gm", "The agent the GM host runs as (its token: config/almighty/token for gm). Only it gets the minds'",
                         "tokens (host.minds) and their lines (host.poll); people's lines routed to it go to their minds.");
@@ -129,7 +129,7 @@ public final class GmConfig {
                         "border) within this many seconds of a player's request, that player is told what holds now. 0: never told.");
         GLOBAL_SETTLE_MS = b.integer("global_settle_ms", 1000, 0, 5000, "A call that changes a global setting answers after this many ms, with the state then and any later change of",
                         "the same setting by another request, so the agent tells its player the true end state. Counted in server ticks (50 ms each).");
-        // C3: the streams' retention is the owner's; each maximum is the stability bound (kept events live in the heap).
+        // The streams' retention is the owner's; each maximum is the stability bound (kept events live in the heap).
         b.section("streams");
         STREAMS_MAX_EVENTS = b.integer("max_events", ua.zentix.almighty.stream.Streams.MAX_EVENTS, 1_000, 1_000_000,
                         "Events kept in the world's streams (<world>/almighty/streams/: what players said to the game master, chat, game",
@@ -144,7 +144,7 @@ public final class GmConfig {
                         "before). Older changes are dropped, and the server log says how many.");
         JOURNAL_MAX_MB = b.integer("max_mb", 256, 8, 65536, "Megabytes of changes kept undoable on disk. Beyond it the oldest changes are dropped first, and the server log says",
                         "how many; one change records at most half of it (the rest of a larger one is not undoable, and its undo says so).",
-                        "4 million changed blocks take about 73 MB.");
+                        "4 million changed blocks take about 48 MB.");
         b.section("scripts");
         SCRIPTS_ENABLED = b.bool("enabled", true, "Game master scripts (Groovy): the script method and rules with a script. Turn off if a rule disrupts the",
                         "server: rules with a script saved with the world then do not load but stay in the file (rules without a script still load).");
@@ -154,7 +154,7 @@ public final class GmConfig {
                         "counts until the call returns.");
         b.section("restart");
         RESTART_SUPERVISED = b.bool("supervised", false, "Whether something starts this server again after it stops: a start script that loops, a systemd unit",
-                        "with Restart=, a Docker restart policy or a panel (E6.1). The server cannot see that from inside. true: an owner's",
+                        "with Restart=, a Docker restart policy or a panel. The server cannot see that from inside. true: an owner's",
                         "stop through the game master ends the process with exit_code, so the supervisor starts it again. false: it",
                         "stops as vanilla's stop does, and the game master is told the server stays down until someone starts it.");
         RESTART_EXIT_CODE = b.integer("exit_code", 75, 1, 255, "The exit code of a supervised stop (75: a temporary failure, restarted by systemd's",
@@ -172,8 +172,8 @@ public final class GmConfig {
         b.section("bots");
         BOTS_MAX = b.integer("max", 8, 0, 10_000, "How many bots (players controlled by the game master) can be on the server at once. A bot costs the server",
                         "as much as a player: it keeps the chunks around it loaded.");
-        BOTS_MARKER = b.string("marker", "[bot]", v -> v instanceof String m && (m.isBlank() || ua.zentix.almighty.bot.Bots.visibleMarker(m)), "Marker shown before a bot's name in the tab list and in chat. Empty means the default \"[bot]\": an unmarked bot",
-                        "is the bots.disguise row in the rights table, shown to the players it concerns (G60).");
+        BOTS_MARKER = b.string("marker", "[bot]", v -> v instanceof String m && (m.isBlank() || ua.zentix.almighty.bot.BotLabels.visible(m)), "Marker shown before a bot's name in the tab list and in chat. Empty means the default \"[bot]\": an unmarked bot",
+                        "is the bots.disguise row in the rights table, shown to the players it concerns.");
         BOTS_MS_PER_TICK = b.real("ms_per_tick", 10.0, 1.0, 40.0, "Time per server tick for all bots together, in ms. Past it,",
                         "the bots take turns: some skip a tick, as players on a slow connection do, so all bots hold a tick at most that long plus one bot's tick.");
         b.section("");
@@ -184,12 +184,12 @@ public final class GmConfig {
 
     private static final java.util.regex.Pattern NAME_SHAPE = java.util.regex.Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{N} _'-]{1,23}");
 
-    /** The default agent's built-in words in chat and its typo-tolerant ones, when policy.toml names none (E7.3). */
+    /** The default agent's built-in words in chat and its typo-tolerant ones, when policy.toml names none. */
     public static final List<String> DEFAULT_NAMES = List.of("almighty", "алмайти"), DEFAULT_TYPO_NAMES = List.of("almighty");
 
     /**
      * The game master's display name in the server's own voice (questions, notices, the command source): the default
-     * agent's {@code display_name} in {@code policy.toml} (E7.3), else {@value #DEFAULT_NAME}. Never carries a format sign
+     * agent's {@code display_name} in {@code policy.toml}, else {@value #DEFAULT_NAME}. Never carries a format sign
      * ({@code %}, {@code §}), brackets, a colon or an arrow ({@link #validName}), so it cannot pose as the server's marker.
      */
     public static String name() {
@@ -214,7 +214,7 @@ public final class GmConfig {
     }
 
     /**
-     * Who is called by which words in public chat (E7.3): each agent with names in {@code policy.toml} by its names and
+     * Who is called by which words in public chat: each agent with names in {@code policy.toml} by its names and
      * display name; the default agent, when its table names none, by {@link #DEFAULT_NAMES} and its display name. Value:
      * {words, typo words}, lowercase.
      */

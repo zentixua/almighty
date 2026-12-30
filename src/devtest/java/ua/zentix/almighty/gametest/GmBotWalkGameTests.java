@@ -171,7 +171,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** Round a wall three high, up a hill, through a closed door into a house, out again; walking and sprinting. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_course", timeoutTicks = 6000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_course", timeoutTicks = 6000, skyAccess = true)
     public static void roundAWallOverAHillThroughADoor(GameTestHelper h) {
         box(h, Blocks.STONE_BRICKS, 15, 2, 4, 15, 4, 16);
         hill(h);
@@ -187,7 +187,7 @@ public final class GmBotWalkGameTests {
      * {@code follow}: after someone round the wall, over the hill and into the house, beside them until {@code max_ticks};
      * and one {@code walk_to} them without it ends once they are reached, though they walked on meanwhile.
      */
-    @GameTest(template = "floor", batch = "gm_bot_walk_follow", timeoutTicks = 6000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_follow", timeoutTicks = 6000, skyAccess = true)
     public static void followsAndCatchesUp(GameTestHelper h) {
         box(h, Blocks.STONE_BRICKS, 15, 2, 4, 15, 4, 16);
         hill(h);
@@ -219,7 +219,7 @@ public final class GmBotWalkGameTests {
      * Behind someone who walks 130 blocks without a stop: a sprinting bot catches up, and one that follows stays close and
      * on the move.
      */
-    @GameTest(template = "floor", batch = "gm_bot_walk_chase", timeoutTicks = 6000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_chase", timeoutTicks = 6000, skyAccess = true)
     public static void afterSomeoneWhoNeverStops(GameTestHelper h) {
         box(h, Blocks.AIR, 64, 0, 0, 66, 14, 64);
         Bot lead = spawn(h, "GmWalkAhead", 20.5, 2, 10.5, "survival"), friend = spawn(h, "GmWalkBehind", 8.5, 2, 10.5, "survival"), late = spawn(h, "GmWalkCatch", 8.5, 2, 14.5, "survival");
@@ -252,7 +252,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** A follower does not hold up whom it follows: in a passage one wide it stands where they must land, and steps back. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_way", timeoutTicks = 3000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_way", timeoutTicks = 3000, skyAccess = true)
     public static void makesWay(GameTestHelper h) {
         box(h, Blocks.STONE_BRICKS, 10, 2, 9, 44, 8, 11);
         box(h, Blocks.AIR, 11, 2, 10, 44, 8, 10);
@@ -267,7 +267,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** Beside someone who swims, in shallow and in deep water, it stays afloat; a diver is met at the surface. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_swim", timeoutTicks = 6000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_swim", timeoutTicks = 6000, skyAccess = true)
     public static void staysAfloatBesideASwimmer(GameTestHelper h) {
         box(h, Blocks.STONE, 12, 2, 4, 46, 9, 24);
         box(h, Blocks.WATER, 16, 8, 6, 26, 9, 22);
@@ -287,7 +287,7 @@ public final class GmBotWalkGameTests {
      * "Bot, follow me" from a second player: a bot spawned for one person walks after another one the same agent talks to
      * (#577: driving is not owning), and may still be removed only by whom it is for; another agent does not send it anywhere.
      */
-    @GameTest(template = "floor", batch = "gm_bot_walk_owner", timeoutTicks = 4000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_owner", timeoutTicks = 4000, skyAccess = true)
     public static void followsWhoeverAsks(GameTestHelper h) throws Exception {
         h.onEachTick(PathingBehavior::awaitSearches);
         var gm = gm(h);
@@ -337,7 +337,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** Whoever is followed may leave the dimension or the server: the step ends with that. A creature is named by its UUID. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_gone", timeoutTicks = 40000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_gone", timeoutTicks = 40000, skyAccess = true)
     public static void theyLeave(GameTestHelper h) {
         ServerLevel nether = h.getLevel().getServer().getLevel(Level.NETHER);
         for (int cx = -4; cx <= 4; cx++) for (int cz = -4; cz <= 4; cz++) nether.getChunk(cx, cz);
@@ -365,7 +365,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** Someone who is not there, the bot itself, someone in the air, someone behind walls: each ends with its reason. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_whom", timeoutTicks = 4000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_whom", timeoutTicks = 4000, skyAccess = true)
     public static void sayWhyNobodyIsReached(GameTestHelper h) {
         Bot flier = spawn(h, "GmWalkFlier", 30.5, 9, 10.5, "creative"), inside = spawn(h, "GmWalkInside", 20.5, 2, 20.5, "survival");
         box(h, Blocks.STONE_BRICKS, 19, 2, 19, 21, 5, 21);
@@ -388,7 +388,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** A bent tunnel two high, stairs, a channel of water three wide and two deep, and a ladder down. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_cave", timeoutTicks = 4000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_cave", timeoutTicks = 4000, skyAccess = true)
     public static void stairsWaterAndALadder(GameTestHelper h) {
         box(h, Blocks.STONE, 14, 2, 4, 40, 9, 24);
         box(h, Blocks.AIR, 14, 2, 10, 20, 3, 10);
@@ -406,7 +406,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** A lake 26 wide and 5 deep, level with its banks, there and back. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_lake", timeoutTicks = 4000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_lake", timeoutTicks = 4000, skyAccess = true)
     public static void overALake(GameTestHelper h) {
         box(h, Blocks.STONE, 12, 2, 4, 46, 7, 24);
         box(h, Blocks.WATER, 16, 3, 6, 41, 7, 22);
@@ -417,7 +417,7 @@ public final class GmBotWalkGameTests {
      * The goal is near, so a copy of the 25 columns around is searched first, but the only way there leads round the end of
      * a wall outside of them: it is searched for again with all 121 (#763).
      */
-    @GameTest(template = "floor", batch = "gm_bot_walk_outside", timeoutTicks = 6000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_outside", timeoutTicks = 6000, skyAccess = true)
     public static void aWayThatLeavesTheSmallCopy(GameTestHelper h) {
         // Its end lies more than two chunks and a part of one from the bot.
         box(h, Blocks.STONE_BRICKS, 15, 2, -2, 15, 4, 58);
@@ -428,7 +428,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** No way in: a sealed box, and a house whose only door is iron (a hand does not open it). */
-    @GameTest(template = "floor", batch = "gm_bot_walk_sealed", timeoutTicks = 4000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_sealed", timeoutTicks = 4000, skyAccess = true)
     public static void noWaySaysSo(GameTestHelper h) {
         box(h, Blocks.STONE_BRICKS, 20, 2, 8, 24, 6, 12);
         box(h, Blocks.AIR, 21, 2, 9, 23, 4, 11);
@@ -442,7 +442,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** Something the engine takes for free but the body does not pass (rungs with no wall behind them): said, not tried for ever. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_stuck", timeoutTicks = 4000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_stuck", timeoutTicks = 4000, skyAccess = true)
     public static void stuckSaysSo(GameTestHelper h) {
         box(h, Blocks.STONE_BRICKS, 20, 2, 8, 24, 6, 12);
         box(h, Blocks.AIR, 21, 2, 9, 23, 4, 11);
@@ -453,7 +453,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** From the bottom of water 16 deep the bot rises first, before its air is short. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_deep", timeoutTicks = 4000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_deep", timeoutTicks = 4000, skyAccess = true)
     public static void upFromDeepWater(GameTestHelper h) {
         box(h, Blocks.STONE, 12, 2, 4, 26, 18, 18);
         box(h, Blocks.WATER, 14, 3, 6, 24, 18, 16);
@@ -464,7 +464,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** Magma on the floor of a lake pulls a swimmer down faster than it rises: it swims out sideways. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_pulled", timeoutTicks = 4000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_pulled", timeoutTicks = 4000, skyAccess = true)
     public static void outOfAWhirlpool(GameTestHelper h) {
         box(h, Blocks.STONE, 12, 2, 4, 36, 13, 24);
         box(h, Blocks.WATER, 16, 4, 6, 32, 13, 22);
@@ -476,7 +476,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** From under a ledge the bot comes up beside it. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_ledge", timeoutTicks = 4000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_ledge", timeoutTicks = 4000, skyAccess = true)
     public static void fromUnderALedge(GameTestHelper h) {
         box(h, Blocks.STONE, 12, 2, 4, 36, 13, 24);
         box(h, Blocks.WATER, 16, 4, 6, 32, 13, 22);
@@ -485,7 +485,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** Under a roof there is no way up, and no paths under water: said while the bot still has air. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_roof", timeoutTicks = 4000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_roof", timeoutTicks = 4000, skyAccess = true)
     public static void underARoofedWaterSaysSo(GameTestHelper h) {
         box(h, Blocks.STONE, 12, 2, 4, 30, 9, 14);
         box(h, Blocks.WATER, 14, 3, 6, 20, 7, 12);
@@ -496,7 +496,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** A paused scope lifts the keys; the walk goes on once it is resumed. Its ticks do not wait for the search: the way comes late here. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_pause", timeoutTicks = 4000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_pause", timeoutTicks = 4000, skyAccess = true)
     public static void walksOnAfterAPause(GameTestHelper h) throws Exception {
         Caller who = new Caller(Agents.of(Map.of("gm-walk", "p".repeat(32), "gm", "g".repeat(32))).get("gm-walk"), "test");
         invoke(h, who, "scope.open", "{\"name\":\"walk\"}");
@@ -529,7 +529,7 @@ public final class GmBotWalkGameTests {
      * A door in a claim where the subject may not build: one click, then the end with the claim's reason and the door's
      * place; it does not look for another way. The same door opens once the claim is gone.
      */
-    @GameTest(template = "floor", batch = "gm_bot_walk_claimed", timeoutTicks = 4000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_claimed", timeoutTicks = 4000, skyAccess = true)
     public static void aRefusedDoorEndsTheWalk(GameTestHelper h) throws Exception {
         h.onEachTick(PathingBehavior::awaitSearches);
         house(h, Blocks.OAK_DOOR, 42, 6);
@@ -581,7 +581,7 @@ public final class GmBotWalkGameTests {
      * What the engine walks through is no higher than a step, whatever its class says; ladders and scaffolding are
      * climbed, doors and gates that a hand opens are opened.
      */
-    @GameTest(template = "floor", batch = "gm_bot_walk_shapes", timeoutTicks = 100)
+    @GameTest(template = "field", batch = "gm_bot_walk_shapes", timeoutTicks = 100)
     public static void nothingSolidCountsAsFree(GameTestHelper h) {
         Map<String, Double> bad = new TreeMap<>();
         for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
@@ -619,7 +619,7 @@ public final class GmBotWalkGameTests {
      * One low block across a passage one wide, for each block a dead end of its own: the bot goes in over it and out again
      * (#773). What hurts, holds a jump back, is a pit or higher than a jump still closes it.
      */
-    @GameTest(template = "floor", batch = "gm_bot_walk_low", timeoutTicks = 12000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_low", timeoutTicks = 12000, skyAccess = true)
     public static void overALowBlockInAPassage(GameTestHelper h) {
         List<Block> all = new ArrayList<>(LOW), closed = List.of(Blocks.CAMPFIRE, Blocks.CACTUS, Blocks.OAK_FENCE, Blocks.CAULDRON, Blocks.HONEY_BLOCK);
         all.addAll(closed);
@@ -651,7 +651,7 @@ public final class GmBotWalkGameTests {
      * A floor of slabs with water in them, level with the ground: walked over and up onto a dry slab like dry ones; a full
      * block there is a step and a half up, which nobody jumps.
      */
-    @GameTest(template = "floor", batch = "gm_bot_walk_wet", timeoutTicks = 3000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_wet", timeoutTicks = 3000, skyAccess = true)
     public static void overSlabsWithWaterInThem(GameTestHelper h) {
         box(h, Blocks.STONE_BRICKS, 20, 2, 9, 28, 5, 13);
         for (int z = 10; z <= 12; z += 2) {
@@ -667,7 +667,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** A walled field whose whole floor is low blocks and full ones, at random: across it and back, walking and sprinting. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_field", timeoutTicks = 8000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_field", timeoutTicks = 8000, skyAccess = true)
     public static void overAFieldOfLowBlocks(GameTestHelper h) {
         box(h, Blocks.STONE_BRICKS, 16, 2, 4, 40, 5, 14);
         box(h, Blocks.AIR, 16, 2, 5, 40, 5, 13);
@@ -684,7 +684,7 @@ public final class GmBotWalkGameTests {
      * The copy a search reads is taken 24 columns a tick, so the search starts at the sixth; and one worker serves all bots:
      * a search cancelled while it waits for its turn never runs.
      */
-    @GameTest(template = "floor", batch = "gm_bot_walk_worker", timeoutTicks = 2000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_worker", timeoutTicks = 2000, skyAccess = true)
     public static void copiesInPartsAndDropsCancelledSearches(GameTestHelper h) {
         Bot bot = spawn(h, "GmWalkWorker", 10.5, 2, 10.5, "survival");
         CountDownLatch free = new CountDownLatch(1);
@@ -732,7 +732,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** Standing on a block's edge with the middle over the drop: that block is reached, and such a point is walked to. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_edge", timeoutTicks = 2000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_edge", timeoutTicks = 2000, skyAccess = true)
     public static void standsOnAnEdge(GameTestHelper h) {
         box(h, Blocks.STONE, 20, 2, 10, 25, 5, 10);
         Bot bot = spawn(h, "GmWalkEdge", 26.1, 6, 10.5, "survival");
@@ -743,7 +743,7 @@ public final class GmBotWalkGameTests {
     }
 
     /** {@code within} from 1 up is the real distance, not whole blocks. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_radius", timeoutTicks = 2000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_radius", timeoutTicks = 2000, skyAccess = true)
     public static void withinIsTheRealDistance(GameTestHelper h) {
         double[] radius = {1, 1.9, 4};
         StringBuilder steps = new StringBuilder();
@@ -758,7 +758,7 @@ public final class GmBotWalkGameTests {
      * {@code within} below 1 ends on the exact point: on the floor, on a pillar one block wide and five high near its edge
      * (and it stays up there), in a corner of a block. A point the body cannot reach beside a wall ends in a reason.
      */
-    @GameTest(template = "floor", batch = "gm_bot_walk_within", timeoutTicks = 6000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_within", timeoutTicks = 6000, skyAccess = true)
     public static void endsOnTheExactPoint(GameTestHelper h) {
         for (int i = 0; i < 6; i++) box(h, Blocks.STONE, 25 + i, 2, 10, 25 + i, 1 + i, 10);
         box(h, Blocks.AIR, 25, 2, 10, 25, 2, 10);
@@ -786,7 +786,7 @@ public final class GmBotWalkGameTests {
      * The Nether under its roof: round lava, magma, fire and a sheet of portal, over soul sand, unhurt and in the same
      * dimension; and a goal without a height is found inside the cave, not by the way of the roof.
      */
-    @GameTest(template = "floor", batch = "gm_bot_walk_nether", timeoutTicks = 6000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_nether", timeoutTicks = 6000, skyAccess = true)
     public static void throughTheNether(GameTestHelper h) {
         h.onEachTick(PathingBehavior::awaitSearches);
         ServerLevel n = h.getLevel().getServer().getLevel(Level.NETHER);
@@ -825,7 +825,7 @@ public final class GmBotWalkGameTests {
      * A bot in creative would be gone at the touch of a portal: it goes round one, and taken to another dimension in the
      * middle of a walk it says so instead of walking there, whether the place it came to is loaded yet or not.
      */
-    @GameTest(template = "floor", batch = "gm_bot_walk_portal", timeoutTicks = 6000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_portal", timeoutTicks = 6000, skyAccess = true)
     public static void roundAPortalAndNotOnElsewhere(GameTestHelper h) {
         box(h, Blocks.STONE, 20, 2, 0, 20, 6, 22);
         for (int y = 2; y <= 5; y++) for (int z = 9; z <= 12; z++) {
@@ -848,8 +848,8 @@ public final class GmBotWalkGameTests {
         seq.thenSucceed();
     }
 
-    /** In a saddle the step goes straight, as before: the engine knows a body on foot. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_ride", timeoutTicks = 2000, skyAccess = true)
+    /** In a saddle the step goes straight, since the engine knows a body on foot, and a key held before it stays down. */
+    @GameTest(template = "field", batch = "gm_bot_walk_ride", timeoutTicks = 2000, skyAccess = true)
     public static void ridesStraight(GameTestHelper h) {
         Bot bot = spawn(h, "GmWalkRide", 10.5, 2, 10.5, "survival");
         var horse = h.spawn(Gt.HORSE, new BlockPos(12, 2, 10));
@@ -857,12 +857,14 @@ public final class GmBotWalkGameTests {
         Gt.saddle(horse);
         check(Gt.ride(bot.player(), horse), "mounts");
         Entity mount = horse;
-        walk(h, "ride", bot, to(h, 40, 2, 14, ",\"within\":2"), r -> {
+        walk(h, "ride", bot, "{\"hold\":\"sprint\"}," + to(h, 40, 2, 14, ",\"within\":2"), r -> {
             boolean riding = bot.player().getVehicle() == mount;
+            String keys = bot.describe(0).get("keys").toString();
             bot.player().stopRiding();
             mount.discard();
             arrived(r);
             check(riding, "still in the saddle");
+            check(keys.equals("[\"sprint\"]"), "keys after the ride: " + keys);
         });
     }
 
@@ -870,7 +872,7 @@ public final class GmBotWalkGameTests {
      * A goal 2000 blocks off over chunks that are not there: the bot walks towards it and loads none of them itself. First
      * the detector: a load made on purpose inside the engine's tick is seen. Then 1, 4 and 8 bots at once.
      */
-    @GameTest(template = "floor", batch = "gm_bot_walk_far", timeoutTicks = 20000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_walk_far", timeoutTicks = 20000, skyAccess = true)
     public static void farGoalLoadsNothing(GameTestHelper h) {
         ServerLevel level = h.getLevel();
         BlockPos o = h.absolutePos(new BlockPos(0, 2, 0));

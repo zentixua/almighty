@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Offline permission answers never wait for the handler (stability audit M10): asked in the background, cached. */
+/** Offline permission answers never wait for the handler: asked in the background, cached. */
 class OfflineAnswersTest {
     private final List<Runnable> queued = new ArrayList<>();
     private final AtomicLong now = new AtomicLong(1_000);

@@ -19,11 +19,15 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 
+import java.util.List;
 import java.util.Map;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.within;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.newest;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
  * The change journal (plan step 8): block writes of any GM call — a command, a script — are recorded on disk as
@@ -36,25 +40,17 @@ public final class GmJournalGameTests {
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
 
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
-    /** The newest change: each test runs in its own batch, so no other test's change is newer. */
-    private static long newest(GmServer gm) {
-        return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
-    }
-
-    private static String ticket(GameTestHelper h, GmServer gm, net.minecraft.server.level.ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (var e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(ua.zentix.almighty.platform.Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
+    /** The server's journal as the next start finds it, had the server died now: opened on a copy, since opening clears the folder. */
+    static Journal reopened(GmServer gm) {
+        gm.journal().written();
+        try (var files = java.nio.file.Files.newDirectoryStream(gm.server().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+                .resolve("almighty").resolve("changes"), "*.*")) {
+            java.nio.file.Path copy = java.nio.file.Files.createTempDirectory("almighty-journal-reopened");
+            for (java.nio.file.Path f : files) java.nio.file.Files.copy(f, copy.resolve(f.getFileName()));
+            return new Journal(copy);
+        } catch (java.io.IOException e) {
+            throw new GameTestAssertException("the journal's folder: " + e);
         }
-        throw new GameTestAssertException("no /gm event");
     }
 
     /** Two players' requests each set a block (owners, so they apply at once); returns {ticket a, ticket b}. */
@@ -72,7 +68,7 @@ public final class GmJournalGameTests {
         return new String[] {ta, tb};
     }
 
-    /** F3+: under a ticket, changes {mine: true} lists only the changes made for that player's requests. */
+    /** Under a ticket, changes {mine: true} lists only the changes made for that player's requests. */
     @GameTest(template = "floor", batch = "gm_journal_mine", timeoutTicks = 200)
     public static void ticketListsOnlyOwnChanges(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -97,7 +93,7 @@ public final class GmJournalGameTests {
         h.succeed();
     }
 
-    /** F3+: undo {change: "latest"} under a ticket reverts that player's latest change, not a newer one of someone else's. */
+    /** Undo {change: "latest"} under a ticket reverts that player's latest change, not a newer one of someone else's. */
     @GameTest(template = "floor", batch = "gm_journal_latest", timeoutTicks = 200)
     public static void ticketUndoesOwnLatest(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -151,7 +147,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * P2 (06.12 review): the calls a script makes (gm.command, gm.call) join the script's one change and are undone with
+     * The calls a script makes (gm.command, gm.call) join the script's one change and are undone with
      * it; what the owner's gm.sync block writes directly is not recorded (undo reverts what the GM's own operations
      * recorded): the result and the index say the change is partial, and that block stays.
      */
@@ -189,7 +185,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * G51 under P2: a script's command that changes a global setting (here the time) is a command call like any other,
+     * A script's command that changes a global setting (here the time) is a command call like any other,
      * so the global lane records it: its change is not marked unrecorded, nor is a script writing blocks alone.
      */
     @GameTest(template = "floor", batch = "gm_journal_script_global", timeoutTicks = 4000)
@@ -209,7 +205,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * G59: a command whose effect undo does not bring back (fillbiome: undoable none) leaves its change partial, so the
+     * A command whose effect undo does not bring back (fillbiome: undoable none) leaves its change partial, so the
      * result and the receipt say so beside [Undo]; a plain block write beside a chat line stays whole.
      */
     @GameTest(template = "floor", batch = "gm_journal_g59", timeoutTicks = 200)
@@ -343,8 +339,8 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * Lead's N7 and N8: a receipt's [Undo] answers in the player's language, says "Undoing" only once it started, and a
-     * second click on the same link says once, plainly, that it is already undone (lead's P22: no "change 42" words).
+     * A receipt's [Undo] answers in the player's language, says "Undoing" only once it started, and a
+     * second click on the same link says once, plainly, that it is already undone (no "change 42" words).
      */
     @GameTest(template = "floor", batch = "gm_journal_undo_words", timeoutTicks = 10000)
     public static void undoRepliesInThePlayersLanguageAndOnce(GameTestHelper h) throws Exception {
@@ -416,7 +412,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * Lead's N9: a torch a recorded command's own box holds, broken by that command's knock-on update, drops nothing,
+     * A torch a recorded command's own box holds, broken by that command's knock-on update, drops nothing,
      * and the undo brings back the torch with its block: never both an item and a block.
      */
     @GameTest(template = "floor", batch = "gm_journal_hanging", timeoutTicks = 300)
@@ -694,8 +690,6 @@ public final class GmJournalGameTests {
         // The build and its neighbour ring ready now (as other build tests): writes start within the ticks below even
         // when this is the first batch on a fresh world.
         for (int x = (a.getX() >> 4) - 1; x <= (b.getX() >> 4) + 1; x++) for (int z = (a.getZ() >> 4) - 1; z <= (b.getZ() >> 4) + 1; z++) h.getLevel().getChunk(x, z);
-        java.nio.file.Path dir = h.getLevel().getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
-                .resolve("almighty").resolve("changes");
         var blocks = h.getLevel().registryAccess().lookupOrThrow(Registries.BLOCK);
         java.util.concurrent.atomic.AtomicReference<JournalFiles.Records> seen = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.atomic.AtomicLong id = new java.util.concurrent.atomic.AtomicLong();
@@ -720,7 +714,7 @@ public final class GmJournalGameTests {
                         check(live != null && live.has("open"), "the build is no longer running: " + live + "; until then: " + reasons
                                 + ", jobs " + gm.jobs().describe());
                         try {
-                            Journal restarted = new Journal(dir);
+                            Journal restarted = reopened(gm);
                             JsonObject meta = restarted.describe(id.get());
                             check(meta != null, "the change is not on disk yet");
                             check(meta.has("interrupted"), "after a restart the change is listed as interrupted: " + meta);
@@ -751,7 +745,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * Hard rule 2 at incident scale (E0.10): `/almighty undo since <time> <agent>` reverts every change of that agent
+     * Hard rule 2 at incident scale: `/almighty undo since <time> <agent>` reverts every change of that agent
      * since then, newest first (a block one change wrote over another's returns all the way), leaves another agent's
      * work, and reports what changed since as conflicts.
      */
@@ -787,7 +781,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * G82: the GM's own undo calls are its work too: agent since-a undoes since-b's block, and the owner's undo since
+     * The GM's own undo calls are its work too: agent since-a undoes since-b's block, and the owner's undo since
      * of since-a brings that block back.
      */
     @GameTest(template = "floor", batch = "gm_journal_since_undo", timeoutTicks = 4000)
@@ -813,7 +807,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * G82 review: an agent's build and its own undo of it, both in the window, cancel out: undo since leaves the place
+     * An agent's build and its own undo of it, both in the window, cancel out: undo since leaves the place
      * empty (reverting the undo alone would redo the build).
      */
     @GameTest(template = "floor", batch = "gm_journal_since_pair", timeoutTicks = 4000)
@@ -838,7 +832,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * G4 (#372): undo since closes the open minute-changes first (a rule's here; GM datapacks' alike), so what they
+     * Undo since closes the open minute-changes first (a rule's here; GM datapacks' alike), so what they
      * wrote so far is reverted, not silently skipped.
      */
     @GameTest(template = "floor", batch = "gm_journal_since_open", timeoutTicks = 4000)
@@ -846,7 +840,7 @@ public final class GmJournalGameTests {
         GmServer gm = gm(h);
         BlockPos p = h.absolutePos(new BlockPos(4, 2, 4));
         long since = System.currentTimeMillis() - 1;
-        var change = gm.ruleChange(new ua.zentix.almighty.rules.Declarative.Creator("since-c", null, null), "since-rule");
+        var change = gm.ruleChanges().of(new ua.zentix.almighty.rules.Declarative.Creator("since-c", null, null), "since-rule");
         within(h, change, "setblock " + p.getX() + " " + p.getY() + " " + p.getZ() + " minecraft:gold_block");
         check(gm.journal().describe(change.id) instanceof JsonObject d && d.has("open"), "the rule's change is open");
         java.util.concurrent.CompletableFuture<JsonObject> undone = gm.undo().undoSince(since, "since-c", false);
@@ -859,7 +853,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * Hole 8 (E0.10): a change holding a block whose mod is gone reverts its other positions and names the skipped
+     * Hole 8: a change holding a block whose mod is gone reverts its other positions and names the skipped
      * ones (missing_mod) instead of refusing the whole revert. The change file's palette is edited here to a block no
      * registry has (same length, so the file stays well-formed).
      */
@@ -875,6 +869,7 @@ public final class GmJournalGameTests {
         java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
         h.runAfterDelay(3, () -> {
             try {
+                gm.journal().written();
                 byte[] bytes = java.nio.file.Files.readAllBytes(file);
                 byte[] from = "minecraft:diamond_block".getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 byte[] to = "vanishedmod:gizmo_block".getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -902,7 +897,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * E0.11: a change that alone outgrows the journal's position budget is kept, truncated and marked (undo: partial),
+     * A change that alone outgrows the journal's position budget is kept, truncated and marked (undo: partial),
      * never deleted; a change whose file cannot be written is kept and marked failed; the receipt says it is not fully
      * undoable. On a journal of its own with a small budget: the server's journal is every test's.
      */
@@ -939,8 +934,9 @@ public final class GmJournalGameTests {
             java.nio.file.Files.createDirectories(dir.resolve(broken.id + ".bin"));
             BlockPos gold = base.offset(0, 0, 2);
             within(h, broken, "setblock " + gold.getX() + " " + gold.getY() + " " + gold.getZ() + " minecraft:gold_block");
-            check("failed".equals(broken.partial()), "an IO failure: " + broken.partial());
             broken.release();
+            j.written();
+            check("failed".equals(broken.partial()), "an IO failure: " + broken.partial());
             JsonObject failed = j.describe(broken.id);
             check(failed != null && failed.has("failed") && failed.get("undo").getAsString().equals("partial"), "kept and marked failed: " + failed);
             String line = ua.zentix.almighty.policy.Prompts.receipt("a wall", java.util.List.of(), "fill", 5L, true, "en_us").getString();
@@ -967,7 +963,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * E3.2 (ADR-3): one call sets the time, the weather, three game rules, the difficulty, the world border and adds an
+     * One call sets the time, the weather, three game rules, the difficulty, the world border and adds an
      * objective; `undo {change}` puts every one back and reports `globals.restored`. All in this one call on the server
      * thread: the revert of globals needs no tick.
      */
@@ -996,16 +992,12 @@ public final class GmJournalGameTests {
                 && !ua.zentix.almighty.world.Globals.bossbars(server).contains("almighty:e32bar"), "the team or boss bar exists already");
         JsonObject result;
         long change;
-        // Out of the global lane, which later tests read (the journal records it all the same).
-        String owner = ua.zentix.almighty.world.Holds.owner(null, null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
-        gm.consistency().testLaneQuiet(true, owner);
         try {
             GmGameTests.call(h, "command", p).get(1, java.util.concurrent.TimeUnit.SECONDS);
             change = newest(gm);
             for (String k : kinds) check(!ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)) || k.equals("time"), "not set: " + k);
             result = gm.undo().revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
         } finally {
-            gm.consistency().testLaneQuiet(false, owner);
             // Whatever happened, the world goes back now (the tests after this one share it).
             for (String k : kinds) {
                 if (!ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)) && !k.equals("time")) {
@@ -1038,13 +1030,11 @@ public final class GmJournalGameTests {
         h.succeed();
     }
 
-    /** G17 review: a team someone joined since the change added it is a conflict the undo leaves, never removes. */
+    /** A team someone joined since the change added it is a conflict the undo leaves, never removes. */
     @GameTest(template = "floor", batch = "gm_journal_team_kept")
     public static void aTeamJoinedSinceIsKeptByTheUndo(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         var server = h.getLevel().getServer();
-        String owner = ua.zentix.almighty.world.Holds.owner(null, null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
-        gm.consistency().testLaneQuiet(true, owner);
         JsonObject result;
         try {
             GmGameTests.call(h, "command", params("{\"commands\":[\"team add g17kept\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
@@ -1054,28 +1044,64 @@ public final class GmJournalGameTests {
             check(ua.zentix.almighty.world.Globals.teams(server).contains("g17kept"), "a team joined since stays: " + result);
             check(result.getAsJsonObject("globals").has("conflicts"), "said as a conflict: " + result);
         } finally {
-            gm.consistency().testLaneQuiet(false, owner);
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "team remove g17kept");
         }
         h.succeed();
     }
 
-    /** E3.2: a function's global settings go into its change too (the whole function runs in one go). */
+    /**
+     * What a line adds is undone whatever runs it ({@code execute … run}, {@code return run}), also beside lines that run
+     * nothing, in a command call and in a function; a line that is only a slash fails by itself and takes no other with it.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_team_run_by")
+    public static void whatALineAddsIsUndoneWhateverRunsIt(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        List<String> teams = List.of("pw_a", "pw_b", "pw_c", "pw_d");
+        java.util.function.Supplier<List<String>> others = () -> java.util.stream.Stream.concat(ua.zentix.almighty.world.Globals.objectives(server).stream(),
+                ua.zentix.almighty.world.Globals.bossbars(server).stream()).filter(n -> n.contains("pw_")).toList();
+        // A mod's command whose own last word is "run": not execute's.
+        var mods = new com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack>();
+        mods.register(net.minecraft.commands.Commands.literal("arena").then(net.minecraft.commands.Commands.literal("run").executes(c -> 1)));
+        var arena = ua.zentix.almighty.policy.CommandZones.shape(mods, mods.parse("arena run", server.createCommandSourceStack()), gm.effects().table());
+        check(arena.path().equals(List.of("arena", "run")), "the command itself: " + arena.path());
+        try {
+            JsonObject all = params("{\"commands\":[\"/\",\"return run team add pw_a\",\"execute positioned 0 64 0 run return run team add pw_b\",\"team add pw_c\","
+                    + "\"return run scoreboard objectives add pw_o dummy\",\"return run bossbar add almighty:pw_bar \\\"Bar\\\"\"]}");
+            var ran = GmGameTests.call(h, "command", all).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonArray();
+            check(ran.size() == 6 && !ran.get(0).getAsJsonObject().get("ok").getAsBoolean(), "the slash fails, the others run: " + ran);
+            check(ua.zentix.almighty.world.Globals.teams(server).containsAll(teams.subList(0, 3)) && others.get().size() == 2, "added: " + ran);
+            gm.undo().revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            check(teams.stream().noneMatch(ua.zentix.almighty.world.Globals.teams(server)::contains) && others.get().isEmpty(),
+                    "all gone: " + ua.zentix.almighty.world.Globals.teams(server) + " " + others.get());
+            GmGameTests.call(h, "function", params("{\"lines\":[\"# a note\",\"\",\"execute positioned 0 64 0 run return run team add pw_d\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            check(ua.zentix.almighty.world.Globals.teams(server).contains("pw_d"), "the function added its team");
+            gm.undo().revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            check(!ua.zentix.almighty.world.Globals.teams(server).contains("pw_d"), "a function's too, past its comment");
+        } finally {
+            for (String t : teams) if (ua.zentix.almighty.world.Globals.teams(server).contains(t)) {
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "team remove " + t);
+            }
+            for (String n : others.get()) {
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), (n.contains(":") ? "bossbar remove " : "scoreboard objectives remove ") + n);
+            }
+        }
+        h.succeed();
+    }
+
+    /** A function's global settings go into its change too (the whole function runs in one go). */
     @GameTest(template = "floor", batch = "gm_journal_globals_function")
     public static void undoRestoresAFunctionsGlobalSettings(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         var server = h.getLevel().getServer();
         String before = ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty");
         String difficulty = before.equals("hard") ? "easy" : "hard";
-        String owner = ua.zentix.almighty.world.Holds.owner(null, null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
-        gm.consistency().testLaneQuiet(true, owner);
         JsonObject result;
         try {
             GmGameTests.call(h, "function", params("{\"lines\":[\"difficulty %s\"]}", difficulty)).get(1, java.util.concurrent.TimeUnit.SECONDS);
             check(ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(difficulty), "the function set the difficulty");
             result = gm.undo().revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
         } finally {
-            gm.consistency().testLaneQuiet(false, owner);
             if (!ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(before)) {
                 server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "difficulty " + before);
             }
@@ -1096,7 +1122,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * E3.3 (ADR-3): a chest's slot ({@code item replace block}), its name ({@code data merge block}) and a barrel's loot
+     * A chest's slot ({@code item replace block}), its name ({@code data merge block}) and a barrel's loot
      * ({@code loot insert}) edited by commands are recorded by the command's box copy (its table entry names the block)
      * and undone by replacing the block entity, so the name the change added does not survive a merge; a chest changed
      * since is a conflict and nothing is duplicated.
@@ -1139,7 +1165,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * E3.1: the one undo takes a block in any state of it as the change's, except where the state carries what a player
+     * The one undo takes a block in any state of it as the change's, except where the state carries what a player
      * put in a block entity that is no container: a lectern the GM placed and a player then put a book on stays, book
      * and all (the clear before the write would destroy it).
      */
@@ -1187,7 +1213,7 @@ public final class GmJournalGameTests {
         h.getLevel().setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
         ((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(chest))
                 .setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 4));
-        // An agent's call: its effects are read, so the none of destroy marks its change partial (G59).
+        // An agent's call: its effects are read, so the none of destroy marks its change partial.
         var ran = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\",\"setblock %d %d %d minecraft:air destroy\"]}",
                 marker.getX(), marker.getY(), marker.getZ(), chest.getX(), chest.getY(), chest.getZ())).get(1, java.util.concurrent.TimeUnit.SECONDS);
         long change = newest(gm);

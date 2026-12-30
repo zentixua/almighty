@@ -3,11 +3,11 @@ package ua.zentix.almighty.bridge;
 import java.util.Set;
 
 /**
- * Which of the bridge's pools serves a method (VISION V21, measurements E1): ordinary calls, waits for work (jobs,
+ * Which of the bridge's pools serves a method: ordinary calls, waits for work (jobs,
  * views, confirmations) and feed long polls each have their own threads and queue, so no number of standing
  * {@code events} polls can hold back a build waiting for its job, and neither can hold back a {@code say}.
  *
- * <p>E1 (30.11.2026) found the first break of the bridge there: with one pool for both, 25 agents each holding one
+ * <p>The bridge broke there first under load (measured 30.11.2026): with one pool for both, 25 agents each holding one
  * {@code events {wait: 20}} took all 16 long-poll threads and a build's p95 went from 0.05 s to 18 s.
  */
 public record Lanes(Set<String> polls, Set<String> waits, java.util.Map<Lane, Size> sizes) {
@@ -25,7 +25,7 @@ public record Lanes(Set<String> polls, Set<String> waits, java.util.Map<Lane, Si
     }
 
     /**
-     * A pool's threads and queue as the owner set them ({@code [bridge]} in almighty-common.toml, E8.5: no ceiling on
+     * A pool's threads and queue as the owner set them ({@code [bridge]} in almighty-common.toml: no ceiling on
      * players from our side, only owner defaults); the queue stays bounded whatever the size, so a burst past it is a
      * 503 rather than unbounded memory.
      */
@@ -50,7 +50,7 @@ public record Lanes(Set<String> polls, Set<String> waits, java.util.Map<Lane, Si
      */
     public enum Lane {
         /**
-         * Calls that answer at once or after one world call. E1: never more than 8 busy at 275 calls a second, its
+         * Calls that answer at once or after one world call. Never more than 8 busy at 275 calls a second, its
          * queue never past 19 of 64; a call takes milliseconds, so 8 threads serve hundreds of workers.
          */
         CALL(8, 64),
@@ -72,7 +72,7 @@ public record Lanes(Set<String> polls, Set<String> waits, java.util.Map<Lane, Si
          *
          * <p>Its queue is as large as its threads: an event answers every standing poll at once and each poller sends
          * the next one at once, while the answered polls' threads are still finishing; with a queue of 64, 100 such
-         * pollers got a few 503s on each event (X4's E1 rerun: 15 in 60 s).
+         * pollers got a few 503s on each event (measured: 15 in 60 s).
          */
         POLL(128, 128);
 

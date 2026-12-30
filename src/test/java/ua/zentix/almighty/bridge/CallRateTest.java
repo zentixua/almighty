@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Calls a minute (plan F2, F14; VISION V21): a runaway loop gets 429; other agents, other workers of the same agent and
+ * Calls a minute: a runaway loop gets 429; other agents, other workers of the same agent and
  * a backed-off client go on; the agent's ceiling holds however many worker names a token makes up.
  */
 class CallRateTest {

@@ -52,9 +52,10 @@ set limits with its maker.
   [`[claude_code]`](../reference/gm-host.md#models).
 - A mind the game master opens for a game may name its own model (an alias such as `sonnet`, or a full model id) and
   effort (`low`, `medium`, `high`, `xhigh` or `max`).
-- Long work goes to the background `worker` helper of the Almighty plugin (Opus at medium effort), so the conversation
-  stays free to answer; it is paid like the mind that started it. For another model set `CLAUDE_CODE_SUBAGENT_MODEL` and
-  `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`.
+- Long work goes to the background, so the conversation stays free to answer: to a fork of the mind (a copy that knows
+  the whole conversation, on the mind's own model and effort), or to the `worker` helper of the Almighty plugin (Opus at
+  medium effort). Both are paid like the mind that started them. For another model of the `worker` set
+  `CLAUDE_CODE_SUBAGENT_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`; a fork always keeps the mind's.
 - While a mind's model is overloaded, Sonnet answers for it, or Opus where that is Sonnet; you may name others or none
   ([`fallbackModel`](../reference/gm-host.md#claude_code)).
 

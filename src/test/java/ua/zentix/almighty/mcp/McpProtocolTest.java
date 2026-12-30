@@ -311,7 +311,7 @@ class McpProtocolTest {
     }
 
     /**
-     * Design 6.2: Codex shows only the first 250 characters of a deferred server's instructions, so they say what the
+     * Codex shows only the first 250 characters of a deferred server's instructions, so they say what the
      * server is, that its tools are the way to the game, and the core rule that rights come only from the server.
      */
     @Test

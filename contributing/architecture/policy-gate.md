@@ -2,6 +2,10 @@
 
 Who may do what: the gate, origins and confirmations, presets, zones, roles, quotas, claims, the owner's answer, grants, the rights table and consent grants.
 
+- Who does what: `Gate` says whether a call may do what it asks; `Authority` on whose authority it runs (tickets, a mind's
+  work, an admin's yes) and so its `Gate.Rights`; `Charges` how much it may take and the 429 over that; `OwnerAsks` who can
+  allow what was refused. All of them read one table (`rights/RightsTable`), whose answer for one kind is `holds`.
+
 - `policy/` gate (step 5): `config/almighty/policy.toml` (`Policy`, `Policies`: written with comments on first start,
   `/almighty reload`, a bad file keeps the last good policy with the exact error; at startup, with no last good one,
   `Policy.lockdown()`: public, no owners): `preset` (private | friends |
@@ -11,8 +15,8 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   (`Nodes.left`), asked again in the background and cached 30 s (`policy/OfflineAnswers`; a policy or role change makes it stale,
   a known "no" holds until the new answer, unknown → ladder without their op level), never waited for on any thread; default resolver = role
   ladder `Role`: policy owners (verified) → owner, op level ≥ 3 → admin, 2 → builder, verified → member on friends
-  and guest otherwise, unverified → guest whatever a plugin says). `Gate` (a `Dispatch` check after the deny list
-  and pause): every method maps to a node (`MethodNodes.node`, parameters refine it: `see` a player, `rule.add` with
+  and guest otherwise, unverified → guest whatever a plugin says). `Gate` (the last of the `Dispatch` checks,
+  `CallChecks`: call rate, deny list, pause, a stopped scope's fence, gate): every method maps to a node (`Methods`, one row per method with its pool and kind, parameters refine it: `see` a player, `rule.add` with
   script, creative bots, payloads, `file` writes); none → refused. Rights: no `for` → the agent's trust floor
   (private: = ceiling; friends: member; public: guest; or `floor`; the owner's kinds `world.rules`, `server.admin`,
   `code` never run unasked at a floor the preset gave, `EffectDecisions.ownersLine` for command calls and
@@ -21,7 +25,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   checked is the subject's, `floorSet(r.agent())`; hard-limits proposal; an explicit `floor = "owner"` keeps them,
   `GmDecideGameTests.theOwnersKindsActOnlyOnAPersonsRequest`); `for: <ticket>` → that player's rights, capped
   by the ceiling (a ticket only narrows); a mind's call → the person who asked for it, never above the
-  mind's owner (`Gate.asking`, `Gate.bounded`, `RightsTable.Subject.also`; P1,
+  mind's owner (`Authority.asking`, `Authority.bounded`, `RightsTable.Subject.also`; P1,
   [minds.md](minds.md#rights)). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
   player alone; `entities` needs `observe.players` unless it asks for a non-player type; `undo`/`cancel` of another
   agent's job need `undo.any` (`Gate.require`); `Gate.requireOwn` is the one
@@ -48,7 +52,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   with who it is for and its `source`, and the claim they stand in (theirs or someone else's)
   (`GmGateGameTests.whoamiShowsWhatOthersMayDoToYou`).
 
-- Origins and confirmations (step 6): `command`/`function` run as `EffectDecisions.commandAs(rights)`: in-process level 4;
+- Origins and confirmations (step 6): `command`/`function` run as `EffectDecisions.decide` says (`ByEffect.as`): in-process level 4;
   unasked at the floor's level (`Role.commandLevel`: owner 4, admin 3, builder 2, else 0); for a request as that
   player's own source (`withSource` keeps output captured and the feed quiet) at max(op level, role level) capped by
   the ceiling. A requester who is away (#693, `act/Absent`): the same decision, with a source that has their name but no
@@ -93,7 +97,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   out only without clicks: Bedrock, the console); the exact call on hover and behind `show`; the requester's question
   ends with "You can undo it." for a `build` or a command whose every effect is `blocks` (no `destroy`, no `execute
   store`; set by `EffectDecisions.confirmFirst`), nothing otherwise (`Confirmations.undo`; E3.8 makes it data per kind); on 26.x also a vanilla confirmation dialog with the same
-  buttons and the exact call, `Mc.confirmDialog`, except for Bedrock players). A call of any length is asked for: past
+  buttons and the exact call, `Dialogs.confirm`, except for Bedrock players). A call of any length is asked for: past
   `MAX_SHOWN` (1,000) characters every form shows its first page and names the command for the next (`Pending.page`,
   `/almighty show <nonce> <page>`), so nothing the decider would want to know may stand only in the rest: the facts name
   what is out of the ordinary wherever it stands (`Effect.Unusual`: blocks that burn, flow, explode, are never built for
@@ -114,7 +118,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `/almighty inbox`; it runs as the requester with the admin's rights for that one call (`Pending.decider`; no
   ticket is minted). Owners' requests apply at once. Below owner, commands may not carry
   clicks that act as whoever clicks, dialogs, or `[Almighty]` (forged prompts via tellraw, signs, books). Two halves
-  (E2.10): `policy/ComponentCheck` reads every component the game's parse gives the command (`ContentLimits.check`:
+  (E2.10): `policy/ComponentCheck` reads every component the game's parse gives the command (`CommandContent`:
   `Component` arguments, an item's components, NBT and its strings of component JSON, a mod's JSON string argument),
   re-encoded canonical by `ComponentSerialization`: a click other than `open_url`/`copy_to_clipboard`/`change_page`
   and the `dialog` command are the content kind `speak.clicks` (refused by default, liftable by name, E2.6); parts that
@@ -142,10 +146,10 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   wholly inside a zone whose `agent_may` lists the node. Below the owner `build` is also decided by kind as a fill is
   (G66, `EffectDecisions.decideBuild`: `blocks` over the plan's box, `world.explosive` and the `explosives` limit for TNT in
   the plan, through the allowance and kind zones; a zone-granted build keeps only the kind zones' denies; a bot
-  placing TNT is `world.explosive`, `Bots.explosivePlacement`; `GmDecideGameTests.buildsAndPlacedExplosivesAreDecidedByKind`). `deny` and `agent_may` take effect kinds too (E2.4, rows of the
+  placing TNT is `world.explosive`, `BotActs.explosivePlacement`; `GmDecideGameTests.buildsAndPlacedExplosivesAreDecidedByKind`). `deny` and `agent_may` take effect kinds too (E2.4, rows of the
   rights table keyed by kind): a command decided by effect is refused below owner where a zone denies a kind it has
   and meets the box it acts in (what it writes, `CommandZones.shape`: a fill across the zone counts; else the hull of
-  its named coordinates, else its source; `EffectDecisions.kindZones`, layer `zone`; rules' commands too), and unasked a kind
+  its named coordinates, else its source; `Places.kinds`, layer `zone`; rules' commands too), and unasked a kind
   the agent lacks is held for that call when that box lies wholly inside a zone whose `agent_may` lists it and the
   command neither moves nor forks; a zone denying or granting a kind guards like `build` (moving `execute` refused;
   `GmDecideGameTests.zoneDeniesExplosivesAtSpawn`).
@@ -157,20 +161,20 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `UseItemCallback`,
   `AttackEntityCallback`, `UseEntityCallback`) with the driving subject's rights: the running program's requester under
   its agent's ceiling, else the agent unasked at its floor (the console's and in-process programs act as the owner): the
-  kind (`blocks` for break and place; hitting or using an entity that is someone's, read by `EffectReader.whose` as a
+  kind (`blocks` for break and place; hitting or using an entity that is someone's, read by `Whose.of` as a
   command's targets are (another non-bot player, their pet or vehicle, a named mob not summoned for the requester), is what the tables give `damage`
   and `ride` on others: `others.harm`, `others.move`; G33, `GmBotGameTests.aBotReadsWhoseAMobIs`) at that place in the rights
-  table, zones denying `bots` (every act) or `build` (block and item acts), and the claims the requester may build in (unasked: unclaimed only; `others.claims`) (`Bots.refusal`,
+  table, zones denying `bots` (every act) or `build` (block and item acts), and the claims the requester may build in (unasked: unclaimed only; `others.claims`) (`BotActs.refusal`,
   `Gate.actorRefusal`); hitting another player, harm undo cannot bring back, also meets principle 5's row: below the
   owner (the requester's own role) it is refused unless the profile lifts `owner_decides_unrestorable`, since the event
   cannot wait for an answer (G5, `Gate.unrestorableRefusal`, `GmBotGameTests.aBotsHitOnAPlayerAsksTheOwnerFirst`); a refused act is cancelled and the bot's inbox gets a `refused` line saying why (one per
   refusal, not per repeat of a held key)
   (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 2–3 µs per event). An item a creative bot takes out of nothing (`pick`) has no world event and is
   decided as `give` of that item (`EffectDecisions.botItem`: kind, `confirm_first` as a refusal, content limits, item quota; `GmBotHandsGameTests.aPickIsDecidedAsTheGiveOfTheItem`). Item use takes its kind from the item in hand (G62,
-  `Bots.useKind`, by item tags: lighting TNT `world.explosive`, a bucket or fire `blocks`; any `world.explosive` act, fire set and a full bucket emptied, `Bots.useSpreads`, spread on their own and meet the `undoable.none` row as a command's would), and damage a bot deals by any means (its arrow,
-  potion, lit TNT) is decided as its blow on that target at the loaders' damage events (`Bots.damageRefusal`: NeoForge
+  `BotActs.useKind`, by item tags: lighting TNT `world.explosive`, a bucket or fire `blocks`; any `world.explosive` act, fire set and a full bucket emptied, `BotActs.useSpreads`, spread on their own and meet the `undoable.none` row as a command's would), and damage a bot deals by any means (its arrow,
+  potion, lit TNT) is decided as its blow on that target at the loaders' damage events (`BotActs.damageRefusal`: NeoForge
   `LivingIncomingDamageEvent`, Fabric `ALLOW_DAMAGE`; G110: so is damage by whatever a GM change summoned, its mobs,
-  their arrows, its TNT, decided as that change's requester's blow, `GmServer.summonedDamageRefusal`; G124: a bot's placement and explosive use charge the same quotas and limits a command's would, `Bots.refusal`; G118: also what a summoned mob made (a vex's owner, an arrow's shooter), `GmServer.attributed`; a mob the GM only moved or angered is not attributed; an untagged blast is nobody's); a block use that
+  their arrows, its TNT, decided as that change's requester's blow, `SummonedDamage.refusal`; G124: a bot's placement and explosive use charge the same quotas and limits a command's would, `BotActs.refusal`; G118: also what a summoned mob made (a vex's owner, an arrow's shooter), `GmServer.attributed`; a mob the GM only moved or angered is not attributed; an untagged blast is nobody's); a block use that
   explodes (a bed where beds do not work, an anchor where anchors do not, `Mc.explodesWhenUsed`) and hitting an
   `#almighty:explosive` entity are `world.explosive`, axes, hoes, shovels and bone meal `blocks` (G111); a refusal's inbox line names who can allow it and the player the bot works
   for hears it once a minute (G64, `almighty.bot.refused`; `GmBotGameTests.aBotsItemUseAndDamageAreDecided`). `[quotas] build_blocks, give_items` per player per hour
@@ -184,7 +188,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `lp group <group> …` lines and `problems` names FTB Ranks (`NodesTest`, `GmLadderGameTests.handlerDecidesKind`); a grant scoped by the dynamic context
   `almighty:zone=<zone>` (NeoForge's permission API; Fabric's has no contexts) lets a request beyond the player's rights
   run wholly inside that zone (`Gate.ZONE_GRANT`, set by the gate only, checked in `Gate.zone`); per worker of an agent `calls_per_minute` (1200, any agent, `bridge/CallRate`; 429), under the agent's
-  `agent_calls_per_minute` (unset: 20× that), standing feed polls (`Api.standingPoll`: `events` with `wait` whose `after` is the newest event, `Feed.caughtUp`) not counted and
+  `agent_calls_per_minute` (unset: 20× that), standing feed polls (`Api.standingPoll`: `events` with `wait` whose `after` is the newest event, `Feed.caughtUp`) not counted, the GM host's `host.*` only under the ceiling, and
   `bot_minutes` (240 an hour for bots spawned below owner: spawn refused, a running bot removed). Below owner a
   script runs at most 50 ms. Product numbers are owner defaults (E2.8,
   principle 2): `policy.toml [defaults]` (`Policy.Defaults`, read live through `Policy.Defaults.live()`, set with the
@@ -201,7 +205,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   Patbox's Common Protection API (any protection mod registered with it), compile only, loaded only when installed): below owner a build, a command's block edits (and, G95, the places a command summons, kills, explodes, takes or harms at: its entity targets' places, the effect tables' `claims`) and a rule's commands run only on chunks the requester (or
   creator) may build in (unasked: unclaimed only; with claims, `execute` moves are refused as with guarding zones),
   checked on the server thread through each mod's own read-only API. Others' claims are a liftable default (G30,
-  `GmServer.claimRefusal`): the content kind `others.claims`, which no default row grants; a row naming it lifts it at
+  `ClaimRights.refusal`): the content kind `others.claims`, which no default row grants; a row naming it lifts it at
   every check (build, commands, rules, bots), and the refusal names it (`GmLimitsGameTests.claimsAreALiftableKind`).
 
 - Words propose rows (E2.14, L4 "words never grant rights"): `grant {kind, role, until|duration|always}`
@@ -240,8 +244,8 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
 - `policy/rights/` (E2.1, ADR-1; E2.2: the one evaluator; E2.3: method defaults are data): `RightsTable`, one table of
   rows `who × kind × where × how_much × grant × ask × source × until` with one precedence (owner short-circuit on the
   ceiling-capped role, most specific `where`, refusal beats grant, no grant = refused, ceiling cap; an unclassified mod
-  command is never refused by kind and a profile's `*` never reaches a method node, hard rules), indexed by kind, its
-  `trace` built only when asked; `RightsCompiler` builds it from the sources (method defaults, policy zones and quotas,
+  command is never refused by kind and a profile's `*` never reaches a method node, hard rules), indexed by kind (`holds`;
+  the amounts apart: `limits`), its `trace` built only when asked; `RightsCompiler` builds it from the sources (method defaults, policy zones and quotas,
   the profile, kind grants, each agent's own rows), each row naming its `source`. E2.11 (layer 4, several GMs):
   `[agents.<name>] deny = [kinds or nodes]` (refused through that agent below the owner), `[agents.<name>.grant]
   <role> = [kinds]` (given through it to that role and up, content kinds too) and `[agents.<name>.deny_in] <zone> =
@@ -252,14 +256,16 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   under the host's agent, so `[agents.<agent>.minds.<mind>]` (`deny`, `grant`, `deny_in`, `until` as a TOML date-time
   in the policy's `timezone`) compiles to rows whose `who` is `RightsTable.ForMind`, matching only a subject whose
   `mind` is that mind (`Gate.Rights.mind` from `MindCap.name`; the ceiling cap keeps it), each row with the section's
-  `until`. Decisions by effect carry it too: `EffectDecisions.allowance`, `kindZones` and `consented` for command
-  calls, builds, a button's sender and rules a mind made (`Creator.mind`, `GmServer.creator`, `Gate.zoneDenies`)
+  `until`. Decisions by effect carry it too: `EffectDecisions.allowance`, `Places.kinds` and `consented` for command
+  calls, builds, a button's sender and rules a mind made (`Creator.mind`, `RuleActions.subject`, `Gate.zoneDenies`)
   (`GmDecideGameTests.mindRowsDecideCommands`). A mind another agent opened acts as that agent: its sections sit
   under that agent's name. Widening one (more given, less refused, a later `until`) is a grant to `PolicyEdits`; `/gm who` shows a
   player the live sections that give or refuse them something (`GmCommand.mindRows`)
   (`RightsTableSwitchTest.mindRowsHoldThroughThatMindUntilTheirEnd`, `GateTest.aMindsRightsNameTheMind`). A permission plugin is a `RightsTable.Live` source read per
-  player at evaluation (`Nodes.live`: node answers as `Nodes.holds`, `almighty.kind.<kind>`, `almighty:zone` grants,
-  quotas, `max_level`), the most specific `who`. Method defaults (`MethodDefaults`, `Node.defaultRole`): the mod's
+  player at evaluation (`Nodes.live`: the plugin's own value of a node or of
+  `almighty.kind.<kind>`, null for what it leaves unset (NeoForge's API gives the default then; told by the default resolvers' own instances, `NeoForgePlatform.own`), so
+  the rows, an agent's grants included, decide it, `almighty:zone` grants,
+  quotas, `max_level`), above the rows of the same place and counter. Method defaults (`MethodDefaults`, `Node.defaultRole`): the mod's
   `data/almighty/almighty/rights/methods.json` (`{"defaults": {"<node>": "<role>"}}`, read from the class path, every
   node), then datapacks' `data/<ns>/almighty/rights/*.json`, then the owner's `config/almighty/rights/*.json` (later
   wins; only the owner's files lower a node whose mod default is admin or owner; a click grant's bound stays the mod's default),
@@ -272,7 +278,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   over 1.29 million cases against a frozen copy of the decisions before the table (`BeforeTable`): a compiled table and
   the gate wired to the live table (120 000 calls), whole allowances (13 440) and quota charges; the one intended
   difference (576 cases each) is that a kind grant to a role reaches an agent whose ceiling is that role. Cost: about
-  0.6 µs per evaluation, the allowance 11–15 µs per call (once per call, not per fork;
+  0.05 µs per kind, 0.1–0.3 µs for the gate's answer to an ordinary call, 4–5 µs for the allowance of a command call (once per call, not per fork;
   `GmDecideGameTests.tableDecidesAHundredForkExecute` logs it). GameTest `GmGateGameTests.dataRowsChangeMethodDefaults`.
   One decision path (#590): what was a direct role check is a row or reads the table. A rule that cancels an event with
   no place (chat, a command) everywhere needs `almighty.rules.everywhere` (owner by default; `rule.add` and each fire,
@@ -312,7 +318,7 @@ participants between their lines (a build battle, for example).
   write; the gate takes a mind's own button's click ticket as the clicker (`Gate.rights`, `Tickets.isOwnBy`). The grantor reads the
   server's own words of what they allowed (`almighty.consent.given`), never only the button's label.
 - **Live index.** `Grants` keeps the files read in memory: the file tree's announcement of a write, undo or purge of a
-  grant reloads it at once (`GmServer.granted`), a journal undo that puts one back marks it stale (the document
+  grant reloads it at once (`ConsentNotice.changed`), a journal undo that puts one back marks it stale (the document
   listener), so a deleted grant refuses the very next decision. Expiry is read at each decision.
 - **The gate** (`EffectDecisions.consented`, in `decide` and `decideRule`): an effect that acts on other players and is
   classified as its table entry's plain `others` kind (never one the reader raised for what undo cannot bring back: a
@@ -333,15 +339,15 @@ participants between their lines (a build battle, for example).
   `observe.players` for where those lines say they stand (a claim fires only on its person's own lines) (`Api`,
   the claim branch; `Guard.linesGranted`) and lets that claim, not a copy rule, read their lines (`RuleActions.reads`). Such a claim
   (`Rule.byGrant`: its creator lacks one of those) holds only while the grant lives: `Rule.claimHeld`, read in
-  `Rules.claimers` at every line, so a leave, a removal or the grant's end lets the next claimer (their companion)
+  `LineClaims.claimers` at every line, so a leave, a removal or the grant's end lets the next claimer (their companion)
   take the very next line, without turning the rule off; a new join (a live `lines` grant where none lived before)
-  undoes an earlier take-back of the claims that grant reaches, never another game's (`Rules.joined`, from `GmServer.granted`), a renewal never does.
-  A zone does not bound `lines`, and the receipt (`GmServer.granted`) says them after the zone, "wherever you are". The claim joins the creator's scope, so stopping the game removes
+  undoes an earlier take-back of the claims that grant reaches, never another game's (`LineClaims.joined`, from `ConsentNotice.changed`), a renewal never does.
+  A zone does not bound `lines`, and the receipt (`ConsentNotice.changed`) says them after the zone, "wherever you are". The claim joins the creator's scope, so stopping the game removes
   it. A claim on everyone's lines (`player/*`) still needs `observe.lines`. A refusal
   names the person first (`grant_from`, `who_can_allow`, `plain`: `Grants.linesFrom`).
 - **Leaving** (`/gm leave [mind or scope]`, [feed-and-chat](feed-and-chat.md)): every grant of the person whose grantee
   is the target, lies below it or reaches it (a mind's name also covers the scope it plays in) is removed; with no
-  name, all of them. `Grants.onLeave` listeners hear each leave and each removed grant (`Rules.left` ends the claims
+  name, all of them. `Grants.onLeave` listeners hear each leave and each removed grant (`LineClaims.left` ends the claims
   on the person's lines there).
 - Tests: `GrantsTest` (who writes, filing, reach, zone, end, leave), GameTest
   `GmConsentGameTests.aJudgeActsOnParticipantsWhoGrantedItUntilTheyLeave` (three participants clicked the join

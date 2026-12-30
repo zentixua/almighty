@@ -59,6 +59,7 @@ jobs:
       - name: English and Russian twins, language lines, images
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_INTO: ${{ github.event.pull_request.base.ref || 'main' }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ -n "$BASE" ]; then python3 scripts/docs_check.py --pr "$BASE"; else python3 scripts/docs_check.py; fi

@@ -42,11 +42,6 @@ class SignInTest {
             }
 
             @Override
-            public boolean exists(String name) {
-                return made.containsKey(name);
-            }
-
-            @Override
             public String current(String name) {
                 return made.get(name);
             }
@@ -160,11 +155,6 @@ class SignInTest {
                 String t = name + "-token-" + (++issued);
                 made.put(name, t);
                 return t;
-            }
-
-            @Override
-            public boolean exists(String name) {
-                return made.containsKey(name);
             }
 
             @Override

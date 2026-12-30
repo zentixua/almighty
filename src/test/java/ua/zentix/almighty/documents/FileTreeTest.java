@@ -441,6 +441,9 @@ class FileTreeTest {
         call(t, HOST, "{\"action\":\"write\",\"path\":\"b.md\",\"text\":\"b\"}");
         assertEquals(429, refused(t, HOST, "{\"action\":\"write\",\"path\":\"c.md\",\"text\":\"c\"}").status());
         call(t, HOST, "{\"action\":\"write\",\"path\":\"a.md\",\"text\":\"a2\"}");
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"b.md\",\"text\":\"\"}");
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"c.md\",\"text\":\"c\"}");
+        assertEquals(429, refused(t, HOST, "{\"action\":\"write\",\"path\":\"d.md\",\"text\":\"d\"}").status(), "a removed file made room for one");
     }
 
     /**

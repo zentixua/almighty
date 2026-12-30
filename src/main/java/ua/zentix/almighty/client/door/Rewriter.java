@@ -153,15 +153,14 @@ public final class Rewriter implements Opcodes {
                 if (m.name.equals("sendChat")) around(m, "line", "leave", 0);
             }
             case "net/minecraft/client/gui/font/TextFieldHelper" -> { // a sign's and a book's, where there is one
-                if (m.name.equals("insertText")) atStart(m, new VarInsnNode(ALOAD, 0), new InsnNode(ACONST_NULL), ask("typed", OBJECT, OBJECT));
+                if (m.name.equals("insertText")) atEnd(m, ask("typed"));
             }
             case "net/minecraft/client/gui/components/EditBox", "net/minecraft/client/gui/components/MultilineTextField" -> {
                 for (AbstractInsnNode i : m.instructions.toArray()) {
                     if (!(i instanceof FieldInsnNode f) || f.getOpcode() != PUTFIELD || !f.name.equals("value") || m.name.equals("<init>")) continue;
-                    m.instructions.insertBefore(i, list(new InsnNode(DUP2), ask("typed", OBJECT, OBJECT)));
+                    m.instructions.insert(i, ask("typed"));
                     changed = true;
                 }
-                if (m.name.equals("<init>")) made(m, "mark");
             }
             case "net/minecraft/network/chat/ClickEvent" -> { // up to 1.21.4 one class, its action the first value
                 if (m.name.equals("<init>")) atStart(m, new VarInsnNode(ALOAD, 1), ask("click", OBJECT));
@@ -206,6 +205,16 @@ public final class Rewriter implements Opcodes {
                 return;
             }
         }
+    }
+
+    private void atEnd(MethodNode m, AbstractInsnNode... last) {
+        for (AbstractInsnNode i : m.instructions.toArray()) {
+            if (i.getOpcode() != RETURN) continue;
+            InsnList l = new InsnList();
+            for (AbstractInsnNode x : last) l.add(x.clone(null));
+            m.instructions.insertBefore(i, l);
+        }
+        changed = true;
     }
 
     // ---- calls ----

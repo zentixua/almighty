@@ -17,13 +17,18 @@ import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -45,7 +50,7 @@ public final class Media {
     private static final Set<String> PICTURES = Set.of("png", "jpg", "jpeg", "gif", "webp", "bmp");
     private static final Pattern SHA = Pattern.compile("[0-9a-f]{64}");
 
-    /** Refuses a call that may not read a web address: who may not, and the server's thread, which would wait for it. */
+    /** Refuses a call that may not read a web address. */
     public interface Web {
         void require(Args a) throws RpcException;
     }
@@ -58,14 +63,23 @@ public final class Media {
 
     private final Path dir, texts;
     private final Web web;
+    private final BooleanSupplier serverThread;
     /** Bytes stored for a text that is not written yet. */
     private final List<String> landing = new ArrayList<>();
 
-    /** {@code world}: {@code <world>/almighty}. */
-    public Media(Path world, Web web) {
+    /** {@code world}: {@code <world>/almighty}; {@code serverThread}: whether this is the server's thread, which waits for no disk or web of these. */
+    public Media(Path world, Web web, BooleanSupplier serverThread) {
+        this.serverThread = serverThread;
         this.dir = world.resolve(DIR);
         this.texts = world.resolve(FileTree.DIR).resolve(DIR);
         this.web = web;
+    }
+
+    void offTheTick(String path) throws RpcException {
+        if (serverThread.getAsBoolean()) {
+            throw RpcException.badRequest(path + ": a file under " + DIR + " is written and read off the server thread, never in a rule's then or in gm.sync:"
+                    + " what a rule changes goes into the program's data (client/<name>), anything else into a file call of yours");
+        }
     }
 
     // ---- writing ------------------------------------------------------------------------------------------------------
@@ -75,6 +89,7 @@ public final class Media {
         String url = JsonFields.string(o, "url");
         if (url == null || o.size() != 1) return new Given(base64(what, o), null);
         web.require(a);
+        offTheTick(what);
         Fetch.Page page;
         try {
             page = Fetch.get(url, "*/*", WEB);
@@ -109,6 +124,7 @@ public final class Media {
 
     /** Keeps the bytes, writes their line and answers what they are. */
     JsonObject put(String path, Given given, Landing file) throws IOException, RpcException {
+        offTheTick(path);
         byte[] bytes = given.bytes();
         JsonObject what = describe(path, bytes);
         if (given.from() != null) what.addProperty("from", given.from());
@@ -161,7 +177,7 @@ public final class Media {
         if (!Files.isRegularFile(f)) {
             if (size() + bytes.length > MAX_ALL) sweep();
             if (size() + bytes.length > MAX_ALL) {
-                throw new RpcException(429, "limit", "The files under " + DIR + " and their kept versions hold " + (MAX_ALL >> 20) + " MB already: purge some first");
+                throw new RpcException(429, "limit", "The files under " + DIR + " and their kept versions hold " + (MAX_ALL >> 20) + " MB already: the owner, or the person a file is about, makes room with file {action: \"purge\"} (a removed file keeps its versions)");
             }
             AtomicFiles.write(f, bytes);
         }
@@ -184,12 +200,31 @@ public final class Media {
     /** Deletes the bytes no text names any more, neither a file's nor a version's kept of it. After a purge, and when the room is used up. */
     public synchronized void sweep() throws IOException {
         Set<String> named = new HashSet<>(landing);
-        if (Files.isDirectory(texts)) try (Stream<Path> s = Files.walk(texts)) {
-            for (Path f : s.filter(Files::isRegularFile).toList()) {
-                for (Matcher m = SHA.matcher(Files.readString(f, StandardCharsets.ISO_8859_1)); m.find(); ) named.add(m.group());
-            }
-        }
+        // Twice: an undo moves a text from the history to its file, perhaps past the first look.
+        names(named);
+        names(named);
         for (Path f : stored()) if (!named.contains(f.getFileName().toString())) Files.deleteIfExists(f);
+    }
+
+    /** Adds every hash the texts name; one that goes meanwhile is passed over. */
+    private void names(Set<String> into) throws IOException {
+        if (Files.isDirectory(texts)) Files.walkFileTree(texts, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException {
+                try {
+                    for (Matcher m = SHA.matcher(Files.readString(f, StandardCharsets.ISO_8859_1)); m.find(); ) into.add(m.group());
+                } catch (NoSuchFileException gone) {
+                    // Its text is in its history or was purged.
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFileFailed(Path f, IOException e) throws IOException {
+                if (e instanceof NoSuchFileException) return FileVisitResult.CONTINUE;
+                throw e;
+            }
+        });
     }
 
     // ---- reading ------------------------------------------------------------------------------------------------------

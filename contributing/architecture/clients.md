@@ -104,7 +104,11 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   bytes that are none is refused: an address often answers with a web page. The kind is read by hand (`Picture`): no graphics library on a server.
 - **On its way** (`clients/MediaParts`, `client/program/MediaFiles`): the client asks for a file part by part (`media.get`, 256 KB each), the next once it has
   the last, so the server keeps nothing of a transfer and a slow line has one part ahead. Eight parts a tick for all
-  clients, 16 MB at once and 2 MB a second for one; a client that runs no program gets none, and a file with readers goes to them alone.
+  clients, 16 MB at once and 2 MB a second for one; a client that runs no program gets none.
+- **A file with readers** goes to a client only if the player and the maker of every program and one-time run on it now may each read it
+  (`Clients.listeners`, `FileTree.serves`): any of those programs could tell its maker. The client drops such a file whenever a program starts and asks anew
+  (`MediaFiles.joined`). A page already open goes on showing its picture. Who would not get a file is told only that some file changed.
+- **Never in the tick**: a write or a read of bytes on the server thread (a rule's `then`, `gm.sync`) is refused with the working way named; a rule changes a program's `data`.
   The client keeps 64 MB by hash, in memory, until the connection ends.
 - **Another version**: after a write, an undo or a purge the server says `media.changed`; the client asks with the hash it has, fetches what is new,
   then gives the name another address (`Loader.resolve`: `media/a.png#1`), so the engine sees another picture and the old one stays until then.

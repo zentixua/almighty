@@ -699,12 +699,16 @@ public final class Api {
                     if (!a.raw().get("files").isJsonObject()) throw RpcException.badRequest("files: an object of path → text, {url}, {file} or {base64}");
                     boolean keep = a.bool("keep", false);
                     int[] urls = {0};
+                    // One picture under many names is read once.
+                    java.util.Map<String, byte[]> read = new java.util.HashMap<>();
                     var entries = ua.zentix.almighty.packs.Packs.entries(a.raw().getAsJsonObject("files"), keep, (what, o) -> {
                         if (o.has("url") && ++urls[0] > MAX_URLS) {
                             throw RpcException.badRequest("files: one call reads at most " + MAX_URLS + " web addresses: write the others under media/ first and name them {file: \"media/<name>\"}");
                         }
                         String file = o.size() == 1 ? ua.zentix.almighty.platform.JsonFields.string(o, "file") : null;
-                        return file != null ? gm.fileTree().bytes(file, gm.asker().of(a)) : gm.media().given(a, what, o).bytes();
+                        if (file == null) return gm.media().given(a, what, o).bytes();
+                        if (!read.containsKey(file)) read.put(file, gm.fileTree().bytes(file, gm.asker().of(a)));
+                        return read.get(file);
                     });
                     if (keep) into = entries;
                     zip = ua.zentix.almighty.packs.Packs.zip(entries);

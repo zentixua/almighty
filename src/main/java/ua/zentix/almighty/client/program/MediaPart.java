@@ -8,8 +8,12 @@ import java.util.concurrent.CompletionStage;
 final class MediaPart implements BoxPart {
     /** Bytes of one file a program reads: as text and as what it is parsed into it takes several times that of the program's 16 MiB. */
     static final int MAX_READ = 2 << 20;
+    /** Files one program waits for at once. */
+    static final int MAX_WAITS = 64;
     /** Bytes handed over at once: the box unpacks about a million a second, and one of its turns ends at two seconds. */
     private static final int PIECE = 1 << 18;
+
+    private final java.util.concurrent.atomic.AtomicInteger waits = new java.util.concurrent.atomic.AtomicInteger();
 
     @Override
     public String name() {
@@ -35,7 +39,9 @@ final class MediaPart implements BoxPart {
     public CompletionStage<Object> call(String op, List<Object> args) {
         String path = (String) args.getFirst();
         if (!path.startsWith("media/")) throw new IllegalArgumentException("media reads the game master's files under media/, not " + path);
-        return MediaFiles.get(path).thenApply(bytes -> {
+        if (waits.get() >= MAX_WAITS) throw new IllegalStateException("over " + MAX_WAITS + " files at once: await some first");
+        waits.incrementAndGet();
+        return MediaFiles.get(path).whenComplete((bytes, e) -> waits.decrementAndGet()).thenApply(bytes -> {
             if (bytes.length > MAX_READ) throw new IllegalArgumentException(path + " has " + bytes.length + " bytes; a program reads at most " + MAX_READ + ": split it");
             if (op.equals("size")) return bytes.length;
             if (!op.equals("bytes")) return new String(bytes, StandardCharsets.UTF_8);

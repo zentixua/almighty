@@ -30,6 +30,7 @@ final class MediaFilesTest {
     private static final int PART = 100;
     private final Map<String, byte[]> server = new HashMap<>();
     private final List<JsonObject> asked = new ArrayList<>();
+    private final java.util.Set<String> limited = new java.util.HashSet<>();
     private int redrawn;
 
     @BeforeEach
@@ -56,6 +57,7 @@ final class MediaFilesTest {
                 String sha = Arrays.hashCode(file) + "-" + file.length;
                 int at = ask.get("at").getAsInt();
                 o.addProperty("sha", sha);
+                if (limited.contains(ask.get("path").getAsString())) o.addProperty("limited", true);
                 if (ask.has("have") && ask.get("have").getAsString().equals(sha)) o.addProperty("same", true);
                 else {
                     o.addProperty("at", at);
@@ -134,6 +136,51 @@ final class MediaFilesTest {
         serve();
         assertArrayEquals(now, MediaFiles.get("media/a").join(), "never a mixture: " + first);
         assertTrue(f.isDone());
+    }
+
+    /** What readers limit is asked for anew for each program that starts: the server may refuse it then, on its way too. */
+    @Test
+    void aLimitedFileIsDecidedAgainForAnotherProgram() {
+        byte[] plan = bytes(250, 1);
+        server.put("media/plan", plan);
+        server.put("media/open", plan.clone());
+        limited.add("media/plan");
+        var f = MediaFiles.get("media/plan");
+        MediaFiles.joined();
+        assertEquals(4, serve(), "its first part was on the way: from the beginning");
+        assertArrayEquals(plan, f.join());
+        assertTrue(MediaFiles.get("media/plan").isDone() && asked.isEmpty());
+        MediaFiles.joined();
+        server.remove("media/plan");
+        var other = MediaFiles.get("media/plan");
+        assertFalse(other.isDone());
+        serve();
+        assertTrue(other.isCompletedExceptionally());
+        MediaFiles.get("media/open");
+        serve();
+        MediaFiles.joined();
+        assertTrue(MediaFiles.get("media/open").isDone(), "one for everyone stays");
+    }
+
+    @Test
+    void aChangeWhileItIsOnItsWay() {
+        server.put("media/a", bytes(50, 1));
+        MediaFiles.get("media/a");
+        JsonObject ask = asked.getFirst();
+        // The part answered from the first version comes after the word that there is a second.
+        changed("media/a");
+        serve();
+        assertTrue(ask != null && asked.isEmpty());
+        byte[] second = bytes(60, 2);
+        MediaFiles.left();
+        server.put("media/a", bytes(50, 1));
+        MediaFiles.get("media/a");
+        JsonObject late = asked.removeFirst(), o = JsonParser.parseString("{\"path\":\"media/a\",\"sha\":\"first\",\"at\":0,\"size\":3,\"data\":\"AAAA\"}").getAsJsonObject();
+        server.put("media/a", second);
+        changed("media/a");
+        MediaFiles.receive(new UiProtocol.Message("media.part", o));
+        serve();
+        assertArrayEquals(second, MediaFiles.get("media/a").join(), "asked again: " + late);
     }
 
     @Test

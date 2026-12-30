@@ -39,7 +39,7 @@ public final class ClientMethods {
                 if (gm.bots().of(p) != null) throw RpcException.badRequest(player + " is a bot: it has no client");
                 boolean own = p.getUUID().equals(who.me().player());
                 who.require(own ? Node.CLIENT_SELF : Node.CLIENT, own ? "a program on the player's own client" : "a program on another player's client");
-                return gm.clients().run(p, code);
+                return gm.clients().run(p, who.me(), code);
             }).thenCompose(f -> f).thenApply(o -> (JsonElement) o);
         });
     }

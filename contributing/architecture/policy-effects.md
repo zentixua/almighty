@@ -131,7 +131,8 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   lists it. No requester is asked anything but what the owner listed in `[safety] confirm_first` (the default
   questions are deleted, E1.5); a `command` call is decided by `EffectDecisions.decide` in the server task that then
   runs it (selectors resolved once), as the requester's own source at `Decision.level` (a chat button's own tp too:
-  the clicker's request, kind `self.move`, E0.7); a `function` below the owner runs line by line (at most `CommandRunner.MAX_LINES`), each line
+  the clicker's request, kind `self.move`, E0.7); a `function` below the owner runs line by line (at most `CommandRunner.MAX_LINES`; `FunctionRun`: past the GM's share of
+  the call's tick the rest goes on as a job, in order, `GmDecideGameTests.aLongFunctionGoesOnOverTicks`), each line
   decided at its turn: a refused first line refuses the call, a later one stops the rest and the call answers with
   what ran (`ok: false`, `stopped` with `ran_lines`); what undo cannot restore asks an owner once (only the owner's yes to
   that call passes), never after other lines of a function (409). Refusals are 403

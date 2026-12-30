@@ -170,11 +170,12 @@ public final class GmBotLoginGameTests {
         Gt.listenToLogins();
         Bots.testLoginWait(1);
         CompletableFuture<JsonElement> spawn = spawn(h, name);
+        // The login under way keeps the wait it began with.
+        Bots.testLoginWait(0);
         AtomicReference<CompletableFuture<JsonElement>> again = new AtomicReference<>();
         h.startSequence()
                 .thenWaitUntil(() -> finished(spawn))
                 .thenExecute(() -> {
-                    Bots.testLoginWait(0);
                     RpcException e = refusal(spawn);
                     check(e.status() == 503 && e.getMessage().contains("held its login for over 1 s"), "late: " + e.getMessage());
                     check(!listed(h, name), "a bot whose login never ended is on the server");

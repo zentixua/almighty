@@ -130,12 +130,16 @@ final class FlyTo implements Steps.Walking {
         }
         Vec3 v = p.getDeltaMovement();
         // At the start, and after something else moved the bot (a teleport, a glide while its scope was paused): the line from here.
-        if (last == null || last.distanceTo(p.position()) > 4 + 2 * v.length() || them != null && them.distanceTo(drawn) > 1) {
+        boolean anew = last == null || last.distanceTo(p.position()) > 4 + 2 * v.length();
+        if (anew) {
+            best = Double.MAX_VALUE;
+            sinceBetter = 0;
+        }
+        // Also once they went on; that gets the bot no further, so it may still be stuck.
+        if (anew || them != null && them.distanceTo(drawn) > 1) {
             drawn = them;
             across = Math.hypot(x - p.getX(), z - p.getZ());
             up = y - p.getY();
-            best = Double.MAX_VALUE;
-            sinceBetter = 0;
         }
         last = p.position();
         double left = p.position().distanceTo(them != null ? them : new Vec3(x, y, z));

@@ -46,7 +46,8 @@ again (a new click for `attack`/`use`).
       lantern, a shaft, a pane), it is gone up onto to hop over it, never walked along: between two of those a body falls.
     - Nothing to stand on: a pit deeper than a step (a cauldron, a composter), what hurts (vanilla's `isBurningBlock` and
       the core's `avoidWalkingInto`), what holds a jump back (honey), a shape that changes with its place
-      (`hasDynamicShape`: shulker boxes, powder snow).
+      (`hasDynamicShape`: shulker boxes, powder snow) or gives way (a big dripleaf). Which of a mod's blocks hurt nothing
+      tells: the bots note says so.
     - Upstream's rules for bottom slabs go by that height: a jump when the rise is over 0.6, none over 1.25; on
       a top below 0.875 the feet still lie in the block's cell and count as one higher (`playerFeet`). From a top below 0.4
       the block beside it is no step up: a jump, and no diagonals.

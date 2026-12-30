@@ -203,13 +203,14 @@ public final class Bots {
         bot.loginTick = tickNow();
         joining.put(key(spec.name()), bot);
         CompletableFuture<Void> steps = preLogin(bot);
-        return CompletableFuture.anyOf(steps, bot.connection().ended()).orTimeout(loginWait, TimeUnit.SECONDS)
+        int wait = loginWait;
+        return CompletableFuture.anyOf(steps, bot.connection().ended()).orTimeout(wait, TimeUnit.SECONDS)
                 .handle((ok, e) -> gm.onMain(() -> {
                     // Refused or timed out: nothing waits for the mods any longer.
                     steps.cancel(false);
                     try {
                         refused(bot);
-                        if (e != null) throw failure(spec, e);
+                        if (e != null) throw failure(spec, e, wait);
                         return bot;
                     } catch (RpcException refusal) {
                         joining.remove(key(spec.name()), bot);
@@ -228,10 +229,10 @@ public final class Bots {
     }
 
     /** What the agent reads when a mod's part of the login failed or took too long. */
-    private static RpcException failure(Spec spec, Throwable e) {
+    private static RpcException failure(Spec spec, Throwable e, int wait) {
         Throwable why = e instanceof java.util.concurrent.CompletionException && e.getCause() != null ? e.getCause() : e;
         if (why instanceof java.util.concurrent.TimeoutException) {
-            return RpcException.unavailable("Bot " + spec.name() + " did not join: a mod held its login for over " + loginWait + " s");
+            return RpcException.unavailable("Bot " + spec.name() + " did not join: a mod held its login for over " + wait + " s");
         }
         LOG.warn("GM: a mod failed in the login of bot {}", spec.name(), why);
         return RpcException.unavailable("Bot " + spec.name() + " did not join: a mod failed in its login (" + why + ")");

@@ -25,8 +25,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A bot's first moments after a teleport no longer hold the server up to load the chunks around it.
 - On Minecraft 26.x a bot's `walk_to` ends for its own reasons (`max_ticks`, another dimension) also while the bot's level
   is still loading.
-- A bot on foot gets over a low block that fills a narrow passage as a player does: a bed, a lantern, a hopper, a Create seat
-  or shaft, a mod's chest. Before, `walk_to` ended with `no way found` unless there was a way round.
+- A bot on foot gets over a low block that fills a narrow passage as a player does: a bed, a lantern, a hopper, a Create
+  seat or shaft, a mod's chest. Before, `walk_to` ended with `no way found` unless there was a way round.
 - A bot in creative flight goes to a player and follows them with `walk_to`, in the air too. Before, it refused.
 - An undo right after a call's answer is no longer refused now and then as "still running".
 - Rolling back from the logging mod's history: a chest left alone by a redo, because somebody had used it since, no longer

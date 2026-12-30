@@ -620,7 +620,7 @@ public final class GmBotWalkGameTests {
         for (Block b : LOW.subList(13, LOW.size())) {
             check(MovementHelper.canWalkOnBlockState(b.defaultBlockState()) == Ternary.NO && BlockStateInterface.holds(b.defaultBlockState()), b + " holds a body in the middle");
         }
-        for (Block b : List.of(Blocks.AIR, Blocks.CAMPFIRE, Blocks.CACTUS, Blocks.OAK_FENCE, Blocks.CAULDRON, Blocks.HONEY_BLOCK, Blocks.IRON_DOOR, Blocks.MOSS_CARPET, Blocks.LADDER)) {
+        for (Block b : List.of(Blocks.AIR, Blocks.CAMPFIRE, Blocks.CACTUS, Blocks.OAK_FENCE, Blocks.CAULDRON, Blocks.HONEY_BLOCK, Blocks.BIG_DRIPLEAF, Blocks.IRON_DOOR, Blocks.MOSS_CARPET, Blocks.LADDER)) {
             check(!BlockStateInterface.holds(b.defaultBlockState()), b + " is nothing to stand on");
         }
         check(MovementHelper.canWalkOnBlockState(Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.WATERLOGGED, true)) == Ternary.YES, "a slab with water in it is ground");
@@ -664,6 +664,25 @@ public final class GmBotWalkGameTests {
                 check(in.get("reached").getAsBoolean() != shut && (!shut || in.get("reason").getAsString().equals("no way found")), what + ": " + in);
                 check(out.get("reached").getAsBoolean(), "back from " + what + ": " + out);
             }
+        });
+    }
+
+    /**
+     * A floor of slabs with water in them, level with the ground: walked over and up onto a dry slab like dry ones; a full
+     * block there is a step and a half up, which nobody jumps.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_wet", timeoutTicks = 3000, skyAccess = true)
+    public static void overSlabsWithWaterInThem(GameTestHelper h) {
+        box(h, Blocks.STONE_BRICKS, 20, 2, 9, 28, 5, 13);
+        for (int z = 10; z <= 12; z += 2) {
+            box(h, Blocks.AIR, 20, 2, z, 27, 5, z);
+            for (int x = 21; x <= 24; x++) h.setBlock(new BlockPos(x, 1, z), Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.WATERLOGGED, true));
+            h.setBlock(new BlockPos(25, 2, z), z == 10 ? Blocks.STONE_SLAB : Blocks.STONE);
+        }
+        String steps = to(h, 27, 2, 10, "") + "," + to(h, 17, 2, 10, "") + "," + to(h, 27, 2, 12, "");
+        walk(h, "wet", spawn(h, "GmWalkWet", 15.5, 2, 10.5, "survival"), steps, r -> {
+            for (int i = 0; i < 2; i++) check(r.get(i).getAsJsonObject().get("reached").getAsBoolean() && r.get(i).getAsJsonObject().get("ticks").getAsInt() < 100, "over the slabs: " + r);
+            ended(r, "no way found");
         });
     }
 

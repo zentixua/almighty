@@ -221,6 +221,25 @@ public final class GmBotFlightGameTests {
                 }).thenSucceed();
     }
 
+    /** Someone who keeps moving behind a wall: the bot that gets no further says so, though the goal is a new one each tick. */
+    @GameTest(template = "floor", batch = "gm_bot_flight_held", timeoutTicks = 3000, skyAccess = true)
+    public static void heldBackFromSomeoneOnTheMove(GameTestHelper h) {
+        for (int y = 2; y <= 11; y++) for (int z = 2; z <= 18; z++) h.setBlock(new BlockPos(20, y, z), Blocks.STONE);
+        spawn(h, "GmFlyHeld", 5.5, 10.5);
+        spawn(h, "GmFlyPaces", 30.5, 10.5);
+        GmBotHandsGameTests.noStrays(h, List.of()); // A mob would push the bots.
+        StringBuilder paces = new StringBuilder("{\"wait\":1}");
+        for (int i = 0; i < 10; i++) paces.append(",").append(walkTo(h, new double[] {i % 2 == 0 ? 50.5 : 30.5, 2, 10.5}, ""));
+        act(h, "GmFlyPaces", paces.toString());
+        CompletableFuture<JsonElement> f = act(h, "GmFlyHeld", "{\"fly\":true},{\"walk_to\":\"GmFlyPaces\",\"follow\":true,\"max_ticks\":800}");
+        h.startSequence().thenWaitUntil(() -> results(f)).thenExecute(() -> {
+            JsonObject r = results(f).get(1).getAsJsonObject();
+            leave(h, "GmFlyHeld");
+            leave(h, "GmFlyPaces");
+            check(!r.get("reached").getAsBoolean() && r.get("reason").getAsString().equals("stuck") && r.get("ticks").getAsInt() < 300, "held by the wall: " + r);
+        }).thenSucceed();
+    }
+
     /** Longer than being stuck takes, in ticks. */
     private static final int LONG = 100;
 

@@ -230,9 +230,10 @@ public class BlockStateInterface {
 
     private static Footing measure(BlockState state) {
         Block block = state.getBlock();
-        // What is walked through is not stood on; nor is what hurts, holds a jump back (honey) or changes its shape with its place.
-        if (MovementHelper.canWalkThroughBlockState(state) != Ternary.NO || block.hasDynamicShape() || block.getJumpFactor() < 1
-                || MovementHelper.avoidWalkingInto(state) || WalkNodeEvaluator.isBurningBlock(state)) return Footing.NONE;
+        // What is walked through is not stood on; nor is what hurts, holds a jump back (honey), changes its shape with its
+        // place or gives way (a dripleaf). The core avoids every fluid, but water in a slab does not change where one stands.
+        if (MovementHelper.canWalkThroughBlockState(state) != Ternary.NO || block.hasDynamicShape() || block.getJumpFactor() < 1 || block == Blocks.BIG_DRIPLEAF
+                || state.getFluidState().isEmpty() && MovementHelper.avoidWalkingInto(state) || WalkNodeEvaluator.isBurningBlock(state)) return Footing.NONE;
         VoxelShape shape = shape(state);
         double middle = held(shape, 0.5, 0.5);
         if (middle <= 0 || middle > HIGHEST) return Footing.NONE;

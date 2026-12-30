@@ -908,7 +908,8 @@ public final class GmBotGameTests {
         for (int i = 0; i < workers; i++) CompletableFuture.runAsync(() -> {
             held.countDown();
             try {
-                done.await();
+                // A test that fails meanwhile must not hold up the ones after it for good.
+                done.await(60, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

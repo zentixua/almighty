@@ -17,15 +17,14 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   `{"click": "attack"|"use", "at": ...}`, `{"pick": "block"|"<item>"}`, `{"slot": 0-8}`, `{"drop": "one"|"stack"}`, `{"menu": slot, "mode": ...}`,
   `{"close": true}`, `{"chat": "text" | "/command"}`, `{"sign": [x,y,z], "lines": [...]}`, `{"respawn": true}`,
   `{"walk_to": [x, y, z]}`, `{"press": "<mod key name>"}`, `{"payload": "mod:packet", "data": base64}`.
-- `walk_to` on foot finds the way as a player would: round walls, up hills and stairs, over beds, lanterns and any
-  mod's block no higher than a jump, over water, down ladders,
-  through doors and gates that a hand opens (it closes none behind it). It breaks and places nothing and does not swim
+- `walk_to` on foot finds the way as a player would: round walls, up hills and stairs, over beds, lanterns and mods'
+  blocks no higher than a jump (it cannot tell which of those hurt, a running saw for one: lead it round them), over
+  water, down ladders, through doors and gates that a hand opens (it closes none behind it). It breaks and places nothing and does not swim
   under water. `[x, y, z]`: `y` is where the feet stand; `[x, z]`: any height. Whole numbers mean the middle of that
   block, decimals that very point. It ends `within` blocks (0.6; 0.1 to 8). `sprint` is off unless you ask.
   `max_ticks` is 1200, enough for about 150 blocks: give a longer way more, at most 12000.
 - When it does not get there, `reached` is false and `reason` says why: `no way found` (walled in, or only by digging or
-  over a fence, a fire or a cauldron),
-  `the door at X Y Z stays closed: ...` (a claim, a zone or a right: it neither tries again nor looks for another way),
+  over a fence, a fire or a cauldron), `the door at X Y Z stays closed: ...` (a claim, a zone or a right: it neither tries again nor looks for another way),
   `under water with no way up`, `stuck: ...`, `did not arrive within N ticks`, `the bot is in another dimension`. Over
   ground that is not loaded yet it walks towards the goal and searches again from there.
 - `{"walk_to": "Steve"}` (a player's name or an entity's UUID) walks to them wherever they go meanwhile and ends
@@ -63,7 +62,7 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   The movement keys are up after a flight, also ones held before it.
 - `{"walk_to": "Steve"}` in creative flight goes straight to them at their height, in the air too, and stops short of
   them, on its own side; `within`, `follow` and `max_ticks` are as on foot. Name a point over a hill or a roof between
-  you first: it does not fly round anything, and a follower that something holds for 3 seconds ends in `stuck`. With
+  you first: it does not fly round anything, and one that something keeps from getting on for 3 seconds ends in `stuck`. With
   `sprint` it keeps up with a player who flies.
 - Vehicles: get in with `click use` on it, out with `sneak`. Horses, boats, pigs and camels are driven with keys.
   A mod vehicle that reads rider input works once a datapack adds it to the entity tag `almighty:driven_by_rider`.

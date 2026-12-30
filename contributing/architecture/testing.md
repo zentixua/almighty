@@ -77,7 +77,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Bot walk GameTest: `GmBotWalkGameTests` on every node: a course (wall, hill, door; walking and sprinting), a cave
   (stairs, water, ladder), a lake, sealed boxes, a tank 16 deep and a roofed one, a whirlpool, a ledge, following,
   catching someone who never stops, swimmers, making way, a target that leaves, a pause, a claimed door, exact points,
-  real distances for `within`, standing on an edge, low blocks closing a passage and a whole field of them (#773), a way
+  real distances for `within`, standing on an edge, low blocks closing a passage and a whole field of them (#773), slabs with
+  water in them, a way
   that leaves the small copy, the Nether, portals, riding, a cancelled search that never runs,
   and a goal 2000 blocks off with 1, 4 and 8 bots. Each walk checks that the bot is unhurt and that no chunk was
   loaded inside the engine or a bot's tick (`ChunkLoads`; its positive control is in `farGoalLoadsNothing`).
@@ -91,7 +92,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   the straight line, ends at rest within 0.3 blocks across and 0.25 in height and says so; a wall, a time limit and lost
   flight say why; a replaced flight lets its keys go, a teleport on the way is not `stuck`;
   a scope pause and chunks that do not come are waited out; along with someone who flies, turns, walks and stops, and
-  to nobody, to someone behind a wall, after someone who leaves. It logs each leg (`Almighty #689 flight`).
+  to nobody, to someone behind a wall (also one who keeps moving), after someone who leaves. It logs each leg (`Almighty #689 flight`).
 - Script/rule GameTest: `GmScriptGameTests`; remove rules in `finally` (the server shares the bus). GameTest does
   not check the nested Groovy jar: after build changes, use a dedicated NeoForge server from the installer
   (`java -jar neoforge-<version>-installer.jar --installServer`, directory under `run/`), put the node's `versions/<node>/build/libs` jar

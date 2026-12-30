@@ -229,7 +229,7 @@ export class Host implements MindEvents {
   }
 
   /** The bridge was unreachable (often a server restart): read the minds again and give every live session a new
-   * connection to it; a server with another base instruction gets new sessions, each once it is idle. */
+   * connection to it once it is idle; a server with another base instruction gets new sessions, each once it is idle. */
   private async afterGap() {
     this.reconcile(await this.api.minds());
     this.tellNoBoxes();
@@ -237,7 +237,7 @@ export class Host implements MindEvents {
     for (const m of this.minds.values()) {
       if (m.state !== 'live') continue;
       if (m.base !== this.baseText) this.restartOnceIdle(m);
-      else void m.reconnect().then(ok => ok || this.restartOnceIdle(m));
+      else { m.needsReconnect = true; this.afterIdle(m); }
     }
   }
 
@@ -754,9 +754,13 @@ export class Host implements MindEvents {
     if (i >= 0) this.waiting.splice(i, 1);
   }
 
-  /** A mind with no turn and no task: restart it if its options changed, hand over what waits, make room. */
+  /** A mind with no turn and no task: restart it if its options changed or give it a new connection to a bridge that was
+   * away, hand over what waits, make room. */
   private afterIdle(m: Mind) {
-    if (m.state === 'live' && m.idle && !m.working && m.needsRestart) m.park();
+    if (m.state === 'live' && m.idle && !m.working) {
+      if (m.needsRestart) m.park();
+      else if (m.needsReconnect) void m.reconnect().then(ok => ok || this.restartOnceIdle(m));
+    }
     this.pump(m);
     this.drain();
   }

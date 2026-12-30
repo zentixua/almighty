@@ -141,8 +141,22 @@ export function shapeOf(cfg: Config, powers: string[] | undefined, box: { ok: bo
   return { boxed: true, full: has('workspace'), web: has('web'), allow };
 }
 
+/** Why a mind hands work over before it thinks it out. A line that comes while the model thinks or writes is read only
+ * when that ends, and Claude Code has no way to read it sooner that keeps the unfinished part (a `now` message drops it:
+ * harness.md), so what takes long must not run in the conversation. A fork is Claude Code's own subagent with the whole
+ * conversation: starting it is one sentence, where the `worker` needs a brief. */
+const HAND_OVER = 'Nobody is heard while you think or write: a line sent then waits until you finish. So hand over work ' +
+  'that needs planning or more than a few calls (a build, a script, a game, a search) before you plan it, right after the ' +
+  'short answer: `Agent` with `subagent_type: "fork"` and a sentence or two (what to do, for whom, whom to tell when it is ' +
+  'done). A fork is you with this whole conversation, working in the background, so it needs no brief. ' +
+  '`almighty:worker` knows only what you write to it: take it when the work wants another model or effort than yours.';
+
 /** What the host tells a mind about its own tools (appended to its instruction). */
 export function shapeText(s: Shape, work: string): string {
+  return `${toolsText(s, work)}\n\n${HAND_OVER}`;
+}
+
+function toolsText(s: Shape, work: string): string {
   const who = (p: string) => (s.allow?.[p] ? ` ${s.allow[p]}` : '');
   const web = !s.web ? `You have no web: the server's rights table gives you no \`web\`.${who('web')}` : s.boxed
     ? 'You may use the web; each site your box reaches is counted in the server\'s audit, and nothing there is undone.'
@@ -206,6 +220,8 @@ export class Mind {
   closed = false;
   /** Something only a new process takes on (`apply`, another base instruction): restart once idle. */
   needsRestart = false;
+  /** The bridge was away: a new connection once idle. */
+  needsReconnect = false;
   lastUsed = Date.now();
   /** The base instruction the running (or last) process was started with. */
   base?: string;
@@ -258,9 +274,6 @@ export class Mind {
   /** The mind rests; told once that has lasted `timing.restMs`. */
   private resting?: ReturnType<typeof setTimeout>;
   private wasBusy = false;
-  /** Calls to the bridge without a result yet, by id, the subagents' too: since when, and whether the turn made it. */
-  private readonly bridgeCalls = new Map<string, { at: number; main: boolean }>();
-  private reconnecting?: Promise<boolean>;
 
   /** Each subagent's bridge calls in a scope of its own, stopped with it (game 07.12). */
   private readonly subscopes: Subscopes;
@@ -333,20 +346,14 @@ export class Mind {
     ]));
   }
 
-  /** A new connection to the bridge, for the running session. It would cut the calls that run, and a cut call may be
-   * done twice, so it waits for a moment without one. */
-  reconnect(): Promise<boolean> {
+  /** A new connection to the bridge, for the running session: Claude Code calls a restarted server by itself, but reads
+   * its list of tools only when it connects. It cuts the calls that run, so only for a mind with no turn and no task. */
+  async reconnect(): Promise<boolean> {
     const q = this.query;
-    if (!q) return Promise.resolve(true);
-    return this.reconnecting ??= (async () => {
-      while (this.query === q && this.calling()) await new Promise(r => setTimeout(r, 50));
-      if (this.query !== q || await this.live('reconnect', () => q.reconnectMcpServer('almighty'))) return true;
-      return this.query !== q;   // its process ended meanwhile: the next one connects by itself
-    })().finally(() => { this.reconnecting = undefined; });
+    this.needsReconnect = false;
+    // Failed because its process ended meanwhile: the next one connects by itself.
+    return !q || await this.live('reconnect', () => q.reconnectMcpServer('almighty')) || this.query !== q;
   }
-
-  /** A call to the bridge runs; one past its time limit has ended, whatever became of its result. */
-  private calling() { return [...this.bridgeCalls.values()].some(c => Date.now() - c.at < BRIDGE_CALL_MS); }
 
   private async live(what: string, change: () => Promise<unknown>): Promise<boolean> {
     try {
@@ -361,10 +368,11 @@ export class Mind {
   /** Starts Claude Code: in `box` when given (the host built it for this start), else on the host itself. */
   start(base: string, shape: Shape, box?: BoxRun) {
     const gen = ++this.gen;
+    this.needsRestart = false;
+    this.needsReconnect = false;
     this.said.clear();
     this.forgetTurn();
     this.running.clear();
-    this.bridgeCalls.clear();
     this.lineWaits = false;
     this.compacting = false;
     this.shape = shape;
@@ -601,8 +609,6 @@ export class Mind {
         // A subagent's request has its own context; only the session's own requests measure what the next turn re-reads.
         const u = m.parent_tool_use_id == null ? m.message?.usage : undefined;
         if (m.parent_tool_use_id == null) this.inTurn = true;
-        for (const c of m.message?.content ?? [])
-          if (c.type === 'tool_use' && c.name.startsWith('mcp__almighty__')) this.bridgeCalls.set(c.id, { at: Date.now(), main: m.parent_tool_use_id == null });
         if (m.parent_tool_use_id == null)
           for (const c of m.message?.content ?? []) if (c.type === 'tool_use') this.running.set(c.id, { name: c.name, at: Date.now() });
         if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
@@ -617,7 +623,6 @@ export class Mind {
         break;
       }
       case 'user':
-        if (Array.isArray(m.message.content)) for (const c of m.message.content) if (c.type === 'tool_result') this.bridgeCalls.delete(c.tool_use_id);
         if (m.parent_tool_use_id == null && Array.isArray(m.message.content))
           for (const c of m.message.content) if (c.type === 'tool_result' && this.running.delete(c.tool_use_id) && !this.running.size)
             this.lineWaits = false;
@@ -660,7 +665,6 @@ export class Mind {
       return;
     }
     this.running.clear();
-    for (const [id, c] of this.bridgeCalls) if (c.main) this.bridgeCalls.delete(id);
     this.lineWaits = false;
     if (this.turnResult) this.store.ev('result_unfinished', { mind: this.name, reading: [...this.reading].map(p => `${p.kind}:${p.id}`) });
     this.turnResult = r;
@@ -781,7 +785,6 @@ export class Mind {
   private stopProcess() {
     this.gen++;
     this.state = 'down';
-    this.needsRestart = false;
     const q = this.query;
     this.query = undefined;
     this.wake?.();

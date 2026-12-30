@@ -52,6 +52,7 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Part of the application | Here |
 |---|---|
 | Hand over a message while a turn runs (`priority`), move work aside for it (`backgroundTasks`) | yes |
+| Keep the conversation free while big work runs | yes: a mind is told to hand it to a `fork` before planning it (`HAND_OVER`); whether it does is the model's, so only a live check shows it. Not the `now` priority, which drops what the model was writing: seen, 2.1.358 |
 | Interrupt a turn, stop background tasks (`interrupt`, `stopTask`) | yes: an interrupt ends subagents but not background shells, so both are needed |
 | Mark text the person did not type into Claude Code (`client_composed`) | yes |
 | Say who speaks (`origin`) | yes: people as `human`, notes as scheduled runs |
@@ -66,7 +67,7 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Compact at a chosen size, between turns | yes for minds; the `worker` subagent by itself at 120,000 tokens (`autoCompactWindow`) |
 | Pass the owner's settings on | yes, into a box too: `[claude_code]` through `settings`, the variables for models, requests and limits (`ownerEnv`), and the relay's key as the kind of credential the owner has (a subscription keeps its one-hour cache and its limits' reset times) |
 | Show running subagents' progress | what each was started for, in `/gm who` |
-| Side questions, rewinding, forks, diffs, previews, attachments, voice, session lists | no: they serve a person at a screen |
+| Side questions, rewinding, copies of a session, diffs, previews, attachments, voice, session lists | no: they serve a person at a screen |
 
 ## What the owner chooses, and what stays fixed
 
@@ -79,7 +80,7 @@ stands in the host. A number becomes a setting only when an owner has asked for 
 | Stand-in models | Sonnet, Opus | `[claude_code] fallbackModel` |
 | A mind's model where the server names none | Claude Code's | `[claude_code] model` (Claude Code's `ANTHROPIC_MODEL`, where set, wins over it) |
 | A mind's effort where the server names none | low | `effort` |
-| Model of the `worker` and other subagents | Opus for the `worker` | `CLAUDE_CODE_SUBAGENT_MODEL` with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
+| Model of the `worker` and other subagents (a fork keeps its mind's) | Opus for the `worker` | `CLAUDE_CODE_SUBAGENT_MODEL` with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
 | The `worker`'s effort and compaction size | medium, 120,000 tokens | its definition in a copy of the plugin (`plugin_dir`). Claude Code's settings reach only every mind and helper at once: `lockedEffortLevel` sets one effort for all, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` can only make the size smaller |
 | Size at which a mind compacts | 120,000 tokens | `compact_at_tokens`; Claude Code's own last resort: `[claude_code] autoCompactWindow` |
 | Turns, output, retries, subagents at once, web searches | Claude Code's | `CLAUDE_CODE_MAX_…` |

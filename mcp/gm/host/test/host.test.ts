@@ -52,6 +52,7 @@ async function setup(o: { cfg?: Partial<Config>; minds?: MindInfo[]; dir?: strin
     if (done) return;
     done = true;
     await host.shutdown();
+    bridge.wake();
     await loop.catch(() => {});
     await store.close();
   };
@@ -771,29 +772,33 @@ test('a stop Claude Code does not answer ends the process; the resumed session r
   await stopAll();
 });
 
-/** The bridge goes away under the host's poll and comes back. */
-async function gap(bridge: FakeBridge) {
-  const before = bridge.of('host.minds').length;
-  bridge.down = true;
-  bridge.push(note('alex', 'd0', 'wake')); bridge.log.pop();   // release the waiting poll so the next one fails
-  await new Promise(r => setTimeout(r, 300));
-  bridge.down = false;
-  await waitFor(() => bridge.of('host.minds').length > before, 'minds read again', 5000);
-}
-
 test('after the bridge was unreachable a session gets a new connection and goes on; another base instruction restarts it', async () => {
   const { bridge, claude, stopAll } = await setup();
   bridge.push(line('alex', 'd1', 'hi'));
   await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
   const q = claude.last('alex');
-  await gap(bridge);
+  await bridge.gap();
   await waitFor(() => q.live.length === 1, 'reconnected');
   assert.deepEqual(q.live, [['reconnect', 'almighty']]);
   assert.ok(!q.closed);
   bridge.base = 'ANOTHER BASE';
-  await gap(bridge);
+  await bridge.gap();
   await waitFor(() => q.closed, 'restarted');
   assert.equal(q.live.length, 1);
+  await stopAll();
+});
+
+test('a new connection to the bridge waits for the mind\'s background work: it would cut the calls that run', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+  const q = claude.last('alex');
+  q.setTasks([{ task_id: 'a1', description: 'a build' }]);
+  await bridge.gap();
+  await new Promise(r => setTimeout(r, 100));
+  assert.deepEqual(q.live, []);
+  q.setTasks([]);
+  await waitFor(() => q.live.length === 1, 'reconnected at rest');
   await stopAll();
 });
 
@@ -834,7 +839,7 @@ test('another base instruction reaches a mind that was started with the old one,
   bridge.base = 'ANOTHER BASE';
   bridge.push(line('sam', 'd2', 'hi'));
   await waitFor(() => bridge.of('host.ack').length === 2, 'the other mind');
-  await gap(bridge);
+  await bridge.gap();
   await waitFor(() => claude.last('alex').closed, 'restarted');
   assert.ok(!claude.last('sam').closed, 'it has the new one');
   await stopAll();
@@ -1330,7 +1335,7 @@ test('a mind opened under the name of a closed one gets a folder of its own, how
 
   // Another world while the host runs: it hears of the new mind from the list, never of a close.
   bridge.minds = [info('alex', { opened: 3, powers })];
-  await gap(bridge);
+  await bridge.gap();
   await spoke(first, 'd3');
   assert.deepEqual(fs.readdirSync(work(dir)), []);
   leave(dir, 'three');
@@ -1367,9 +1372,9 @@ test('a folder set aside waits for its box to end, also when the minds are read 
   try {
     await waitFor(() => boxProcesses(path.join(minds, 'alex')).length > 0, 'the box runs');
     bridge.minds = [];
-    await gap(bridge);   // another world: closed there
+    await bridge.gap();   // another world: closed there
     await waitFor(() => fs.readdirSync(minds)[0]?.startsWith('alex.'), 'set aside', 5000);
-    await gap(bridge);   // and the list read once more
+    await bridge.gap();   // and the list read once more
     await new Promise(r => setTimeout(r, 1500));
     assert.equal(fs.readdirSync(minds).length, 1, 'its box still runs');
   } finally {

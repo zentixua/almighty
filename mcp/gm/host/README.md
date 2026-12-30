@@ -93,8 +93,8 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   the systemd unit the service's control group ends them with the host anyway. One `state_dir` belongs to one
   host: a second host started on it would end the first one's minds.
 - **Restart.** After a restart (of the host, or of the server: the bridge was unreachable for a while) the host reads
-  `host.minds` again; after a server's restart each session gets a new connection to the bridge and goes on (it starts
-  again, once idle, only when the base instruction changed); the mod hands every unacked delivery back with `redelivered` and the effects already made for
+  `host.minds` again; after a server's restart each session goes on, with a new connection to the bridge once it is idle
+  (it starts again, once idle, only when the base instruction changed); the mod hands every unacked delivery back with `redelivered` and the effects already made for
   it, and the envelope says so. Each mind whose background tasks the restart ended is told which ones, as a host
   note, and resumes by its session id. A process that dies on its own is resumed the same way (after 1 s, doubling
   up to 5 min); the turn it had not answered goes again. After three failures in a row the mod hears
@@ -140,7 +140,11 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   names who can allow it, as the bridge's refusals do.
 - **The plugin** (`plugin/almighty`, loaded by path; its own MCP server is skipped, the host connects the mind's):
   the skills, and the `worker` subagent (Opus at medium effort by default, background; a mind may pick another model
-  and effort per task) for long world work, so the conversation stays free to answer.
+  and effort per task).
+- **Long work** leaves the conversation, so that it stays free to answer: a line that comes while the model thinks or
+  writes is read only when that ends. The host tells each mind to hand such work over before planning it, to a fork of
+  itself (Claude Code's own background subagent with the whole conversation, on the mind's model and effort) or, for
+  another model or effort, to the `worker`.
 - **Models.** A mind the mod names no model for gets no `model` option: it runs on Claude Code's default model. A
   model the mod names (an alias such as `opus`, or a full id) reaches Claude Code as it is; when Claude Code refuses
   it (`model_not_found`), the mod hears `host.limit failed` once, with what to change, and the game master reads it

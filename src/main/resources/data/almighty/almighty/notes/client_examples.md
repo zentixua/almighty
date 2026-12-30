@@ -60,46 +60,54 @@ on('key:H', () => (shown = !shown) ? page.hud() : page.hide())
 ```js
 page.style(`.w { position: absolute; left: 50%; top: 50%; width: 220px; margin: -70px 0 0 -110px; padding: 10px; background: #1b2140; border: 2px solid #ffcc40; color: #fff }
   .r { display: flex; align-items: center; gap: 8px; margin-top: 8px } .r span { flex: 1 } button { padding: 3px 8px; background: #3c7a3c; color: #fff } button:hover { background: #55a555 }`)
-const me = game.mc.player.getName().getString()
 function Shop() {
-  const { goods, last } = useData()
-  return html`<div class="w"><b>Smith</b>${goods.map((g) => html`<div class="r"><${Slot} item=${g.item} /><span>${g.name}</span>
-    <button onClick=${() => emit({ buy: g.id })}>${g.price} gold</button></div>`)}
-    ${last?.who === me && html`<div class="r">${last.said}</div>`}</div>`
+  return html`<div class="w"><b>Smith</b>${useData().goods.map((g) => html`<div class="r"><${Slot} item=${g.item} /><span>${g.name}</span>
+    <button onClick=${() => emit({ buy: g.id })}>${g.price} gold</button></div>`)}</div>`
 }
 render(html`<${Shop} />`, document.body)
 on('key:B', () => page.window())
 ```
-The price that counts is the rule's, one rule for each thing sold, the goods before the gold:
+The price that counts is the rule's, one rule for each thing sold; the gold goes last, since each line looks at it anew:
 ```
 rule {action: "add", name: "smith-sword", on: "client/smith", when: {type: "event", "event.buy": "sword"}, then: [
+  {command: 'execute unless score {player} gold matches 5.. run tellraw {player} "A sword costs 5 gold"'},
+  {command: 'execute if score {player} gold matches 5.. run tellraw {player} "Sold: a sword"'},
   {command: "execute if score {player} gold matches 5.. run give {player} iron_sword"},
-  {command: "execute if score {player} gold matches 5.. run scoreboard players remove {player} gold 5"},
-  {file: {path: "client/smith", set: {data: {last: {who: "{player}", said: "Come again"}}}}}]}
+  {command: "execute if score {player} gold matches 5.. run scoreboard players remove {player} gold 5"}]}
 ```
+`data` is one for everybody who has the program: an answer to one buyer does not belong there.
 
 ## 5. A cutscene
 The camera is vanilla's (`every_client`), the bars and the words are a program, and one script plays both, so everybody in the scene could do without
-the program. An owner's script, `sync_ms: 500`, `args: {who: "Alex"}`; whatever happens, `finally` gives the view back.
+the program. An owner's script, `sync_ms: 500`, `args: {who: "Alex"}`. At its end, and after an error, `finally` gives the view back.
 ```groovy
-def who = args.who, page = '''
+def who = args.who, name = 'client/film-' + who.toLowerCase(), id = UUID.randomUUID()
+def ints = [id.mostSignificantBits, id.leastSignificantBits].collectMany { [(int) (it >> 32), (int) it] }.join(',')
+def page = '''
 page.style(`.bar { position: absolute; left: 0; width: 100%; height: 44px; background: #000 } .say { position: absolute; bottom: 54px; width: 100%; text-align: center; color: #fff }`)
 function Film() { return html`<div class="bar" style="top:0" /><div class="bar" style="bottom:0" /><div class="say">${useData().line}</div>` }
 render(html`<${Film} />`, document.body)
 page.hud()'''
-def film = { more -> gm.call('file', [action: 'write', path: 'client/film', text: [players: [who]] + more]) }
+def film = { more -> gm.call('file', [action: 'write', path: name, text: [players: [who]] + more]) }
 def camera = { on -> gm.sync { server, g -> def p = g.player(who)
-  p.connection.send(new net.minecraft.network.protocol.game.ClientboundSetCameraPacket(on ? p.level().getEntity(UUID.fromString('00000001-0000-0002-0000-000300000009')) : p)); 1 } }
-gm.command("execute at $who run summon item_display ~ ~9 ~-12 {UUID:[I;1,2,3,9],teleport_duration:59,Rotation:[0f,30f]}")
+  if (p) p.connection.send(new net.minecraft.network.protocol.game.ClientboundSetCameraPacket(on ? p.level().getEntity(id) : p)); 1 } }
+gm.command("execute at $who run summon item_display ~ ~9 ~-12 {UUID:[I;$ints],Tags:[film],teleport_duration:59,Rotation:[0f,30f]}")
 try {
   def seen = film(code: page, data: [line: 'Long ago the mill stood here.'])
   gm.sleep(500); camera(true); gm.sleep(2500)
-  gm.command("execute at $who run tp 00000001-0000-0002-0000-000300000009 ~12 ~4 ~-6 60 15")
+  gm.command("execute at $who run tp $id ~12 ~4 ~-6 60 15")
   film(data: [line: 'Then the baron came.']); gm.sleep(3500)
   [without: seen.without]
 } finally {
-  camera(false); gm.call('file', [action: 'write', path: 'client/film', text: '']); gm.command('kill 00000001-0000-0002-0000-000300000009')
+  [{ camera(false) }, { gm.call('file', [action: 'write', path: name, text: '']) }, { gm.command("kill $id") }].each { step -> try { step() } catch (e) { println e.message } }
 }
+```
+
+A script that is cancelled, stopped with its scope or out of time can call nothing more, so the player stays behind the camera. Then remove
+`client/film-alex` and run this, with the same `args`:
+```groovy
+gm.sync { server, g -> def p = g.player(args.who); if (p) p.connection.send(new net.minecraft.network.protocol.game.ClientboundSetCameraPacket(p)); 1 }
+gm.command('kill @e[type=item_display,tag=film]')
 ```
 
 ## 6. A mod's setting
@@ -109,10 +117,14 @@ their own value, which returns when the program ends. A mod with a settings file
 and use `game.widgets()` and `game.click('Done')`, or tell them where to find it.
 
 ## 7. A board in the world
-`players: "all"`, `data`: `{at: [0.5, 66, 5], yaw: 180, teams: {Red: 3, Blue: 5}}`; a rule on each goal writes `data: {teams: {Red: 4}}`. `scale` is blocks a pixel: this board is 3 blocks
+`players: "all"`, `data`: `{at: [0.5, 66, 5], in: "minecraft:overworld", yaw: 180, teams: {Red: 3, Blue: 5}}`; write `data: {teams: {Red: 4}}` when it changes (a rule only fills in
+what its event holds: to add up, keep the count in a score and let a script write it). `scale` is blocks a pixel: this board is 3 blocks
 wide. For who has no client part a `text_display` at another place.
 ```js
-page.world({ at: data.at, yaw: data.yaw, width: 324, height: 184, scale: 0.01 })
+const here = () => String(game.mc.level?.dimension()).includes(data.in), show = () => page.world({ at: data.at, yaw: data.yaw, width: 324, height: 184, scale: 0.01 })
+let shown = true
+show()
+setInterval(() => { if (here() !== shown) (shown = !shown) ? show() : page.hide() }, 500)
 page.style(`.b { width: 300px; height: 160px; padding: 12px; background: #2e1d0e; border: 4px solid #6b4a25; color: #f3e3c0 } .bar { height: 12px; background: #0008 } .bar div { height: 12px; background: #e6b84c; transition: width .5s }`)
 function Board() {
   const { teams } = useData(), most = Math.max(1, ...Object.values(teams))
@@ -128,8 +140,9 @@ const N = 16, S = 12, spot = () => [Math.floor(Math.random() * N), Math.floor(Ma
 page.style(`.g { position: absolute; left: 50%; top: 50%; width: ${N * S}px; margin: -${N * S / 2 + 10}px 0 0 -${N * S / 2}px; background: #10141f; border: 2px solid #55a555; color: #fff }`)
 render(html`<div class="g"><div id="s">0</div><canvas id="c" width=${N * S} height=${N * S} /></div>`, document.body)
 const g = document.querySelector('#c').getContext('2d'), score = document.querySelector('#s')
-let snake, way, food, timer
+let snake, way, went, food, timer
 const step = () => {
+  went = way
   const head = [(snake[0][0] + way[0] + N) % N, (snake[0][1] + way[1] + N) % N]
   if (snake.some(([x, y]) => x === head[0] && y === head[1])) return end()
   snake.unshift(head)
@@ -140,9 +153,9 @@ const step = () => {
   g.fillStyle = '#55dd55'; for (const [x, y] of snake) g.fillRect(x * S, y * S, S - 1, S - 1)
 }
 const end = () => { clearInterval(timer); timer = 0; emit({ score: snake.length - 3 }) }
-const start = () => { clearInterval(timer); snake = [[5, 8], [4, 8], [3, 8]]; way = [1, 0]; food = spot(); timer = setInterval(step, 120); page.window() }
+const start = () => { clearInterval(timer); snake = [[5, 8], [4, 8], [3, 8]]; way = went = [1, 0]; food = spot(); timer = setInterval(step, 120); page.window() }
 const WAYS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }
-document.body.addEventListener('keydown', (e) => { const w = WAYS[e.key]; if (w && w[0] !== -way[0]) way = w; if (!timer && e.key === ' ') start() })
+document.body.addEventListener('keydown', (e) => { const w = WAYS[e.key]; if (w && (w[0] !== -went[0] || w[1] !== -went[1])) way = w; if (!timer && e.key === ' ') start() })
 on('key:N', start)
 on('close', () => { if (timer) end() })
 ```

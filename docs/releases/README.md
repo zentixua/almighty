@@ -7,7 +7,6 @@ What changed in each version, newest first. Each GitHub release carries the Engl
 | Page | What it is for |
 |---|---|
 | [Unreleased](unreleased.md) | What the next release changes so far |
-| [1.0.0-alpha.7](1.0.0-alpha.7.md) | The seventh alpha: what the game master learned and its rules outlive a map, faster builds, an exact undo |
 | [1.0.0-alpha.6](1.0.0-alpha.6.md) | The sixth alpha: the game master hears you while it works, no more disconnects or freezes, norms outlive a map |
 | [1.0.0-alpha.5](1.0.0-alpha.5.md) | The fifth alpha: bots find their way and follow you, world history and rollback, 26.4.1 |
 | [1.0.0-alpha.4](1.0.0-alpha.4.md) | The fourth alpha: hard bans only where a server breaks, no lag guard |

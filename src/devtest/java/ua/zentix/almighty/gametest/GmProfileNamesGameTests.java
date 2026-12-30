@@ -223,6 +223,20 @@ public final class GmProfileNamesGameTests {
         });
     }
 
+    /** Known by the argument's type, not by a list of commands: every vanilla command that takes a player's name waits for it. */
+    @GameTest(template = "floor", batch = "gm_names_every", timeoutTicks = LONG)
+    public static void everyCommandWithANameWaits(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Mojang mojang = new Mojang(h, true);
+        List<String> verbs = List.of("whitelist add", "whitelist remove", "op", "deop", "ban", "pardon", "execute as @a run whitelist add");
+        var calls = verbs.stream().map(v -> offThread(gm, "command", "{\"commands\": [\"" + v + " nobody_" + verbs.indexOf(v) + "\"]}")).toList();
+        when(h, mojang, () -> calls.stream().allMatch(CompletableFuture::isDone), () -> {
+            for (int i = 0; i < verbs.size(); i++) {
+                check(calls.get(i).isCompletedExceptionally() && mojang.asked.contains("nobody_" + i), "/" + verbs.get(i) + " asked first: " + mojang.asked);
+            }
+        });
+    }
+
     /** On an offline-mode server a name Mojang does not know is a player of the server's own, as vanilla has it. */
     @GameTest(template = "floor", batch = "gm_names_offline", timeoutTicks = LONG)
     public static void anOfflineServerKnowsEveryName(GameTestHelper h) {

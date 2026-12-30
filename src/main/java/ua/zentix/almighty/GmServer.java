@@ -372,13 +372,8 @@ public final class GmServer {
                 audit.ended(caller, method, params, text, result, error, nanos, Api.readOnly(method, params), change,
                         dispatch.deliveryOf(caller, params)));
         // The change journal: every call with effects records its block writes, and its jobs continue the change.
-        // A guarded change's command whose box meets another owner's hold does not run (scripts, rules below owner).
-        ua.zentix.almighty.act.CommandRunner.holdCheck((c, source, command) -> consistency == null ? null
-                : consistency.heldAgainst(ua.zentix.almighty.world.Consistency.owner(c), source, command));
-        // A script's or rule's command that changes a global setting leaves its change partly undoable, said so.
-        ua.zentix.almighty.act.CommandRunner.globalCheck((source, command) -> consistency != null && consistency.unrecordedGlobal(source, command));
         // Undo reverts what the GM's own operations recorded: each command records itself, read from the effect tables.
-        ua.zentix.almighty.act.CommandRunner.recorder(commandRecord = new ua.zentix.almighty.audit.CommandRecord(effects::table));
+        commandRecord = new ua.zentix.almighty.audit.CommandRecord(effects::table);
         // Principle 4: every policy refusal names who can allow it, in plain words.
         dispatch.explain((caller, e) -> ua.zentix.almighty.policy.OwnerAsks.explain(e,
                 ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, caller.requester())));

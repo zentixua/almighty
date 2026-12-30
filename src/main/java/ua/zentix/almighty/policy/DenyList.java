@@ -178,14 +178,15 @@ public final class DenyList {
                 // The one stop that passes: a command call whose only line is stop (E6.1, the restart wrapper).
                 if (cs.size() == 1 && plainStop(cs.get(0))) return null;
                 for (String c : cs) {
-                    // E6.2: a reload or datapack enable|disable line runs off the tick (act/Reloads), read on the same
-                    // parse the wrapper reads; any other shape is checked here and runs as vanilla would.
-                    if (ua.zentix.almighty.act.Reloads.asked(dispatcher, CommandWalk.full(source), c) != null) continue;
+                    ParseResults<CommandSourceStack> parsed = dispatcher.parse(CommandWalk.unslash(c), CommandWalk.full(source));
+                    // E6.2: a reload or datapack enable|disable line runs off the tick (act/Reloads); any other shape is
+                    // checked here and runs as vanilla would.
+                    if (ua.zentix.almighty.act.Reloads.asked(parsed) != null) continue;
                     // A forceload add line loads its box in the background first (world/ForcedChunks).
-                    if (ua.zentix.almighty.world.ForcedChunks.asked(dispatcher, CommandWalk.full(source), c) != null) continue;
+                    if (ua.zentix.almighty.world.ForcedChunks.asked(parsed) != null) continue;
                     // A search line leaves the tick (act/Searches).
-                    if (ua.zentix.almighty.act.Searches.asked(dispatcher, CommandWalk.full(source), c)) continue;
-                    String why = command(dispatcher, source, c, false);
+                    if (ua.zentix.almighty.act.Searches.asked(dispatcher, parsed)) continue;
+                    String why = command(dispatcher, c, parsed);
                     if (why != null) return why;
                 }
             }
@@ -223,6 +224,14 @@ public final class DenyList {
         return command(dispatcher, source, command, true);
     }
 
+    /** The same for a command line parsed already ({@code parsed}, of {@link CommandWalk#unslash}). */
+    public static String command(CommandDispatcher<CommandSourceStack> dispatcher, String command, ParseResults<CommandSourceStack> parsed) {
+        // With blanks around it a line has more readings than the parsed one.
+        if (!Forgery.trim(command).equals(command)) return command(dispatcher, parsed.getContext().getSource(), command, false);
+        String stop = spelledStop(command);
+        return stop != null ? stop : parsed(dispatcher, parsed, false);
+    }
+
     private static String command(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, boolean botGm) {
         if (command == null) return null;
         // As vanilla reads it: a command line loses one slash, a function line is trimmed (String.trim: control
@@ -232,15 +241,22 @@ public final class DenyList {
             readings.add(r);
             if (r.startsWith("/")) readings.add(r.substring(1));
         }
-        // E6.1: the restart wrapper takes only the exact line (plainStop); any other spelling of the bare word, which
-        // an agent may mean as stop, is refused rather than left to fail as an unknown command (a plain token).
-        String bare = Forgery.trim(command).replaceFirst("^/+", "");
-        if (bare.equalsIgnoreCase("stop")) return "\"" + clip(command) + "\": " + DENIED.get(List.of("stop"));
+        String stop = spelledStop(command);
+        if (stop != null) return stop;
         for (String text : readings) {
-            String why = parsed(dispatcher, source, text, botGm);
+            String why = parsed(dispatcher, dispatcher.parse(text, CommandWalk.full(source)), botGm);
             if (why != null) return why;
         }
         return null;
+    }
+
+    /**
+     * E6.1: the restart wrapper takes only the exact line (plainStop); any other spelling of the bare word, which an agent
+     * may mean as stop, is refused rather than left to fail as an unknown command (a plain token).
+     */
+    private static String spelledStop(String command) {
+        String bare = Forgery.trim(command).replaceFirst("^/+", "");
+        return bare.equalsIgnoreCase("stop") ? "\"" + clip(command) + "\": " + DENIED.get(List.of("stop")) : null;
     }
 
     /** The reason a block a build writes ({@code text}, parsed) is refused, or null. */
@@ -249,10 +265,10 @@ public final class DenyList {
     }
 
     /** One reading on the parse; a text vanilla does not parse as a whole command never runs, so it is not refused. */
-    private static String parsed(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String text, boolean botGm) {
-        ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, CommandWalk.full(source));
+    private static String parsed(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed, boolean botGm) {
         if (!CommandWalk.complete(parsed)) return null;
-        Reading r = new Reading(source, text);
+        String text = parsed.getReader().getString();
+        Reading r = new Reading(parsed.getContext().getSource(), text);
         CommandWalk.read(dispatcher, parsed, r);
         String shown = "\"" + clip(text) + "\": ";
         if (r.tooLong) return shown + TEXT_WHY;

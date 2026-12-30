@@ -87,7 +87,7 @@ import java.util.function.Supplier;
  * <p>Why our own: WorldEdit and CoreProtect record at their own edit API or through global hooks, and the mod's promise
  * is not to follow what the game does on its own; vanilla records nothing.
  */
-public final class CommandRecord implements CommandRunner.Recorder {
+public final class CommandRecord {
     private static final Logger LOG = LogUtils.getLogger();
     /** Positions one command may copy: a clone's source and destination at the call's whole volume bound. */
     public static final long MAX_POSITIONS = 2 * CommandVolume.MAX_PER_CALL;
@@ -216,7 +216,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
         }
     }
 
-    @Override
+    /** What to record of this command once it ran; null: nothing. */
     public CommandRunner.Recording before(ParseResults<CommandSourceStack> parsed) {
         Journal.Change change = Journal.current();
         if (change == null) return null;

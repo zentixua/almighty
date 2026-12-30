@@ -128,6 +128,11 @@ dependencies {
     // ships and Fabric does not): nested jars in the mod jar (Jar-in-Jar).
     implementation("org.apache.groovy:groovy:${groovy_version}")
     include("org.apache.groovy:groovy:${groovy_version}")
+    // Client programs (client/program).
+    client_programs.split(',').each {
+        implementation(it) { transitive = false }
+        include(it) { transitive = false }
+    }
     implementation("com.electronwill.night-config:core:${night_config_version}")
     include("com.electronwill.night-config:core:${night_config_version}")
     implementation("com.electronwill.night-config:toml:${night_config_version}")

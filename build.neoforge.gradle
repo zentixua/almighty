@@ -141,6 +141,12 @@ dependencies {
     // extra run classpath and the implementation dependency above is enough.
     if (minecraft_version.startsWith('1.21.1')) additionalRuntimeClasspath "org.apache.groovy:groovy:${groovy_version}"
 
+    // Client programs (client/program): nested jars too, and on the game's layer before 1.21.9.
+    client_programs.split(',').each {
+        jarJar(implementation(it)) { transitive = false }
+        if (minecraft_version.startsWith('1.21.1')) additionalRuntimeClasspath(it) { transitive = false }
+    }
+
     // Mod compatibility (compat/<mod>), compile only and absent from the jar and mods.toml; a node without the
     // property has no such module (Stonecutter disables it, stonecutter.gradle). Versions: versions/<node>/gradle.properties.
     // Immersive Aircraft (Modrinth version id): bot aircraft control is called only when the mod is installed.

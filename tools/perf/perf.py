@@ -309,7 +309,7 @@ def main():
     src.add_argument("--install-from")
     r.add_argument("--scenes", default=",".join(SCENE_NAMES))
     r.add_argument("--seconds", type=int, default=60, choices=range(10, 76), metavar="10..75",
-                   help="a scene's recorded time; the bots' programs last for 90 s")
+                   help="a scene's recorded time; the bots' programs last for two minutes")
     t = sub.add_parser("table")
     t.add_argument("runs", nargs="+")
     h = sub.add_parser("hot")

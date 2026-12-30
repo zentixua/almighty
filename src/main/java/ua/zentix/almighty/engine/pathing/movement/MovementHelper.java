@@ -14,7 +14,7 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  *
- * Modified for Almighty, 2026-12-22: relocated and changed by scripts/sync_baritone.py from upstream commit
+ * Modified for Almighty, 2026-12-30: relocated and changed by scripts/sync_baritone.py from upstream commit
  * 5bb372eff0cf0da68f7c29f3917ed8d4828e5288.
  */
 
@@ -424,7 +424,7 @@ public interface MovementHelper extends ActionCosts, Helper {
         if (block instanceof StairBlock) {
             return YES;
         }
-        if (isWater(state) && !isWaterloggedSolidTop(state)) {
+        if (isWater(state) && !isWaterloggedSolidTop(state) && !(block instanceof SlabBlock)) {
             return MAYBE;
         }
         if (MovementHelper.isLava(state) && Baritone.settings().assumeWalkOnLava.value) {
@@ -439,7 +439,7 @@ public interface MovementHelper extends ActionCosts, Helper {
             }
             return YES;
         }
-        return NO;
+        return BlockStateInterface.footing(state).ground() ? YES : NO;
     }
 
     static boolean canWalkOnPosition(BlockStateInterface bsi, int x, int y, int z, BlockState state) {
@@ -829,7 +829,7 @@ public interface MovementHelper extends ActionCosts, Helper {
             return false;
         }
         try {
-            return Block.isShapeFullBlock(state.getCollisionShape(null, null));
+            return Block.isShapeFullBlock(state.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
         } catch (Exception ignored) {
             // if we can't get the collision shape, assume it's bad and add to blocksToAvoid
         }

@@ -79,13 +79,15 @@ The unit tests and GameTests behind the promises in the other architecture pages
   Remove the bot at test end. Platform: GameTest structure block is below the template; `absolutePos` counts from
   it, so floor stone is at y=1 and standing height at 2.
 - Bot login GameTest: `GmBotLoginGameTests`: a listener on the loader's pre-login step sees the bot and holds its join, a
-  refusal there or at the join fails the spawn with its reason and leaves no ghost, a failing mod, a second spawn, a
-  player taking the name and a scope stop meanwhile, a question to the client does not hold the bot (NeoForge).
+  refusal there or at the join fails the spawn with its reason and leaves no ghost, a failing mod, a mod that never
+  finishes, a second spawn, a player taking the name and a scope stop meanwhile, a question to the client does not hold the bot (NeoForge).
   LuckPerms itself is not in the run: checked on real servers (#762).
 - Bot walk GameTest: `GmBotWalkGameTests` on every node: a course (wall, hill, door; walking and sprinting), a cave
   (stairs, water, ladder), a lake, sealed boxes, a tank 16 deep and a roofed one, a whirlpool, a ledge, following,
   catching someone who never stops, swimmers, making way, a target that leaves, a pause, a claimed door, exact points,
-  real distances for `within`, standing on an edge, the Nether, portals, riding, a cancelled search that never runs,
+  real distances for `within`, standing on an edge, low blocks closing a passage and a whole field of them (#773), slabs with
+  water in them, a way
+  that leaves the small copy, the Nether, portals, riding, a cancelled search that never runs,
   and a goal 2000 blocks off with 1, 4 and 8 bots. Each walk checks that the bot is unhurt and that no chunk was
   loaded inside the engine or a bot's tick (`ChunkLoads`; its positive control is in `farGoalLoadsNothing`).
   `EngineSourceTest`: no engine source reads the level directly or names a client class.
@@ -96,7 +98,9 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Bot flight GameTest: `GmBotFlightGameTests`: `walk_to` in creative flight over measured legs (with and without sprint, up,
   down, steep, `[x, z]`, drifting with held keys, onto the floor by whole numbers) stays within a block of
   the straight line, ends at rest within 0.3 blocks across and 0.25 in height and says so; a wall, a time limit and lost
-  flight say why; a replaced flight lets its keys go, a teleport on the way is not `stuck`. It logs each leg (`Almighty #689 flight`).
+  flight say why; a replaced flight lets its keys go, a teleport on the way is not `stuck`;
+  a scope pause and chunks that do not come are waited out, also by a bot that sets off at the edge of one still being made; along with someone who flies, turns, walks and stops, or moves unevenly as a client does, and
+  to nobody, to someone behind a wall (also one who keeps moving), after someone who leaves. It logs each leg (`Almighty #689 flight`).
 - Script/rule GameTest: `GmScriptGameTests`; remove rules in `finally` (the server shares the bus). GameTest does
   not check the nested Groovy jar: after build changes, use a dedicated NeoForge server from the installer
   (`java -jar neoforge-<version>-installer.jar --installServer`, directory under `run/`), put the node's `versions/<node>/build/libs` jar

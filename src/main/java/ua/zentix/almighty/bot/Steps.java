@@ -180,7 +180,9 @@ final class Steps {
             int maxTicks = a.integer("max_ticks", 1200, 1, MAX_WAIT);
             JsonElement goal = a.raw().get("walk_to");
             if (goal.isJsonPrimitive() && goal.getAsJsonPrimitive().isString()) {
-                return new Walk(new Target(null, null, goal.getAsString()), follow, sprint, a.number("within", 2, 1, 8), maxTicks);
+                Target whom = new Target(null, null, goal.getAsString());
+                double within = a.number("within", 2, 1, 8);
+                return new FlyTo(whom, follow, sprint, within, maxTicks).orWalk(new Walk(whom, follow, sprint, within, maxTicks));
             }
             if (follow) throw RpcException.badRequest("follow: walk_to names whom, a player's name or an entity's UUID");
             JsonArray to = a.array("walk_to");

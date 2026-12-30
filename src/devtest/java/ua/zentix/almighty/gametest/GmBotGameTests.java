@@ -892,23 +892,32 @@ public final class GmBotGameTests {
 
     /** Runs {@code work} on the server thread while every worker thread of the game is held. */
     private static void whileWorkersAreBusy(Runnable work) {
+        CountDownLatch done = new CountDownLatch(1);
+        try {
+            holdWorkers(done);
+            work.run();
+        } finally {
+            done.countDown();
+        }
+    }
+
+    /** Every worker thread of the game is held from now until {@code done}: no chunk is loaded or made. */
+    static void holdWorkers(CountDownLatch done) {
         int workers = Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
-        CountDownLatch held = new CountDownLatch(workers), done = new CountDownLatch(1);
+        CountDownLatch held = new CountDownLatch(workers);
         for (int i = 0; i < workers; i++) CompletableFuture.runAsync(() -> {
             held.countDown();
             try {
-                done.await();
+                // A test that fails meanwhile must not hold up the ones after it for good.
+                done.await(60, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
         }, Gt.workers());
         try {
             check(held.await(10, TimeUnit.SECONDS), "the workers are not free");
-            work.run();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        } finally {
-            done.countDown();
         }
     }
 

@@ -47,18 +47,28 @@ message there (chat carries its player). Tests of a mod without a build for the 
 (`runGameTestServer` → Loom's `runGametest`) writes `run/<node>/gametest/logs/latest.log` and `report.xml` and exits
 with the number of failed tests, as NeoForge's.
 
-CI (GitHub Actions) checks every PR and push to `main`: GM toolkit once and, beside it, build, unit tests and GameTest
-for every node in parallel (`versions/*`), each node in one Gradle run with the configuration cache (so its unit tests
-run while its GameTest server does) and `~/.gradle` cached by `gradle/actions/setup-gradle` (written by `main`, read
-by PRs); each node's jar is the `almighty-<node>` artifact; the required check is "Сборка и тесты", which waits for all
-of them. A PR that changes only files the Gradle build never reads (the `plan` job's pattern in `build.yml` is the list:
-docs but not the reference pages, `mcp/`, `plugin/`, `tools/`, `scripts/`, `.claude/`, top-level `*.md` but not `NOTICE.md`, issue and PR templates, `.github/scripts/`,
-the publish workflow; renames count both paths) skips the node jobs and passes on the toolkit; any other path
-builds every node. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge
+CI (GitHub Actions, `build.yml`) has a short build and a full one. The **short** one checks every PR, draft or not, and every push to
+`main`: first the plan with the toolkit's quick checks, then side by side the GM host's build and tests on Linux, two nodes with
+unit tests and GameTests (the oldest NeoForge and the newest Fabric), and the job "Other nodes", which compiles the other five
+with their GameTests and runs their unit tests. The plan leaves out what the change cannot touch: the nodes, when it changes only files the Gradle
+build never reads (the pattern in `plan` is the list: docs but not the reference pages, `mcp/`, `plugin/`, `tools/`, `scripts/`,
+`.claude/`, top-level `*.md` but not `NOTICE.md`, issue and PR templates, `.github/scripts/`, the publish workflow; renames count
+both paths); the host, when it changes nothing the host reads (`mcp/`, `plugin/`, its docs page, the licence, `gradle.properties`,
+the workflow); the real clients of the two nodes (`scripts/check_dev_runs.sh`), unless it changes the client part, its web engine
+or their tests. The required check is "Сборка и тесты", which waits for all of them.
+The **full** one checks every node with GameTests and real clients, and the GM host packed, installed and on Windows and macOS: every night
+when `main` changed (a red night opens the issue "The nightly build failed"), for a release, and by a manual run of `build` on any
+branch: run it by hand before merging a change that a game version or a loader answers differently (platform code, mixins, a new node).
+Only it leaves artifacts, `almighty-<node>` with each node's jar. What a PR therefore does not see: a GameTest that fails on another node alone,
+a client broken by a change outside the client part, a host fault on Windows or macOS alone, a broken package of the host.
+The account's runners are few and shared with its other repositories, so a job that others wait for costs a wait of its own.
+Gradle's caches (one for each of the two nodes, one for the others together) and the game's assets per game version are written by a
+push to `main` or a full build that finds none for its Gradle files, and read by PRs; a branch with PRs of its own gets them by a manual run.
+All must fit GitHub's 10 GB per repository, or they evict each other. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge
 into `main` and manually run `build` on `main` with `release=true`; after the checks the load gate runs (job
 "Нагрузочный тест": the release's NeoForge 1.21.1 jar on a real server, the GM host with stub minds, 10/50/100 bot
 players and 10 with the host killed; `tools/live/README.md`, "Release load gate"; 100 reports without gating), then the
-workflow releases `v<version>` (a GitHub pre-release when the version has a SemVer pre-release part, `1.0.0-alpha.1`) with every node's jar, the GM host `almighty-gm-host-<version>.tgz` (an npm package, `mcp/gm/host/pack.mjs`; on every run the toolkit job packs it and runs it installed, and the "GM host on Windows" and "GM host on macOS" jobs run the same file; the required check does not wait for macOS), the gate file `loadtest.json` (the next release's baseline) and
+workflow releases `v<version>` (a GitHub pre-release when the version has a SemVer pre-release part, `1.0.0-alpha.1`) with every node's jar, the GM host `almighty-gm-host-<version>.tgz` (an npm package, `mcp/gm/host/pack.mjs`; the full build's "GM host" job packs it and runs it installed, and the "GM host on Windows" and "GM host on macOS" jobs run the same file; the required check does not wait for macOS), the gate file `loadtest.json` (the next release's baseline) and
 the notes followed by the gate's table; the release run builds those jars with `-Pdocs_ref=v<version>`, so their
 links into the docs (`Docs`) open the tag, while every other build links `main`. Versions go `1.0.0-alpha.N` (GitHub only), `1.0.0-beta.N` (stores, Beta type),
 `1.0.0` (Release type). The live measurement with real models (`tools/live`: CRITERIA §2b

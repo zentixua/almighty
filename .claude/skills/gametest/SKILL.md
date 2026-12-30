@@ -15,8 +15,8 @@ Conventions for writing tests are in `.claude/rules/tests.md`; what each suite c
   (NeoForge and Fabric alike). Read failures from `report.xml`, details from the log.
 - Unit tests: `./gradlew :<node>:test` (26.x NeoForge nodes run them under moddev's `unitTest`, Fabric nodes under Loom's `test`; Fabric unit tests bootstrap the
   game first through `fabric/GameBootstrap`).
-- CI runs build, unit tests and GameTest for every node in parallel, unless a PR changes only files Gradle never
-  reads (the `plan` job in `build.yml`); the required check is "Сборка и тесты".
+- CI runs GameTest on two nodes for a PR (1.21.1-neoforge and the newest Fabric), and on every node at night, before a release and by a
+  manual run of `build` on your branch; what else it runs when: `contributing/architecture/versions-and-loaders.md`.
 
 ## Add a test
 
@@ -26,4 +26,4 @@ Conventions for writing tests are in `.claude/rules/tests.md`; what each suite c
 3. Version and loader differences of test setup go in `gametest/Gt` (rule event names, the break event, entity type
    constants). Tests of a mod without a build for a node sit in its compat constant (`//? if ia`).
 4. Templates come from `scripts/gen_test_structures.py` (`almighty:floor`).
-5. Run the node you changed, then let CI run the rest.
+5. Run the node you changed. A test that depends on the game version or the loader runs on each node it differs on, here or by a manual run of `build`.

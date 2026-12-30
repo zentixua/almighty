@@ -30,7 +30,7 @@ import java.util.function.LongSupplier;
 
 /**
  * Chat buttons: a call deferred to a click. A {@code say} delivery's {@code buttons} ({@code {label, call: {tool,
- * args}, ttl_minutes}}, {@link #CALL}) and the markup's sugar ({@link Markup}: {@code <action:tp 1 64 2>},
+ * args}, ttl_minutes}}, {@link #call}) and the markup's sugar ({@link Markup}: {@code <action:tp 1 64 2>},
  * {@code <coords:…>}, {@code <action:undo>}). The server mints each one: bound to the players who received that line
  * (each may use it once), the caller that spoke and the minute it was sent; valid {@code ttl_minutes} (default
  * {@value #TTL_MS} ms). A click runs {@code /almighty act <id>}, accepted only from the player's own typing or click
@@ -52,8 +52,8 @@ public final class ChatActions {
 
     private ChatActions() {}
 
-    /** One kind of button: which arguments it takes, what it shows, what a click does. */
-    public interface Kind {
+    /** One kind of markup button: which arguments it takes, what it shows, what a click does. */
+    interface Kind {
         boolean valid(List<String> args);
 
         /** Without a label of the agent's own. */
@@ -67,8 +67,8 @@ public final class ChatActions {
     }
 
     /**
-     * A minted button. {@code call}: a deferred call's {@code {tool, args, method, params, label}} (null for the markup
-     * kinds); {@code ttl}: how long it works, in ms; {@code scope}: the scope its line was said in ({@code scope/Scopes}):
+     * A minted button. {@code call}: a deferred call's {@code {tool, args, method, params, label}}, else null and
+     * {@code spec} is the markup's tag; {@code ttl}: how long it works, in ms; {@code scope}: the scope its line was said in ({@code scope/Scopes}):
      * a click acts there, a pause of it refuses clicks, a stop of it expires the button.
      */
     public record Action(String id, Markup.Spec spec, Caller caller, Set<UUID> recipients, Set<UUID> used, long created, long journalUpTo,
@@ -107,59 +107,32 @@ public final class ChatActions {
                     return;
                 }
             }
-            // Sugar for a run button (E2.15): @s of a request is the requester, the command runs as the player's own source.
+            // The clicker's own request: @s of a request is the requester, the command runs as the player's own source. It
+            // moves only the clicker, so the sender bound of a deferred call does not apply.
             String tp = "tp @s " + xyz;
-            runCommand(gm, action, player, source, dim == null ? tp : "execute in " + dim + " run " + tp);
+            JsonObject params = new JsonObject();
+            params.addProperty("commands", dim == null ? tp : "execute in " + dim + " run " + tp);
+            request(gm, action, player, source, "command", params);
         }
     };
 
     /**
-     * A tp button's own command, the clicker's request: it moves only the clicker, so the sender bound of a deferred
-     * call does not apply (sugar for {@code {tool: "command", args: {commands: ["tp @s x y z"]}}} without it).
+     * A click on a deferred call ({@code say} buttons): the call routed when the line was sent, run as the clicking player's
+     * own request (their rights, their consent), bounded by what its sender may do.
      */
-    static void runCommand(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String command) {
-        JsonObject params = new JsonObject();
-        params.addProperty("commands", command);
-        request(gm, action, player, source, "command", params);
+    private static void call(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source) {
+        String method = action.call().get("method").getAsString();
+        JsonObject params = action.call().getAsJsonObject("params").deepCopy();
+        if (beyondSender(gm, action.caller(), source, method, params)) {
+            source.sendFailure(GmMessages.get("almighty.markup.beyond_sender", player));
+            refusedClick(gm, action, player, "beyond_sender", false, null);
+            return;
+        }
+        clicked(gm, action, player);
+        // What the player reads of it (its receipt, a question to them): the words they clicked, unless the call has its own.
+        if (!params.has(ua.zentix.almighty.policy.Summary.PARAM)) params.add(ua.zentix.almighty.policy.Summary.PARAM, action.call().get("label"));
+        request(gm, action, player, source, method, params);
     }
-
-    /**
-     * A deferred call ({@code say} buttons; E2.15's one lever, generalized from one command to any tool call): the call
-     * routed when the line was sent, run as the clicking player's own request (their rights, their consent), bounded by
-     * what its sender may do.
-     */
-    static final Kind CALL = new Kind() {
-        @Override
-        public boolean valid(List<String> args) {
-            return false;
-        }
-
-        @Override
-        public Component label(List<String> args, String lang) {
-            return Component.empty();
-        }
-
-        @Override
-        public Component hover(List<String> args, String lang) {
-            return Component.empty();
-        }
-
-        @Override
-        public void run(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source) {
-            String lang = GmMessages.language(player);
-            String method = action.call().get("method").getAsString();
-            JsonObject params = action.call().getAsJsonObject("params").deepCopy();
-            if (beyondSender(gm, action.caller(), source, method, params)) {
-                source.sendFailure(GmMessages.get("almighty.markup.beyond_sender", lang));
-                refusedClick(gm, action, player, "beyond_sender", false, null);
-                return;
-            }
-            clicked(gm, action, player);
-            // What the player reads of it (its receipt, a question to them): the words they clicked, unless the call has its own.
-            if (!params.has(ua.zentix.almighty.policy.Summary.PARAM)) params.add(ua.zentix.almighty.policy.Summary.PARAM, action.call().get("label"));
-            request(gm, action, player, source, method, params);
-        }
-    };
 
     /**
      * Whether the sender could not make this call itself now (a button is never more than its sender may do): a
@@ -275,17 +248,12 @@ public final class ChatActions {
         @Override
         public void run(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source) {
             String me = player.getUUID().toString();
-            long change = 0;
-            for (JsonElement e : gm.journal().list(1000)) {
-                JsonObject c = e.getAsJsonObject();
-                if (c.get("id").getAsLong() > action.journalUpTo()) continue;
-                if (c.has("requester") && c.get("requester").getAsString().equals(me) && !ua.zentix.almighty.audit.Journal.isUndo(c)) {
-                    if (!c.has("undone_by")) change = c.get("id").getAsLong();
-                    break;
-                }
-            }
+            JsonArray newest = gm.journal().list(1, c -> c.get("id").getAsLong() <= action.journalUpTo()
+                    && me.equals(ua.zentix.almighty.platform.JsonFields.string(c, "requester")) && !ua.zentix.almighty.audit.Journal.isUndo(c));
+            JsonObject last = newest.isEmpty() ? null : newest.get(0).getAsJsonObject();
+            long change = last == null || last.has("undone_by") ? 0 : last.get("id").getAsLong();
             if (change == 0) {
-                source.sendFailure(GmMessages.get("almighty.markup.nothing_to_undo", GmMessages.language(player)));
+                source.sendFailure(GmMessages.get("almighty.markup.nothing_to_undo", player));
                 refusedClick(gm, action, player, "nothing_to_undo", false, null);
                 return;
             }
@@ -293,8 +261,8 @@ public final class ChatActions {
         }
     };
 
-    /** The markup's tags ({@code <action:tp>}, {@code <action:undo>}) and the deferred call of a delivery's buttons. */
-    public static final Map<String, Kind> KINDS = Map.of("tp", TP, "undo", UNDO, "call", CALL);
+    /** The markup's button tags: {@code <action:tp>}, {@code <action:undo>}. */
+    static final Map<String, Kind> KINDS = Map.of("tp", TP, "undo", UNDO);
 
     private static final Map<String, Action> ACTIONS = new ConcurrentHashMap<>();
     private static volatile LongSupplier clock = System::currentTimeMillis;
@@ -317,7 +285,7 @@ public final class ChatActions {
 
     /** Mint a deferred call ({@code call}: tool, args, method, params, label) for {@code recipients}, valid {@code ttl} ms. */
     public static String mintCall(MinecraftServer server, Caller caller, JsonObject call, List<UUID> recipients, long ttl) {
-        return mint(server, caller, new Markup.Spec("call", List.of()), recipients, call, ttl);
+        return mint(server, caller, null, recipients, call, ttl);
     }
 
     private static String mint(MinecraftServer server, Caller caller, Markup.Spec spec, List<UUID> recipients, JsonObject call, long ttl) {
@@ -386,7 +354,8 @@ public final class ChatActions {
             return 0;
         }
         if (action.used().containsAll(action.recipients())) ACTIONS.remove(action.id());
-        KINDS.get(action.spec().kind()).run(gm, action, player, source);
+        if (action.call() != null) call(gm, action, player, source);
+        else KINDS.get(action.spec().kind()).run(gm, action, player, source);
         return 1;
     }
 

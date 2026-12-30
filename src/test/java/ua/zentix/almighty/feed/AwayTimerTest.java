@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * E0.3: a message a worker takes ({@code requests.take}, {@code requests.heartbeat}) within {@code feed.away_seconds}
@@ -23,7 +23,7 @@ class AwayTimerTest {
         t.taken("gm", ann);
         assertEquals(List.of(), t.due(29_999, agent -> Long.MIN_VALUE, agent -> false), "before the deadline nobody is told");
         assertEquals(List.of(bob), t.due(30_000, agent -> Long.MIN_VALUE, agent -> false), "only the message nobody took");
-        assertFalse(t.has(ann) || t.has(bob));
+        assertTrue(t.isEmpty());
     }
 
     @Test
@@ -49,6 +49,6 @@ class AwayTimerTest {
         t.add(5, "gm", ann, 30_000);
         t.add(6, "other", bob, 30_000);
         assertEquals(List.of(bob), t.due(30_000, agent -> Long.MIN_VALUE, agent -> agent.equals("gm")));
-        assertFalse(t.has(ann), "forgotten, never told");
+        assertTrue(t.isEmpty(), "forgotten, never told");
     }
 }

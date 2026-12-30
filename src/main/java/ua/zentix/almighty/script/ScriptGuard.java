@@ -27,8 +27,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The script accident guard (plan 4.11, E2.9) on the Groovy AST rather than the source text, by one thread rule
- * (hard-limits proposal, S1-S8): blocking work (sleeping, file IO, processes, tasks handed to an executor) is refused
+ * The script accident guard on the Groovy AST rather than the source text, by one thread rule:
+ * blocking work (sleeping, file IO, processes, tasks handed to an executor) is refused
  * only where it holds the server thread, that is in a rule's script and inside {@code gm.sync}; a {@code script} call's
  * own code runs on its own thread and may do it (the engine is the {@code code} kind, the owner's). What the game calls
  * later or what races the world is refused everywhere: chunk tickets, synchronous chunk loads, event-bus listeners,
@@ -62,7 +62,7 @@ public final class ScriptGuard extends CompilationCustomizer {
     static final String PROCESS = "a process here would be waited for on the server thread (rules and gm.sync run on it): start it from a"
             + " script call's own code";
     /**
-     * 06.12 session B2: region and NBT file reads held the server thread 13-27 s against a 10 s cap, since the deadline
+     * Region and NBT file reads held the server thread 13-27 s against a 10 s cap, since the deadline
      * cannot stop a Java call; the world froze for everyone. Server thread only.
      */
     static final String IO = "file reads and writes here hold the server thread past any deadline (rules and gm.sync run on it): do"
@@ -71,7 +71,7 @@ public final class ScriptGuard extends CompilationCustomizer {
     static final String COMPILE = "code compiled this way has no guard, no stop check and none of the imports: compile text with"
             + " evaluate(text), which has them";
     /**
-     * P2 (06.12 review): a {@code script} call's code runs on its own thread, where touching a game object races the
+     * A {@code script} call's code runs on its own thread, where touching a game object races the
      * server thread (world corruption, which Paper's {@code AsyncCatcher} exists to catch). Read from the parse, best
      * effort (Groovy is dynamic): the imported game classes and any {@code net.minecraft} or {@code com.mojang} name.
      */
@@ -206,7 +206,7 @@ public final class ScriptGuard extends CompilationCustomizer {
     private static final Set<String> HIDDEN = Set.of("Thread", "Timer", "ProcessBuilder", "Runtime", "System");
 
     /**
-     * Imports that hide a refused name (review of E2.9): any import of a refused class ({@link #NAMES}), and an alias or
+     * Imports that hide a refused name: any import of a refused class ({@link #NAMES}), and an alias or
      * a static import of {@link #HIDDEN} ({@code import static java.lang.Thread.sleep as nap}).
      */
     private static String imports(org.codehaus.groovy.ast.ModuleNode module, boolean free) {

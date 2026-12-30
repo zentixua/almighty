@@ -44,16 +44,16 @@ public final class RuleActions implements Guard {
         return p != null ? p.getAsBoolean() : gm.inbox() == null || gm.inbox().present(gm.minds().hostAgent());
     }
 
-    /** G22: when each player was last told that a rule stopped them (player and rule), at most once a minute. */
+    /** When each player was last told that a rule stopped them (player and rule), at most once a minute. */
     private final java.util.Map<String, Long> canceledTold = new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** Whether {@code player} was told within the minute that rule {@code rule} stopped them (G22; tests). */
+    /** Whether {@code player} was told within the minute that rule {@code rule} stopped them (tests). */
     public boolean toldCanceled(UUID player, String rule) {
         return canceledTold.containsKey(player + "\u0000" + rule);
     }
 
     /**
-     * G22 (principle 7): the player a rule stopped hears which rule and whose, at most once a minute per rule; when the
+     * The player a rule stopped hears which rule and whose, at most once a minute per rule; when the
      * rule did something else in place of their act, that it did ({@code instead}).
      */
     @Override
@@ -78,7 +78,7 @@ public final class RuleActions implements Guard {
     }
 
     /**
-     * C4: a claimed line goes to the mind as the person's own line (origin human, their ticket held while the mind may
+     * A claimed line goes to the mind as the person's own line (origin human, their ticket held while the mind may
      * act for them); the owner's default route opens the person's companion the first time ({@code Minds#companion}).
      * Any other fire is a note on {@code mind/<m>} (origin note, the rule as its source) with the event's fields; a note
      * from a rule a person's request made lets the mind act {@code for} them, capped by their rights.
@@ -178,7 +178,7 @@ public final class RuleActions implements Guard {
     }
 
     /**
-     * Whose authority a rule's note carries (P1): its creator's (the rule is their code), and that of whoever's words the
+     * Whose authority a rule's note carries: its creator's (the rule is their code), and that of whoever's words the
      * event that fired it holds ({@link Words#of}). Words carry their speaker; a call that serves the note is bound by all of them.
      */
     private java.util.List<Actor> noteBy(Declarative.Creator c, JsonObject fields) {
@@ -251,7 +251,7 @@ public final class RuleActions implements Guard {
     }
 
     /**
-     * C3's reader for a rule's creator: a person's line ({@code player/}) or what they were shown ({@code to/}) only
+     * What a rule's creator may read: a person's line ({@code player/}) or what they were shown ({@code to/}) only
      * their own, or with {@code observe.lines}; a mind's inbox only that mind's; a file's change only if they may read
      * the file. The rest as {@code events} shows it to an agent.
      */
@@ -288,7 +288,7 @@ public final class RuleActions implements Guard {
         return grants.lines(person, ua.zentix.almighty.policy.Grants.acting(c.mind(), c.scope(), scoped::get), gm.minds()::openedAt);
     }
 
-    /** E3.5: every fire, a script's included, writes into the rule's minute change (stability M9). */
+    /** Every fire, a script's included, writes into the rule's minute change. */
     @Override
     public <T> T recorded(Declarative.Creator c, String rule, java.util.function.Supplier<T> work) {
         return Journal.with(gm.ruleChange(c, rule), work::get);
@@ -328,7 +328,7 @@ public final class RuleActions implements Guard {
     }
 
     /**
-     * Say's own path (C6) for a rule's deliveries: each line on its readers' {@code to/<p>} streams, the rule its
+     * Say's own path for a rule's deliveries: each line on its readers' {@code to/<p>} streams, the rule its
      * source. Below the owner each delivery needs {@code speak.reply} (a chat line to the creator themself, a note to a
      * mind) or {@code speak.all}, and the text the GM's own say check.
      */
@@ -391,7 +391,7 @@ public final class RuleActions implements Guard {
             String forged = ua.zentix.almighty.policy.Forgery.refusal(ua.zentix.almighty.platform.CommandTree.of(gm.server()),
                     ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, pos, as), command);
             if (forged != null) throw new RpcException(403, "policy", forged);
-            // E1.2, E1.3 (every world): by effect the filled command is decided as the creator's own request (allowance
+            // By effect the filled command is decided as the creator's own request (allowance
             // by kind, the role's level under the ceiling, content limits), its zones and claims checked, its amounts
             // and owner limits charged; it runs at the decided level.
             ua.zentix.almighty.policy.effect.EffectDecisions.RuleDecision d = gm.effectDecisions().decideRule(c, role, level, pos, command, as);
@@ -403,7 +403,7 @@ public final class RuleActions implements Guard {
             return Journal.with(gm.ruleChange(c, rule), () -> ua.zentix.almighty.policy.Decisions.ranAny(
                     ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), decided)));
         }
-        // Stability M9: the rule's block writes are journaled like a call's, so `changes` lists them and
+        // The rule's block writes are journaled like a call's, so `changes` lists them and
         // `undo {change}` reverts them. A change collects one rule's writes for up to a minute (a rule may
         // fire every tick; one change per fire would push agents' own changes out of the index).
         return Journal.with(gm.ruleChange(c, rule), () -> ua.zentix.almighty.policy.Decisions.ranAny(

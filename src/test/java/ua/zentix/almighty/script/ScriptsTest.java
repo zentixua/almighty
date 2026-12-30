@@ -176,4 +176,23 @@ class ScriptsTest {
             assertEquals("said\ntoo\n", result.output().replace("\r", ""));
         }
     }
+
+    /** A closed script holds nothing: its classes, a closure's too, go with their loader, or a day of scripts fills the memory. */
+    @Test
+    void aClosedScriptIsFreed() throws Exception {
+        var loader = new java.lang.ref.WeakReference<>(ranAndClosed());
+        for (int i = 0; i < 100 && loader.get() != null; i++) {
+            System.gc();
+            Thread.sleep(20);
+        }
+        assertEquals(null, loader.get(), "the script's loader is still held");
+    }
+
+    private static Object ranAndClosed() throws Exception {
+        try (Scripts.Compiled script = compile("def n = 0; [1, 2].each { n += it }; n.toString()")) {
+            Scripts.Result result = Scripts.run(script, Map.of("event", Map.of("a", 1)));
+            assertEquals("3", result.value(), result.message());
+            return script.loader();
+        }
+    }
 }

@@ -182,15 +182,22 @@ public final class Scripts {
     private static Compiled parse(ClassLoader parent, String name, String code, long timeoutMs, ScriptGuard guard) {
         CompilerConfiguration config = new CompilerConfiguration();
         config.setScriptBaseClass(ScriptBase.class.getName());
+        // Call sites that link by themselves: Groovy's invokedynamic ones settle after thousands of calls each, which a script that
+        // runs once or a rule fired now and then never reaches, and are several times slower until then (Groovy 6 has these in a
+        // module of its own, groovy-callsite).
+        config.setOptimizationOptions(Map.of(CompilerConfiguration.INVOKEDYNAMIC, false));
         ImportCustomizer imports = new ImportCustomizer();
         imports.addImports(IMPORTS);
-        // Accident guard (plan 4.11, E2.9): calls known to crash or freeze the server are refused from the parse.
+        // Accident guard: calls known to crash or freeze the server are refused from the parse.
         config.addCompilationCustomizers(guard, imports, new ASTTransformationCustomizer(
                 Map.of("value", expiredCondition(), "thrown", TimeoutException.class), ConditionalInterrupt.class));
         GroovyClassLoader loader = new GroovyClassLoader(parent, config);
         String file = name + "_" + NEXT.getAndIncrement() + ".groovy";
         try {
-            return new Compiled(loader.parseClass(new GroovyCodeSource(code, file, "/groovy/almighty")), loader, file, timeoutMs, guard);
+            Class<? extends Script> type = loader.parseClass(new GroovyCodeSource(code, file, "/groovy/almighty"));
+            // What Groovy reads of the script and its closures before their first call, here and not on the server thread.
+            for (Class<?> c : loader.getLoadedClasses()) InvokerHelper.getMetaClass(c);
+            return new Compiled(type, loader, file, timeoutMs, guard);
         } catch (CompilationFailedException e) {
             closeQuietly(loader);
             throw e;

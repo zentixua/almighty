@@ -34,6 +34,7 @@ final class Rule {
 
     final Rules rules;
     final long id;
+    private final String label;
     /** Its spec; replaced only by an adoption ({@link #adopt}), which changes its creator. Server thread. */
     Rules.Spec spec;
     final ScriptApi api;
@@ -70,6 +71,7 @@ final class Rule {
         this.rules = rules;
         this.id = id;
         this.spec = spec;
+        this.label = spec.name() != null ? spec.name() : "#" + id;
         this.time = new TimeBudget(spec.budgetMs());
         this.api = new ScriptApi(rules.server, true, this::emit, this::rests);
     }
@@ -128,47 +130,43 @@ final class Rule {
         time.window(tick);
         // Everything from here counts toward the budget, a non-matching condition too.
         TimeBudget.Start start = TimeBudget.Start.now();
-        // Bound to its creator (plan 4.12): the creator's rights, asked again at most once a second.
+        // Bound to its creator: the creator's rights, asked again at most once a second.
         if (!ownerMade()) {
             if (!mayStill(tick)) return Fired.SKIPPED;
-            // A stream event only as the creator could read it with events (C3's reader).
+            // A stream event only as the creator could read it with events.
             if (event == null && fields != null && fields.has("stream") && !rules.guard.reads(creator, fields, spec.claim())) return Fired.SKIPPED;
         } else if (heldFor != null && !heldSticky) {
             // The owner's again: the right is back, whether or not this fire's commands still wait for them.
             unhold();
         }
-        if (event != null && (spec.scripts() ? spec.decl().needsFields() : true)) {
+        if (event != null && !spec.decl().codeAlone()) {
             // A command the game master may not know of (TypedCommand) never reaches a rule through a loader's command
             // event; a script alone is the owner's code. What the rule reads of any other is Json.fields.
             var command = rules.bus.command(event);
             if (command != null && ua.zentix.almighty.feed.TypedCommand.readable(command.source(), command.text()) == null) return Fired.SKIPPED;
         }
-        JsonObject f = fields;
-        if (!spec.decl().when().isEmpty() || !spec.decl().files().isEmpty()) {
-            if (f == null) f = event == null ? new JsonObject() : Json.fields(event);
-            boolean sees = false;
-            String unread = null, brief = null;
-            try {
-                sees = sees(f);
-            } catch (RpcException | Declarative.Unsafe | RuntimeException e) {
-                unread = String.valueOf(e.getMessage());
-                brief = quotes(e);
+        JsonObject seen = null;
+        String unread = null, brief = null;
+        try {
+            seen = event != null ? seen(event) : sees(fields) ? fields : null;
+        } catch (RpcException | Declarative.Unsafe | RuntimeException e) {
+            unread = String.valueOf(e.getMessage());
+            brief = quotes(e);
+        }
+        if (seen == null) {
+            if (asked) time.charge(start, false);
+            asked = true;
+            if (unread != null) {
+                delivery = deliveredTo = nobody = null;
+                failure = unread;
+                lastRun = tick;
+                error(unread, brief, 0, false, tick);
             }
-            if (!sees) {
-                if (asked) time.charge(start, false);
-                asked = true;
-                if (unread != null) {
-                    delivery = deliveredTo = nobody = null;
-                    failure = unread;
-                    lastRun = tick;
-                    error(unread, brief, 0, false, tick);
-                }
-                if (off == null) overBudget(tick);
-                return unread == null ? Fired.SKIPPED : fired(false);
-            }
+            if (off == null) overBudget(tick);
+            return unread == null ? Fired.SKIPPED : fired(false);
         }
         lastRun = tick;
-        JsonObject args = f != null ? f : event != null && spec.decl().needsFields() ? Json.fields(event) : f;
+        JsonObject args = seen;
         CompletableFuture<?> waits = waits(args);
         boolean ok = run(event, args, line, tick, waits == null ? Part.ALL : Part.NOW, start);
         fired++;
@@ -183,14 +181,30 @@ final class Rule {
     }
 
     /**
+     * A loader event's fields when {@code when} holds for it, else null. An event may come many times a tick and mostly about
+     * something else, so the conditions are asked of the properties they name, and the rest is read only for a fire that
+     * fills something from it.
+     */
+    private JsonObject seen(Object event) throws RpcException, Declarative.Unsafe {
+        Declarative.Decl d = spec.decl();
+        JsonObject f = d.asked().isEmpty() ? new JsonObject() : Json.fields(event, d::asks);
+        if (!Declarative.matches(d.whenEvent(), f)) return null;
+        if (d.fills()) f = Json.fields(event);
+        return filesHold(f) ? f : null;
+    }
+
+    /**
      * Whether {@code when} holds for {@code f}, the event's fields, to which the rule's files are added as {@code files}. They
      * are read only once the conditions on the event itself hold: a rule on a frequent event reads for those it is about,
      * and at most once a second, however many of them come ({@link #files}).
      */
     boolean sees(JsonObject f) throws RpcException, Declarative.Unsafe {
+        return Declarative.matches(spec.decl().whenEvent(), f) && filesHold(f);
+    }
+
+    private boolean filesHold(JsonObject f) throws RpcException, Declarative.Unsafe {
         Declarative.Decl d = spec.decl();
-        if (d.files().isEmpty()) return Declarative.matches(d.when(), f);
-        if (!Declarative.matches(d.whenOf(false), f)) return false;
+        if (d.files().isEmpty()) return true;
         Map<String, String> paths = new java.util.LinkedHashMap<>();
         for (var e : d.files().entrySet()) paths.put(e.getKey(), Declarative.fill(e.getValue(), f, true));
         Files files = this.files.get(paths);
@@ -249,7 +263,7 @@ final class Rule {
             return new Files(null, false, e, names, version, policy, tick);
         }
         whole.add(Declarative.FILES, read);
-        return new Files(whole, Declarative.matches(spec.decl().whenOf(true), whole), null, names, version, policy, tick);
+        return new Files(whole, Declarative.matches(spec.decl().whenFiles(), whole), null, names, version, policy, tick);
     }
 
     /** The {@link #error} brief of a failed {@link #sees}: a refusal and an unsafe field name only plain names, any other error may quote what a file holds. */
@@ -274,7 +288,7 @@ final class Rule {
             time.window(tick);
             TimeBudget.Start start = TimeBudget.Start.now();
             try {
-                if (sees(Json.fields(event)) && rules.guard.cancel(spec.creator(), event) == null) rules.bus.cancel(event);
+                if (seen(event) != null && rules.guard.cancel(spec.creator(), event) == null) rules.bus.cancel(event);
             } catch (RpcException | Declarative.Unsafe | RuntimeException e) {
                 error(e.getMessage(), quotes(e), 0, false, tick);
             }
@@ -317,11 +331,11 @@ final class Rule {
     /** {@code part} of the fire's actions, recorded into the rule's journal change and timed from {@code start}. */
     private boolean run(Object event, JsonObject args, Rules.Line line, long tick, Part part, TimeBudget.Start start) {
         running = true;
-        // The first run links Groovy's calls (5-80 ms), however often the condition was asked before it.
+        // The first run links Groovy's calls, however often the condition was asked before it.
         timed = !ran.add(part);
         delivery = deliveredTo = nobody = failure = null;
         try {
-            // Every fire records into the rule's journal change (E3.5): a script's writes are undoable too.
+            // Every fire records into the rule's journal change: a script's writes are undoable too.
             return rules.guard.recorded(spec.creator(), label(), () -> act(event, args, line, tick, part));
         } finally {
             running = false;
@@ -358,7 +372,7 @@ final class Rule {
     /** Whether a pause holds the rule now. */
     private boolean paused() {
         Declarative.Creator creator = spec.creator();
-        // Pause of all (hard rule 2, E0.8): scripts stop, and so does every rule an agent made, an owner-floor agent's
+        // Pause of all: scripts stop, and so does every rule an agent made, an owner-floor agent's
         // too; only the console's, internal and the owner's file rules (no agent) keep running.
         if (rules.paused.getAsBoolean() && (spec.scripts() || creator.agent() != null)) return true;
         // One agent paused: its rules stop too (the console's and internal rules have no agent).
@@ -370,7 +384,7 @@ final class Rule {
     /** Whether the creator (not the owner) still has the rights for this rule; the rule is held while they do not. */
     private boolean mayStill(long tick) {
         Declarative.Creator creator = spec.creator();
-        // Lost rights hold the rule (06.12 P1): it waits, told once, and goes on when they come back or someone
+        // Lost rights hold the rule: it waits, told once, and goes on when they come back or someone
         // adopts it; a refusal of what it ran (sticky) waits for a change of the policy or roles first.
         String lost = creatorLacks(tick);
         if (lost != null) {
@@ -529,7 +543,7 @@ final class Rule {
         d.addProperty("reason", reason);
         post("system", "rule.off", d);
         // Bookkeeping, not the act of the call that happened to make it fire: history, no change pointer and no rule
-        // action recorded (E4.3, E5.2), so undoing that call never brings an ended rule back.
+        // action recorded, so undoing that call never brings an ended rule back.
         if (spec.persist()) rules.save();
     }
 
@@ -647,15 +661,15 @@ final class Rule {
         return out;
     }
 
-    /** A script action (E5.1), with the bots it drives; false after a failed run (reported). */
+    /** A script action, with the bots it drives; false after a failed run (reported). */
     private boolean script(Scripts.Compiled script, Object event, JsonObject fields, long tick) {
         // Do not retain a departed bot (a new login is a different object) until the rule ends.
         driven.removeIf(b -> !b.online());
         Set<Bot> outer = Bot.driving(driven);
         Scripts.Result r;
         try {
-            Object e = event instanceof JsonObject o ? new com.google.gson.Gson().fromJson(Words.shown(o), Map.class) : event;
-            Object files = spec.decl().files().isEmpty() ? Map.of() : new com.google.gson.Gson().fromJson(fields.get(Declarative.FILES), Map.class);
+            Object e = event instanceof JsonObject o ? Json.toJava(Words.shown(o)) : event;
+            Object files = spec.decl().files().isEmpty() ? Map.of() : Json.toJava(fields.get(Declarative.FILES));
             r = Scripts.run(script, Map.of("event", e == null ? Map.of() : e, "server", rules.server, "gm", api, "state", rules.state, "rule", id,
                     Declarative.FILES, files));
         } finally {
@@ -768,7 +782,7 @@ final class Rule {
     }
 
     /**
-     * Adopted (06.12 P1, {@code /gm adopt}): it acts as {@code creator} from now on, in the scope it joined, when the new
+     * Adopted ({@code /gm adopt}): it acts as {@code creator} from now on, in the scope it joined, when the new
      * creator holds what it needs (the same check as at each fire); else it stays as it was and the answer says why.
      */
     String adopt(Declarative.Creator creator) {
@@ -829,7 +843,7 @@ final class Rule {
         return stopped;
     }
 
-    /** An event of this rule on {@code stream}, its source the rule (C3). */
+    /** An event of this rule on {@code stream}, its source the rule. */
     void post(String stream, String type, JsonObject d) {
         rules.streams.append(stream, ua.zentix.almighty.stream.Streams.Source.rule(label()), ua.zentix.almighty.GmServer.typed(type, d));
     }
@@ -844,7 +858,7 @@ final class Rule {
 
     /** Its name, else {@code #id}. */
     String label() {
-        return spec.name() != null ? spec.name() : "#" + id;
+        return label;
     }
 
     /** {@code then} with each script action's code replaced by {@code true}. */
@@ -874,7 +888,7 @@ final class Rule {
     }
 
     /**
-     * The rule as its creator and admins see it. {@code detail} (07.12b B: three searches of the disk for a turned-off
+     * The rule as its creator and admins see it. {@code detail} (three searches of the disk for a turned-off
      * rule's text) adds its script text: a top-level {@code script} as written, and each {@code {script}} of
      * {@code then} with its code; without it {@code script} is whether one runs and {@code then} shows {@code script:
      * true} in place of each body.

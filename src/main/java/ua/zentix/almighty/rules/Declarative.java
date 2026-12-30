@@ -14,7 +14,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Declarative rules (plan 4.12, gm-sessions WP4): conditions on an event's fields ({@code when}) and actions in order
+ * Declarative rules: conditions on an event's fields ({@code when}) and actions in order
  * ({@code then}). A loader event's fields are those of {@code Json.fields(event)}; a stream event's are the event itself
  * (with the bindings of its {@code on} pattern); a path is dotted ({@code entity.name}, {@code pos.1}).
  * <ul>
@@ -43,6 +43,7 @@ public final class Declarative {
     public static final String CLIENT = "client/";
     private static final Pattern FIELD = Pattern.compile("\\{([A-Za-z0-9_.]{1,64})}");
     private static final Pattern SAFE = Pattern.compile("[A-Za-z0-9_:.\\-]{1,64}");
+    private static final Pattern INDEX = Pattern.compile("\\d{1,3}");
     private static final Set<String> OPS = Set.of("ne", "lt", "gt", "in", "contains", "exists");
     private static final String THEN = "then: \"cancel\", {\"command\": text}, {\"script\": groovy}, {\"say\": [deliveries]},"
             + " {\"deliver\": \"mind/<name>\", \"note\": text}, {\"file\": {\"path\": p, \"set\" or \"append\": text}}";
@@ -63,7 +64,7 @@ public final class Declarative {
             return new Creator(agent, player, name, scope);
         }
 
-        /** The mind that made it (gm-sessions WP3: its scope's root is {@code mind:<m>}), or null. */
+        /** The mind that made it (its scope's root is {@code mind:<m>}), or null. */
         public String mind() {
             return ua.zentix.almighty.scope.ScopePaths.mind(scope);
         }
@@ -108,14 +109,20 @@ public final class Declarative {
         }
     }
 
-    /** {@code files}: what a fire reads, the name it goes by ({@code {files.<name>}}) and its path. */
-    public record Decl(JsonObject when, List<Action> then, java.util.Map<String, String> files, JsonObject whenEvent, JsonObject whenFiles) {
+    /**
+     * {@code files}: what a fire reads, the name it goes by ({@code {files.<name>}}) and its path. Told once, for every fire:
+     * {@code whenEvent} and {@code whenFiles}, the conditions on the event and on what its files hold; {@code kinds}, the
+     * kinds of its actions; {@code asked}, the event's properties its conditions name.
+     */
+    public record Decl(JsonObject when, List<Action> then, java.util.Map<String, String> files, JsonObject whenEvent, JsonObject whenFiles,
+                       Set<String> kinds, Set<String> asked) {
         Decl(JsonObject when, List<Action> then, java.util.Map<String, String> files) {
-            this(when, then, files, part(when, false), part(when, true));
+            this(when, then, files, part(when, false), part(when, true), then.stream().map(Action::kind).collect(java.util.stream.Collectors.toUnmodifiableSet()),
+                    part(when, false).keySet().stream().map(p -> p.split("\\.", 2)[0]).collect(java.util.stream.Collectors.toUnmodifiableSet()));
         }
 
         Decl with(List<Action> actions) {
-            return new Decl(when, actions, files, whenEvent, whenFiles);
+            return new Decl(when, actions, files, whenEvent, whenFiles, kinds, asked);
         }
 
         private static JsonObject part(JsonObject when, boolean ofFiles) {
@@ -124,18 +131,18 @@ public final class Declarative {
             return out;
         }
 
-        /** The conditions on what its files hold, or those on the event. */
-        JsonObject whenOf(boolean ofFiles) {
-            return ofFiles ? whenFiles : whenEvent;
+        /** Whether its conditions ask for this property of an event ({@code untrusted} is told of all of them). */
+        boolean asks(String property) {
+            return asked.contains(property) || asked.contains(ua.zentix.almighty.stream.Words.UNTRUSTED);
         }
 
         public boolean cancels() {
-            return then.stream().anyMatch(a -> a.kind.equals("cancel"));
+            return kinds.contains("cancel");
         }
 
         /** Whether it does nothing but stop what it is about: a guard, which stays on ({@code Rule#overBudget}). */
         public boolean guards() {
-            return then.stream().allMatch(a -> a.kind.equals("cancel"));
+            return kinds.equals(Set.of("cancel"));
         }
 
         /** Whether a say hands on what a file holds. */
@@ -161,11 +168,11 @@ public final class Declarative {
         }
 
         public boolean commands() {
-            return then.stream().anyMatch(a -> a.kind.equals("command"));
+            return kinds.contains("command");
         }
 
         /**
-         * G78: an action that hands its creator where a player is or what they hold: a say, a file's text or a command
+         * An action that hands its creator where a player is or what they hold: a say, a file's text or a command
          * filled from fields beyond who it is (a name, UUID, id or type: what every player sees in the tab list), or a
          * deliver (it hands the mind the whole event). A say sent to the event's own player (a {@code to} that is a
          * field) tells that player only about themself.
@@ -192,20 +199,25 @@ public final class Declarative {
             return false;
         }
 
-        /** Whether a script runs as one of the actions (E5.1). */
+        /** Whether a script runs as one of the actions. */
         public boolean scripts() {
-            return then.stream().anyMatch(a -> a.kind.equals("script"));
+            return kinds.contains("script");
         }
 
-        /** Whether a fire needs the event's fields: conditions, or an action that reads them (not a script alone). */
-        public boolean needsFields() {
-            return !when.isEmpty() || !files.isEmpty() || then.stream().anyMatch(a -> !a.kind.equals("script"));
+        /** Whether the rule is the owner's code alone, which reads the event itself. */
+        boolean codeAlone() {
+            return when.isEmpty() && files.isEmpty() && kinds.equals(Set.of("script"));
+        }
+
+        /** Whether something a fire does is filled from the event's fields: a file's path, or any action but a cancel and a script. */
+        boolean fills() {
+            return !files.isEmpty() || !Set.of("cancel", "script").containsAll(kinds);
         }
     }
 
     /**
      * Whether a delivery speaks to everyone: anything but a chat line to the creator player themself, or a note to a
-     * mind (G133: by who it reaches; a note to a mind is {@code speak.reply}'s, as in {@code say}). Deliberately not
+     * mind (a note to a mind is {@code speak.reply}'s, as in {@code say}). Deliberately not
      * {@code MethodNodes.replyToRequester}, which also counts an actionbar line to the requester as a private reply:
      * that reads one call's parameters, this a rule's stored action that speaks at every matching event, and a creator's
      * rule saying to their own actionbar has needed {@code speak.all} since rules were bound to their creator (#58).
@@ -388,7 +400,7 @@ public final class Declarative {
     }
 
     /**
-     * Whether a rule's file path lands under people's grants (WP8): a rule writing as the server could forge consent.
+     * Whether a rule's file path lands under people's grants: a rule writing as the server could forge consent.
      * Checked on the path as given (add) and as filled (each fire, {@code RuleActions#file}).
      */
     public static boolean grants(String path) {
@@ -416,7 +428,7 @@ public final class Declarative {
         for (String part : path.split("\\.")) {
             if (at == null) return null;
             if (at.isJsonObject()) at = at.getAsJsonObject().get(part);
-            else if (at.isJsonArray() && part.matches("\\d{1,3}") && Integer.parseInt(part) < at.getAsJsonArray().size()) {
+            else if (at.isJsonArray() && INDEX.matcher(part).matches() && Integer.parseInt(part) < at.getAsJsonArray().size()) {
                 at = at.getAsJsonArray().get(Integer.parseInt(part));
             } else return null;
         }
@@ -542,7 +554,7 @@ public final class Declarative {
         return template != null && FIELD.matcher(template).find();
     }
 
-    /** Field names that say who, not where or with what (G78). */
+    /** Field names that say who, not where or with what. */
     private static final java.util.Set<String> WHO = java.util.Set.of("name", "uuid", "id", "type", "player", "entity", "from", "p");
 
     /**

@@ -239,7 +239,7 @@ A rule's script runs on the server thread, inside its per-fire budget. Its varia
 
 | Name | What it is |
 |---|---|
-| `event` | The event: a loader event object, or a stream event's fields as a map |
+| `event` | The event: a loader event object, or a stream event's fields as a map (a whole number stays whole: `5`, not `5.0`) |
 | `rule` | The rule's id |
 | `files` | What the files in the rule's `files` hold, by name |
 | `state` | A map shared by all rules until the server stops (lasting state belongs in files) |

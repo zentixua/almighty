@@ -28,7 +28,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * GM rules (gm-sessions WP4): the one reactive mechanism. A rule reacts to a stream event (C3), a loader event, a time
+ * GM rules: the one reactive mechanism. A rule reacts to a stream event, a loader event, a time
  * or every n ticks ({@link Trigger}), tests {@code when} on the event's fields and runs {@code then} in order
  * ({@link Declarative}) as its creator, re-checked at every fire ({@link Guard}). Loader events fire in their own
  * tick; stream events fire on the server thread in the tick after their append ({@link #tick}); times and tick
@@ -86,7 +86,7 @@ public final class Rules {
     /** While true (the owner paused every agent), rules with a script or an agent creator do not run: the red button stops autopilots too. */
     java.util.function.BooleanSupplier paused = () -> false;
     Guard guard = Guard.OPEN;
-    /** Work held for lost rights (06.12 P1), shared with the jobs; the server sets its own (notices). */
+    /** Work held for lost rights, shared with the jobs; the server sets its own (notices). */
     ua.zentix.almighty.scope.Held held = new ua.zentix.almighty.scope.Held();
 
     public void held(ua.zentix.almighty.scope.Held held) {
@@ -106,7 +106,7 @@ public final class Rules {
         this.clockMillis = clockMillis;
     }
 
-    /** Where rule actions are recorded for undo (E5.2): the server's own rules only, never a test's copy. */
+    /** Where rule actions are recorded for undo: the server's own rules only, never a test's copy. */
     public void undoLog(RuleUndo undoLog) {
         this.undoLog = undoLog;
     }
@@ -183,7 +183,7 @@ public final class Rules {
     }
 
     /**
-     * {@code /gm adopt} (06.12 P1): the held rules in {@code path} and below act as {@code person} from now on, each
+     * {@code /gm adopt}: the held rules in {@code path} and below act as {@code person} from now on, each
      * only if they hold what it needs. Server thread. {@code adopted}: labels; {@code refused}: label and why.
      */
     public JsonObject adopt(String path, String agentOf, UUID person, String name) {
@@ -232,7 +232,7 @@ public final class Rules {
     }
 
     /**
-     * Declares each rules.json as the server's live document (E4.3): an undo of a change that wrote it ({@code undo
+     * Declares each rules.json as the server's live document: an undo of a change that wrote it ({@code undo
      * {change}}) re-creates the persisted rules from the restored file, on the server thread. Called by the server for
      * its own rules only: another instance on the same file (a test's copy) must not take the reload over.
      */
@@ -336,7 +336,7 @@ public final class Rules {
         }
 
         /**
-         * Whether fires hand on where players are (G78: a deliver, or a filled say, command or file beyond who): only for
+         * Whether fires hand on where players are (a deliver, or a filled say, command or file beyond who): only for
          * events that carry other players' places (a loader event, {@code game/*}, {@code chat}); people's own lines
          * and the other streams are filtered by who may read them ({@link Guard#reads}).
          */
@@ -369,7 +369,7 @@ public final class Rules {
         }
     }
 
-    /** TTL of a rule made below owner (plan 4.12): at most the owner's default, 7 days (E2.8, [defaults] rule_ttl_days_below_owner). */
+    /** TTL of a rule made below owner: at most the owner's default, 7 days ([defaults] rule_ttl_days_below_owner). */
     static long ttlMaxMs() {
         return ua.zentix.almighty.policy.Policy.Defaults.live().ruleTtlMs();
     }
@@ -416,7 +416,7 @@ public final class Rules {
         if (!saved && trigger instanceof Trigger.Clock c && c.schedule().once() && c.schedule().first(now) < now - Schedule.GRACE_MS) {
             throw RpcException.badRequest("on: " + params.get("on").getAsString() + " is in the past");
         }
-        // One rule lever (E5.1, ADR-5): a script is an action of the declarative rule ({"script": code} in then); the
+        // One rule lever: a script is an action of the declarative rule ({"script": code} in then); the
         // top-level script runs alone, or last after then.
         JsonElement then = a.raw().get("then");
         if (a.has("script")) {
@@ -441,13 +441,13 @@ public final class Rules {
         if (creator.agent() != null || creator.scope() != null) params.add("creator", creator.json());
         if (expires > 0) params.addProperty("expires", expires);
         String name = a.string("name", null);
-        // A plain token (G22 review): the name reaches players inside the server's own lines (a cancel, whoami, /gm who),
+        // A plain token: the name reaches players inside the server's own lines (a cancel, whoami, /gm who),
         // so it may never carry a line break, a format code or anything that could pose as the server's voice.
         if (name != null && !name.matches("[A-Za-z0-9_.:-]{1,64}")) throw RpcException.badRequest("name: 1 to 64 letters, digits, _ . : -");
         int every = a.integer("every", 0, 0, 72_000);
         long limit = a.longValue("limit", 0, 0, 1_000_000_000L);
         int priority = a.integer("priority", 0, -MAX_PRIORITY, MAX_PRIORITY);
-        // Below owner (plan 4.11) a rule holds the tick no longer than a script may: 20 x budget_ms within 50 ms.
+        // Below owner a rule holds the tick no longer than a script may: 20 x budget_ms within 50 ms.
         double budget = a.number("budget_ms", 5, 0.1, 1000);
         if (!owner) budget = Math.min(budget, ua.zentix.almighty.policy.Policy.Defaults.live().ruleBudgetMsBelowOwner());
         String file = a.string("file", null);
@@ -542,7 +542,7 @@ public final class Rules {
         int maxRules = ua.zentix.almighty.policy.Policy.Defaults.live().maxRules();
         if (old == null && rules.size() >= maxRules) {
             spec.close();
-            // An owner default (policy.toml [defaults] max_rules): a 429 limit, so the refusal names who can raise it (G56).
+            // An owner default (policy.toml [defaults] max_rules): a 429 limit, so the refusal names who can raise it.
             throw new RpcException(429, "limit", "Already " + maxRules + " rules on the server ([defaults] max_rules): remove unused ones (rule remove)")
                     .detail("limit", new com.google.gson.JsonPrimitive(maxRules))
                     .detail("used", new com.google.gson.JsonPrimitive(rules.size()));
@@ -626,7 +626,7 @@ public final class Rules {
     enum Back { DONE, GONE, CHANGED }
 
     /**
-     * Undo of an add (E5.2, server thread): removes rule {@code id} (this run) or the rule named {@code name} while it
+     * Undo of an add (server thread): removes rule {@code id} (this run) or the rule named {@code name} while it
      * holds exactly {@code spec}; gone already is no conflict, a same-named rule with another spec is.
      */
     Back takeBack(long id, String name, JsonObject spec) {
@@ -641,7 +641,7 @@ public final class Rules {
     }
 
     /**
-     * Undo of a remove (E5.2, server thread): adds the rule back from its saved spec, with its own creator and expiry
+     * Undo of a remove (server thread): adds the rule back from its saved spec, with its own creator and expiry
      * (parsed as a saved rule). Null when it is back, else why not: its name is taken, it expired, or it no longer
      * parses here (scripts off, an event gone).
      */
@@ -674,7 +674,7 @@ public final class Rules {
     }
 
     /**
-     * Undo of the removal of a saved rule that did not load (E5.2): it goes back to the unloaded list as it was (an
+     * Undo of the removal of a saved rule that did not load: it goes back to the unloaded list as it was (an
      * imported rule's never-run marker included), never live. Null when it is back, else why not.
      */
     String putBackUnloaded(JsonObject entry) {
@@ -706,7 +706,7 @@ public final class Rules {
     }
 
     /**
-     * G22 (principle 7): the live rules whose actions cancel an event, as {@code [rule, event, creator]}: what can stop a
+     * The live rules whose actions cancel an event, as {@code [rule, event, creator]}: what can stop a
      * player here, for {@code /almighty whoami}. A script rule that cancels by its own code is not known here. Server thread.
      */
     public List<String[]> cancelling() {
@@ -751,7 +751,7 @@ public final class Rules {
     // ---- people's lines ----------------------------------------------------------------------------------------
 
     /**
-     * A person's line as a claiming rule hands it on (C4): who, the line's seq on {@code player/<p>}, its ticket, text,
+     * A person's line as a claiming rule hands it on: who, the line's seq on {@code player/<p>}, its ticket, text,
      * how it came ({@code via}) and where they stood.
      */
     public record Line(UUID person, String name, long seq, String ticket, String text, String via, JsonObject where) {}
@@ -800,9 +800,13 @@ public final class Rules {
         return n;
     }
 
-    /** The fields a rule on a stream sees: the event (a copy), the pattern's bindings, and {@code from} on a person's line. */
+    /**
+     * The fields a rule on a stream sees: the event's, the pattern's bindings, and {@code from} on a person's line. An object of
+     * its own, but what the fields hold is the stream's: a fire copies what it changes.
+     */
     static JsonObject fields(JsonObject event, Map<String, String> bindings) {
-        JsonObject f = event.deepCopy();
+        JsonObject f = new JsonObject();
+        event.entrySet().forEach(e -> f.add(e.getKey(), e.getValue()));
         bindings.forEach((k, v) -> {
             if (!f.has(k)) f.addProperty(k, v);
         });
@@ -840,7 +844,7 @@ public final class Rules {
     }
 
     /**
-     * The one taker of a person's line (exactly-one-taker invariant, gm-sessions WP4): the claiming rules matching
+     * The one taker of a person's line (exactly one): the claiming rules matching
      * {@code stream} in order ({@link #claimers}); the first whose {@code when} holds and whose actions all succeed
      * takes it, its deliver handing the line on with the person's ticket. A claimer whose actions fail passes it to the
      * next, also when it first had to wait for a name. Nobody: {@link Taken#rule} null, and the caller tells the person.
@@ -903,7 +907,7 @@ public final class Rules {
     }
 
     /**
-     * A person left a game or mind ({@code /gm leave}, WP8's {@code Grants.onLeave}): every claiming rule made in
+     * A person left a game or mind ({@code /gm leave}, {@code Grants.onLeave}): every claiming rule made in
      * {@code target} (a scope path) or below it no longer takes their lines, as if they had taken them back
      * ({@link #release}); rules made elsewhere and other people's lines stay. Repeated calls change nothing more.
      * Returns how many rules let go. Server thread.
@@ -958,11 +962,12 @@ public final class Rules {
         boolean line = stream.startsWith("player/");
         JsonObject source = e.getAsJsonObject("source");
         String rule = "rule".equals(source.get("kind").getAsString()) ? source.get("name").getAsString() : null;
+        List<String> names = Trigger.Stream.names(e);
         for (Rule r : List.copyOf(ordered)) {
             if (r.off != null || !(r.spec.trigger() instanceof Trigger.Stream s) || line && r.spec.claim()) continue;
             // A rule never hears what it said itself (its rule.error, its line): no loop through its own output.
             if (r.label().equals(rule) || !rules.containsKey(r.id)) continue;
-            Map<String, String> b = s.match(e);
+            Map<String, String> b = s.match(names);
             if (b == null) continue;
             r.fire(null, fields(e, b), null, null);
         }
@@ -1020,7 +1025,7 @@ public final class Rules {
                     if (servers && e.isJsonObject() && byName(ua.zentix.almighty.platform.JsonFields.string(e.getAsJsonObject(), "name")) != null) {
                         throw new IllegalStateException(OWN_HERE);
                     }
-                    // Imported from another server whose creator agent has no token here (E4.4): kept, never run.
+                    // Imported from another server whose creator agent has no token here: kept, never run.
                     if (e.isJsonObject() && e.getAsJsonObject().get("unloaded") instanceof com.google.gson.JsonPrimitive why) {
                         throw new IllegalStateException(why.getAsString());
                     }
@@ -1132,7 +1137,7 @@ public final class Rules {
         root.add("rules", list);
         String text = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
         // Through the folder's document store (atomic, history kept), but without a file pointer: rules are lever state,
-        // undone by the action's inverse (RuleUndo, ADR-5), so restoring the file too would undo twice.
+        // undone by the action's inverse (RuleUndo), so restoring the file too would undo twice.
         ua.zentix.almighty.documents.DocumentStore.unrecorded(() -> {
             try {
                 ua.zentix.almighty.documents.DocumentStore.at(store.toAbsolutePath().getParent()).save(store.getFileName().toString(), text);

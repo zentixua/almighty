@@ -188,6 +188,14 @@ actions carry event fields beyond who (a place, a dimension, what they hold; G78
 `deliver`'s note always, a `say`'s text unless sent to the event's own person, a command or file template) needs
 `observe.players`, checked at add and at each fire.
 
+**What a fire costs.** An event may come hundreds of times a tick and mostly about something no rule asks for, so a rule reads of a
+loader event only the properties its `when` names (`Rule.seen`, `Json.fields(event, asked)`, `Decl.asked`), and the rest once the
+conditions hold and an action fills something from it; a stream rule sees the stream's own values, never a deep copy. A script's
+compiler makes Groovy's classic call sites, not the `invokedynamic` ones (`Scripts.parse`): those settle after thousands of calls
+each and ran the same rule 7 times slower until then. What Groovy reads of a script's classes before their first call is read
+where it is compiled, a bridge thread, so the server thread is spared most of a first run. Measured with 100 rules about
+something else, 1.21.1: a loader event 200 → 55 microseconds, a stream event 124 → 54.
+
 Declarative rules (`rules/Declarative`, plan 4.12; node `almighty.rules`, builder): `when` (conditions on the
 event's fields: equal, `ne`, `lt`, `gt`, `in`, `contains`, `exists`; a stream rule's fields are the event, its
 bindings and `from` on a person's line) and `then` (`cancel` for loader events, `{command}`, `{script}`,
@@ -248,13 +256,14 @@ server thread. Disabling stops bots its script controlled (`act`, `send`) at the
 programs removed, keys released (`bot_stopped`, `bots_stopped` in `rule.off`). Otherwise a disabled autopilot's
 controls would stay held (nose-down control → aircraft into the sea). `limit` removes the rule permanently
 (does not stop bots: a planned end). Emergency switch: `scripts.enabled` in `config/almighty-common.toml`.
-Own work is the thread's CPU time (`work/CpuTime`), not the wall clock, which also counts a garbage collection or the
+Own work is the thread's CPU time (`work/CpuTime`, asked of the system at most every 20 microseconds: asking cost more than a rule about something else), not the wall clock, which also counts a garbage collection or the
 thread waiting for a core: one such pause used to switch a rule off. What a fire held beyond its CPU time is a wait of its
 own or such a pause, which the JVM does not tell apart for every kind of wait; a wait repeats and a pause does not, so
 `TimeBudget` turns the rule off only when it repeats. Open: a script that waits only in some of its own runs, less than
 once in 10 seconds. Own work turns it off at the third overrun (`TimeBudget.OVERRUNS`; within one window each further budget taken is one), never given back; what stays
 on past its budget (an owner's file, a guard) says `rule.slow` from that same overrun, and the window keeps its sum for `wholeTicks`: code that runs for the
-first time links Groovy's calls and loads classes on the rule's thread, 5–80 ms and more, and does so with each new way through the
+first time links Groovy's calls and loads classes on the rule's thread, about a millisecond for a script and tens of them when it is the first to
+touch a game class (Groovy reads all its methods), and does so with each new way through the
 script, so leaving the first run untimed was not enough (a rule turned off with 102 ms after two fires); the first run of its actions stays
 untimed, however often its condition was asked before. The deadline of one run (`Scripts.Deadline`: rules and `gm.sync` blocks) asks for CPU time once the wall
 clock passes it: a run that did not compute that long goes on until it has, for at most one deadline more by the

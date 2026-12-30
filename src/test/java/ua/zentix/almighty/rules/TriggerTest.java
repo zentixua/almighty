@@ -37,16 +37,16 @@ class TriggerTest {
     @Test
     void streamsAndBindings() throws Exception {
         Trigger.Stream p = assertInstanceOf(Trigger.Stream.class, parse("player/{p}"));
-        assertEquals(Map.of("p", "alex"), p.match(event("{\"stream\":\"player/alex\",\"type\":\"line\"}")));
-        assertNull(p.match(event("{\"stream\":\"chat\",\"type\":\"line\"}")));
+        assertEquals(Map.of("p", "alex"), p.match(Trigger.Stream.names(event("{\"stream\":\"player/alex\",\"type\":\"line\"}"))));
+        assertNull(p.match(Trigger.Stream.names(event("{\"stream\":\"chat\",\"type\":\"line\"}"))));
         assertNull(p.person(), "a pattern is no one person's");
         assertTrue(p.lines());
         Trigger.Stream alex = assertInstanceOf(Trigger.Stream.class, parse("player/Alex"));
         assertEquals("alex", alex.person(), "streams are lowercase");
-        assertEquals(Map.of(), alex.match(event("{\"stream\":\"player/alex\",\"type\":\"line\"}")));
-        assertEquals(Map.of(), ((Trigger.Stream) parse("player/*")).match(event("{\"stream\":\"player/bob\",\"type\":\"line\"}")));
-        assertEquals(Map.of("m", "judge"), ((Trigger.Stream) parse("out/{m}")).match(event("{\"stream\":\"out/judge\",\"type\":\"x\"}")));
-        assertEquals(Map.of(), ((Trigger.Stream) parse("file/arena/*")).match(event("{\"stream\":\"file/arena/score.json\",\"type\":\"changed\"}")));
+        assertEquals(Map.of(), alex.match(Trigger.Stream.names(event("{\"stream\":\"player/alex\",\"type\":\"line\"}"))));
+        assertEquals(Map.of(), ((Trigger.Stream) parse("player/*")).match(Trigger.Stream.names(event("{\"stream\":\"player/bob\",\"type\":\"line\"}"))));
+        assertEquals(Map.of("m", "judge"), ((Trigger.Stream) parse("out/{m}")).match(Trigger.Stream.names(event("{\"stream\":\"out/judge\",\"type\":\"x\"}"))));
+        assertEquals(Map.of(), ((Trigger.Stream) parse("file/arena/*")).match(Trigger.Stream.names(event("{\"stream\":\"file/arena/score.json\",\"type\":\"changed\"}"))));
         assertThrows(RpcException.class, () -> parse("player/x{p}"), "a binding is a whole part");
         assertThrows(RpcException.class, () -> parse("player//x"), "an empty part");
     }
@@ -54,12 +54,12 @@ class TriggerTest {
     @Test
     void flatStreamsMatchTheirTypes() throws Exception {
         // system/<kind> and game/<type>-like names on a flat stream match its event's type; server/restart is the server's start.
-        assertEquals(Map.of(), ((Trigger.Stream) parse("system/rule.off")).match(event("{\"stream\":\"system\",\"type\":\"rule.off\"}")));
-        assertNull(((Trigger.Stream) parse("system/rule.off")).match(event("{\"stream\":\"system\",\"type\":\"pause\"}")));
-        assertEquals(Map.of(), ((Trigger.Stream) parse("system")).match(event("{\"stream\":\"system\",\"type\":\"pause\"}")));
+        assertEquals(Map.of(), ((Trigger.Stream) parse("system/rule.off")).match(Trigger.Stream.names(event("{\"stream\":\"system\",\"type\":\"rule.off\"}"))));
+        assertNull(((Trigger.Stream) parse("system/rule.off")).match(Trigger.Stream.names(event("{\"stream\":\"system\",\"type\":\"pause\"}"))));
+        assertEquals(Map.of(), ((Trigger.Stream) parse("system")).match(Trigger.Stream.names(event("{\"stream\":\"system\",\"type\":\"pause\"}"))));
         Trigger.Stream restart = (Trigger.Stream) parse("server/restart");
-        assertEquals(Map.of(), restart.match(event("{\"stream\":\"server\",\"type\":\"start\",\"down_since\":1}")));
-        assertNull(restart.match(event("{\"stream\":\"server\",\"type\":\"stop\"}")));
+        assertEquals(Map.of(), restart.match(Trigger.Stream.names(event("{\"stream\":\"server\",\"type\":\"start\",\"down_since\":1}"))));
+        assertNull(restart.match(Trigger.Stream.names(event("{\"stream\":\"server\",\"type\":\"stop\"}"))));
     }
 
     @Test

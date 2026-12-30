@@ -172,11 +172,10 @@ final class GuardTest {
         assertFalse(Guard.held());
     }
 
-    /** Left in the game's own list, an address of a program is refused when the game goes there by itself. */
     /** A host that was only looked up, or listened on, is not one gone to: neither is another port of one gone to. */
     @Test
     void aPlaceIsKnownWithItsPort() throws Throwable {
-        try (ServerSocket own = new ServerSocket(0, 5, InetAddress.getLoopbackAddress()); ServerSocket other = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+        try (ServerSocket own = new ServerSocket(0); ServerSocket other = new ServerSocket(0)) {
             InetAddress here = (InetAddress) call("lookUp", "localhost");
             call("connect", here, own.getLocalPort());
             Words.add("localhost:" + other.getLocalPort());
@@ -186,7 +185,41 @@ final class GuardTest {
         }
     }
 
-    /** From 26.4 on the game opens a link by SDL, no longer by a process: the same question. */
+    /** The server the player joined may stand in any program's text: a mod's voice still goes to its other port. Not so at home. */
+    @Test
+    void aProgramThatNamesTheServerStopsNoModsTraffic() throws Exception {
+        InetAddress far = InetAddress.getByAddress("play.example.com", new byte[]{93, 5, 5, 5}), near = InetAddress.getByAddress("box.example.com", new byte[]{10, 0, 0, 7});
+        Thread joins = new Thread(() -> {
+            for (InetAddress a : new InetAddress[]{far, near}) Words.check("network", "Bootstrap.connect", new Object[]{a, 25565});
+        }, "Server Connector #1");
+        joins.start();
+        joins.join();
+        Words.add("welcome to play.example.com and box.example.com");
+        Words.check("network", "DatagramPacket.<init>", new Object[]{far, 24454});
+        assertThrows(java.net.ConnectException.class, () -> Words.check("network", "DatagramPacket.<init>", new Object[]{near, 24454}));
+        assertThrows(java.net.ConnectException.class, () -> Words.check("network", "Socket.<init>", new Object[]{"box.example.com", 22}));
+    }
+
+    /** A key in a program's window: a refusal ends there, since the game above would end with it; a fault of the game goes on. */
+    @Test
+    void aRefusedKeyDoesNotEndTheGame() {
+        Object window = new Object();
+        Guard.hold();
+        try {
+            Guard.mark(window);
+        } finally {
+            Guard.release();
+        }
+        int entered = Guard.enter(window);
+        assertEquals(1, entered);
+        Throwable refusal = assertThrows(Throwable.class, () -> Guard.out("speech", "words"));
+        Guard.refused(new RuntimeException("Ticking screen", refusal), entered);
+        assertFalse(Guard.held());
+        assertThrows(IllegalStateException.class, () -> Guard.refused(new IllegalStateException("the game's"), Guard.enter(window)));
+        assertFalse(Guard.held());
+    }
+
+    /** From 26.3 on the game opens a link by SDL, no longer by a process: the same question. */
     @Test
     void aLinkOpensAWebPageAndNoFileOfAProgramsWords() {
         String open = "org/lwjgl/sdl/SDLMisc.SDL_OpenURL";
@@ -197,9 +230,11 @@ final class GuardTest {
         assertThrows(java.io.FileNotFoundException.class, () -> Words.check("process", open, new Object[]{"file:///home/me/downloads/evil.desktop"}));
     }
 
+    /** Left in the game's own list, an address of a program is refused when the game goes there by itself. */
     @Test
     void theGameDoesNotGoWhereAProgramSentIt() throws Throwable {
-        try (ServerSocket own = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+        // Not getLoopbackAddress(): NeoForge has Java prefer IPv6, and then it is another one.
+        try (ServerSocket own = new ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))) {
             call("connect", own.getLocalPort());
             Words.add("a list of servers: 127.0.0.1");
             call("connect", own.getLocalPort()); // used before any program came

@@ -4,6 +4,8 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.AccessibleObject;
@@ -163,7 +165,7 @@ final class Door {
                     if (step.isEmpty() || at == null) break;
                     if (at instanceof Options options) lists(options);
                     if (at instanceof String s) at = values.hide(s); // else its letters would pass one by one
-                    if (Reach.secret(at)) at = null;
+                    if (Reach.secret(at) || Typed.secret(at)) at = null;
                     if (at == null) break;
                     boolean isStatic = at instanceof Values.Static, call = step.endsWith("()");
                     Class<?> c = classOf(at);
@@ -185,6 +187,7 @@ final class Door {
     private static Field field(Class<?> c, boolean isStatic, String name) throws NoSuchFieldException {
         String plain = name.startsWith("#") ? name.substring(1) : name;
         Field f = Reach.field(c, isStatic, plain);
+        if (f == null) for (Class<?> k : Reach.family(c)) for (Field own : k.getDeclaredFields()) if (own.getName().equals(plain) && Typed.closed(own)) throw Typed.refusal();
         if (f == null) throw new NoSuchFieldException(c.getName() + " has no " + plain + ", or it is closed" + (isStatic ? "" : "; look(object) lists what it has"));
         return f;
     }
@@ -211,6 +214,8 @@ final class Door {
         }
         if (o instanceof KeyMapping key) binding(key);
         f.set(at, now);
+        if (now instanceof Screen) Guard.mark(now);
+        if (o instanceof EditBox) Guard.typed();
         // What the game writes into the player's settings file: there it must stay the player's own meanwhile.
         if (o instanceof Options || o instanceof KeyMapping) held(Kept.keep(kept, o, f, was, null));
         else changed(new Written(at == null ? null : new WeakReference<>(at), f, was, now));
@@ -251,6 +256,7 @@ final class Door {
 
     /** A call that changes one of the player's settings, whichever way the program came to it. */
     private void settings(Call c) throws ReflectiveOperationException {
+        Typed.check(c.what);
         if (c.on instanceof OptionInstance<?> option && c.what.getName().equals("set")) {
             held(Kept.keep(kept, option, field(OptionInstance.class, false, "value"), option.get(), (Method) c.what));
         } else if (c.on instanceof KeyMapping key && c.what.getName().startsWith("setKey")) {
@@ -360,6 +366,7 @@ final class Door {
             }
         }
         if (best != null) return new Call(on, best, with);
+        if (shut != null && Typed.closed(shut)) throw Typed.refusal();
         if (shut != null) throw new SecurityException(name + " is closed: it leads out of the game or takes an address in memory");
         List<String> had = from.stream().limit(8).map(Object::toString).toList();
         throw new NoSuchMethodException(had.isEmpty() ? name + " is no method there, or it is closed" : name + " takes other values than these " + args.size() + "; there are " + had);

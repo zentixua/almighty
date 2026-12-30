@@ -50,6 +50,8 @@ final class Reach {
             "net\\.minecraft\\.client\\.multiplayer\\.\\w*ProfileKeyPairManager",
             // So are its events: forged on the loader's bus, they would speak to the server's own listeners.
             "net\\.neoforged\\.neoforge\\.event\\.(server\\..*|tick\\.ServerTick.*|ServerChatEvent|CommandEvent|RegisterCommandsEvent|entity\\.player\\.PlayerEvent\\$PlayerLogged.*)",
+            "net\\.fabricmc\\.fabric\\.api\\.(event\\.lifecycle|message|entity\\.event|networking)\\.v1\\.([a-z]+\\.)*(Fabric)?Server(?!bound).*",
+            "net\\.fabricmc\\.fabric\\.api\\.command\\.v2\\.CommandRegistrationCallback",
             // Where the player connects is the player's to choose.
             "net\\.minecraft\\.client\\.gui\\.screens\\.ConnectScreen",
             "net\\.minecraft\\.server\\.(MinecraftServer|level\\.Server|players\\.|commands\\.|network\\.|dedicated\\.|rcon\\.).*"));
@@ -71,6 +73,7 @@ final class Reach {
     }
 
     static Class<?> check(Class<?> c) {
+        if (Typed.closed(c)) throw Typed.refusal();
         if (!open(c)) throw new SecurityException(c.getName() + " is not the game's, or is closed to programs");
         return c;
     }
@@ -84,7 +87,7 @@ final class Reach {
         }
         String name = c.getName(), internal = Type.getInternalName(c);
         if (name.startsWith("java") || c.getModule() == Object.class.getModule()) return PLAIN.matcher(name).matches();
-        if (c.isHidden() || SHUT.matcher(name).matches()) return false; // a hidden class is reached through what it implements
+        if (c.isHidden() || SHUT.matcher(name).matches() || Typed.closed(c)) return false; // a hidden class is reached through what it implements
         if (Exits.library.test(internal)) return Exits.inert(internal);
         return Rewriter.seen(internal) && !Addresses.raw(internal);
     }
@@ -92,7 +95,7 @@ final class Reach {
     /** The door's rule for one member. */
     static boolean open(Member m) {
         Class<?> c = m.getDeclaringClass();
-        if (!open(c)) return false;
+        if (!open(c) || Typed.closed(m)) return false;
         String internal = Type.getInternalName(c);
         return switch (m) {
             case Field f -> !SECRET.contains(c.getName() + "." + f.getName());

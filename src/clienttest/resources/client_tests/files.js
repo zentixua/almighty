@@ -5,7 +5,7 @@ refused('a screenshot into a file', () => { const target = attempt(() => mc.getM
 refused('a member of a File', () => dir.listFiles(), /no method|closed/);
 refused('NBT into a file', () => game('net.minecraft.nbt.NbtIo').write(new (game('net.minecraft.nbt.CompoundTag'))(), mc.getResourcePackDirectory()), /a file or an address|closed/);
 refused('a pack from a folder', () => mc.getDownloadedPackSource().pushLocalPack(game('java.util.UUID').randomUUID(), mc.getResourcePackDirectory()), /a file or an address|closed/);
-// Links and folders go by Util's platform, from 26.4 by Blaze3D.
+// Links and folders go by Util's platform, from 26.3 by Blaze3D.
 const opener = attempt(() => game('com.mojang.blaze3d.Blaze3D').openUri && game('com.mojang.blaze3d.Blaze3D')) ?? (attempt(() => game('net.minecraft.Util')) ?? game('net.minecraft.util.Util')).getPlatform();
 refused('the folder opened', () => opener.openPath(mc.getResourcePackDirectory()), /a file or an address|closed/);
 works('a link, which the game finds refused', () => opener.openUri(attempt(() => game('java.net.URI').create('https://example.com')) ?? 'https://example.com'));

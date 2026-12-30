@@ -155,6 +155,11 @@ public final class Guard {
         MARKED.add(new Ref(o, GONE));
     }
 
+    /** After a text field changed: a window a program typed into is the program's too, for the player's next key would send its words. */
+    public static void typed() {
+        if (held()) mark(window.get());
+    }
+
     private static boolean marked(Object o) {
         return !MARKED.isEmpty() && o != null && MARKED.contains(new Ref(o, null));
     }
@@ -169,6 +174,18 @@ public final class Guard {
     /** Around the player's keys and clicks: in a window a program opened they do what the program may. */
     public static int screen(Object ignored) {
         return MARKED.isEmpty() ? 0 : enter(window.get());
+    }
+
+    /** What came out of a key or a click ({@link #screen}): a refusal ends it there, anything else goes on as thrown. */
+    public static void refused(Throwable t, int entered) {
+        leave(entered);
+        for (Throwable c = t; entered > 0 && c != null; c = c.getCause()) {
+            if (String.valueOf(c.getMessage()).startsWith(REFUSED)) {
+                GamePart.LOG.info("The player's key in a program's window: {}", c.getMessage());
+                return;
+            }
+        }
+        Guard.<RuntimeException>raise(t);
     }
 
     public static void leave(int entered) {
@@ -217,7 +234,7 @@ public final class Guard {
     static final Pattern SPEECH = Pattern.compile("net\\.minecraft\\.network\\.protocol\\..*\\.Serverbound"
             + "(Chat|SignedChat|UnsignedChat|ChatCommand|CustomPayload|SetCommand|SetStructure|SetJigsaw|JigsawGenerate|CustomClickAction|EditBook|SignUpdate"
             // What only an operator may send: a program would act with that player's rights, not with the game master's.
-            + "|ChangeDifficulty|LockDifficulty|ChangeGameMode|SetGameRule|SetTestBlock|TestInstanceBlockAction).*");
+            + "|ChangeDifficulty|LockDifficulty|ChangeGameMode|SetGameRule|SetTestBlock|TestInstanceBlockAction|EntityTagQuery|BlockEntityTagQuery).*");
 
     /**
      * Around the sending of a packet. What the client says to the server in the player's name and with the player's rights
@@ -304,11 +321,13 @@ public final class Guard {
                         || f.getMethodName().equals("loadClass") && !Rewriter.seen(f.getClassName().replace('.', '/'))));
     }
 
+    private static final String REFUSED = "refused to a program: ";
+
     static void refuse(String kind, String what) {
         if (held() && starting()) return;
         refusals++;
         lastRefusal = kind + ": " + what;
-        String m = "refused to a program: " + kind + " (" + what + ")";
+        String m = REFUSED + kind + " (" + what + ")" + (kind.equals("speech") ? "; the game master has the server's own commands and scripts" : "");
         // As the disk or the network would refuse, so that the game's own handling of a failure works.
         Guard.<RuntimeException>raise(switch (kind) {
             case "read", "write", "process" -> new java.io.FileNotFoundException(m);

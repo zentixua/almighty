@@ -74,5 +74,5 @@ mkdir -p "$tests"
 printf 'onboardAccessibility:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\nmaxFps:60\nrenderDistance:4\n' > "$tests/options.txt"
 start "$logs/tests" "${screen[@]}" ./gradlew ":$node:runClientTest" -PquickPlay=127.0.0.1
 await 420 'CLIENT TESTS [PF]' "$logs/tests" "$!" "$logs/tests" || fail "the client tests gave no verdict" "$logs/tests"
-grep 'client tests/' "$logs/tests" || true
+grep 'client tests[/)]' "$logs/tests" || true
 grep -q 'CLIENT TESTS PASSED' "$logs/tests" || fail "client tests failed" /dev/null

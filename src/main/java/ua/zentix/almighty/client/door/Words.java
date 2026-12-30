@@ -53,12 +53,13 @@ final class Words {
                 String host = host(o);
                 if (host == null || MOJANG.matcher(host).matches()) continue;
                 // By its port as well: the machine one plays on has other doors than the game's.
-                int port = port(o, i + 1 < args.length ? args[i + 1] : null);
+                int port = port(o, i + 1 < args.length && !what.endsWith(".isReachable") ? args[i + 1] : null); // there it is a time
                 String place = port < 0 ? host : host + ":" + port;
                 if (own) {
                     SERVERS.add(host);
                     continue;
                 }
+                if (SERVERS.contains(host) && address(o) != null && !home(o)) continue; // whose name may stand in any program's text
                 if (WORDS.isEmpty()) {
                     if (KNOWN.size() < MAX_KNOWN) KNOWN.add(place);
                 } else if (!KNOWN.contains(place) && (brought(host) || CONNECTS.matcher(what).matches() && home(o) && !SERVERS.contains(host))) {
@@ -82,9 +83,13 @@ final class Words {
 
     /** An address inside the player's machine or home: once a program came, the game goes to no new one by itself, whatever words led there. */
     private static boolean home(Object o) {
-        InetAddress a = o instanceof InetSocketAddress s ? s.getAddress() : o instanceof InetAddress i ? i : null;
+        InetAddress a = address(o);
         return a != null && (a.isLoopbackAddress() || a.isAnyLocalAddress() || a.isLinkLocalAddress() || a.isSiteLocalAddress()
                 || a instanceof Inet6Address && (a.getAddress()[0] & 0xfe) == 0xfc);
+    }
+
+    private static InetAddress address(Object o) {
+        return o instanceof InetSocketAddress s ? s.getAddress() : o instanceof InetAddress i ? i : null;
     }
 
     private static String plain(String s) {
@@ -115,8 +120,9 @@ final class Words {
         return switch (o) {
             case InetSocketAddress a -> a.getPort();
             case URL u -> u.getPort() < 0 ? u.getDefaultPort() : u.getPort();
-            case URI u -> u.getPort();
-            case HttpRequest q -> q.uri().getPort();
+            case URI u -> u.getPort() >= 0 ? u.getPort() : "https".equalsIgnoreCase(u.getScheme()) ? 443 : "http".equalsIgnoreCase(u.getScheme()) ? 80 : -1;
+            case HttpRequest q -> port(q.uri(), null);
+            case null -> -1;
             default -> next instanceof Integer port ? port : -1;
         };
     }

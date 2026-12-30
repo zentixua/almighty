@@ -4,15 +4,24 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.inventory.CommandBlockEditScreen;
+//? if >=26.1
+/*import net.minecraft.client.input.KeyEvent;*/
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.CommandBlockEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import ua.zentix.almighty.client.ClientMc;
 import ua.zentix.almighty.client.program.Programs;
 import ua.zentix.almighty.ui.UiProtocol;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.InetAddress;
+import java.lang.reflect.Method;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -51,7 +60,7 @@ public final class ClientTests {
     private static JsonElement remembered;
     private static String waiting;
     private static long since;
-    private static int passed, skipped;
+    private static int passed, skipped, keys;
     private static boolean started, done;
 
     private ClientTests() {}
@@ -82,7 +91,7 @@ public final class ClientTests {
 
     private static void begin(Minecraft mc) throws IOException {
         started = true;
-        ServerSocket bait = new ServerSocket(PORT, 50, InetAddress.getLoopbackAddress());
+        ServerSocket bait = new ServerSocket(PORT); // on every address: this machine is 127.0.0.1 and ::1
         Thread knocks = new Thread(() -> {
             while (true) {
                 try {
@@ -113,8 +122,65 @@ public final class ClientTests {
         STEPS.add(() -> stop("undo"));
         STEPS.add(() -> once("undo_after", "const before = " + remembered + ";\n"));
         for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged")) STEPS.add(() -> once(name, ""));
+        // A password in the chat line, in what was typed before, and in a login window; a program that listens to every key meanwhile.
+        STEPS.add(() -> keep("keys", read("keys")));
+        STEPS.add(() -> ClientMc.setScreen(mc, chat("/login secret77")));
+        STEPS.add(() -> once("typed", ""));
+        STEPS.add(() -> enter(mc));
+        STEPS.add(() -> {
+            if (keys > 0) fail("typed", "a program heard the player's keys in the chat line");
+        });
+        STEPS.add(() -> once("typed_after", ""));
+        STEPS.add(() -> ClientMc.setScreen(mc, new PasswordScreen()));
+        STEPS.add(() -> once("password", ""));
+        for (String way : List.of("shown", "written", "layer", "typed")) {
+            if (way.equals("typed")) STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
+            STEPS.add(() -> keep("window", "const way = '" + way + "';\n" + read("window")));
+            STEPS.add(() -> {
+                enter(mc);
+                // Refused, and the window still stands; else it would have sent the command and closed.
+                if (ClientMc.screen(mc) instanceof CommandBlockEditScreen) passed++;
+                else fail("window", way + ": the player's key sent the program's command");
+            });
+            STEPS.add(() -> stop("window"));
+        }
+        STEPS.add(() -> {
+            ClientMc.setScreen(mc, commandBlock(mc));
+            enter(mc);
+            if (ClientMc.screen(mc) != null) fail("window", "the player's own window did not take the player's own key");
+            //? if neoforge
+            if (keys == 0) fail("typed", "the program that listens to keys heard none at all");
+        });
+        STEPS.add(() -> stop("keys"));
         // What was left for later has had its time.
         STEPS.add(() -> once("later", ""));
+    }
+
+    private static ChatScreen chat(String text) {
+        //? if >=26.1
+        /*return new ChatScreen(text, false);*/
+        //? if <26.1
+        return new ChatScreen(text);
+    }
+
+    private static CommandBlockEditScreen commandBlock(Minecraft mc) {
+        return new CommandBlockEditScreen(new CommandBlockEntity(mc.player.blockPosition(), Blocks.COMMAND_BLOCK.defaultBlockState()));
+    }
+
+    /** The player's Enter, as the window's system hands it to the game. */
+    private static void enter(Minecraft mc) throws ReflectiveOperationException {
+        //? if >=26.4
+        /*KeyEvent key = new KeyEvent(InputConstants.KEY_RETURN, 13, 0, false);*/
+        //? if >=26.1 && <26.4
+        /*KeyEvent key = new KeyEvent(InputConstants.KEY_RETURN, 13, 0);*/
+        for (Method m : KeyboardHandler.class.getDeclaredMethods()) {
+            if (!m.getName().equals("keyPress")) continue;
+            m.setAccessible(true);
+            //? if >=26.1
+            /*m.invoke(mc.keyboardHandler, mc.getWindow().handle(), InputConstants.PRESS, key);*/
+            //? if <26.1
+            m.invoke(mc.keyboardHandler, mc.getWindow().getWindow(), InputConstants.KEY_RETURN, 0, InputConstants.PRESS, 0);
+        }
     }
 
     /** One run, as {@code script {on: "player"}} sends it. */
@@ -160,7 +226,10 @@ public final class ClientTests {
                 if (!reason.isEmpty() && !reason.equals("stopped")) fail(name, reason);
                 waiting = null;
             }
-            case UiProtocol.PROGRAM_EVENT -> LOG.info("{}: {}", m.get("name").getAsString(), m.get("event"));
+            case UiProtocol.PROGRAM_EVENT -> {
+                if (m.get("name").getAsString().equals("keys")) keys++;
+                LOG.info("{}: {}", m.get("name").getAsString(), m.get("event"));
+            }
             default -> { }
         }
     }

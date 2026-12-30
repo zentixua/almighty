@@ -63,7 +63,12 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **Memory**: a class that works on raw addresses is closed, and so is a method that passes a `long` on to one (`Addresses`, read from
   the bytecode): such a number would write past every check in Java.
 - **The player's own**: the account token (hidden in every text and error, `User` gives a held thread nothing), chat and commands in
-  the player's name and what only an operator may send (refused at `Connection.send`), joining a server.
+  the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), joining a server.
+- **What the player types where passwords go** (`Typed`): the chat window and its line, what was typed there before, fields drawn as stars or
+  labelled as a password. Neither read nor heard: no text drawn, no key event, no asking key by key while the player types there. What followed a login mod's
+  command (`/login`, `/register`) is hidden in every text, a mod's own list included. Not known: a password a mod's window keeps in a text of its own.
+- **A window of a program's** is one it made, brought to the screen by any way, or typed into (`Guard.mark`, `Guard.typed`): the player's keys and
+  clicks in it are held, and a refusal there ends the key, not the game (`Guard.refused`).
 - **Its place in the loader**: behind Mixin, put there by our Mixin plugin before the game's first class (`NeoForgeGuard`,
   `FabricGuard`). It needs no agent, flag or Unsafe, but it does reach into one private list of each loader. Where that fails, no
   class is seen and the part says it is shut: `Rewriter.stands`. Half a second at start; NeoForge 26.x logs that

@@ -62,7 +62,7 @@ const inConfig = (v) => ({
   get: () => plain(v.get()),
   set: (to) => {
     // NeoForge keeps the old value till then, and a program's does not last so long.
-    if (String(maybe(() => v.getSpec().restartType()) ?? 'NONE') !== 'NONE') throw new Error('this setting takes effect at a restart only: a program cannot change it');
+    if (String(maybe(() => v.getSpec().restartType()) ?? 'NONE') !== 'NONE') throw new Error('this setting takes effect at a restart only: the player changes it in the mod\'s own settings');
     to = game.like(game.raw(v, 'get'), to); call('keep', v, 'get', 'set', null); v.set(to);
   },
 });
@@ -144,14 +144,14 @@ game.press = (key, down) => {                               // 'key.inventory' i
     mapping.setDown(down);
     return true; }
   const code = game('com.mojang.blaze3d.platform.InputConstants').getKey('key.keyboard.' + key).getValue(), K = E('KeyEvent');
-  const e = K ? [maybe(() => new K(code, 0, 0)) || new K(code, 0, 0, false)] : [code, 0, 0], s = open(), hit = s.keyPressed(...e);
+  const letter = call('keycode', code), e = K ? [maybe(() => new K(code, letter, 0)) || new K(code, letter, 0, false)] : [code, 0, 0], s = open(), hit = s.keyPressed(...e);
   s.keyReleased(...e);
   return hit; };
 // The text a screen draws, for mods that draw their own: a promise of [{text, x, y, width}], taken from the next frame.
 game.words = () => new Promise((yes, no) => {
   call('words', true);
   let tries = 0;
-  const look = () => { const w = call('words', false); if (w) yes(w.map(([text, x, y, width]) => ({ text, x, y, width }))); else if (!screen()) yes([]); else if (++tries > 100) no(new Error('the screen draws nothing')); else setTimeout(look, 50); };
+  const look = () => { let w; try { w = call('words', false); } catch (e) { return no(e); } if (w) yes(w.map(([text, x, y, width]) => ({ text, x, y, width }))); else if (!screen()) yes([]); else if (++tries > 100) no(new Error('the screen draws nothing')); else setTimeout(look, 50); };
   setTimeout(look, 50); });
 
 Object.defineProperties(game, { mc: { get: MC }, screen: { get: screen } });

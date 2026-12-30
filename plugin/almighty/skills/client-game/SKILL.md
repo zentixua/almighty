@@ -31,6 +31,8 @@ game.table(mc.level.entitiesForRendering(), 'getId()', 'getX()');  // the same o
 - **Any screen**: `game.widgets()` (text, value, place), `game.click('Done')` or `game.click(x, y)`, `game.type('text')`,
   `game.press('enter')`; `await game.words()` is the text drawn, for mods that draw their own. In the world
   `game.press('key.inventory')` presses a key binding, `game.press('key.sneak', true)` holds it.
+- **Closed**: the chat window, what the player types and typed there, password fields and key events meanwhile: passwords go there. To send words or a command, use
+  the server's tools.
 - **Commands of client mods**: `game.command('name args')`.
 - **At its end** all fields and settings a program wrote come back. What it did by calls does not: `game.atEnd(object, 'method', ...args)`
   leaves a call for the end.

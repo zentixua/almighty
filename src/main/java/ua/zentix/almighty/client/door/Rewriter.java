@@ -50,8 +50,14 @@ public final class Rewriter implements Opcodes {
             TASK_RUNS = Pattern.compile("run|call|get(As.*)?|accept|apply(As.*)?|test|invoke|compute|exec");
     private static final Pattern INPUT = Pattern.compile("net/minecraft/client/(MouseHandler\\.(onPress|onButton|onScroll|onMove|handleAccumulatedMovement)"
             + "|KeyboardHandler\\.(keyPress|charTyped|textEditing|preedit\\w*)|Minecraft\\.(resizeDisplay|framebufferSizeChanged|resizeGui))");
-    /** Whole works of the game that a program may start and that start threads or read files of their own ({@link Guard#own}). */
-    private static final Pattern OWN = Pattern.compile("net/minecraft/client/(Minecraft\\.reloadResourcePacks|sounds/SoundEngine\\.(stopAll|reload))");
+    /**
+     * Whole works of the game that a program may start and that start threads or read files of their own ({@link Guard#own}). A
+     * Fabric event makes the one function that calls all its listeners anew at each new listener: made held, it would hold every mod's.
+     */
+    private static final Pattern OWN = Pattern.compile("net/minecraft/client/(Minecraft\\.reloadResourcePacks|sounds/SoundEngine\\.(stopAll|reload))"
+            + "|net/fabricmc/fabric/impl/base/event/ArrayBackedEvent\\.update");
+    /** Whose field is the window on the screen: the latter from 26.3 on. */
+    private static final Pattern WINDOW = Pattern.compile("net/minecraft/client/(Minecraft|gui/Gui)");
     /** What a question to the guard needs on the stack at most: its two texts, the array, that again with a number and a value. */
     private static final int DEEPER = 6;
     private static final Set<String> WITH_ARGS = Set.of("read", "network", "process", "reflect", "start", "define", "serialize");
@@ -126,10 +132,7 @@ public final class Rewriter implements Opcodes {
                 atStart(m, new LdcInsnNode("speech"), new LdcInsnNode(node.name), ask("out", STRING, STRING));
             }
             if (task && constructor) {
-                for (AbstractInsnNode i : m.instructions.toArray()) {
-                    if (i.getOpcode() == RETURN) m.instructions.insertBefore(i, list(new VarInsnNode(ALOAD, 0), ask("mark", OBJECT)));
-                }
-                changed = true;
+                atEnd(m, new VarInsnNode(ALOAD, 0), ask("mark", OBJECT));
             }
             if (task && !constructor && !isStatic && TASK_RUNS.matcher(m.name).matches()) around(m, "enter", "leave", 0);
             if (!isStatic && OWN.matcher(node.name + "." + m.name).matches()) around(m, "own", "sent", 0);
@@ -144,8 +147,15 @@ public final class Rewriter implements Opcodes {
             case "net/minecraft/network/Connection" -> {
                 if (m.name.equals("send") && m.desc.startsWith("(Lnet/minecraft/network/protocol/Packet;")) around(m, "packet", "sent", 1);
             }
-            case "net/minecraft/client/Minecraft", "net/minecraft/client/gui/Gui" -> { // the latter from 26.3 on
-                if (m.name.equals("setScreen") || m.name.equals("setScreenAndShow")) atStart(m, new VarInsnNode(ALOAD, 1), ask("mark", OBJECT));
+            case "net/minecraft/client/gui/screens/Screen" -> {
+                if (m.name.equals("<init>")) atEnd(m, new VarInsnNode(ALOAD, 0), ask("mark", OBJECT));
+            }
+            case "net/minecraft/client/gui/components/EditBox" -> {
+                for (AbstractInsnNode i : m.instructions.toArray()) {
+                    if (!(i instanceof FieldInsnNode f) || f.getOpcode() != PUTFIELD || !f.name.equals("value") || m.name.equals("<init>")) continue;
+                    m.instructions.insert(i, ask("typed"));
+                    changed = true;
+                }
             }
             case "net/minecraft/client/User" -> {
                 for (AbstractInsnNode i : m.instructions.toArray()) {
@@ -169,6 +179,16 @@ public final class Rewriter implements Opcodes {
         changed = true;
     }
 
+    private void atEnd(MethodNode m, AbstractInsnNode... last) {
+        for (AbstractInsnNode i : m.instructions.toArray()) {
+            if (i.getOpcode() != RETURN) continue;
+            InsnList l = new InsnList();
+            for (AbstractInsnNode x : last) l.add(x.clone(null));
+            m.instructions.insertBefore(i, l);
+        }
+        changed = true;
+    }
+
     // ---- calls ----
 
     private void calls(MethodNode m) {
@@ -181,6 +201,12 @@ public final class Rewriter implements Opcodes {
                             new TypeInsnNode(CHECKCAST, Type.getReturnType(made.desc).getInternalName())));
                     changed = true;
                 }
+                continue;
+            }
+            if (i instanceof FieldInsnNode f && f.getOpcode() == PUTFIELD && f.desc.equals("Lnet/minecraft/client/gui/screens/Screen;") && WINDOW.matcher(f.owner).matches()) {
+                // However a window comes to stand there: the loader has ways of its own past setScreen.
+                m.instructions.insertBefore(i, list(new InsnNode(DUP), ask("mark", OBJECT)));
+                changed = true;
                 continue;
             }
             if (!(i instanceof MethodInsnNode call) || call.owner.startsWith("[") || call.owner.startsWith(OURS)) continue;
@@ -333,8 +359,13 @@ public final class Rewriter implements Opcodes {
         locals.add(INTEGER);
         outer.visitFrame(F_NEW, locals.size(), locals.toArray(), 1, new Object[]{"java/lang/Throwable"});
         outer.visitVarInsn(ILOAD, entered);
-        outer.visitMethodInsn(INVOKESTATIC, GUARD, after, "(I)V", false);
-        outer.visitInsn(ATHROW);
+        if (before.equals("screen")) { // a key or a click: nobody above it would handle a refusal, and the game would end
+            outer.visitMethodInsn(INVOKESTATIC, GUARD, "refused", "(Ljava/lang/Throwable;I)V", false);
+            outer.visitInsn(RETURN);
+        } else {
+            outer.visitMethodInsn(INVOKESTATIC, GUARD, after, "(I)V", false);
+            outer.visitInsn(ATHROW);
+        }
         outer.visitMaxs(entered + 3, entered + 1);
         outer.visitEnd();
         node.methods.add(outer);

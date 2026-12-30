@@ -96,6 +96,8 @@ final class SharedState implements GameTestBatchListener {
         // Nearly every test calls as agent gm: on a fast machine they make more than its 1200 calls in one minute.
         gm.callRate().forget("gm");
         gm.decisions().confirmations().forgetHourForTests();
+        // An owner is told of every open request soon after they join, whichever test they join in.
+        for (var asked : gm.decisions().confirmations().expire(Long.MAX_VALUE)) left.add("request " + asked.id);
         // Stand-ins, each back to the mod's own.
         Claims.testSource(null);
         gm.undo().queuingForTests(null);

@@ -69,9 +69,12 @@ public final class GmDecideGameTests {
         long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
         for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            if (e.getAsJsonObject().get("type").getAsString().equals("gm")) return e.getAsJsonObject().get("ticket").getAsString();
+            JsonObject o = e.getAsJsonObject();
+            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(ua.zentix.almighty.platform.Mc.name(p.getGameProfile()))) {
+                return o.get("ticket").getAsString();
+            }
         }
-        throw new GameTestAssertException("no ticket for " + text);
+        throw new GameTestAssertException("no /gm event of theirs for " + text);
     }
 
     static JsonObject commands(String ticket, String... commands) {

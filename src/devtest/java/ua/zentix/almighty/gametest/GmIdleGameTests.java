@@ -248,7 +248,7 @@ public class GmIdleGameTests {
 
     //? if <26.1 {
     /**
-     * An unload that puts itself back, as one does whose chunk a neighbour's generation still needs, has one turn a tick, so
+     * An unload that puts itself back, as one does whose chunk came back and is needed by a neighbour's generation, has one turn a tick, so
      * the server thread gets on with that generation ({@code mixin/ChunkMapMixin}): a stopping server, which always has time,
      * never ended otherwise.
      */

@@ -11,9 +11,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import java.util.Queue;
 
 /**
- * 1.21.1 only (26.1 waits for the chunk instead; {@code MixinPlugin} leaves this out there). A chunk that is unloaded while
- * a neighbour's generation still needs it goes back into the queue of unloads at once, and vanilla empties that queue for as
- * long as there is time. A stopping server always has time, so the server thread went round here for ever, while the
+ * 1.21.1 only (26.1 waits for the chunk instead; {@code MixinPlugin} leaves this out there). An unload can still be queued for
+ * a chunk that has come back meanwhile and that a neighbour's generation needs: it then goes back into the queue at once, and
+ * vanilla empties that queue for as long as there is time. A stopping server always has time, so the server thread went round here for ever, while the
  * generation waited for that very thread: the server never stopped and its world was not saved to the end. Here each queued
  * unload has one turn a tick, and the generation goes on between two. A mixin because no event or API reaches the queue.
  */

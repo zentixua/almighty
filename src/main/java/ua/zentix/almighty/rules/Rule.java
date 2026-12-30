@@ -175,7 +175,7 @@ final class Rule {
             try {
                 if (Declarative.matches(spec.decl().when(), Json.fields(event)) && rules.guard.cancel(spec.creator(), event) == null) rules.bus.cancel(event);
             } catch (RuntimeException e) {
-                error(e.getMessage(), 0, false, rules.server.getTickCount());
+                error(e.getMessage(), e.getClass().getSimpleName(), 0, false, rules.server.getTickCount());
             }
         }
         return Fired.SKIPPED;

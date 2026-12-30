@@ -85,6 +85,8 @@ public final class GmHistoryUndoGameTests {
         volatile int unwritten;
         /** The next rows to be given back are not: the logger fails. */
         boolean failOnce;
+        /** The next rows to be marked are, but the logger fails before it says so. */
+        boolean failTake;
         int takes;
 
         /** With another corner its box begins at. */
@@ -176,6 +178,11 @@ public final class GmHistoryUndoGameTests {
             Log l = of(q);
             if (l == null) return real.take(q);
             l.takes++;
+            if (l.failTake) {
+                l.failTake = false;
+                l.turn(q, false);
+                return CompletableFuture.failedFuture(new IllegalStateException("database is locked"));
+            }
             return l.gate.thenApply(v -> {
                 List<WorldHistory.BlockStep> blocks = new ArrayList<>();
                 List<WorldHistory.ItemStep> items = new ArrayList<>();
@@ -1059,6 +1066,35 @@ public final class GmHistoryUndoGameTests {
         }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() ->
                 check(!one.marked && two.marked && diamonds(level, used) == 0 && diamonds(level, free) == 4, "stands again once that is undone: " + f.getLast().join())
         ).thenSucceed();
+    }
+
+    /** The logger failed while the undo of the undo marked its rows: the next try gives back those where it now puts nothing back. */
+    @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
+    public static void aRowMarkedByAFailedTryStandsWhereTheNextLeavesThePlace(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        Log log = log(h);
+        BlockPos built = h.absolutePos(new BlockPos(2, 2, 2)), free = h.absolutePos(new BlockPos(6, 2, 2));
+        Logged one = log.block(built, Blocks.OAK_PLANKS.defaultBlockState(), Blocks.AIR.defaultBlockState(), null);
+        Logged two = log.block(free, Blocks.OAK_PLANKS.defaultBlockState(), Blocks.AIR.defaultBlockState(), null);
+        long[] undo = {0};
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        f.add(rollback(gm, log.lo, log.hi, 50));
+        h.startSequence().thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            long id = done(f.getLast()).get("change").getAsLong();
+            f.add(undoChange(gm, id).thenApply(o -> gm.journal().describe(id)));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            undo[0] = done(f.getLast()).get("undone_by").getAsLong();
+            log.failTake = true;
+            f.add(undoChange(gm, undo[0]));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(one.marked && done(f.getLast()).get("log").getAsString().contains("undo it again"), "marked, and said to have failed: " + f.getLast().join());
+            level.setBlock(built, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+            f.add(undoChange(gm, undo[0]));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(done(f.getLast()).get("log").getAsString().contains("but not those at 1 place"), "said: " + f.getLast().join());
+            check(!one.marked && two.marked, "the row of the place it left stands: " + f.getLast().join());
+        }).thenSucceed();
     }
 
     /**

@@ -60,7 +60,10 @@ public final class HistoryUndo {
 
     private final GmServer gm;
     private final long limitMs;
-    /** Places an undo keeps marked one by one at most, each a query of the logger; beyond it every row stays marked. */
+    /**
+     * Places an undo keeps marked one by one at most, each a query of the logger, or up to six to mark the rest around it
+     * ({@link WorldHistory.Query#without}); beyond it every row stays marked.
+     */
     private static final int KEPT_MAX = 1000;
     /**
      * Work on the logger's marks, one after another and never on the server thread (it reads the whole journal's index):
@@ -406,6 +409,8 @@ public final class HistoryUndo {
             boolean all = kept.size() > KEPT_MAX || !given && (lost || gm.history().name() == null);
             h.add("restored", positions(back));
             for (String old : List.of("kept", "kept_all")) h.remove(old);
+            // The logger was asked before and failed, or the server stopped: it may have marked a part.
+            boolean again = h.get("state").getAsString().equals("giving");
             if (reached) h.addProperty("state", "giving");
             if (reached && !given && all) h.addProperty("kept_all", true);
             if (reached && !given && !all && !kept.isEmpty()) h.add("kept", positions(kept));
@@ -417,7 +422,8 @@ public final class HistoryUndo {
             // Marked again: not where nothing was put back, now or by the undo of an undo this one goes back to.
             Set<Long> leaves = positions(h, "left");
             if (given) leaves.addAll(kept);
-            return inTurn(() -> (given ? mark(all ? List.of(q) : q.without(leaves))
+            return inTurn(() -> (given ? mark(all ? List.of(q) : q.without(leaves)).thenCompose(v -> again && !all
+                            ? unmark(id, leaves.stream().map(p -> q.at(BlockPos.of(p))).toList()) : CompletableFuture.completedFuture(null))
                     : all ? CompletableFuture.<Void>completedFuture(null) : unmark(id, List.of(q))).thenRun(() -> {
                 h.remove("restored");
                 h.remove("half_done");

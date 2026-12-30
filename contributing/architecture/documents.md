@@ -32,15 +32,15 @@ Which files agents may change, friction by origin, the document store with histo
   quotas); otherwise it becomes an admin confirmation that a holder of `almighty.policy.approve` decides (202; the owner
   sees a summary with the text's hash, the exact text runs when allowed, and only while `policy.toml` is still the file it
   was proposed against, else 409; owners online are told of the agent's own restricting changes). An undo is a write of the saved text
-  (`undo_of`, honoured only for the newest history entry), so its approval is bound to that text; the undone version stays in `policy.history/undone/`. One
+  (`undo_of`, honoured only for the newest history entry), so its approval is bound to that text; the undone version comes back by undoing that change. One
   lock (`PolicyFile.LOCK`) covers compare, history, write and reload. An agent raised to an owner ceiling only by the console editing the file. The last owner cannot be
   removed. Every write is validated (`Policy.parse`, then `PolicyFile.write`, atomic); the old file goes to
   `policy.history/` (50 kept); `/almighty policy undo` or `file {action: "undo"}` walks back. Scripts are read
   and written only by the owner. Hand edits with `/almighty reload` keep no history, and an undo after one is 409
   (the hand edit stays). Documents (E4.1, ADR-7, `documents/DocumentStore`): one store per root (`config/almighty/`,
   `<world>/almighty/`): validate → compare-and-swap (a base hash) → atomic write → the document's reloader; history by
-  count (50) beside the document (`<name>.history/`, entries `<stamp>.<ext>`); undo restores the newest entry, keeps the
-  replaced text in `undone/`, and refuses (409) while a hand edit is pending (the file differs from the store's own
+  count (50) beside the document (`<name>.history/`, entries `<stamp>.<ext>`); undo restores the newest entry (the
+  replaced text comes back by undoing that change, below) and refuses (409) while a hand edit is pending (the file differs from the store's own
   last text, `last.<ext>.sha`). Every document writer goes through it: `policy.toml` (`file`, `/almighty owner`, sign-in's
   first owner, the owner app), `norms.md` and `world.toml` of either root (`Setup.write`; its reload rereads the profile), world notes
   (`notes/<name>.md`), the owner's notes and scripts (`file`), `scripts/approved.json` (the SHA pin stays),

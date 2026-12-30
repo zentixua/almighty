@@ -612,8 +612,9 @@ public final class Box {
         try (Engine e = engine(this::ask)) {
             script(e, PRELUDE);
             for (String s : scripts) script(e, s);
-            e.exec(e.compileRaw(prelude.getBytes(StandardCharsets.UTF_8)));
+            // From here on it may ask: a part's side does as it starts.
             since = System.nanoTime();
+            e.exec(e.compileRaw(prelude.getBytes(StandardCharsets.UTF_8)));
             e.exec(e.compileRaw(program.getBytes(StandardCharsets.UTF_8)));
             why = "ended";
         } catch (Throwable t) {

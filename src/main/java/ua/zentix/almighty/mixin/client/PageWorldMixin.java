@@ -3,7 +3,6 @@ package ua.zentix.almighty.mixin.client;
 //? if >=26.3 {
 /*import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
@@ -41,7 +40,7 @@ abstract class PageWorldMixin {
         try (var ignored = RenderService.INSTANCE.pushWorldProjection(projection)) {
             modelView.set(view);
             OutputTargets.setCurrent(renderer.mainRenderTarget());
-            Pages.world(new PoseStack(), view, projection, Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false));
+            Pages.world(new PoseStack(), view, projection);
         } finally {
             OutputTargets.setCurrent(null);
             modelView.popMatrix();

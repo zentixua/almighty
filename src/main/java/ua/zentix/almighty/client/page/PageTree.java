@@ -11,6 +11,7 @@ import ua.zentix.almighty.web.event.Event;
 import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.init.Element;
 import ua.zentix.almighty.web.init.Node;
+import ua.zentix.almighty.web.layout.LayoutClock;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -33,8 +34,8 @@ import java.util.function.Consumer;
  * happens in it told back. Client thread.
  */
 final class PageTree {
-    /** Elements and texts of one page: a page of any use has hundreds, and each costs the game kilobytes. */
-    static final int MOST = 20_000;
+    /** Elements and texts of one page: a page of any use has hundreds, each costs the game kilobytes, and one more costs by how many there are. */
+    static final int MAX_NODES = 5_000;
     /** What a program may do with an element beside its attributes: one method of the engine's element each, set or asked. */
     private static final Set<String> DO = Set.of("=value", "=checked", "=selected", "=scrollTop", "=scrollLeft", "focus", "blur", "scrollTo", "scrollBy"),
             ASK = Set.of("value", "scrollTop", "scrollLeft", "clientWidth", "clientHeight", "offsetWidth", "offsetHeight", "scrollWidth", "scrollHeight", "getBoundingClientRect"),
@@ -73,32 +74,41 @@ final class PageTree {
     /** Applies records of the box, in order. */
     void apply(String records) {
         for (JsonElement e : JsonParser.parseString(records).getAsJsonArray()) {
-            JsonArray r = e.getAsJsonArray();
-            int op = r.get(0).getAsInt();
-            String about = r.get(1).getAsString();
-            switch (op) {
-                case 0 -> {
-                    Node parent = node(about);
-                    List<Node> children = parent.getChildNodes();
-                    int at = r.get(3).getAsInt();
-                    parent.insertBefore(build(r.get(2).getAsJsonObject()), at >= 0 && at < children.size() ? children.get(at) : null);
-                }
-                case 1 -> {
-                    Node parent = node(about), gone = parent.getChildNodes().get(r.get(2).getAsInt());
-                    parent.removeChild(gone);
-                    forget(gone);
-                }
-                case 2 -> node(about).setTextContent(r.get(2).getAsString());
-                case 3 -> attribute(element(about), r.get(2).getAsString(), r.size() > 3 ? r.get(3) : JsonNull.INSTANCE);
-                case 4 -> {
-                    String name = r.get(2).getAsString();
-                    if (!DO.contains(name)) throw new IllegalArgumentException("a page has no " + name);
-                    call(element(about), name, r.get(3).getAsJsonArray());
-                }
-                case 5 -> listen(about);
-                case 6 -> draw(element(about), r.get(2).getAsJsonArray());
-                default -> throw new IllegalArgumentException("not a record");
+            // The page's work on the game's thread is one account, its layout's: past it nothing more is done.
+            if (!LayoutClock.enter(document)) return;
+            try {
+                apply(e.getAsJsonArray());
+            } finally {
+                LayoutClock.leave();
             }
+        }
+    }
+
+    private void apply(JsonArray r) {
+        int op = r.get(0).getAsInt();
+        String about = r.get(1).getAsString();
+        switch (op) {
+            case 0 -> {
+                Node parent = node(about);
+                List<Node> children = parent.getChildNodes();
+                int at = r.get(3).getAsInt();
+                parent.insertBefore(build(r.get(2).getAsJsonObject()), at >= 0 && at < children.size() ? children.get(at) : null);
+            }
+            case 1 -> {
+                Node parent = node(about), gone = parent.getChildNodes().get(r.get(2).getAsInt());
+                parent.removeChild(gone);
+                forget(gone);
+            }
+            case 2 -> node(about).setTextContent(r.get(2).getAsString());
+            case 3 -> attribute(element(about), r.get(2).getAsString(), r.size() > 3 ? r.get(3) : JsonNull.INSTANCE);
+            case 4 -> {
+                String name = r.get(2).getAsString();
+                if (!DO.contains(name)) throw new IllegalArgumentException("a page has no " + name);
+                call(element(about), name, r.get(3).getAsJsonArray());
+            }
+            case 5 -> listen(about);
+            case 6 -> draw(element(about), r.get(2).getAsJsonArray());
+            default -> throw new IllegalArgumentException("not a record");
         }
     }
 
@@ -108,7 +118,7 @@ final class PageTree {
     }
 
     private Node build(JsonObject o) {
-        if (nodes.size() >= MOST) throw new IllegalStateException("a page holds at most " + MOST + " elements and texts");
+        if (nodes.size() >= MAX_NODES) throw new IllegalStateException("a page holds at most " + MAX_NODES + " elements and texts");
         int type = o.get("type").getAsInt();
         Node n;
         if (type == 1) {
@@ -230,7 +240,7 @@ final class PageTree {
             JsonElement last = a.isEmpty() ? null : a.get(a.size() - 1);
             if (last instanceof JsonObject x && x.has("$new")) {
                 a.remove(a.size() - 1);
-                if (paints.size() >= MOST) paints.clear();
+                if (paints.size() >= MAX_NODES) paints.clear();
                 paints.put(x.get("$new").getAsInt(), call(g, name, a));
             } else if (name.equals("addColorStop")) {
                 Object paint = paints.get(a.remove(0).getAsJsonObject().get("$").getAsInt());

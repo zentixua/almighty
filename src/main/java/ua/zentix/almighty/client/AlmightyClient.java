@@ -157,6 +157,7 @@ public final class AlmightyClient {
             offer();
         }
         Programs.tick();
+        ua.zentix.almighty.client.page.Pages.tick();
         Minecraft mc = Minecraft.getInstance();
         long now = System.currentTimeMillis();
         VoiceSession s = voice.session();

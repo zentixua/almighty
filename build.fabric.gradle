@@ -184,8 +184,8 @@ processResources {
 sourceSets.main.resources.srcDir rootProject.file('src/fabric/resources')
 
 tasks.named('jar', Jar) {
-    // LICENSE is the mod's (GPL-3.0), the other two are for Baritone's walking core in engine/ (LGPL-3.0).
-    from(rootProject.files('LICENSE', 'LICENSE.LGPL-3.0', 'NOTICE.md'))
+    // LICENSE is the mod's (GPL-3.0), the others are for Baritone's walking core in engine/ (LGPL-3.0) and for ApricityUI in web/ (LGPL-2.1).
+    from(rootProject.files('LICENSE', 'LICENSE.LGPL-3.0', 'LICENSE.LGPL-2.1', 'NOTICE.md'))
 }
 
 tasks.withType(JavaCompile).configureEach {

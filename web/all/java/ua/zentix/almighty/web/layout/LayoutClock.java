@@ -7,7 +7,7 @@ import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
 /**
- * How long a page's layout may hold the game. Written for Almighty: layout runs on the render thread without a limit of its
+ * How long a page may hold the game with its layout and its changes. Written for Almighty: layout runs on the render thread without a limit of its
  * own, and a page of sixty nested flex boxes held it for minutes. Past the limit every size of that page is nothing, so the
  * layout unwinds at once, and {@link #late} hears of it.
  */
@@ -26,7 +26,7 @@ public final class LayoutClock {
 
     private LayoutClock() {}
 
-    static boolean enter(Document page) {
+    public static boolean enter(Document page) {
         if (page == null) return true;
         long now = System.nanoTime();
         if (depth == 0) {
@@ -44,7 +44,7 @@ public final class LayoutClock {
         return true;
     }
 
-    static void leave() {
+    public static void leave() {
         if (depth > 0 && --depth == 0) {
             spent[1] = System.nanoTime();
             spent[0] += spent[1] - from;

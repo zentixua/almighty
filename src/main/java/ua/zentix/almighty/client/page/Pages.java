@@ -69,7 +69,10 @@ import java.util.function.Function;
  */
 public final class Pages {
     private static final Logger LOG = LoggerFactory.getLogger("almighty");
-    /** A blank page as wide as the window. What a program writes goes in by its records. */
+    /**
+     * A blank page over the whole window, in which a pixel is half the game's GUI pixel: it grows with the player's GUI scale,
+     * and is never under 640 x 480, for the game keeps 320 x 240. What a program writes goes in by its records.
+     */
     private static final String FLAT = "program.html";
     private static final String BLANK = "<!doctype html><html><head><meta name=\"aui-viewport\" content=\"%s,user-scalable=no\"></head><body></body></html>";
 
@@ -98,10 +101,10 @@ public final class Pages {
         kinds.forEach((tag, make) -> Element.register(tag, (document, name) -> make.apply(document)));
         ItemElement.read = Pages::item;
         LayoutClock.late = document -> {
-            for (Page p : SHOWN) if (p.document() == document) p.fault("timeout: the page's layout held the game too long: nest fewer flex boxes, show fewer elements");
+            for (Page p : SHOWN) if (p.document() == document) p.fault("timeout: the page held the game too long: nest fewer flex boxes, show and change fewer elements");
         };
         PageGuard.fault = Pages::fault;
-        HTML.putTemple(FLAT, BLANK.formatted("mode=browser"));
+        HTML.putTemple(FLAT, BLANK.formatted("mode=gui,zoom=0.5"));
     }
 
     private static ItemStack item(String text) {
@@ -155,7 +158,7 @@ public final class Pages {
         }
     }
 
-    /** The player closed it, or another screen took its place: hidden, and the program hears {@code close}. */
+    /** The player closed it, or another screen took its place: hidden. The program hears {@code close} from its host. */
     static void closed(PageScreen screen) {
         Page page = screen.page;
         if (page.place != Place.WINDOW) return;
@@ -165,7 +168,6 @@ public final class Pages {
             page.document().clearFocus();
             page.document().setManuallyRendered(true);
         }
-        page.box.event("close");
     }
 
     // ---- the game's ticks and frames
@@ -244,8 +246,21 @@ public final class Pages {
     }
 
     /** The pages standing in the world, drawn as the level's last thing. {@code view}: the camera's turn, which {@code pose} lacks. */
-    public static void world(PoseStack pose, Matrix4f view, Matrix4f projection, float partial) {
+    public static void world(PoseStack pose, Matrix4f view, Matrix4f projection) {
+        if (WorldWindow.windows.isEmpty()) return;
+        //? if >=26.1 {
+        /*float partial = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
+        *///?} else
+        float partial = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
+        //? if >=26.1 && <26.3 {
+        /*// What the engine draws through its own passes takes the level's projection, which is put back after.
+        var before = com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrixBuffer();
+        var kind = com.mojang.blaze3d.systems.RenderSystem.getProjectionType();
+        RenderService.INSTANCE.setProjectionMatrix(new Matrix4f(projection));
+        *///?}
         for (WorldWindow w : List.copyOf(WorldWindow.windows)) PageGuard.run(w.document, () -> w.render(pose, view, projection, partial));
+        //? if >=26.1 && <26.3
+        /*com.mojang.blaze3d.systems.RenderSystem.setProjectionMatrix(before, kind);*/
     }
 
     // ---- the pointer

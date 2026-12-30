@@ -3,9 +3,9 @@ package ua.zentix.almighty.web.loader;
 import ua.zentix.almighty.web.spi.AuiServices;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Base64;
@@ -81,9 +81,16 @@ public final class Loader {
         if (comma < 0) return null;
         String body = url.substring(comma + 1);
         try {
-            return new ByteArrayInputStream(url.substring(0, comma).endsWith(";base64")
-                    ? Base64.getMimeDecoder().decode(body) : URLDecoder.decode(body.replace("+", "%2B"), StandardCharsets.UTF_8).getBytes(StandardCharsets.UTF_8));
-        } catch (IllegalArgumentException broken) {
+            if (url.substring(0, comma).endsWith(";base64")) return new ByteArrayInputStream(Base64.getMimeDecoder().decode(body));
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream(body.length());
+            for (int at = 0; at < body.length(); ) {
+                int percent = body.charAt(at) == '%' ? at : body.indexOf('%', at), end = percent < 0 ? body.length() : percent;
+                bytes.writeBytes(body.substring(at, end).getBytes(StandardCharsets.UTF_8));
+                if (percent >= 0) bytes.write(Integer.parseInt(body, percent + 1, percent + 3, 16));
+                at = percent < 0 ? end : percent + 3;
+            }
+            return new ByteArrayInputStream(bytes.toByteArray());
+        } catch (IllegalArgumentException | IndexOutOfBoundsException broken) {
             return null;
         }
     }

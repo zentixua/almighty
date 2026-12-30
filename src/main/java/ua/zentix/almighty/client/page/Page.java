@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 public final class Page implements BoxPart {
     /** How a program that has a page is told from one that has none, which then does not pay for the library. */
     private static final Pattern USED = Pattern.compile("\\b(page|html|render|document|Slot|useState)\\b"), CHART = Pattern.compile("\\bpage\\s*\\.\\s*chart\\b");
-    private static final String LIBRARY = "/almighty/page/page.js", CHARTS = "/almighty/page/chart.js";
+    public static final String LIBRARY = "/almighty/page/page.js", CHARTS = "/almighty/page/chart.js";
 
     enum Place { HIDDEN, WINDOW, HUD, WORLD }
 
@@ -97,7 +97,8 @@ public final class Page implements BoxPart {
                 tree = new PageTree(world.document, this::tell);
             }
             world.setPosition(new net.minecraft.world.phys.Vec3(number(at.get(0)), number(at.get(1)), number(at.get(2))));
-            world.setRotation(number(options, "yaw", 0), number(options, "pitch", 0));
+            // As the game turns a player: 0 looks south, 90 west. The engine counts from north.
+            world.setRotation(number(options, "yaw", 0) + 180, number(options, "pitch", 0));
             world.setScale(number(options, "scale", 0.01f));
             world.setMaxDisplayDistance((int) Math.clamp(number(options, "distance", 48), 1, 128));
         } else if (world != null) {

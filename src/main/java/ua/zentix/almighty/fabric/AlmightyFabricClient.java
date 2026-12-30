@@ -57,6 +57,7 @@ public final class AlmightyFabricClient implements ClientModInitializer {
                 //?}
                     if (!ClientMc.hudHidden()) StatusLine.render(graphics, Minecraft.getInstance().font);
                 });
+        FabricPages.register();
         ClientTickEvents.END_CLIENT_TICK.register(client -> AlmightyClient.tick());
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> AlmightyClient.joined());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(AlmightyClient::left));

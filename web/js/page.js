@@ -27,7 +27,8 @@ const flush = () => {
     call('dom', `[${part}]`);
   }
 };
-const record = (r) => { if (!out.length) Promise.resolve().then(flush); out.push(r); };
+// What the page refuses ends the program, as an error in a handler does.
+const record = (r) => { if (!out.length) Promise.resolve().then(flush).catch((e) => setTimeout(() => { throw e; })); out.push(r); };
 const tell = (el, name, args = []) => record([4, remoteId(el), name, args]);
 const ask = (el, name, args = []) => { flush(); return call('ask', remoteId(el), name, args); };
 const live = new WeakMap(); // what an element holds beside its attributes
@@ -95,11 +96,11 @@ const drag = (type, el, f) => {
       carried.data = {};
       ghost = doc.createElement('div');
       const item = from.querySelector('item');
-      if (item) ghost.append(item.cloneNode(true));
+      if (item) { const copy = item.cloneNode(true); copy.setAttribute('style', 'width:32px;height:32px'); ghost.append(copy); }
       doc.body.append(ghost);
       fire(from, 'dragstart', f);
     }
-    ghost.setAttribute('style', `position:fixed;left:${f.clientX - 8}px;top:${f.clientY - 8}px;z-index:9999;pointer-events:none`);
+    ghost.setAttribute('style', `position:fixed;left:${f.clientX - 16}px;top:${f.clientY - 16}px;z-index:9999;pointer-events:none`);
     if (over !== el) { if (over) fire(over, 'dragleave', f); over = el; fire(el, 'dragenter', f); }
     fire(from, 'drag', f);
     fire(el, 'dragover', f);
@@ -246,6 +247,11 @@ G.Intl ??= {
     }
   },
 };
+
+// A library asks the window for what a program finds as a name of its own.
+for (const name of ['performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'devicePixelRatio', 'matchMedia', 'ResizeObserver', 'getComputedStyle', 'setTimeout', 'clearTimeout']) {
+  if (G.window !== G) G.window[name] = G[name];
+}
 
 // ---- what a program writes with, beside Preact's own
 const html = htm.bind(h), seers = new Set();

@@ -1,6 +1,7 @@
 package ua.zentix.almighty.web.element;
 
 import net.minecraft.world.item.ItemStack;
+import ua.zentix.almighty.web.layout.Size;
 import ua.zentix.almighty.web.render.BodyRenderNodeProvider;
 import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.init.Element;
@@ -39,6 +40,12 @@ public final class ItemElement extends Element implements BodyRenderNodeProvider
     @Override
     public List<RenderNode> createBodyRenderNodes() {
         return List.of(new RenderNode.ElementBackgroundNode(this),
-                new RenderNode.ItemNode(this, this::stack, () -> !stack().isEmpty(), () -> 1.0, () -> 0, true, () -> null, () -> 0.0));
+                new RenderNode.ItemNode(this, this::stack, () -> !stack().isEmpty(), this::scale, () -> 0, true, () -> null, () -> 0.0));
+    }
+
+    /** An item is 16 pixels in the game: as wide as the element makes it. */
+    private double scale() {
+        double width = Size.of(this).width();
+        return width > 0 ? width / 16 : 1;
     }
 }

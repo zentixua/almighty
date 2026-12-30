@@ -9,5 +9,8 @@ public final class BoxParts {
             ua.zentix.almighty.client.page.Page::new
     );
 
+    /** Their large JavaScript, compiled as the player joins ({@link BoxPart#scripts}). */
+    static final List<String> SCRIPTS = List.of(ua.zentix.almighty.client.page.Page.LIBRARY, ua.zentix.almighty.client.page.Page.CHARTS);
+
     private BoxParts() {}
 }

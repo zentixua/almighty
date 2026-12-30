@@ -203,8 +203,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   closed mind's folder stays behind when two closed at the same moment.
 - **The game master can run programs in the game of players who have the mod.** It makes windows, panels on the screen
   and boards in the world on the spot, changes settings while a program runs, and finds which mod makes a game lag. A
-  program reaches almost everything in the running game, mods included ([on which
-  versions](../features/client-programs.md#what-it-can-do)). The player's own files,
+  program reaches almost everything in the running game, mods included, on every supported version. The player's own files,
   network, other programs, account token and chat in their name stay out of reach. A program can read the chat window,
   private messages included, and what the player types ([Programs on players' clients](../features/client-programs.md)).
 - Players stop such a program from the pause menu or turn "Programs from servers" off; you switch all of them off with

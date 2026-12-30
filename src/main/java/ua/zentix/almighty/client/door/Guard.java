@@ -2,6 +2,9 @@ package ua.zentix.almighty.client.door;
 
 import com.google.gson.JsonElement;
 import com.google.gson.stream.JsonWriter;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 
 import java.io.File;
 import java.lang.ref.ReferenceQueue;
@@ -21,6 +24,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -42,6 +46,8 @@ public final class Guard {
     private static final AtomicInteger ACTIVE = new AtomicInteger();
     /** Tasks and windows a program made, which run held. */
     private static final Set<Ref> MARKED = ConcurrentHashMap.newKeySet();
+    /** Text fields that hold a program's words. */
+    private static final Set<Ref> FIELDS = ConcurrentHashMap.newKeySet();
     private static final ReferenceQueue<Object> GONE = new ReferenceQueue<>();
 
     /** Folders a held thread may read: the game's own files. */
@@ -50,6 +56,10 @@ public final class Guard {
     static volatile Predicate<Member> open = m -> false;
     /** The window on the screen, for {@link #screen}. */
     static volatile Supplier<Object> window = () -> null;
+    /** The text fields of a window, always in the same order; null for what is no window. */
+    static volatile Function<Object, List<Object>> fields = shown -> null;
+    /** Tells the player that a program's words were not sent. */
+    static volatile Runnable unsent = () -> { };
     private static volatile long refusals;
     private static volatile String lastRefusal = "";
 
@@ -167,22 +177,114 @@ public final class Guard {
         if (o != null && held() && !starting()) note(o);
     }
 
+    /** As a window comes to the screen. Brought back by the player's key in a program's one, it stays what it was. */
+    public static void shown(Object shown) {
+        if (!key()) mark(shown);
+    }
+
     private static void note(Object o) {
-        for (Object gone; (gone = GONE.poll()) != null; ) MARKED.remove(gone);
+        sweep();
         MARKED.add(new Ref(o, GONE));
     }
 
-    /** After a text field changed: a window a program typed into is the program's too, for the player's next key would send its words. */
-    public static void typed() {
-        if (held()) mark(window.get());
+    /**
+     * As the text of a field changes: does it hold a program's words now? Emptied, it is the player's again. The mark is on the field and
+     * not on the text: the game copies texts, and shares equal ones, the empty one above all.
+     */
+    public static void typed(Object field, Object text) {
+        Rebuild now = rebuild;
+        if (now != null && now.thread == Thread.currentThread() && calls == now.calls) return; // the window fills its new fields itself
+        sweep();
+        Ref ref = new Ref(field, GONE);
+        if ("".equals(text) ? !FIELDS.isEmpty() && FIELDS.remove(ref) : held() && !key() && FIELDS.add(ref)) asked = null;
     }
 
-    /** Before the making of a click that acts as whoever clicks it: the player would, later and with rights of their own. */
+    /** A window that makes its widgets anew, for another size, say: which of its fields held a program's words. */
+    private record Rebuild(Object window, Thread thread, int calls, List<Object> fields, List<Boolean> programs) {}
+
+    private static volatile Rebuild rebuild;
+    /** Calls through the door that run now, one in another: on the client thread alone. */
+    static int calls;
+
+    /** Around that work: whose a text is does not change by it, whoever had the window made anew. */
+    public static int rebuild(Object window) {
+        if (rebuild != null || !held() && FIELDS.isEmpty()) return 0;
+        List<Object> had = fieldsOf(window);
+        if (had == null) return 0;
+        rebuild = new Rebuild(window, Thread.currentThread(), calls, had, had.stream().map(Guard::programsField).toList());
+        return 1;
+    }
+
+    public static void rebuilt(int entered) {
+        if (entered == 0) return;
+        Rebuild was = rebuild;
+        rebuild = null;
+        asked = null;
+        if (!was.programs.contains(true)) return;
+        List<Object> has = fieldsOf(was.window);
+        // Another number of them: which is which is not known, and one was a program's.
+        for (int i = 0; i < has.size(); i++) {
+            boolean empty = has.get(i) instanceof EditBox box && box.getValue().isEmpty();
+            if (!empty && (has.size() != was.fields.size() || was.programs.get(i))) FIELDS.add(new Ref(has.get(i), GONE));
+        }
+    }
+
+    /** A mod's window may not have its parts yet when it is first laid out, and say so by an exception: then it has no fields either. */
+    private static List<Object> fieldsOf(Object window) {
+        try {
+            return fields.apply(window);
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    private static boolean programsField(Object field) {
+        return FIELDS.contains(new Ref(field, null));
+    }
+
+    /** The last answer of {@link #programs}: a moving mouse asks for each step. */
+    private record Asked(WeakReference<Object> window, long at, boolean answer) {}
+
+    private static volatile Asked asked;
+    private static final long FRAME = 15_000_000;
+
+    /** Is the window a program's, by itself or by a field that holds a program's words? */
+    private static boolean programs(Object shown) {
+        if (shown == null) return false;
+        if (marked(shown)) return true;
+        sweep();
+        if (FIELDS.isEmpty()) return false;
+        Asked last = asked;
+        long now = System.nanoTime();
+        if (last != null && last.window.get() == shown && now - last.at < FRAME) return last.answer;
+        List<Object> has = fieldsOf(shown);
+        boolean answer = has != null && has.stream().anyMatch(Guard::programsField);
+        asked = new Asked(new WeakReference<>(shown), now, answer);
+        return answer;
+    }
+
+    /** Forgets what is gone. */
+    private static void sweep() {
+        for (Object gone; (gone = GONE.poll()) != null; ) if (!MARKED.remove(gone)) FIELDS.remove(gone);
+    }
+
+    /** Before the making of a click that acts as whoever clicks it. */
     public static void click(Object action) {
         if (held() && !key() && ACTS.matcher(String.valueOf(action)).matches()) refuse("speech", "a click that acts as the player; let your program hear the click");
     }
 
     private static final Pattern ACTS = Pattern.compile("(?i)run_?command|custom|show_?dialog");
+    private static final Pattern SUGGESTS = Pattern.compile("(?is).*suggest_?command.*");
+
+    /**
+     * Around the player's click on a line of text: a suggestion a program had made is typed into the chat by the program, not by the
+     * player. The game suggests by itself as well, beside every wrong command, so the making is not refused.
+     */
+    public static int clicked(Object style) {
+        if (MARKED.isEmpty() || !(style instanceof Style s) || s.getClickEvent() == null || !SUGGESTS.matcher(s.getClickEvent().toString()).matches()) return 0;
+        return enter(s.getClickEvent());
+    }
+
 
     private static boolean marked(Object o) {
         return !MARKED.isEmpty() && o != null && MARKED.contains(new Ref(o, null));
@@ -197,9 +299,13 @@ public final class Guard {
 
     /** Around the player's keys and clicks: in a window a program opened they do what the program may. */
     public static int screen(Object ignored) {
-        int entered = MARKED.isEmpty() ? 0 : enter(window.get());
-        if (entered > 0) HELD.get()[2] = HELD.get()[0];
-        return entered;
+        // Held already, it is a program that presses the key, or the player's own key at work.
+        if (MARKED.isEmpty() && FIELDS.isEmpty() || held() || !programs(window.get())) return 0;
+        hold();
+        int[] held = HELD.get();
+        int was = held[2];
+        held[2] = held[0];
+        return 1 + was;
     }
 
     /** What came out of a key or a click ({@link #screen}): a refusal ends it there, anything else goes on as thrown. */
@@ -263,26 +369,71 @@ public final class Guard {
     static final Pattern SPEECH = Pattern.compile("net\\.minecraft\\.network\\.protocol\\..*\\.Serverbound"
             + "(Chat(?!Ack|SessionUpdate)|SignedChat|UnsignedChat|ChatCommand|CustomPayload|SetCommand|SetStructure|SetJigsaw|JigsawGenerate|CustomClickAction|EditBook|SignUpdate"
             // What only an operator may send: a program would act with that player's rights, not with the game master's.
-            + "|ChangeDifficulty|LockDifficulty|ChangeGameMode|SetGameRule|SetTestBlock|TestInstanceBlockAction|EntityTagQuery|BlockEntityTagQuery).*");
+            + "|ChangeDifficulty|LockDifficulty|ChangeGameMode|SetGameRule|SetTestBlock|TestInstanceBlockAction|EntityTagQuery|BlockEntityTagQuery|DebugSubscriptionRequest|ClientCommand).*");
+
+    private static boolean speaks(Object packet) {
+        return SPEECH.matcher(packet.getClass().getName()).matches()
+                // One class for three requests: to live again and to see the statistics are the game's, the rules an operator's.
+                && !(packet instanceof ServerboundClientCommandPacket c && !c.getAction().name().equals("REQUEST_GAMERULE_VALUES"));
+    }
 
     /** What the two below answer for "do not do it at all" ({@link Rewriter}). */
     static final int DROP = -2;
 
     /** In the making of a packet that speaks for the player: whoever sends it and when, it is the program that speaks. */
     public static void said(Object packet) {
+        if (packet instanceof ServerboundClientCommandPacket) return; // which of its requests it is shows once it is made: at its sending
         if (held()) {
             if (!key()) refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
             mark(packet);
-        } else if (!MARKED.isEmpty() && !packet.getClass().getSimpleName().contains("CustomPayload") && marked(window.get())) {
+        } else if (!packet.getClass().getSimpleName().contains("CustomPayload") && programs(window.get())) {
             note(packet); // a program's window that closes by itself; a mod's own messages go on meanwhile
         }
+    }
+
+    private static void tell() {
+        free(() -> {
+            unsent.run();
+            return null;
+        });
     }
 
     /** Around a line of the chat, before the game signs it: a signed one that is not sent would break the player's next. */
     public static int line(Object ignored) {
         if (!held()) return 0;
         if (!key()) refuse("speech", "in the player's name");
+        GamePart.LOG.info("Not sent, for the words are a program's: a line of the chat");
+        tell();
         return DROP;
+    }
+
+    /**
+     * Around what the chat keeps for the player's next line: a draft, the history the arrows bring back. A program's words there would go
+     * out by the player's Enter later, when nobody knows any more whose they were.
+     */
+    public static int kept(Object ignored) {
+        if (held() && !key()) refuse("speech", "left in the player's chat line");
+        return held() || programs(window.get()) ? DROP : 0;
+    }
+
+    /** Around the draft: the chat leaves one as it closes, whoever closes it, and a refusal there would leave it half closed. */
+    public static int draft(Object ignored) {
+        return held() || programs(window.get()) ? DROP : 0;
+    }
+
+    /** What the player's shift-click on a line types into the chat: a line a program makes types nothing. */
+    public static String insertion(String text) {
+        return held() && !key() ? null : text;
+    }
+
+    /** Whom a socket of the game or a mod has heard from: it may answer. */
+    public static void heard(Object from) {
+        Words.heard(from);
+    }
+
+    /** The making of a thing that carries such lines. */
+    public static void lines(Object made) {
+        if (held() && !key()) refuse("speech", "left in the player's chat line");
     }
 
     /**
@@ -292,12 +443,13 @@ public final class Guard {
      * sends it goes on, and the window closes as ever.
      */
     public static int packet(Object packet) {
-        if (marked(packet) || held() && key() && SPEECH.matcher(packet.getClass().getName()).matches()) {
+        if (packet != null && (marked(packet) || held() && key() && speaks(packet))) {
             GamePart.LOG.info("Not sent, for the words are a program's: {}", packet.getClass().getSimpleName());
+            tell();
             return DROP;
         }
         if (!held()) return -1;
-        if (packet != null && SPEECH.matcher(packet.getClass().getName()).matches()) refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
+        if (packet != null && speaks(packet)) refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
         return own(packet);
     }
 

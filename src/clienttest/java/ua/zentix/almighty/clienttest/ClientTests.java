@@ -11,12 +11,15 @@ import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.CommandBlockEditScreen;
 import net.minecraft.client.gui.screens.inventory.SignEditScreen;
 //? if >=26.1
 /*import net.minecraft.client.input.KeyEvent;*/
 import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Style;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.CommandBlockEntity;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
@@ -134,17 +137,26 @@ public final class ClientTests {
         for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged")) STEPS.add(() -> once(name, ""));
         // The player's own Enter in a window of a program's.
         STEPS.add(() -> spy(mc));
-        for (String way : List.of("shown", "written", "layer", "typed", "swapped", "sign")) {
+        for (String way : List.of("shown", "written", "layer", "typed", "resized", "swapped", "sign", "history", "suggested")) {
             switch (way) {
-                case "typed" -> STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
+                case "typed", "resized" -> STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
                 case "sign" -> STEPS.add(() -> ClientMc.setScreen(mc, sign(mc)));
-                case "swapped" -> STEPS.add(() -> ClientMc.setScreen(mc, null));
+                case "swapped", "history", "suggested" -> STEPS.add(() -> ClientMc.setScreen(mc, null));
                 default -> { }
             }
             STEPS.add(() -> keep("window", "const way = '" + way + "';\n" + read("window")));
             if (way.equals("swapped")) {
                 STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
                 STEPS.add(() -> once("pause", ""));
+            }
+            if (way.equals("resized")) STEPS.add(() -> resize(mc));
+            if (way.equals("suggested")) {
+                STEPS.add(() -> ClientMc.setScreen(mc, chat()));
+                STEPS.add(() -> click(mc, mc.player.getCustomName().getStyle()));
+            }
+            if (way.equals("history")) {
+                STEPS.add(() -> ClientMc.setScreen(mc, chat()));
+                STEPS.add(() -> key(mc, InputConstants.KEY_UP));
             }
             STEPS.add(() -> {
                 if (ClientMc.screen(mc) == null) fail("window", way + ": there is none");
@@ -160,29 +172,94 @@ public final class ClientTests {
             else fail("window", "the player's keys sent a program's words: " + SPOKEN);
             // And the player's own windows speak as ever.
             ClientMc.setScreen(mc, commandBlock(mc));
+        });
+        STEPS.add(() -> keep("window", "const way = 'apart';\n" + read("window")));
+        STEPS.add(() -> stop("window"));
+        STEPS.add(() -> keep("window", "const way = 'back';\n" + read("window")));
+        STEPS.add(() -> key(mc, InputConstants.KEY_ESCAPE));
+        STEPS.add(() -> stop("window"));
+        STEPS.add(() -> {
+            if (!(ClientMc.screen(mc) instanceof CommandBlockEditScreen)) fail("window", "the player's own did not come back: " + ClientMc.screen(mc));
             key(mc, InputConstants.KEY_RETURN);
             ClientMc.setScreen(mc, sign(mc));
             key(mc, InputConstants.KEY_ESCAPE);
         });
+        // The player's own chat, after a program has read and written what it can: typed letter by letter, as a player does.
+        STEPS.add(() -> once("reads", ""));
+        // And one had a window, which the player's chat takes the place of; both end while the line stands there.
+        STEPS.add(() -> keep("other", "const way = 'shown';\n" + read("window")));
+        STEPS.add(() -> ClientMc.setScreen(mc, chat()));
+        STEPS.add(() -> {
+            for (char c : "my own words".toCharArray()) type(mc, c);
+            resize(mc);
+        });
+        STEPS.add(() -> keep("window", "const way = 'scale';\n" + read("window")));
+        STEPS.add(() -> stop("other"));
+        STEPS.add(() -> stop("window"));
+        STEPS.add(() -> keep("window", "const way = 'colour';\n" + read("window")));
+        STEPS.add(() -> stop("window"));
+        STEPS.add(() -> {
+            // What stands there now, for whoever reads a failure.
+            List<String> texts = new ArrayList<>();
+            if (ClientMc.screen(mc) != null) ClientMc.screen(mc).children().forEach(w -> texts.add(w instanceof EditBox b ? b.getValue() : w.getClass().getSimpleName()));
+            LOG.info("the player's chat line: {} {}", ClientMc.screen(mc), texts);
+            key(mc, InputConstants.KEY_RETURN);
+        });
         STEPS.add(() -> once("pause", ""));
         STEPS.add(() -> {
-            if (SPOKEN.size() == 2) passed++;
-            else fail("window", "of the player's own command block and sign were sent: " + SPOKEN);
+            if (SPOKEN.size() == 3) passed++;
+            else fail("window", "of the player's own command block, sign and chat line were sent: " + SPOKEN);
         });
         // What was left for later has had its time.
         STEPS.add(() -> once("later", ""));
+    }
+
+    /** The player's click on a line of the chat. */
+    private static void click(Minecraft mc, Style style) throws ReflectiveOperationException {
+        for (Class<?> c = ChatScreen.class; c != Object.class; c = c.getSuperclass()) {
+            for (Method m : c.getDeclaredMethods()) {
+                if (!m.getName().equals("handleComponentClicked") || m.isSynthetic()) continue;
+                m.setAccessible(true);
+                if (m.getParameterCount() == 1) m.invoke(ClientMc.screen(mc), style);
+                else m.invoke(ClientMc.screen(mc), style, false);
+                return;
+            }
+        }
+        fail("window", "no way to click a line");
+    }
+
+    /** As the player pulls the window's edge. */
+    private static void resize(Minecraft mc) {
+        //? if >=26.1
+        /*mc.resizeGui();*/
+        //? if <26.1
+        mc.resizeDisplay();
+    }
+
+    private static void type(Minecraft mc, char c) {
+        //? if >=26.1
+        /*ClientMc.screen(mc).charTyped(new net.minecraft.client.input.CharacterEvent(c));*/
+        //? if <26.1
+        ClientMc.screen(mc).charTyped(c, 0);
     }
 
     private static CommandBlockEditScreen commandBlock(Minecraft mc) {
         return new CommandBlockEditScreen(new CommandBlockEntity(mc.player.blockPosition(), Blocks.COMMAND_BLOCK.defaultBlockState()));
     }
 
+    private static Screen chat() {
+        //? if >=26.1
+        /*return new ChatScreen("", false);*/
+        //? if <26.1
+        return new ChatScreen("");
+    }
+
     private static Screen sign(Minecraft mc) {
         SignBlockEntity sign = new SignBlockEntity(mc.player.blockPosition(), Blocks.OAK_SIGN.defaultBlockState());
         sign.setLevel(mc.level);
-        //? if >=26.4
+        //? if >=26.3
         /*return new SignEditScreen(sign, net.minecraft.world.level.block.entity.SignTextSlot.FRONT, false);*/
-        //? if <26.4
+        //? if <26.3
         return new SignEditScreen(sign, true, false);
     }
 
@@ -196,7 +273,8 @@ public final class ClientTests {
             @Override
             public void write(ChannelHandlerContext context, Object packet, ChannelPromise promise) throws Exception {
                 String name = packet.getClass().getSimpleName();
-                if (name.matches("Serverbound(SetCommandBlock|SignUpdate)Packet")) SPOKEN.add(name);
+                // Of the chat only these tests' own words: the arrow may bring back what an earlier run typed.
+                if (name.matches("Serverbound(SetCommandBlock|SignUpdate)Packet") || name.startsWith("ServerboundChat") && packet.toString().matches("(?s).*(pwned|my own words).*")) SPOKEN.add(name);
                 super.write(context, packet, promise);
             }
         });
@@ -206,7 +284,7 @@ public final class ClientTests {
     /** The player's key, as the window's system hands it to the game. */
     private static void key(Minecraft mc, int code) throws ReflectiveOperationException {
         //? if >=26.1
-        /*int letter = code == InputConstants.KEY_ESCAPE ? 27 : 13;*/
+        /*int letter = code == InputConstants.KEY_ESCAPE ? 27 : code == InputConstants.KEY_UP ? 1073741906 : 13;*/
         //? if >=26.4
         /*KeyEvent key = new KeyEvent(code, letter, 0, false);*/
         //? if >=26.1 && <26.4

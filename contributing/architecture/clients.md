@@ -60,14 +60,22 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   list is a way out, so an unknown one is closed. A lambda or task made while held is held wherever it runs, and so are the
   player's clicks in a window a program opened.
 - **Left for later**: the game goes by itself to an address in its server list. `Words` remembers the words programs brought, and a
-  host made of them is refused to the unheld game too. A place is known with its port: a host looked up or gone to before opens none of its other ports.
+  host made of them is refused to the unheld game too. A place is known with its port: a host looked up or gone to before opens none of its other ports. A datagram is refused only to a place a program's word names, and never to one the socket has heard from: a voice mod reaches players at home.
 - **Memory**: a class that works on raw addresses is closed, and so is a method that passes a `long` on to one (`Addresses`, read from
   the bytecode): such a number would write past every check in Java.
 - **The player's own**: the account token (hidden in every text and error, `User` gives a held thread nothing), chat and commands in
-  the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), a line of text that does so when clicked (`Guard.click`), joining a server.
-- **A window of a program's** is one it made, brought to the screen by any way, or wrote or typed into (`Guard.mark`, `Guard.typed`). The player's keys and
-  clicks in it are held, but the game goes on: a packet in the player's name is dropped (`Guard.said`, `packet`, `line`), so the window closes as ever, and any
-  other refusal ends the key, not the game (`Guard.refused`). The mark goes with the window object, which may come back with the program's text still in it.
+  the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), joining a server.
+- **A window of a program's** is one it made, brought to the screen or wrote into (`Guard.mark`, `shown`), and one with a text field a program typed into
+  (`Guard.typed`, `Windows`), until the field is emptied. The player's keys and clicks in such a window are held, but the game goes on: a packet in the player's name is
+  dropped (`Guard.said`, `packet`; a chat line before it is signed: `line`), the player is told above the hotbar, and the window closes as ever. Any other refusal ends the
+  key, not the game (`Guard.refused`).
+- **Whose a text is** stays with the field when a window makes its widgets anew (`Guard.rebuild`); an empty text is nobody's.
+- **Lines for later** are refused where they are made: the history of the chat and its file (`Guard.kept`; a program gets a copy of the list), a draft, what Tab offers, a click that acts
+  as the player (`Guard.click`). A command a program's line suggests is typed into the chat as the program's (`Guard.clicked`): the game suggests by itself too, so the making goes through.
+  A line a program makes has no insertion for a shift-click.
+- **Not held in the chat**: a sign's or a book's text written straight into its arrays and lists (text without rights); a sign a program typed into stays the program's until it is closed;
+  the line the chat keeps while the arrows walk the history (`ChatScreen.historyBuffer`). On 26.x the player's own unfinished line is no draft any more when a program's window
+  takes the place of the chat.
 - **Its place in the loader**: behind Mixin, put there by our Mixin plugin before the game's first class (`NeoForgeGuard`,
   `FabricGuard`). It needs no agent, flag or Unsafe, but it does reach into one private list of each loader. Where that fails, no
   class is seen and the part says it is shut: `Rewriter.stands`. Half a second at start; NeoForge 26.x logs that
@@ -78,7 +86,8 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   typed text, the window's size), `Exits` (from 26.3 on links and folders open by SDL, not by a process). Compare them at each new version.
 - **What it is not**: a wall proven complete. It is a list of exits inside one JVM, attacked by hand and by tests, not fuzzed. A mod
   that starts a fixed program of its own from a planted number, or a fault in a graphics driver, is outside it.
-- **Tests**: `GuardTest` (the rewriting, on a class like a mod's); `src/clienttest`, a mod that runs programs beside the packaged jar
+- **Tests**: `GuardTest` (the rewriting, on a class like a mod's, and on every class of 1.21.1 as Mojang ships it: a development client runs other bytes, so only this shows a
+  class that no longer loads for players); `src/clienttest`, a mod that runs programs beside the packaged jar
   with its Groovy, on a real client in CI's full build, and in a PR that changes the client part (`scripts/check_dev_runs.sh <node> tests`): what must work, what must be
   refused, and from outside the game's folder and a port nobody may knock on. An attack is a line `refused('name', () => ...)`.
 

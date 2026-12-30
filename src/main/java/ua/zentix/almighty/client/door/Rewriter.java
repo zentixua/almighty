@@ -50,12 +50,16 @@ public final class Rewriter implements Opcodes {
             TASK_RUNS = Pattern.compile("run|call|get(As.*)?|accept|apply(As.*)?|test|invoke|compute|exec");
     private static final Pattern INPUT = Pattern.compile("net/minecraft/client/(MouseHandler\\.(onPress|onButton|onScroll|onMove|handleAccumulatedMovement)"
             + "|KeyboardHandler\\.(keyPress|charTyped|textEditing|preedit\\w*)|Minecraft\\.(resizeDisplay|framebufferSizeChanged|resizeGui))");
+    /** Where a mod learns who wrote to its socket. A packet it made itself names a place it was let to already. */
+    private static final Pattern HEARD = Pattern.compile("java/net/DatagramPacket\\.get(Socket)?Address|java/nio/channels/DatagramChannel\\.receive");
     /**
      * Whole works of the game that a program may start and that start threads or read files of their own ({@link Guard#own}). A
      * Fabric event makes the one function that calls all its listeners anew at each new listener: made held, it would hold every mod's.
      */
     private static final Pattern OWN = Pattern.compile("net/minecraft/client/(Minecraft\\.reloadResourcePacks|sounds/SoundEngine\\.(stopAll|reload))"
             + "|net/fabricmc/fabric/impl/base/event/ArrayBackedEvent\\.update");
+    /** Where a window makes its widgets anew; the last one every window may have of its own. */
+    private static final Pattern REBUILDS = Pattern.compile("(rebuildWidgets|repositionElements)\\(\\)V|(init|resize)\\((Lnet/minecraft/client/Minecraft;)?II\\)V");
     /** Whose field is the window on the screen: the latter from 26.3 on. */
     private static final Pattern WINDOW = Pattern.compile("net/minecraft/client/(Minecraft|gui/Gui)");
     /** What a question to the guard needs on the stack at most: its two texts, the array, that again with a number and a value. */
@@ -72,6 +76,11 @@ public final class Rewriter implements Opcodes {
 
     static boolean seen(String name) {
         return SEEN.contains(name);
+    }
+
+    /** As before the first class (tests): else the door would take the game for loaded. */
+    static void forget() {
+        SEEN.clear();
     }
 
     static int seen() {
@@ -135,6 +144,7 @@ public final class Rewriter implements Opcodes {
             }
             if (task && !constructor && !isStatic && TASK_RUNS.matcher(m.name).matches()) around(m, "enter", "leave", 0);
             if (!isStatic && OWN.matcher(node.name + "." + m.name).matches()) around(m, "own", "sent", 0);
+            if (!isStatic && (REBUILDS.matcher(m.name + m.desc).matches() && (node.name.equals("net/minecraft/client/gui/screens/Screen") || m.name.equals("resize")))) around(m, "rebuild", "rebuilt", 0);
             if (!isStatic && INPUT.matcher(node.name + "." + m.name).matches()) around(m, "screen", "leave", 0);
         }
         return changed;
@@ -146,24 +156,50 @@ public final class Rewriter implements Opcodes {
             case "net/minecraft/network/Connection" -> {
                 if (m.name.equals("send") && m.desc.startsWith("(Lnet/minecraft/network/protocol/Packet;")) around(m, "packet", "sent", 1);
             }
-            case "net/minecraft/client/gui/screens/Screen" -> {
-                if (m.name.equals("<init>")) made(m, "mark");
+            case "net/minecraft/client/gui/screens/Screen", "net/minecraft/client/gui/screens/ChatScreen" -> {
+                if (m.name.equals("<init>") && node.name.endsWith("/Screen")) made(m, "mark");
+                if (m.name.equals("handleComponentClicked") && m.desc.startsWith("(Lnet/minecraft/network/chat/Style;")) around(m, "clicked", "leave", 1);
             }
             case "net/minecraft/client/multiplayer/ClientPacketListener" -> {
-                if (m.name.equals("sendChat")) around(m, "line", "leave", 0);
+                if (m.name.matches("sendChat|sendCommand") && m.desc.endsWith(")V")) around(m, "line", "leave", 0);
+            }
+            case "net/minecraft/client/gui/components/ChatComponent" -> {
+                if (m.name.equals("addRecentChat")) around(m, "kept", "leave", 0);
+                if (m.name.equals("saveAsDraft")) around(m, "draft", "leave", 0);
+            }
+            case "net/minecraft/client/CommandHistory" -> {
+                if (m.name.equals("addCommand")) around(m, "kept", "leave", 0);
+            }
+            // What Tab offers in the chat; the server's word comes by the same way, not held.
+            case "net/minecraft/client/multiplayer/ClientSuggestionProvider", "net/minecraft/client/multiplayer/ClientSuggestionContext" -> {
+                if (m.name.equals("modifyCustomCompletions")) atStart(m, new VarInsnNode(ALOAD, 0), ask("lines", OBJECT));
+            }
+            case "net/minecraft/network/chat/Style" -> {
+                for (AbstractInsnNode i : m.instructions.toArray()) {
+                    if (!(i instanceof FieldInsnNode f) || f.getOpcode() != PUTFIELD || !f.name.equals("insertion")) continue;
+                    m.instructions.insertBefore(i, new MethodInsnNode(INVOKESTATIC, GUARD, "insertion", "(L" + STRING + ";)L" + STRING + ";", false));
+                    changed = true;
+                }
+            }
+            case "net/minecraft/client/gui/components/ChatComponent$Draft", "net/minecraft/client/gui/components/ChatComponent$State" -> {
+                if (m.name.equals("<init>")) made(m, "lines");
             }
             case "net/minecraft/client/gui/font/TextFieldHelper" -> { // a sign's and a book's, where there is one
-                if (m.name.equals("insertText")) atEnd(m, ask("typed"));
+                if (m.name.equals("insertText")) atStart(m, new VarInsnNode(ALOAD, 0), new InsnNode(ACONST_NULL), ask("typed", OBJECT, OBJECT));
             }
             case "net/minecraft/client/gui/components/EditBox", "net/minecraft/client/gui/components/MultilineTextField" -> {
                 for (AbstractInsnNode i : m.instructions.toArray()) {
                     if (!(i instanceof FieldInsnNode f) || f.getOpcode() != PUTFIELD || !f.name.equals("value") || m.name.equals("<init>")) continue;
-                    m.instructions.insert(i, ask("typed"));
+                    m.instructions.insertBefore(i, list(new InsnNode(DUP2), ask("typed", OBJECT, OBJECT)));
                     changed = true;
                 }
             }
             case "net/minecraft/network/chat/ClickEvent" -> { // up to 1.21.4 one class, its action the first value
                 if (m.name.equals("<init>")) atStart(m, new VarInsnNode(ALOAD, 1), ask("click", OBJECT));
+                if (m.name.equals("<init>")) made(m, "mark");
+            }
+            case "net/minecraft/network/chat/ClickEvent$SuggestCommand" -> {
+                if (m.name.equals("<init>")) made(m, "mark");
             }
             case "net/minecraft/network/chat/ClickEvent$RunCommand", "net/minecraft/network/chat/ClickEvent$Custom", "net/minecraft/network/chat/ClickEvent$ShowDialog" -> {
                 if (m.name.equals("<init>")) atStart(m, new LdcInsnNode(node.name.substring(node.name.indexOf('$') + 1)), ask("click", OBJECT));
@@ -207,16 +243,6 @@ public final class Rewriter implements Opcodes {
         }
     }
 
-    private void atEnd(MethodNode m, AbstractInsnNode... last) {
-        for (AbstractInsnNode i : m.instructions.toArray()) {
-            if (i.getOpcode() != RETURN) continue;
-            InsnList l = new InsnList();
-            for (AbstractInsnNode x : last) l.add(x.clone(null));
-            m.instructions.insertBefore(i, l);
-        }
-        changed = true;
-    }
-
     // ---- calls ----
 
     private void calls(MethodNode m) {
@@ -233,7 +259,7 @@ public final class Rewriter implements Opcodes {
             }
             if (i instanceof FieldInsnNode f && f.getOpcode() == PUTFIELD && f.desc.equals("Lnet/minecraft/client/gui/screens/Screen;") && WINDOW.matcher(f.owner).matches()) {
                 // However a window comes to stand there: the loader has ways of its own past setScreen.
-                m.instructions.insertBefore(i, list(new InsnNode(DUP), ask("mark", OBJECT)));
+                m.instructions.insertBefore(i, list(new InsnNode(DUP), ask("shown", OBJECT)));
                 changed = true;
                 continue;
             }
@@ -249,6 +275,10 @@ public final class Rewriter implements Opcodes {
                 }
                 // Inherited from the JDK, perhaps: that shows by the object, not by the name.
                 kind = isStatic ? null : call.name.equals("start") && call.desc.equals("()V") ? "start" : call.name.equals("defineClass") ? "define" : null;
+            }
+            if (HEARD.matcher(call.owner + "." + call.name).matches()) {
+                m.instructions.insert(i, list(new InsnNode(DUP), ask("heard", OBJECT)));
+                changed = true;
             }
             Type[] args = Type.getArgumentTypes(call.desc);
             boolean hands = kind == null && (Exits.hands(call.owner) && !constructor || call.owner.equals("java/lang/Thread") && constructor)
@@ -372,7 +402,7 @@ public final class Rewriter implements Opcodes {
         List<Object> locals = new ArrayList<>(List.of(node.name));
         for (Type t : args) locals.add(frame(t));
         locals.add(INTEGER);
-        if (before.equals("packet") || before.equals("line")) {
+        if (Set.of("packet", "line", "kept", "draft").contains(before)) {
             Label go = new Label();
             outer.visitVarInsn(ILOAD, entered);
             outer.visitIntInsn(BIPUSH, Guard.DROP);

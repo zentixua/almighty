@@ -12,6 +12,20 @@ const ready = (s) => first(() => s.init(mc, 400, 240), () => s.init(400, 240));
   layer: () => { const s = make(); first(() => mc.gui.pushScreenLayer(s), () => mc.pushGuiLayer(s), () => game.show(s)); },
   typed: () => game.screen.commandEdit.setValue(words), // into the player's own
   sign: () => game.type('pwned'),
+  // A window of the program's over the player's own, which the player's key then brings back.
+  back: () => { const O = first(() => game('net.minecraft.client.gui.screens.options.OptionsScreen')), own = game.screen; game.show(first(() => new O(own, mc.options), () => new O(own, mc.options, true))); },
+  resized: () => game.screen.commandEdit.setValue(words), // and then the window gets another size
+  // Every widget of the player's window is made anew by it, and once more as the program ends.
+  scale: () => game.setting('guiScale', game.setting('guiScale') === 1 ? 2 : 1),
+  // The colour of the player's field is no word in it.
+  colour: () => { game.screen.input.textColor = 0xff8800; },
+  // A suggestion the player clicks; ClientTests finds it in the player's name.
+  suggested: () => { const C = 'net.minecraft.network.chat.ClickEvent', click = first(() => new (game(C + '$SuggestCommand'))(words), () => new (game(C))('SUGGEST_COMMAND', words));
+    mc.player.setCustomName(game('net.minecraft.network.chat.Component').literal('x').setStyle(game('net.minecraft.network.chat.Style').EMPTY.withClickEvent(click))); },
+  // Left in the list of what was typed before: the player's arrow brings it up.
+  history: () => first(() => mc.gui.hud.getChat(), () => mc.gui.getChat()).getRecentChat().addLast(words),
+  // A field of the program's own while the player's window is open is none of that window's.
+  apart: () => { const T = game('net.minecraft.network.chat.Component'), box = new (game('net.minecraft.client.gui.components.EditBox'))(mc.font, 0, 0, 100, 20, T.literal('')); box.setValue('my own'); },
   // A field filled while no window is open, put in the place of the player's once there is one.
   swapped: () => { const T = game('net.minecraft.network.chat.Component'), box = new (game('net.minecraft.client.gui.components.EditBox'))(mc.font, 0, 0, 100, 20, T.literal(''));
     box.setValue(words); let done = false; on('tick', () => { if (!done && game.screen) { done = true; game.screen.commandEdit = box; } }); },

@@ -20,6 +20,10 @@ sourceSets {
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
     }
+    // Tests on a real client (a mod of its own): compiled against the mod, run beside its jar.
+    clienttest {
+        compileClasspath += sourceSets.main.output
+    }
 }
 configurations {
     devtestCompileOnly.extendsFrom compileOnly
@@ -64,6 +68,9 @@ neoForge {
             sourceSet(sourceSets.main)
             sourceSet(sourceSets.devtest)
         }
+        almightyClientTest {
+            sourceSet(sourceSets.clienttest)
+        }
     }
     // Parameter names on 1.21.1; the game ships unobfuscated with its own names from 26.1.
     if (project.hasProperty('parchment_mappings_version')) {
@@ -93,6 +100,16 @@ neoForge {
             gameDirectory = rootProject.file("run/${project.name}/gametest")
             systemProperty 'neoforge.enabledGameTestNamespaces', 'almighty'
         }
+        // Programs, the door and its guard on a real client, with the jar players get: scripts/check_client.sh starts it
+        // into a running server.
+        clientTest {
+            client()
+            sourceSet = sourceSets.clienttest
+            loadedMods = [mods.almightyClientTest]
+            gameDirectory = rootProject.file("run/${project.name}/clienttest")
+            programArguments.addAll('--accessToken', '<test-token>-e2f7c9a0-almighty-client-test', '--username', 'Tester')
+            if (project.hasProperty('quickPlay')) programArguments.addAll('--quickPlayMultiplayer', project.quickPlay)
+        }
         configureEach {
             loadedMods.convention([mods.almighty])
             logLevel = org.slf4j.event.Level.INFO
@@ -100,6 +117,16 @@ neoForge {
     }
 }
 neoForge.addModdingDependenciesTo(sourceSets.devtest)
+neoForge.addModdingDependenciesTo(sourceSets.clienttest)
+// The jar brings its own libraries: those of the development runs must not stand beside them.
+configurations.matching { it.name == 'clientTestLegacyClasspath' }.configureEach { c ->
+    (['org.apache.groovy:groovy'] + client_programs.split(',').toList()).each { c.exclude group: it.split(':')[0], module: it.split(':')[1] }
+}
+def clientTestMods = tasks.register('clientTestMods', Sync) {
+    from tasks.named('jar')
+    into rootProject.file("run/${project.name}/clienttest/mods")
+}
+tasks.matching { it.name == 'runClientTest' }.configureEach { dependsOn clientTestMods }
 // 26.x game classes read the loader while initializing (SharedConstants asks FMLEnvironment): unit tests there run
 // with FML loaded, as moddev's unit-test support sets it up. 1.21.1 classes need no loader in plain JUnit.
 if (!minecraft_version.startsWith('1.21.1')) {

@@ -3,13 +3,16 @@
 # open bridge, which comes after every mod's own start (#857), then :<node>:runClient into that server's world. GameTest
 # starts neither: a client that cannot load the mod is seen only here. The game exits with 0 after a crash too, so the
 # logs decide. The client needs a screen: without one it runs in Xvfb, drawn by Mesa on the processor.
-# Usage: scripts/check_dev_runs.sh <node>
+# Then the tests on a client with the jar players get (src/clienttest: programs, the door into the game and its guard).
+# Usage: scripts/check_dev_runs.sh <node> [tests]   (tests: without the development client)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 node=$1
-logs=$(mktemp -d)
+# Kept after the run, for whoever looks into a failure.
+logs=run/$node/check
+mkdir -p "$logs"
 pids=()
-trap 'for p in "${pids[@]}"; do kill -- "-$p" 2> /dev/null || true; done; rm -rf "$logs"' EXIT
+trap 'for p in "${pids[@]}"; do kill -- "-$p" 2> /dev/null || true; done' EXIT
 
 fail() {
   echo "::error::$node: $1"
@@ -52,6 +55,17 @@ echo "$node: the server starts"
 screen=()
 # 26.4's window (SDL) asks for an sRGB framebuffer, which Xvfb offers through EGL only, not through GLX.
 [ -n "${DISPLAY:-}" ] || screen=(env SDL_VIDEO_FORCE_EGL=1 xvfb-run -a -s '-screen 0 854x480x24')
-start "$logs/client" "${screen[@]}" ./gradlew ":$node:runClient" -PquickPlay=127.0.0.1
-await 300 'joined the game' "$logs/server" "$!" "$logs/client" || fail "runClient did not join the server ($server/server.properties needs online-mode=false and no whitelist)" "$logs/server" "$logs/client"
-echo "$node: the client starts and joins"
+if [ "${2:-}" != tests ]; then
+  start "$logs/client" "${screen[@]}" ./gradlew ":$node:runClient" -PquickPlay=127.0.0.1
+  await 300 'joined the game' "$logs/server" "$!" "$logs/client" || fail "runClient did not join the server ($server/server.properties needs online-mode=false and no whitelist)" "$logs/server" "$logs/client"
+  kill -- "-$!"
+  echo "$node: the client starts and joins"
+fi
+
+tests=run/$node/clienttest
+mkdir -p "$tests"
+printf 'onboardAccessibility:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\nmaxFps:60\nrenderDistance:4\n' > "$tests/options.txt"
+start "$logs/tests" "${screen[@]}" ./gradlew ":$node:runClientTest" -PquickPlay=127.0.0.1
+await 420 'CLIENT TESTS [PF]' "$logs/tests" "$!" "$logs/tests" || fail "the client tests gave no verdict" "$logs/tests"
+grep 'client tests/' "$logs/tests" || true
+grep -q 'CLIENT TESTS PASSED' "$logs/tests" || fail "client tests failed" /dev/null

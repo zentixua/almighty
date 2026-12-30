@@ -96,7 +96,10 @@ public final class Rewriter implements Opcodes {
     public static boolean rewrite(ClassNode node) {
         // The door asks before it acts, and is no door to itself. A library one loader hands over and another does not is
         // judged by Exits on both.
-        if (node.name.startsWith(OURS) || Exits.library.test(node.name)) return false;
+        return !node.name.startsWith(OURS) && !Exits.library.test(node.name) && rewriteAny(node);
+    }
+
+    static boolean rewriteAny(ClassNode node) {
         long start = System.nanoTime();
         Addresses.note(node);
         boolean changed = new Rewriter(node).all();

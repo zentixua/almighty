@@ -21,14 +21,20 @@ public final class GamePart implements BoxPart {
     static final Logger LOG = LoggerFactory.getLogger("Almighty client");
     private static final String JS = read();
     private static boolean ready;
+    /** Where the launcher keeps the game's own sounds and languages ({@code IndexedAssetSourceMixin}): a program that loads the packs anew reads there. */
+    public static volatile Path assets;
 
     /** Null when the guard does not stand: then every use of {@code game} says so, and the program's other parts work. */
     private final Door door;
 
     public GamePart() {
+        if (!Rewriter.stands()) {
+            door = null;
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
-        door = Rewriter.stands() ? new Door(mc::isSameThread, Set.of(mc.getUser().getAccessToken())) : null;
-        if (door != null) prepare(mc);
+        prepare(mc);
+        door = new Door(mc::isSameThread, Set.of(mc.getUser().getAccessToken()));
     }
 
     private static final String SHUT = "the game is closed to programs on this client: Almighty's guard for the player's computer is not in place, its log says why";
@@ -39,18 +45,12 @@ public final class GamePart implements BoxPart {
         Path game = mc.gameDirectory.toPath().toAbsolutePath().normalize();
         List<Path> readable = new ArrayList<>();
         for (String folder : List.of("mods", "resourcepacks", "shaderpacks", "downloads")) readable.add(game.resolve(folder));
-        assets(readable);
+        if (assets != null) readable.add(assets.toAbsolutePath().normalize());
         Guard.readable = List.copyOf(readable);
         Guard.open = Reach::open;
         Guard.window = () -> ClientMc.screen(Minecraft.getInstance());
         ready = true;
         LOG.info("The guard for client programs stands: {}", Rewriter.cost());
-    }
-
-    /** The game's own sounds and languages lie where the launcher keeps them. */
-    private static void assets(List<Path> readable) {
-        String[] command = System.getProperty("sun.java.command", "").split(" ");
-        for (int i = 0; i + 1 < command.length; i++) if (command[i].equals("--assetsDir")) readable.add(Path.of(command[i + 1]).toAbsolutePath().normalize());
     }
 
     @Override

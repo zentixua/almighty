@@ -27,17 +27,21 @@ game.look = (o) => call('look', o);                              // what an obje
 game.raw = (o, n, ...a) => call('raw', o, n, a);                 // a call whose answer stays Java's own object, even a number
 game.like = (o, v) => call('like', o, v);                        // v as a Java object of the same type as o
 game.as = (type, fn) => call('as', type, fn);                    // a function as an object of that interface, or of what that array holds
+game.read = (o, ...paths) => call('read', o, paths);              // several values in one go: game.read(player, 'getHealth()', 'position().x')
+game.table = (list, ...paths) => call('table', list, paths);     // the same of every element: rows; '' is the element itself
 game.atEnd = (o, n, ...a) => { call('atEnd', o, n, a); };        // a call to make when the program ends
 const maybe = (f) => { try { return f(); } catch { return null; } };
 const has = (name) => maybe(() => game(name));
-const MC = game('net.minecraft.client.Minecraft').getInstance();
-const neo = has('net.neoforged.neoforge.common.NeoForge');
+// Asked for at their first use: a program that never touches the game costs it nothing.
+const once = (f) => { let v; return () => v === undefined ? v = f() : v; };
+const MC = once(() => game('net.minecraft.client.Minecraft').getInstance());
+const neo = once(() => has('net.neoforged.neoforge.common.NeoForge'));
 
 // ---- events: game.on('net.neoforged...ClientTickEvent$Post', e => ...) or, on Fabric, game.on(ClientTickEvents.END_CLIENT_TICK, mc => ...) ----
 game.on = (event, fn) => {
   if (typeof event === 'string') event = game(event);
-  if (neo) {
-    const bus = neo.EVENT_BUS, listener = game.as(game('java.util.function.Consumer'), fn);
+  if (neo()) {
+    const bus = neo().EVENT_BUS, listener = game.as(game('java.util.function.Consumer'), fn);
     bus.addListener(game('net.neoforged.bus.api.EventPriority').NORMAL, false, event, listener);
     game.atEnd(bus, 'unregister', listener);
   } else {
@@ -52,7 +56,7 @@ let known = null;
 const all = () => {
   if (known) return known;
   known = new Map();
-  MC.options.processOptions({ process: (name, v) => {
+  MC().options.processOptions({ process: (name, v) => {
     if (proxies.has(v) && maybe(() => v.codec()) && maybe(() => v.caption)) known.set(name, {
       get: () => JSON.parse(String(game.raw(game.raw(v.codec(), 'encodeStart', JSON_OPS(), game.raw(v, 'get')), 'getOrThrow'))),
       set: (to) => {
@@ -94,18 +98,22 @@ game.command = text => {
   return F.executeCommand(text); };
 
 // ---- any screen: what is on it, and a hand for it ----
-const screen = () => maybe(() => MC.gui.screen()) || maybe(() => MC.screen);
+const screen = () => maybe(() => MC().gui.screen()) || maybe(() => MC().screen);
 const E = n => has('net.minecraft.client.input.' + n);
 const mouse = (x, y, button) => { const M = E('MouseButtonEvent'); return M ? [new M(x, y, new (E('MouseButtonInfo'))(button, 0))] : [x, y, button]; };
 const open = () => { const s = screen(); if (!s) throw new Error('no screen is open'); return s; };
 game.widgets = () => {                                      // [{text, value, x, y, width, height, active, widget}]
-  const out = [], walk = parent => { for (const w of parent.children()) {
-    if (maybe(() => w.visible) === false) continue;
-    const at = maybe(() => w.getRectangle()), text = maybe(() => w.getMessage().getString());
-    if (text !== null) out.push({ text, value: maybe(() => w.getValue()) ?? undefined, x: at.left(), y: at.top(), width: at.width(), height: at.height(), active: maybe(() => w.active) !== false, widget: w });
-    if (maybe(() => w.children())) walk(w); } };
+  const out = [], walk = (parent) => {
+    for (const [widget, visible, text, value, x, y, width, height, active, inside] of game.table(parent.children(), '', 'visible', 'getMessage().getString()', 'getValue()',
+      'getRectangle().left()', 'getRectangle().top()', 'getRectangle().width()', 'getRectangle().height()', 'active', 'children()')) {
+      if (visible === false) continue;
+      if (text !== null) out.push({ text, ...(value === null ? {} : { value }), x, y, width, height, active: active !== false, widget });
+      if (inside) walk(widget);
+    }
+  };
   walk(open());
-  return out; };
+  return out;
+};
 game.click = (what, y, button = 0) => {                     // by a widget's text, or at a place on the screen
   const s = open();
   let x = what;
@@ -135,5 +143,5 @@ game.words = () => new Promise((yes, no) => {
   const look = () => { const w = call('words', false); if (w) yes(w.map(([text, x, y, width]) => ({ text, x, y, width }))); else if (!screen()) yes([]); else if (++tries > 100) no(new Error('the screen draws nothing')); else setTimeout(look, 50); };
   setTimeout(look, 50); });
 
-Object.defineProperties(game, { mc: { value: MC }, screen: { get: screen } });
+Object.defineProperties(game, { mc: { get: MC }, screen: { get: screen } });
 return Object.freeze(game);

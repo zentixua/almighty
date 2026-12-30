@@ -51,7 +51,7 @@ final class Exits {
                     + "|/SDL(Clipboard|Misc|Process|IOStream|Filesystem|Storage|AsyncIO|Dialog|SharedObject|LoadSO|Camera|Tray))).*",
             "net/neoforged/bus/.*", "net/neoforged/api/.*",
             "net/neoforged/neoforgespi/(language|locating)/.*",
-            "net/neoforged/fml/(ModLoader|ModList|ModContainer|ModLoadingContext|InterModComms|LogicalSide|event/.*"
+            "net/neoforged/fml/(ModWorkManager|DeferredWorkQueue|ModLoader|ModList|ModContainer|ModLoadingContext|InterModComms|LogicalSide|event/.*"
                     + "|loading/(FMLPaths|FMLEnvironment|FMLLoader)|config/.*|common/[^/]+)(\\$.*)?",
             "com/electronwill/nightconfig/core/(?!conversion/).*",
             "net/fabricmc/(api|loader/api)/.*",
@@ -85,7 +85,7 @@ final class Exits {
                     + "|java/nio/channels/FileChannel\\.(?!read|size|position|close|isOpen)\\w+", "write"),
             new Out("java/net/URL\\.(open.*|getContent)|java/net/InetAddress\\.(getByName|getAllByName|getLocalHost|isReachable|getHostName|getCanonicalHostName)"
                     + "|java/net/InetSocketAddress\\.(<init>|getHostName)", "network"),
-            new Out("io/netty/(channel|bootstrap)/.*\\.(connect|bind|register|deregister)", "network"),
+            new Out("io/netty/(channel|bootstrap)/.*\\.(connect|bind|register|deregister|write|writeAndFlush)", "network"),
             new Out("io/netty/(util/internal/|channel/unix/|buffer/\\w*Unsafe).*", "native"),
             // Its second shape takes a raw address.
             new Out("org/joml/.*Address", "native"),

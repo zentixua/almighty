@@ -26,6 +26,7 @@
   ],
   "client": [
     "client.DrawnTextMixin",
+    "client.IndexedAssetSourceMixin",
     "client.OptionsMixin",
     "client.ScreenMixin"
   ],

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "almighty_clienttest",
+  "version": "0",
+  "name": "Almighty client tests",
+  "description": "Almighty's tests on a real client (Gradle runs only).",
+  "license": "GPL-3.0-only",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["ua.zentix.almighty.clienttest.ClientTestMod"]
+  },
+  "depends": {
+    "almighty": "*"
+  }
+}

@@ -1,5 +1,8 @@
 package ua.zentix.almighty.client.door;
 
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Options;
+
 import java.lang.ref.WeakReference;
 import java.lang.reflect.AccessibleObject;
 import java.lang.reflect.Array;
@@ -8,10 +11,12 @@ import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -31,6 +36,7 @@ final class Door {
     private final Values values;
     private final BooleanSupplier clientThread;
     private final Deque<Change> changes = new ArrayDeque<>();
+    private final Set<Kept.Value> kept = new HashSet<>();
     private int sweepAt = 1000;
 
     Door(BooleanSupplier clientThread, Set<String> secrets) {
@@ -62,6 +68,12 @@ final class Door {
                 }
                 case "as" -> values.out(stand(Values.thing(args.get(0)), args.get(1)));
                 case "get" -> get(Values.thing(args.get(0)), (String) args.get(1));
+                case "read" -> read(Values.thing(args.get(0)), (List<?>) args.get(1));
+                case "table" -> {
+                    List<Object> rows = new ArrayList<>();
+                    for (Object x : elements(Values.thing(args.get(0)))) add(rows, read(x, (List<?>) args.get(1)));
+                    yield rows;
+                }
                 case "set" -> {
                     set(Values.thing(args.get(0)), (String) args.get(1), args.get(2));
                     yield null;
@@ -116,9 +128,39 @@ final class Door {
         boolean isStatic = o instanceof Values.Static, field = name.startsWith("#"); // #name: the field where a method has the same name
         Class<?> c = classOf(o);
         if (!isStatic && c.isArray()) return values.out(name.equals("length") ? (Object) Array.getLength(o) : Array.get(o, Integer.parseInt(name)));
-        if (!field && !Reach.methods(c, isStatic, name).isEmpty()) return METHOD;
+        // A field and a method of one name: the one the class shows. Vec3 has a public x beside x(), a record hides its field behind the method.
+        Field shown = field ? null : Reach.field(c, isStatic, name);
+        if (!field && !Reach.methods(c, isStatic, name).isEmpty() && (shown == null || !Modifier.isPublic(shown.getModifiers()))) return METHOD;
         if (!field && isStatic) for (Class<?> inner : c.getDeclaredClasses()) if (inner.getSimpleName().equals(name)) return values.out(new Values.Static(Reach.check(inner)));
         return values.out(field(c, isStatic, name).get(isStatic ? null : o));
+    }
+
+    /**
+     * Several values of an object in one go, each by a path of fields and calls without arguments ("getItem().getCount()"); an
+     * empty one is the object itself. Null where the object has no such thing.
+     */
+    private List<Object> read(Object o, List<?> paths) {
+        List<Object> row = new ArrayList<>();
+        for (Object path : paths) {
+            Object at = o;
+            try {
+                for (String step : ((String) path).split("\\.")) {
+                    if (step.isEmpty() || at == null) break;
+                    boolean isStatic = at instanceof Values.Static, call = step.endsWith("()");
+                    Class<?> c = classOf(at);
+                    if (call) {
+                        String name = step.substring(0, step.length() - 2);
+                        at = ((Method) pick(Reach.methods(c, isStatic, name), isStatic ? null : at, List.of(), name).what).invoke(isStatic ? null : at);
+                    } else {
+                        at = field(c, isStatic, step).get(isStatic ? null : at);
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                at = null;
+            }
+            row.add(values.out(at));
+        }
+        return row;
     }
 
     private static Field field(Class<?> c, boolean isStatic, String name) throws NoSuchFieldException {
@@ -143,7 +185,9 @@ final class Door {
         Reach.checkWrite(f);
         Object at = isStatic ? null : o, was = f.get(at), now = fitting(name, to, f.getType());
         f.set(at, now);
-        changed(new Written(at == null ? null : new WeakReference<>(at), f, was, now));
+        // What the game writes into the player's settings file: there it must stay the player's own meanwhile.
+        if (o instanceof Options || o instanceof KeyMapping) held(Kept.keep(kept, o, f, was, null));
+        else changed(new Written(at == null ? null : new WeakReference<>(at), f, was, now));
     }
 
     private Object fitting(String name, Object v, Class<?> as) {
@@ -162,25 +206,34 @@ final class Door {
         Object own = ((Method) pick(Reach.methods(o.getClass(), false, read), o, List.of(), read).what).invoke(o);
         Method back = Reach.methods(o.getClass(), false, write).stream().filter(m -> m.getParameterCount() == 1 && Reach.open(m)).findFirst()
                 .orElseThrow(() -> new NoSuchMethodException(write));
-        changes.push(new Held(Kept.keep(o, args.get(3) == null ? null : field(o.getClass(), false, (String) args.get(3)), own, back)));
+        held(Kept.keep(kept, o, args.get(3) == null ? null : field(o.getClass(), false, (String) args.get(3)), own, back));
+    }
+
+    private void held(Kept.Value setting) {
+        if (setting != null) changes.push(new Held(setting));
     }
 
     private List<Object> list(Object o) {
         List<Object> all = new ArrayList<>();
-        if (o.getClass().isArray()) {
-            if (Array.getLength(o) > MAX_LIST) throw new IllegalArgumentException("more than " + MAX_LIST + " elements: take them by number");
-            for (int i = 0; i < Array.getLength(o); i++) all.add(values.out(Array.get(o, i)));
-            return all;
-        }
         if (o instanceof Map<?, ?> m) {
             checkIterable(m, Map.class);
             for (var e : m.entrySet()) add(all, Arrays.asList(values.out(e.getKey()), values.out(e.getValue())));
             return all;
         }
+        for (Object x : elements(o)) add(all, values.out(x));
+        return all;
+    }
+
+    private static Iterable<?> elements(Object o) {
+        if (o.getClass().isArray()) {
+            if (Array.getLength(o) > MAX_LIST) throw new IllegalArgumentException("more than " + MAX_LIST + " elements: take them by number");
+            List<Object> all = new ArrayList<>();
+            for (int i = 0; i < Array.getLength(o); i++) all.add(Array.get(o, i));
+            return all;
+        }
         if (!(o instanceof Iterable<?> each)) throw new IllegalArgumentException(o.getClass().getName() + " is no list");
         checkIterable(each, Iterable.class);
-        for (Object x : each) add(all, values.out(x));
-        return all;
+        return each;
     }
 
     private static void add(List<Object> all, Object x) {
@@ -315,11 +368,11 @@ final class Door {
         changes.push(c);
         // A program that writes every frame does not pile up: of one place only the first value matters.
         if (changes.size() < sweepAt) return;
-        List<Change> kept = new ArrayList<>();
-        for (Change x : changes) if (!x.gone()) merge(kept, x);
+        List<Change> left = new ArrayList<>();
+        for (Change x : changes) if (!x.gone()) merge(left, x);
         changes.clear();
-        changes.addAll(kept);
-        sweepAt = Math.max(1000, kept.size() * 2);
+        changes.addAll(left);
+        sweepAt = Math.max(1000, left.size() * 2);
     }
 
     /** From new to old: a later and an earlier write of one place become one. */

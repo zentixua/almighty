@@ -138,7 +138,7 @@ public final class Journal {
         public volatile boolean guarded;
         /** Opened for a rule's fires, not for a call: nobody asked for the jobs they start ({@code work/Jobs}). */
         public volatile boolean fires;
-        /** Whether its mind was told that a job of it failed: the jobs that fail after it say nothing new. */
+        /** Whether its mind was told that a job of it failed: of those that fail after it only the call's last job speaks. */
         public final java.util.concurrent.atomic.AtomicBoolean failureTold = new java.util.concurrent.atomic.AtomicBoolean();
         private volatile String heldOff;
 

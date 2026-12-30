@@ -331,15 +331,14 @@ public final class Jobs {
 
     /**
      * Whether a job's end is news to the mind it belongs to ({@code Minds.unasked}): no call was waiting for it, and it
-     * failed or is done. A crowd is told as one: of the jobs one call started (the pieces of an undo, what a script
-     * builds beside itself, which is a job of the same call) the last to end speaks for all, after the first that failed.
-     * What a rule's fire started is nobody's call, so only its failure is told. Whoever cancels a job knows it.
+     * failed or is done (whoever cancels a job knows it). A crowd is told as one: of the jobs one call started (the
+     * pieces of an undo, a script and what it builds beside itself) the last to end speaks for all, and before it only
+     * the first that failed. What a rule's fire started is nobody's call: only the first failure is told.
      */
     private boolean news(Job job) {
         if (!job.unwatched() || job.state() == Job.State.CANCELLED) return false;
-        if (job.state() == Job.State.FAILED) return job.change == null || job.change.failureTold.compareAndSet(false, true);
-        if (job.fired) return false;
-        return job.call == 0 || active.stream().noneMatch(j -> j.call == job.call && !j.ended);
+        if (job.state() == Job.State.FAILED && (job.change == null || job.change.failureTold.compareAndSet(false, true))) return true;
+        return !job.fired && (job.call == 0 || active.stream().noneMatch(j -> j.call == job.call && !j.ended));
     }
 
     private void ended(Job job) {

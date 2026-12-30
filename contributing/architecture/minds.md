@@ -52,9 +52,9 @@ once, as the job leaves the queue:
   with `wait: 0` counts until it has answered).
 - `failed` and `done` are told. `cancelled` is not: whoever cancelled it knows, and a stop cancels a whole tree. A gap:
   a mind hears nothing when someone else cancels its job.
-- One call is one note, however many jobs it started. The journal change they share is the call: the last of them to end
-  speaks for all. A script is a job of its call too, so what it builds beside itself is silent while it runs. The first
-  that failed is told at once, the ones failing after it are not.
+- One call is told once, however many jobs it started. The journal change they share is the call: the last of them to end
+  speaks for all. A script is a job of its call too, so what it builds beside itself is silent while it runs. Only the
+  first of them that failed is told before that, at once: at most two notes a call.
 - What a rule's fire started (`Journal.Change.fires`) is nobody's call: only its failure is told, once per rule change.
 - A closed mind is not live, so nothing is routed to it.
 

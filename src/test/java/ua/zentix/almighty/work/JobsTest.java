@@ -120,7 +120,7 @@ class JobsTest {
     /**
      * A job that ends unheard is news to the mind that started it ({@code Minds.unasked} reads the mark; contributing/
      * architecture/minds.md): an end no call waited for is marked once, a heard or cancelled one never, one call's crowd
-     * of jobs once, its failures once, and what a rule's fire started only when it failed.
+     * of jobs once and its first failure before that, and what a rule's fire started only when it failed.
      */
     @Test
     void anEndNobodyWaitedForIsNewsOnce(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
@@ -171,8 +171,8 @@ class JobsTest {
             return null;
         });
         jobs.tick(1_000_000_000L);
-        assertEquals(1, news.size(), "five failures of one call: " + news);
-        assertEquals("failed", news.getFirst().get("state").getAsString());
+        assertEquals(java.util.List.of("failed", "failed"), news.stream().map(e -> e.get("state").getAsString()).toList(),
+                "five failures of one call: the first, and the call's end");
         call.release();
 
         news.clear();
@@ -181,9 +181,11 @@ class JobsTest {
         ua.zentix.almighty.audit.Journal.with(fire, () -> jobs.submit(new Units(t, 1), "gm", null));
         jobs.tick(1_000_000_000L);
         assertTrue(news.isEmpty(), "a rule's fire is nobody's call: " + news);
-        ua.zentix.almighty.audit.Journal.with(fire, () -> jobs.submit(new Failing(t), "gm", null));
-        jobs.tick(1_000_000_000L);
-        assertEquals(1, news.size(), "its failure is told: " + news);
+        for (int i = 0; i < 5; i++) {
+            ua.zentix.almighty.audit.Journal.with(fire, () -> jobs.submit(new Failing(t), "gm", null));
+            jobs.tick(1_000_000_000L);
+        }
+        assertEquals(1, news.size(), "its first failure is told: " + news);
         fire.release();
     }
 

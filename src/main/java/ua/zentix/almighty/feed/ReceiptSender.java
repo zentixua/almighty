@@ -39,7 +39,7 @@ public final class ReceiptSender {
         Receipts receipts = gm.receipts();
         Journal journal = gm.journal();
         Inbox inbox = gm.inbox();
-        for (var done : receipts.due(this::jobState, id -> journal.describe(id) instanceof JsonObject m && m.has("open"), this::acted)) {
+        for (var done : receipts.due(this::jobState, gm.journal()::running, this::acted)) {
             if (done.calls().isEmpty()) {
                 if (Logins.player(gm.server(), done.player()) instanceof ServerPlayer p) {
                     p.sendSystemMessage(GmMessages.get("almighty.markup.failed", p).copy().withStyle(ChatFormatting.RED));
@@ -53,7 +53,7 @@ public final class ReceiptSender {
 
     /** Whether change {@code id} holds anything to undo, or a call under it did what the journal does not record. */
     private boolean acted(long id) {
-        return gm.journal().describe(id) != null || gm.effectDecisions().decided().acted(id);
+        return gm.journal().has(id) || gm.effectDecisions().decided().acted(id);
     }
 
     private Receipts.JobState jobState(long id) {

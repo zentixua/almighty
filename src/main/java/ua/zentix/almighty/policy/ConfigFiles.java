@@ -386,12 +386,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     }
 
     static String sha(String text) {
-        try {
-            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
-            return java.util.HexFormat.of().formatHex(d, 0, 6);
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return ua.zentix.almighty.documents.DocumentStore.sha(text).substring(0, 12);
     }
 
     /** Why a rights, effect or profile table cannot be read (its own reader's words), or null. */

@@ -33,7 +33,7 @@ class UsageTest {
         // 18 in the last 6 minutes: 3 more would make 21.
         Usage.Over over = q.charge("alex", List.of(three));
         assertNotNull(over);
-        RpcException e = Gate.overLimit(over, null);
+        RpcException e = Charges.overLimit(over, null);
         assertEquals(429, e.status());
         assertEquals("limit", e.code(), "the owner's limit, not an hourly quota");
         assertTrue(e.getMessage().startsWith("20 explosives in 10 minutes is this server's limit"), e.getMessage());
@@ -51,6 +51,6 @@ class UsageTest {
         // All or nothing: a call over one limit takes nothing from another.
         assertNotNull(q.charge("alex", List.of(need("blocks", 10, 100, ten), need("explosives", 5, 20, ten))));
         assertNull(q.charge("alex", List.of(need("blocks", 100, 100, ten))));
-        assertEquals("quota", Gate.overLimit(q.charge("alex", List.of(need("give.items", 5, 1, RightsCompiler.HOUR))), null).code());
+        assertEquals("quota", Charges.overLimit(q.charge("alex", List.of(need("give.items", 5, 1, RightsCompiler.HOUR))), null).code());
     }
 }

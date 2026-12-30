@@ -8,6 +8,7 @@
 //   POST /chat {player, text}  the player types a line ("/gm ..." is a command)  -> {ok, t}
 //   GET  /log?since=<ms>       what the players saw since then
 //   GET  /online               {name: logged in and spawned}
+//   POST /walk {names}         walk about from now on, a new heading every 1-3 s (seeded by the name), until /quit
 //   POST /quit {names}         log out (no reconnect)
 // The log keeps only what a measurement needs: lines that name the game master (its replies, public or private),
 // the action bar (its status line: "heard you · thinking…", "used its budget"), when it changes for that player
@@ -75,6 +76,23 @@ function connect(name) {
   });
 }
 
+// Walks about: the same headings for the same name, so that two measured runs ask the same of the server.
+function walk(name) {
+  let seed = [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const next = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  const step = () => {
+    const b = bots[name];
+    if (!names.has(name)) return;
+    setTimeout(step, 1000 + next() * 2000);
+    if (!b || !b.entity) return;   // between a kick and the next login
+    b.look(next() * 2 * Math.PI, 0, true);
+    b.setControlState('forward', true);
+    b.setControlState('sprint', next() < 0.5);
+    b.setControlState('jump', next() < 0.2);
+  };
+  step();
+}
+
 process.on('uncaughtException', e => push({ t: Date.now(), kind: 'uncaught', reason: String(e.message).slice(0, 200) }));
 
 http.createServer((req, res) => {
@@ -102,6 +120,10 @@ http.createServer((req, res) => {
           names.add(n); quit.delete(n);
           if (!bots[n]) setTimeout(() => connect(n), i * 400);   // already connected (or reconnecting): kept
         });
+        return reply({ ok: true });
+      }
+      if (req.method === 'POST' && url.pathname === '/walk') {
+        JSON.parse(body).names.forEach(walk);
         return reply({ ok: true });
       }
       if (req.method === 'POST' && url.pathname === '/quit') {

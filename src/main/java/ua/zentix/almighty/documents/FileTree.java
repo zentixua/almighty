@@ -838,7 +838,6 @@ public final class FileTree {
         if (next != null && next.restricted()) out.addProperty("private", true);
         // Its subject reads it, private or not: also one it has from earlier texts.
         if (next != null && next.subject() != null) out.addProperty("subject", next.subject().name());
-        out.addProperty("undo", "file {action: \"undo\", path: \"" + path + "\"} goes back one version");
         if (r.changed() || metaChanged) announce(path, removed ? "remove" : append ? "append" : "write", version, who, next);
         return out;
     }
@@ -1005,7 +1004,6 @@ public final class FileTree {
         out.addProperty("path", path);
         out.addProperty("version", version(now));
         out.add("earlier", versions);
-        out.addProperty("undo", "file {action: \"undo\", path} puts the newest earlier version back");
         return out;
     }
 

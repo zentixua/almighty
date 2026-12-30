@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What a scene records (perf.py): stacks at a short period, allocations, and what the summary scales them by. -->
+<configuration version="2.0" label="Almighty perf" provider="almighty">
+  <event name="jdk.ExecutionSample"><setting name="enabled">true</setting><setting name="period">1 ms</setting></event>
+  <event name="jdk.ObjectAllocationSample"><setting name="enabled">true</setting><setting name="throttle">3000/s</setting><setting name="stackTrace">true</setting></event>
+  <event name="jdk.GarbageCollection"><setting name="enabled">true</setting></event>
+</configuration>

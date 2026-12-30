@@ -24,7 +24,7 @@ class RightsViewTest {
                 to = [10, 10, 10]
                 deny = ["build"]
                 """);
-        RightsTable t = RightsCompiler.compile(policy, RightsTableDiffTest.template("survival-friends"), List.of(), Map.of());
+        RightsTable t = RightsCompiler.compile(policy, RightsTableDiffTest.template("survival-friends"), List.of(), RightsTable.Live.NONE);
         var member = new RightsTable.Subject(Role.MEMBER, UUID.randomUUID(), true, "gm", Role.OWNER, 0);
         List<String> all = RightsView.lines(t, member, null, 0);
         assertTrue(all.stream().anyMatch(l -> l.startsWith("grant blocks | who member and up | where anywhere | source profile survival-friends")), String.join("\n", all));
@@ -48,24 +48,24 @@ class RightsViewTest {
     void ownersCopyAndLiftedPrinciplesAreToldAtJoin() throws Exception {
         Policy policy = Policy.parse("preset = \"friends\"\n");
         var member = new RightsTable.Subject(Role.MEMBER, UUID.randomUUID(), true, "gm", Role.OWNER, 0);
-        RightsTable shipped = RightsCompiler.compile(policy, RightsTableDiffTest.template("survival-friends"), List.of(), Map.of());
-        assertTrue(RightsView.liftedForJoin(shipped, member, 0).isEmpty(), "the shipped template's defaults: nothing told");
+        RightsTable shipped = RightsCompiler.compile(policy, RightsTableDiffTest.template("survival-friends"), List.of(), RightsTable.Live.NONE);
+        assertTrue(RightsView.toldAtJoin(RightsView.concerning(shipped, member, 0)).isEmpty(), "the shipped template's defaults: nothing told");
         String text = ProfileTest.template("survival-friends");
         Profiles.Profile copy = Profiles.parse("survival-friends", "config", text);
-        List<String[]> told = RightsView.liftedForJoin(RightsCompiler.compile(policy, copy, List.of(), Map.of()), member, 0);
+        List<String[]> told = RightsView.toldAtJoin(RightsView.concerning(RightsCompiler.compile(policy, copy, List.of(), RightsTable.Live.NONE), member, 0));
         assertTrue(told.stream().anyMatch(r -> r[0].equals("others.move") && r[2].equals("profile survival-friends (owner's copy)")),
                 "the owner's copy is the owner's lift: " + told.stream().map(r -> String.join("|", r)).toList());
         Profiles.Profile clicks = Profiles.parse("survival-friends", "mod:almighty",
                 text.replace("kinds = [\"self.creative\"", "kinds = [\"speak.clicks\", \"self.creative\""));
-        RightsTable lifted = RightsCompiler.compile(policy, clicks, List.of(), Map.of());
-        assertTrue(RightsView.liftedForJoin(lifted, member, 0).stream().anyMatch(r -> r[0].equals("speak.clicks")), "lifted clicks are told");
+        RightsTable lifted = RightsCompiler.compile(policy, clicks, List.of(), RightsTable.Live.NONE);
+        assertTrue(RightsView.toldAtJoin(RightsView.concerning(lifted, member, 0)).stream().anyMatch(r -> r[0].equals("speak.clicks")), "lifted clicks are told");
         assertTrue(RightsView.concerning(lifted, member, 0).stream().anyMatch(r -> r[1].equals("speak.clicks")), "and whoami lists them");
-        RightsTable minigames = RightsCompiler.compile(policy, RightsTableDiffTest.template("minigames"), List.of(), Map.of());
-        assertTrue(RightsView.liftedForJoin(minigames, member, 0).stream().anyMatch(r -> r[0].equals("undoable.none")),
+        RightsTable minigames = RightsCompiler.compile(policy, RightsTableDiffTest.template("minigames"), List.of(), RightsTable.Live.NONE);
+        assertTrue(RightsView.toldAtJoin(RightsView.concerning(minigames, member, 0)).stream().anyMatch(r -> r[0].equals("undoable.none")),
                 "minigames lifts what undo cannot restore: told");
         assertTrue(RightsView.lines(minigames, member, "undoable.none", 0).stream().anyMatch(l -> l.startsWith("grant undoable.none | who below owner")),
                 "the lift is a row of the one view");
-        assertFalse(RightsView.liftedForJoin(shipped, member, 0).stream().anyMatch(r -> r[0].equals("undoable.none")), "survival keeps it");
+        assertFalse(RightsView.toldAtJoin(RightsView.concerning(shipped, member, 0)).stream().anyMatch(r -> r[0].equals("undoable.none")), "survival keeps it");
     }
 
     /**
@@ -77,13 +77,13 @@ class RightsViewTest {
         Policy policy = Policy.parse("preset = \"friends\"\n");
         var member = new RightsTable.Subject(Role.MEMBER, UUID.randomUUID(), true, "gm", Role.OWNER, 0);
         try {
-            RightsTable before = RightsCompiler.compile(policy, RightsTableDiffTest.template("survival-friends"), List.of(), Map.of());
+            RightsTable before = RightsCompiler.compile(policy, RightsTableDiffTest.template("survival-friends"), List.of(), RightsTable.Live.NONE);
             assertFalse(RightsView.concerning(before, member, 0).stream().anyMatch(r -> r[1].equals("observe.players") || r[1].equals("undo.any")),
                     "at the mod's default: nothing to tell");
             java.nio.file.Files.writeString(dir.resolve("open.json"), "{\"defaults\": {\"observe.players\": \"member\", \"undo.any\": \"builder\"}}");
             ua.zentix.almighty.policy.rights.MethodDefaults.load(null, dir);
-            RightsTable lowered = RightsCompiler.compile(policy, RightsTableDiffTest.template("survival-friends"), List.of(), Map.of());
-            List<String[]> told = RightsView.liftedForJoin(lowered, member, 0);
+            RightsTable lowered = RightsCompiler.compile(policy, RightsTableDiffTest.template("survival-friends"), List.of(), RightsTable.Live.NONE);
+            List<String[]> told = RightsView.toldAtJoin(RightsView.concerning(lowered, member, 0));
             assertTrue(told.stream().anyMatch(r -> r[0].equals("observe.players") && r[1].equals("member and up") && r[2].contains("config:open.json")),
                     told.stream().map(r -> String.join("|", r)).toList().toString());
             assertTrue(told.stream().anyMatch(r -> r[0].equals("undo.any") && r[1].equals("builder and up")), "undo.any too");

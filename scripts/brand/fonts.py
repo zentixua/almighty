@@ -146,14 +146,6 @@ def glyph_width(rows):
     return max((len(r) for r in rows), default=0)
 
 
-def text_size(text, font, spacing, space):
-    w = 0
-    for i, ch in enumerate(text):
-        w += space if ch == ' ' else glyph_width(font[ch])
-        if i < len(text) - 1:
-            w += spacing
-    h = max(len(font[ch]) for ch in text if ch != ' ')
-    return w, h
 
 
 def draw_text(layer, text, x, y, color, font=SMALL, spacing=1, space=3, bold=False):

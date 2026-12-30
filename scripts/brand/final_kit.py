@@ -2,10 +2,9 @@
 
 Every image is a native pixel grid enlarged by a whole nearest-neighbour factor (noted per file in the guide)."""
 import os
-from PIL import Image
 from pix import Layer, up
 from fonts import draw_text, text_width
-from final_mark import PAL, P, mark_layer, icon64, sky, outline_outside
+from final_mark import P, mark_layer, icon64, sky
 from final_type import wordmark
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'publish', 'brand')

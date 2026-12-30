@@ -26,7 +26,7 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `players` | none | Every player online | /rpc only | `observe.players` |
 | `player` | `name` | One player: position, health, game mode, inventory, effects | `status {player}` | `observe.players` (`observe.self` for the requester) |
 | `entities` | `center` + `radius?` \| `from` + `to`, `type?`, `limit?` (50) | Entities nearest first, with counts by type | `entities` | `observe.world` (`observe.players` when players may be listed) |
-| `blocks` | `from`, `to`, `properties?` (true) | A box as text in the layer format `build` takes | `view {kind: "blocks"}` | `observe.world` |
+| `blocks` | `from`, `to`, `properties?` (true), `find?` (block ids, `#tags`, states) | A box as text in the layer format `build` takes; with `find`, or when it is too large for text, how many blocks of each kind and, with `find`, where, as a job | `view {kind: "blocks"}` | `observe.world` |
 | `map` | `center` + `size?` (128) \| `from` + `to`, `below?`, `marks?`, `image?` | A top-down map job | `view {kind: "map"}` | `observe.world` |
 | `look` | `from`, `to`, `look` (side), `image?` | A side view of a box, as a job | `view {kind: "look"}` | `observe.world` |
 | `see` | `name` \| `uuid` \| `at` + `yaw` + `pitch`, `image?`, `width?`, `height?`, `fov?`, `distance?`, `radius?` | What a player, bot or free camera sees, as a job | `view {kind: "eye"}` | `observe.world` (`observe.players` for another player) |
@@ -44,6 +44,8 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `say` | `deliveries`: 1 to 32 of `{to, text \| component, style?, as?, buttons?}` | The outcome of each delivery | `say` | `speak.all` (`speak.reply` for a private reply to the requester) |
 | `script` | `code` \| `path` and `version` \| `name`, `args?`, `wait?`, `timeout_s?`, `sync_ms?` | `ok`, `value` or `error` and `line`, `output`, `ms`, `calls`, `change`; or the running job | `script` | `engine` (`scripts.run` with `name`) |
 | `pack` | `action`: `add` (`name`, `files`: path to text or `{base64}` \| `zip_base64`, `keep?`: add to the pack of that name, a null file taken out, `players?`, `required?`, `prompt?`), `remove` (`name`), `read` (`name`), `list` | The packs; `add` with `problems` when clients could not show something; `read` with the text files, others by size | `file {path: "packs/<name>"}` | `packs` (`packs.required`; `observe.world` to list) |
+| `client` | `action`: `write` (`name`, and any of `players`: `"all"` \| names, `code`, `data`: merged into the live data, with `code` it replaces it; a new program without `players` is the requester's), `read`, `history`, `undo`, `remove`, `purge` (`name`), `list` | `write` and `undo`: `running`, `failed` (`player`, `reason`), `without` (players with no client part), `held` when it is on no client now | `file {path: "client/<name>"}` | `client` (`client.self` for the requester's own client alone; for a program made for someone else `undo.any` to change, `client` to read; `knowledge` to list) |
+| `client.run` | `player`, `code` | `value` or `error`, within 35 s, with `log` for its console lines | `script {on, code}` | `client` (`client.self` for the requester's own) |
 
 `override` is for the owner's own work only: write in a box another request holds. Scripts:
 [Scripts and rules](scripts.md).

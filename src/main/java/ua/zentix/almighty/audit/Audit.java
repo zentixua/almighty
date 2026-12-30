@@ -42,14 +42,14 @@ import java.util.function.Predicate;
 public final class Audit {
     static final int KEEP = 1000;
     /** Queued after the last line at stop: the writer finishes and exits without being interrupted. */
-    private static final String END = "\u0000end";
+    private static final JsonObject END = new JsonObject();
     private static final Logger LOG = LogUtils.getLogger();
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
     private final Path dir;
     private final int days;
     private final Deque<JsonObject> recent = new ArrayDeque<>();
-    private final BlockingQueue<String> pending = new ArrayBlockingQueue<>(10_000);
+    private final BlockingQueue<JsonObject> pending = new ArrayBlockingQueue<>(10_000);
     private final AtomicLong dropped = new AtomicLong();
     private final AtomicLong seq = new AtomicLong();
     private final Thread writer;
@@ -77,20 +77,14 @@ public final class Audit {
         }
     }
 
-    /** Record a finished call; {@code readOnly}: a successful read is not recorded. */
-    public void ended(Caller caller, String method, JsonObject params, String paramsText, JsonElement result, Throwable error,
-                      long nanos, boolean readOnly, long change) {
-        ended(caller, method, params, paramsText, result, error, nanos, readOnly, change, null);
-    }
-
-    /** As above; {@code delivery}: the person's line the call served ({@code d<seq>}, C4), or null. */
+    /**
+     * Record a finished call; {@code readOnly}: a successful read is not recorded; {@code delivery}: the person's line the call
+     * served ({@code d<seq>}, C4), or null.
+     */
     public void ended(Caller caller, String method, JsonObject params, String paramsText, JsonElement result, Throwable error,
                       long nanos, boolean readOnly, long change, String delivery) {
         if (readOnly && error == null) return;
-        JsonObject e = new JsonObject();
-        e.addProperty("n", seq.incrementAndGet());
-        e.addProperty("time", Instant.now().toString());
-        e.addProperty("agent", caller.name());
+        JsonObject e = entry(caller.name());
         if (caller.requester() != null) e.addProperty("requester", caller.requester().toString());
         e.addProperty("address", caller.address());
         e.addProperty("method", method);
@@ -135,10 +129,7 @@ public final class Audit {
 
     /** F12: a player's message the server did not pass on to the agent ({@code reason}: not_heard, limit). */
     public void dropped(String player, java.util.UUID uuid, String reason, String input) {
-        JsonObject e = new JsonObject();
-        e.addProperty("n", seq.incrementAndGet());
-        e.addProperty("time", Instant.now().toString());
-        e.addProperty("agent", "server");
+        JsonObject e = entry("server");
         e.addProperty("requester", uuid.toString());
         e.addProperty("player", player);
         e.addProperty("method", "gm");
@@ -153,10 +144,7 @@ public final class Audit {
      * and why ({@code ChatActions.refusedClick}); a click that runs is audited as its call.
      */
     public void click(String player, java.util.UUID uuid, String agent, String mind, String label, String reason) {
-        JsonObject e = new JsonObject();
-        e.addProperty("n", seq.incrementAndGet());
-        e.addProperty("time", Instant.now().toString());
-        e.addProperty("agent", agent == null ? "server" : agent);
+        JsonObject e = entry(agent == null ? "server" : agent);
         if (mind != null) e.addProperty("mind", mind);
         e.addProperty("requester", uuid.toString());
         e.addProperty("player", player);
@@ -173,10 +161,7 @@ public final class Audit {
      * {@code params} and listed whole in {@code egress}. Outside actions are visible here and never undone.
      */
     public void egress(String agent, String mind, JsonArray egress) {
-        JsonObject e = new JsonObject();
-        e.addProperty("n", seq.incrementAndGet());
-        e.addProperty("time", Instant.now().toString());
-        e.addProperty("agent", agent);
+        JsonObject e = entry(agent);
         e.addProperty("mind", mind);
         e.addProperty("method", "egress");
         StringBuilder text = new StringBuilder();
@@ -200,10 +185,7 @@ public final class Audit {
 
     /** Record an owner action (pause, revoke, undo …) from the console or a command. */
     public void owner(String who, String action, String detail) {
-        JsonObject e = new JsonObject();
-        e.addProperty("n", seq.incrementAndGet());
-        e.addProperty("time", Instant.now().toString());
-        e.addProperty("agent", "owner");
+        JsonObject e = entry("owner");
         e.addProperty("by", who);
         e.addProperty("method", action);
         e.addProperty("params", detail);
@@ -211,6 +193,15 @@ public final class Audit {
         record(e);
     }
 
+    private JsonObject entry(String agent) {
+        JsonObject e = new JsonObject();
+        e.addProperty("n", seq.incrementAndGet());
+        e.addProperty("time", Instant.now().toString());
+        e.addProperty("agent", agent);
+        return e;
+    }
+
+    /** {@code e} is written as it is now, on the writer's thread: nothing changes it from here on. */
     private void record(JsonObject e) {
         synchronized (recent) {
             recent.addLast(e);
@@ -219,7 +210,7 @@ public final class Audit {
         if (dir == null) return;
         // Started on the first entry: a server that never starts (a constructor failing later) leaks no thread.
         startWriter();
-        if (!pending.offer(GSON.toJson(e))) dropped.incrementAndGet();
+        if (!pending.offer(e)) dropped.incrementAndGet();
     }
 
     /** The last {@code limit} entries passing {@code filter}, oldest first. */
@@ -262,7 +253,7 @@ public final class Audit {
         java.io.Writer out = null;
         boolean warned = false;
         while (true) {
-            String line;
+            JsonObject line;
             try {
                 line = pending.poll(1, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
@@ -277,7 +268,7 @@ public final class Audit {
                 }
                 continue;
             }
-            if (line.equals(END)) break;
+            if (line == END) break;
             try {
                 LocalDate today = LocalDate.now(zone.get());
                 if (out == null || !today.equals(day)) {
@@ -289,7 +280,7 @@ public final class Audit {
                     if (day != null && !today.equals(day)) prune();
                     day = today;
                 }
-                out.write(line);
+                out.write(GSON.toJson(line));
                 out.write('\n');
                 if (pending.isEmpty()) out.flush();
                 warned = false;

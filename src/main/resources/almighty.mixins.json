@@ -30,6 +30,7 @@
     "client.DrawnTextMixin",
     "client.IndexedAssetSourceMixin",
     "client.OptionsMixin",
+    "client.PageMouseMixin",
     "client.ScreenMixin"
   ],
   "injectors": {

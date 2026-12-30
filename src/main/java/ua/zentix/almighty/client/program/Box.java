@@ -121,20 +121,21 @@ public final class Box {
     Box(String name, String code, JsonElement data, List<Function<Box, BoxPart>> with, Out out) {
         this.name = name;
         this.out = out;
-        List<String> js = new ArrayList<>();
+        List<String> js = new ArrayList<>(), scripts = new ArrayList<>();
         try {
             for (Function<Box, BoxPart> f : with) {
                 BoxPart p = f.apply(this);
                 parts.put(p.name(), p);
+                scripts.addAll(p.scripts(code));
                 js.add("__box.part(" + new JsonPrimitive(p.name()) + ", (call) => {" + p.js() + "\n});\n");
             }
         } catch (RuntimeException | LinkageError e) {
             stop("error: " + e);
         }
-        String prelude = PRELUDE + String.join("", js);
+        String prelude = String.join("", js);
         // On the program's first line, so that its errors name its own lines.
         String program = "const __b = __box; delete globalThis.__box; __b.run(" + data + ", async () => {" + code + "\n});";
-        thread = new Thread(() -> run(prelude, program), "almighty-program-" + name);
+        thread = new Thread(() -> run(scripts, prelude, program), "almighty-program-" + name);
         thread.setDaemon(true);
         if (ended == null) thread.start();
     }
@@ -142,10 +143,10 @@ public final class Box {
     private static volatile Thread warm;
 
     /**
-     * Loads the engine's classes and lets Java compile what a program uses, once, on a thread of its own. Cold, a question takes a
+     * Loads the engine's classes, compiles these scripts and lets Java compile what a program uses, once a session, on a thread of its own. Cold, a question takes a
      * hundred times as long, and an honest program could end at its limit: one that comes meanwhile waits.
      */
-    static synchronized void warm() {
+    static synchronized void warm(List<String> scripts) {
         if (warm != null) return;
         Thread t = new Thread(() -> {
             long[] n = {0};
@@ -154,7 +155,9 @@ public final class Box {
                 o.add("v", special("h", ++n[0]));
                 return o;
             })) {
-                e.exec(e.compileRaw((PRELUDE + WARM).getBytes(StandardCharsets.UTF_8)));
+                script(e, PRELUDE);
+                for (String s : scripts) script(e, s);
+                e.exec(e.compileRaw(WARM.getBytes(StandardCharsets.UTF_8)));
             } catch (Throwable x) {
                 LOG.warn("Almighty: the engine of client programs did not start", x);
             }
@@ -696,13 +699,30 @@ public final class Box {
         }
     }
 
-    private void run(String prelude, String program) {
+    /** Resources with JavaScript, compiled: QuickJS's bytecode, the same for every engine. Filled as they are first run. */
+    private static final Map<String, byte[]> COMPILED = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static void script(Engine e, String resource) {
+        byte[] code = COMPILED.get(resource);
+        if (code == null) {
+            int at = e.compileRaw(source(resource).getBytes(StandardCharsets.UTF_8));
+            COMPILED.put(resource, e.readCompiled(at));
+            e.exec(at);
+        } else {
+            e.exec(e.writeCompiled(code));
+        }
+    }
+
+    private void run(List<String> scripts, String prelude, String program) {
         String why;
         try (Engine e = engine(this::ask)) {
             Thread w = warm;
             if (w != null) w.join();
-            e.exec(e.compileRaw(prelude.getBytes(StandardCharsets.UTF_8)));
+            script(e, PRELUDE);
+            for (String s : scripts) script(e, s);
+            // From here on it may ask: a part's side does as it starts.
             since = System.nanoTime();
+            e.exec(e.compileRaw(prelude.getBytes(StandardCharsets.UTF_8)));
             e.exec(e.compileRaw(program.getBytes(StandardCharsets.UTF_8)));
             // Its run never ends by itself: it broke what the box's own words stand on.
             why = "error: the program broke the box it runs in";
@@ -806,7 +826,7 @@ public final class Box {
         }
     }
 
-    private static final String PRELUDE = read();
+    private static final String PRELUDE = "/almighty/program.js";
     /** Questions as a program's are, until a round of 1,500 takes less than 0.3 s, 10 s at most. */
     private static final String WARM = """
             __box.part('warm', () => undefined);
@@ -817,8 +837,8 @@ public final class Box {
             }
             """;
 
-    private static String read() {
-        try (InputStream in = Box.class.getResourceAsStream("/almighty/program.js")) {
+    private static String source(String resource) {
+        try (InputStream in = Box.class.getResourceAsStream(resource)) {
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new IllegalStateException(e);

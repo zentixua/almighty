@@ -13,6 +13,7 @@ version = "${mod_version}+${minecraft_version}-neoforge"
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(java_version as int)
 apply from: rootProject.file('gradle/adventure.gradle')
+apply from: rootProject.file('gradle/web.gradle')
 
 // GameTest is for Gradle runs only; not included in the jar.
 // slowmod: a planted slow mod, a mod of its own (diagnose/).
@@ -241,11 +242,12 @@ neoForge.ideSyncTask generateModMetadata
 
 // GPL: include a license copy in every jar shipped to servers.
 tasks.named('jar', Jar) {
-    // LICENSE is the mod's (GPL-3.0), the other two are for Baritone's walking core in engine/ (LGPL-3.0).
-    from(rootProject.files('LICENSE', 'LICENSE.LGPL-3.0', 'NOTICE.md'))
+    // LICENSE is the mod's (GPL-3.0), the others are for Baritone's walking core in engine/ (LGPL-3.0) and for ApricityUI in web/ (LGPL-2.1).
+    from(rootProject.files('LICENSE', 'LICENSE.LGPL-3.0', 'LICENSE.LGPL-2.1', 'NOTICE.md'))
 }
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
-    options.compilerArgs += ['-Xlint:all,-processing,-serial,-classfile,-this-escape', '-Xmaxerrs', '1000']
+    // The web engine is upstream's (gradle/web.gradle).
+    if (name != 'compileWebJava') options.compilerArgs += ['-Xlint:all,-processing,-serial,-classfile,-this-escape', '-Xmaxerrs', '1000']
 }

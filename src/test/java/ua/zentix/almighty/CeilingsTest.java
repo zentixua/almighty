@@ -224,6 +224,7 @@ class CeilingsTest {
             Map.entry("client/program/Box.MAX_PATCHES", BOX + " (changes of its data waiting for it)"),
             Map.entry("client/program/Box.MAX_DIGITS", INPUT + " (a BigInt, read in the square of its length)"),
             Map.entry("client/program/Programs.MAX_ID", INPUT + " (names and ids of the server's messages)"),
+            Map.entry("client/page/PageTree.MAX_NODES", BOX + " (elements of one page)"),
             Map.entry("client/program/Programs.MAX", BOX + " (programs at once, 16 MiB each)"),
             Map.entry("client/program/Programs.MAX_NS", BOX + " (their time in one frame)"),
             Map.entry("client/program/Programs.MAX_LOG", OUTPUT + " (lines a one-time run's answer carries)"),

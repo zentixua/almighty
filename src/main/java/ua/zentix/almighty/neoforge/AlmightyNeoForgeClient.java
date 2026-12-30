@@ -75,6 +75,7 @@ public final class AlmightyNeoForgeClient {
                     Minecraft mc = Minecraft.getInstance();
                     if (!ClientMc.hudHidden()) StatusLine.render(graphics, mc.font);
                 }));
+        NeoForgePages.register(modBus);
         IEventBus bus = NeoForge.EVENT_BUS;
         bus.addListener((ClientTickEvent.Post e) -> AlmightyClient.tick());
         bus.addListener((ClientPlayerNetworkEvent.LoggingIn e) -> AlmightyClient.joined());

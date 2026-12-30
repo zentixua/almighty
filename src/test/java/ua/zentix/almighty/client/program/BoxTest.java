@@ -20,7 +20,7 @@ final class BoxTest {
     /** As on joining a server. */
     @org.junit.jupiter.api.BeforeAll
     static void warm() {
-        Box.warm();
+        Box.warm(BoxParts.SCRIPTS);
     }
 
     /** A program of the test, served as the frames of a game would, and what it said. */

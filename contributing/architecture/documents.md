@@ -64,8 +64,8 @@ Which files agents may change, friction by origin, the document store with histo
   datapacks, a path the list does not name) only for the owner: a step back may grant and cannot wait for the owner as
   a granting write does.
   Others restore the game masters' files and `rules.json` under the usual undo rules. Rules are lever state, not documents (ADR-5, E5.2, `rules/RuleUndo`): `rules.json` saves are unrecorded
-  (`DocumentStore.unrecorded`: history, no pointer); each rule a change adds or removes is listed in
-  `changes/<id>.rules.json` (the saved spec with creator and expiry, and the rule a same-named add replaced), and
+  (`DocumentStore.unrecorded`: history, no pointer); each rule a change adds or removes is a record
+  of the change (`Journal.Change.rule`: the saved spec with creator and expiry, and the rule a same-named add replaced), and
   `undo {change}` applies the inverses newest first (`rules {removed, restored, conflicts}`): an added rule goes while
   it holds that spec (a never-persisted one too), a removed or replaced one comes back with its own creator and expiry
   while its name is free and it has not expired (a saved rule that did not load, an import's never-run one included,

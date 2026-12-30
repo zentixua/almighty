@@ -74,7 +74,6 @@ public final class Rules {
     private final List<JsonObject> unloaded = new ArrayList<>();
     private long next = 1;
     private boolean loading;
-    private RuleUndo undoLog;
     private final RuleState worldState, serverState;
     private final RuleFiles files = new RuleFiles();
     /** Stream events appended since the last tick, for the rules on streams; any thread adds, the server thread drains. */
@@ -104,11 +103,6 @@ public final class Rules {
     public void guard(Guard guard, java.util.function.LongSupplier clockMillis) {
         this.guard = guard;
         this.clockMillis = clockMillis;
-    }
-
-    /** Where rule actions are recorded for undo (E5.2): the server's own rules only, never a test's copy. */
-    public void undoLog(RuleUndo undoLog) {
-        this.undoLog = undoLog;
     }
 
     public void paused(java.util.function.BooleanSupplier paused) {
@@ -570,8 +564,8 @@ public final class Rules {
         rules.put(rule.id, rule);
         reorder();
         LOG.info("GM: rule {} on {}", rule.label(), spec.on());
-        if (undoLog != null && !loading && spec.file() == null) {
-            undoLog.record("added", rule.id, spec.name(), spec.params(), old != null ? old.spec.params() : null, savedBefore);
+        if (!loading && spec.file() == null) {
+            RuleUndo.record("added", rule.id, spec.name(), spec.params(), old != null ? old.spec.params() : null, savedBefore);
         }
         if (spec.persist() || old != null && old.spec.persist() || replacedSaved) save();
         JsonObject out = rule.describe(false);
@@ -601,7 +595,7 @@ public final class Rules {
         JsonObject saved = rule == null && name != null ? unloaded.stream().filter(u -> name.equals(savedName(u))).findFirst().orElse(null) : null;
         if (saved != null) {
             unloaded.remove(saved);
-            if (undoLog != null && saved.get("spec").isJsonObject()) undoLog.record("removed", 0, name, saved.getAsJsonObject("spec"), null, saved);
+            if (saved.get("spec").isJsonObject()) RuleUndo.record("removed", 0, name, saved.getAsJsonObject("spec"), null, saved);
             save();
             JsonObject out = new JsonObject();
             out.addProperty("removed", name);
@@ -611,7 +605,7 @@ public final class Rules {
         drop(rule);
         // An owner's file rule comes back at the next read: people's releases of it stay.
         if (rule.spec.file() == null) state(rule.spec).forget(rule.label());
-        if (undoLog != null && rule.spec.file() == null) undoLog.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null);
+        if (rule.spec.file() == null) RuleUndo.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null);
         if (rule.spec.persist()) save();
         JsonObject out = new JsonObject();
         out.addProperty("removed", rule.id);
@@ -635,7 +629,7 @@ public final class Rules {
         if (rule == null || !rule.spec.params().equals(spec)) rule = live(spec);
         if (rule == null) return name != null && byName(name) != null ? Back.CHANGED : Back.GONE;
         drop(rule);
-        if (undoLog != null) undoLog.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null);
+        RuleUndo.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null);
         if (rule.spec.persist()) save();
         return Back.DONE;
     }

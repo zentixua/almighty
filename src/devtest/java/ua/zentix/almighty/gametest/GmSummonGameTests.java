@@ -262,7 +262,7 @@ public final class GmSummonGameTests {
 
             // The list is on disk with the change, and no listing shows it.
             check(gm.journal().list(1000).toString().indexOf("\"named\"") < 0, "the list stays the server's");
-            gm.journal().saveIndex();
+            gm.journal().written();
             check(new Journal(h.getLevel().getServer().getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes")).summonedFor(guest, alex.getUUID()),
                     "after a restart too");
 
@@ -307,7 +307,7 @@ public final class GmSummonGameTests {
         var newer = journal.begin("gm", "command", alex);
         newer.keep();
         newer.release();
-        journal.saveIndex();
+        journal.written();
         check(new Journal(dir).summonedFor(cow, alex), "listed while the change is kept");
         Thread.sleep(5);
         check(!new Journal(dir, 1L << 20, 1).summonedFor(cow, alex), "not once it is dropped by age");

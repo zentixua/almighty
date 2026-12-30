@@ -268,7 +268,7 @@ public final class GmStatusGameTests {
                     check(gm.receiptSender().requestChanges(newest).size() == 2, "the receipt's undo covers the request: " + gm.receiptSender().requestChanges(newest));
                     // E3.11: after a restart the group comes from the journal's index (a journal reopened on its folder
                     // reads it), so [Undo] and /gm undo still revert the whole request.
-                    gm.journal().saveIndex();
+                    gm.journal().written();
                     java.util.List<Long> reopened = new ua.zentix.almighty.audit.Journal(h.getLevel().getServer()
                             .getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("almighty").resolve("changes")).groupOf(newest);
                     check(reopened != null && reopened.size() == 2, "the group in the reopened journal: " + reopened);

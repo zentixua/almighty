@@ -33,7 +33,7 @@ public final class ReceiptSender {
         Receipts receipts = gm.receipts();
         Journal journal = gm.journal();
         Inbox inbox = gm.inbox();
-        for (var done : receipts.due(this::jobState, id -> journal.describe(id) instanceof JsonObject m && m.has("open"), this::acted)) {
+        for (var done : receipts.due(this::jobState, gm.journal()::running, this::acted)) {
             if (done.calls().isEmpty()) {
                 if (ua.zentix.almighty.policy.Logins.player(gm.server(), done.player()) instanceof net.minecraft.server.level.ServerPlayer p) {
                     p.sendSystemMessage(GmMessages.get("almighty.markup.failed", GmMessages.language(p)).copy().withStyle(net.minecraft.ChatFormatting.RED));

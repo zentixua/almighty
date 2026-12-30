@@ -785,9 +785,8 @@ public final class EffectDecisions {
         if (perPlayer == null && perArea == null) return;
         java.util.List<GmMob> mobs = gmMobs();
         if (perPlayer != null) {
-            java.util.Set<String> mine = gm.journal().summonTags(requester, agent);
             long ofMine = 0;
-            for (GmMob m : mobs) if (!java.util.Collections.disjoint(m.tags(), mine)) ofMine++;
+            for (GmMob m : mobs) if (m.tags().stream().anyMatch(t -> gm.journal().summonedBy(t, requester, agent))) ofMine++;
             if (ofMine + adding > perPlayer) throw liveRefusal(perPlayer, ofMine, adding, "for one player's requests");
         }
         if (perArea != null) {

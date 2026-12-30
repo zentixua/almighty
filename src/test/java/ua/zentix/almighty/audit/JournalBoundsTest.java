@@ -1,11 +1,9 @@
 package ua.zentix.almighty.audit;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.DataOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -38,10 +36,6 @@ class JournalBoundsTest {
         assertTrue(p.get("bytes").getAsLong() > 0 && p.get("bytes").getAsLong() <= 1L << 20, "within the bound: " + p);
         assertFalse(p.has("dropped_by_size") || p.has("dropped_by_age"), "nothing dropped: " + p);
         assertNotNull(j.describe(1), "the first change is still undoable");
-        long t = System.nanoTime();
-        j.saveIndex();
-        System.out.printf(java.util.Locale.ROOT, "Journal index of 2000 changes: %d bytes on disk, saved in %.1f ms%n",
-                p.get("bytes").getAsLong(), (System.nanoTime() - t) / 1e6);
 
         // A smaller bound: the oldest go first, the newest stays, the total fits, and status says how many went.
         long bound = p.get("bytes").getAsLong() / 4;
@@ -55,38 +49,38 @@ class JournalBoundsTest {
         assertNotNull(j.describe(last.id), "the newest stays");
         long dropped = after.get("dropped_by_size").getAsLong();
         assertEquals(2001 - dropped, after.get("changes").getAsLong(), "every dropped change counted: " + after);
+        j.written();
         assertFalse(Files.exists(dir.resolve("1.bin")), "its file went with it");
 
         // Reopened, the bytes are measured again from the index and the files.
-        j.saveIndex();
+        j.written();
         assertEquals(after.get("bytes").getAsLong(), new Journal(dir, bound, 30 * DAY).pressure().get("bytes").getAsLong());
     }
 
-    /** The age prune drops only changes older than the bound, also from an index written before bytes were kept. */
+    /** The age prune drops only changes older than the bound, as they were left. */
     @Test
     void agePruneDropsOnlyOlderChanges(@TempDir Path dir) throws Exception {
         long now = System.currentTimeMillis();
         long[] ages = {45 * DAY, 31 * DAY, 29 * DAY, DAY};
-        JsonArray index = new JsonArray();
+        StringBuilder index = new StringBuilder();
         for (int i = 0; i < ages.length; i++) {
             JsonObject head = new JsonObject();
             head.addProperty("id", i + 1);
             head.addProperty("agent", "gm");
             head.addProperty("method", "rule farm");
             head.addProperty("time", now - ages[i]);
-            try (DataOutputStream out = new DataOutputStream(Files.newOutputStream(dir.resolve((i + 1) + ".bin")))) {
-                out.writeByte(4);
-                out.writeUTF(head.toString());
-            }
+            Files.write(dir.resolve((i + 1) + ".bin"), new byte[0]);
             head.addProperty("positions", 0);
-            index.add(head);
+            head.addProperty("bytes", 100);
+            index.append(head).append('\n');
         }
-        Files.writeString(dir.resolve("index.json"), index.toString(), StandardCharsets.UTF_8);
+        Files.writeString(dir.resolve("index.jsonl"), index, StandardCharsets.UTF_8);
         Journal j = new Journal(dir, 256L << 20, 30 * DAY);
         assertNull(j.describe(1), "45 days old: dropped");
         assertNull(j.describe(2), "31 days old: dropped");
         assertNotNull(j.describe(3), "29 days old: kept");
         assertNotNull(j.describe(4), "a day old: kept");
+        j.written();
         assertFalse(Files.exists(dir.resolve("1.bin")) || Files.exists(dir.resolve("2.bin")));
         JsonObject p = j.pressure();
         assertEquals(2, p.get("dropped_by_age").getAsLong(), p.toString());

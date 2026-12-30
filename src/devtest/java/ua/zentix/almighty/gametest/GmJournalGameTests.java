@@ -939,8 +939,9 @@ public final class GmJournalGameTests {
             java.nio.file.Files.createDirectories(dir.resolve(broken.id + ".bin"));
             BlockPos gold = base.offset(0, 0, 2);
             within(h, broken, "setblock " + gold.getX() + " " + gold.getY() + " " + gold.getZ() + " minecraft:gold_block");
-            check("failed".equals(broken.partial()), "an IO failure: " + broken.partial());
             broken.release();
+            j.written();
+            check("failed".equals(broken.partial()), "an IO failure: " + broken.partial());
             JsonObject failed = j.describe(broken.id);
             check(failed != null && failed.has("failed") && failed.get("undo").getAsString().equals("partial"), "kept and marked failed: " + failed);
             String line = ua.zentix.almighty.policy.Prompts.receipt("a wall", java.util.List.of(), "fill", 5L, true, "en_us").getString();

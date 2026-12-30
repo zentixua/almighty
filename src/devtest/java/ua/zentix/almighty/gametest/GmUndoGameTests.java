@@ -794,7 +794,7 @@ public final class GmUndoGameTests {
         try {
             long mark = mark(gm);
             undoAs(gm, Caller.INTERNAL, change);
-            return gm.journal().entries().stream().mapToLong(e -> e.get("id").getAsLong()).filter(i -> i > mark).max().orElseThrow();
+            return gm.journal().entries(e -> true).stream().mapToLong(e -> e.get("id").getAsLong()).filter(i -> i > mark).max().orElseThrow();
         } catch (Exception e) {
             throw new GameTestAssertException("undo of " + change + ": " + e);
         }

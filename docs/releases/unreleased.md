@@ -251,5 +251,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The server's notices about the game master (away, paused, nobody listening, a bot's refused act) are plain gray, no
   longer italic.
 - The GM host's setting `worker` is gone; delete the line if your `host.toml` has it.
-- Undo no longer refills a chest that a hopper or a player emptied while the rule that changed it was still at work: the
-  chest stays as it is and counts as changed since.
+- Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
+  still at work: the chest stays as it is and counts as changed since.

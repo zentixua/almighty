@@ -125,7 +125,14 @@ public final class Journal {
         level.setBlockEntity(fresh);
         fresh.setChanged();
         Change c = CURRENT.get();
-        if (c != null) c.afterEdit(Mc.id(level.dimension()).toString(), pos, fresh.saveWithFullMetadata(level.registryAccess()));
+        if (c != null) {
+            try {
+                c.afterEdit(Mc.id(level.dimension()).toString(), pos, fresh.saveWithFullMetadata(level.registryAccess()));
+            } catch (RuntimeException e) {
+                c.unrecorded();
+                LOG.warn("Almighty journal: could not keep a block entity at {} after its edit: {}", pos, e.toString());
+            }
+        }
         level.sendBlockUpdated(pos, state, state, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
         return true;
     }

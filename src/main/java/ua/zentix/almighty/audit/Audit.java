@@ -11,6 +11,7 @@ import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -245,7 +246,8 @@ public final class Audit {
             if (!today.equals(day)) prune();
             day = today;
             Files.createDirectories(dir);
-            Files.writeString(file(today), GSON.toJson(line) + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            // Bytes, not writeString: that refuses half of a character pair, which a clipped or crafted text may hold.
+            Files.write(file(today), (GSON.toJson(line) + "\n").getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
             refused = false;
         } catch (IOException e) {
             if (!refused) LOG.error("Almighty audit: cannot write to {}: {}", dir, e.toString());

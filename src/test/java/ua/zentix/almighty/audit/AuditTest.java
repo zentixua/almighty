@@ -75,6 +75,16 @@ class AuditTest {
         assertEquals(2, audit.dropped());
     }
 
+    /** Half of a character pair (a text clipped inside an emoji, or sent so) costs that character, never the line. */
+    @Test
+    void aBrokenCharacterKeepsItsLine(@TempDir Path dir) throws Exception {
+        Audit audit = new Audit(dir, 30);
+        audit.owner("Server", "say", "x\ud800");
+        audit.stop();
+        assertEquals("x?", json(Files.readAllLines(dir.resolve("audit-" + LocalDate.now() + ".jsonl")).get(0)).get("params").getAsString());
+        assertEquals(0, audit.dropped());
+    }
+
     /** A call made for a player's request names that player, so /almighty log <player> finds it. */
     @Test
     void recordsTheRequester() {

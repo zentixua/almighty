@@ -384,6 +384,8 @@ public final class DocumentStore {
             throw new Conflict(path + " was edited by hand after its last change: undo would lose that edit; read it and write what you want");
         }
         String before = sha(now), after = sha(back);
+        // First: whatever stops the undo from here on, the undone text is not lost.
+        keep(path, now, before);
         put(path, back, after, kind);
         drop(entry);
         told(path, new Changed(now, back, before, after, -1));

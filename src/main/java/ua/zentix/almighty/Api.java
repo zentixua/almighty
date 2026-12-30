@@ -300,59 +300,11 @@ public final class Api {
             // Only the owner's rule files are rules from a file (rules/RuleFiles): a call never makes one.
             a.raw().remove("file");
             RuleSpec spec = RuleSpec.parse(a, creator, owner, System.currentTimeMillis());
-            // The owner's line (hard limits): an agent at the owner's level unasked makes no rule with a script.
-            if (owner && spec.decl().scripts() && a.caller().agent() != null
-                    && gm.effectDecisions().unaskedOwner(gm.gate().rights(a.caller(), a.raw()))) {
-                throw ua.zentix.almighty.policy.effect.EffectDecisions.codeRefused("A rule with a script", a.caller().name());
-            }
-            if (!owner) {
-                // Taking a person's lines: their own (the rule made for their request); one person's whose live lines
-                // grant (their join, policy/Grants.LINES) reaches the creator's scope or mind, which also covers where
-                // those lines say they stand; else observe.lines (an admin's). A refusal names the person first.
-                String claimed = spec.claim() ? ((ua.zentix.almighty.rules.Trigger.Stream) spec.trigger()).person() : null;
-                boolean joined = claimed != null && gm.ruleActions().linesGranted(creator, claimed);
-                try {
-                    if (spec.claim() && !joined && (claimed == null || creator.name() == null || !claimed.equalsIgnoreCase(creator.name()))) {
-                        gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_LINES, "a rule that takes other people's lines");
-                    }
-                    // Event fields that carry players' names and places: observe.players.
-                    if (spec.writesFields() && !joined) {
-                        gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS,
-                                "a rule that hands on event fields shows where players are");
-                    }
-                } catch (RpcException e) {
-                    if (claimed != null && e.status() == 403) {
-                        throw ua.zentix.almighty.policy.Grants.linesFrom(e, claimed,
-                                creator.mind() != null ? "mind " + creator.mind() : creator.scope() != null ? "scope " + creator.scope() : "this game master");
-                    }
-                    throw e;
-                }
-                if (spec.decl().cancels() && spec.trigger() instanceof ua.zentix.almighty.rules.Trigger.Bus b
-                        && !ua.zentix.almighty.rules.Declarative.placed(b.event().type())) {
-                    gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.RULES_EVERYWHERE,
-                            spec.on() + " has no place in the world: a rule that cancels it does so everywhere");
-                }
-                if (spec.decl().cancels()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, "a rule that cancels acts where its creator may build");
-                if (spec.decl().saysToAll(creator)) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_ALL, "a rule that speaks to anyone but its creator");
-                if (!spec.decl().actions("deliver").isEmpty() || !spec.decl().actions("say").isEmpty()) {
-                    gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_REPLY, "a rule that hands events to a mind or speaks");
-                }
-                if (!spec.decl().files().isEmpty()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.KNOWLEDGE, "a rule that reads files");
-                if (!spec.decl().actions("file").isEmpty()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.FILES_WRITE, "a rule that writes files");
-                // The same shown-text check as the GM's own say (#593), again when the rule fires (RuleActions.say).
-                for (ua.zentix.almighty.rules.Declarative.Action s : spec.decl().actions("say")) {
-                    for (JsonElement d : s.deliveries()) {
-                        if (d.getAsJsonObject().get("buttons") != null) throw new RpcException(403, "policy", "A rule below the owner sends no buttons (a click runs as whoever clicks)");
-                        if (!(d.getAsJsonObject().get("text") instanceof com.google.gson.JsonPrimitive t)) continue;
-                        String forged = ua.zentix.almighty.policy.Forgery.text(t.getAsString());
-                        if (forged != null) throw new RpcException(403, "policy", "Rule text: " + forged);
-                    }
-                }
-                if (spec.decl().commands()) {
-                    // The same checks a command call gets below owner, on the template (fields fill only plain names and
-                    // numbers): the forgery guard and the decision by effect, on the server thread (decideRuleTemplates).
-                    gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.COMMAND, "a rule that runs commands");
-                }
+            try {
+                mayAdd(gm, a, creator, owner, spec);
+            } catch (RpcException | RuntimeException e) {
+                spec.close();
+                throw e;
             }
             ua.zentix.almighty.rules.Declarative.Creator mine = creator;
             boolean admin = owner || gm.gate().holds(creator.agent(), creator.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, creator.mind());
@@ -363,7 +315,12 @@ public final class Api {
             }
             return gm.onMain(() -> {
                 // By effect, each command template is decided as the creator now (a kind they lack is refused at add).
-                if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
+                try {
+                    if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
+                } catch (RpcException | RuntimeException e) {
+                    spec.close();
+                    throw e;
+                }
                 return gm.rules().add(spec, c -> admin || sameCreator(c, mine, a.caller().mind()));
             });
         });
@@ -451,6 +408,64 @@ public final class Api {
             throw new RpcException(403, "policy", "This work is for a mind or an agent held to less than the person's own rights, and a rule kept for the server would outlive that: the person asks for it themself, or whoever opened the mind");
         }
         return c.in("agent:" + (c.agent() != null ? c.agent() : ua.zentix.almighty.bridge.Agents.RESERVED));
+    }
+
+    /** What a new rule needs beside {@code rules}: refuses it where its creator lacks a right its actions use. */
+    private static void mayAdd(GmServer gm, Args a, ua.zentix.almighty.rules.Declarative.Creator creator, boolean owner, RuleSpec spec) throws RpcException {
+        // The owner's line (hard limits): an agent at the owner's level unasked makes no rule with a script.
+        if (owner && spec.decl().scripts() && a.caller().agent() != null
+                && gm.effectDecisions().unaskedOwner(gm.gate().rights(a.caller(), a.raw()))) {
+            throw ua.zentix.almighty.policy.effect.EffectDecisions.codeRefused("A rule with a script", a.caller().name());
+        }
+        if (!owner) {
+            // Taking a person's lines: their own (the rule made for their request); one person's whose live lines
+            // grant (their join, policy/Grants.LINES) reaches the creator's scope or mind, which also covers where
+            // those lines say they stand; else observe.lines (an admin's). A refusal names the person first.
+            String claimed = spec.claim() ? ((ua.zentix.almighty.rules.Trigger.Stream) spec.trigger()).person() : null;
+            boolean joined = claimed != null && gm.ruleActions().linesGranted(creator, claimed);
+            try {
+                if (spec.claim() && !joined && (claimed == null || creator.name() == null || !claimed.equalsIgnoreCase(creator.name()))) {
+                    gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_LINES, "a rule that takes other people's lines");
+                }
+                // Event fields that carry players' names and places: observe.players.
+                if (spec.writesFields() && !joined) {
+                    gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS,
+                            "a rule that hands on event fields shows where players are");
+                }
+            } catch (RpcException e) {
+                if (claimed != null && e.status() == 403) {
+                    throw ua.zentix.almighty.policy.Grants.linesFrom(e, claimed,
+                            creator.mind() != null ? "mind " + creator.mind() : creator.scope() != null ? "scope " + creator.scope() : "this game master");
+                }
+                throw e;
+            }
+            if (spec.decl().cancels() && spec.trigger() instanceof ua.zentix.almighty.rules.Trigger.Bus b
+                    && !ua.zentix.almighty.rules.Declarative.placed(b.event().type())) {
+                gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.RULES_EVERYWHERE,
+                        spec.on() + " has no place in the world: a rule that cancels it does so everywhere");
+            }
+            if (spec.decl().cancels()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, "a rule that cancels acts where its creator may build");
+            if (spec.decl().saysToAll(creator)) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_ALL, "a rule that speaks to anyone but its creator");
+            if (!spec.decl().actions("deliver").isEmpty() || !spec.decl().actions("say").isEmpty()) {
+                gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_REPLY, "a rule that hands events to a mind or speaks");
+            }
+            if (!spec.decl().files().isEmpty()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.KNOWLEDGE, "a rule that reads files");
+            if (!spec.decl().actions("file").isEmpty()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.FILES_WRITE, "a rule that writes files");
+            // The same shown-text check as the GM's own say (#593), again when the rule fires (RuleActions.say).
+            for (ua.zentix.almighty.rules.Declarative.Action s : spec.decl().actions("say")) {
+                for (JsonElement d : s.deliveries()) {
+                    if (d.getAsJsonObject().get("buttons") != null) throw new RpcException(403, "policy", "A rule below the owner sends no buttons (a click runs as whoever clicks)");
+                    if (!(d.getAsJsonObject().get("text") instanceof com.google.gson.JsonPrimitive t)) continue;
+                    String forged = ua.zentix.almighty.policy.Forgery.text(t.getAsString());
+                    if (forged != null) throw new RpcException(403, "policy", "Rule text: " + forged);
+                }
+            }
+            if (spec.decl().commands()) {
+                // The same checks a command call gets below owner, on the template (fields fill only plain names and
+                // numbers): the forgery guard and the decision by effect, on the server thread (decideRuleTemplates).
+                gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.COMMAND, "a rule that runs commands");
+            }
+        }
     }
 
     /**

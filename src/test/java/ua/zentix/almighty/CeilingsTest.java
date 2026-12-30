@@ -206,6 +206,8 @@ class CeilingsTest {
             Map.entry("view/LookView.MAX_DEPTH", TICK + " (a side view's depth)"),
             Map.entry("view/LookView.MAX_FACE", TICK + " (a side view's face)"),
             Map.entry("view/LookView.MAX_VOLUME", TICK + " (blocks one side view reads)"),
+            Map.entry("view/MapPicture.MAX_MAPS", TICK + " (one command call's lines, each a map the world keeps)"),
+            Map.entry("view/MapPicture.MAX_PIXELS", HEAP + " (a picture unpacked, a small file may hold gigabytes)"),
             Map.entry("view/MapView.MAX_PIXELS", TICK + " (a map's pixels)"),
             Map.entry("view/MapView.MAX_SIDE", TICK + " (a map's side in blocks)"),
             Map.entry("world/Claims.MAX_CHUNKS", TICK + " (chunks one claims check visits)"),

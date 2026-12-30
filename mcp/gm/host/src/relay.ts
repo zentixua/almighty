@@ -79,8 +79,17 @@ const BODYLESS = new Set(['GET', 'HEAD', 'DELETE', 'OPTIONS']);
 const httpAgent = new http.Agent({ keepAlive: false });
 const httpsAgent = new https.Agent({ keepAlive: false });
 
-/** The `usage` of one model response as the Messages API reports it, every field: the meter's Claude Code reads it. */
-export type Usage = Record<string, unknown>;
+/** Token counts of one model response, as the Messages API reports them. */
+export interface Usage {
+  input: number;
+  output: number;
+  /** All cache writes, and those among them that live an hour (dearer). */
+  cacheWrite: number;
+  cacheWrite1h?: number;
+  cacheRead: number;
+  /** Web searches the provider made, which cost a fee each. */
+  searches?: number;
+}
 
 export interface RelayOptions {
   bridgeUrl: string;
@@ -94,7 +103,7 @@ export interface RelayOptions {
   /** Each model response's usage, for the host's meter (every call from the box, Claude Code's or a script's). */
   meter?: (model: string, u: Usage) => void;
   /** False while the owner's hourly budget is spent: model calls get 429 until it frees. */
-  allowModel?: () => boolean | Promise<boolean>;
+  allowModel?: () => boolean;
 }
 
 /** The beta that lets a model call name MCP servers for the provider to call. */
@@ -220,9 +229,8 @@ export class Relay {
   private server: http.Server;
   private readonly told = new Set<string>();
   private held = 0;
-  /** Model calls on their way, and their answers until the meter has them. */
-  private readonly calls = new Set<http.ClientRequest>();
-  private readonly taps = new Set<Promise<void>>();
+  /** Metered answers under way. */
+  private readonly answers = new Set<Promise<void>>();
 
   constructor(private o: RelayOptions, private limits = { held: MAX_HELD, ms: CALL_MS }) {
     this.server = http.createServer((req, res) => this.forward(req, res));
@@ -237,12 +245,11 @@ export class Relay {
     return this;
   }
 
-  /** Ends every call; once it is done the meter was told of each. */
+  /** Ends every call; the meter has been told by then what each had used. */
   async close() {
     this.server.closeAllConnections();
-    for (const up of this.calls) up.destroy();
     await new Promise<void>(r => this.server.close(() => r()));
-    await Promise.all(this.taps);
+    await Promise.all(this.answers);
   }
 
   private refuse(res: http.ServerResponse, code: number, why: string, headers: http.OutgoingHttpHeaders = {}) {
@@ -272,19 +279,11 @@ export class Relay {
     if (!methods.includes(method)) return this.refuse(res, 405, `${method} is not allowed on ${pathname}`);
     const body = req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0;
     if (BODYLESS.has(method) && body) return this.refuse(res, 400, `${method} with a body`);
-    if (bridge) return this.send(req, res);
-    void (async () => {
-      const allowed = await (this.o.allowModel?.() ?? true);
-      if (res.destroyed) return;   // the box hung up meanwhile
-      if (!allowed) return this.refuse(res, 429, "the owner's hourly budget is spent", { 'x-should-retry': 'false' });
-      this.model(req, res);
-    })();
-  }
-
-  private model(req: http.IncomingMessage, res: http.ServerResponse) {
+    if (!bridge && this.o.allowModel && !this.o.allowModel()) 
+      return this.refuse(res, 429, "the owner's hourly budget is spent", { 'x-should-retry': 'false' });
     // Any public host is the mind's to reach: nothing to look at, so the call streams through.
     const web = this.o.web();
-    if (req.method === 'POST' && !(web.open && !web.domains.length)) return this.takeCall(req, res, call => this.send(req, res, call));
+    if (!bridge && method === 'POST' && !(web.open && !web.domains.length)) return this.takeCall(req, res, call => this.send(req, res, call));
     this.send(req, res);
   }
 
@@ -309,14 +308,12 @@ export class Relay {
     // Only encodings the meter can read.
     if (metered) headers['accept-encoding'] = 'gzip, deflate, br';
     const lib = target.protocol === 'https:' ? https : http;
-    let answer: http.IncomingMessage | undefined;
     const up = lib.request(target, { method, headers, agent: lib === https ? httpsAgent : httpAgent }, r => {
       res.writeHead(r.statusCode ?? 502, r.headers);
       if (metered) {
-        const type = String(r.headers['content-type'] ?? '');
-        const tap = tapUsage(r, type, String(r.headers['content-encoding'] ?? ''), this.o.meter!).finally(() => this.taps.delete(tap));
-        this.taps.add(tap);
-        if (!type.includes('text/event-stream')) answer = r;
+        tapUsage(r, String(r.headers['content-type'] ?? ''), String(r.headers['content-encoding'] ?? ''), this.o.meter!);
+        const over = new Promise<void>(done => r.once('close', done)).then(() => { this.answers.delete(over); });
+        this.answers.add(over);
       }
       r.pipe(res);
     });
@@ -324,15 +321,7 @@ export class Relay {
       if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' });
       res.end(`relay: ${e.message}`);
     });
-    this.calls.add(up);
-    up.on('close', () => this.calls.delete(up));
-    // A box that hangs up ends its call. An answer that is no stream is made and billed by the time it comes: its
-    // usage, at the end, is still read.
-    res.on('close', () => {
-      if (!answer || answer.complete) { up.destroy(); return; }
-      setImmediate(() => answer!.resume());   // after `pipe` has let go of the box, which pauses it
-      setTimeout(() => up.destroy(), CALL_MS).unref();
-    });
+    res.on('close', () => up.destroy());
     if (call === undefined) req.pipe(up); else up.end(call);
     return up;
   }
@@ -386,39 +375,35 @@ export class Relay {
 }
 
 /** Reads `usage` from a Messages response as it passes: a JSON body, or the SSE stream's `message_start` and
- * `message_delta` events. A compressed body is decompressed for reading. Done once the answer has ended, whole or cut. */
-export function tapUsage(r: NodeJS.ReadableStream, type: string, encoding: string, meter: (model: string, u: Usage) => void): Promise<void> {
+ * `message_delta` events (the API's own fields; no tokenizer of ours). A compressed body is decompressed for reading. */
+export function tapUsage(r: NodeJS.ReadableStream, type: string, encoding: string, meter: (model: string, u: Usage) => void) {
   let src: NodeJS.ReadableStream = r;
   if (encoding === 'gzip') src = r.pipe(zlib.createGunzip());
   else if (encoding === 'br') src = r.pipe(zlib.createBrotliDecompress());
   else if (encoding === 'deflate') src = r.pipe(zlib.createInflate());
-  else if (encoding && encoding !== 'identity') return Promise.resolve();
-  let u: Usage | undefined;
+  else if (encoding && encoding !== 'identity') return;
+  const u: Usage = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 };
   let model = '';
-  const take = (x: Usage | undefined) => {
-    if (x) u = { ...u, ...Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null)) };
+  const take = (x: Record<string, unknown> | undefined) => {
+    if (!x) return;
+    const n = (k: string) => (typeof x[k] === 'number' ? (x[k] as number) : undefined);
+    u.input = n('input_tokens') ?? u.input;
+    u.output = n('output_tokens') ?? u.output;
+    u.cacheWrite = n('cache_creation_input_tokens') ?? u.cacheWrite;
+    u.cacheRead = n('cache_read_input_tokens') ?? u.cacheRead;
+    const hour = (x.cache_creation as { ephemeral_1h_input_tokens?: number } | undefined)?.ephemeral_1h_input_tokens;
+    if (hour) u.cacheWrite1h = hour;
+    const searches = (x.server_tool_use as { web_search_requests?: number } | undefined)?.web_search_requests;
+    if (searches) u.searches = searches;
   };
-  /** What came so far, until the API says what it used: a stream cut before that was billed for it too. Bytes the model
-   * wrote (hidden thinking as its signature), bytes the provider's own tools gave it to read, and web searches. */
-  const seen = { written: 0, read: 0, searches: 0 };
-  const bytes = (x: unknown) => (typeof x === 'string' ? Buffer.byteLength(x) : 0);
   const sse = type.includes('text/event-stream');
-  /** The API said what a stream used. */
-  let whole = false;
   let buf = '';
   const line = (l: string) => {
     if (!l.startsWith('data:')) return;
     try {
       const ev = JSON.parse(l.slice(5));
       if (ev.type === 'message_start') { model = ev.message?.model ?? model; take(ev.message?.usage); }
-      else if (ev.type === 'message_delta') { take(ev.usage); whole = true; }
-      else if (ev.type === 'content_block_delta') for (const [k, v] of Object.entries(ev.delta ?? {})) { if (k !== 'type') seen.written += bytes(v); }
-      else if (ev.type === 'content_block_start') {
-        const b = ev.content_block ?? {};
-        if (String(b.type).endsWith('_tool_result')) seen.read += bytes(JSON.stringify(b.content));
-        else seen.written += bytes(b.data);
-        if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) seen.searches++;
-      }
+      else if (ev.type === 'message_delta') take(ev.usage);
     } catch { /* not JSON: skip */ }
   };
   src.on('data', (c: Buffer) => {
@@ -430,26 +415,15 @@ export function tapUsage(r: NodeJS.ReadableStream, type: string, encoding: strin
   // Metered once, at the end or when the stream is cut (a stop, or a box that hangs up): what the API reported so far
   // was billed all the same.
   let done = false;
-  let ended!: () => void;
-  const end = new Promise<void>(r => (ended = r));
-  const finish = (all: boolean) => {
+  const finish = (whole: boolean) => {
     if (done) return;
     done = true;
-    ended();
-    if (sse) { if (all) line(buf.trimEnd()); }
-    else if (all) try { const b = JSON.parse(buf); model = b.model ?? ''; take(b.usage); } catch { /* no usage */ }
-    if (!u) return;
-    if (sse && !whole) {
-      // About four bytes to a token.
-      u.output_tokens = Math.max(Number(u.output_tokens) || 0, Math.ceil(seen.written / 4));
-      u.input_tokens = (Number(u.input_tokens) || 0) + Math.ceil(seen.read / 4);
-      if (seen.searches) u.server_tool_use = { ...u.server_tool_use as object, web_search_requests: seen.searches };
-    }
-    meter(model, u);
+    if (sse) { if (whole) line(buf.trimEnd()); }
+    else if (whole) try { const b = JSON.parse(buf); model = b.model ?? ''; take(b.usage); } catch { /* no usage */ }
+    if (u.input + u.output + u.cacheWrite + u.cacheRead > 0) meter(model, u);
   };
   src.on('end', () => finish(true));
   src.on('error', () => finish(false));
   // A response cut before it was whole (the box hung up, a stop): count what was seen.
   r.on('close', () => { if (!(r as { complete?: boolean }).complete) finish(false); });
-  return end;
 }

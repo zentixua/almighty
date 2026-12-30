@@ -42,8 +42,8 @@ the minds use. A subscription has its own usage limits and terms. Where each goe
 3. Restart the host after changing `host.toml`; `minds.person_budget_usd` applies to companions opened after the
    change (an open companion keeps the cap it opened with).
 
-The host counts each model call at Claude Code's own price for it in US dollars, web searches included. Your own agent
-app has no budget in Almighty: set limits with its maker.
+The host counts the US dollars Claude Code reports for each model call. Your own agent app has no budget in Almighty:
+set limits with its maker.
 
 ## Choose models
 

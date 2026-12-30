@@ -8,6 +8,7 @@ import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import { why } from './bridge.js';
 import { Budget } from './budget.js';
 import { Meter } from './meter.js';
+import type { Usage } from './relay.js';
 import type { Config } from './config.js';
 import { clock, compactMessage, deliveryMessage, deliveryText, hostText, humanMessage, noteMessage, onlyChanges, stopText, type Clock } from './envelope.js';
 import { boxMemoryFiles, boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
@@ -94,9 +95,9 @@ export class Host implements MindEvents {
   /** Each boxed mind's relay (its box's only door), for as long as the mind lives. */
   private relays = new Map<string, Relay>();
   /** Model spend of the boxes, read at their relays (meter.ts). */
-  private meter: Meter;
+  private meter = new Meter();
   /** What each boxed mind's model calls cost since its last result, for the log. */
-  private charged = new WeakMap<Mind, number>();
+  private charged = new Map<string, number>();
   /** Destinations each box asked for since the last report. */
   private egress = new Map<string, Map<string, EgressCount>>();
   private intervals: NodeJS.Timeout[] = [];
@@ -104,8 +105,6 @@ export class Host implements MindEvents {
   constructor(private cfg: Config, private api: HostApi, private queryFn: QueryFn, private store: Store,
               private now: () => number = Date.now, readonly boxes: Boxes = { ok: false, reason: 'boxes are off' }) {
     this.budget = new Budget(cfg.budget_usd_per_hour, store.s.spend);
-    this.meter = new Meter(queryFn, path.join(store.dir, 'prices'),
-      (model, usage, err, lost) => store.ev('price_error', { model, usage, err: err.slice(0, 300), lost }));
     this.at = clock(cfg.time_zone);
   }
 
@@ -178,8 +177,6 @@ export class Host implements MindEvents {
     await Promise.allSettled(this.reports.values());
     await Promise.allSettled([...this.relays.values()].map(r => r.close()));
     this.relays.clear();
-    await this.meter.settled();
-    this.meter.close();
     await Promise.allSettled(this.reports.values());
     this.store.save();
   }
@@ -319,6 +316,7 @@ export class Host implements MindEvents {
     this.readStops.delete(name);
     this.diskHeld.delete(name);
     this.refusedModels.delete(name);
+    this.charged.delete(name);
     for (const k of [...this.told]) if (k.endsWith(`:${name}`)) this.told.delete(k);
     const relay = this.relays.get(name);
     this.relays.delete(name);
@@ -521,10 +519,8 @@ export class Host implements MindEvents {
         relay = await new Relay({
           bridgeUrl: this.cfg.url, token: () => m.info.token, auth: this.boxes.auth!, web: () => ({ open: !!m.shape?.web, domains: this.cfg.workspace.domains }),
           leftOut: type => this.store.ev('tool_left_out', { mind: m.name, type }),
-          meter: (model, u) => this.meter.add(model, u, usd => this.metered(m, usd)),
-          // A cap holds only when what the calls before cost is known: a turn stops at it and not a call later, and
-          // while a price cannot be had the call is refused, and tried again like any the provider refuses.
-          allowModel: async () => !this.cfg.budget_usd_per_hour || (await this.meter.settled() && !this.budget.exceeded(this.now())),
+          meter: (model, u) => this.metered(m, model, u),
+          allowModel: () => !this.budget.exceeded(this.now()),
         }).start();
       } catch (e) {
         m.abort(`the relay did not start: ${String(e).slice(0, 200)}`);
@@ -867,38 +863,39 @@ export class Host implements MindEvents {
     return retry;
   }
 
-  /** A turn's cost. A boxed mind's was charged call by call (`metered`): what its result says, which comes out of the
-   * box, adds nothing and takes nothing off. */
   private spent(m: Mind, spendUsd: number, consumed: Pending[], r: SDKResultMessage) {
-    const book = (usd: number) => {
-      this.store.ev('result', {
-        mind: m.name, subtype: r.subtype, is_error: r.is_error, read: consumed.map(p => `${p.kind}:${p.id}`),
-        spend_usd: usd, cost_total: r.total_cost_usd, turns: r.num_turns, ms: r.duration_ms,
-      });
-      this.report(m);
-    };
-    if (!m.shape?.boxed) {
-      this.charge(m, spendUsd);
-      return book(spendUsd);
+    const st = this.store.mind(m.name);
+    const wasOver = this.budget.exceeded(this.now());
+    // A boxed mind's spend is counted at its relay (every call from the box); its result only teaches the meter
+    // the models' rates, and pays for what waited for one.
+    this.meter.learn(r.modelUsage);
+    if (m.shape?.boxed) spendUsd = this.meter.flush(m.name);
+    if (spendUsd > 0) {
+      st.unreported_usd += spendUsd;
+      this.budget.add(this.now(), spendUsd);
     }
-    void this.meter.settled().then(() => {
-      book(this.charged.get(m) ?? 0);
-      this.charged.delete(m);
+    this.store.save();
+    // Of a boxed mind: with what its relay has charged, call by call, since the result before.
+    const sinceLast = spendUsd + (this.charged.get(m.name) ?? 0);
+    this.charged.delete(m.name);
+    this.store.ev('result', {
+      mind: m.name, subtype: r.subtype, is_error: r.is_error, read: consumed.map(p => `${p.kind}:${p.id}`),
+      spend_usd: sinceLast, cost_total: r.total_cost_usd, turns: r.num_turns, ms: r.duration_ms,
     });
+    this.report(m);
+    if (!wasOver && this.budget.exceeded(this.now())) this.overBudget();
   }
 
-  /** The price of one model response that went through a box's relay. */
-  private metered(m: Mind, usd: number) {
-    this.charged.set(m, (this.charged.get(m) ?? 0) + usd);
-    this.charge(m, usd);
-  }
-
-  /** Counts spend toward the mind's and the owner's hourly budget. */
-  private charge(m: Mind, usd: number) {
+  /** One model response through a box's relay: charged to the mind's spend and the owner's hourly budget. */
+  private metered(m: Mind, model: string, u: Usage) {
+    const usd = this.meter.cost(m.name, model, u);
     if (usd <= 0) return;
     const wasOver = this.budget.exceeded(this.now());
     // A response that ends after its mind closed still counts toward the hourly budget, not toward a mind record.
-    if (this.minds.get(m.name) === m) this.store.mind(m.name).unreported_usd += usd;
+    if (this.minds.get(m.name) === m) {
+      this.store.mind(m.name).unreported_usd += usd;
+      this.charged.set(m.name, (this.charged.get(m.name) ?? 0) + usd);
+    }
     this.budget.add(this.now(), usd);
     this.store.save();
     if (!wasOver && this.budget.exceeded(this.now())) this.overBudget();

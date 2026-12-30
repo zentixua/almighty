@@ -29,8 +29,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - **If you pay with a token from `claude setup-token`, boxed minds change their model.** Until now they ran on Claude
   Code's default for API keys (Opus), from this release on they run on its default for such a token (Sonnet). To keep
   Opus, write `model = "opus"` in `[claude_code]` of `host.toml` ([Models](../reference/gm-host.md#models)).
-- What boxed minds spend is counted at Claude Code's own price for every call, with cheaper cache reads and paid web
-  searches, so `budget_usd_per_hour` and the reports show the real cost ([Set a budget](../admin/costs.md#set-a-budget)).
+- What boxed minds spend is counted closer to the real cost, with the newer models' cheaper cache reads and the fee for
+  web searches, in `budget_usd_per_hour` and the reports ([Set a budget](../admin/costs.md#set-a-budget)).
 - A large box of blocks, a resource pack's items or a long file reaches a game master as the mod sent it. Claude Code used
   to save results over 50,000 characters to a file and show only their start, which a game master without file tools could
   not open. A datapack too long for one answer comes as the list of its files, and the game master reads them one by one.

@@ -198,13 +198,9 @@ unattended runs.
   metadata, private ranges and this machine's own addresses never. Without `web`, nothing else, and WebFetch and
   WebSearch are denied (WebSearch runs at the provider: the tool list and the relay decide it).
 - **Spend:** every model call from a box passes its relay, which reads the response's `usage`: a boxed mind's spend is
-  what its relay counted (Claude Code's own calls and any script's). Each call is priced by a Claude Code of the host's
-  own, outside every box, which gets the same `usage` from a local stand-in for the provider and says what it costs
-  (`meter.ts`: no price or ratio in the host, no paid call, about 20 ms; the process ends after a minute without calls).
-  What a box says of its cost changes nothing. An answer the box cuts off is charged for what had come, at about four
-  bytes a token. Spend counts toward `budget_usd_per_hour`: a turn's next call waits for the price of the last, and the
-  relay answers model calls with 429 while the budget is spent or, with a budget set, while a call has no price yet. Such
-  a call is asked for again, five times in all (`price_error` in `host.jsonl`; `lost`: it was given up and not counted).
+  what its relay counted (Claude Code's own calls and any script's), priced at the rates Claude Code's own results
+  report per model (no price table in the host), web searches at their fee. It counts toward `budget_usd_per_hour`; while that is spent the relay
+  answers model calls with 429.
 - **Egress audit:** each destination a box asks for through the proxy (allowed or refused) is counted per mind and
   sent with `host.report {egress: [{host, allowed, denied}]}` every minute; the mod writes it to the audit. A closing
   mind's last counts go to the host's log. WebSearch runs at the provider and is not counted. Visible, not undone.

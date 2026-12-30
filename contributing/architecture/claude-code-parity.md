@@ -99,7 +99,7 @@ stands in the host. A number becomes a setting only when an owner has asked for 
 | How often a box's memory, disk and destinations are read | 5 s, 60 s, 60 s | The caps are the owner's; reading more often costs the server |
 | `/compact` asked again; a full folder's box stopped again | after a quarter of `compact_at_tokens`; after a tenth of `disk_mb` | They follow the owner's number |
 | The budget's window | an hour | It is the setting's meaning (`budget_usd_per_hour`) |
-| Price of a boxed mind's call | Claude Code's own | A fact, not a choice: a Claude Code outside the boxes prices each call's `usage` (`meter.ts`; `modelPricing` in Claude Code's managed settings changes it) |
+| Token weights of a boxed mind's spend | the provider's price ratios and its fee for a web search | A fact, not a choice; the rates come from Claude Code's results (`modelPricing` changes them) |
 | A box's priority, its closed addresses, the relay's paths | the lowest; private and local ones; the model's and the bridge's | The server wins the CPU; the rest is the box's boundary |
 
 ## The weekly look

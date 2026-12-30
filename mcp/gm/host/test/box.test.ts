@@ -14,6 +14,7 @@ import path from 'node:path';
 import { boxDenyRead, boxEnv, boxMemoryFiles, boxPath, boxReadOnly, boxProcesses, diskBytes, overMemory, prepareDirs, probe, startRunner } from '../src/box.js';
 import { allowedBy, buildSpec, CLOSED_ROOT, closedCanary, hostTmp, mindDirs, programRoots, PROGRAM_ROOTS, quote, RUNTIME_SHARED_TMP, socketDir, type WebPolicy } from '../src/box-spec.js';
 import { defaults } from '../src/config.js';
+import { Meter, weight } from '../src/meter.js';
 import { waitFor } from './fakes.js';
 import { fitCall, modelAuth, Relay, structure, type Usage } from '../src/relay.js';
 
@@ -211,20 +212,10 @@ test('the relay sends nothing elsewhere: absolute or // targets, other paths, no
   up.close();
 });
 
-test('the relay meters every model response from the box (JSON and stream) with every field of its usage, and what a cut stream had written', async () => {
+test('the relay meters every model response from the box (JSON and stream), priced at the rates Claude Code reports', async () => {
   const up = http.createServer(async (q, r) => {
     for await (const _ of q) { /* drain */ }
-    if (q.headers.accept === 'cut json') {
-      r.writeHead(200, { 'content-type': 'application/json' });
-      r.write('{"model":"m-4","content":"xxx",');
-      setTimeout(() => r.end('"usage":{"input_tokens":3,"output_tokens":9}}'), 200);
-    } else if (q.headers.accept === 'cut') {
-      r.writeHead(200, { 'content-type': 'text/event-stream' });
-      r.write('data: {"type":"message_start","message":{"model":"m-3","usage":{"input_tokens":7,"output_tokens":1}}}\n\n');
-      r.write(`data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"${'s'.repeat(400)}"}}\n\n`);
-      r.write(`data: {"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","content":[{"text":"${'r'.repeat(387)}"}]}}\n\n`);
-      r.write(`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"${'x'.repeat(400)}"}}\n\n`);
-    } else if (q.headers.accept === 'text/event-stream') {
+    if (q.headers.accept === 'text/event-stream') {
       r.writeHead(200, { 'content-type': 'text/event-stream' });
       r.write('event: message_start\ndata: {"type":"message_start","message":{"model":"m-1","usage":{"input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":1}}}\n\n');
       r.end('event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":20}}\n\n');
@@ -239,22 +230,18 @@ test('the relay meters every model response from the box (JSON and stream) with 
   const relay = await new Relay({ bridgeUrl: upUrl, token: () => 't', web: () => ({ open: false, domains: [] }), auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: upUrl })!, meter: (m, u) => got.push([m, u]) }).start();
   for (const accept of ['text/event-stream', 'application/json'])
     await (await fetch(`http://127.0.0.1:${relay.port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': relay.key, accept }, body: '{}' })).text();
-  // The box takes the answer and hangs up before the provider says what it used.
-  for (const [i, accept] of ['cut', 'cut json'].entries()) {
-    const cut = await fetch(`http://127.0.0.1:${relay.port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': relay.key, accept }, body: '{}' });
-    const reader = cut.body!.getReader();
-    for (let read = ''; !read.includes('xxx');) read += Buffer.from((await reader.read()).value!).toString();
-    await reader.cancel();
-    await waitFor(() => got.length === 3 + i, 'the cut answer');
-  }
+  await new Promise(r => setTimeout(r, 50));
   assert.deepEqual(got, [
-    ['m-1', { input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 20 }],
-    ['m-2', { input_tokens: 10, output_tokens: 2, cache_creation_input_tokens: 8, cache_creation: { ephemeral_1h_input_tokens: 4 } }],
-    ['m-3', { input_tokens: 107, output_tokens: 200, server_tool_use: { web_search_requests: 1 } }],
-    ['m-4', { input_tokens: 3, output_tokens: 9 }],
+    ['m-1', { input: 100, output: 20, cacheWrite: 0, cacheRead: 1000 }],
+    ['m-2', { input: 10, output: 2, cacheWrite: 8, cacheWrite1h: 4, cacheRead: 0 }],
   ]);
   await relay.close();
   up.close();
+  const meter = new Meter();
+  assert.equal(meter.cost('alex', 'm-1', got[0][1]), 0, 'no rate yet: the count waits');
+  meter.learn({ 'm-1': { inputTokens: 1000, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.004, webSearchRequests: 0, contextWindow: 0, maxOutputTokens: 0 } as never });
+  assert.ok(Math.abs(meter.flush('alex') - weight(got[0][1]) * 0.004 / 1000) < 1e-12, 'what waited is paid at the learnt rate');
+  assert.ok(Math.abs(meter.cost('alex', 'm-2', got[1][1]) - weight(got[1][1]) * 0.004 / 1000) < 1e-12, 'an unpriced model: the highest rate seen');
 });
 
 test('over the memory cap the largest work process is chosen, never Claude Code or the box itself', () => {

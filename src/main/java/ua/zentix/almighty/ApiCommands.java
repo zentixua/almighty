@@ -47,13 +47,13 @@ final class ApiCommands {
             var searches = gm.searches().call(gm);
             Begun begun = Begun.here(server);
             return settled(gm, a, ProfileNames.known(gm, begun, lines, () -> {
-                // E6.1: stop alone runs through the restart wrapper; the deny list lets it through only as a call of its own.
+                // Stop alone runs through the restart wrapper; the deny list lets it through only as a call of its own.
                 // Decided on the fixed line, never on the agent's text (kind server.restart, the owner's by default).
                 if (lines.size() == 1 && DenyList.plainStop(lines.get(0))) {
                     if (r != null) gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), List.of("stop"), true);
                     return gm.stopServer();
                 }
-                // F5: an agent's call is decided by effect in this task, then run. In-process (the console, the server,
+                // An agent's call is decided by effect in this task, then run. In-process (the console, the server,
                 // GameTest) nothing is decided or charged: level 4.
                 EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), lines, true);
                 CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
@@ -125,7 +125,7 @@ final class ApiCommands {
     }
 
     /**
-     * E3.8 (ADR-2): each command's result says what an undo of its change can bring back, its effect's table value
+     * Each command's result says what an undo of its change can bring back, its effect's table value
      * ({@code journal|partial|none}); a result that is not one per command (the owner's function) gets the weakest.
      */
     private static JsonElement undoable(List<Effect> effects, JsonElement out) {
@@ -152,7 +152,7 @@ final class ApiCommands {
     }
 
     /**
-     * G59: a call that ran an effect undo does not fully bring back (its table entry's {@code undoable} is none or partial)
+     * A call that ran an effect undo does not fully bring back (its table entry's {@code undoable} is none or partial)
      * marks its change partial, so the receipt and the result say "not fully undoable" beside [Undo]. Reads and chat are
      * not counted: nothing of theirs needs bringing back.
      */
@@ -184,7 +184,7 @@ final class ApiCommands {
     /**
      * The owner's function, and one called in-process ({@code r} null: nothing decided), in one go at level 4: vanilla runs
      * its lines. The journal records it around the whole run, its lines' boxes, spawn places and item targets read before it
-     * ({@code CommandRecord.around}), and the global settings they change go into its change (E3.2).
+     * ({@code CommandRecord.around}), and the global settings they change go into its change.
      */
     private static JsonElement functionWhole(GmServer gm, Args a, Gate.Rights r, List<String> lines) throws RpcException {
         EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), commands(lines), true);
@@ -205,7 +205,7 @@ final class ApiCommands {
     }
 
     /**
-     * F5 (design 2.4): a function below the owner. Its lines (macros filled in, continuations joined) run as a sequence of
+     * A function below the owner. Its lines (macros filled in, continuations joined) run as a sequence of
      * commands, each decided by effect at its turn in this one task, since a line's targets depend on the lines before
      * it. A refusal of the first line is the call's (403); a later refused line stops the rest, and the call answers with
      * what ran ({@code ok: false}, {@code stopped}: the line, its refusal and {@code ran_lines}), so the requester's
@@ -227,7 +227,7 @@ final class ApiCommands {
             List<CommandZones.Shape> shapes;
             try {
                 decided = gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), List.of(line), ran == 0);
-                // The call's volume bound over its lines so far (E2.10): a line that would pass it stops here.
+                // The call's volume bound over its lines so far: a line that would pass it stops here.
                 volume += CommandVolume.of(decided.effects());
                 CommandVolume.check(volume);
                 // Box holds (VISION V22): a line meeting another request's held box stops here as a refusal would.
@@ -251,7 +251,7 @@ final class ApiCommands {
             // The global lane (VISION V22): this line's setting is recorded once it ran.
             charge(gm, a, decided);
             CommandRunner runner = CommandRunner.call(server, lineArgs, decided.as(), null);
-            // The lane and the journal (E3.2): the line's global setting is numbered and recorded once it ran.
+            // The lane and the journal: the line's global setting is numbered and recorded once it ran.
             for (JsonElement res : undoable(decided.effects(), gm.consistency().runRecorded(a.caller(), a.raw(), shapes, List.of(line),
                     i -> one(runner.run(line)))).getAsJsonArray()) {
                 results.add(res);

@@ -45,7 +45,8 @@ quotes, what it wants, then what will really run, in the server's words:
 [Almighty] Almighty asks to “clear the arena”. Will run: kill (2 other players or what is theirs). [Allow] [Deny] [Details] (answer within 2 min)
 ```
 
-Click `[Allow]` or `[Deny]`; `[Details]` shows the exact request. Only you can answer, within 2 minutes; nothing
+Click `[Allow]` or `[Deny]`; `[Details]` shows the exact request, a long one page by page. What is unusual in it (lava,
+TNT, a chest with contents) is always named in the question itself. Only you can answer, within 2 minutes; nothing
 runs without your answer. On 26.x a dialog with the same choice opens too, and `[Later]` keeps the question in chat.
 
 ## Stop, undo, restore, mute

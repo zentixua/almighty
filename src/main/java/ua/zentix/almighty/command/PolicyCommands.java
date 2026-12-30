@@ -85,10 +85,10 @@ final class PolicyCommands {
     }
 
     /**
-     * The exact call of a question, for whoever was shown it: the player it asks (requester kind), an admin who may
+     * The exact call of a question, a {@code page} of a long one, for whoever was shown it: the player it asks (requester kind), an admin who may
      * decide it, or the console. The nonce is only ever shown to them; an unknown or foreign one says nothing more.
      */
-    static int show(CommandSourceStack source, String nonce) {
+    static int show(CommandSourceStack source, String nonce, int page) {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) return 0;
         net.minecraft.server.level.ServerPlayer by = Mc.typedBy(source);
@@ -97,11 +97,16 @@ final class PolicyCommands {
         boolean may = p != null && (id == null ? source.getEntity() == null && Mc.has(source, 4)
                 : p.kind == ua.zentix.almighty.policy.Confirmations.Kind.REQUESTER ? id.equals(p.confirmer)
                 : ua.zentix.almighty.policy.Decisions.mayDecide(id, p));
-        if (!may) {
+        if (may && page > p.pages) {
+            source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.decide.no_page", ua.zentix.almighty.feed.GmMessages.language(by), String.valueOf(p.pages)));
+            return 0;
+        }
+        // Its first page stays readable once it ended; the rest went with the call.
+        if (!may || page > 1 && p.page(page) == null) {
             source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.decide.gone", ua.zentix.almighty.feed.GmMessages.language(by)));
             return 0;
         }
-        Component line = ua.zentix.almighty.policy.Prompts.show(p, ua.zentix.almighty.feed.GmMessages.language(by));
+        Component line = ua.zentix.almighty.policy.Prompts.show(p, page, ua.zentix.almighty.feed.GmMessages.language(by));
         source.sendSuccess(() -> line, false);
         return 1;
     }

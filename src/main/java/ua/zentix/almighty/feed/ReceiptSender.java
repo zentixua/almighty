@@ -113,7 +113,7 @@ public final class ReceiptSender {
 
     /** One call as a receipt shows it: exact, clipped to what a question may show. */
     private static String shown(Receipts.Call c) {
-        return PlainText.clip(Confirmations.render(c.method(), c.params()), Confirmations.MAX_SHOWN);
+        return PlainText.clip(Confirmations.render(c.method(), c.params(), Confirmations.MAX_SHOWN), Confirmations.MAX_SHOWN);
     }
 
     /** "Done for you: … [Undo]" for a finished request: its last call that wrote blocks leads, with its undo. */

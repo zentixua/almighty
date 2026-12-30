@@ -184,6 +184,33 @@ public final class GmTemplateGameTests {
                 .thenSucceed();
     }
 
+    /** #856: a saved box's entities are counted in the portion that ends it, not with every other box's in one tick at the end. */
+    @GameTest(template = "floor", batch = "gm_template_entities", timeoutTicks = 30_000, skyAccess = true)
+    public static void eachSavedBoxIsCountedAsItEnds(GameTestHelper h) {
+        load(h);
+        // 1 ms per job clock reading: a few portions a tick.
+        Object clock = ua.zentix.almighty.work.Ticks.testClock(400);
+        BlockPos one = new BlockPos(3, 2, 3);
+        String first = name("one"), second = name("many");
+        var marker = h.spawn(Gt.MARKER, 3, 3, 3);
+        CompletableFuture<JsonElement> f = build(h, Caller.INTERNAL, save(h, one, one.above(), first) + "," + save(h, new BlockPos(6, 2, 0), new BlockPos(15, 11, 15), second));
+        h.startSequence()
+                .thenWaitUntil(() -> check(gm(h).jobs().describe().get(0).getAsJsonObject().get("done").getAsLong() > 2, "nothing read yet"))
+                .thenExecute(() -> {
+                    check(!f.isDone(), "the second box is still being read");
+                    marker.discard();
+                    ua.zentix.almighty.work.Ticks.releaseTestClock(clock);
+                })
+                .thenWaitUntil(() -> done(f))
+                .thenExecute(() -> {
+                    var saved = done(f).getAsJsonArray("saved");
+                    delete(h, first);
+                    delete(h, second);
+                    check(saved.get(0).getAsJsonObject().has("entities_left_out"), "counted while it was there: " + saved);
+                })
+                .thenSucceed();
+    }
+
     /**
      * Chunks load by the clock: ticks that race past (/tick sprint, this very test server) do not end a build's wait for them.
      * Here thousands go by before the first chunk can come, since it needs the server thread.

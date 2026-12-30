@@ -298,6 +298,10 @@ public final class GmServer {
         decisions.grants(roles, () -> policies.current().timezone() != null ? policies.current().timezone() : java.time.ZoneId.systemDefault());
         decisions.minds(minds);
         gate.confirmations(decisions.confirmations(), effectDecisions::prompt);
+        // A question tells what the call does as the server reads it, whoever asks and before it is decided.
+        decisions.confirmations().reader((caller, method, params, known) -> method.equals("build")
+                ? List.of(ApiBuild.question(server, new ua.zentix.almighty.bridge.Args(params, caller)))
+                : effectDecisions.effects(caller, method, params, known));
         this.dispatch = new Dispatch(Api.methods(this), List.of(
                 (caller, method, params) -> {
                     // Per worker (else per scope), under the agent's ceiling. The scope says where, never who: here it
@@ -1802,7 +1806,9 @@ public final class GmServer {
         ua.zentix.almighty.bridge.Caller caller = Dispatch.current();
         // The change journal travels too: writes this call makes on the server thread belong to its change.
         Journal.Change change = Journal.current();
-        Runnable run = () -> {
+        // And the yes a call runs on: one run off the server thread is asked no second time there.
+        Confirmations.Pending confirmed = Confirmations.running();
+        Runnable run = () -> Confirmations.within(confirmed, () -> {
             if (stopped) {
                 out.completeExceptionally(RpcException.unavailable("The server is stopping"));
                 return;
@@ -1835,7 +1841,7 @@ public final class GmServer {
                 // Never into the tick loop: server.execute used to log such throws; a queued call must not crash the tick.
                 out.completeExceptionally(e);
             }
-        };
+        });
         if (server.isSameThread()) run.run();
         else if (stopped) out.completeExceptionally(RpcException.unavailable("The server is stopping"));
         else {

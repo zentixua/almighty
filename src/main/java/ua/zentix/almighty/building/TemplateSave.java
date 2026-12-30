@@ -60,14 +60,21 @@ public final class TemplateSave {
         this.states = new int[size[0] * size[1] * size[2]];
     }
 
-    /** Read one position of the box. Server thread. */
-    void read(BlockPos pos, BlockState state, BlockEntity be, HolderLookup.Provider registries) {
-        if (state.is(Blocks.STRUCTURE_VOID)) return;
+    /**
+     * Read one position of the box; with its last one (they come in this order) also count the loaded entities in it,
+     * which are not saved: each box's in the portion that ends it, not all boxes' in one tick. Server thread.
+     */
+    void read(ServerLevel level, BlockPos pos, BlockState state, BlockEntity be) {
         int at = ((pos.getY() - lo[1]) * size[2] + pos.getZ() - lo[2]) * size[0] + pos.getX() - lo[0];
+        if (at == states.length - 1) {
+            entities = level.getEntities((Entity) null, new AABB(lo[0], lo[1], lo[2], lo[0] + size[0], lo[1] + size[1], lo[2] + size[2]),
+                    e -> !(e instanceof Player)).size();
+        }
+        if (state.is(Blocks.STRUCTURE_VOID)) return;
         int known = palette.getInt(state);
         if (known == 0) palette.put(state, known = palette.size() + 1);
         states[at] = known;
-        if (be != null) data.put(at, data(be, registries));
+        if (be != null) data.put(at, data(be, level.registryAccess()));
     }
 
     /** A block entity's data as a template holds it: vanilla's {@code saveWithId}, everything but where it stands. */
@@ -75,12 +82,6 @@ public final class TemplateSave {
         CompoundTag tag = be.saveWithFullMetadata(registries);
         for (String place : new String[] {"x", "y", "z"}) tag.remove(place);
         return tag;
-    }
-
-    /** Every position is read: count the loaded entities in the box, which are not saved. Server thread. */
-    void read(ServerLevel level) {
-        entities = level.getEntities((Entity) null, new AABB(lo[0], lo[1], lo[2], lo[0] + size[0], lo[1] + size[1], lo[2] + size[2]),
-                e -> !(e instanceof Player)).size();
     }
 
     /** Write the file; never over one that is there, since nothing would bring that back. Off the server thread. */

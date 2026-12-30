@@ -8,6 +8,7 @@ import { authMode, ConfigError, loadConfig, modelOption } from '../src/config.js
 import { mindSettings, readable, unreadableNote } from '../src/claude-code.js';
 import { clock, deliveryText, noteMessage, onlyChanges, readHead } from '../src/envelope.js';
 import { Budget } from '../src/budget.js';
+import './fakes.js';   // its temp folder
 
 const tmp = (name: string, text: string) => {
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gm-host-cfg-')), name);

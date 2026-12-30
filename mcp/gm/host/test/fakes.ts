@@ -1,9 +1,23 @@
 // Test doubles: a fake bridge (a real HTTP server speaking the host protocol, so the real Bridge client is exercised)
 // and the fake Claude Code (the host's stub, src/stub.ts: a Query that answers turns, reports background tasks and
 // honours interrupt and stopTask).
+import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import type { Item, MindInfo } from '../src/protocol.js';
+
+// Every temp folder of a test file goes into one, removed with the process (a short name: sockets live in it).
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-t-'));
+process.env.TMPDIR = process.env.TEMP = process.env.TMP = temp;
+process.on('exit', () => {
+  try {
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } catch (e) {
+    console.error(`left behind: ${temp}: ${e}`);   // a folder still in use is no fault of what was tested
+  }
+});
 
 /** `token`: the bearer the call came with (`host-token`, or a mind's own). */
 export interface Call { method: string; params: any; token?: string }
@@ -106,11 +120,13 @@ export class FakeBridge {
 /** The fake Claude Code is the host's own stub (src/stub.ts), driven by hand (`manual`, `finish()`, `crash()` …). */
 export { StubClaude as FakeClaude, StubQuery as FakeQuery, lostSessions, savedTotals, type Seen } from '../src/stub.js';
 
+/** Waits for `cond`, up to `ms` of this process's own running time: the limit counts naps, not the clock. A machine that
+ * stands still (a CI runner did, for seconds) stops the host as well, and by the clock the wait would be over before the
+ * host had a turn to answer. */
 export async function waitFor(cond: () => unknown, what = 'condition', ms = 3000) {
-  const t0 = Date.now();
-  for (;;) {
-    if (cond()) return;
-    if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`);
-    await new Promise(r => setTimeout(r, 5));
+  const nap = 5;
+  for (let left = ms; !cond(); left -= nap) {
+    if (left <= 0) throw new Error(`timed out waiting for ${what}`);
+    await new Promise(r => setTimeout(r, nap));
   }
 }

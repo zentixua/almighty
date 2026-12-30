@@ -262,7 +262,9 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   under that agent's name. Widening one (more given, less refused, a later `until`) is a grant to `PolicyEdits`; `/gm who` shows a
   player the live sections that give or refuse them something (`GmCommand.mindRows`)
   (`RightsTableSwitchTest.mindRowsHoldThroughThatMindUntilTheirEnd`, `GateTest.aMindsRightsNameTheMind`). A permission plugin is a `RightsTable.Live` source read per
-  player at evaluation (`Nodes.live`: node answers as `Nodes.holds`, `almighty.kind.<kind>`, `almighty:zone` grants,
+  player at evaluation (`Nodes.live`: the plugin's own value of a node or of
+  `almighty.kind.<kind>`, null for what it leaves unset (NeoForge's API gives the default then; told by the default resolvers' own instances, `NeoForgePlatform.own`), so
+  the rows, an agent's grants included, decide it, `almighty:zone` grants,
   quotas, `max_level`), above the rows of the same place and counter. Method defaults (`MethodDefaults`, `Node.defaultRole`): the mod's
   `data/almighty/almighty/rights/methods.json` (`{"defaults": {"<node>": "<role>"}}`, read from the class path, every
   node), then datapacks' `data/<ns>/almighty/rights/*.json`, then the owner's `config/almighty/rights/*.json` (later

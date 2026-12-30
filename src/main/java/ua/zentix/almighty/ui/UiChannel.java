@@ -65,13 +65,8 @@ public final class UiChannel {
 
     /** Players whose client's hello offered programs ({@link UiProtocol#FEATURE_PROGRAM}). */
     private static final java.util.Set<java.util.UUID> RUNS = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    /** Each player's message in pieces (server thread). */
-    private static final java.util.Map<java.util.UUID, UiProtocol.Pieces> PIECES = new java.util.HashMap<>();
-
-    /** What each client may still send (server thread). */
-    private static final java.util.Map<java.util.UUID, Allowance> INCOMING = new java.util.HashMap<>();
-    /** Characters one client may send a second, and at once (its longest message twice over); a short message counts as {@link #IN_LEAST}. */
-    static final int IN_PER_SECOND = 1 << 17, IN_BURST = 1 << 17, IN_LEAST = 256;
+    /** What each player's client sends (server thread). */
+    private static final java.util.Map<java.util.UUID, Incoming> INCOMING = new java.util.HashMap<>();
 
     /** The server's end of client programs, set once by its owner. Server thread. */
     public interface Programs {
@@ -93,12 +88,17 @@ public final class UiChannel {
         return RUNS.contains(player.getUUID()) && reaches(player);
     }
 
+    /** How many events of this client's programs were dropped unread since this was last asked. */
+    public static int droppedEvents(ServerPlayer player) {
+        Incoming in = INCOMING.get(player.getUUID());
+        return in == null ? 0 : in.droppedEvents();
+    }
+
     /** The player left: forget their hello. */
     public static void left(ServerPlayer player) {
         GREETED.remove(player.getUUID());
         COMPOSES.remove(player.getUUID());
         RUNS.remove(player.getUUID());
-        PIECES.remove(player.getUUID());
         INCOMING.remove(player.getUUID());
     }
 
@@ -141,12 +141,9 @@ public final class UiChannel {
 
     /** A message from a player's client (server thread). Malformed or unknown messages are dropped. */
     public static void receive(ServerPlayer player, String text) {
-        // Before anything of it is read: whatever a client sends, reading it takes a small share of a tick.
-        if (!INCOMING.computeIfAbsent(player.getUUID(), id -> new Allowance(IN_PER_SECOND, IN_BURST, System::nanoTime))
-                .take(Math.max(text.length(), IN_LEAST))) return;
         UiProtocol.Message m;
         try {
-            m = PIECES.computeIfAbsent(player.getUUID(), id -> new UiProtocol.Pieces(UiProtocol.MAX_TO_SERVER)).add(text);
+            m = INCOMING.computeIfAbsent(player.getUUID(), id -> new Incoming(System::nanoTime)).add(text);
         } catch (UiProtocol.Malformed e) {
             LOG.debug("Almighty: dropped a malformed ui message from {}: {}", Mc.name(player.getGameProfile()), e.getMessage());
             return;

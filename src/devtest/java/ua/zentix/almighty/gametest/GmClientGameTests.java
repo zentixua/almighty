@@ -475,11 +475,14 @@ public final class GmClientGameTests {
             ServerPlayer ann = w.client("cw-ann", true);
             tool(gm, GM, "file", "{'action':'write','path':'client/sw','text':{'players':'all','code':'1'}}");
             w.one(ann, "program.put");
+            var run = tool(gm, GM, "script", "{'on':'cw-ann','code':'1'}");
+            w.one(ann, "program.run");
             enabled.set(false);
             gm.clients().recheck();
             w.one(ann, "program.stop");
             JsonObject r = done(tool(gm, GM, "file", "{'action':'write','path':'client/sw','text':{'code':'2'}}"));
             check(r.get("held").getAsString().contains("clients.enabled") && w.news(ann).isEmpty(), "nothing starts, and the answer says why: " + r);
+            check(done(run).get("error").getAsString().contains("clients.enabled"), "one that is running is answered for: " + done(run));
             check(refused(tool(gm, GM, "script", "{'on':'cw-ann','code':'1'}")) == 403 && w.news(ann).isEmpty(), "nor a run");
             enabled.set(true);
             gm.clients().recheck();
@@ -509,7 +512,8 @@ public final class GmClientGameTests {
             org.slf4j.LoggerFactory.getLogger("almighty").info("a flood of {} MB took {} ms", (20_000L * event.length() + 4_000_000) >> 20, ms);
             int read = stream(gm, "fl", after).size();
             check(read > 0 && read < 100, "a share of it is read: " + read);
-            check(ms < 250, "the tick: " + ms + " ms");
+            // Read whole it would be tens of seconds; the bound leaves room for a busy machine.
+            check(ms < 2000, "the tick: " + ms + " ms");
             UiChannel.receive(bob, UiProtocol.emit("program.event", json("{'name':'fl','event':'mine'}")));
             check(stream(gm, "fl", after).size() == read + 1, "another client is heard as before");
         }

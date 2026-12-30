@@ -149,6 +149,14 @@ public final class UiProtocol {
     /** A piece with more to come, and the last piece: a payload's first character. A whole message begins with its brace. */
     private static final char MORE = '+', LAST = '=';
 
+    static boolean isPiece(String payload) {
+        return !payload.isEmpty() && (payload.charAt(0) == MORE || payload.charAt(0) == LAST);
+    }
+
+    static boolean isLast(String payload) {
+        return payload.charAt(0) == LAST;
+    }
+
     /** The payloads of one message, in order: itself, or its pieces of at most {@link #MAX_CHARS}. */
     public static List<String> pieces(String message) {
         if (message.length() <= MAX_CHARS) return List.of(message);

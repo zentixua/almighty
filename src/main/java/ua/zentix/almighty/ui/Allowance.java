@@ -20,15 +20,35 @@ public final class Allowance {
 
     /** Whether {@code amount} more passes now; else it counts as one dropped. */
     public boolean take(double amount) {
-        long now = nanos.getAsLong();
-        left = Math.min(burst, left + (now - last) * perSecond / 1e9);
-        last = now;
+        refill();
         if (left < amount) {
             dropped++;
             return false;
         }
         left -= amount;
         return true;
+    }
+
+    /** Whether something of a size not known yet may begin: while anything is left, and it may overdraw; else it counts as one dropped. */
+    boolean begin(double amount) {
+        refill();
+        if (left <= 0) {
+            dropped++;
+            return false;
+        }
+        charge(amount);
+        return true;
+    }
+
+    /** More of what began. */
+    void charge(double amount) {
+        left = Math.max(-burst, left - amount);
+    }
+
+    private void refill() {
+        long now = nanos.getAsLong();
+        left = Math.min(burst, left + (now - last) * perSecond / 1e9);
+        last = now;
     }
 
     /** One that is not taken whatever the rate (too large). */

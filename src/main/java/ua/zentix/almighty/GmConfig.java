@@ -168,7 +168,7 @@ public final class GmConfig {
                         "example \"https://packs.example.org/\". Empty: the game port.");
         b.section("clients");
         CLIENTS_ENABLED = b.bool("enabled", true, "Programs the game master runs on the clients of players who have Almighty installed. Off: every one that",
-                        "runs ends within a second and none starts; they are kept, and run again once this is on.");
+                        "is kept running ends within a second (one run once, within 30) and none starts; they are kept, and run again once this is on.");
         b.section("bots");
         BOTS_MAX = b.integer("max", 8, 0, 10_000, "How many bots (players controlled by the game master) can be on the server at once. A bot costs the server",
                         "as much as a player: it keeps the chunks around it loaded.");

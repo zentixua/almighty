@@ -193,7 +193,7 @@ class CeilingsTest {
             Map.entry("script/Json.MAX_TEXT", OUTPUT + " (text a script's result shows)"),
             Map.entry("script/Scripts.MAX_OUTPUT", OUTPUT + " (a script's printed output)"),
             Map.entry("ui/UiProtocol.MAX_ASK", INPUT + " (a voice question from the client)"),
-            Map.entry("ui/UiChannel.IN_PER_SECOND", TICK + " (characters one client may have read)"),
+            Map.entry("ui/Incoming.PER_SECOND", TICK + " (characters one client may have read)"),
             Map.entry("ui/UiProtocol.MAX_CHARS", INPUT + " (one client packet's text)"),
             Map.entry("view/BlockText.MAX_BLOCKS", TICK + " (blocks one text view reads)"),
             Map.entry("view/BlockText.MAX_EDGE", TICK + " (a text view's edge)"),

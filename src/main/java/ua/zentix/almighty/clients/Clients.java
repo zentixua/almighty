@@ -208,7 +208,7 @@ public final class Clients implements UiChannel.Programs {
         if (by.agent() == null) return null;
         if (gm.pause().paused(by.agent())) return "paused by the owner";
         // Away, and the permission plugin has not answered for them yet: as it was (#693).
-        if (by.player() != null && !Nodes.known(by.player())) return l.off;
+        if (by.player() != null && !Nodes.known(by.player())) return OFF.equals(l.off) ? null : l.off;
         Node node = l.program.makersOwn() ? Node.CLIENT_SELF : Node.CLIENT;
         return gm.gate().holds(by.agent(), by.player(), node, by.mind()) ? null : by.describe() + " may no longer " + node.description();
     }
@@ -220,6 +220,8 @@ public final class Clients implements UiChannel.Programs {
 
     /** Once a second: a pause, a resume or a changed right takes programs off the clients or puts them on again. */
     public void recheck() {
+        // One that is running now ends on its client by itself; what it answers is no longer taken.
+        if (!ua.zentix.almighty.GmConfig.CLIENTS_ENABLED.get()) for (Run r : List.copyOf(runs.values())) r.answer().complete(error(OFF));
         boolean changed = false;
         for (Live l : live.values()) {
             String now = off(l);
@@ -337,7 +339,7 @@ public final class Clients implements UiChannel.Programs {
             JsonObject e = new JsonObject();
             String field = log != null ? "text" : "event";
             e.add(field, value);
-            int dropped = rate.dropped();
+            int dropped = rate.dropped() + UiChannel.droppedEvents(p);
             if (dropped > 0) e.addProperty("dropped", dropped);
             append(p, l, log != null ? "log" : "event", e, field);
         }

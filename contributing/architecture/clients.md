@@ -175,6 +175,9 @@ newest version when it changes.
 - **A program's DOM is in the box, its picture outside.** `web/js/page.js` puts a standard DOM (Remote DOM), Preact and htm in
   the box; what changes goes out as records in one `dom` call a turn. `client/page/PageTree` applies them to a document of
   the engine and sends its events back; the box's own DOM finds the listeners. So `preventDefault` comes too late to stop the engine.
+- **An element is spoken of only while it is in the page**: what is set or drawn before waits in the box. One moved within a turn
+  stays the same element here, with its picture and value (`PageTree.put`); one that comes back in a later turn is built anew, and a
+  field is told its value again, a canvas is blank.
 - **The engine** (`web/`) is ApricityUI, cut and relocated by `scripts/sync_apricity.py` from a pinned commit; its
   folders are named by the game versions that share a file (`gradle/web.gradle` picks a node's). Change it in the script only.
   Files that say "Written for Almighty" are ours. After `web/js/`: `npm ci && npm run build` there, and commit the bundle.
@@ -185,7 +188,7 @@ newest version when it changes.
   copy; the script stops if a file still names one. Only the methods listed in `PageTree` can be called on an element.
 - **What a page may cost**: `LayoutClock` counts its layout, its changes (each step of a canvas by itself) and its questions on the
   game's thread together, one second at once and a quarter of the time lasting, for a hidden page as well; of a frame's drawing only what is over 50 ms.
-  `PageTree` holds elements, their nesting, all their letters, and what one step of a canvas may be (its path, clip and words), as a step cannot be cut short; `Pictures` the size of a picture, all pages' pictures together, at most half for one page
+  `PageTree` holds elements, their nesting, all their letters, and weighs each step of a canvas before it is done (`weigh`: lines times height, clips, words), as a step cannot be cut short; `Pictures` the size of a picture, all pages' pictures together, at most half for one page
   (what no page asks for goes; a picture without room is not shown), a page's canvases, shadows and dashes; `PageGuard` the layers of opacity, filters and
   masks. A canvas has no `filter`, no patterns and no way to read pixels.
 - **Every way into the engine for a page goes through `PageGuard.run`**: drawing, ticks, the pointer, the keys. What it throws

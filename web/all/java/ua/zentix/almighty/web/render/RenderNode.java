@@ -198,7 +198,7 @@ public interface RenderNode {
                 if (clip == null) return;
                 float[] radii = overflowClipRadii(rect, target);
                 if (Boolean.getBoolean("almighty.test.logRenderPhases") && ElementPhaseNode.shouldLogTarget(target)) {
-                    ApricityUI.LOGGER.info(
+                    ApricityUI.LOGGER.debug(
                             "[AUI Mask] push tag={} class={} clip={} radius={} clipBefore={}",
                             target.tagName,
                             target.getClassNames(),
@@ -225,7 +225,7 @@ public interface RenderNode {
                 if (clip == null) return;
                 float[] radii = overflowClipRadii(rect, target);
                 if (Boolean.getBoolean("almighty.test.logRenderPhases") && ElementPhaseNode.shouldLogTarget(target)) {
-                    ApricityUI.LOGGER.info(
+                    ApricityUI.LOGGER.debug(
                             "[AUI Mask] pop tag={} class={} clip={} clipBefore={}",
                             target.tagName,
                             target.getClassNames(),
@@ -269,7 +269,7 @@ public interface RenderNode {
             if (Boolean.getBoolean("almighty.test.logRenderPhases") && shouldLogTarget(target)) {
                 Position bodyPos = rect.getBodyRectPosition();
                 Size bodySize = rect.getBodyRectSize();
-                ApricityUI.LOGGER.info(
+                ApricityUI.LOGGER.debug(
                         "[AUI Render] phase={} tag={} class={} pos={} body={}x{} visualBounds={} clip={}",
                         phase,
                         target.tagName,

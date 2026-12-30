@@ -22,7 +22,7 @@ back to it.
 
 A conversation belongs to its map. On a new map the list of minds starts empty, and each player's companion opens again
 at their first line: it does not remember the talk itself, but it knows the player from the game master's [memory and
-their private files](memory.md#its-files). Back on the old map, the earlier conversation goes on.
+their private files](memory.md#its-files). Back on the old map, the minds that lived there are in the list again.
 
 ### Where a line goes
 

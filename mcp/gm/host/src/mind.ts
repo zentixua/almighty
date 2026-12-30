@@ -374,6 +374,10 @@ export class Mind {
     const resume = this.sessionId;
     const st = this.store.mind(this.name);
     if (!resume) st.cost_total = 0;
+    else if (st.session_id !== resume) {   // the mod names it: another host's, or a mind back with its world
+      st.cost_total = this.store.closedTotal(resume);
+      st.session_id = resume;
+    }
     const self = this;
     async function* stream(): AsyncGenerator<SDKUserMessage> {
       while (self.gen === gen && !self.closed) {
@@ -690,7 +694,8 @@ export class Mind {
     const st = this.store.mind(this.name);
     const total = Number(r.total_cost_usd) || 0;
     // total_cost_usd is the session's running total (a resumed session continues from its transcript's).
-    const spend = total >= st.cost_total ? total - st.cost_total : total;
+    // With no total to compare, this turn goes uncounted rather than the whole past counted as spent now.
+    const spend = st.cost_total === undefined ? 0 : total >= st.cost_total ? total - st.cost_total : total;
     st.cost_total = total;
     this.store.save();
     if (r.subtype === 'success' && r.is_error) {

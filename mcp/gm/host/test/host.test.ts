@@ -272,6 +272,28 @@ test('another world: a mind opened under the name of an earlier one does not go 
   await other.stopAll();
 });
 
+test('back in an earlier world: a mind resumes its session, and what that had cost is not spent again', async () => {
+  const first = await setup({ minds: [info('alex', { opened: 1 })] });
+  first.bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => first.store.s.minds.alex?.cost_total !== undefined && first.store.s.minds.alex.cost_total > 0, 'a turn paid');
+  const session = first.claude.last('alex').sessionId;
+  await first.halt();
+
+  first.bridge.minds = [];   // another world: nobody has spoken there yet
+  const away = await setup({ bridge: first.bridge, dir: first.dir });
+  await waitFor(() => away.store.s.minds.alex === undefined, 'closed there');
+  await away.halt();
+
+  first.bridge.minds = [info('alex', { opened: 1, session_id: session })];
+  const back = await setup({ bridge: first.bridge, dir: first.dir });
+  first.bridge.push(line('alex', 'd2', 'back again'));
+  await waitFor(() => first.bridge.of('host.ack').some(x => x.delivery === 'd2'), 'answered');
+  assert.equal(back.claude.last('alex').options.resume, session);
+  await back.stopAll();
+  const spent = first.bridge.of('host.report').reduce((s, r) => s + r.spend_usd, 0);
+  assert.ok(Math.abs(spent - 0.02) < 1e-9, `2 turns at 0.01, reported ${spent}`);
+});
+
 test('a delivery the mind already holds is not handed over twice; one acked here is acked again', async () => {
   const { bridge, claude, stopAll } = await setup();
   claude.manual = true;

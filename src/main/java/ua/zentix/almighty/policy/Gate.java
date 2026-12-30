@@ -185,22 +185,6 @@ public final class Gate implements Dispatch.Check {
         return n -> t.holds(s, n.kind(), null, now);
     }
 
-    /** Content limits of a call's commands before anyone is asked (server's check; nothing in tests). */
-    public interface ContentCheck {
-        void check(Caller caller, String method, JsonObject params, Rights r) throws RpcException;
-    }
-
-    private ContentCheck contentCheck = (c, m, p, r) -> {};
-
-    public void contentCheck(ContentCheck check) {
-        this.contentCheck = check;
-    }
-
-    /** Commands beyond the content limits are refused before a question: an Allow would only meet the refusal. */
-    private void contentFirst(Caller caller, String method, JsonObject params, Rights r) throws RpcException {
-        if ((method.equals("command") || method.equals("function")) && !r.owner()) contentCheck.check(caller, method, params, r);
-    }
-
     /**
      * The owner's {@code [safety] confirm_first} for a method that is not a command ({@code build}, {@code give} …): the
      * requester confirms the exact call. Commands and functions are asked by their effect kinds where they are decided
@@ -509,7 +493,6 @@ public final class Gate implements Dispatch.Check {
             Set<String> ask = asks.askAdmin();
             // A command or function is asked by its effect kinds where it is decided (EffectDecisions.decide); a method by its name.
             if (!method.equals("command") && !method.equals("function") && ask.contains(method)) {
-                contentFirst(caller, method, params, r);
                 asks.askAdmins(caller, method, params, r, node, null);
             }
         }

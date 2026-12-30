@@ -29,8 +29,9 @@ import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.policy.OwnerAsks;
 import ua.zentix.almighty.policy.Role;
-import ua.zentix.almighty.policy.effect.EffectReader;
+import ua.zentix.almighty.policy.effect.Hazards;
 import ua.zentix.almighty.policy.effect.EffectTable;
+import ua.zentix.almighty.policy.effect.Whose;
 import ua.zentix.almighty.scope.ScopePaths;
 import ua.zentix.almighty.world.Dims;
 import ua.zentix.almighty.world.Holds;
@@ -119,8 +120,8 @@ public final class BotActs {
             // what `ride` does; mobs, bots and the requester's own are play. Hitting what explodes (an end crystal) sets it off.
             case ATTACK, USE_ENTITY -> {
                 if (target == null) yield null;
-                if (act == Act.ATTACK && BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(target.getType()).is(EffectReader.EXPLOSIVE)) yield "world.explosive";
-                yield EffectReader.whose(target, requester, bots::isBotName) == EffectTable.Target.OTHERS ? othersKind(act == Act.ATTACK ? "damage" : "ride") : null;
+                if (act == Act.ATTACK && BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(target.getType()).is(Hazards.EXPLOSIVE)) yield "world.explosive";
+                yield Whose.of(target, requester, bots::isBotName).others() ? othersKind(act == Act.ATTACK ? "damage" : "ride") : null;
             }
             // By what it does: lighting TNT is an explosion; pouring, setting fire and the like change blocks; eating, drawing
             // a bow and the rest are play (a projectile's hit on someone is decided where it lands, damageRefusal).
@@ -165,7 +166,7 @@ public final class BotActs {
 
     /** The block a bot places (in hand, or already where it lands) is an explosive one. */
     public static boolean explosivePlacement(ItemStack held, BlockState at) {
-        return at.is(EffectReader.EXPLOSIVE_BLOCK) || held.getItem() instanceof BlockItem b && b.getBlock().defaultBlockState().is(EffectReader.EXPLOSIVE_BLOCK);
+        return at.is(Hazards.EXPLOSIVE_BLOCK) || held.getItem() instanceof BlockItem b && b.getBlock().defaultBlockState().is(Hazards.EXPLOSIVE_BLOCK);
     }
 
     /**
@@ -183,7 +184,7 @@ public final class BotActs {
 
     /**
      * Whether a use with {@code held} ({@link #useKind}'s {@code blocks}) sets down what changes the world on later ticks
-     * by itself, as a command placing it does ({@code EffectReader.spreads}): fire from a lighter, a fluid from a full
+     * by itself, as a command placing it does ({@code Hazards.spreads}): fire from a lighter, a fluid from a full
      * bucket (lava, water, a fish's). Undo cannot take back its spread or flow.
      */
     public static boolean useSpreads(ItemStack held) {

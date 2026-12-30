@@ -366,6 +366,10 @@ public final class GmRuleGameTests {
         // A function runs as whoever calls it: @s may be a player (review of #542); an item kill stays the runner's own.
         files.addProperty("data/e64/function/each.mcfunction", "kill @s\n");
         files.addProperty("data/e64/function/tidy.mcfunction", "kill @e[type=minecraft:item]\n");
+        // #890: what a command may name by its id holds the tick as the same written in the command would.
+        files.addProperty("data/e64/predicate/big.json", "{\"condition\":\"minecraft:value_check\",\"value\":{\"type\":\"minecraft:binomial\",\"n\":2147483647,\"p\":0.5},\"range\":{\"min\":0}}");
+        files.addProperty("data/e64/predicate/small.json", "{\"condition\":\"minecraft:value_check\",\"value\":{\"type\":\"minecraft:binomial\",\"n\":10,\"p\":0.5},\"range\":{\"min\":0}}");
+        files.addProperty("data/e64/item_modifier/far.json", "{\"function\":\"minecraft:exploration_map\",\"search_radius\":2147483647}");
         JsonObject pack = new JsonObject();
         pack.add("files", files);
         JsonObject write = new JsonObject();
@@ -396,6 +400,10 @@ public final class GmRuleGameTests {
             var tidy = c.getAsJsonObject("files").get("data/e64/function/tidy.mcfunction");
             check(tidy != null && tidy.toString().contains("undoable.none"), "an item kill in a pack is not undoable either: " + c);
             check(c.getAsJsonObject("files").get("data/e64/item_modifier/god.json").toString().contains("items.custom"), "an item modifier: " + c);
+            for (String big : java.util.List.of("predicate/big", "item_modifier/far")) {
+                check(String.valueOf(c.getAsJsonObject("files").get("data/e64/" + big + ".json")).contains("content.unchecked"), "a loop without end, " + big + ": " + c);
+            }
+            check(!c.getAsJsonObject("files").has("data/e64/predicate/small.json"), "ten rolls are nothing: " + c);
             String adv = c.getAsJsonObject("files").get("data/e64/advancement/free.json").toString();
             check(adv.contains("loot.table") && adv.contains("others.give"), "an advancement's rewards: " + c);
             JsonObject read = new JsonObject();

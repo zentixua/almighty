@@ -113,7 +113,7 @@ final class ApiBuild {
                     gm.charges().affords(a.caller().name(), requester, takes, explosiveBlocks, 0);
                     int[] lo = {b[0], b[1], b[2]}, hi = {b[3], b[4], b[5]};
                     java.util.Set<Long> stand = new java.util.HashSet<>();
-                    ua.zentix.almighty.policy.effect.EffectReader.buried(level, requester, gm.bots()::isBotName, lo, hi, q -> stand.add(q.asLong()));
+                    ua.zentix.almighty.policy.effect.Hazards.buried(level, requester, gm.bots()::isBotName, lo, hi, q -> stand.add(q.asLong()));
                     if (!stand.isEmpty()) {
                         // The last op at each such position decides (a room carved out of a fill leaves air), one look per
                         // op and position, never a walk of the plan on the server thread.
@@ -123,7 +123,7 @@ final class ApiBuild {
                             BuildPlan.Placement<Cell> at = plan.finalAt(q.getX(), q.getY(), q.getZ());
                             if (at != null && at.block.kills() && (!at.keep || level.getBlockState(q).isAir())) fills.add(k);
                         }
-                        var hit = ua.zentix.almighty.policy.effect.EffectReader.buried(level, requester, gm.bots()::isBotName, lo, hi,
+                        var hit = ua.zentix.almighty.policy.effect.Hazards.buried(level, requester, gm.bots()::isBotName, lo, hi,
                                 q -> fills.contains(q.asLong()));
                         if (!hit.isEmpty()) {
                             throw new RpcException(403, "policy", "Not built: it would bury or burn " + String.join(", ", hit.values())

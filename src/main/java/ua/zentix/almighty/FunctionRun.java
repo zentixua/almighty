@@ -121,7 +121,7 @@ final class FunctionRun extends Job {
         CommandVolume.check(volume);
         // Box holds (VISION V22): a line meeting another request's held box stops here as a refusal would.
         var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(gm.server(), call, decided.as()), List.of(line), false);
-        gm.effectDecisions().commandZone(call, decided.as(), false);
+        gm.effectDecisions().places().call(call, decided);
         ApiCommands.charge(gm, a, decided);
         CommandRunner runner = CommandRunner.call(gm.server(), call, decided.as(), null);
         // The lane and the journal: the line's global setting is numbered and recorded once it ran.

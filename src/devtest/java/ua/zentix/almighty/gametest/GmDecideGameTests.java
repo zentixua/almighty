@@ -602,7 +602,7 @@ public final class GmDecideGameTests {
                     + " to minecraft:overworld " + xyz(to)), alex.getUUID()).get(0);
             check(!elsewhere.spreads(), "clone from the Nether reads the Nether, not the lava here: " + elsewhere.plain());
             // The scan is bounded: a box past the per-call bound is not read and counts as spreading.
-            check(ua.zentix.almighty.policy.ContentLimits.scanSource(h.getLevel(), stone, stone.offset(1000, 100, 1000), null, new boolean[2])
+            check(ua.zentix.almighty.policy.CommandContent.scanSource(h.getLevel(), stone, stone.offset(1000, 100, 1000), null, new boolean[2])
                     == ua.zentix.almighty.policy.ContentLimits.COPIES_SPREADING, "a box past the bound counts as spreading");
             if (!gm.claims().active()) {
                 RpcException asked = refused(gm, "command", commands(ticket(h, gm, alex, "copy the lava moat"), cloneLava));
@@ -962,10 +962,12 @@ public final class GmDecideGameTests {
         java.util.Arrays.sort(calls);
         var profile = gm.profile();
         int n = 2000;
+        var subject = new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.MEMBER, alex.getUUID(), true, "gm", Role.OWNER, 0);
+        var read = gm.effects().read(alex.createCommandSourceStack(), java.util.List.of(cmd), alex.getUUID());
         long start = System.nanoTime();
-        for (int i = 0; i < n; i++) gm.effectDecisions().allowance(profile, Role.MEMBER, 0, Role.OWNER, 2, alex.getUUID(), "gm");
+        for (int i = 0; i < n; i++) gm.effectDecisions().allowance(profile, subject, read, 2);
         long perAllowance = (System.nanoTime() - start) / n;
-        var a = gm.effectDecisions().allowance(profile, Role.MEMBER, 0, Role.OWNER, 2, alex.getUUID(), "gm");
+        var a = gm.effectDecisions().allowance(profile, subject, read, 2);
         check(a.kinds().contains("read") && a.maxLevel() == 2, "the table gives a member read at level 2: " + a);
         com.mojang.logging.LogUtils.getLogger().info("Almighty E2.2 rights cost: the table's allowance {} ns per call; a member's {} {} µs per call (median of 5, decided and run)",
                 perAllowance, cmd.startsWith("execute") ? "100-fork execute" : "read (claims active: no forks)", calls[2] / 1000);

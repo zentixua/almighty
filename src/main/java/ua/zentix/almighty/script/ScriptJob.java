@@ -85,6 +85,12 @@ public final class ScriptJob extends Job {
         return false;
     }
 
+    /** A slot is free for it to start, or it ended: its call is answered then, not a tick later each time. */
+    @Override
+    protected boolean due() {
+        return worker == null ? gm.scriptWorkers().free() : result != null;
+    }
+
     @Override
     protected void step(Budget budget) {
         if (worker == null) {
@@ -95,7 +101,7 @@ public final class ScriptJob extends Job {
                 change = c.retain();
             }
             if (!gm.scriptWorkers().start(this, this::body)) {
-                // Every slot taken: wait (WAITING) and try again next tick.
+                // Every slot taken: wait (WAITING) and try again when one is free.
                 if (change != null) change.release();
                 change = null;
                 return;

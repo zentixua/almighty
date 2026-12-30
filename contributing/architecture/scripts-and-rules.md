@@ -73,7 +73,8 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   call's scope, and `job {id}` shows `calls` and `output` so far. It waits (`waiting`) to start while `scripts.threads`
   (default 2) others compute (`ScriptWorkers.start`); one in `gm.sleep`, waiting for a call's answer or held by a pause
   does not count (`ScriptWorkers.idle`), and a started script never waits for a slot again (taking it back after each sleep
-  would stop a game loop behind two long computations). `timeout_s` and `ms` count from the start. Below the
+  would stop a game loop behind two long computations). Its start and its end are taken in the server's idle time, as calls are
+  (`Job.due`), not at the next tick's end each: `1+1` answers in about 22 ms, most of it the compile, where it took 100. `timeout_s` and `ms` count from the start. Below the
   owner, the rights table's `live_scripts` row (a profile `[limits]` key, per requester, 1 in every shipped profile)
   bounds how many exist at once, waiting ones included (429 `limit`), so nobody below the owner holds every slot. The call answers within `wait` seconds
   (default 30) with the result (`ok`, `value` or `error`+`line`, `output`, `ms`, `calls`, `change`, `tick_ms_max`: the
@@ -193,7 +194,9 @@ loader event only the properties its `when` names (`Rule.seen`, `Json.fields(eve
 conditions hold and an action fills something from it; a stream rule sees the stream's own values, never a deep copy. A script's
 compiler makes Groovy's classic call sites, not the `invokedynamic` ones (`Scripts.parse`): those settle after thousands of calls
 each and ran the same rule 7 times slower until then. What Groovy reads of a script's classes before their first call is read
-where it is compiled, a bridge thread, so the server thread is spared most of a first run. Measured with 100 rules about
+where it is compiled, a bridge thread, so the server thread is spared most of a first run; what nearly every script touches (the
+server, its players, the imported classes, Groovy's own way through a call) with the first compile (`Scripts.ready`): the first
+`gm.sync` after a start held the server thread for 160 to 220 ms and was cut at its cap, now 30 to 45. Measured with 100 rules about
 something else, 1.21.1: a loader event 200 → 55 microseconds, a stream event 124 → 54.
 
 Declarative rules (`rules/Declarative`; node `almighty.rules`, builder): `when` (conditions on the

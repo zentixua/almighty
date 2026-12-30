@@ -12,7 +12,7 @@ should do and does not do yet; the row is rewritten when the change lands.
 
 | Off | Where | Why | Evidence |
 |---|---|---|---|
-| `CronCreate`, `CronDelete`, `CronList`, `ScheduleWakeup` | every mind | A timer in the process is invisible to the owner, has no undo and does not fire while the mind is parked; a mod rule is listed, undoable and outlives the process. Planned: `CLAUDE_CODE_DISABLE_CRON=1`, which also removes the `/loop` skill a mind is still offered without its tools (`ScheduleWakeup` stays denied: the variable leaves it) | [Scheduled tasks](https://code.claude.com/docs/en/scheduled-tasks); seen |
+| `CronCreate`, `CronDelete`, `CronList` and `/loop` (`CLAUDE_CODE_DISABLE_CRON`), `ScheduleWakeup` | every mind | A timer in the process is invisible to the owner, has no undo and does not fire while the mind is parked; a mod rule is listed, undoable and outlives the process. `ScheduleWakeup` is denied by name: the variable leaves it | [Scheduled tasks](https://code.claude.com/docs/en/scheduled-tasks); seen |
 | `RemoteTrigger`, `Artifact`, `SendUserFile`, `PushNotification`, the `schedule` skill, `Agent` with `isolation: "remote"` (a worktree is on) | every mind | They act on the owner's claude.ai account, app or desktop, not on the world | [Tools reference](https://code.claude.com/docs/en/tools-reference) |
 | `AskUserQuestion`, and every prompt surface (`canUseTool`, `onElicitation`, `onUserDialog`; `permissionPrompts: 'none'`) | every mind | Nobody sits at a prompt: people are reached with `say`, and what is allowed is the rights table's to say | `sdk.d.ts`, `permissionPrompts` |
 | Every built-in tool but `Agent`, `SendMessage`, `Skill`, `TaskStop` (and `WebSearch` with `web`) | a mind without `workspace` | An allow list on purpose: a new default tool that touches the machine must not reach a mind before someone has looked at it. The price is that a harmless new tool is missed too, so the weekly look sorts each one | `toolOptions`; seen |
@@ -49,14 +49,14 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Interrupt a turn, stop background tasks (`interrupt`, `stopTask`) | yes: an interrupt ends subagents but not background shells, so both are needed |
 | Mark text the person did not type into Claude Code (`client_composed`) | yes |
 | Say who speaks (`origin`) | yes: people as `human`, notes as scheduled runs |
-| Know what became of each message | by the result's list of messages and their order; planned: `command_lifecycle`, which names each one's end |
-| Know whether a session works or rests | from messages and a 15 s guess after a background task; planned: `session_state_changed` |
+| Know what became of each message | yes: `command_lifecycle`, sent and announced but not in the SDK's types; `engine.test.ts` fails if it goes |
+| Know whether a session works or rests | yes: `session_state_changed` |
 | Show the provider's limits and failures | a refused limit, and a model the account cannot use; planned: retries as they happen (`api_retry`), overload, a lost sign-in |
 | Name a backup model for an overloaded one (`fallbackModel`) | planned |
 | Change model, effort and MCP connection in a running session (`setModel`, `applyFlagSettings`, `reconnectMcpServer`, `setMcpServers`) | the process is restarted once idle; planned |
-| Keep, resume and name sessions | yes; the name is planned |
+| Keep, resume and name sessions | yes: a session bears its mind's name |
 | Go on after a crash | the unanswered line is handed over again; planned: Claude Code's own continuation |
-| Compact at a chosen size, between turns | yes for minds; planned for the `worker` subagent (`autoCompactWindow`) |
+| Compact at a chosen size, between turns | yes for minds; the `worker` subagent by itself at 120,000 tokens (`autoCompactWindow`) |
 | Pass the owner's model settings on | unboxed all of them; into a box only the model names; planned: the rest, and the credential as the kind it is (a subscription token given as an API key loses the one-hour prompt cache and the limit's reset time) |
 | Show running subagents' progress | their descriptions only |
 | Side questions, rewinding, forks, diffs, previews, attachments, voice, session lists | no: they serve a person at a screen |

@@ -11,6 +11,7 @@ import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.CommandBlockEditScreen;
 import net.minecraft.client.gui.screens.inventory.SignEditScreen;
@@ -134,17 +135,21 @@ public final class ClientTests {
         for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged")) STEPS.add(() -> once(name, ""));
         // The player's own Enter in a window of a program's.
         STEPS.add(() -> spy(mc));
-        for (String way : List.of("shown", "written", "layer", "typed", "swapped", "sign")) {
+        for (String way : List.of("shown", "written", "layer", "typed", "swapped", "sign", "history")) {
             switch (way) {
                 case "typed" -> STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
                 case "sign" -> STEPS.add(() -> ClientMc.setScreen(mc, sign(mc)));
-                case "swapped" -> STEPS.add(() -> ClientMc.setScreen(mc, null));
+                case "swapped", "history" -> STEPS.add(() -> ClientMc.setScreen(mc, null));
                 default -> { }
             }
             STEPS.add(() -> keep("window", "const way = '" + way + "';\n" + read("window")));
             if (way.equals("swapped")) {
                 STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
                 STEPS.add(() -> once("pause", ""));
+            }
+            if (way.equals("history")) {
+                STEPS.add(() -> ClientMc.setScreen(mc, chat()));
+                STEPS.add(() -> key(mc, InputConstants.KEY_UP));
             }
             STEPS.add(() -> {
                 if (ClientMc.screen(mc) == null) fail("window", way + ": there is none");
@@ -160,6 +165,10 @@ public final class ClientTests {
             else fail("window", "the player's keys sent a program's words: " + SPOKEN);
             // And the player's own windows speak as ever.
             ClientMc.setScreen(mc, commandBlock(mc));
+        });
+        STEPS.add(() -> keep("window", "const way = 'apart';\n" + read("window")));
+        STEPS.add(() -> stop("window"));
+        STEPS.add(() -> {
             key(mc, InputConstants.KEY_RETURN);
             ClientMc.setScreen(mc, sign(mc));
             key(mc, InputConstants.KEY_ESCAPE);
@@ -175,6 +184,13 @@ public final class ClientTests {
 
     private static CommandBlockEditScreen commandBlock(Minecraft mc) {
         return new CommandBlockEditScreen(new CommandBlockEntity(mc.player.blockPosition(), Blocks.COMMAND_BLOCK.defaultBlockState()));
+    }
+
+    private static Screen chat() {
+        //? if >=26.1
+        /*return new ChatScreen("", false);*/
+        //? if <26.1
+        return new ChatScreen("");
     }
 
     private static Screen sign(Minecraft mc) {
@@ -196,7 +212,7 @@ public final class ClientTests {
             @Override
             public void write(ChannelHandlerContext context, Object packet, ChannelPromise promise) throws Exception {
                 String name = packet.getClass().getSimpleName();
-                if (name.matches("Serverbound(SetCommandBlock|SignUpdate)Packet")) SPOKEN.add(name);
+                if (name.matches("Serverbound(SetCommandBlock|SignUpdate|Chat|ChatCommand|ChatCommandSigned)Packet")) SPOKEN.add(name);
                 super.write(context, packet, promise);
             }
         });
@@ -206,7 +222,7 @@ public final class ClientTests {
     /** The player's key, as the window's system hands it to the game. */
     private static void key(Minecraft mc, int code) throws ReflectiveOperationException {
         //? if >=26.1
-        /*int letter = code == InputConstants.KEY_ESCAPE ? 27 : 13;*/
+        /*int letter = code == InputConstants.KEY_ESCAPE ? 27 : code == InputConstants.KEY_UP ? 1073741906 : 13;*/
         //? if >=26.4
         /*KeyEvent key = new KeyEvent(code, letter, 0, false);*/
         //? if >=26.1 && <26.4

@@ -2,6 +2,7 @@ package ua.zentix.almighty.client.door;
 
 import com.google.gson.JsonElement;
 import com.google.gson.stream.JsonWriter;
+import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 
 import java.io.File;
 import java.lang.ref.ReferenceQueue;
@@ -172,10 +173,26 @@ public final class Guard {
         MARKED.add(new Ref(o, GONE));
     }
 
-    /** After a text field changed: a window a program typed into is the program's too, for the player's next key would send its words. */
-    public static void typed() {
-        if (held()) mark(window.get());
+    /**
+     * As the text of a field changes: a window a program typed into is the program's too, for the player's next key would send its
+     * words. So is one whose field takes a text a program brought ({@link #brought}) from where it lay: a draft, what was typed before,
+     * a suggested command. A field a program made is on no window of the player's.
+     */
+    public static void typed(Object field, Object text) {
+        if ((held() || marked(text)) && !marked(field) && window.get() != null) note(window.get());
     }
+
+    /** A text on its way from a program into the game: this very object, wherever the game keeps it. */
+    static void brought(String text) {
+        note(text);
+    }
+
+    /** Before the making of a click that acts as whoever clicks it. */
+    public static void click(Object action) {
+        if (held() && !key() && ACTS.matcher(String.valueOf(action)).matches()) refuse("speech", "a click that acts as the player; let your program hear the click");
+    }
+
+    private static final Pattern ACTS = Pattern.compile("(?i)run_?command|custom|show_?dialog");
 
     private static boolean marked(Object o) {
         return !MARKED.isEmpty() && o != null && MARKED.contains(new Ref(o, null));
@@ -255,13 +272,20 @@ public final class Guard {
     static final Pattern SPEECH = Pattern.compile("net\\.minecraft\\.network\\.protocol\\..*\\.Serverbound"
             + "(Chat|SignedChat|UnsignedChat|ChatCommand|CustomPayload|SetCommand|SetStructure|SetJigsaw|JigsawGenerate|CustomClickAction|EditBook|SignUpdate"
             // What only an operator may send: a program would act with that player's rights, not with the game master's.
-            + "|ChangeDifficulty|LockDifficulty|ChangeGameMode|SetGameRule|SetTestBlock|TestInstanceBlockAction|EntityTagQuery|BlockEntityTagQuery).*");
+            + "|ChangeDifficulty|LockDifficulty|ChangeGameMode|SetGameRule|SetTestBlock|TestInstanceBlockAction|EntityTagQuery|BlockEntityTagQuery|DebugSubscriptionRequest|ClientCommand).*");
+
+    private static boolean speaks(Object packet) {
+        return SPEECH.matcher(packet.getClass().getName()).matches()
+                // One class for three requests: to live again and to see the statistics are the game's, the rules an operator's.
+                && !(packet instanceof ServerboundClientCommandPacket c && !c.getAction().name().equals("REQUEST_GAMERULE_VALUES"));
+    }
 
     /** What the two below answer for "do not do it at all" ({@link Rewriter}). */
     static final int DROP = -2;
 
     /** At the end of the making of a packet that speaks for the player: whoever sends it and when, it is the program that speaks. */
     public static void said(Object packet) {
+        if (!speaks(packet)) return;
         if (held()) {
             if (!key()) refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
             mark(packet);
@@ -284,12 +308,12 @@ public final class Guard {
      * sends it goes on, and the window closes as ever.
      */
     public static int packet(Object packet) {
-        if (marked(packet) || held() && key() && SPEECH.matcher(packet.getClass().getName()).matches()) {
+        if (marked(packet) || held() && key() && speaks(packet)) {
             GamePart.LOG.info("Not sent, for the words are a program's: {}", packet.getClass().getSimpleName());
             return DROP;
         }
         if (!held()) return -1;
-        if (packet != null && SPEECH.matcher(packet.getClass().getName()).matches()) refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
+        if (packet != null && speaks(packet)) refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
         return own(packet);
     }
 

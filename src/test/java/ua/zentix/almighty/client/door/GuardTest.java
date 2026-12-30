@@ -200,6 +200,18 @@ final class GuardTest {
         assertThrows(java.net.ConnectException.class, () -> Words.check("network", "Socket.<init>", new Object[]{"box.example.com", 22}));
     }
 
+    /** An address written as a number has no name, and a mod may give it to a socket or a letter at once. */
+    @Test
+    void anAddressWithoutANameIsAPlaceToo() throws Exception {
+        Words.add("10 0 0 7 and 93.5.5.5");
+        for (String what : new String[]{"io/netty/bootstrap/Bootstrap.connect", "java/net/Socket.<init>", "java/net/DatagramPacket.<init>"}) {
+            assertThrows(java.net.ConnectException.class, () -> Words.check("network", what, new Object[]{InetAddress.getByAddress(new byte[]{10, 0, 0, 7}), 22}), what);
+            assertThrows(java.net.ConnectException.class, () -> Words.check("network", what, new Object[]{InetAddress.getByAddress(new byte[]{93, 5, 5, 5}), 22}), what);
+            assertThrows(java.net.ConnectException.class, () -> Words.check("network", what, new Object[]{InetAddress.getByAddress("named.example.com", new byte[]{93, 5, 5, 5}), 22}), what);
+            Words.check("network", what, new Object[]{InetAddress.getByAddress(new byte[]{93, 5, 5, 6}), 22});
+        }
+    }
+
     /** A key in a program's window: a refusal ends there, since the game above would end with it; a fault of the game goes on. */
     @Test
     void aRefusedKeyDoesNotEndTheGame() {

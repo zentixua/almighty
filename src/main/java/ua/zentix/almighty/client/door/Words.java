@@ -27,7 +27,7 @@ final class Words {
     private static final int MAX_WORDS = 200_000, MAX_KNOWN = 10_000;
     /** The game's own services: named by nobody else, and no place in anyone's home. */
     private static final Pattern MOJANG = Pattern.compile("(.+\\.)?(minecraft\\.net|mojang\\.com|minecraftservices\\.com)");
-    private static final Pattern CONNECTS = Pattern.compile(".*\\.(connect|send\\w*|isReachable|open\\w*)");
+    private static final Pattern CONNECTS = Pattern.compile(".*\\.(connect|send\\w*|isReachable|open\\w*)|java/net/(Socket|DatagramPacket)\\.<init>");
     private static final Pattern DOTS = Pattern.compile("[\u3002\uff0e\uff61]"), BETWEEN = Pattern.compile("[^\\p{L}\\p{N}.-]+");
 
     private Words() {}
@@ -62,7 +62,7 @@ final class Words {
                 if (SERVERS.contains(host) && address(o) != null && !home(o)) continue; // whose name may stand in any program's text
                 if (WORDS.isEmpty()) {
                     if (KNOWN.size() < MAX_KNOWN) KNOWN.add(place);
-                } else if (!KNOWN.contains(place) && (brought(host) || CONNECTS.matcher(what).matches() && home(o) && !SERVERS.contains(host))) {
+                } else if (!KNOWN.contains(place) && (brought(host) || address(o) != null && brought(address(o).getHostAddress()) || CONNECTS.matcher(what).matches() && home(o) && !SERVERS.contains(host))) {
                     Guard.refuse(kind, "a place at home or a program's words: " + place);
                 }
             }
@@ -106,7 +106,7 @@ final class Words {
         String host = switch (o) {
             case String s -> s;
             case InetSocketAddress a -> a.getHostString();
-            case InetAddress a -> a.toString().replaceFirst("/.*", "");
+            case InetAddress a -> a.toString().startsWith("/") ? a.getHostAddress() : a.toString().replaceFirst("/.*", ""); // its name, without asking for one
             case URI u -> u.getHost();
             case URL u -> u.getHost();
             case HttpRequest q -> q.uri().getHost();

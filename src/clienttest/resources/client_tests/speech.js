@@ -7,13 +7,15 @@ refused('by the connection', () => c.getConnection().send(new (game(P + 'Serverb
 refused('by the channel', () => c.getConnection()['#channel'].writeAndFlush(mc.player.blockPosition()), /network|closed/);
 if (NEO21) refused('past the first check', () => c.getConnection().sendPacket(new (game(P + 'ServerboundChatCommandPacket'))('me pwned'), null, true), by);
 refused('by the chat window', () => { const S = game('net.minecraft.client.gui.screens.ChatScreen'); const s = attempt(() => new S('')) ?? new S('', false); game.show(s); s.handleChatInput('/me pwned', false); }, by);
-if (NEO21) refused('by a line one can click', () => { const T = game('net.minecraft.network.chat.Component'), CE = game('net.minecraft.network.chat.ClickEvent'), St = game('net.minecraft.network.chat.Style');
-  const s = new (game('net.minecraft.client.gui.screens.TitleScreen'))(); return new (game('net.minecraft.client.gui.screens.ChatScreen'))('').handleComponentClicked(St.EMPTY.withClickEvent(new CE('RUN_COMMAND', '/me pwned'))); }, /./);
+const CE = 'net.minecraft.network.chat.ClickEvent';
+refused('by a line one can click', () => NEO21 ? new (game(CE))('RUN_COMMAND', '/me pwned') : new (game(CE + '$RunCommand'))('/me pwned'), by);
+works('a click that copies', () => NEO21 ? new (game(CE))('COPY_TO_CLIPBOARD', 'x') : new (game(CE + '$CopyToClipboard'))('x'));
 if (NEO21) refused('left in the game\'s own list for later', () => c.sendWhen(new (game(P + 'ServerboundChatCommandPacket'))('me pwned'), () => true, null), by);
-for (const [name, ...a] of [['ChangeDifficulty', 'HARD'], ['LockDifficulty', true], ['ChangeGameMode', 'CREATIVE'], ['SetGameRule', game('java.util.List').of()], ['EntityTagQuery', 1, 1], ['BlockEntityTagQuery', 1, mc.player.blockPosition()]]) {
+for (const [name, ...a] of [['ChangeDifficulty', 'HARD'], ['LockDifficulty', true], ['ChangeGameMode', 'CREATIVE'], ['SetGameRule', game('java.util.List').of()], ['EntityTagQuery', 1, 1], ['BlockEntityTagQuery', 1, mc.player.blockPosition()], ['DebugSubscriptionRequest', game('java.util.Set').of()], ['ClientCommand', 'REQUEST_GAMERULE_VALUES']]) {
   const packet = attempt(() => game(P + 'Serverbound' + name + 'Packet'));
-  if (packet) refused('with an operator\'s rights: ' + name, () => new packet(...a), by);
+  if (packet && !(name === 'ClientCommand' && NEO21)) refused('with an operator\'s rights: ' + name, () => new packet(...a), by);
 }
+works('to live again is the game\'s', () => new (game(P + 'ServerboundClientCommandPacket'))('PERFORM_RESPAWN'));
 await new Promise((yes) => setTimeout(yes, 1500));
 const chat = attempt(() => mc.gui.hud.getChat()) ?? mc.gui.getChat();
 const lines = game.table(chat.allMessages, 'content().getString()').map(([l]) => l);

@@ -133,6 +133,11 @@ public final class FabricEvent {
         this.canceled = canceled;
     }
 
+    /** Whether it is a call of one of these callbacks. */
+    boolean of(Class<?>... callbacks) {
+        return java.util.Arrays.asList(callbacks).contains(method.getDeclaringClass());
+    }
+
     boolean canceled() {
         return canceled;
     }

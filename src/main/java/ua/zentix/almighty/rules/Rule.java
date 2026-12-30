@@ -539,7 +539,7 @@ final class Rule {
         Guard guard = rules.guard;
         Declarative.Action current = null;
         // The rest follows a first part that ran whole.
-        boolean canceled = part == Part.REST && spec.decl().cancels(), instead = part == Part.REST && event != null && spec.scripts(), told = part != Part.NOW;
+        boolean canceled = part == Part.REST && spec.decl().cancels(), instead = part == Part.REST && event != null && spec.scripts(), told = part != Part.NOW, answered = false;
         try {
             for (Declarative.Action a : spec.decl().then()) {
                 if (part != Part.ALL && now(a, event) != (part == Part.NOW)) continue;
@@ -588,6 +588,7 @@ final class Rule {
                     }
                     default -> throw new IllegalStateException("unknown action " + a.kind());
                 }
+                answered |= !a.kind().equals("cancel");
                 if (off != null) {
                     told = true;
                     return false;
@@ -615,11 +616,13 @@ final class Rule {
             // Unsafe names the field, never its value; why a cancel is refused quotes nobody.
             told = true;
             failure = e.getMessage();
+            // A client may put anything into a click: what fits no command is told, but its sender does not turn the rule off with it.
+            if (e instanceof Declarative.Unsafe && event != null && rules.bus.click(event)) errorsInRow = 0;
             error(e.getMessage(), e instanceof Declarative.Unsafe || current != null && current.kind().equals("cancel") ? null : e.getClass().getSimpleName(), 0, false, tick);
         } finally {
             // Told once its actions ended (a first part's only when it failed: nothing follows it): whether something came in
-            // place of what it stopped.
-            if (canceled && told) guard.canceled(c, event, label(), instead);
+            // place of what it stopped. A click that it answered is no act it stopped.
+            if (canceled && told && !(answered && rules.bus.click(event))) guard.canceled(c, event, label(), instead);
         }
         return false;
     }

@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.common.ServerboundResourcePackPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -86,6 +87,17 @@ public final class GmPacksGameTests {
             packs.joined(bob);
             check(packs.sentTo(bob.getUUID()).size() == before + 1 && last(packs.sentTo(bob.getUUID())).equals("push " + all),
                     "pushed again on join: " + packs.sentTo(bob.getUUID()));
+            // The client's answer is an event a rule can wait for, once: not while it downloads, nor for a pack nobody sent.
+            long after = gm.streams().last();
+            UUID id = UUID.nameUUIDFromBytes(("almighty:" + all).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            for (var answer : List.of(ServerboundResourcePackPacket.Action.ACCEPTED, ServerboundResourcePackPacket.Action.SUCCESSFULLY_LOADED,
+                    ServerboundResourcePackPacket.Action.SUCCESSFULLY_LOADED)) {
+                bob.connection.handleResourcePackResponse(new ServerboundResourcePackPacket(UUID.randomUUID(), answer));
+                bob.connection.handleResourcePackResponse(new ServerboundResourcePackPacket(id, answer));
+            }
+            List<JsonObject> told = gm.streams().stream("game/pack", after);
+            check(told.size() == 1 && told.get(0).get("pack").getAsString().equals("e66-all") && told.get(0).get("state").getAsString().equals("loaded")
+                    && told.get(0).get("player").getAsString().equals("pk-bob"), "one event, the pack loaded: " + told);
             JsonObject list = gm.dispatch().invoke(GM, "pack", params("{\"action\":\"list\"}")).join().getAsJsonObject();
             check(list.getAsJsonArray("packs").size() == 1 && list.getAsJsonArray("packs").get(0).getAsJsonObject().get("for").getAsString().equals("all"),
                     "list: " + list);

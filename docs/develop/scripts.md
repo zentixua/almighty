@@ -188,11 +188,17 @@ The two limits below the owner are `rule_budget_ms_below_owner` and `rule_ttl_da
 `policy.toml`. Every rule joins the creator's current scope, so `scope stop` removes it.
 
 A `{"command"}` action runs as the player the rule was made for, an owner too, online or away: `~` is where they stand
-or left, in the dimension they are in. To act where the event happened, name its dimension and place from its fields:
-`execute in {level} run setblock {pos.0} {pos.1} {pos.2} …` for a block event, `{entity.dimension}` and
-`{entity.pos.0}` for an event about an entity, `{dimension}` and `{x} {y} {z}` for a player's line. Field names differ
-between loaders and events: read one event first. The commands of a rule file, or of a rule nobody asked for, run at
-the event's place.
+or left, in the dimension they are in. To act where the event happened, put its dimension and place, from its fields,
+before the command:
+
+```mcfunction
+execute in {level} positioned {pos.0} {pos.1} {pos.2} run setblock ~ ~ ~ minecraft:glass
+```
+
+That is a block event. An event about an entity has `{entity.dimension}` and `{entity.pos.0}`, `{entity.pos.1}`,
+`{entity.pos.2}`; a player's line has `{dimension}` and `{x} {y} {z}`. Keep `positioned`: an entity's place has
+decimals, which `setblock` itself does not take. Field names differ between loaders and events: read one event first.
+The commands of a rule file, or of a rule nobody asked for, run at the event's place.
 
 ### A rule's script
 

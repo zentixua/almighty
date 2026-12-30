@@ -383,6 +383,7 @@ public final class Scopes {
             s.fenced = false;
             s.fenceFor = null;
             s.joined.clear();
+            s.adopters.clear();
             s.agent = caller.name();
             Scope parent = tree.get(ScopePaths.parent(p));
             // The missing parents too: "war/battle" opened for Ann makes a war of hers.

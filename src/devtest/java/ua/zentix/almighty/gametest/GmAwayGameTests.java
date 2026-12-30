@@ -446,19 +446,32 @@ public final class GmAwayGameTests {
         String t = ticket(h, gm, ann, "rules");
         run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"budget_ms\":50,\"name\":\"aw-owner-here\",\"then\":[{\"command\":\"setblock ~ ~ ~ minecraft:gold_block\"}]}", t));
         run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"budget_ms\":50,\"name\":\"aw-owner-near\",\"then\":[{\"command\":\"tag @p add aw_owner_near\"}]}", t));
+        // To act at the event a command names its place, as docs/develop/scripts.md tells: here a hurt pig's, away from her.
+        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"" + Gt.DAMAGE_EVENT + "\",\"budget_ms\":50,\"name\":\"aw-owner-event\",\"when\":{\"entity.name\":\"aw-pig\"},\"then\":[{\"command\":"
+                + "\"execute in {entity.dimension} positioned {entity.pos.0} {entity.pos.1} {entity.pos.2} run setblock ~ ~2 ~ minecraft:gold_block\"}]}", t));
         h.startSequence()
                 .thenWaitUntil(() -> check(h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK) && Mc.tags(ann).contains("aw_owner_near"), "online: where they stand, themself"))
                 .thenExecute(() -> {
                     leave(h, ann);
                     h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+                    var console = h.getLevel().getServer().createCommandSourceStack().withSuppressedOutput();
+                    for (String c : List.of("summon minecraft:pig " + (far.getX() + 0.3) + " " + far.getY() + " " + (far.getZ() + 0.7) + " {NoAI:1b,CustomName:\"aw-pig\"}",
+                            "damage @e[type=minecraft:pig,name=aw-pig,limit=1] 1")) {
+                        h.getLevel().getServer().getCommands().performPrefixedCommand(console, c);
+                    }
                 })
                 .thenIdle(40)
                 .thenExecute(() -> {
+                    boolean event = h.getLevel().getBlockState(far.above(2)).is(Blocks.GOLD_BLOCK);
+                    JsonObject atEvent = rule(gm, "aw-owner-event");
+                    h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(far).inflate(3), e -> e.getName().getString().equals("aw-pig"))
+                            .forEach(net.minecraft.world.entity.Entity::discard);
                     JsonObject here = rule(gm, "aw-owner-here"), near = rule(gm, "aw-owner-near");
                     boolean gold = h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), other = Mc.tags(bob).contains("aw_owner_near");
-                    for (String n : List.of("aw-owner-here", "aw-owner-near")) GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", n)).join();
+                    for (String n : List.of("aw-owner-here", "aw-owner-near", "aw-owner-event")) GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", n)).join();
                     leave(h, bob);
                     restore(h, gm, before);
+                    check(event, "at the event's place, named by its fields: " + atEvent);
                     check(gold, "away: where they left: " + here);
                     check(!other, "a bystander was taken for them: " + near);
                     for (JsonObject r : List.of(here, near)) check(r.get("state").getAsString().equals("on") && r.get("errors").getAsInt() == 0, "on, no errors: " + r);

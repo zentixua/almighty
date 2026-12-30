@@ -16,7 +16,7 @@ import java.util.List;
  * Plain Java: unit-tested without the game.
  *
  * <pre>
- * C→S hello {ui_version, features: ["voice", "status", "compose"]}
+ * C→S hello {ui_version, features: ["voice", "status", "compose", "program"]}
  * S→C welcome {ui_version, features: {voice: {provider, minutes_left, max_seconds} | null, voice_off?: reason}}
  *     (sent again whenever voice turns on or off for the player: the key set or cleared, voice enabled or disabled)
  * C→S ask {text, via: "voice" | "box"}           S→C ask.result {ok, refusal?, via}
@@ -25,8 +25,16 @@ import java.util.List;
  * C→S voice.used {n, seconds, first_partial_ms, outcome, text_length}
  * </pre>
  * {@code n} is the client's utterance number: a token result and a usage report belong to that utterance only.
+ *
+ * <p>Programs on the client (feature {@code program}; {@code client/program/}):
  * <pre>
+ * S→C program.put {name, rev, code, data}        S→C program.data {name, patch}      S→C program.stop {name}
+ * S→C program.run {id, code}                     (once; answered by program.result)
+ * C→S program.event {name, event}                (what it emits; a console.log line is the event {log: "..."})
+ * C→S program.state {name, rev, state: "running" | "ended", reason?}
+ * C→S program.result {id, value | error, log?: [lines]}
  * </pre>
+ * A message longer than one payload travels in pieces ({@link #pieces}, {@link Pieces}); every other one as it is.
  */
 public final class UiProtocol {
     /** The payload channel; registered optional, so vanilla clients and servers without the mod connect. */
@@ -54,6 +62,15 @@ public final class UiProtocol {
     public static final String COMPOSE = "compose";
     /** The client feature (in {@code hello}) that opens the long-text box when told {@code compose}. */
     public static final String FEATURE_COMPOSE = "compose";
+    /** The client feature that runs programs, and their messages. */
+    public static final String FEATURE_PROGRAM = "program";
+    public static final String PROGRAM_PUT = "program.put", PROGRAM_DATA = "program.data", PROGRAM_STOP = "program.stop",
+            PROGRAM_RUN = "program.run", PROGRAM_EVENT = "program.event", PROGRAM_STATE = "program.state", PROGRAM_RESULT = "program.result";
+    public static final String STATE_RUNNING = "running", STATE_ENDED = "ended";
+    /** Longest message in pieces, characters: a program with its data to a client, and what a client may send back. */
+    public static final int MAX_TO_CLIENT = 1 << 20, MAX_TO_SERVER = 1 << 18;
+    /** Deepest nesting of a message: Gson writes and copies by recursion, so a deeper one could end the thread that handles it. */
+    public static final int MAX_DEPTH = 100;
     /** {@code ask}'s {@code via}: spoken (voice) or written in the long-text box. */
     public static final String VIA_VOICE = "voice", VIA_BOX = "box";
 
@@ -90,6 +107,11 @@ public final class UiProtocol {
     public static Message parse(String text) throws Malformed {
         if (text == null || text.isEmpty()) throw new Malformed("empty");
         if (text.length() > MAX_CHARS) throw new Malformed("too long");
+        return read(text);
+    }
+
+    private static Message read(String text) throws Malformed {
+        if (tooDeep(text)) throw new Malformed("nested too deep");
         JsonElement root;
         try {
             root = JsonParser.parseString(text);
@@ -103,6 +125,70 @@ public final class UiProtocol {
             throw new Malformed("no type");
         }
         return new Message(type.getAsString(), o);
+    }
+
+    /** Whether brackets in this JSON text nest over {@link #MAX_DEPTH} deep. */
+    public static boolean tooDeep(String json) {
+        boolean quoted = false;
+        for (int i = 0, depth = 0; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (quoted) {
+                if (c == '\\') i++;
+                else if (c == '"') quoted = false;
+            } else if (c == '"') {
+                quoted = true;
+            } else if (c == '[' || c == '{') {
+                if (++depth > MAX_DEPTH) return true;
+            } else if (c == ']' || c == '}') {
+                depth--;
+            }
+        }
+        return false;
+    }
+
+    /** A piece with more to come, and the last piece: a payload's first character. A whole message begins with its brace. */
+    private static final char MORE = '+', LAST = '=';
+
+    /** The payloads of one message, in order: itself, or its pieces of at most {@link #MAX_CHARS}. */
+    public static List<String> pieces(String message) {
+        if (message.length() <= MAX_CHARS) return List.of(message);
+        List<String> out = new java.util.ArrayList<>();
+        for (int at = 0; at < message.length(); ) {
+            int to = Math.min(message.length(), at + MAX_CHARS - 1);
+            // Each payload is UTF-8 of its own: half a surrogate pair would be lost.
+            if (to < message.length() && Character.isHighSurrogate(message.charAt(to - 1))) to--;
+            out.add((to == message.length() ? LAST : MORE) + message.substring(at, to));
+            at = to;
+        }
+        return out;
+    }
+
+    /** One connection's messages out of its payloads: pieces put together again, at most {@code max} characters. One thread. */
+    public static final class Pieces {
+        private final int max;
+        private StringBuilder open;
+        private boolean lost;
+
+        public Pieces(int max) {
+            this.max = max;
+        }
+
+        /** The message this payload completes; null while more is to come. One too long is dropped whole, at its last piece. */
+        public Message add(String payload) throws Malformed {
+            char first = payload == null || payload.isEmpty() ? 0 : payload.charAt(0);
+            if (first != MORE && first != LAST) return parse(payload);
+            if (open == null) open = new StringBuilder();
+            lost |= open.length() + payload.length() - 1 > max;
+            if (lost) open.setLength(0);
+            else open.append(payload, 1, payload.length());
+            if (first == MORE) return null;
+            String text = open.toString();
+            boolean dropped = lost;
+            open = null;
+            lost = false;
+            if (dropped) throw new Malformed("too long");
+            return read(text);
+        }
     }
 
     /** The payload text of a message: {@code type} first, then the fields. */

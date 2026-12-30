@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -110,5 +111,41 @@ class UiProtocolTest {
         assertTrue(UiProtocol.features(UiProtocol.parse("{\"type\":\"hello\",\"features\":7}")).isEmpty(), "a malformed list: none");
         String worst = "\"\n".repeat(UiProtocol.MAX_ASK / 2);
         assertTrue(UiProtocol.ask(worst, UiProtocol.VIA_BOX).length() <= UiProtocol.MAX_CHARS, "a box message at the cap fits one payload, escaped");
+    }
+
+    @Test
+    void aLongMessageTravelsInPieces() throws Exception {
+        String text = "é😀\"\n".repeat(20_000);
+        com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+        o.addProperty("code", text);
+        List<String> pieces = UiProtocol.pieces(UiProtocol.emit(UiProtocol.PROGRAM_PUT, o));
+        UiProtocol.Pieces in = new UiProtocol.Pieces(UiProtocol.MAX_TO_CLIENT);
+        UiProtocol.Message got = null;
+        for (String p : pieces) {
+            assertNull(got, "complete with its last piece alone");
+            assertTrue(p.length() <= UiProtocol.MAX_CHARS);
+            // As the payload's codec carries it.
+            got = in.add(new String(p.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.UTF_8));
+        }
+        assertEquals(text, got.string("code"));
+        String small = UiProtocol.voiceToken(1);
+        assertEquals(List.of(small), UiProtocol.pieces(small));
+        assertEquals(UiProtocol.VOICE_TOKEN, in.add(small).type(), "a whole message between two long ones");
+    }
+
+    @Test
+    void piecesHoldNoMoreThanTheirCap() throws Exception {
+        UiProtocol.Pieces in = new UiProtocol.Pieces(20_000);
+        for (int i = 0; i < 1000; i++) assertNull(in.add("+" + "x".repeat(8000)));
+        assertThrows(UiProtocol.Malformed.class, () -> in.add("=x"));
+        assertEquals(UiProtocol.HELLO, in.add(UiProtocol.hello(List.of())).type(), "the next message is read again");
+    }
+
+    @Test
+    void deepNestingIsRefused() {
+        for (String open : new String[]{"[", "{\"a\":"}) {
+            assertThrows(UiProtocol.Malformed.class, () -> UiProtocol.parse("{\"type\":\"program.event\",\"event\":" + open.repeat(1000)));
+        }
+        assertFalse(UiProtocol.tooDeep("[\"" + "[\\\"".repeat(1000) + "\"]"), "brackets in a string are text");
     }
 }

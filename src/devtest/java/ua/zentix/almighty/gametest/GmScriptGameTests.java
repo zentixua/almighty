@@ -548,8 +548,8 @@ public final class GmScriptGameTests {
         Path store = h.getLevel().getServer().getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json");
         JsonObject every;
         try {
-            // A wide budget: this test is about every and limit; the budget check is wall-clock, and a loaded machine
-            // (parallel servers) can make a run of this tiny script take over the default 5 ms (budget tests: below).
+            // A wide budget: this test is about every and limit; a loaded machine
+            // (parallel servers) must have no part in it (budget tests: below).
             every = rule(h, "tick", "gm-test-every", "(state.gmTicks = state.gmTicks ?: []) << server.tickCount",
                     "every", 5, "limit", 3, "persist", true, "budget_ms", 50);
             check(read(store).contains("gm-test-every"), "rule was not saved: " + read(store));
@@ -586,6 +586,14 @@ public final class GmScriptGameTests {
                 .thenSucceed();
     }
 
+    /** Computes for {@code ms}, however busy the machine: a rule is charged for that, not for the time it held. */
+    private static Runnable computes(int ms) {
+        return () -> {
+            long start = ua.zentix.almighty.work.CpuTime.nanos();
+            while (ua.zentix.almighty.work.CpuTime.nanos() - start < ms * 1_000_000L) Thread.onSpinWait();
+        };
+    }
+
     /**
      * A rule disables itself: a run beyond its deadline (20 budgets, at least 50 ms) is interrupted (the first is
      * only an error: Groovy call linking may consume its time; the second disables it); average time above
@@ -598,9 +606,11 @@ public final class GmScriptGameTests {
         GmServer gm = gm(h);
         long after = feedEnd(gm);
         JsonObject slow, heavy, failing;
+        gm.state().put("gmTestSlow", computes(60));
+        gm.state().put("gmTestHeavy", computes(15));
         try {
-            slow = rule(h, "tick", "gm-test-slow", "long t = System.nanoTime(); while (System.nanoTime() - t < 200_000_000L) {}", "budget_ms", 1);
-            heavy = rule(h, "tick", "gm-test-heavy", "long t = System.nanoTime(); while (System.nanoTime() - t < 15_000_000L) {}", "budget_ms", 0.5);
+            slow = rule(h, "tick", "gm-test-slow", "state.gmTestSlow.run(); while (true) {}", "budget_ms", 1);
+            heavy = rule(h, "tick", "gm-test-heavy", "state.gmTestHeavy.run()", "budget_ms", 0.5);
             failing = rule(h, "tick", "gm-test-throw", "throw new IllegalStateException('intentional')");
         } catch (RuntimeException e) {
             drop(h, "gm-test-slow", "gm-test-heavy", "gm-test-throw");
@@ -629,6 +639,7 @@ public final class GmScriptGameTests {
                         turnedOffRuleReadsBackWhole(h, gm);
                     } finally {
                         drop(h, "gm-test-slow", "gm-test-heavy", "gm-test-throw");
+                        gm.state().keySet().removeAll(List.of("gmTestSlow", "gmTestHeavy"));
                     }
                 })
                 .thenSucceed();

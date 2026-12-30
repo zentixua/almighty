@@ -32,8 +32,8 @@ Another file's code: `def f = gm.call('file', [action: 'read', path: 'skills/x/l
 
 Game objects (players, levels, a mod's state) only inside `gm.sync { server -> ... }` or `gm.sync { server, g -> ... }`,
 where `g` has `player(name)`, `level('minecraft:the_nether')`, `bot(name).act(steps)`, `ship(name)`, `commandAs(entity,
-'...')`, `fields(event)`, and a mod's own levers (its note): the owner's code only, run on the server thread for at most
-`sync_ms` (default 50), its value returned as data. A game class named outside it is refused before the script runs.
+'...')`, `fields(event)`, and a mod's own levers (its note): the owner's code only, run on the server thread and
+interrupted past `sync_ms` (default 50) of computing, its value returned as data. A game class named outside it is refused before the script runs.
 Common classes are imported (BlockPos, Blocks, Items, ServerPlayer, Vec3, AABB, Component, BuiltInRegistries...).
 
 Undo: everything a script's calls did is one change (`undo {change}`); what a `gm.sync` block changes directly is not
@@ -117,9 +117,10 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   person lacks a right it needs. On a map they have never joined its commands start from the spawn. In single-player each world is
   another game: keep a rule for the server only when the player means all their worlds. A file `rules/<name>.json` of yours is no rule.
   To change a rule kept for the server, add it again with `persist: "server"`; without it the call is refused.
-- A rule turns itself off (`rule.off` on `system`, with the reason) when its average time per tick goes over
-  `budget_ms` (default 5, at most 2.5 below owner), one run takes over 20 x budget, 10 errors in a row, it writes over
-  200 events in a second, or its event fires off the server thread. Bots it drove stop. A turned-off rule keeps its
+- A rule turns itself off (`rule.off` on `system`, with the reason) when its own computing goes over
+  `budget_ms` per tick on average (default 5, at most 2.5 below owner), one run computes over 20 x budget, it keeps the
+  server waiting past that budget 10 times, 10 errors in a row, it writes over 200 events in a second, or its event fires off the
+  server thread. A pause of the whole server now and then does not count. Bots it drove stop. A turned-off rule keeps its
   text: `rule {action: "list", query, detail: true}`; fix it and add it again under the same name.
   The owner's rule files without a script (the default route) only say `rule.slow` past their budget and stay on.
 

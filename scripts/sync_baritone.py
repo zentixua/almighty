@@ -44,11 +44,13 @@ SKIP = {"IPathingControlManager.java", "PathingCommandContext.java",
         # Ways round mobs and spawners: the avoidance setting is off.
         "Avoidance.java",
         # Jumps over gaps: the allowParkour setting is off.
-        "MovementParkour.java"}
+        "MovementParkour.java",
+        # Jumping while running: the sprintJumping setting is off.
+        "SprintJump.java"}
 
 # 26.x names (upstream) and the 1.21.1 names of the committed source: the same pairs as in stonecutter.gradle.
 NAMES = [("getUnitVec3i", "getNormal"),
-         ("MobEffects.JUMP_BOOST", "MobEffects.JUMP"), ("MobEffects.HASTE", "MobEffects.DIG_SPEED"),
+         ("MobEffects.HASTE", "MobEffects.DIG_SPEED"),
          ("MobEffects.MINING_FATIGUE", "MobEffects.DIG_SLOWDOWN"), ("LilyPadBlock", "WaterlilyBlock")]
 
 BSI = PACKAGE + ".utils.BlockStateInterface"
@@ -66,7 +68,7 @@ FILES = {
         # Each tick upstream measured the distance to every step of the path: only a body off its present step can be off the path.
         ("= closestPathPos(path);", "= movement.getValidPositions().contains(whereAmI) ? new Pair<>(0.0, whereAmI) : closestPathPos(path);", 1),
         # What is to be broken and placed was worked out twice a tick for twenty steps, for a client to draw: a bot draws
-        # nothing, and only these steps are asked about (sprint jumps look further: widen this if sprintJumping is ever turned on).
+        # nothing, and only these steps are asked about.
         ("        for (int i = pathPosition - 10; …Recalculating break and place took …}*/\n",
          """        for (int i = pathPosition; i < Math.min(pathPosition + 3, path.movements().size()); i++) {
             Movement m = (Movement) path.movements().get(i);
@@ -77,6 +79,15 @@ FILES = {
 """, 1),
         ("    private boolean recalcBP = true;…toWalkInto = new HashSet<>();\n", "", 1),
         ("    public Set<BlockPos> toBreak() {…(toWalkInto);\n    }\n\n", "", 1),
+        # SprintJump is not taken.
+        ("    private SprintJump flight;\n", "", 1),
+        ("        if (flight != null && fly()) {…}\n", "", 1),
+        ("return canCancel && flight == null;", "return canCancel;", 1),
+        ("        if (Baritone.settings().sprintJumping.value…            return true;\n        }\n\n", "", 1),
+        ("    /**\n     * @return true if we're still in the air and this tick…setInputForceState(Input.JUMP, takeoff);\n    }\n\n", "", 1),
+        # Jumping under a low ceiling is not taken: the headHitters setting is off.
+        ("            if (Baritone.settings().headHitters.value) {…}\n", "", 1),
+        ("    /**\n     * Sprint jump into a low ceiling…    private Pair<Vec3, BlockPos> overrideFall(", "    private Pair<Vec3, BlockPos> overrideFall(", 1),
         # MovementParkour is not taken.
         (" || next instanceof MovementParkour)", ")", 1),
         ("                        boolean couldPlaceInstead =…react fast enough\n", "", 1),

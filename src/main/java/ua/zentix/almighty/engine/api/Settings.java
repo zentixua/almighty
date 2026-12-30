@@ -70,10 +70,6 @@ public final class Settings {
     public final Setting<Boolean> allowWalkOnBottomSlab = new Setting<>(true);
     public final Setting<Boolean> considerPotionEffects = new Setting<>(true);
     public final Setting<Boolean> sprintAscends = new Setting<>(true);
-    public final Setting<Boolean> headHitters = new Setting<>(false);
-    public final Setting<Boolean> headHittersDiagonal = new Setting<>(true);
-    public final Setting<Boolean> sprintJumping = new Setting<>(false);
-    public final Setting<Boolean> sprintJumpingDiagonals = new Setting<>(true);
     public final Setting<Boolean> overshootTraverse = new Setting<>(true);
     public final Setting<Boolean> pauseMiningForFallingBlocks = new Setting<>(true);
     public final Setting<Double> costHeuristic = new Setting<>(3.563);

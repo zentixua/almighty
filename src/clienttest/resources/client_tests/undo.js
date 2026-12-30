@@ -5,4 +5,8 @@ game.setting('bobView', !game.setting('bobView'));
 const mc = game.mc;
 mc.options.smoothCamera = !mc.options.smoothCamera;
 mc.options.lastMpIp = 'one'; mc.options.lastMpIp = 'two';
+mc.options.fov().set(30);
+mc.options.sensitivity().set(0.125);
+mc.options.resourcePacks.add('file/evil.zip');
+mc.options.languageCode = 'en_us\nfov:0.1';
 on('tick', () => {});

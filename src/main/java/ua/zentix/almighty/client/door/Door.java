@@ -1,6 +1,7 @@
 package ua.zentix.almighty.client.door;
 
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 
 import java.lang.ref.WeakReference;
@@ -49,16 +50,19 @@ final class Door {
         if (!clientThread.getAsBoolean()) throw new IllegalStateException("the door opens on the client thread only");
         Guard.hold();
         try {
+            if (args.getFirst() instanceof Values.Ref(Options options)) lists(options);
             return switch (op) {
                 case "class" -> values.out(new Values.Static(find((String) args.getFirst())));
                 case "new" -> create(args);
                 case "call" -> {
                     Call c = method(args);
+                    settings(c);
                     yield values.out(((Method) c.what).invoke(c.on, c.with));
                 }
                 // The answer as Java's own object, a boxed number too: for a parameter that does not say which type it wants.
                 case "raw" -> {
                     Call c = method(args);
+                    settings(c);
                     yield values.handle(((Method) c.what).invoke(c.on, c.with));
                 }
                 case "like" -> {
@@ -146,6 +150,7 @@ final class Door {
             try {
                 for (String step : ((String) path).split("\\.")) {
                     if (step.isEmpty() || at == null) break;
+                    if (at instanceof Options options) lists(options);
                     boolean isStatic = at instanceof Values.Static, call = step.endsWith("()");
                     Class<?> c = classOf(at);
                     if (call) {
@@ -207,6 +212,28 @@ final class Door {
         Method back = Reach.methods(o.getClass(), false, write).stream().filter(m -> m.getParameterCount() == 1 && Reach.open(m)).findFirst()
                 .orElseThrow(() -> new NoSuchMethodException(write));
         held(Kept.keep(kept, o, args.get(3) == null ? null : field(o.getClass(), false, (String) args.get(3)), own, back));
+    }
+
+    /** A call that changes one of the player's settings, whichever way the program came to it. */
+    private void settings(Call c) throws ReflectiveOperationException {
+        if (c.on instanceof OptionInstance<?> option && c.what.getName().equals("set")) {
+            held(Kept.keep(kept, option, field(OptionInstance.class, false, "value"), option.get(), (Method) c.what));
+        } else if (c.on instanceof KeyMapping key && c.what.getName().startsWith("setKey")) {
+            Field f = field(KeyMapping.class, false, "key");
+            held(Kept.keep(kept, key, f, f.get(key), null));
+        }
+    }
+
+    private boolean listsKept;
+
+    /** The lists among the settings (packs, say) change in themselves: the player's own are copied before a program sees them. */
+    private void lists(Options options) throws ReflectiveOperationException {
+        if (listsKept) return;
+        listsKept = true;
+        for (Field f : Options.class.getDeclaredFields()) {
+            if (!List.class.isAssignableFrom(f.getType()) || Modifier.isStatic(f.getModifiers()) || Modifier.isFinal(f.getModifiers()) || !f.trySetAccessible()) continue;
+            if (f.get(options) instanceof List<?> own) held(Kept.keep(kept, options, f, new ArrayList<>(own), null));
+        }
     }
 
     private void held(Kept.Value setting) {

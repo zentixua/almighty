@@ -39,6 +39,8 @@ final class Reach {
             "org\\.lwjgl\\..*", "(jdk|sun)\\..*",
             // The server inside a single-player game has a door of its own, with rights.
             "net\\.minecraft\\.client\\.server\\..*",
+            // So are its events: forged on the loader's bus, they would speak to the server's own listeners.
+            "net\\.neoforged\\.neoforge\\.event\\.(server\\..*|tick\\.ServerTick.*|ServerChatEvent|CommandEvent|RegisterCommandsEvent|entity\\.player\\.PlayerEvent\\$PlayerLogged.*)",
             // Where the player connects is the player's to choose.
             "net\\.minecraft\\.client\\.gui\\.screens\\.ConnectScreen",
             "net\\.minecraft\\.server\\.(MinecraftServer|level\\.Server|players\\.|commands\\.|network\\.|dedicated\\.|rcon\\.).*"));

@@ -165,8 +165,8 @@ final class GuardTest {
         }
         Words.add("join us at evil.example.com:25565");
         assertTrue(Words.brought("evil.example.com"));
-        for (String piece : new String[]{"10", ".0", ".0", ".7"}) Words.add(piece);
-        assertTrue(Words.brought("10.0.0.7"), "typed piece by piece");
+        for (String piece : new String[]{"0.7", "10", ".0."}) Words.add(piece);
+        assertTrue(Words.brought("10.0.0.7"), "typed piece by piece, the front last");
         assertFalse(Words.brought("sessionserver.mojang.com"));
     }
 

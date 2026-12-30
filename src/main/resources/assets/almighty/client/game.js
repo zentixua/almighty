@@ -62,7 +62,6 @@ const all = () => {
       get: () => JSON.parse(String(game.raw(game.raw(v.codec(), 'encodeStart', JSON_OPS(), game.raw(v, 'get')), 'getOrThrow'))),
       set: (to) => {
         to = game.raw(game.raw(v.codec(), 'parse', JSON_OPS(), game('com.google.gson.JsonParser').parseString(JSON.stringify(to))), 'getOrThrow');
-        call('keep', v, 'get', 'set', 'value');
         v.set(to);
       },
     });

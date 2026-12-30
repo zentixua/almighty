@@ -69,6 +69,8 @@ if [ "${2:-}" != tests ]; then
   kill -- "-$client_run"
 fi
 
+# On 26.x the door is shut until its tests are green there (MixinPlugin).
+[ "$node" = 1.21.1-neoforge ] || exit 0
 tests=run/$node/clienttest
 mkdir -p "$tests"
 printf 'onboardAccessibility:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\nmaxFps:60\nrenderDistance:4\n' > "$tests/options.txt"

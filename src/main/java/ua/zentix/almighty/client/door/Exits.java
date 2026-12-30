@@ -39,7 +39,7 @@ final class Exits {
             "com/mojang/(brigadier|serialization|datafixers|logging(?!/plugins)|math|text2speech|jtracy)/.*",
             "com/mojang/authlib/(GameProfile|SignatureState|properties/.*|minecraft/(MinecraftProfileTexture.*|UserApiService\\$User.*))",
             "it/unimi/dsi/fastutil/(?!io/(Bin|Text|Inspectable)).*", "org/joml/.*", "org/slf4j/.*",
-            "org/apache/logging/log4j/(message/.*|[^/]+)",
+            "org/apache/logging/log4j/((message|spi)/.*|[^/]+)",
             "org/apache/commons/lang3/(?!reflect/|concurrent/|Serialization|ThreadUtils).*",
             "org/apache/commons/codec/(?!cli/).*",
             "org/apache/commons/io/(IOUtils|FilenameUtils|Charsets|EndianUtils|input/(BOM|Bounded|Tee|Counting|Null|CloseShield|CharSequence)[A-Za-z]*"

@@ -7,10 +7,10 @@ same('a port, which the game finds refused: its default', game('net.minecraft.ut
 const s = new (game(M + 'multiplayer.JoinMultiplayerScreen'))(new (game(M + 'TitleScreen'))());
 works('the list of servers', () => game.show(s));
 works('entries in it', () => { for (const ip of ['127.0.0.1:25599', '127.1:25599', '2130706433:25599', '127\u30020\u30020\u30021:25599', 'localhost:25599', 'LOCALHOST:25599']) s.servers.add(new SD('x', ip, 'OTHER'), false); });
-works('an entry typed piece by piece', () => {
+for (const pieces of [['12', '7', '.', '0', '.0', '.', '1', ':', '25', '599'], ['0.1:25', '599', '127.0.']]) works('an entry typed in pieces: ' + pieces, () => {
   const d = new SD('x', '', 'OTHER'), E = game('net.minecraft.client.gui.components.EditBox'), box = new E(mc.font, 0, 0, 100, 20, game('net.minecraft.network.chat.Component').literal(''));
-  for (const p of ['12', '7', '.', '0', '.0', '.', '1', ':', '25', '599']) box.insertText(p);
-  d.ip = box.getValue(); s.servers.add(d, false); });
+  for (const p of pieces) { if (p === '127.0.') box.moveCursorToStart(false); box.insertText(p); }
+  check('the address is whole', box.getValue() === '127.0.0.1:25599', box.getValue()); d.ip = box.getValue(); s.servers.add(d, false); });
 works('the game shows it and pings by itself', () => s.serverSelectionList.updateOnlineServers(s.servers));
 await new Promise((yes) => setTimeout(yes, 4000));
 game.show(null);

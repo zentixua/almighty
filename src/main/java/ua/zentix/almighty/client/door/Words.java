@@ -23,25 +23,15 @@ final class Words {
     private static final Set<String> WORDS = ConcurrentHashMap.newKeySet();
     /** Hosts looked up, and hosts with a port gone to, before any program came. */
     private static final Set<String> KNOWN = ConcurrentHashMap.newKeySet();
-    private static final int MAX_WORDS = 200_000, MAX_KNOWN = 10_000, SHORT = 4, MAX_TYPED = 512;
-    /** Single letters and short pieces in the order they came, as a program types into a field. */
-    private static final StringBuilder TYPED = new StringBuilder();
+    private static final int MAX_WORDS = 200_000, MAX_KNOWN = 10_000;
+    /** The game's own services: named by nobody else, and no place in anyone's home. */
+    private static final Pattern MOJANG = Pattern.compile("(.+\\.)?(minecraft\\.net|mojang\\.com|minecraftservices\\.com)");
     private static final Pattern DOTS = Pattern.compile("[\u3002\uff0e\uff61]"), BETWEEN = Pattern.compile("[^\\p{L}\\p{N}.-]+");
 
     private Words() {}
 
     static void add(String text) {
-        for (String w : split(text)) {
-            if (w.length() >= SHORT) {
-                if (WORDS.size() < MAX_WORDS) WORDS.add(w);
-            }
-            if (w.length() <= SHORT) {
-                synchronized (TYPED) {
-                    TYPED.append(w);
-                    if (TYPED.length() > MAX_TYPED) TYPED.delete(0, TYPED.length() - MAX_TYPED);
-                }
-            }
-        }
+        for (String w : split(text)) if (WORDS.size() < MAX_WORDS) WORDS.add(w);
     }
 
     /** A call the game makes by itself. */
@@ -51,7 +41,7 @@ final class Words {
             if (Thread.currentThread().getName().startsWith("Server Connector")) return;
             for (Object o : args) {
                 String host = host(o);
-                if (host == null) continue;
+                if (host == null || MOJANG.matcher(host).matches()) continue;
                 // By its port as well: the machine one plays on has other doors than the game's.
                 String place = o instanceof InetSocketAddress a ? host + ":" + a.getPort() : host;
                 if (WORDS.isEmpty()) {
@@ -66,7 +56,7 @@ final class Words {
                 for (String part : command.split("\\s+")) {
                     // A web link the player clicked: the browser's business, whoever wrote it.
                     if (part.matches("(?i)https?://.*")) continue;
-                    for (String w : split(part)) if (w.length() >= SHORT && brought(w)) Guard.refuse(kind, "a program's words in " + w);
+                    for (String w : split(part)) if (w.length() > 3 && brought(w)) Guard.refuse(kind, "a program's words in " + w);
                 }
             }
         }
@@ -95,20 +85,14 @@ final class Words {
         return host == null || host.isEmpty() ? null : plain(host);
     }
 
-    /** Is the word one a program brought, or put together from at most three pieces, or typed letter by letter? */
+    /** Is the word one a program brought, or can it be put together from pieces it brought, typed into a field in any order? */
     static boolean brought(String word) {
-        if (WORDS.size() >= MAX_WORDS || pieces(word, 3)) return true;
-        synchronized (TYPED) {
-            return TYPED.indexOf(word) >= 0;
+        if (WORDS.size() >= MAX_WORDS) return true;
+        boolean[] reached = new boolean[word.length() + 1];
+        reached[0] = true;
+        for (int i = 0; i < word.length(); i++) {
+            for (int k = i + 1; reached[i] && k <= word.length(); k++) if (!reached[k]) reached[k] = WORDS.contains(word.substring(i, k));
         }
-    }
-
-    private static boolean pieces(String word, int most) {
-        if (WORDS.contains(word)) return true;
-        if (most == 1) return false;
-        for (int i = SHORT; i <= word.length() - SHORT; i++) {
-            if (WORDS.contains(word.substring(0, i)) && pieces(word.substring(i), most - 1)) return true;
-        }
-        return false;
+        return reached[word.length()];
     }
 }

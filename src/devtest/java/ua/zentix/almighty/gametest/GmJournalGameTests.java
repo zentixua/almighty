@@ -19,6 +19,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 
+import java.util.List;
 import java.util.Map;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
@@ -1044,6 +1045,34 @@ public final class GmJournalGameTests {
             check(result.getAsJsonObject("globals").has("conflicts"), "said as a conflict: " + result);
         } finally {
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "team remove g17kept");
+        }
+        h.succeed();
+    }
+
+    /**
+     * What a line adds is undone whatever runs it ({@code execute … run}, {@code return run}), also beside lines that run
+     * nothing, in a command call and in a function; a line that is only a slash fails by itself and takes no other with it.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_team_run_by")
+    public static void whatALineAddsIsUndoneWhateverRunsIt(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        List<String> teams = List.of("pw_a", "pw_b", "pw_c", "pw_d");
+        try {
+            JsonObject all = params("{\"commands\":[\"/\",\"return run team add pw_a\",\"execute positioned 0 64 0 run return run team add pw_b\",\"team add pw_c\"]}");
+            var ran = GmGameTests.call(h, "command", all).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonArray();
+            check(ran.size() == 4 && !ran.get(0).getAsJsonObject().get("ok").getAsBoolean(), "the slash fails, the others run: " + ran);
+            check(ua.zentix.almighty.world.Globals.teams(server).containsAll(teams.subList(0, 3)), "added: " + ran);
+            gm.undo().revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            check(teams.stream().noneMatch(ua.zentix.almighty.world.Globals.teams(server)::contains), "all gone: " + ua.zentix.almighty.world.Globals.teams(server));
+            GmGameTests.call(h, "function", params("{\"lines\":[\"# a note\",\"\",\"team add pw_d\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            check(ua.zentix.almighty.world.Globals.teams(server).contains("pw_d"), "the function added its team");
+            gm.undo().revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            check(!ua.zentix.almighty.world.Globals.teams(server).contains("pw_d"), "a function's too, past its comment");
+        } finally {
+            for (String t : teams) if (ua.zentix.almighty.world.Globals.teams(server).contains(t)) {
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "team remove " + t);
+            }
         }
         h.succeed();
     }

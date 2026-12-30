@@ -23,6 +23,7 @@ import ua.zentix.almighty.policy.effect.Hazards;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,6 +42,8 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
     private final boolean limited;
     private final boolean data;
     private final Collection<Cell> all = new ArrayList<>();
+    /** Each block string is read and checked once, however many operations name it. */
+    private final Map<String, Cell> named = new HashMap<>();
     private final Map<ResourceLocation, TemplateSave> saves = new LinkedHashMap<>();
     private final Effect.Unusual unusual = new Effect.Unusual(new TreeSet<>(), new TreeSet<>());
     private int entities;
@@ -98,13 +101,17 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
 
     @Override
     public Cell resolve(String s) throws RpcException {
+        Cell known = named.get(s);
+        if (known != null) return known;
         try {
             BlockStateParser.BlockResult r = BlockStateParser.parseForBlock(blocks, s, true);
             BlockInput block = new BlockInput(r.blockState(), r.properties().keySet(), r.nbt());
             // Whoever builds (#806). A template is not text of the caller: what it holds is in the world's files already.
             String why = DenyList.block(level.registryAccess(), s, block);
             if (why != null) throw new RpcException(403, "denied", why);
-            return cell(block, null, r.nbt(), false, s, r.blockState());
+            Cell c = cell(block, null, r.nbt(), false, s, r.blockState());
+            named.put(s, c);
+            return c;
         } catch (CommandSyntaxException e) {
             throw RpcException.badRequest("block \"" + s + "\": " + e.getMessage());
         }

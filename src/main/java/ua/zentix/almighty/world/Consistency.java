@@ -150,21 +150,10 @@ public final class Consistency {
             ParseResults<CommandSourceStack> command = FunctionLines.command(line) == null ? null : next.next();
             CommandZones.Shape s = command == null || CommandZones.unchecked(line) != null ? null : shape(gm, command);
             shapes.add(s);
-            if (s != null && s.boxKnown()) boxes.add(new Box("command " + words(s).getFirst(), s.dim(), s.holdLo(), s.holdHi()));
+            if (s != null && s.boxKnown()) boxes.add(new Box("command " + s.path().getFirst(), s.dim(), s.holdLo(), s.holdHi()));
         }
         claim(caller, params, owner, boxes);
         return shapes;
-    }
-
-    /** The words of the command itself, past any {@code execute … run} before it. */
-    static List<String> words(CommandZones.Shape s) {
-        List<String> words = s.literals();
-        while (words.getFirst().equals("execute")) {
-            int run = words.indexOf("run");
-            if (run < 0 || run + 1 == words.size()) break;
-            words = words.subList(run + 1, words.size());
-        }
-        return words;
     }
 
     /**

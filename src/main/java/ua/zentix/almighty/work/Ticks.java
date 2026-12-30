@@ -210,9 +210,9 @@ public final class Ticks {
         }
     }
 
-    /** Whether calls wait for their turn. Server thread. */
-    public boolean queued() {
-        return !worldCalls.isEmpty();
+    /** Whether queued calls wait for ticks to pass ({@link Pacer}); without that they need none ({@link #idle}). Server thread. */
+    public boolean waiting() {
+        return paced && !worldCalls.isEmpty() && !pacer.ready(server.getTickCount());
     }
 
     /** Run every queued world call now (server stop). */

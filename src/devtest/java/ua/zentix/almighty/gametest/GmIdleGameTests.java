@@ -158,6 +158,9 @@ public class GmIdleGameTests {
                 .thenWaitUntil(() -> inRealTime(!gm.awake(), "earlier work is over"))
                 .thenExecute(() -> {
                     call(h, "status", params("{}"));
+                    // Another thread's, still in the queue as the server asks.
+                    CompletableFuture<Integer> queued = CompletableFuture.supplyAsync(() -> gm.onMain(() -> 1)).join();
+                    check(!queued.isDone(), "it waits for the tick to end");
                     check(!gm.awake(), "a question wakes nothing");
                     call(h, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[%d,%d,%d],\"block\":\"minecraft:gold_block\"}],\"wait\":0}",
                             far.getX(), far.getY(), far.getZ()));

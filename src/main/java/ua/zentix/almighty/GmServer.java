@@ -1001,12 +1001,12 @@ public final class GmServer {
 
     /**
      * Whether the game master works here, so that an empty 26.x server does not count as empty ({@code
-     * mixin/MinecraftServerMixin}): something changed since the last asking, a job goes on, a call waits for its turn or for
-     * ticks, chunks are held or still to be let go. Only a ticking server unloads the chunks the work loaded and saves its blocks. A call that only reads is
-     * answered in a paused server's idle time and wakes nothing. Server thread, once per tick.
+     * mixin/MinecraftServerMixin}): something changed since the last asking, a job goes on, a call waits for ticks, chunks
+     * are held or still to be let go. Only a ticking server unloads the chunks the work loaded and saves its blocks. A call
+     * that only reads is answered in a paused server's idle time and wakes nothing. Server thread, once per tick.
      */
     public boolean awake() {
-        boolean now = acted || ticks.queued() || jobs.goingOn() || bots.arriving() || consistency.settling() || areas.ticketed() > 0;
+        boolean now = acted || ticks.waiting() || jobs.goingOn() || bots.arriving() || consistency.settling() || areas.ticketed() > 0;
         acted = false;
         return now;
     }

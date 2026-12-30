@@ -10,6 +10,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import ua.zentix.almighty.client.ClientConfig;
 import ua.zentix.almighty.client.ClientMc;
+import ua.zentix.almighty.diagnose.Profile;
 import ua.zentix.almighty.ui.UiProtocol;
 
 import java.util.ArrayList;
@@ -225,6 +226,7 @@ public final class Programs {
 
     /** Once a frame, before anything is drawn: keys, windows, then the programs' share of this frame. */
     public static void frame() {
+        Profile.FRAMES.next();
         long now = System.nanoTime(), took = now - lastFrame;
         lastFrame = now;
         boolean down = ClientMc.escapeDown(), pressed = down && !escape;

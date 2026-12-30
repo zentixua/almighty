@@ -1,6 +1,5 @@
 package ua.zentix.almighty.building;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntLinkedOpenHashMap;
@@ -18,6 +17,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import ua.zentix.almighty.world.Observe;
 import net.minecraft.world.phys.AABB;
 import ua.zentix.almighty.platform.AtomicFiles;
 
@@ -136,9 +136,7 @@ public final class TemplateSave {
     JsonObject describe() {
         JsonObject o = new JsonObject();
         o.addProperty("template", id.toString());
-        JsonArray origin = new JsonArray();
-        for (int v : lo) origin.add(v);
-        o.add("origin", origin);
+        o.add("origin", Observe.ints(lo));
         if (entities > 0) o.addProperty("entities_left_out", entities);
         return o;
     }

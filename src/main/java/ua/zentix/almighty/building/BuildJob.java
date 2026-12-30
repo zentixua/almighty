@@ -27,6 +27,7 @@ import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.world.Areas;
 import ua.zentix.almighty.world.Dims;
+import ua.zentix.almighty.world.Observe;
 
 import java.io.IOException;
 import java.util.Collection;
@@ -652,13 +653,8 @@ public final class BuildJob extends Job {
     @Override
     protected void details(JsonObject out) {
         out.addProperty("dimension", Dims.id(level));
-        JsonArray from = new JsonArray(), to = new JsonArray();
-        for (int a = 0; a < 3; a++) {
-            from.add(bounds[a]);
-            to.add(bounds[a + 3]);
-        }
-        out.add("from", from);
-        out.add("to", to);
+        out.add("from", Observe.ints(bounds[0], bounds[1], bounds[2]));
+        out.add("to", Observe.ints(bounds[3], bounds[4], bounds[5]));
         out.addProperty("total", total);
         out.addProperty("done", done);
         out.addProperty("changed", placed);

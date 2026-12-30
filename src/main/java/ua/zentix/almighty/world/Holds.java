@@ -82,8 +82,8 @@ public final class Holds {
             if (mind != null) o.addProperty("mind", mind);
             o.addProperty("what", what);
             o.addProperty("dimension", dim);
-            o.add("from", box(lo));
-            o.add("to", box(hi));
+            o.add("from", Observe.ints(lo));
+            o.add("to", Observe.ints(hi));
             if (change > 0) o.addProperty("change", change);
             o.addProperty("running", ended == 0);
             if (ended != 0) {
@@ -217,11 +217,5 @@ public final class Holds {
         // A hold whose change never ended and is no longer open (lost) goes after an hour: a stuck record must not lock
         // a place for good. A change still running (a long build) keeps its hold however long it takes.
         holds.removeIf(h -> h.ended == 0 && now - h.since > 3_600_000L && !(h.change > 0 && open.test(h.change)));
-    }
-
-    private static JsonArray box(int[] p) {
-        JsonArray a = new JsonArray();
-        for (int v : p) a.add(v);
-        return a;
     }
 }

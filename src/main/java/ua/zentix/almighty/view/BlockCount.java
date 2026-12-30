@@ -17,6 +17,7 @@ import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.world.Dims;
+import ua.zentix.almighty.world.Observe;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -43,7 +44,7 @@ public final class BlockCount extends Job {
                 lo[a] = Math.min(lo[a], pos[a]);
                 hi[a] = Math.max(hi[a], pos[a]);
             }
-            if (places.size() < MAX_PLACES) places.add(array(pos));
+            if (places.size() < MAX_PLACES) places.add(Observe.ints(pos));
         }
     }
 
@@ -139,8 +140,8 @@ public final class BlockCount extends Job {
     @Override
     protected void details(JsonObject out) {
         out.addProperty("dimension", Dims.id(level));
-        out.add("from", array(lo));
-        out.add("to", array(hi));
+        out.add("from", Observe.ints(lo));
+        out.add("to", Observe.ints(hi));
         List<Map.Entry<Block, Found>> most = new ArrayList<>(found.entrySet());
         most.sort((a, b) -> Long.compare(b.getValue().count, a.getValue().count));
         JsonObject blocks = new JsonObject();
@@ -153,8 +154,8 @@ public final class BlockCount extends Job {
             }
             JsonObject o = new JsonObject();
             o.addProperty("count", f.count);
-            o.add("from", array(f.lo));
-            o.add("to", array(f.hi));
+            o.add("from", Observe.ints(f.lo));
+            o.add("to", Observe.ints(f.hi));
             o.add("at", f.places.deepCopy());
             if (f.count > f.places.size()) o.addProperty("more", f.count - f.places.size());
             blocks.add(id, o);
@@ -162,11 +163,5 @@ public final class BlockCount extends Job {
         out.add("blocks", blocks);
         if (missing > 0) out.addProperty("chunks_not_loaded", missing);
         if (wanted == null) out.addProperty("note", "Counted, too large to write out (at most " + BlockText.MAX_EDGE + " a side, " + BlockText.MAX_BLOCKS + " in all); find: [blocks] says where they are");
-    }
-
-    private static JsonArray array(int... pos) {
-        JsonArray out = new JsonArray();
-        for (int v : pos) out.add(v);
-        return out;
     }
 }

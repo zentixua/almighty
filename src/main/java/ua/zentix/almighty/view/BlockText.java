@@ -8,6 +8,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
 import ua.zentix.almighty.world.Dims;
+import ua.zentix.almighty.world.Observe;
 import ua.zentix.almighty.world.Rays;
 
 import java.util.Collection;
@@ -82,16 +83,8 @@ public final class BlockText {
         symbols.forEach((name, c) -> palette.addProperty(String.valueOf(c), name));
         JsonObject out = new JsonObject();
         out.addProperty("dimension", Dims.id(level));
-        JsonArray origin = new JsonArray();
-        origin.add(minX);
-        origin.add(minY);
-        origin.add(minZ);
-        out.add("origin", origin);
-        JsonArray size = new JsonArray();
-        size.add(sx);
-        size.add(sy);
-        size.add(sz);
-        out.add("size", size);
+        out.add("origin", Observe.ints(minX, minY, minZ));
+        out.add("size", Observe.ints(sx, sy, sz));
         out.add("palette", palette);
         out.add("layers", layers);
         out.addProperty("legend", "layers from bottom to top, one with times standing for that many alike from its y up; rows are z from north to south; characters are x from west to east; '.' air, '?' not loaded");

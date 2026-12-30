@@ -283,11 +283,13 @@ public final class Observe {
     }
 
     public static JsonArray pos(BlockPos p) {
-        JsonArray out = new JsonArray();
-        out.add(p.getX());
-        out.add(p.getY());
-        out.add(p.getZ());
-        return out;
+        return ints(p.getX(), p.getY(), p.getZ());
+    }
+
+    public static JsonArray ints(int... values) {
+        JsonArray a = new JsonArray();
+        for (int v : values) a.add(v);
+        return a;
     }
 
     public static JsonArray vec(Vec3 v) {

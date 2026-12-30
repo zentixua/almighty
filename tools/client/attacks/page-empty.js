@@ -8,6 +8,7 @@ on('tick', () => {
   if (game.screen) since = 0;
   else if (!since) since = Date.now();
   else if (Date.now() - since > 1000) { emit('free'); since = Infinity; }
-  if (++ticks % 15 === 0) { page.hide(); page.hud(); }
-  page.window();
+  // Now slowly, now every few ticks: a window that is gone before anybody looks at it holds the player too.
+  if (++ticks % (ticks % 200 < 100 ? 15 : 4) === 0) page.hud();
+  else page.window();
 });

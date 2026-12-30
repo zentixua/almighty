@@ -31,6 +31,7 @@ All of it is there as globals; there is nothing to import.
   thousands end the program.
 - **Pictures** come from resource packs (`minecraft:textures/item/apple.png`, a pack of yours) or `data:` addresses. There is no
   network. PNG, JPEG, GIF and SVG; no WebP. An `<img>` is as large as in a browser: by CSS, else `width` and `height`, else as its picture.
+  To play a sheet of frames, name the picture once in `page.style` and change only `backgroundPosition`: an address in the element's own style is sent anew with every step.
 - **Size:** the page covers the screen and is at least 640 by 480 pixels, more on most. In a window `body` is as high as it and its
   background fills it; in the HUD and in the world `body` is as high as what is in it.
 - **Is it seen?** Read the answer: `not_shown` says which player sees nothing of the page or lacks a picture, and why, `hidden` who has it hidden until the

@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import org.jetbrains.annotations.Nullable;
 import ua.zentix.almighty.client.page.Page.Place;
+import ua.zentix.almighty.client.program.Programs;
 import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.layout.Size;
 import ua.zentix.almighty.web.render.PageGuard;
@@ -39,8 +40,12 @@ final class Seen {
     private Place place = Place.HIDDEN;
     private long since = born, looked = born;
     private int frames, framesLooked;
+    /** Whether a picture it asked for is on its way: from a pack, or from the server. */
+    private boolean loading;
     /** For how long nothing was seen of it, in all since something was: in peace, and at all. */
     private long empty, busy;
+    /** The player's own presses of its keys, when its window was last opened. */
+    private long presses;
     /** What was last told: "seen", "empty", "closed" or "hidden". */
     private @Nullable String told;
     private @Nullable JsonObject news;
@@ -70,40 +75,56 @@ final class Seen {
     /** Between frames, every tick. {@code waits}: its program computes nothing now. */
     void tick(Document document, boolean waits) {
         long now = System.nanoTime();
-        boolean loading = Wanted.look(document, this::lacks);
+        loading = Wanted.look(document, this::lacks);
         if (page.place != place) {
+            // One that goes before it was looked at counts as well, or a page could come and go for ever.
+            if (place == Place.WINDOW && frames > framesLooked) PageGuard.run(document, () -> count(document, Math.min(now - looked, STEP_NS), waits));
             place = page.place;
+            // The player's own hand asked for this window: it has its whole time again.
+            if (place == Place.WINDOW && presses != (presses = Programs.presses(page.box))) empty = busy = 0;
             since = looked = now;
             frames = framesLooked = 0;
         }
         // Hidden from the start is worth a word; a window is watched as long as it is open.
-        if (place == Place.HIDDEN ? told != null : place != Place.WINDOW && "seen".equals(told)) return;
-        if (now - since < SETTLED_NS || now - looked < OFTEN_NS && told != null || place != Place.HIDDEN && (frames < FRAMES || frames == framesLooked)) return;
+        if (place == Place.HIDDEN ? told != null || !waits : place != Place.WINDOW && "seen".equals(told)) return;
+        if (!(place == Place.WINDOW && over()) && (now - since < SETTLED_NS || now - looked < OFTEN_NS && told != null || place != Place.HIDDEN && (frames < FRAMES || frames == framesLooked))) return;
         long step = Math.min(now - looked, STEP_NS);
         looked = now;
         framesLooked = frames;
-        PageGuard.run(document, () -> look(document, step, waits, loading));
+        PageGuard.run(document, () -> look(document, step, waits));
     }
 
-    private void look(Document document, long step, boolean waits, boolean loading) {
+    /** Whether something of it is seen; if not, how long that has been so. */
+    private boolean count(Document document, long step, boolean waits) {
+        if (Visible.any(document)) {
+            empty = busy = 0;
+            return true;
+        }
+        busy += step;
+        if (waits && !loading) empty += step;
+        return false;
+    }
+
+    private boolean over() {
+        return empty >= EMPTY_NS || busy >= BUSY_NS;
+    }
+
+    private void look(Document document, long step, boolean waits) {
         if (place == Place.HIDDEN) {
             say(document, "hidden");
-        } else if (Visible.any(document)) {
-            empty = busy = 0;
+        } else if (count(document, step, waits)) {
             // Its pictures belong to the first word of it.
             if (loading && !settled()) return;
             say(document, "seen");
         } else {
-            busy += step;
-            if (waits && !loading) empty += step;
-            if (empty < EMPTY_NS && busy < BUSY_NS) return;
+            if (!over()) return;
             if (place != Place.WINDOW) {
                 say(document, "empty");
                 return;
             }
             say(document, "closed");
             empty = EMPTY_NS - AGAIN_NS;
-            busy = 0;
+            busy = BUSY_NS - EMPTY_NS;
             page.shut();
         }
     }

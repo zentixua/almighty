@@ -48,7 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class PageShownTest {
     private final Set<String> painted = new LinkedHashSet<>();
     private final Map<String, String> failed = new HashMap<>();
-    private PageTree tree;
+    PageTree tree;
     private boolean window = true;
 
     /** Notes that it is painted. */
@@ -108,7 +108,7 @@ final class PageShownTest {
     }
 
     /** {@code body}: elements as {@code class}, {@code class(inner, ...)}. */
-    private void write(String css, String body) {
+    void write(String css, String body) {
         tree = new PageTree(Document.create("shown.html"), e -> {});
         tree.document.window(window);
         int[] id = {0};
@@ -124,7 +124,7 @@ final class PageShownTest {
         draw();
     }
 
-    private void draw() {
+    void draw() {
         painted.clear();
         for (int i = 0; i < 3; i++) Base.drawOverlayDocument(new PoseStack(), tree.document);
     }

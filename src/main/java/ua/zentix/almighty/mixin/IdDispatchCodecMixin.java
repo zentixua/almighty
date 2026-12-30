@@ -1,13 +1,12 @@
 package ua.zentix.almighty.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.network.codec.IdDispatchCodec;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.Packet;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
 import ua.zentix.almighty.platform.PacketText;
 
 /**
@@ -16,10 +15,10 @@ import ua.zentix.almighty.platform.PacketText;
  */
 @Mixin(IdDispatchCodec.class)
 abstract class IdDispatchCodecMixin {
-    @WrapOperation(method = "encode(Lio/netty/buffer/ByteBuf;Ljava/lang/Object;)V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/network/codec/StreamCodec;encode(Ljava/lang/Object;Ljava/lang/Object;)V"))
-    private void almighty$encode(StreamCodec<?, ?> codec, Object out, Object value, Operation<Void> encode) {
-        if (value instanceof Packet<?> packet) PacketText.encode((ByteBuf) out, packet, () -> encode.call(codec, out, value));
-        else encode.call(codec, out, value);
+    @WrapMethod(method = "encode(Lio/netty/buffer/ByteBuf;Ljava/lang/Object;)V")
+    private void almighty$encode(ByteBuf out, Object value, Operation<Void> encode) {
+        @SuppressWarnings("unchecked") StreamCodec<ByteBuf, Object> codec = (StreamCodec<ByteBuf, Object>) (Object) this;
+        if (value instanceof Packet<?> packet) PacketText.encode(out, packet, () -> encode.call(out, value), () -> codec.decode(out));
+        else encode.call(out, value);
     }
 }

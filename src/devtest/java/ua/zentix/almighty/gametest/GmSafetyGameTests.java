@@ -53,11 +53,14 @@ public final class GmSafetyGameTests {
         for (String c : new String[]{"tellraw @a \"%s\"", "title @a title {\"text\":\"%s\"}", "execute as @a run title @s actionbar [\"a\",\"%s\"]",
                 "give @a minecraft:stone[minecraft:custom_name='\"%s\"']", "summon minecraft:text_display ~ ~ ~ {text:'\"%s\"'}",
                 "setblock ~ ~ ~ minecraft:oak_sign{front_text:{messages:['\"%s\"','\"\"','\"\"','\"\"']}}",
-                "data merge storage almighty:test {a:[{b:\"%s\"}]}"}) {
+                "data merge storage almighty:test {a:[{b:\"%s\"}]}",
+                // Not read as text, but sent: a link, a style; and names, whose limit is lower.
+                "tellraw @a {\"text\":\"copy\",\"insertion\":\"%s\"}", "team add %n", "scoreboard players set %n almighty 1",
+                "playsound minecraft:%n master @a"}) {
             for (String method : new String[]{"command", "function"}) {
                 JsonObject p = new JsonObject();
                 com.google.gson.JsonArray lines = new com.google.gson.JsonArray();
-                lines.add(c.replace("%s", over));
+                lines.add(c.replace("%s", over).replace("%n", "a".repeat(32_768)));
                 p.add(method.equals("command") ? "commands" : "lines", lines);
                 tooLong(refused(gm, method, p), c);
             }
@@ -74,8 +77,24 @@ public final class GmSafetyGameTests {
         h.succeed();
     }
 
+    /** Whether the connection only logs {@code e} (an interface on 26.x). */
+    private static boolean skips(Throwable e) {
+        return net.minecraft.network.SkipPacketException.class.isInstance(e);
+    }
+
+    private static void dropped(io.netty.channel.embedded.EmbeddedChannel channel, net.minecraft.network.protocol.Packet<?> packet) {
+        try {
+            channel.writeOutbound(packet);
+        } catch (RuntimeException e) {
+            check(skips(e), packet.type() + " would close the connection: " + e);
+            check(channel.readOutbound() == null, "nothing half-written is sent");
+            return;
+        }
+        throw new GameTestAssertException(packet.type() + " was sent");
+    }
+
     private static void tooLong(RpcException e, String what) {
-        check(e.status() == 403 && e.code().equals("denied") && e.getMessage().contains("65535") && e.getMessage().contains("split it"), what + ": " + e.getMessage());
+        check(e.status() == 403 && e.code().equals("denied") && e.getMessage().contains("65535") && e.getMessage().contains("split it") && e.getMessage().contains("shorter name"), what + ": " + e.getMessage());
         check(e.getMessage().length() < 600, "the refusal does not repeat the text: " + e.getMessage().length());
     }
 
@@ -91,8 +110,13 @@ public final class GmSafetyGameTests {
         BlockPos at = new BlockPos(1, 2, 1);
         h.setBlock(at, net.minecraft.world.level.block.Blocks.OAK_SIGN);
         var sign = (net.minecraft.world.level.block.entity.SignBlockEntity) h.getLevel().getBlockEntity(h.absolutePos(at));
-        sign.setText(sign.getFrontText().setMessage(0, net.minecraft.network.chat.Component.literal(over))
-                .setMessage(1, net.minecraft.network.chat.Component.literal("kept")), true);
+        var messages = new net.minecraft.nbt.ListTag();
+        for (String line : new String[]{over, "kept", "", ""}) messages.add(net.minecraft.nbt.StringTag.valueOf("\"" + line + "\""));
+        var front = new net.minecraft.nbt.CompoundTag();
+        front.put("messages", messages);
+        var data = new net.minecraft.nbt.CompoundTag();
+        data.put("front_text", front);
+        ua.zentix.almighty.platform.Mc.loadBlockEntity(sign, data, registries);
         var item = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE);
         item.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal(over));
         var protocol = net.minecraft.network.protocol.game.GameProtocols.CLIENTBOUND_TEMPLATE.bind(
@@ -111,8 +135,17 @@ public final class GmSafetyGameTests {
             if (packet instanceof net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket) {
                 check(sent.toString(java.nio.charset.StandardCharsets.UTF_8).contains("kept"), "the sign's other lines are sent");
             }
+            var read = protocol.codec().decode(ua.zentix.almighty.platform.Platform.get().registryBuffer(sent, registries));
+            check(read.type().equals(packet.type()), "the client can read it: " + read.type());
             sent.release();
         }
+        // What the client could not read without the string is dropped, as vanilla drops a chat line: a team's name, on 26.x a link.
+        var team = new net.minecraft.world.scores.PlayerTeam(new net.minecraft.world.scores.Scoreboard(), "a".repeat(32_768));
+        dropped(channel, net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket.createAddOrModifyPacket(team, true));
+        //? if >=26.1 {
+        /*dropped(channel, new net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket(net.minecraft.network.chat.Component.literal("map")
+                .withStyle(s -> s.withClickEvent(new net.minecraft.network.chat.ClickEvent.OpenUrl(java.net.URI.create("https://e.org/" + "a".repeat(66_000)))))));
+        *///?}
         // Chat too, which vanilla's encoder would skip: NeoForge's packet splitter runs the codec alone, before it.
         var chat = io.netty.buffer.Unpooled.buffer();
         protocol.codec().encode(chat, new net.minecraft.network.protocol.game.ClientboundSystemChatPacket(net.minecraft.network.chat.Component.literal(over), false));
@@ -131,9 +164,10 @@ public final class GmSafetyGameTests {
             };
             var buf = io.netty.buffer.Unpooled.buffer();
             try {
-                ua.zentix.almighty.platform.PacketText.encode(buf, theirs, () -> net.minecraft.network.FriendlyByteBuf.writeNbt(buf, net.minecraft.nbt.StringTag.valueOf(over)));
+                ua.zentix.almighty.platform.PacketText.encode(buf, theirs, () -> net.minecraft.network.FriendlyByteBuf.writeNbt(buf, net.minecraft.nbt.StringTag.valueOf(over)), () -> {});
                 throw new GameTestAssertException(type + ": another mod's packet was changed");
             } catch (io.netty.handler.codec.EncoderException expected) {
+                check(!skips(expected), type + " fails as it did");
                 // As without the mod.
             } finally {
                 buf.release();

@@ -48,11 +48,12 @@ public final class DenyList {
             + " in|at|positioned|as|if ... run works, store does not; in a script gm.command outside gm.sync); the server searches off the tick"
             + " and the reply has the place. A function or a rule cannot wait for it: search first, then write the place into it";
     /**
-     * The game cannot send such a string (#806): the packet codec keeps the readers connected and shows them an empty
-     * text ({@code platform/PacketText}), so the caller hears it here, with the way that works.
+     * #806: the game can neither save nor send such a string. Its readers stay connected ({@code platform/PacketText}) but
+     * would not see it, so the caller hears it here, with the way that works.
      */
-    private static final String TEXT_WHY = "a string of more than " + ua.zentix.almighty.platform.PlainText.MAX_UTF + " bytes of UTF-8 cannot be sent to"
-            + " players (they would see an empty text): split it into several strings, the parts of one text component or several lines";
+    private static final String TEXT_WHY = "a string of more than " + ua.zentix.almighty.platform.PlainText.MAX_UTF + " bytes of UTF-8 (a name or"
+            + " id: " + ua.zentix.almighty.platform.PlainText.MAX_NAME + " characters) can be neither saved with the world nor sent to players: split it"
+            + " into several strings, the parts of one text component or several lines, or use a shorter name";
     private static final String GM_WHY = "/gm is a player's own message to the game master; the GM never speaks in a player's name";
 
     /**

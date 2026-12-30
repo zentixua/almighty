@@ -35,4 +35,4 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ([Privacy](../admin/privacy.md#deleting-data)).
 - **No text can disconnect the players who see it.** A title, sign, item name or other text with a string longer than the
   game can send (65,535 bytes) is refused to the game master whoever asked, the owner too, and one that is already in the
-  world shows as an empty text ([Limits](../features/chat.md#limits)).
+  world shows as an empty text or not at all ([Limits](../features/chat.md#limits)).

@@ -509,14 +509,20 @@ public final class ContentLimits {
 
     /**
      * Whether the game can send every string that {@code v}, an argument vanilla parsed from {@code raw}, puts into the
-     * world ({@link PlainText#fits}): text, an item, block or entity data. A string is never longer than what it was
-     * parsed from, so only a longer {@code raw} is read.
+     * world ({@link PlainText#fits}): text, an item, block or entity data, or a name or id ({@link PlainText#MAX_NAME}). A
+     * string is never longer than what it was parsed from, so only a longer {@code raw} is read.
      */
     static boolean sendable(net.minecraft.core.RegistryAccess registries, String raw, Object v) {
+        // A team, an objective, a sound, whose scores are set: one word (a selector is not sent).
+        if (raw.length() > PlainText.MAX_NAME && raw.indexOf(' ') < 0 && !raw.startsWith("@") && (v instanceof String && !inlineText(raw)
+                || v instanceof ResourceLocation || v instanceof net.minecraft.commands.arguments.ScoreHolderArgument.Result)) return false;
         if (PlainText.fits(raw)) return true;
         try {
             if (v instanceof net.minecraft.network.chat.Component c) {
                 return json(registries, net.minecraft.network.chat.ComponentSerialization.CODEC, c).map(PlainText::fits).orElse(true);
+            }
+            if (v instanceof net.minecraft.network.chat.Style s) {
+                return json(registries, net.minecraft.network.chat.Style.Serializer.CODEC, s).map(PlainText::fits).orElse(true);
             }
             if (v instanceof ItemInput i) return json(registries, ItemStack.CODEC, Mc.stack(i)).map(PlainText::fits).orElse(true);
             Tag data = v instanceof Tag t ? t

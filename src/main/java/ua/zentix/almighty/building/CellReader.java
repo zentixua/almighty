@@ -91,7 +91,7 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         try {
             BlockStateParser.BlockResult r = BlockStateParser.parseForBlock(blocks, s, true);
             BlockInput block = new BlockInput(r.blockState(), r.properties().keySet(), r.nbt());
-            // Whoever builds (#806). A template needs no check: its file cannot hold a longer string either.
+            // Whoever builds (#806). A template is not text of the caller: what it holds is in the world's files already.
             String why = DenyList.block(level.registryAccess(), s, block);
             if (why != null) throw new RpcException(403, "denied", why);
             return cell(block, null, r.nbt(), false, s, r.blockState());

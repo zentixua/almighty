@@ -136,7 +136,7 @@ Every command: [Commands](../reference/commands.md#gm).
 - One string in a line (its text, or any string of a JSON component): at most 65,535 bytes of UTF-8, the most the game
   can send. A longer one is refused to the game master, also in its commands and builds (a title, a sign, an item's name),
   whoever asked. One that got into the world another way (a script, another mod) shows as an empty text in the game's own
-  lines, titles, signs and names, and disconnects nobody.
+  lines, titles, signs and names, or not at all, and disconnects nobody. A name (a team, an objective): 32,767 characters.
 - Markup over 8192 characters, a tag over 512 characters or more than 32 open tags stays plain text.
 - A display name: 2 to 24 letters, digits, spaces, `_`, `'` or `-`.
 

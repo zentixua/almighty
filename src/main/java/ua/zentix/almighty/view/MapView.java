@@ -24,7 +24,7 @@ import java.util.Locale;
  * Top-down map, like a vanilla map ({@code MapItem.update}): top block with map color, water depth, shading from
  * the height difference with the northern neighbor. North is up, east is right. Only loaded chunks
  * ({@code getChunkNow}); others are a checkerboard. {@code below} looks under a ceiling: columns start at that
- * height (caves, Nether, floors). Players are colored squares, listed in the legend.
+ * height (caves, Nether, floors). Players, bots among them, are colored squares, listed in the legend.
  */
 public final class MapView extends View {
     public static final int MAX_SIDE = 1024;

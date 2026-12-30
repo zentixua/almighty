@@ -1058,20 +1058,32 @@ public final class GmJournalGameTests {
         GmServer gm = gm(h);
         var server = h.getLevel().getServer();
         List<String> teams = List.of("pw_a", "pw_b", "pw_c", "pw_d");
+        java.util.function.Supplier<List<String>> others = () -> java.util.stream.Stream.concat(ua.zentix.almighty.world.Globals.objectives(server).stream(),
+                ua.zentix.almighty.world.Globals.bossbars(server).stream()).filter(n -> n.contains("pw_")).toList();
+        // A mod's command whose own last word is "run": not execute's.
+        var mods = new com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack>();
+        mods.register(net.minecraft.commands.Commands.literal("arena").then(net.minecraft.commands.Commands.literal("run").executes(c -> 1)));
+        var arena = ua.zentix.almighty.policy.CommandZones.shape(mods, mods.parse("arena run", server.createCommandSourceStack()), gm.effects().table());
+        check(arena.path().equals(List.of("arena", "run")), "the command itself: " + arena.path());
         try {
-            JsonObject all = params("{\"commands\":[\"/\",\"return run team add pw_a\",\"execute positioned 0 64 0 run return run team add pw_b\",\"team add pw_c\"]}");
+            JsonObject all = params("{\"commands\":[\"/\",\"return run team add pw_a\",\"execute positioned 0 64 0 run return run team add pw_b\",\"team add pw_c\","
+                    + "\"return run scoreboard objectives add pw_o dummy\",\"return run bossbar add almighty:pw_bar \\\"Bar\\\"\"]}");
             var ran = GmGameTests.call(h, "command", all).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonArray();
-            check(ran.size() == 4 && !ran.get(0).getAsJsonObject().get("ok").getAsBoolean(), "the slash fails, the others run: " + ran);
-            check(ua.zentix.almighty.world.Globals.teams(server).containsAll(teams.subList(0, 3)), "added: " + ran);
+            check(ran.size() == 6 && !ran.get(0).getAsJsonObject().get("ok").getAsBoolean(), "the slash fails, the others run: " + ran);
+            check(ua.zentix.almighty.world.Globals.teams(server).containsAll(teams.subList(0, 3)) && others.get().size() == 2, "added: " + ran);
             gm.undo().revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS);
-            check(teams.stream().noneMatch(ua.zentix.almighty.world.Globals.teams(server)::contains), "all gone: " + ua.zentix.almighty.world.Globals.teams(server));
-            GmGameTests.call(h, "function", params("{\"lines\":[\"# a note\",\"\",\"team add pw_d\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            check(teams.stream().noneMatch(ua.zentix.almighty.world.Globals.teams(server)::contains) && others.get().isEmpty(),
+                    "all gone: " + ua.zentix.almighty.world.Globals.teams(server) + " " + others.get());
+            GmGameTests.call(h, "function", params("{\"lines\":[\"# a note\",\"\",\"execute positioned 0 64 0 run return run team add pw_d\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
             check(ua.zentix.almighty.world.Globals.teams(server).contains("pw_d"), "the function added its team");
             gm.undo().revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS);
             check(!ua.zentix.almighty.world.Globals.teams(server).contains("pw_d"), "a function's too, past its comment");
         } finally {
             for (String t : teams) if (ua.zentix.almighty.world.Globals.teams(server).contains(t)) {
                 server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "team remove " + t);
+            }
+            for (String n : others.get()) {
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), (n.contains(":") ? "bossbar remove " : "scoreboard objectives remove ") + n);
             }
         }
         h.succeed();

@@ -144,7 +144,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `AttackEntityCallback`, `UseEntityCallback`) with the driving subject's rights: the running program's requester under
   its agent's ceiling, else the agent unasked at its floor (the console's and in-process programs act as the owner): the
   kind (`blocks` for break and place; hitting or using an entity that is someone's, read by `EffectReader.whose` as a
-  command's targets are (another non-bot player, their pet or vehicle, a named mob), is what the tables give `damage`
+  command's targets are (another non-bot player, their pet or vehicle, a named mob not summoned for the requester), is what the tables give `damage`
   and `ride` on others: `others.harm`, `others.move`; G33, `GmBotGameTests.aBotReadsWhoseAMobIs`) at that place in the rights
   table, zones denying `bots` (every act) or `build` (block and item acts), and the claims the requester may build in (unasked: unclaimed only; `others.claims`) (`Bots.refusal`,
   `Gate.actorRefusal`); hitting another player, harm undo cannot bring back, also meets principle 5's row: below the

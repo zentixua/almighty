@@ -95,8 +95,8 @@ nothing and the delivery goes in again; a turn that failed at the provider acks 
 outstanding (the session holds it) and after a backoff a short host `retry` note starts the next turn, which takes it
 (`Pending.resumedBy`). Whether a mind works is `session_state_changed` and its live tasks; its rest is told once it has lasted half a
 second (`timing.restMs`), since Claude Code wakes a turn on a finished task a few milliseconds later. After a host restart every mind's is told;
-`host.session` when a session id is first known; `host.report {tasks, spend_usd}` on `background_tasks_changed` and
-each result (spend as differences of the session's running `total_cost_usd`); stop = `interrupt()` + `stopTask` for
+`host.session` when a session id is first known; `host.report {tasks, spend_usd}` on `background_tasks_changed`,
+when a mind starts to work and when it rests, and with a result after which it works on (one waits at a time and says it all; spend as differences of the session's running `total_cost_usd`); stop = `interrupt()` + `stopTask` for
 every live task (5 s each, else the process is ended) + the stop line (human) after earlier deliveries +
 `host.stopped` once that turn ended and everything handed over before it was read; pending stops live in the state
 file and `host.stopped` is retried until accepted.

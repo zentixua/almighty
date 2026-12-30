@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
-import { why } from './bridge.js';
+import { refused, why } from './bridge.js';
 import { Budget } from './budget.js';
 import { Meter } from './meter.js';
 import type { Usage } from './relay.js';
@@ -89,6 +89,8 @@ export class Host implements MindEvents {
   private gap = false;
   private timers = new Set<NodeJS.Timeout>();
   private reports = new Map<string, Promise<void>>();
+  /** Minds whose next report waits for the one on its way, or for its time to be sent again: it says it all. */
+  private toReport = new Set<string>();
   /** Stops whose line was read, per mind, waiting for everything handed over before them to be read too. */
   private readStops = new Map<string, Pending[]>();
   /** Stops being confirmed (`host.stopped` until the mod accepts it). */
@@ -174,7 +176,7 @@ export class Host implements MindEvents {
     for (const i of this.intervals) clearInterval(i);
     for (const m of this.minds.values()) {
       m.close();
-      if (this.egress.has(m.name)) this.report(m);
+      if (this.egress.has(m.name) || this.store.mind(m.name).unreported_usd > 0) this.report(m);
     }
     await Promise.allSettled(this.reports.values());
     await Promise.allSettled([...this.relays.values()].map(r => r.close()));
@@ -664,8 +666,8 @@ export class Host implements MindEvents {
     });
   }
 
-  private later(f: () => void) {
-    const t = setTimeout(() => { this.timers.delete(t); f(); }, 1000);
+  private later(f: () => void, ms = 1000) {
+    const t = setTimeout(() => { this.timers.delete(t); f(); }, ms);
     this.timers.add(t);
   }
 
@@ -894,7 +896,8 @@ export class Host implements MindEvents {
       mind: m.name, subtype: r.subtype, is_error: r.is_error, read: consumed.map(p => `${p.kind}:${p.id}`),
       spend_usd: sinceLast, cost_total: r.total_cost_usd, turns: r.num_turns, ms: r.duration_ms,
     });
-    this.report(m);
+    // A mind about to rest says so in a moment (`busy`), and that report carries the spend.
+    if (!m.idle || m.tasks.length) this.report(m);
     if (!wasOver && this.budget.exceeded(this.now())) this.overBudget();
   }
 
@@ -1005,7 +1008,10 @@ export class Host implements MindEvents {
   /** Live tasks and spend not yet reported, one report at a time per mind (spend is reported as differences). */
   private report(m: Mind) {
     const name = m.name;
+    if (this.toReport.has(name) && !this.stopping) return;
+    this.toReport.add(name);
     const next = (this.reports.get(name) ?? Promise.resolve()).then(async () => {
+      this.toReport.delete(name);
       if (!this.minds.has(name)) return;
       const st = this.store.mind(name);
       const usd = st.unreported_usd;
@@ -1023,7 +1029,9 @@ export class Host implements MindEvents {
         if (egress) this.mergeEgress(name, [...egress.values()]);
         this.store.ev('report_error', { mind: name, err: String(e).slice(0, 300) });
         // A lost busy word would let the mod reset whom the work acts for while a task still runs: try again.
-        if (!this.stopping) setTimeout(() => { if (this.minds.has(name)) this.report(this.minds.get(name)!); }, REPORT_RETRY_MS).unref?.();
+        if (this.stopping || refused(e) || this.toReport.has(name)) return;
+        this.toReport.add(name);
+        this.later(() => { this.toReport.delete(name); const m = this.minds.get(name); if (m) this.report(m); }, REPORT_RETRY_MS);
       }
     });
     this.reports.set(name, next);
@@ -1037,7 +1045,7 @@ export class Host implements MindEvents {
           await f();
           return;
         } catch (e) {
-          if (i === 3 || this.stopping) {
+          if (i === 3 || this.stopping || refused(e)) {
             this.store.ev(`${what}_error`, { err: String(e).slice(0, 300) });
             return;
           }

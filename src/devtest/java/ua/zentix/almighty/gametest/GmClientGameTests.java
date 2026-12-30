@@ -608,7 +608,7 @@ public final class GmClientGameTests {
                     } catch (java.io.IOException e) {
                         throw new java.io.UncheckedIOException(e);
                     }
-                    gm.closeRuleChanges();
+                    gm.ruleChanges().close();
                     done(tool(gm, GM, "build", "{'undo_change':" + change(gm, "rule cl-till") + "}"));
                     check(w.one(ann, "program.data").get("patch").toString().equals("{\"to\":null,\"sold\":0}"), "as it was before the rule");
                     gm.policies().set(low);

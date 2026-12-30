@@ -703,7 +703,7 @@ public final class Bots {
             String mind = ua.zentix.almighty.scope.ScopePaths.mind(programs.isEmpty() ? bot.scope : programs.values().iterator().next());
             why = gm.consistency().heldAgainst(ua.zentix.almighty.world.Holds.owner(mind, requester, agent), dim, pos);
         }
-        if (why == null) why = gm.claimRefusal(gm.gate().subject(agent, requester), requester, level, at[0], at[2], at[0], at[2]);
+        if (why == null) why = gm.claimRights().refusal(gm.gate().subject(agent, requester), requester, level, at[0], at[2], at[0], at[2]);
         // G124: what the act places or sets off is charged as a command placing it is (the hourly block quota, the
         // owner's blocks and explosives limits; all or nothing), so a bot is never a way around how much.
         // An explosion is charged once, when it is set off (lighting TNT, hitting a crystal, a bed or anchor that blows):

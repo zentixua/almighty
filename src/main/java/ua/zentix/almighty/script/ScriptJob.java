@@ -69,7 +69,7 @@ public final class ScriptJob extends Job {
             JsonObject d = new JsonObject();
             d.addProperty("script", true);
             d.addProperty("job", id());
-            gm.streams().append("game/emit", ua.zentix.almighty.stream.Streams.Source.of(calls), GmServer.typed("emit", Words.emitted(d, data, gm.actors(calls))));
+            gm.streams().append("game/emit", ua.zentix.almighty.stream.Streams.Source.of(calls), GmServer.typed("emit", Words.emitted(d, data, gm.lines().actors(calls))));
         });
     }
 

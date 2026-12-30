@@ -66,7 +66,7 @@ public final class Undo {
         // G4: every open minute-change of rules and GM datapacks closes now, any agent's (harmless: the next fire
         // opens a new one), so their writes so far are reverted, not skipped; what is still open after that (a running
         // job or call) is named.
-        gm.closeRuleChanges();
+        gm.ruleChanges().close();
         // G82 review: an undo whose target was made in the window cancels out with it (the target is undone, so it is
         // skipped): reverting the undo alone would redo the target. An undo of older work, or of work outside the
         // agents concerned, is the GM's work like any other and is reverted.
@@ -107,7 +107,7 @@ public final class Undo {
     public CompletableFuture<JsonObject> undoScope(String scope, ua.zentix.almighty.bridge.Caller caller,
                                                    java.util.function.Predicate<JsonObject> select) {
         java.util.function.Predicate<String> in = p -> ua.zentix.almighty.scope.ScopePaths.within(p, scope);
-        gm.closeRuleChanges(in);
+        gm.ruleChanges().close(in);
         java.util.function.Predicate<JsonObject> concerned = e -> e.get("scope") instanceof com.google.gson.JsonPrimitive sp
                 && in.test(sp.getAsString()) && !e.has("undone_by") && !Journal.isUndo(e) && select.test(e);
         List<Long> ids = new ArrayList<>();
@@ -380,7 +380,7 @@ public final class Undo {
             } catch (java.io.IOException e) {
                 throw RpcException.notFound("Change " + id + "'s documents cannot be read: " + e.getMessage());
             }
-            if (!tree.isEmpty()) gm.fileTree().mayRevert(id, tree, gm.who(new ua.zentix.almighty.bridge.Args(params == null ? new JsonObject() : params, caller)));
+            if (!tree.isEmpty()) gm.fileTree().mayRevert(id, tree, gm.asker().of(new ua.zentix.almighty.bridge.Args(params == null ? new JsonObject() : params, caller)));
             // A rule of the owner's would come back with the owner's rights (E5.2 review): the owner's to restore. Not a
             // row: what it would hand back is the owner's identity, which no right gives.
             String ownerRule;

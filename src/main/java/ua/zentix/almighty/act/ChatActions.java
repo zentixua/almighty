@@ -197,7 +197,7 @@ public final class ChatActions {
 
     /** The event of a click: its label and call are the words of whoever had the button made, not the clicker's. */
     private static JsonObject pressed(GmServer gm, Action action, JsonObject click) {
-        return ua.zentix.almighty.stream.Words.by(GmServer.typed("click", click), gm.actors(action.caller()));
+        return ua.zentix.almighty.stream.Words.by(GmServer.typed("click", click), gm.lines().actors(action.caller()));
     }
 
     /** The click event's fields: who clicked, the button's label and call (or its markup kind), and its sender. */
@@ -251,7 +251,7 @@ public final class ChatActions {
         // work's words), so a stronger clicker never lends their rights to a weaker minter's mind.
         java.util.List<ua.zentix.almighty.policy.Gate.Actor> by = new java.util.ArrayList<>();
         by.add(new ua.zentix.almighty.policy.Gate.Actor(player.getUUID(), name));
-        by.addAll(gm.actors(action.caller()));
+        by.addAll(gm.lines().actors(action.caller()));
         minds.note(mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e, by);
     }
 

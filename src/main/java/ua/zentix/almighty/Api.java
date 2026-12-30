@@ -107,7 +107,7 @@ public final class Api {
             JsonObject norms = detail.contains("norms") ? gm.norms().digest() : null;
             // Friction per player over the last hour; it names players and what they met, so as the audit (admin).
             JsonObject friction = detail.contains("friction") && mayAudit(gm, a) ? gm.inbox().friction().snapshot(3_600_000L) : null;
-            JsonObject setup = gm.setup();
+            JsonObject setup = gm.setup().pending();
             return gm.onMain(() -> {
                 JsonObject s = Observe.status(gm).getAsJsonObject();
                 if (rights != null) s.add("rights", rights);
@@ -163,7 +163,7 @@ public final class Api {
         m.put("history", history::history);
         m.put("build", a -> ApiBuild.build(gm, a));
         // One file tree (memory, games, skills, notes, the manual, the catalog) beside the owner's tables.
-        m.put("file", a -> gm.fileTree().call(a, gm.who(a)));
+        m.put("file", a -> gm.fileTree().call(a, gm.asker().of(a)));
         m.put("role", a -> {
             // The name lookup may ask Mojang (an unknown or stale name): here, on the bridge thread, never on the tick.
             com.mojang.authlib.GameProfile looked = ua.zentix.almighty.platform.Mc.findProfile(server, a.string("player"));
@@ -567,7 +567,7 @@ public final class Api {
      * {@code path} and {@code version} stay in the call for the audit. The caller names the {@code version} it knows, as
      * {@code base} of a file write: a text somebody changed since is not its code and does not run. An allowed question runs again with the text asked about.
      */
-    static JsonObject scriptFile(GmServer gm, ua.zentix.almighty.bridge.Caller caller, JsonObject p) throws RpcException {
+    public static JsonObject scriptFile(GmServer gm, ua.zentix.almighty.bridge.Caller caller, JsonObject p) throws RpcException {
         var again = ua.zentix.almighty.policy.Confirmations.running();
         if (p.has("code") && again != null && again.method.equals("script")) return p;
         if (p.has("code") || p.has("name")) throw RpcException.badRequest("script: exactly one of code, path or name");

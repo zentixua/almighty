@@ -56,12 +56,12 @@ public final class Almighty {
         if (!bot && change == 0 && !(victim instanceof net.minecraft.server.level.ServerPlayer && source.getEntity() == victim)) {
             // What a mob a change summoned made (a vex's owner, an arrow's shooter).
             gm = GmServer.of(l.getServer());
-            if (gm != null) change = gm.attributed(victim, source);
+            if (gm != null) change = gm.summonedDamage().attributed(victim, source);
         }
         if (!bot && change == 0) return false;
         if (gm == null) gm = GmServer.of(l.getServer());
         if (gm == null) return false;
-        return bot ? gm.bots().damageRefusal(victim, source) != null : gm.summonedDamageRefusal(victim, change) != null;
+        return bot ? gm.bots().damageRefusal(victim, source) != null : gm.summonedDamage().refusal(victim, change) != null;
     }
 
     public static void tickEnd(MinecraftServer server) {

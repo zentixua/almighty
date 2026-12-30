@@ -104,7 +104,7 @@ final class ApiBuild {
         return gm.submit(() -> {
             // Claims: below owner, as the requester (or a stranger, unasked), on the server thread.
             if (limited) {
-                String claimed = gm.claimRefusal(ua.zentix.almighty.policy.Gate.subject(buildRights), requester, level, b[0], b[2], b[3], b[5]);
+                String claimed = gm.claimRights().refusal(ua.zentix.almighty.policy.Gate.subject(buildRights), requester, level, b[0], b[2], b[3], b[5]);
                 if (claimed != null) throw ContentLimits.refusal(ContentLimits.CLAIMS, "Not built: " + claimed);
                 // A plan that fills another player's feet or head with what kills them is harm undo cannot bring
                 // back (shared with setblock, fill and clone): the owner's to decide.

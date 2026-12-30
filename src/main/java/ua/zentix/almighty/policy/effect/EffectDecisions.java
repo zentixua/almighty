@@ -171,13 +171,13 @@ public final class EffectDecisions {
     /** A rule's zones and claims: its commands' boxes where the creator's role is denied, or a claim they may not build in. */
     public void ruleZones(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
                            net.minecraft.commands.CommandSourceStack source, String command) throws RpcException {
-        var subject = gm.creator(c, role);
+        var subject = gm.ruleActions().subject(c, role);
         ua.zentix.almighty.policy.CommandZones.check(ua.zentix.almighty.platform.CommandTree.of(server), source, command, (node, dim, lo, hi) -> {
             String d = gm.gate().zoneDenies(role, c.agent(), c.mind(), node, dim, lo, hi);
             if (d != null) throw new RpcException(403, "policy", d);
             // A rule's block edits go only where its creator may build (claims, unless others.claims is lifted), as its cancels do.
             if (node == ua.zentix.almighty.policy.Node.BUILD) {
-                String refusal = gm.claimRefusal(subject, c.player(), source.getLevel(), lo[0], lo[2], hi[0], hi[2]);
+                String refusal = gm.claimRights().refusal(subject, c.player(), source.getLevel(), lo[0], lo[2], hi[0], hi[2]);
                 if (refusal != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not run: " + refusal);
             }
         });
@@ -1087,13 +1087,13 @@ public final class EffectDecisions {
         // (unasked: unclaimed only), as a build's do.
         // A row lifting others.claims for these rights (G30) leaves claims out of it.
         var subject = Gate.subject(gm.gate().rights(a.caller(), a.raw()));
-        boolean claimed = gm.claims().active() && !gm.claimsLifted(subject);
+        boolean claimed = gm.claims().active() && !gm.claimRights().lifted(subject);
         java.util.UUID requester = a.caller().requester();
         ua.zentix.almighty.policy.CommandZones.Check check = (node, dim, lo, hi) -> {
             gm.gate().zone(a.caller(), a.raw(), node, dim, lo, hi);
             if (claimed && node == ua.zentix.almighty.policy.Node.BUILD) {
                 // The dimension the write lands in (execute in), not the caller's.
-                String refusal = gm.claimRefusal(subject, requester, ua.zentix.almighty.world.Dims.level(server, dim), lo[0], lo[2], hi[0], hi[2]);
+                String refusal = gm.claimRights().refusal(subject, requester, ua.zentix.almighty.world.Dims.level(server, dim), lo[0], lo[2], hi[0], hi[2]);
                 if (refusal != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not run: " + refusal);
             }
         };
@@ -1161,7 +1161,7 @@ public final class EffectDecisions {
                         for (int[] p : e.places()) at.add(new ua.zentix.almighty.policy.effect.Effect.At(e.dim(), p[0], p[1], p[2]));
                     }
                     for (var p : at) {
-                        String refusal = gm.claimRefusal(subject, requester, ua.zentix.almighty.world.Dims.level(server, p.dim()), p.x(), p.z(), p.x(), p.z());
+                        String refusal = gm.claimRights().refusal(subject, requester, ua.zentix.almighty.world.Dims.level(server, p.dim()), p.x(), p.z(), p.x(), p.z());
                         if (refusal != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not run: " + refusal);
                     }
                 }

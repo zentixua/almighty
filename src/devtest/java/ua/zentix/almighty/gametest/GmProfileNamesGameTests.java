@@ -494,7 +494,7 @@ public final class GmProfileNamesGameTests {
             d.addProperty("player", "names-asker");
             d.addProperty("text", "let them in");
             long seq = gm.streams().append("player/names-asker", ua.zentix.almighty.stream.Streams.Source.player("names-asker"), GmServer.typed("line", d.deepCopy()));
-            gm.heard(p, d, seq, "none", "command", taken::add);
+            gm.lines().heard(p, d, seq, "none", "command", taken::add);
             check(taken.isEmpty(), "nobody took it yet: " + taken);
         } catch (Exception | Error e) {
             end.run();

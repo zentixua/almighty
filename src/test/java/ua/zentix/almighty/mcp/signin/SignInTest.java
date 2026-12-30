@@ -107,7 +107,7 @@ class SignInTest {
         assertThrows(SignIn.OAuthError.class, () -> s.exchange(form), "a code works once");
 
         Map<String, String> refresh = Map.of("grant_type", "refresh_token", "refresh_token", tokens.get("refresh_token").getAsString(), "client_id", c.id());
-        // allow_from (plan 9.1): a refresh from an address the owner did not list is refused and spends nothing.
+        // allow_from: a refresh from an address the owner did not list is refused and spends nothing.
         ua.zentix.almighty.policy.Policy limited = ua.zentix.almighty.policy.Policy.parse("[agents.claude-code]\nallow_from = [\"10.0.0.0/8\"]\n");
         ua.zentix.almighty.policy.Nodes.start(null, () -> limited);
         try {
@@ -250,7 +250,7 @@ class SignInTest {
         assertTrue(s.waiting().isEmpty(), "waiting logins expire after 10 minutes");
     }
 
-    /** Lead's F9: a refused app does not start a new sign-in at once (its page used to restart with a new code). */
+    /** A refused app does not start a new sign-in at once (its page used to restart with a new code). */
     @Test
     void aRefusedAppWaitsBeforeAskingAgain() throws Exception {
         SignIn s = signIn();

@@ -890,7 +890,7 @@ public final class GmMindGameTests {
 
     /**
      * A mind's call for a person that the person must confirm first ({@code [safety]
-     * confirm_first}) runs once they allow it: the rerun keeps the ticket its {@code for} was bound to. WP7 (the
+     * confirm_first}) runs once they allow it: the rerun keeps the ticket its {@code for} was bound to (the
      * {@code command} tool's promise "the outcome arrives as a note on your inbox mind/<you>"): when the question ends,
      * the mind's inbox gets a note with the outcome, so the mind never polls {@code pending}. Game 07.12 (D): once that
      * note is handed to the host, the mind's next call acts as Alex once, not "Alex with Alex" (one person is one

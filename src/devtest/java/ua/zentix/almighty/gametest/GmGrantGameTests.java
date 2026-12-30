@@ -34,11 +34,11 @@ import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 import static ua.zentix.almighty.gametest.GmDecideGameTests.allOk;
 
 /**
- * F10, the owner's one-line grant: on a friends profile a request beyond the player's rights goes at once to the
+ * The owner's one-line grant: on a friends profile a request beyond the player's rights goes at once to the
  * owner online as one line; [Allow] runs it once, [Members, tonight] and [Members, always] also give the right to the
  * requester's role, so the owner is asked about that right once; [Deny] quiets it for the evening; rights above a
  * builder's are never offered as a grant; a public server names no one and asks no one. (The plan's names
- * {@code GmDecideGameTests.*} belong to lane E1's F5 class; these are the same promises in their own class.)
+ * {@code GmDecideGameTests.*} belong elsewhere; these are the same promises in their own class.)
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -49,7 +49,7 @@ public final class GmGrantGameTests {
 
     private static RpcException refused(GmServer gm, String method, JsonObject p) {
         try {
-            // A refusal by effect (F5) comes through the call's future, decided on the server thread.
+            // A refusal by effect comes through the call's future, decided on the server thread.
             gm.dispatch().invoke(GM, method, p).join();
         } catch (RpcException e) {
             return e;
@@ -144,7 +144,7 @@ public final class GmGrantGameTests {
     }
 
     /**
-     * E2.14, L4 (words never grant rights; owner words propose a row): with the owner's own ticket, the agent's proposed
+     * L4 (words never grant rights; owner words propose a row): with the owner's own ticket, the agent's proposed
      * row "members: world.explosive until 06:00" applies at once and its receipt names the server's own reading of it;
      * an undo of the call's change ([Undo]) takes the row back; the same proposal on the agent's own initiative waits for
      * the owner's click; a never-granted kind is refused.
@@ -172,7 +172,7 @@ public final class GmGrantGameTests {
             check(asked.status() == 202 && !gm.roles().effectKinds(Role.MEMBER).contains("world.explosive"), "unasked: waits for the owner's click: " + asked.status());
             check(gm.decisions().confirmations().get(asked.details().get("id").getAsString()).text.contains("explosions (world.explosive) for members"),
                     "the owner sees the server's summary");
-            // G128: a right lifted for a role is the owner's table: an admin holding policy.approve cannot approve it.
+            // A right lifted for a role is the owner's table: an admin holding policy.approve cannot approve it.
             check(gm.decisions().confirmations().get(asked.details().get("id").getAsString()).needed == Role.OWNER, "only an owner approves a grant");
             RpcException never = refused(gm, "grant", params("{\"kind\":\"others.harm\",\"role\":\"member\",\"always\":true,\"for\":\"%s\"}", t));
             check(never.status() == 403, "a never-granted kind: " + never.getMessage());
@@ -187,7 +187,7 @@ public final class GmGrantGameTests {
     }
 
     /**
-     * E2.7, ADR-2: with nobody online who could allow it, the ask is not a wait for nobody. The agent gets a 403 that
+     * With nobody online who could allow it, the ask is not a wait for nobody. The agent gets a 403 that
      * names who can allow it and says they are not online, the ask waits in their inbox, and the player is told.
      */
     @GameTest(template = "floor", batch = "gm_grant_not_online", timeoutTicks = 200)
@@ -213,7 +213,7 @@ public final class GmGrantGameTests {
             check(p != null && p.kind == Confirmations.Kind.ADMIN, "the ask waits in the inbox");
             check(gm.decisions().promptedFor(p.id).isEmpty(), "nobody was prompted");
             check(!e.details().has("request_closed"), "no requests: nothing to close: " + e.details());
-            // After a restart nobody has seen the owner yet: still said, as "the server owner" (review of E2.7).
+            // After a restart nobody has seen the owner yet: still said, as "the server owner".
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + UUID.randomUUID() + "\"]"));
             Nodes.refresh(h.getLevel().getServer());
             String t2 = ticket(h, gm, second, "keep this area loaded too");
@@ -269,7 +269,7 @@ public final class GmGrantGameTests {
             RpcException e = refused(gm, "area.prepare", params(area(h, t)));
             Confirmations.Pending p = gm.decisions().confirmations().get(e.details().get("id").getAsString());
             check(gm.decisions().decide(p.nonce(), owner, false).decided(), "[Deny]");
-            // The old line's [Members, always] clicked after the answer gives nothing (review of #152).
+            // The old line's [Members, always] clicked after the answer gives nothing.
             check(!gm.decisions().grant(p.nonce(), owner, true).decided(), "a decided ask grants nothing");
             check(!gm.roles().kindHeld(Node.AREA, Role.MEMBER), "nothing given after [Deny]");
             RpcException later = refused(gm, "area.prepare", params(area(h, ticket(h, gm, friend, "please"))));
@@ -409,7 +409,7 @@ public final class GmGrantGameTests {
     }
 
     /**
-     * G52 (principle 3, layer 2): a granting policy.toml write and a granting role call made with the owner's ticket
+     * A granting policy.toml write and a granting role call made with the owner's ticket
      * apply at once, and the owner gets the server's own rendering of what they grant with [Undo] (as grant's receipt);
      * the undo of each call's change takes the grant back; a restricting write sends no receipt.
      */

@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Profiles (feedback F11, design 9.2): every shipped template parses, holds no people, names only known kinds; a
+ * Profiles: every shipped template parses, holds no people, names only known kinds; a
  * datapack overrides a template at the same path and the owner's copy overrides both; a world without a choice is
  * the default template; the reply place follows the style.
  */

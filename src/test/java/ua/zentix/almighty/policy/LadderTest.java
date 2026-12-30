@@ -64,7 +64,7 @@ class LadderTest {
         assertEquals(0, agent.botMinutes());
         assertEquals(Policy.Limits.DEFAULT.callsPerMinute(), p.limits().callsPerMinute());
         assertTrue(Policy.parse("[quotas]\ncalls_per_minute = 0").limits().wider(Policy.Limits.DEFAULT), "0 is no limit: wider");
-        // VISION V21: calls_per_minute is per worker; the agent's ceiling is 20 times it unless set.
+        // Calls_per_minute is per worker; the agent's ceiling is 20 times it unless set.
         assertEquals(30 * Policy.Limits.AGENT_FACTOR, agent.agentCallsPerMinute());
         assertEquals(24_000, p.limits().agentCallsPerMinute());
         assertEquals(500, Policy.parse("[quotas]\nagent_calls_per_minute = 500").limits().agentCallsPerMinute());
@@ -105,7 +105,7 @@ class LadderTest {
         assertNull(q.charge(a.toString(), java.util.List.of(need("build.blocks", 10, 10))));
     }
 
-    /** Feedback F2: a command that gives and summons is charged all or nothing, so a refusal takes nothing. */
+    /** A command that gives and summons is charged all or nothing, so a refusal takes nothing. */
     @Test
     void chargeAllIsAllOrNothing() {
         var q = new ua.zentix.almighty.policy.rights.Usage(now::get);

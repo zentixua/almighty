@@ -34,7 +34,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
- * Rules on a real server (gm-sessions WP4, the rule tool's description): a person's line has exactly one taker (the
+ * Rules on a real server (the rule tool's description): a person's line has exactly one taker (the
  * claiming rule of the highest priority whose {@code when} holds, else the owner's default route to their companion,
  * else the person is told nobody is listening and why); a person sees and takes back the claims on their lines
  * ({@code /gm who}); clock rules fire and catch up on times the server was down as {@code missed} says; a rule fires on
@@ -277,7 +277,7 @@ public final class GmClaimGameTests {
     }
 
     /**
-     * 06.12 P1 (VISION principle 7): a rights-table section through one mind, which the owner wrote for an event, is
+     * A rights-table section through one mind, which the owner wrote for an event, is
      * visible to the players it reaches in {@code /gm who} while it lasts, with its end; one past its end is not.
      */
     @GameTest(template = "floor", batch = "gm_claim_who_minds", timeoutTicks = 100)

@@ -29,7 +29,7 @@ import java.util.function.LongSupplier;
  * What a player sees of the game master's work for them, with vanilla's own UI only (server side, any client):
  * <ul>
  *   <li>one actionbar line per player from a line delivered to a mind ({@link #heard}) until the first real answer
- *       (VISION V2, V4; brief X5): "Almighty heard you · thinking…", then "Almighty is on it…" once work for them
+ *       (VISION V4): "Almighty heard you · thinking…", then "Almighty is on it…" once work for them
  *       starts ({@link #onIt}), "Almighty is busy · you are #2 in line" while the host reports it has no room, and
  *       "Almighty has used its budget for now · you are #2 in line" while a budget holds the mind's lines (the
  *       registry's {@code Host.waiting}: which limit, and the person's place). Sent again every {@value #REPEAT_MS} ms,
@@ -188,7 +188,7 @@ public final class Status {
         this.clock = clock;
     }
 
-    /** Where the lines read the person's unacked line to a mind (gm-sessions WP3), set once the minds exist. */
+    /** Where the lines read the person's unacked line to a mind, set once the minds exist. */
     public void waiting(Function<UUID, Host.Waiting> view) {
         this.waiting = view;
     }

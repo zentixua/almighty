@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** E2.2: the server's table is compiled once and rebuilt when a source changes (policy, profile, a role or grant). */
+/** The server's table is compiled once and rebuilt when a source changes (policy, profile, a role or grant). */
 class LiveTableTest {
     @TempDir
     Path dir;

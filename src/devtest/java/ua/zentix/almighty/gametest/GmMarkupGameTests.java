@@ -137,7 +137,7 @@ public final class GmMarkupGameTests {
             long sinceExpiry = gm.streams().last();
             check(ChatActions.act(alex.createCommandSourceStack(), old) == 0 && at(alex, start), "expired after an hour");
             ChatActions.clock(null);
-            // A refused click leaves a trace (06.12 B10): a click event with its reason on the clicker's stream, and an audit entry.
+            // A refused click leaves a trace: a click event with its reason on the clicker's stream, and an audit entry.
             var refusedEvents = gm.streams().read(sinceExpiry, 64, 0).getAsJsonArray("events");
             boolean traced = false;
             for (var ev : refusedEvents) {
@@ -150,7 +150,7 @@ public final class GmMarkupGameTests {
             check(!clickAudit.isEmpty() && clickAudit.get(0).getAsJsonObject().get("reason").getAsString().equals("expired")
                     && clickAudit.get(0).getAsJsonObject().get("requester").getAsString().equals(alex.getUUID().toString()), "and audited: " + clickAudit);
             // A Sable plot coordinate: the deny list refuses the teleport as it refuses the agent's own command (the band
-            // is Sable's compat declaration, E2.9: only on nodes that run Sable).
+            // is Sable's compat declaration: only on nodes that run Sable).
             if (ua.zentix.almighty.world.UnsafeRegions.at(20000100) != null) {
                 gm.dispatch().invoke(GM, "say", params("{\"deliveries\":[{\"to\":\"to/markup-alex\",\"text\":\"<action:tp 20000100 64 0>far</action>\"}]}")).join();
                 click(h, alex, ChatActions.newest().id());
@@ -188,7 +188,7 @@ public final class GmMarkupGameTests {
     }
 
     /**
-     * 06.12 B10: a mind's button sent with no {@code for} to the one person it serves runs for that person (B1's default
+     * A mind's button sent with no {@code for} to the one person it serves runs for that person (B1's default
      * {@code for}); a refused click of its button (here expired) is a note on the mind's inbox with the reason, so it can
      * send a new one.
      */
@@ -243,7 +243,7 @@ public final class GmMarkupGameTests {
     }
 
     /**
-     * E0.7: on a by-effect world a tp button is the clicker's own request, decided by effect (kind {@code self.move} at
+     * On a by-effect world a tp button is the clicker's own request, decided by effect (kind {@code self.move} at
      * the role's level), not run at vanilla's tp level for anyone. On {@code public} a guest lacks self.move and stays;
      * a builder holds it and goes. On {@code survival-friends} a member holds it.
      */
@@ -304,7 +304,7 @@ public final class GmMarkupGameTests {
     }
 
     /**
-     * C6 buttons, E2.15's one lever generalized: a delivery's button is a call deferred to a click
+     * A delivery's button is a call deferred to a click
      * ({@code {tool: "command", args: {commands: [...]}}} is a command button), run through Dispatch as the clicker's
      * own request and decided by the table: on survival-friends {@code gamemode creative @s} (self.creative) is refused
      * for a member and runs for a builder. It is never more than its sender could do: the same button sent unasked by an
@@ -347,7 +347,7 @@ public final class GmMarkupGameTests {
                     && clicks.get(0).getAsJsonObject().get("agent").getAsString().equals("gm"), "the click is the member's line, for gm: " + clicks);
             click(h, builder, fromMember);
             check(builder.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.SURVIVAL, "a button is never more than its sender could do");
-            // It runs nothing; the click is on the clicker's stream with why it was refused (06.12 B10), never as one that ran.
+            // It runs nothing; the click is on the clicker's stream with why it was refused, never as one that ran.
             var refusedClicks = gm.streams().read(java.util.List.of("player/run-builder"), after, 10, 0, ua.zentix.almighty.stream.Streams.ALL)
                     .getAsJsonArray("events");
             check(refusedClicks.size() == 1 && refusedClicks.get(0).getAsJsonObject().has("refused")
@@ -357,7 +357,7 @@ public final class GmMarkupGameTests {
             var bobs = gm.audit().recent(1, e -> e.get("method").getAsString().equals("command"));
             check(bobs.get(0).getAsJsonObject().get("requester").getAsString().equals(builderId.toString()), "journaled as the clicker's request: " + bobs);
             // What the sender's own call would be refused for refuses the click too: a command block (content limits),
-            // even when someone who could place one clicks (review of E2.15).
+            // even when someone who could place one clicks.
             net.minecraft.core.BlockPos cb = h.absolutePos(new net.minecraft.core.BlockPos(2, 2, 2));
             gm.dispatch().invoke(low, "say", params("{\"deliveries\": [{\"to\": \"to/run-builder\", \"text\": \"Block?\", \"buttons\": [{\"label\": \"block\","
                     + " \"call\": {\"tool\": \"command\", \"args\": {\"commands\": [\"setblock " + cb.getX() + " " + cb.getY() + " " + cb.getZ()

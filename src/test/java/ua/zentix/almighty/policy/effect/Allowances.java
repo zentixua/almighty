@@ -26,14 +26,14 @@ public final class Allowances {
         return of(profile, role, opLevel, ceiling, levelNeeded, Set.of());
     }
 
-    /** {@code granted}: effect kinds the owner gave to this role by answering an ask (F10), as grant rows. */
+    /** {@code granted}: effect kinds the owner gave to this role by answering an ask, as grant rows. */
     public static Decide.Allowance of(Profiles.Profile profile, Role role, int opLevel, Role ceiling, int levelNeeded,
                                              Set<String> granted) {
         return of(profile, role, opLevel, ceiling, levelNeeded, granted, null);
     }
 
     /**
-     * The same for a requesting {@code player} (null: nobody asked), whose permission plugin values are rows (F15): one
+     * The same for a requesting {@code player} (null: nobody asked), whose permission plugin values are rows: one
      * table of {@code profile} and {@code granted} compiled for this call (the server's own is {@code EffectDecisions.allowance}).
      */
     public static Decide.Allowance of(Profiles.Profile profile, Role role, int opLevel, Role ceiling, int levelNeeded, Set<String> granted,

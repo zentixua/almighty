@@ -20,7 +20,7 @@ import static ua.zentix.almighty.policy.Profiles.ROLES;
 import static ua.zentix.almighty.policy.Profiles.keys;
 
 /**
- * Setup by conversation (feedback F16, design 9.1): the profile the owner chose, for the server
+ * Setup by conversation: the profile the owner chose, for the server
  * ({@code config/almighty/world.toml}, which every world starts with) or for one world ({@code <world>/almighty/world.toml},
  * which wins there), the
  * template a fresh world's facts suggest, and the server-rendered summary of what a profile change grants, which
@@ -31,7 +31,7 @@ public final class Setup {
     private Setup() {}
 
     /**
-     * One {@code world.toml} (feedback F16): the profile it names (null: none, the other level decides); whether
+     * One {@code world.toml}: the profile it names (null: none, the other level decides); whether
      * setup by conversation is still open (a fresh world of a server without a choice starts with the template its
      * facts suggest and {@code setup = "pending"} until the owner has answered or applied one); whether the LAN host
      * was asked about guests.
@@ -114,7 +114,7 @@ public final class Setup {
         }
     }
 
-    /** Writes world.toml through its level's document store (E4.2): validated, atomic, the old text kept in history. */
+    /** Writes world.toml through its level's document store: validated, atomic, the old text kept in history. */
     public static void write(Path worldToml, World w) throws IOException {
         try {
             store(worldToml).write(worldToml.getFileName().toString(), w.render());
@@ -141,7 +141,7 @@ public final class Setup {
     }
 
     /**
-     * The template a fresh world's facts suggest (design 9.1) while the owner has not answered: singleplayer for a
+     * The template a fresh world's facts suggest while the owner has not answered: singleplayer for a
      * world played alone; public above 30 slots or without a whitelist; else creative-friends in creative and
      * survival-friends otherwise. The owner's two sentences replace it.
      */
@@ -154,7 +154,7 @@ public final class Setup {
     /**
      * What the new profile lets people do that the old did not, in plain words, one line per role; null when it only
      * restricts (then it applies at once). Rendered by the server from the parsed profiles: the agent's words never
-     * reach it (design 9.1, {@code SetupSummaryTest}).
+     * reach it ({@code SetupSummaryTest}).
      */
     public static String grants(Profiles.Profile old, Profiles.Profile neu) {
         List<String> out = new ArrayList<>();
@@ -176,7 +176,7 @@ public final class Setup {
         for (var e : old.limits().entrySet()) {
             if (!neu.limits().containsKey(e.getKey())) out.add("Limit " + e.getKey() + ": " + e.getValue() + " → none");
         }
-        // G32 (principle 5): what undo cannot restore no longer waits for the owner's word.
+        // What undo cannot restore no longer waits for the owner's word.
         if (old.ownerDecidesUnrestorable() && !neu.ownerDecidesUnrestorable()) {
             out.add("What undo cannot restore (hurting players, world rules) runs without asking the owner first");
         }

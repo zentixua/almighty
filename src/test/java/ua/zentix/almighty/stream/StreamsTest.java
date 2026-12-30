@@ -37,7 +37,7 @@ class StreamsTest {
         return out;
     }
 
-    /** C3: one global seq across every stream; the mod stamps seq, time, stream and source, and a caller cannot forge them. */
+    /** One global seq across every stream; the mod stamps seq, time, stream and source, and a caller cannot forge them. */
     @Test
     void oneSeqAndStampedFields() throws Exception {
         Streams s = memory(100, Long.MAX_VALUE);
@@ -344,7 +344,7 @@ class StreamsTest {
         bare.stop();
     }
 
-    /** Review of WP1: a seq file ahead of the log keeps numbering and keeps every event the log holds. */
+    /** A seq file ahead of the log keeps numbering and keeps every event the log holds. */
     @Test
     void seqAheadKeepsHistory(@TempDir Path dir) throws Exception {
         Streams s = new Streams(dir, () -> new Streams.Retention(100, Long.MAX_VALUE), now::get);
@@ -365,7 +365,7 @@ class StreamsTest {
         third.stop();
     }
 
-    /** Review of WP1: a torn last line (a crash mid-write) is cut before the segment is appended to; nothing else is lost. */
+    /** A torn last line (a crash mid-write) is cut before the segment is appended to; nothing else is lost. */
     @Test
     void aTornLastLineIsCut(@TempDir Path dir) throws Exception {
         Streams s = new Streams(dir, () -> new Streams.Retention(100, Long.MAX_VALUE), now::get);
@@ -388,7 +388,7 @@ class StreamsTest {
         third.stop();
     }
 
-    /** Review of WP1: a reader's view runs outside the lock: an append never waits on a slow reader. */
+    /** A reader's view runs outside the lock: an append never waits on a slow reader. */
     @Test
     void appendsNeverWaitOnAReader() throws Exception {
         Streams s = memory(100, Long.MAX_VALUE);

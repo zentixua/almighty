@@ -24,7 +24,7 @@ class ConnectionCheckTest {
         assertEquals("floodgate", c.get("bedrock").getAsString());
         assertEquals("Open Parties and Claims", c.getAsJsonArray("claims").get(0).getAsString());
         assertEquals(0, c.getAsJsonArray("problems").size(), c.toString());
-        // F15: with a plugin, lines to set roles, levels and kinds there; placeholders, never a runnable grant.
+        // With a plugin, lines to set roles, levels and kinds there; placeholders, never a runnable grant.
         String lines = c.getAsJsonArray("permission_setup").toString();
         assertTrue(lines.contains("almighty.role") && lines.contains("almighty.max_level") && lines.contains("almighty.kind.") && lines.contains("<group>"), lines);
     }

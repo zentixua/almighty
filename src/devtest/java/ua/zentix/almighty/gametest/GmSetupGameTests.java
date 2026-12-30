@@ -31,7 +31,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
- * Setup by conversation (feedback F16) on the live server: the approve reply and every request carry the setup hint
+ * Setup by conversation on the live server: the approve reply and every request carry the setup hint
  * until the owner answers; a profile that grants waits for the owner's click on the server's own summary (twice on a
  * server that verifies nobody), one that narrows and the house norms apply at once; a single-player host is the
  * owner and is asked nothing; a LAN world asks its host once, at the first guest.
@@ -230,7 +230,7 @@ public final class GmSetupGameTests {
             JsonObject r = gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"norms.md\",\"text\":\"Survival with three friends, small pranks are fine.\",\"for\":\"%s\"}", t))
                     .join().getAsJsonObject();
             check(gm.norms().text().startsWith("Survival with three friends"), "norms at once: " + gm.norms().text());
-            // G45: norms choose no rights, so setup stays open and the answer says the profile is still to choose.
+            // Norms choose no rights, so setup stays open and the answer says the profile is still to choose.
             check(gm.setup().pending() != null && r.has("setup") && r.get("setup").getAsString().contains("world.toml"), "setup still open after norms: " + r);
             check(profileOnDisk(gm).equals("survival-friends"), "the profile stays");
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"survival-friends\\\"\",\"for\":\"%s\"}", t)).join();

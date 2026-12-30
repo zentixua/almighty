@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Lead's N2: "away" and "paused" are limited separately, so a pause right after an away notice is still told. */
+/** "away" and "paused" are limited separately, so a pause right after an away notice is still told. */
 class NoticesTest {
     @Test
     void anEarlierAwayNeverHidesAPause() {

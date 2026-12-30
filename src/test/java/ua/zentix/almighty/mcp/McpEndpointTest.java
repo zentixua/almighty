@@ -117,7 +117,7 @@ class McpEndpointTest {
                 "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}").statusCode());
     }
 
-    /** VISION V21: the worker for the call rate, from ?worker= or the header; a malformed one is refused. */
+    /** The worker for the call rate, from ?worker= or the header; a malformed one is refused. */
     @Test
     void urlOrHeaderNamesTheWorker() throws Exception {
         String call = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"status\",\"arguments\":{}}}";

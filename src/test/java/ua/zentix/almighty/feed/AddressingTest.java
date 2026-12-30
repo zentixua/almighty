@@ -48,7 +48,7 @@ class AddressingTest {
         assertNull(a.chat(sam, "пока", false), "leaving ends it");
     }
 
-    /** E2.8: the window is the owner's default ([defaults] conversation_seconds). */
+    /** The window is the owner's default ([defaults] conversation_seconds). */
     @Test
     void conversationWindowIsTheOwnersDefault() throws Exception {
         ua.zentix.almighty.policy.Policies p = ua.zentix.almighty.policy.Policies.of(ua.zentix.almighty.policy.Policy.defaults());
@@ -65,8 +65,8 @@ class AddressingTest {
     }
 
     /**
-     * E7.3: any agent's own words call the game master; which agent or mind takes the line is the rules' (gm-sessions
-     * WP4: claims and the owner's default route), not the addressing's. An exact name or a typo of a typo-tolerant one.
+     * Any agent's own words call the game master; which agent or mind takes the line is the rules' (claims
+     * and the owner's default route), not the addressing's. An exact name or a typo of a typo-tolerant one.
      */
     @Test
     void anyAgentsNameCallsTheGameMaster() {
@@ -95,7 +95,7 @@ class AddressingTest {
         assertTrue(a.asked.allow(sam, 20), "the window slides");
     }
 
-    /** G37: a conversation line over its own, larger limit tells the player when to try again, from its own counter. */
+    /** A conversation line over its own, larger limit tells the player when to try again, from its own counter. */
     @Test
     void implicitLimitSaysWhenItFrees() {
         for (int i = 0; i < 5; i++) assertTrue(a.implicit.allow(sam, 5));

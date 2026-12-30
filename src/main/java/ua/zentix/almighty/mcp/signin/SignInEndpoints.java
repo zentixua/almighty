@@ -219,7 +219,7 @@ public final class SignInEndpoints implements HttpHandler {
                 + "<pre class=\"notranslate\" translate=\"no\">/almighty approve " + p.code() + "</pre>"
                 + "<p class=\"small\">Only the person running the server can do this. To refuse: <code class=\"notranslate\" translate=\"no\">/almighty deny " + p.code()
                 + "</code>. The code expires in 10 minutes.</p>"
-                // G29 (VISION Limits): the app's own tools are its owner's choice, said where an agent is connected.
+                // The app's own tools are its owner's choice, said where an agent is connected.
                 + "<p class=\"small\">Almighty decides only what the app does in the game. The app's own tools (shell, files, web)"
                 + " are the app's and its machine's to decide, and the server's journal cannot undo them: see"
                 + " <a rel=\"noreferrer\" href=\"" + ua.zentix.almighty.Docs.url("admin/safety.md#your-apps-own-tools", null) + "\">your app's own tools</a>.</p>"

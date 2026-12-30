@@ -155,7 +155,7 @@ class BuildPlanTest {
         assertThrows(RpcException.class, () -> plan("[{\"op\":\"layers\",\"origin\":[0,0,0],\"palette\":{\"ab\":\"x\"},\"layers\":[]}]"));
     }
 
-    /** G117: what the plan finally places at a position, the last operation winning, without walking it. */
+    /** What the plan finally places at a position, the last operation winning, without walking it. */
     @org.junit.jupiter.api.Test
     void finalAtIsTheLastOperationThere() throws RpcException {
         BuildPlan<String> p = plan("[{\"op\":\"fill\",\"from\":[0,0,0],\"to\":[4,4,4],\"block\":\"stone\"},"

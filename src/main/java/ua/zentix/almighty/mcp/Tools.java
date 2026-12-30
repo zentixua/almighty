@@ -22,7 +22,7 @@ import java.util.Set;
  * {@code assets/almighty/mcp/tools.json}, the one source for every harness; and
  * how each tool call becomes one bridge method call, with the argument checks the Python adapter made (the bridge
  * would name {@code from}/{@code to} instead of {@code start}/{@code end} and silently ignore extra parameters).
- * The 15 tools of the gm-sessions surface (S6): nine world tools and the six mechanisms. Methods no tool reaches stay
+ * The 15 tools of the surface: nine world tools and the six mechanisms. Methods no tool reaches stay
  * on {@code /rpc} for the owner's CLI ({@code changes}, {@code undo {change}}, {@code audit}, {@code players},
  * {@code ships}, {@code pending}); a few levers live under {@code file} paths ({@link #fileLever}).
  */
@@ -317,7 +317,7 @@ public final class Tools {
             case "scope" -> scope(a);
             case "mind" -> mind(a);
             case "file" -> {
-                // WP5: one tool over the file tree; each action takes only its own arguments.
+                // One tool over the file tree; each action takes only its own arguments.
                 String action = a.action(FILE);
                 if (!action.equals("list") && !action.equals("search")) a.need("path");
                 if (action.equals("write") || action.equals("append")) a.need("text");
@@ -512,7 +512,7 @@ public final class Tools {
         return call("scope." + action, "name", a.get("name"), "select", a.get("select"), "budget_usd", a.get("budget_usd"));
     }
 
-    /** {@code mind}: open, set, close or list minds (gm-sessions WP3); each action takes only its own arguments. */
+    /** {@code mind}: open, set, close or list minds; each action takes only its own arguments. */
     private static Call mind(A a) throws ToolError {
         String action = a.action(MIND);
         if (action.equals("list")) return call("minds");
@@ -521,7 +521,7 @@ public final class Tools {
         return a.pass("mind." + action, MIND.get(action));
     }
 
-    /** The {@code file} paths that are levers of their own method, not files of the tree (gm-sessions WP7). */
+    /** The {@code file} paths that are levers of their own method, not files of the tree. */
     static final String PACKS = "packs/", ROLES = "rights/roles/", LIFTS = "rights/lifts/", CLIENT = "client/";
 
     /**

@@ -75,7 +75,7 @@ public final class ReceiptSender {
         List<Long> changes = new ArrayList<>();
         for (var c : done.calls()) {
             JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
-            // G85: an undo call of the request is no member: its target already is not (undone), and reverting it would
+            // An undo call of the request is no member: its target already is not (undone), and reverting it would
             // redo the target (a redo is the owner's).
             if (meta != null && !meta.has("open") && !meta.has("undone_by") && !Journal.isUndo(meta)
                     && done.player().toString().equals(JsonFields.string(meta, "requester"))) {
@@ -84,7 +84,7 @@ public final class ReceiptSender {
             }
         }
         // [Undo] (and /gm undo) reverts the whole request, newest change first, not just the last call's change.
-        // In the journal's index, so after a restart too (E3.11).
+        // In the journal's index, so after a restart too.
         journal.group(changes);
         return undoable;
     }
@@ -121,7 +121,7 @@ public final class ReceiptSender {
         Journal journal = gm.journal();
         ServerPlayer p = Logins.player(gm.server(), done.player());
         if (p == null) {
-            // G87: the player left: the request's [Undo] group is recorded all the same (so /gm undo reverts all of it),
+            // The player left: the request's [Undo] group is recorded all the same (so /gm undo reverts all of it),
             // and the receipt waits for their next join.
             group(done);
             String summary = null;
@@ -146,7 +146,7 @@ public final class ReceiptSender {
         for (var c : done.calls()) if (summary == null) summary = Summary.of(c.params());
         // A command call's facts were described from the effects it was decided on (read with the requester's own source).
         var facts = Facts.of(lead.method(), lead.params(), gm.effectDecisions().decided().facts(lead.change()));
-        // A change of it that is not fully undoable (truncated, failed: E0.11) is said beside [Undo].
+        // A change of it that is not fully undoable (truncated, failed) is said beside [Undo].
         boolean partial = false;
         for (var c : done.calls()) {
             JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;

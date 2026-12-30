@@ -14,14 +14,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Policy and norms edits by asking (feedback F11): the house norms keep every earlier text, and undo walks back one
+ * Policy and norms edits by asking: the house norms keep every earlier text, and undo walks back one
  * step at a time, keeping what it undid; a norms write never changes a right.
  */
 class PolicyEditsTest {
     @TempDir
     Path tmp;
 
-    /** G72: an agent answering to more names, or changing its display name, is a grant the owner approves. */
+    /** An agent answering to more names, or changing its display name, is a grant the owner approves. */
     @Test
     void namesAreAGrant() throws Exception {
         Policy old = Policy.parse("preset = \"friends\"\n[agents.chaos]\nnames = [\"chaos\"]\n");

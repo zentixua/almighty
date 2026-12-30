@@ -115,15 +115,15 @@ public final class AlmightyCommand {
         // Owner subcommands need permission level 4 (the console, level-4 operators); whoami is for everyone.
         LiteralArgumentBuilder<CommandSourceStack> root = literal("almighty");
         root.then(literal("whoami").executes(c -> whoami(c.getSource())));
-        // E4.4: Almighty's documents to another server, without secrets (documents/Portable).
+        // Almighty's documents to another server, without secrets (documents/Portable).
         root.then(trueOwner("export").executes(run((gm, s, c) -> export(gm, s))));
         root.then(trueOwner("import").then(argument("file", StringArgumentType.greedyString())
                 .executes(run((gm, s, c) -> importFrom(gm, s, getString(c, "file").trim())))));
-        // Answers to confirmations: anyone may type them; the server checks who may decide (plan 4.8).
+        // Answers to confirmations: anyone may type them; the server checks who may decide.
         root.then(literal("confirm").then(word("nonce").executes(run((gm, s, c) -> PolicyCommands.decide(gm, s, getString(c, "nonce"), true)))));
         root.then(literal("deny").then(word("nonce").executes(run((gm, s, c) -> PolicyCommands.decide(gm, s, getString(c, "nonce"), false)))));
         root.then(literal("inbox").executes(run((gm, s, c) -> PolicyCommands.inbox(gm, s))));
-        // F10: an owner's answer to an ask that also gives the right to the requester's role (the server checks it is an owner).
+        // An owner's answer to an ask that also gives the right to the requester's role (the server checks it is an owner).
         root.then(literal("grant").then(word("nonce")
                 .then(literal("tonight").executes(run((gm, s, c) -> PolicyCommands.grant(gm, s, getString(c, "nonce"), false))))
                 .then(literal("always").executes(run((gm, s, c) -> PolicyCommands.grant(gm, s, getString(c, "nonce"), true))))));
@@ -143,14 +143,14 @@ public final class AlmightyCommand {
                 .then(literal("add").then(word("player").executes(run((gm, s, c) -> PolicyCommands.owners(gm, s, getString(c, "player"), true)))))
                 .then(literal("remove").then(word("player").executes(run((gm, s, c) -> PolicyCommands.owners(gm, s, getString(c, "player"), false))))));
         root.then(literal("undo").then(argument("change", integer(1)).executes(c -> UndoCommands.undo(c.getSource(), getInteger(c, "change")))));
-        // Hard rule 2 at incident scale (E0.10): everything an agent (or every agent: "all") did since a time.
+        // Hard rule 2 at incident scale: everything an agent (or every agent: "all") did since a time.
         // The time is a duration (30m, 1h30m) or a time of day: 12.30, or "12:30" in quotes (a word cannot hold a colon).
         root.then(literal("undo").then(stopper("since").then(argument("time", StringArgumentType.string())
                 .executes(run((gm, s, c) -> UndoCommands.undoSince(gm, s, getString(c, "time"), null, false)))
                 .then(literal("force").executes(run((gm, s, c) -> UndoCommands.undoSince(gm, s, getString(c, "time"), null, true))))
                 .then(agent().executes(run((gm, s, c) -> UndoCommands.undoSince(gm, s, getString(c, "time"), getString(c, "name"), false)))
                         .then(literal("force").executes(run((gm, s, c) -> UndoCommands.undoSince(gm, s, getString(c, "time"), getString(c, "name"), true))))))));
-        // A victim's restore of their part of a change (F7): anyone may type it; the server checks it touched them.
+        // A victim's restore of their part of a change: anyone may type it; the server checks it touched them.
         root.then(literal("restore").then(argument("change", integer(1)).executes(c -> Restore.run(c.getSource(), getInteger(c, "change")))));
         root.then(owner("agents").executes(c -> agents(c.getSource())));
         root.then(trueOwner("agent")
@@ -163,20 +163,20 @@ public final class AlmightyCommand {
         root.then(trueOwner("policy").then(literal("undo").executes(run((gm, s, c) -> PolicyCommands.policyUndo(gm, s)))));
         root.then(trueOwner("revoke").then(agent().executes(c -> change(c, "revoke"))));
         root.then(owner("reload").executes(run((gm, s, c) -> reload(gm, s))));
-        // E2.13: the rights table's rows that apply to a player, a role or an agent, with their sources.
+        // The rights table's rows that apply to a player, a role or an agent, with their sources.
         root.then(owner("rights").executes(run((gm, s, c) -> rights(gm, s, ofAgent(gm, GmConfig.FEED_DEFAULT_AGENT.get()), null)))
                 .then(literal("player").then(rights(argument("player", EntityArgument.player()), (gm, c) -> ofPlayer(gm, EntityArgument.getPlayer(c, "player")))))
                 .then(literal("role").then(rights(word("role"), (gm, c) -> ofRole(getString(c, "role")))))
                 .then(literal("agent").then(rights(agent(), (gm, c) -> ofAgent(gm, getString(c, "name"))))));
-        // Feedback F4: what a command would do and how it is decided (one path, E1.6).
+        // What a command would do and how it is decided (one path).
         root.then(owner("check")
-                // E6.4: what a game master's datapack defines, by kind (classified from its document).
+                // What a game master's datapack defines, by kind (classified from its document).
                 .then(literal("pack").then(word("name").executes(c -> checkPack(c.getSource(), getString(c, "name")))))
                 .then(argument("player", EntityArgument.player()).then(argument("command", StringArgumentType.greedyString())
                         .executes(c -> check(c.getSource(), EntityArgument.getPlayer(c, "player"), getString(c, "command"))))));
         root.then(eachAgent(stopper("pause"), (gm, s, agent) -> pause(gm, s, agent, true)));
         root.then(eachAgent(stopper("resume"), (gm, s, agent) -> pause(gm, s, agent, false)));
-        // Hard rule 2 (E0.9): stop everything the GM does, or one agent; cancel a job or every job.
+        // Hard rule 2: stop everything the GM does, or one agent; cancel a job or every job.
         root.then(eachAgent(stopper("stop"), AlmightyCommand::stop));
         root.then(stopper("cancel").then(literal("all").executes(run((gm, s, c) -> UndoCommands.cancel(gm, s, -1))))
                 .then(argument("job", LongArgumentType.longArg(1)).executes(run((gm, s, c) -> UndoCommands.cancel(gm, s, LongArgumentType.getLong(c, "job"))))));
@@ -184,9 +184,9 @@ public final class AlmightyCommand {
                 .then(argument("count", integer(1, 100)).executes(run((gm, s, c) -> log(gm, s, null, getInteger(c, "count")))))
                 .then(word("who").suggests(AGENTS).executes(run((gm, s, c) -> log(gm, s, getString(c, "who"), 10)))
                         .then(argument("count", integer(1, 100)).executes(run((gm, s, c) -> log(gm, s, getString(c, "who"), getInteger(c, "count")))))));
-        // gm-sessions WP3: the minds the GM host runs, who opened them, what they hold and spent.
+        // The minds the GM host runs, who opened them, what they hold and spent.
         root.then(owner("minds").executes(run((gm, s, c) -> minds(gm, s))));
-        // F12: what the GM's players met in the last hours (questions, refusals, messages not passed on, latencies).
+        // What the GM's players met in the last hours (questions, refusals, messages not passed on, latencies).
         root.then(owner("friction").executes(run((gm, s, c) -> friction(gm, s, 24)))
                 .then(argument("hours", integer(1, 24)).executes(run((gm, s, c) -> friction(gm, s, getInteger(c, "hours"))))));
         CommandTree.register(dispatcher, root);
@@ -246,7 +246,7 @@ public final class AlmightyCommand {
         return lines.size();
     }
 
-    /** {@code /almighty check pack <name>} (E6.4): every kind the pack's files define, and what runs on its own. */
+    /** {@code /almighty check pack <name>}: every kind the pack's files define, and what runs on its own. */
     public static int checkPack(CommandSourceStack source, String name) {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) {
@@ -275,7 +275,7 @@ public final class AlmightyCommand {
     }
 
     /**
-     * {@code /almighty check <player> <command>} (feedback F4): the command's effect as the server reads it (path, kind,
+     * {@code /almighty check <player> <command>}: the command's effect as the server reads it (path, kind,
      * whom, what it takes) and the answer in the world's own profile every layer of the
      * decision with the deciding one named, and whether the owner's confirm_first or ask_admin lists it. Nothing runs. Public for GameTest.
      */
@@ -294,7 +294,7 @@ public final class AlmightyCommand {
         CommandSourceStack as = Mc.withLevel(player.createCommandSourceStack(), runLevel);
         var effects = gm.effects();
         var lines = effects.parse(as, List.of(command));
-        // E2.6: content kinds are decided by the allowance (a row lifts them), as the call would be.
+        // Content kinds are decided by the allowance (a row lifts them), as the call would be.
         List<Effect> list = effects.read(lines, player.getUUID());
         int needed = effects.levelNeeded(lines);
         gm.profile();
@@ -306,7 +306,7 @@ public final class AlmightyCommand {
         source.sendSuccess(() -> Component.literal("Decided (" + profile.name() + ", " + role.id() + "): " + decision.outcome().id()
                 + (decision.reason() == null ? " at level " + decision.level() : " — " + decision.layer() + ": " + decision.reason())), false);
         for (String t : decision.trace()) source.sendSuccess(() -> Component.literal("  " + t), false);
-        // The rights table's row behind each kind (E2.2): the requester's and the ceiling's deciding row by its source.
+        // The rights table's row behind each kind: the requester's and the ceiling's deciding row by its source.
         Set<String> kinds = new java.util.LinkedHashSet<>();
         for (var e : list) if (e.parsed()) kinds.addAll(e.kinds());
         for (String t : gm.rights().table(profile).trace(subject, kinds, null, gm.rights().now())) {
@@ -355,7 +355,7 @@ public final class AlmightyCommand {
     }
 
     /**
-     * {@code /almighty rights [player <p> | role <r> | agent <a>] [kind]} (E2.13): the compiled rows that apply, one line
+     * {@code /almighty rights [player <p> | role <r> | agent <a>] [kind]}: the compiled rows that apply, one line
      * each with its source and until ({@code RightsView}). Without a subject: the default agent.
      */
     private static int rights(GmServer gm, CommandSourceStack source, Whose whose, String kind) {
@@ -376,14 +376,14 @@ public final class AlmightyCommand {
     }
 
     /**
-     * Stopping and undoing the GM (principle 2, G61: the owner can always stop the GM and undo its work): permission
+     * Stopping and undoing the GM (the owner can always stop the GM and undo its work): permission
      * level 4, or a verified owner from policy.toml typing it in game, op or not.
      */
     private static LiteralArgumentBuilder<CommandSourceStack> stopper(String name) {
         return literal(name).requires(CommandTree.asks(0, s -> Mc.has(s, 4) || isPolicyOwner(s)));
     }
 
-    /** A verified owner from policy.toml typing it in game, whatever their op level (G61). */
+    /** A verified owner from policy.toml typing it in game, whatever their op level. */
     public static boolean isPolicyOwner(CommandSourceStack s) {
         ServerPlayer typist = Mc.typedBy(s);
         return typist != null && Identity.verified(typist.getUUID())
@@ -554,7 +554,7 @@ public final class AlmightyCommand {
         return server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("almighty");
     }
 
-    /** Export and import read and write many files: off the server thread, the answer back on it (E4.4 review). */
+    /** Export and import read and write many files: off the server thread, the answer back on it. */
     private static void offThread(CommandSourceStack source, java.util.function.Supplier<Component> work, boolean[] ok) {
         var server = source.getServer();
         java.util.concurrent.CompletableFuture.supplyAsync(work::get).whenComplete((line, e) -> server.execute(() -> {
@@ -647,7 +647,7 @@ public final class AlmightyCommand {
 
     /**
      * An audit time (UTC, ISO) as the owner reads it: HH:mm:ss in the policy's timezone, which is the server JVM's
-     * zone when unset (lead's F11: the log showed UTC).
+     * zone when unset (the log showed UTC).
      */
     static String clock(String iso, java.time.ZoneId zone) {
         try {
@@ -676,7 +676,7 @@ public final class AlmightyCommand {
                         .withUnderlined(true)))
                 .append(Component.literal((verified ? ", verified" : ", not verified (offline UUID)") + ", role " + role));
         source.sendSuccess(() -> line, false);
-        // E10.1: what concerns this player in the rights table, with each row's source, and the claim they stand in.
+        // What concerns this player in the rights table, with each row's source, and the claim they stand in.
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) return 1;
         String lang = GmMessages.language(p);
@@ -686,7 +686,7 @@ public final class AlmightyCommand {
                     words + " (" + r[1] + ")", r[2], r[3]);
             source.sendSuccess(() -> c, false);
         }
-        // G22 (principle 7): the rules that can stop what a player does, with whose they are.
+        // The rules that can stop what a player does, with whose they are.
         for (String[] r : gm.rules().cancelling()) {
             Component c = GmMessages.get("almighty.whoami.rule", lang, r[0], r[1], r[2]);
             source.sendSuccess(() -> c, false);
@@ -699,7 +699,7 @@ public final class AlmightyCommand {
         return 1;
     }
 
-    /** A list for one chat line (G79: undo since may reach thousands of changes): its size and the first ten. */
+    /** A list for one chat line (undo since may reach thousands of changes): its size and the first ten. */
     static String few(JsonElement list) {
         if (!(list instanceof JsonArray a) || a.size() <= 10) return String.valueOf(list);
         JsonArray head = new JsonArray();

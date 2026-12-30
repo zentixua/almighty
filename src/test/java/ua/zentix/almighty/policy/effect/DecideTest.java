@@ -19,14 +19,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Rights by effect (feedback F5), the whole table: every kind × every role × the friends and public templates as
- * shipped, against design 2.2 written out here. A change to a template or to {@link Decide} that moves one cell fails
+ * Rights by effect, the whole table: every kind × every role × the friends and public templates as
+ * shipped, against the design written out here. A change to a template or to {@link Decide} that moves one cell fails
  * with the cell named.
  */
 class DecideTest {
     static final List<String> GUEST = List.of("read", "chat.reply");
 
-    /** Design 2.2, cumulative per role (owner: every kind). */
+    /** Cumulative per role (owner: every kind). */
     static final Map<String, List<List<String>>> TABLE = Map.of(
             "creative-friends", List.of(GUEST,
                     List.of("chat.all", "blocks", "self.move", "self.state", "self.creative", "self.items", "spawn", "world.shared",
@@ -118,7 +118,7 @@ class DecideTest {
     }
 
     /**
-     * 06.12 B4: a refusal of a call of several commands names the refused ones; a mod command that takes a batch to the
+     * A refusal of a call of several commands names the refused ones; a mod command that takes a batch to the
      * player's own level is named with the way out (its own call), so it does not hide the commands that would run.
      */
     @Test

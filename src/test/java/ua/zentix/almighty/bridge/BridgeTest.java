@@ -209,7 +209,7 @@ class BridgeTest {
     }
 
     /**
-     * VISION V21, E1: standing feed polls, as many as the poll lane holds and its queue on top, never delay a call that
+     * Standing feed polls, as many as the poll lane holds and its queue on top, never delay a call that
      * waits for a job: it has its own threads. The overflow of polls is refused 503 and counted in the poll lane only.
      */
     @Test
@@ -244,7 +244,7 @@ class BridgeTest {
     }
 
     /**
-     * E8.5: the owner sizes each lane (almighty-common.toml [bridge]); the queue stays bounded at the owner's size, and
+     * The owner sizes each lane (almighty-common.toml [bridge]); the queue stays bounded at the owner's size, and
      * the defaults are today's figures.
      */
     @Test
@@ -344,7 +344,7 @@ class BridgeTest {
         }
     }
 
-    /** Stability M8: stop() runs on the server thread at shutdown; queued long polls are answered, never run there. */
+    /** Stop() runs on the server thread at shutdown; queued long polls are answered, never run there. */
     @Test
     void stopAnswersQueuedRequestsWithoutRunningThem() throws Exception {
         List<CompletableFuture<HttpResponse<String>>> held = holds("hold", Lanes.Lane.POLL.threads + 4);

@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The rights table's regression gate (E2.1, from spike Q1; E2.2 the switch, E2.3 the old path deleted): every input
+ * The rights table's regression gate (against the way before it): every input
  * combination through the decisions as they were before the table ({@link BeforeTable}, frozen: the gate's nodes and
  * zones, the allowance + Decide for effect kinds, the charge for quotas and owner limits), through one compiled
  * {@link RightsTable}, and through the gate wired to the server's live table (the plugin read per player in both),
@@ -216,7 +216,7 @@ class RightsTableDiffTest {
         System.out.println(report);
         long total = diffs.values().stream().mapToInt(Integer::intValue).sum();
         assertEquals(576, intended, "the ceiling-grant cases: " + report);
-        // E2.2: the gate wired to the table differs from the gate before it in the same intended cases only.
+        // The gate wired to the table differs from the gate before it in the same intended cases only.
         assertEquals(576, gateIntended, "the wired gate's ceiling-grant cases: " + report);
         assertEquals(intended + gateIntended, total, "no difference but the ceiling-grant cases: " + report);
     }
@@ -235,7 +235,7 @@ class RightsTableDiffTest {
             Tickets tickets = new Tickets(clock::get);
             // The rights the oracle reads (a gate's own table is never asked by BeforeTable).
             Gate gate = new Gate(Policies.of(policy), tickets, n -> n.equals("Robo"));
-            // E2.2: the gate deciding with the live table (the plugin read per player through Nodes, as on a server).
+            // The gate deciding with the live table (the plugin read per player through Nodes, as on a server).
             Gate wired = new Gate(Policies.of(policy), tickets, n -> n.equals("Robo"));
             ua.zentix.almighty.policy.rights.LiveTable live = new ua.zentix.almighty.policy.rights.LiveTable(() -> policy, () -> null,
                     roles::kindGrants, Nodes.live(), clock::get);
@@ -294,7 +294,7 @@ class RightsTableDiffTest {
                     Profiles.Profile profile = template(prof);
                     RightsTable table = RightsCompiler.compile(policy, profile, roles.kindGrants(), Nodes.live());
                     Role effective = p == null ? policy.floor("gm") : Role.min(Nodes.role(p), ceiling);
-                    // E2.2: the allowance a command call runs with, before (Effects.allowance by profile, grants and plugin)
+                    // The allowance a command call runs with, before (Effects.allowance by profile, grants and plugin)
                     // and from the live table, compared whole.
                     Decide.Allowance before = p == null
                             ? BeforeTable.allowance(profile, effective, op(p), ceiling, 0, roles.effectKinds(effective))
@@ -367,7 +367,7 @@ class RightsTableDiffTest {
 
     long gateCases, allowanceCases, gateIntended;
 
-    /** The same six charges through the gate before E2.2 and the gate wired to the table (E2.2), each with its own quotas. */
+    /** The same six charges through the gate before the rights table and the gate wired to the table, each with its own quotas. */
     long charges(Policy policy, Gate wired, UUID p, Profiles.Profile profile, Scenario sc) {
         AtomicLong clock = new AtomicLong(2_000_000_000L);
         BeforeQuotas before = new BeforeQuotas(clock::get);

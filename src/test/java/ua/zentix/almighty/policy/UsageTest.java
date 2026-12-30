@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** F9: the owner's limits sum a player's requests over a sliding 10 minutes, apart from the hourly quotas. */
+/** The owner's limits sum a player's requests over a sliding 10 minutes, apart from the hourly quotas. */
 class UsageTest {
     private static Usage.Need need(String counter, long amount, long n, long windowMs) {
         return new Usage.Need(new RightsTable.HowMuch("rate", counter, n, windowMs), amount);

@@ -231,7 +231,7 @@ public final class CommandWalk {
     /**
      * "The same command with the same values", from the parse (#591): its literals and each argument's parsed value
      * (numbers, booleans, names as the game read them; the argument's own text for values without a plain form), so
-     * {@code time set 1000} and {@code /minecraft:time  set 1000} are one, and nothing is read as text. Null when vanilla
+     * {@code time set 1000} and {@code /minecraft:time set 1000} are one, and nothing is read as text. Null when vanilla
      * does not parse it whole.
      */
     public static String signature(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {

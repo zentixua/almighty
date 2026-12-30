@@ -448,7 +448,7 @@ public final class GmServer {
         journal.flush();
         inbox.tick(tick);
         status.tick(tick, jobs.active());
-        // Settled global changes answer before receipts are due (VISION V22).
+        // Settled global changes answer before receipts are due.
         globalChanges.tick();
         receiptSender.tick();
         decisions.tick(tick);
@@ -822,7 +822,7 @@ public final class GmServer {
     }
 
     /**
-     * {@code /almighty stop [agent]} (hard rule 2): pause that agent (or, null, every agent; kept across restarts),
+     * {@code /almighty stop [agent]}: pause that agent (or, null, every agent; kept across restarts),
      * then the same scope stop for each of its roots (every agent's: all but the owner's own, {@code agent:internal}):
      * its rules, jobs, bots and programs, prepared areas and buttons go in this tick, and the jobs' changes close so
      * {@code /almighty undo} can revert them. {@code resume} lifts the pause only. Server thread.

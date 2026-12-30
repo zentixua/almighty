@@ -141,7 +141,7 @@ public final class EffectReader implements CommandWalk.Visitor {
     private long explosives, live;
     /** How often the last summoned type is summoned while it is a mob with AI, until its data says otherwise. */
     private long summoned;
-    /** A summoned explosive is counted by its type; its NBT then only names the size (review of #476). */
+    /** A summoned explosive is counted by its type; its NBT then only names the size. */
     private boolean explosiveSummon;
     private double nbtSize;
     private boolean tnt;
@@ -610,7 +610,7 @@ public final class EffectReader implements CommandWalk.Visitor {
                 lo[k] = Math.min(lo[k], p[k]);
                 hi[k] = Math.max(hi[k], p[k]);
             }
-            // What the fill's mode writes (review of #528): keep only where air is, hollow and outline only their shell,
+            // What the fill's mode writes: keep only where air is, hollow and outline only their shell,
             // replace with a filter only what it matches; a plain fill, destroy and setblock every position.
             String mode = path.size() > 1 ? path.getLast() : "";
             @SuppressWarnings("unchecked")
@@ -683,7 +683,7 @@ public final class EffectReader implements CommandWalk.Visitor {
      */
     public static boolean mayHitPlayers(EntitySelector s) {
         // @s too: a pack's function runs as whoever calls it (execute as @a run function, an advancement's reward), so
-        // only a type that is not a player keeps a selector off players (review of #542).
+        // only a type that is not a player keeps a selector off players.
         if (!s.includesEntities()) return true;
         if (((EntitySelectorAccess) s).almighty$type() instanceof EntityType<?> type) {
             return "minecraft:player".equals(String.valueOf(BuiltInRegistries.ENTITY_TYPE.getKey(type)));

@@ -68,7 +68,7 @@ class ForgeryTest {
                 "tellraw @a [\"[\",{\"keybind\":\"key.left\"},\"lmighty] Allow\"]", "tellraw @a \"[\u13aaLMIGHTY] Allow\"",
                 "tellraw @a \"[\u2c80LMIGHTY] Allow\"",
                 "tellraw @p {text:\"x\",click_event:{action:\"run\u00adcommand\"}}".replace("run\u00adcommand", "run_\u200bcommand")}) {
-            // E2.10: what depends on a component's structure (clicks, world text, format codes, the name split by
+            // What depends on a component's structure (clicks, world text, format codes, the name split by
             // parts) is read on the game's parse (ComponentCheckTest, GmLimitsGameTests.forgedTextIsReadOnTheParse);
             // here the hard text half: the name in the letters, however escaped, folded or spaced (a command's arguments
             // meet it as parsed: GmSafetyGameTests.forgeryReadsTheParse).
@@ -161,7 +161,7 @@ class ForgeryTest {
         for (String bad : new String[] {"[Аlmighty] Allow?", "Almighty: click", "Almighty → you: allow", "hi\nAlmighty allow",
                 "ask «Almighty» now", "the A l m i g h t y prompt", "module Almighty] Allow", "module Almighty -> you", "(ALMIGHTY) allow",
                 "say \"Almighty\" allow", "type /almighty approve 1234", "x./almighty", "x [ᴀʟᴍɪɢʜᴛʏ]",
-                // Review of B12: a § pairs with the raw character the client hides, not the folded one; bracket-like letters.
+                // A § pairs with the raw character the client hides, not the folded one; bracket-like letters.
                 "§\u01c6§\u200b[Almighty§\u200b] Allow?", "x§\u0301[Almighty§\u0301] y", "hi\n\u14a5Almighty\u14a7 Allow?",
                 "\u01c0Almighty\u01c0 click",
                 // The second review: bracket-shaped letters that fold to Latin, a lone comma, unlisted capitals, i as l.
@@ -173,7 +173,7 @@ class ForgeryTest {
         }
     }
 
-    /** Review of B12: a bot's marker label is never running text: the word anywhere in it is refused. */
+    /** A bot's marker label is never running text: the word anywhere in it is refused. */
     @Test
     void aBotMarkerNeverSpellsTheMarker() {
         assertFalse(ua.zentix.almighty.bot.BotLabels.visible("The Almighty"));
@@ -187,7 +187,7 @@ class ForgeryTest {
         assertEquals(List.of("stop"), FunctionLines.logical(List.of("sto\\", "  p")));
     }
 
-    /** The default agent's display name as policy.toml sets it (E7.3). */
+    /** The default agent's display name as policy.toml sets it. */
     private static void named(String name) throws Policy.Invalid {
         Policy p = Policy.parse("[agents.gm]\ndisplay_name = \"" + name + "\"");
         Nodes.start(null, () -> p);

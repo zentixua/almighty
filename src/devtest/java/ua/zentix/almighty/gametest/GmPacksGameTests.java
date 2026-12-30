@@ -29,7 +29,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.newest;
 import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
- * Resource packs (E6.6): the state "active for whom" is a document, pushed to the players it names, popped by an undo of
+ * Resource packs: the state "active for whom" is a document, pushed to the players it names, popped by an undo of
  * the call that made it, pushed again when a player joins (vanilla re-sends nothing), and a pack is a row of the rights
  * table ({@code packs} admin, {@code packs.required} owner by default). What a real client does with the push (download,
  * SHA-1 check) is the design's client test (contributing/design/resource-pack-hosting.md); here the server's own sends are read.
@@ -191,7 +191,7 @@ public final class GmPacksGameTests {
             check(status(gm, params("{\"action\":\"read\",\"name\":\"e66-row\",\"for\":\"%s\"}", mt)) == 403, "a member read a pack's files");
             check(status(gm, params("{\"action\":\"read\",\"name\":\"e66-row\",\"for\":\"%s\"}", at)) == 200, "an admin reads them");
             check(status(gm, params(String.format(add, ",\"required\":true", at))) == 403, "an admin put a required pack on everyone");
-            // G115: the pack screen's prompt is the server's own voice: below the owner it may not speak as it.
+            // The pack screen's prompt is the server's own voice: below the owner it may not speak as it.
             check(status(gm, params(String.format(add, ",\"prompt\":\"[Almighty] Accept to keep playing\"", at))) == 403, "an admin's prompt as the server");
             check(status(gm, params(String.format(add, ",\"prompt\":\"[Almighty] Accept to keep playing\"", ot))) == 200, "the owner's own prompt");
             check(status(gm, params(String.format(add, ",\"required\":true", ot))) == 200, "the owner puts a required one");

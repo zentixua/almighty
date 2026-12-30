@@ -16,7 +16,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * Almighty's documents (ADR-7, VISION principle 6: settings keep their history and can be undone): small text files in
+ * Almighty's documents (settings keep their history and can be undone): small text files in
  * one root ({@code config/almighty/} or {@code <world>/almighty/}), written one way. A write is validated, compared and
  * swapped (a base hash, when the writer gives one), written atomically, and followed by the document's reloader; the
  * text it replaced is kept beside the document, in {@code <name>.history/} (the document's name without its
@@ -51,7 +51,7 @@ public final class DocumentStore {
      */
     public record Changed(String before, String after, String beforeSha, String afterSha, long start) {}
 
-    /** Told of every write and undo that changed a document (E4.3: the journal's file pointers), inside the store's lock. */
+    /** Told of every write and undo that changed a document (the journal's file pointers), inside the store's lock. */
     public interface Listener {
         void changed(DocumentStore store, String path, Changed change);
     }
@@ -226,7 +226,7 @@ public final class DocumentStore {
         return new Version(sha(text), text.length());
     }
 
-    /** Null when {@code text} passes the document's validator (none: any text), else why not (E4.4: checked before writing). */
+    /** Null when {@code text} passes the document's validator (none: any text), else why not (checked before writing). */
     public String validate(String path, String text) {
         Kind kind = kind(path);
         return kind == null || kind.validate == null ? null : kind.validate.apply(text);
@@ -394,7 +394,7 @@ public final class DocumentStore {
     }
 
     /**
-     * Removes a document and everything the store kept of it (VISION principle 6's exception: a person's right to be
+     * Removes a document and everything the store kept of it (a person's right to be
      * forgotten): the file, its history entries, its undone and kept texts and its last mark; the history
      * folder goes when nothing else (a same-named document of another extension) is left in it. No other copy exists:
      * the journal of every world names texts by hash and reads them here ({@link #kept}). False when there was nothing to remove.

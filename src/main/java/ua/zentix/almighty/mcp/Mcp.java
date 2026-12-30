@@ -120,7 +120,7 @@ public final class Mcp {
         server.execute(() -> {
             for (ServerPlayer player : ua.zentix.almighty.policy.Logins.players(server)) {
                 if (Mc.opLevel(server, player.getGameProfile()) >= 4) {
-                    // The server's own marked line (lead's P24), in the operator's language; the code is never in it.
+                    // The server's own marked line, in the operator's language; the code is never in it.
                     player.sendSystemMessage(ua.zentix.almighty.policy.Prompts.line("almighty.signin.notice",
                             ua.zentix.almighty.feed.GmMessages.language(player), p.client().name(), p.address()));
                 }

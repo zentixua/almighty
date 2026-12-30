@@ -4,7 +4,7 @@
 /** One live mind as `host.minds` lists it and an `open` item carries it. */
 export interface MindInfo {
   name: string;
-  /** The mind's own bearer token for `/mcp` (C1). Never logged. */
+  /** The mind's own bearer token for `/mcp`. Never logged. */
   token: string;
   brief: string;
   /** Any Claude Code model alias or id, passed to Claude Code as it is. Empty: Claude Code's default (no option). */
@@ -26,13 +26,13 @@ export interface MindInfo {
   allow?: Record<string, string>;
 }
 
-/** Who a delivery is from, stamped by the mod (C3 `source`). */
+/** Who a delivery is from, stamped by the mod (`source`). */
 export interface Source {
   kind: string;
   name?: string;
 }
 
-/** An effect already made for a delivery before a restart (C4 redelivery). */
+/** An effect already made for a delivery before a restart (a redelivery). */
 export interface Effect {
   summary: string;
 }

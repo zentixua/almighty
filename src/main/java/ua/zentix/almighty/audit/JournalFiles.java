@@ -42,7 +42,7 @@ public final class JournalFiles {
     private JournalFiles() {}
 
     /**
-     * A global setting a change set (record type 9, E3.2): its kind as the global lane names it, the fingerprint the
+     * A global setting a change set (record type 9): its kind as the global lane names it, the fingerprint the
      * change left, and the vanilla commands that restore the value before ({@code world/Globals}).
      */
     public record Global(String kind, String after, List<String> restore) {}
@@ -53,18 +53,18 @@ public final class JournalFiles {
      */
     public record Summoned(String dim, UUID id, int held, UUID at) {}
 
-    /** A block entity a change edited (a slot, {@code data merge block}): its data before the change's first edit (E3.3). */
+    /** A block entity a change edited (a slot, {@code data merge block}): its data before the change's first edit. */
     public record Edited(String dim, long pos, CompoundTag before, CompoundTag after) {}
 
     /**
      * A change read back for undo: positions with their states, in write order ({@code size} of them); the player
      * deltas ({@link PlayerSnapshot.Delta}, still encoded) and summoned entities, in record order. A block whose mod is
      * gone (its saved name no longer in the registry) is a null state in {@code before}/{@code after}; {@code missing}
-     * counts those positions by block name (hole 8, E0.10): the revert skips them as conflicts and reverts the rest.
+     * counts those positions by block name (hole 8): the revert skips them as conflicts and reverts the rest.
      * {@code contents}: per dimension, what its last build write at a position left in a container (a hash; positions it
-     * left empty are absent), for the revert's container rule (E3.1). {@code blockEntities}: block entities it edited
-     * without writing their block (E3.3), their data before; {@code globals}: the global settings it changed, in
-     * order (E3.2); {@code rules}: what it did to rules, in order ({@code rules/RuleUndo}).
+     * left empty are absent), for the revert's container rule. {@code blockEntities}: block entities it edited
+     * without writing their block, their data before; {@code globals}: the global settings it changed, in
+     * order; {@code rules}: what it did to rules, in order ({@code rules/RuleUndo}).
      */
     public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
                           List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing,

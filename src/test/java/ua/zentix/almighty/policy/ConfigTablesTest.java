@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-/** G15: the owner's rights, effect and profile tables written by {@code file} are read by their own readers first. */
+/** The owner's rights, effect and profile tables written by {@code file} are read by their own readers first. */
 class ConfigTablesTest {
     /** Game 07.12 (D): the owner's profile confirmation names them by their real name, so the re-run acts as them alone. */
     @Test

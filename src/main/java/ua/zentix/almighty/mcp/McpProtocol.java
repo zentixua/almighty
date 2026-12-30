@@ -173,7 +173,7 @@ public final class McpProtocol {
                 }
             }
             default -> {
-                // Resources and prompts are not used (plan 1.2): an unknown method.
+                // Resources and prompts are not used: an unknown method.
                 return done(id, modern, modern ? 404 : 200, error(id, METHOD_NOT_FOUND, "Method not found: " + method, null));
             }
         }

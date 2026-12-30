@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * Notes for the agent that mods and datapacks ship: {@code data/<namespace>/almighty/notes/<name>.md} in the server's
  * current data, id {@code <namespace>:<name>}, served read-only by {@code file} as {@code notes/<namespace>/<name>.md}
- * (WP5; {@link Knowledge#manual}). A mod describes its use without depending on Almighty (without the mod the file simply
+ * ({@link Knowledge#manual}). A mod describes its use without depending on Almighty (without the mod the file simply
  * stays in data). A datapack overrides a mod note at the same path, like any data resource; an empty file removes it.
  * Refreshed after {@code /reload}. What the game masters write themselves are files of their own tree.
  * A note may begin with Agent Skills frontmatter ({@code name}, {@code description}); without it the first line is

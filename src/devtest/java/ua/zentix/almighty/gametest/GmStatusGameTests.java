@@ -65,7 +65,7 @@ public final class GmStatusGameTests {
     }
 
     /**
-     * G85: build, undo it and build again in one request: the receipt's group holds the builds still standing, never
+     * Build, undo it and build again in one request: the receipt's group holds the builds still standing, never
      * the undo call, so [Undo] and /gm undo revert the request (an undo in the group would be refused as not the
      * player's own, or redo the first build).
      */
@@ -231,7 +231,7 @@ public final class GmStatusGameTests {
                     // The request's [Undo] covers both builds: /gm undo finds Alex's latest change, its request has two.
                     long newest = second.get().join().getAsJsonObject().get("change").getAsLong();
                     check(gm.receiptSender().requestChanges(newest).size() == 2, "the receipt's undo covers the request: " + gm.receiptSender().requestChanges(newest));
-                    // E3.11: after a restart the group comes from the journal's index (a journal reopened on its folder
+                    // After a restart the group comes from the journal's index (a journal reopened on its folder
                     // reads it), so [Undo] and /gm undo still revert the whole request.
                     java.util.List<Long> reopened = GmJournalGameTests.reopened(gm).groupOf(newest);
                     check(reopened != null && reopened.size() == 2, "the group in the reopened journal: " + reopened);
@@ -302,7 +302,7 @@ public final class GmStatusGameTests {
         h.startSequence().thenWaitUntil(() -> check(GmTickets.count(h.getLevel()) == 0, "leases of the stopped builds released")).thenSucceed();
     }
 
-    /** P3: the echo of a /gm line reaches the player before the "paused" notice; a paused agent shows no thinking line. */
+    /** The echo of a /gm line reaches the player before the "paused" notice; a paused agent shows no thinking line. */
     @GameTest(template = "floor", batch = "gm_status_echo")
     public static void echoComesBeforeTheNotice(GameTestHelper h) {
         GmServer gm = gm(h);
@@ -369,7 +369,7 @@ public final class GmStatusGameTests {
     }
 
     /**
-     * gm-sessions WP3 (V2, V4): a person's line goes to their companion mind; "thinking" holds while the host has it, far
+     * A person's line goes to their companion mind; "thinking" holds while the host has it, far
      * past the hold, and ends at the first say to them. A line no host takes ends with plain words, never silence.
      */
     @GameTest(template = "floor", batch = "gm_status_until_reply", timeoutTicks = 200)
@@ -411,7 +411,7 @@ public final class GmStatusGameTests {
                 .thenSucceed();
     }
 
-    /** gm-sessions WP3: "busy · #N" only while a hold keeps lines back (the host's limit, a spent budget), by its reason. */
+    /** "busy · #N" only while a hold keeps lines back (the host's limit, a spent budget), by its reason. */
     @GameTest(template = "floor", batch = "gm_status_queued", timeoutTicks = 200)
     public static void queuedOnlyAtLimit(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -470,7 +470,7 @@ public final class GmStatusGameTests {
     }
 
     /**
-     * 06.12 P4, the CI check on result sizes (ResultBudget, the status and job tool descriptions): on a running server,
+     * The CI check on result sizes (ResultBudget, the status and job tool descriptions): on a running server,
      * each typical read fits its tool's budget whole (no cut), and status is concise by default: under 2,000
      * characters and a fraction of its detail. Not here: {@code minds} and {@code scopes}, which on a GameTest server
      * hold every earlier test's minds and scopes (their size measures the run, not a server), nor {@code jobs}, whose list of finished jobs is meant to be cut; a list past its budget

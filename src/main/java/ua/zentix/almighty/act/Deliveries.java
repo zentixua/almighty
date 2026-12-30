@@ -46,7 +46,7 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
- * {@code say {deliveries}} (C6): output streams. One call puts a list of deliveries out in the same server tick, so
+ * {@code say {deliveries}}: output streams. One call puts a list of deliveries out in the same server tick, so
  * several audiences get one moment; the answer lists who received each. The address is the privacy:
  * <ul>
  * <li>{@code to/<player>}: that player alone; offline, the line is kept on {@code to/<player>} and shown at their next
@@ -282,7 +282,7 @@ public final class Deliveries {
         MinecraftServer server = gm.server();
         List<Reach> reaches = new ArrayList<>();
         for (Delivery d : deliveries) {
-            // A note goes to a live mind's inbox (C4): a name nobody answers to is the sender's 404, before anything goes out.
+            // A note goes to a live mind's inbox: a name nobody answers to is the sender's 404, before anything goes out.
             if (d.audience() instanceof ToMind m && !gm.minds().isLive(m.name())) {
                 throw RpcException.notFound("No live mind " + m.name() + " (mind list shows them)");
             }
@@ -325,7 +325,7 @@ public final class Deliveries {
                 if (d.text() != null) e.addProperty("text", d.text());
                 else e.add("component", d.component());
                 if (d.as() != null) e.addProperty("as", d.as());
-                // It carries its writer's authority (P1): the turn a note wakes acts as no more than the call that wrote it, and
+                // It carries its writer's authority: the turn a note wakes acts as no more than the call that wrote it, and
                 // so does whoever a rule hands an outside line on to.
                 long seq = d.audience() instanceof ToMind m ? gm.minds().note(m.name(), source, e, by, rule)
                         : gm.streams().append(d.to(), source, Words.by(e, by));

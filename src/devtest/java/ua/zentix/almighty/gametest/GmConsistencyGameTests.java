@@ -38,7 +38,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.loadNow;
 import static ua.zentix.almighty.gametest.GmGameTests.at;
 
 /**
- * The world stays consistent when several workers act at once (VISION V22, brief X3): two players' builds in one place
+ * The world stays consistent when several workers act at once: two players' builds in one place
  * never silently overwrite each other (the second is refused as busy, naming the first; both undo cleanly), the same
  * mind (an agent's own calls: the same player's requests) never blocks itself, and when two requests set the time at once, each learns the true end
  * state (the earlier one's result and receipt name the later change).
@@ -173,7 +173,7 @@ public final class GmConsistencyGameTests {
     }
 
     /**
-     * Two requests changing one global setting at once (E3 day_night): Alex asks for one world border size, Bob for
+     * Two requests changing one global setting at once: Alex asks for one world border size, Bob for
      * another, queued right after. Alex's result, after the settle, says Bob's size holds and that Bob's request set
      * it; the feed's global event names the change it overrides; Alex's receipt goes with the true end state (told);
      * Bob's own result names no later change. The world border stands in for the time. The settle counts server ticks, so Bob's call,
@@ -427,7 +427,7 @@ public final class GmConsistencyGameTests {
     }
 
     /**
-     * E8.6 (ADR-12): conflicts are settled from effect kinds, so a datapack's commands join by their table entries
+     * Conflicts are settled from effect kinds, so a datapack's commands join by their table entries
      * (the devtest's {@code effects/gametest.json}): its season command, of kind {@code world.shared} (in the tables'
      * {@code lane}), enters the lane keyed by its root, and Bob's later season over Alex's is an override; its paint command, of
      * kind {@code blocks} (in the tables' {@code holds}) with a {@code box} naming its place, is recorded at the command
@@ -546,7 +546,7 @@ public final class GmConsistencyGameTests {
     }
 
     /**
-     * E0.12: the lane reports the weather a command set, not the rain level fading in (right after `weather thunder`
+     * The lane reports the weather a command set, not the rain level fading in (right after `weather thunder`
      * the level still reads clear for seconds). Read in the same tick as the command; the call's own result is checked as
      * well, allowing a later change by another owner (`then`).
      */
@@ -572,7 +572,7 @@ public final class GmConsistencyGameTests {
     }
 
     /**
-     * G13: holds protect a request's box from a script and a bot too, not only builds and commands: a script's command
+     * Holds protect a request's box from a script and a bot too, not only builds and commands: a script's command
      * inside Alex's hold does not run (decided from its parse) and the result says busy; a bot's break there is refused.
      */
     @GameTest(template = "floor", batch = "gm_consistency_script_bot", timeoutTicks = 600, skyAccess = true)

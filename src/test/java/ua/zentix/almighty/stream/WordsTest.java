@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** P1: an event says whose words it holds, and whatever hands it on to a mind reads that in one place. */
+/** An event says whose words it holds, and whatever hands it on to a mind reads that in one place. */
 class WordsTest {
     private static final UUID NEWBIE = UUID.randomUUID();
     private static final Actor AUTHOR = new Actor(NEWBIE, "Newbie");

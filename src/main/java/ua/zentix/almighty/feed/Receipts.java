@@ -14,7 +14,7 @@ import java.util.function.LongFunction;
 import java.util.function.LongSupplier;
 
 /**
- * One receipt per request (plan 4.2, lead's P2/P11): the calls an agent makes with one ticket collect here, and the
+ * One receipt per request: the calls an agent makes with one ticket collect here, and the
  * player hears "Done for you: … [Undo]" once, when every job those calls started has finished and the request has
  * gone quiet ({@value #QUIET_MS} ms after its last call, or at once after the agent's reply to that player). A call
  * whose job failed or was cancelled is left out, and so is one that turned out to only look (#774: a script that read

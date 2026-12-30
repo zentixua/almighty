@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The tick budget between agents (plan S6, F2): one agent's huge build never starves another's. */
+/** The tick budget between agents: one agent's huge build never starves another's. */
 class JobsTest {
     /** A job of {@code units} work units, each costing 1 ms on the test clock. */
     private static class Units extends Job {
@@ -44,7 +44,7 @@ class JobsTest {
     }
 
     /**
-     * VISION V21 (X4's E1 rerun): many workers share one token, so the job bound counts per worker, under a bound for
+     * VISION V21 (a load run): many workers share one token, so the job bound counts per worker, under a bound for
      * the whole agent; calls naming no worker share one count, as before.
      */
     @Test
@@ -275,7 +275,7 @@ class JobsTest {
     }
 
     /**
-     * 06.12 P1: a build whose requester lost the right it needs is held in place (not run, not ended), told once; it
+     * A build whose requester lost the right it needs is held in place (not run, not ended), told once; it
      * goes on when the right comes back, and someone whose rights cover it can adopt it.
      */
     @Test

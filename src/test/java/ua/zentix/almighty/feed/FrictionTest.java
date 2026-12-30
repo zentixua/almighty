@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** F12: friction is counted per player, latencies once per request, and old entries leave the window. */
+/** Friction is counted per player, latencies once per request, and old entries leave the window. */
 class FrictionTest {
     private final AtomicLong now = new AtomicLong(1_000_000);
     private final Friction f = new Friction(now::get);

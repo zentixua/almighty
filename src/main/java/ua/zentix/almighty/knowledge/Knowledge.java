@@ -12,7 +12,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 /**
- * What the agent can learn about this server, served as read-only files of {@code file} (WP5): the mod's manual under
+ * What the agent can learn about this server, served as read-only files of {@code file}: the mod's manual under
  * {@code notes/<namespace>/} (the base first, then the notes mods and datapacks ship, then the role templates) and the
  * live catalog under {@code catalog/<kind>}.
  */
@@ -57,7 +57,7 @@ public final class Knowledge {
     }
 
     /**
-     * The manual as read-only files, in ADR-9's order: the base first ({@link Base#NOTE_ID}, from the jar: a datapack or
+     * The manual as read-only files, in this order: the base first ({@link Base#NOTE_ID}, from the jar: a datapack or
      * mod note with that id is dropped, so nothing shadows it) with {@code role} after it in the same note, the base
      * alone ({@link Base#BASE_ID}), the notes from data, then the role templates ({@link GmRoles}).
      */

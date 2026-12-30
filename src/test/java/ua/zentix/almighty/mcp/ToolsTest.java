@@ -32,7 +32,7 @@ class ToolsTest {
     void routesLikeTheAdapter() throws Tools.ToolError {
         call("status", "{}", "status", "{}");
         call("status", "{\"player\":\"Alex\"}", "player", "{\"name\":\"Alex\"}");
-        // B1: an explicit null for reaches the bridge (a mind acting on its own, never bound to its person by default).
+        // An explicit null for reaches the bridge (a mind acting on its own, never bound to its person by default).
         call("status", "{\"for\":null}", "status", "{\"for\":null}");
         call("entities", "{\"start\":[0,0,0],\"end\":[1,1,1]}", "entities", "{\"from\":[0,0,0],\"to\":[1,1,1]}");
         call("command", "{\"lines\":[\"$say $(x)\"],\"args\":{\"x\":1}}", "function", "{\"lines\":[\"$say $(x)\"],\"args\":{\"x\":1}}");
@@ -50,11 +50,11 @@ class ToolsTest {
         call("view", "{\"kind\":\"eye\",\"eye\":[0,64,0],\"yaw\":90}", "see", "{\"at\":[0,64,0],\"yaw\":90}");
         // Undo is by change alone: job numbers start again with every server start, and one change may hold many jobs.
         assertThrows(Tools.ToolError.class, () -> route("build", "{\"undo\":5}"));
-        // The paths below owner (plan 4.12) and the journal's undo reach the bridge through the tools.
+        // The paths below owner and the journal's undo reach the bridge through the tools.
         call("build", "{\"undo_change\":7}", "undo", "{\"change\":7}");
         call("build", "{\"undo_history\":{\"start\":[0,1,2],\"end\":[3,4,5],\"since\":60,\"by\":\"@tnt\"},\"dimension\":\"the_end\"}",
                 "undo", "{\"history\":{\"from\":[0,1,2],\"to\":[3,4,5],\"since\":60,\"by\":\"@tnt\",\"dimension\":\"the_end\"}}");
-        // The owner's override of a held box (VISION V22).
+        // The owner's override of a held box.
         call("build", "{\"ops\":[],\"override\":true}", "build", "{\"ops\":[],\"override\":true}");
         call("command", "{\"commands\":[\"fill 0 0 0 1 1 1 stone\"],\"override\":true}", "command", "{\"commands\":[\"fill 0 0 0 1 1 1 stone\"],\"override\":true}");
         call("script", "{\"path\":\"skills/build/run.groovy\",\"version\":\"abcdef12\",\"args\":{\"a\":1}}", "script", "{\"path\":\"skills/build/run.groovy\",\"version\":\"abcdef12\",\"args\":{\"a\":1}}");
@@ -80,7 +80,7 @@ class ToolsTest {
     }
 
     /**
-     * gm-sessions WP7: the levers only call reached keep a home on the 15 tools, each as its own method so the gate
+     * The levers only call reached keep a home on the 15 tools, each as its own method so the gate
      * checks that method's rights and friction: a resource pack, a player's role and a lift of a kind under file
      * paths.
      */
@@ -203,7 +203,7 @@ class ToolsTest {
 
     @Test
     void definitionsCoverTheToolsWithHints() {
-        // gm-sessions C6: the S6 surface, 15 tools; call is gone (what only it reached is on /rpc or has a home above).
+        // The S6 surface, 15 tools; call is gone (what only it reached is on /rpc or has a home above).
         assertEquals(Set.of("status", "entities", "command", "say", "script", "rule", "events", "view", "build", "area", "job", "scope", "mind", "bot", "file"),
                 Tools.names());
         for (var e : Tools.list(Profile.FULL)) {
@@ -214,7 +214,7 @@ class ToolsTest {
     }
 
     /**
-     * Design 6.2: every tool's annotations are honest. readOnlyHint is true exactly when every bridge call the tool can
+     * Every tool's annotations are honest. readOnlyHint is true exactly when every bridge call the tool can
      * make is read-only by {@code ua.zentix.almighty.policy.Methods.readOnly} (Codex approves those without asking; Claude Code runs them in
      * parallel); say is not destructive (a chat line changes nothing in the world); every hint is stated.
      */
@@ -278,7 +278,7 @@ class ToolsTest {
     }
 
     /**
-     * gm-sessions WP3: requests and leases are gone; events, say and every tool keep only what minds use (for is a
+     * Requests and leases are gone; events, say and every tool keep only what minds use (for is a
      * person's name), and the host protocol is never a tool.
      */
     @Test
@@ -286,7 +286,7 @@ class ToolsTest {
         assertThrows(Tools.ToolError.class, () -> route("events", "{\"request\":\"take\"}"), "no request queue");
         assertThrows(Tools.ToolError.class, () -> route("say", "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"ok\"}],\"done\":true}"));
         assertThrows(Tools.ToolError.class, () -> route("say", "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"ok\"}],\"keep_private\":\"prank\"}"),
-                "WP5: privacy is a file's readers");
+                "privacy is a file's readers");
         assertThrows(Tools.ToolError.class, () -> route("call", "{\"method\":\"host.poll\"}"), "no call tool: host.* is the host's, on /rpc");
         for (String name : Tools.names()) assertFalse(name.startsWith("host"), name);
         assertEquals("Alex", route("command", "{\"commands\":[\"time set day\"],\"for\":\"Alex\"}").params().get("for").getAsString());
@@ -295,7 +295,7 @@ class ToolsTest {
         }
     }
 
-    /** gm-sessions WP3 (S6 mind.json): one mind tool; each action its method, taking only its own arguments. */
+    /** One mind tool; each action its method, taking only its own arguments. */
     @Test
     void mindActionsAreMethods() throws Tools.ToolError {
         call("mind", "{}", "minds", "{}");
@@ -313,7 +313,7 @@ class ToolsTest {
         assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"stop\",\"name\":\"war\",\"budget_usd\":5}"), "budget only on open");
     }
 
-    /** gm-sessions C2: one scope tool; list is the read-only scopes, every other action its scope.* method. */
+    /** One scope tool; list is the read-only scopes, every other action its scope.* method. */
     @Test
     void scopeActionsAreMethods() throws Tools.ToolError {
         call("scope", "{}", "scopes", "{}");

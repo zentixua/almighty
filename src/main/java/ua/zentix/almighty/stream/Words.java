@@ -18,7 +18,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Whose words an event holds (P1). The place that makes an event says it, since only it knows; whatever hands the event
+ * Whose words an event holds. The place that makes an event says it, since only it knows; whatever hands the event
  * on to a mind reads it here ({@link #of}), so a new way to a mind needs no rule of its own:
  * <ul>
  * <li>{@code untrusted}: the fields that hold free text somebody wrote; alone, their author is the event's player

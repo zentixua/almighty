@@ -49,7 +49,7 @@ public final class GmInboxGameTests {
             if (o.get("stream").getAsString().equals("chat") && o.get("addressed").getAsBoolean()) continue;
             // What the player was shown is not what they said.
             if (o.get("stream").getAsString().startsWith("to/")) continue;
-            // gm-sessions C4: the copy delivered to the person's mind (mind/<m>) is that mind's inbox, not another line.
+            // The copy delivered to the person's mind (mind/<m>) is that mind's inbox, not another line.
             if (o.get("stream").getAsString().startsWith("mind/")) continue;
             if (o.has("player") && o.get("player").getAsString().equals(player)) out.add(o);
         }
@@ -69,7 +69,7 @@ public final class GmInboxGameTests {
         return out;
     }
 
-    /** Nothing of the player's reached the agent but the server's note that it was not passed on (gm_dropped, F12: no text). */
+    /** Nothing of the player's reached the agent but the server's note that it was not passed on (gm_dropped: no text). */
     private static boolean onlyDrops(List<JsonObject> events) {
         return events.stream().allMatch(e -> e.get("type").getAsString().equals("gm_dropped") && !e.has("text") && !e.has("ticket"));
     }
@@ -79,7 +79,7 @@ public final class GmInboxGameTests {
     }
 
     /**
-     * Lead's N6: a message routed by default to an absent agent belongs to the agent players are routed to now, but
+     * A message routed by default to an absent agent belongs to the agent players are routed to now, but
      * only for a player who may reach that agent (its trust floor): an unverified player's message never moves to an
      * agent above guest; and never while the first agent runs.
      */
@@ -109,7 +109,7 @@ public final class GmInboxGameTests {
         h.succeed();
     }
 
-    /** Lead's F8: during /almighty pause a player's /gm is answered by the server ("paused"), not by silence. */
+    /** During /almighty pause a player's /gm is answered by the server ("paused"), not by silence. */
     @GameTest(template = "floor", batch = "gm_inbox_paused")
     public static void aPausedAgentsPlayerIsTold(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -147,7 +147,7 @@ public final class GmInboxGameTests {
             check(!first.get("verified").getAsBoolean(), "an offline (name-derived) UUID is unverified: " + first);
             check(first.has("lang") && first.get("via").getAsString().equals("gm") && first.get("addressed").getAsBoolean(), "fields: " + first);
             check(first.get("agent").getAsString().equals("gm"), "default agent: " + first);
-            // gm-sessions WP4: which mind takes a line is the rules'; "@builder" is plain text to the host agent.
+            // Which mind takes a line is the rules'; "@builder" is plain text to the host agent.
             check(second.get("agent").getAsString().equals("gm") && second.get("text").getAsString().equals("@builder a tower"), "plain text: " + second);
             check(first.getAsJsonArray("untrusted").toString().contains("text"), "player text marked as data: " + first);
             Tickets.Ticket t = gm.tickets().check(first.get("ticket").getAsString(), "gm");
@@ -198,7 +198,7 @@ public final class GmInboxGameTests {
     }
 
     /**
-     * G37, never silent: a line of an open conversation that does not reach the agent (over the conversation limit,
+     * Never silent: a line of an open conversation that does not reach the agent (over the conversation limit,
      * below the agent's floor) or reaches a paused agent is told to the player as a /gm line is; a solo player's
      * unaddressed chat over its limit stays quiet (it was not meant for the GM).
      */
@@ -257,7 +257,7 @@ public final class GmInboxGameTests {
             for (int i = 0; i < limit + 5; i++) gmCommand(h, a, "spam " + i);
             long minted = of(gm, after, "inbox-d").stream().filter(e -> e.get("type").getAsString().equals("gm")).count();
             check(minted == limit, "only " + limit + " messages minted: " + minted);
-            // F12: each one over the limit is a gm_dropped event (never silent).
+            // Each one over the limit is a gm_dropped event (never silent).
             check(of(gm, after, "inbox-d").stream().filter(e -> e.get("type").getAsString().equals("gm_dropped")).count() == 5, "5 drops");
         } finally {
             gm.policies().set(before);
@@ -287,7 +287,7 @@ public final class GmInboxGameTests {
     }
 
     /**
-     * Lead's P16: the privacy notice comes once per player, not on every join; the player data keeps that it was
+     * The privacy notice comes once per player, not on every join; the player data keeps that it was
      * told (a scoreboard tag, so it outlives the session on every version and loader).
      */
     @GameTest(template = "floor", batch = "gm_inbox")
@@ -325,7 +325,7 @@ public final class GmInboxGameTests {
     }
 
     /**
-     * E2.8: refusals never shut a player out. The /gm cool-down after five refused requests is deleted: ten refused
+     * Refusals never shut a player out. The /gm cool-down after five refused requests is deleted: ten refused
      * builds later the player's /gm still reaches the agent (refusals are still counted as friction).
      */
     @GameTest(template = "floor", batch = "gm_inbox_cool")
@@ -348,7 +348,7 @@ public final class GmInboxGameTests {
     }
 
     /**
-     * F12, never silent: a /gm the server does not pass on is a gm_dropped feed event (no text), an audit line, a
+     * Never silent: a /gm the server does not pass on is a gm_dropped feed event (no text), an audit line, a
      * friction count, and a line to the player that says why.
      */
     @GameTest(template = "floor", batch = "gm_inbox_drop")
@@ -368,7 +368,7 @@ public final class GmInboxGameTests {
             check(gm.inbox().toldAt(a.getUUID(), "almighty.gm.not_heard") > 0, "the player was told why in chat");
             check(gm.audit().recent(5, e -> e.get("outcome").getAsString().equals("dropped")
                     && e.has("player") && e.get("player").getAsString().equals("drop-a")).size() == 1, "an audit line");
-            // Public: heard; refused actions are friction, never a cool-down (E2.8).
+            // Public: heard; refused actions are friction, never a cool-down.
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
             String t = ticketOf(h, gm, a, "build");
             for (int i = 0; i < 5; i++) refusedCall(gm, "build", params("{\"ops\":[],\"for\":\"%s\"}", t));
@@ -396,7 +396,7 @@ public final class GmInboxGameTests {
     }
 
     /**
-     * Only players who hold every right the agent has unasked (its trust floor) reach it (plan 4.2): on private
+     * Only players who hold every right the agent has unasked (its trust floor) reach it: on private
      * anyone but an owner is answered by the server and their text never enters the feed; on friends an unverified
      * player is not heard; a raised floor also needs the floor's command level. So acting on a message unasked
      * never gives its author more than their own rights.
@@ -429,7 +429,7 @@ public final class GmInboxGameTests {
             gm.streams().append("game/bot_chat", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("bot_chat", whisper));
             check(of(gm, after, "inbox-friend").stream().noneMatch(e -> e.get("type").getAsString().equals("gm")),
                     "private: a non-owner's /gm was delivered: " + of(gm, after, "inbox-friend"));
-            // The agent learns only that messages were not passed on (gm_dropped: no text, F12).
+            // The agent learns only that messages were not passed on (gm_dropped: no text).
             check(onlyDrops(seen(gm, after, "inbox-friend")),
                     "private: the agent read a non-owner's text: " + seen(gm, after, "inbox-friend"));
             check(seen(gm, after, "inbox-owner").size() == 1, "private: the owner's /gm: " + seen(gm, after, "inbox-owner"));
@@ -464,7 +464,7 @@ public final class GmInboxGameTests {
     }
 
     /**
-     * E7.3 with gm-sessions WP4: names come from policy.toml; any agent's name calls the game master ("Chaos, …" is
+     * Names come from policy.toml; any agent's name calls the game master ("Chaos, …" is
      * addressed), but which mind takes the line is the rules' (claims, the default route), never the name: every line
      * goes to the host agent.
      */

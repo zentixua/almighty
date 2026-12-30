@@ -16,7 +16,7 @@ import java.util.function.Predicate;
  * ENTITIES}, nobody's (mobs, items, the GM's bots, and a named mob summoned for the requester, {@link
  * ua.zentix.almighty.audit.Journal#summonedFor}). A command's targets and a bot's attack or use are read alike.
  *
- * @param id   of others: the player's, or the named mob's; else null
+ * @param id of others: the player's, or the named mob's; else null
  * @param name of others: the player's, or the named mob's; else null
  */
 public record Whose(EffectTable.Target target, UUID id, String name) {

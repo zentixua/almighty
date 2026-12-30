@@ -18,7 +18,7 @@ import java.util.UUID;
 import java.util.function.LongSupplier;
 
 /**
- * Friction per player (F12, "never silent"): how often the GM's players were asked, refused or not heard, and how long
+ * Friction per player ("never silent"): how often the GM's players were asked, refused or not heard, and how long
  * they waited for the first word and for the work. {@code status.friction} shows the last hour, {@code /almighty
  * friction} the last 24 hours. In memory, reset by a restart (the audit keeps the lasting record). Synchronized: the
  * bridge's threads and the server thread both report.

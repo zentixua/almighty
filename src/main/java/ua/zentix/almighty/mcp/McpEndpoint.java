@@ -24,7 +24,7 @@ import java.util.function.Function;
 
 /**
  * {@code POST /mcp} on the bridge port: MCP served by the mod itself, so a harness connects by URL with no adapter
- * (plan 7.2). Every request goes through {@link Bridge#authenticate} (origin rule, failed-auth backoff, per-agent
+ *. Every request goes through {@link Bridge#authenticate} (origin rule, failed-auth backoff, per-agent
  * tokens) and every tool call through {@link Bridge#call}, the same choke point as {@code /rpc}. After authentication
  * nothing runs on the accept pool: handshakes and ordinary tools on the call pool, long tools on the pool of their
  * lane ({@link Lanes}: feed waits apart from jobs, builds and views).
@@ -39,12 +39,12 @@ public final class McpEndpoint implements HttpHandler {
     private static final long NOTES_WAIT_SECONDS = 5;
 
     /**
-     * The base's core ({@link Base#core()}, ADR-9), verbatim: its first 250 characters say what this server is, when its
+     * The base's core ({@link Base#core()}), verbatim: its first 250 characters say what this server is, when its
      * tools are the ones to use, and the core rule that rights come only from the server (Codex shows only those 250 in
      * its list of deferred tool namespaces, and Claude Code's tool search starts from the instructions; research
      * 29.11.2026). Under 2,000 characters, so with the notes as one line each the whole text stays under 3,000 (Claude
      * Code cuts at 4,096). No text here withholds an action by its kind: rights live only in the server's answers
-     * (design 6.1, {@code NotesTest.noShippedTextWithholdsByKind}).
+     * ({@code NotesTest.noShippedTextWithholdsByKind}).
      */
     public static final String CORE = Base.core();
     static final int MAX_INSTRUCTIONS = 3_000;
@@ -67,7 +67,7 @@ public final class McpEndpoint implements HttpHandler {
 
     /**
      * What every agent of this server needs and what changes only when the owner edits it: the world's profile, where
-     * replies go and the house norms. Said once in the instructions (06.12 P4), not in every status; status
+     * replies go and the house norms. Said once in the instructions, not in every status; status
      * {@code detail} has the current ones.
      */
     public record Facts(String profile, String description, String replies, String norms) {
@@ -116,7 +116,7 @@ public final class McpEndpoint implements HttpHandler {
                 if (e.status() == 401) exchange.getResponseHeaders().set("WWW-Authenticate", wwwAuthenticate(exchange));
                 // The body is read only to answer with its id: a stdio relay matches replies by id.
                 byte[] unread = exchange.getRequestBody().readNBytes(64 * 1024);
-                // A bare probe (curl -s shows no headers) must still learn that no key is needed (lead's F6).
+                // A bare probe (curl -s shows no headers) must still learn that no key is needed.
                 String message = e.status() == 401 && challenge != null ? signInHint(url(exchange)) : e.getMessage();
                 Bridge.send(exchange, e.status(), McpProtocol.error(McpProtocol.id(unread), McpProtocol.INVALID_REQUEST, message, null));
                 return;

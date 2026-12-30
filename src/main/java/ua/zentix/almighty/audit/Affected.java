@@ -16,7 +16,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * "What was done to me" (feedback F7, technical design §4.6): the changes of the last 24 hours, made for others, that
+ * "What was done to me": the changes of the last 24 hours, made for others, that
  * touched a player. Each reason is checked so that nobody can claim someone else's work:
  * <ul>
  *   <li>{@link Why#YOU}: the change's own record of what it did to them (inventory slots);</li>

@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Which player messages are addressed to the game master, decided by the server (plan 4.6; the logic of the Claude
+ * Which player messages are addressed to the game master, decided by the server (the logic of the Claude
  * channel's {@code router.mjs}, now for every harness): {@code /gm} always; chat that names the GM (a word equal to a
  * name, or to a long name with one typo), chat in an open conversation (for the owner's {@code [defaults] conversation_seconds}, 180, after the
  * player addressed the GM or got a reply), and chat from a player alone on the server. Also the per-player message
@@ -25,7 +25,7 @@ import java.util.stream.Stream;
  * Server thread only.
  */
 public final class Addressing {
-    /** How long a conversation stays open (E2.8: the owner's default, read live). */
+    /** How long a conversation stays open (the owner's default, read live). */
     static long conversationMs() {
         return Policy.Defaults.live().conversationMs();
     }
@@ -33,7 +33,7 @@ public final class Addressing {
 
     public enum Via { GM, NAME, CONVERSATION, ALONE }
 
-    /** The words that call the game master, by agent (E7.3: any agent's names address the GM; the rules route the line). */
+    /** The words that call the game master, by agent (any agent's names address the GM; the rules route the line). */
     private record Book(List<String> names, List<String> typoNames) {}
 
     private volatile Map<String, Book> book;

@@ -93,7 +93,7 @@ public class GateTest {
             assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":" + bad + ",\"for\":\"" + t + "\"}")),
                     bad + ": not a private reply to the requester");
         }
-        // Review of WP1: a requester named All replies to to/All alone; everyone (to/@all) stays speak.all.
+        // A requester named All replies to to/All alone; everyone (to/@all) stays speak.all.
         String all = Tickets.newId();
         tickets.mint(all, UUID.randomUUID(), "All", "gm", 1, true);
         pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/All\",\"text\":\"hi\"}],\"for\":\"" + all + "\"}"));
@@ -154,7 +154,7 @@ public class GateTest {
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.spawn", json("{\"marker\":false}"), n -> false));
         assertEquals(Node.BOTS, Methods.node("bot.spawn", json("{\"gamemode\":\"survival\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"x:y\"}]}"), n -> false));
-        // WP5: the world's files are read with knowledge, changed with files.write; the owner's tables stay under policy.
+        // The world's files are read with knowledge, changed with files.write; the owner's tables stay under policy.
         assertEquals(Node.FILES_WRITE, Methods.node("file", json("{\"action\":\"write\",\"path\":\"memory/ann/a.md\",\"text\":\"t\"}"), n -> false));
         assertEquals(Node.FILES_WRITE, Methods.node("file", json("{\"action\":\"purge\",\"path\":\"memory/ann/a.md\"}"), n -> false));
         assertEquals(Node.KNOWLEDGE, Methods.node("file", json("{\"action\":\"search\",\"query\":\"x\"}"), n -> false));
@@ -196,7 +196,7 @@ public class GateTest {
                 Node.OBSERVE_PLAYERS), "an admin's words beside a guest's lend the guest nothing");
     }
 
-    /** F3: a ticket reads its own player (observe.self, guest); never another player, never without a ticket. */
+    /** A ticket reads its own player (observe.self, guest); never another player, never without a ticket. */
     @Test
     void ticketReadsItsOwnPlayerOnly() throws Exception {
         Gate pub = gate("preset = \"public\"");
@@ -294,7 +294,7 @@ public class GateTest {
     }
 
     /**
-     * F10: a "not yours" refusal says what is missing in plain words and who could allow it: the owners and the
+     * A "not yours" refusal says what is missing in plain words and who could allow it: the owners and the
      * admins online on a friends server (never the asker), the owners alone for the agent's ceiling or the owner's
      * engine, "staff" on a public server, nobody in single-player; and never a command that would grant it.
      */
@@ -320,7 +320,7 @@ public class GateTest {
             Nodes.start(null, () -> two);
             Gate g2 = gate(Policies.of(two), tickets, (id, n) -> false, name -> false);
             // The asker is an owner here; agent mod's ceiling (admin, unlisted) keeps engine out of its reach (an owner
-            // under gm's owner ceiling holds everything: E2.2's table short-circuits owners as Nodes.holds does).
+            // under gm's owner ceiling holds everything: the table short-circuits owners as Nodes.holds does).
             Caller mod = new Caller(agents.get("mod"), "127.0.0.1");
             String tm = Tickets.newId();
             tickets.mint(tm, guest, "Guest", "mod", 1, true);
@@ -373,7 +373,7 @@ public class GateTest {
     }
 
     /**
-     * gm-sessions WP3 (the mind tool: "Its rights are yours (the opener's) minus drop"): a mind's call is decided as its
+     * A mind's call is decided as its
      * opener agent, that agent's own rows of the table included; a dropped node is refused with no ask; a closed mind
      * acts no more; what a mind made (a rule) is held to the same rights at each fire.
      */
@@ -448,7 +448,7 @@ public class GateTest {
 
     private static final String ENGINE = "{\"code\":\"1\"}", FOR_OWNER = "{\"code\":\"1\",\"for\":\"Artem\"}";
 
-    /** P1: a call serves whoever spoke to the mind; a note that arrives meanwhile, from anyone, changes nothing. */
+    /** A call serves whoever spoke to the mind; a note that arrives meanwhile, from anyone, changes nothing. */
     @Test
     void aNoteDuringAnOwnersWorkChangesNothing() throws Exception {
         try (Work w = new Work()) {
@@ -463,7 +463,7 @@ public class GateTest {
         }
     }
 
-    /** P1, the confused deputy: a newcomer's words, spoken or as their mind's note, never lend them the owner's rights. */
+    /** The confused deputy: a newcomer's words, spoken or as their mind's note, never lend them the owner's rights. */
     @Test
     void aNewcomersWordsNeverLendThemTheOwnersRights() throws Exception {
         try (Work w = new Work()) {
@@ -491,7 +491,7 @@ public class GateTest {
     }
 
     /**
-     * P1: several people spoke in one work. A call that names none of them holds only what all of them may, one role or
+     * Several people spoke in one work. A call that names none of them holds only what all of them may, one role or
      * not (nobody borrows a peer's own grant by leaving for out), and its refusal names who may and the way; for picks one.
      */
     @Test
@@ -516,7 +516,7 @@ public class GateTest {
         }
     }
 
-    /** P1: a mind never does more than whoever it works for; an owner who asks in it is told whose it is and where to ask. */
+    /** A mind never does more than whoever it works for; an owner who asks in it is told whose it is and where to ask. */
     @Test
     void aMindNeverDoesMoreThanWhoeverItWorksFor() throws Exception {
         try (Work w = new Work()) {
@@ -531,7 +531,7 @@ public class GateTest {
         }
     }
 
-    /** P1: whose request a call serves is fixed when it starts; what arrives while it runs changes nothing, a demotion does. */
+    /** Whose request a call serves is fixed when it starts; what arrives while it runs changes nothing, a demotion does. */
     @Test
     void startedWorkKeepsWhomItServes() throws Exception {
         try (Work w = new Work()) {
@@ -552,7 +552,7 @@ public class GateTest {
         }
     }
 
-    /** P1: an admin's yes lends their rights to the one call; what it makes is recorded as whoever asked, a mind's and an agent's alike. */
+    /** An admin's yes lends their rights to the one call; what it makes is recorded as whoever asked, a mind's and an agent's alike. */
     @Test
     void anAdminsYesNeverMakesTheAskersWorkTheirs() throws Exception {
         try (Work w = new Work()) {
@@ -579,7 +579,7 @@ public class GateTest {
         }
     }
 
-    /** P1: for takes the name as written first; two people who differ only in case are never guessed between. */
+    /** For takes the name as written first; two people who differ only in case are never guessed between. */
     @Test
     void forNeverGuessesBetweenNames() throws Exception {
         try (Work w = new Work()) {
@@ -591,7 +591,7 @@ public class GateTest {
         }
     }
 
-    /** P1: a mind's call carries the mind's name into the table's subject, where its own rows ({@code ForMind}) match. */
+    /** A mind's call carries the mind's name into the table's subject, where its own rows ({@code ForMind}) match. */
     @Test
     void aMindsRightsNameTheMind() throws Exception {
         Gate g = gate("preset = \"private\"");

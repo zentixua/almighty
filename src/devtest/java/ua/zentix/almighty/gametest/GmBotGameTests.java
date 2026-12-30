@@ -177,7 +177,7 @@ public final class GmBotGameTests {
         ServerPlayer p = bot.player();
         check(p.getTabListDisplayName() != null && p.getTabListDisplayName().getString().equals("[bot] GmTestWalker"), "tab: " + p.getTabListDisplayName());
         check(p.getDisplayName().getString().contains("[bot]"), "chat name: " + p.getDisplayName().getString());
-        // G76: the nametag over its head carries the marker too (the team prefix clients draw), never twice in chat.
+        // The nametag over its head carries the marker too (the team prefix clients draw), never twice in chat.
         check(p.getTeam() != null && p.getTeam().getName().equals("almighty_bots")
                 && p.getTeam() instanceof net.minecraft.world.scores.PlayerTeam team && team.getPlayerPrefix().getString().equals("[bot] "), "nametag team: " + p.getTeam());
         check(p.getDisplayName().getString().indexOf("[bot]") == p.getDisplayName().getString().lastIndexOf("[bot]"), "marked once: " + p.getDisplayName().getString());
@@ -289,7 +289,7 @@ public final class GmBotGameTests {
                     JsonObject r = mine.join().getAsJsonObject();
                     h.assertBlockPresent(Blocks.AIR, stone);
                     check(r.getAsJsonArray("results").get(3).getAsJsonObject().get("blocks_broken").getAsInt() == 1, "broken: " + r);
-                    // Lead's F5: the release names the block actually broken (the aim can move while attack is held).
+                    // The release names the block actually broken (the aim can move while attack is held).
                     BlockPos abs = h.absolutePos(stone);
                     check(r.getAsJsonArray("results").get(3).getAsJsonObject().getAsJsonArray("broken_at").get(0).toString()
                             .equals("[" + abs.getX() + "," + abs.getY() + "," + abs.getZ() + "]"), "broken_at: " + r);
@@ -309,7 +309,7 @@ public final class GmBotGameTests {
     }
 
     /**
-     * E2.12 (ADR-15): a GM bot's world acts are decided at the loader's events with the driving subject's rights. The gm
+     * A GM bot's world acts are decided at the loader's events with the driving subject's rights. The gm
      * agent unasked on a friends server (floor member) may not break stone in a chunk a claim mod keeps strangers out
      * of (the break is cancelled and the bot's inbox says why), may outside a claim, and the owner's bot may in the
      * claim. Also times the decision per event (logged for the PR).
@@ -401,7 +401,7 @@ public final class GmBotGameTests {
     }
 
     /**
-     * G5 (principle 5 at the bot's decision point): a GM bot hitting another player is harm undo cannot bring back, so
+     * A GM bot hitting another player is harm undo cannot bring back, so
      * below the owner an owner decides first: an admin-floor agent's bot, which holds others.harm on survival-friends,
      * is refused (the inbox says why); minigames lifts the row and the same hit is allowed.
      */
@@ -437,7 +437,7 @@ public final class GmBotGameTests {
     }
 
     /**
-     * G33 (principle 7): a bot's attack or use of an entity reads whose it is as the effect reader reads a command's
+     * A bot's attack or use of an entity reads whose it is as the effect reader reads a command's
      * targets: a named mob is someone's, so hitting it is others.harm (as {@code damage}) and using it others.move (as
      * {@code ride}), each refused where the subject lacks the kind; an unnamed mob is play.
      */
@@ -485,7 +485,7 @@ public final class GmBotGameTests {
     }
 
     /**
-     * G62, G64: using an item is decided by what it does (flint and steel on TNT is an explosion, on stone fire the owner
+     * Using an item is decided by what it does (flint and steel on TNT is an explosion, on stone fire the owner
      * decides first, an axe a block change), damage the bot deals
      * by any means is decided as its blow would be, and a refusal names who can allow it in the bot's inbox.
      */
@@ -578,7 +578,7 @@ public final class GmBotGameTests {
     }
 
     /**
-     * G124: a bot's placement is charged as a command placing that block is: with no blocks left in the hour's quota
+     * A bot's placement is charged as a command placing that block is: with no blocks left in the hour's quota
      * (below the owner), the placement is refused and the inbox says why.
      */
     @GameTest(template = "floor", batch = "gm_bot_quota", timeoutTicks = 400)
@@ -615,7 +615,7 @@ public final class GmBotGameTests {
     }
 
     /**
-     * G88: one request's replace never cancels another player's program: Ann's long wait goes on, and Bob's replacing
+     * One request's replace never cancels another player's program: Ann's long wait goes on, and Bob's replacing
      * program queues after it; Bob's replace does take back Bob's own earlier program.
      */
     @GameTest(template = "floor", batch = "gm_bot_replace_scope", timeoutTicks = 400)
@@ -646,7 +646,7 @@ public final class GmBotGameTests {
         h.succeed();
     }
 
-    /** G90: the bot label is a default only the disguise row lifts: an emptied prefix of the marker team is back within a second. */
+    /** The bot label is a default only the disguise row lifts: an emptied prefix of the marker team is back within a second. */
     @GameTest(template = "floor", batch = "gm_bot_label_kept", timeoutTicks = 200)
     public static void aBotsLabelComesBackAfterACommandStripsIt(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestLabel", 10.5, 10.5, "");
@@ -1389,7 +1389,7 @@ public final class GmBotGameTests {
     }
 
     /**
-     * Player protection (E10.2, principle 7: bots are labelled): a disguise is the row {@code almighty.bots.disguise},
+     * Player protection (principle 7: bots are labelled): a disguise is the row {@code almighty.bots.disguise},
      * the owner's alone by default. Below the owner (friends: the agent unasked is a member), a bot cannot take a
      * whitelisted player's name or skin or log in unmarked, and no join line speaks of it. The owner lifts the row in
      * {@code config/almighty/rights/}: the same spawn works, the bot keeps its own UUID, joining players are told, and a

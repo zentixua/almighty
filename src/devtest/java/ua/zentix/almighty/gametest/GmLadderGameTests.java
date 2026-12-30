@@ -111,7 +111,7 @@ public final class GmLadderGameTests {
             }
             check(wait.status() == 202, "an unasked grant waits for the owner: " + wait.status() + " " + wait.getMessage());
             check(Nodes.role(bob.getUUID()) == Role.BUILDER, "nothing granted while waiting");
-            // G128 (principle 3): an admin approving it (a delegated almighty.policy.approve) cannot give admin.
+            // An admin approving it (a delegated almighty.policy.approve) cannot give admin.
             var asked = gm.decisions().confirmations().waitingForAdmins().stream().filter(p -> p.method.equals("role")).findFirst().orElseThrow();
             check(asked.needed == Role.OWNER, "a grant of admin needs an owner to approve: " + asked.needed);
             UUID adminId = admin.getUUID();
@@ -196,7 +196,7 @@ public final class GmLadderGameTests {
             String two = String.format(Locale.ROOT, "{\"ops\":[{\"op\":\"fill\",\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"block\":\"minecraft:stone\"}],\"wait\":0,\"for\":\"%s\"}",
                     in.getX(), in.getY() + 1, in.getZ(), in.getX() + 1, in.getY() + 1, in.getZ(), t);
             check(refused(gm, "build", params(two)).status() == 429, "the quota node limits this player");
-            // confirm_first applies to zone-scoped grants as to any (review of #98): the requester confirms first.
+            // confirm_first applies to zone-scoped grants as to any: the requester confirms first.
             gm.policies().set(Policy.parse(String.format(Locale.ROOT, "preset = \"public\"\nidentity = \"proxy\"\n[safety]\nconfirm_first = [\"build\"]\n"
                     + "[zones.arena]\nfrom = [%d, %d, %d]\nto = [%d, %d, %d]\n", in.getX() - 2, in.getY() - 2, in.getZ() - 2, in.getX() + 2, in.getY() + 4, in.getZ() + 2)));
             check(refused(gm, "build", params(set(in.east(), ",\"for\":\"" + t + "\""))).status() == 202, "confirm_first waits for the requester");
@@ -209,7 +209,7 @@ public final class GmLadderGameTests {
     }
 
     /**
-     * F15: on a world deciding by effect, a permission plugin's explicit kind node wins over the profile (false takes
+     * On a world deciding by effect, a permission plugin's explicit kind node wins over the profile (false takes
      * gifts away from a member; true lets a member hurt, which undo cannot bring back, so an owner decides first), and its almighty.role sets the role (the LuckPerms path through
      * the {@code Nodes.handler} stand-in).
      */
@@ -242,7 +242,7 @@ public final class GmLadderGameTests {
             });
             RpcException no = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(t, "give lk-bob minecraft:bread 1"));
             check(no.status() == 403 && no.getMessage().contains("others.give"), "the plugin's false wins: " + no.getMessage());
-            // The plugin's true gives the kind; a kill undo cannot bring back still goes to the owner first (E3.9), who is offline.
+            // The plugin's true gives the kind; a kill undo cannot bring back still goes to the owner first, who is offline.
             RpcException hurt = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(t, "kill lk-bob"));
             check(hurt.details().get("layer").getAsString().equals(ua.zentix.almighty.policy.effect.Decide.UNRESTORABLE),
                     "the plugin's true lets a member hurt, past the allowance: " + hurt.getMessage() + " " + hurt.details());
@@ -371,7 +371,7 @@ public final class GmLadderGameTests {
     *///?}
 
     /**
-     * Rights audit M6: below owner a command's block edits are checked against claims as a build's are. An agent
+     * Below owner a command's block edits are checked against claims as a build's are. An agent
      * at builder floor (level 2) may setblock outside a claimed chunk, not inside it; a box too large to check is refused.
      */
     @GameTest(template = "floor", batch = "gm_ladder_command_claims")
@@ -448,7 +448,7 @@ public final class GmLadderGameTests {
                     in.getX(), in.getY(), in.getZ(), t);
             check(refused(gm, "command", params(moved)).getMessage().contains("execute positioned"), "execute relocation refused");
             // By effect a function runs line by line, each macro line filled in first: the filled line is checked like
-            // any other (E1.1; legacy refused every macro line, which it could not check).
+            // any other (legacy refused every macro line, which it could not check).
             String macro = String.format(Locale.ROOT, "{\"lines\":[\"$setblock $(x) %d %d minecraft:stone\"],\"args\":{\"x\":%d},\"for\":\"%s\"}",
                     in.getY(), in.getZ(), in.getX(), t);
             RpcException m = refused(gm, "function", params(macro));

@@ -14,15 +14,15 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * Almighty's own files, read and written by the agent when asked (plan 4.10, step 10): {@code policy.toml} and
+ * Almighty's own files, read and written by the agent when asked (step 10): {@code policy.toml} and
  * {@code scripts/<name>.groovy}, nothing else. Files stay the single source of truth; every policy write is
- * validated (the old file stays on any error), written through the config root's document store (E4.1: the old text
+ * validated (the old file stays on any error), written through the config root's document store (the old text
  * in {@code policy.history/}, an undo refused after a hand edit) and applied live. Friction
  * follows origin:
  * <ul>
  * <li>the owner (an owner's request, the console, an owner client) — applied at once; only host-level changes
  * (an agent raised to an owner ceiling) need the console;</li>
- * <li>a player's request — only for an area whose row the player's rights hold ({@code almighty.file.<area>}, E4.5:
+ * <li>a player's request — only for an area whose row the player's rights hold ({@code almighty.file.<area>}:
  * {@link #area}; every area is the owner's by default, and the owner's {@code config/almighty/rights/} lowers one);
  * a holder who is not the owner gets the agent's friction for grants (policy.toml asks the owner, a granting
  * profile needs the owner's click);</li>
@@ -32,10 +32,10 @@ import java.util.regex.Pattern;
  */
 public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.Tables {
     private static final Pattern SCRIPT = Pattern.compile("scripts/[a-z0-9_-]{1,40}\\.groovy");
-    /** A game master's role in the owner's words ({@code roles/<agent>.md}, E7.2; none: the Companion). */
+    /** A game master's role in the owner's words ({@code roles/<agent>.md}; none: the Companion). */
     private static final Pattern ROLE = Pattern.compile("roles/[a-z0-9_-]{1,40}\\.md");
     /**
-     * The owner's rights, effect and profile tables (G15, principle 6): {@code rights/<name>.json} (method defaults),
+     * The owner's rights, effect and profile tables (principle 6): {@code rights/<name>.json} (method defaults),
      * {@code effects/<name>.json} (effect kinds), {@code profiles/<name>.toml} (the owner's copy of a profile). They
      * decide rights, so the owner's alone: validated, kept with history and undo by the store, read again by their own
      * readers within seconds; empty text removes one.
@@ -52,15 +52,15 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     public interface Asker {
         RpcException ask(Args a, String grants);
 
-        /** Put a server-rendered proposal to the owner (setup, F16); the exact call runs when they apply it. */
+        /** Put a server-rendered proposal to the owner (setup); the exact call runs when they apply it. */
         default RpcException propose(Args a, String display, String details, String who) {
             return RpcException.hard("No one can apply this here");
         }
 
-        /** Tell the owners a change the agent made on its own (restricting, so it applied at once; plan 4.10 receipt). */
+        /** Tell the owners a change the agent made on its own (restricting, so it applied at once). */
         default void told(String text) {}
 
-        /** G52: the receipt of a grant the owner's request applied at once: the server's words, with [Undo]. */
+        /** The receipt of a grant the owner's request applied at once: the server's words, with [Undo]. */
         default void receipt(java.util.UUID to, String words, String by) {}
     }
 
@@ -86,7 +86,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     }
 
     /**
-     * What the owner says the server is (feedback F11): {@code norms.md} (the house norms) and {@code world.toml} (the
+     * What the owner says the server is: {@code norms.md} (the house norms) and {@code world.toml} (the
      * profile), the server's; under {@code world/} this world's own, which win here.
      */
     private ua.zentix.almighty.knowledge.Norms norms;
@@ -98,7 +98,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         return this;
     }
 
-    /** The game master's datapacks (E6.3): {@code datapacks/<name>} under {@code file}, written only with {@code packs.write}. */
+    /** The game master's datapacks: {@code datapacks/<name>} under {@code file}, written only with {@code packs.write}. */
     private ua.zentix.almighty.packs.DataPacks dataPacks;
 
     public ConfigFiles datapacks(ua.zentix.almighty.packs.DataPacks packs) {
@@ -117,7 +117,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     }
 
     /**
-     * {@code file} on {@code datapacks/<name>} (E6.3): the pack as one document ({@code {"files": {"data/<ns>/…": text}}}),
+     * {@code file} on {@code datapacks/<name>}: the pack as one document ({@code {"files": {"data/<ns>/…": text}}}),
      * read by any agent, written and walked back only by a holder of {@code almighty.packs.write} (the owner by
      * default: a pack's functions run every tick at level 2); the fence refuses Almighty's own data. {@code read} of
      * {@code datapacks/<name>/data/<ns>/…} is one file of it, in parts from {@code offset}: a pack may be too long for
@@ -154,7 +154,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
             case "write" -> {
                 if (!may(a, Node.PACKS_WRITE)) throw new RpcException(403, "policy", "Datapacks are written only when the owner asks ("
                         + Node.PACKS_WRITE.key() + "): their functions run on the server at level 2");
-                // G91: below the owner, what the pack defines is decided by kind as the writer's own calls are.
+                // Below the owner, what the pack defines is decided by kind as the writer's own calls are.
                 if (a.caller().agent() != null && kindCheck != null) {
                     Gate.Rights rights = gate.rights(a.caller(), a.raw());
                     if (!rights.owner()) {
@@ -169,7 +169,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                 JsonObject out = done(path, "write", "written to datapacks/" + ua.zentix.almighty.packs.DataPacks.PREFIX + name
                         + "; enable it with the command datapack enable \"" + ua.zentix.almighty.packs.DataPacks.packId(name) + "\"");
                 out.addProperty("pack", ua.zentix.almighty.packs.DataPacks.packId(name));
-                // G99: start-up data (worldgen, dimension types …) acts only from the next start.
+                // Start-up data (worldgen, dimension types …) acts only from the next start.
                 com.google.gson.JsonArray later = new com.google.gson.JsonArray();
                 if (com.google.gson.JsonParser.parseString(a.string("text")) instanceof JsonObject packText
                         && packText.get("files") instanceof JsonObject packFiles) {
@@ -181,14 +181,14 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                             + " of an enabled pack (restart); a start it breaks stops with the game's message, and removing"
                             + " the pack's folder from <world>/datapacks recovers it");
                 }
-                // E6.4: the kinds of what it defines, so lifting the pack row later has kinds to decide.
+                // The kinds of what it defines, so lifting the pack row later has kinds to decide.
                 JsonObject kinds = dataPacks.kinds(name);
                 if (kinds != null) out.add("classified", kinds);
                 return out;
             }
             case "undo" -> {
                 if (!may(a, Node.PACKS_WRITE)) throw new RpcException(403, "policy", "Datapacks are walked back only when the owner asks");
-                // An earlier version is restored without its kinds decided again (a write's G91 check): below the
+                // An earlier version is restored without its kinds decided again (a write's check): below the
                 // owner it could bring back what only the owner may hold (start-up data, the code kind), so only the
                 // owner walks a pack back, as undo {change} does (walksBack).
                 if (a.caller().agent() != null && !gate.rights(a.caller(), a.raw()).owner()) {
@@ -254,7 +254,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     static final String SECOND = "_setup_second";
 
     /**
-     * The profile, the server's or this {@code world}'s own (feedback F16): only an owner origin chooses it. The server's
+     * The profile, the server's or this {@code world}'s own: only an owner origin chooses it. The server's
      * holds in this world too (its own choice goes); an empty text for the world's own returns to the server's. A choice that only restricts applies at
      * once; one that grants anything (more kinds for a role, a wider reach, larger limits) is put to the owner as a
      * summary the server renders from the parsed profiles, applied by their click, even when the owner asked for it
@@ -293,7 +293,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
             boolean console = a.caller().agent() == null;
             boolean clicked = applied(path);
             if (grants != null && !console) {
-                // A holder of file.world who is not the owner narrows at once; the owner's click is the owner's (E4.5).
+                // A holder of file.world who is not the owner narrows at once; the owner's click is the owner's.
                 if (!owner) throw new RpcException(403, "policy", "This profile grants " + grants + ": only the owner chooses it");
                 JsonObject proposal = a.raw().deepCopy();
                 proposal.remove(SECOND);
@@ -365,7 +365,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                         + "), which grants " + grants;
                 Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "file", a.raw(),
                         null, Node.POLICY_APPROVE, null, "the agent", display);
-                // G128: a policy edit that grants (owners, presets, ceilings) is the owner's file: only an owner approves it.
+                // A policy edit that grants (owners, presets, ceilings) is the owner's file: only an owner approves it.
                 pending.needed = Role.OWNER;
                 if (pending.count() == 1) decisions.prompt(pending);
                 return Confirmations.waiting(pending, "the owner (it grants " + grants + ")");
@@ -407,7 +407,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         return errs.isEmpty() ? null : String.join("; ", errs);
     }
 
-    /** G63: the mod's settings file, {@code config/almighty-common.toml}, by the name {@code file} knows it. */
+    /** The mod's settings file, {@code config/almighty-common.toml}, by the name {@code file} knows it. */
     public static final String SETTINGS = "settings.toml";
     /**
      * Where a refusal says a setting lives: the name the agent's file tree shows, then the file on disk for the owner
@@ -416,7 +416,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     public static final String SETTINGS_WHERE = SETTINGS + " (config/" + ua.zentix.almighty.documents.Portable.COMMON + ")";
 
     /**
-     * {@code file} on {@code settings.toml} (G63, principle 6): the mod's settings in words, with history and undo through
+     * {@code file} on {@code settings.toml} (principle 6): the mod's settings in words, with history and undo through
      * the document store beside the file. Read by any agent; written and walked back only when the owner asks (a
      * request holding {@code almighty.file.settings}, the owner's by default: owner defaults such as the journal's size, the
      * journal's bounds and message limits live here). Checked against the declared settings; the machine's own keys
@@ -450,7 +450,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     }
 
     /**
-     * G23: one example of every path this class writes into {@code config/almighty} through the store, and the path
+     * One example of every path this class writes into {@code config/almighty} through the store, and the path
      * patterns {@code file} accepts there; {@code PortableTest} checks each pattern has an example here and each example
      * travels with {@code /almighty export} unless {@link #STAYS} says why not. A new writer adds its example.
      */
@@ -556,7 +556,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                 listed(files, Setup.path(WORLD, world), world ? profiles.worldToml() : profiles.serverToml(), world);
             }
         }
-        // The GM's datapacks (E6.3, G27): listed under the path file reads and writes them by, datapacks/<name>.
+        // The GM's datapacks: listed under the path file reads and writes them by, datapacks/<name>.
         if (dataPacks != null) {
             for (String name : dataPacks.names()) {
                 listed(files, ua.zentix.almighty.packs.DataPacks.DIR + name,
@@ -591,7 +591,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
 
     /**
      * {@code file {action: "undo", path}} for a table other than policy.toml, and for the script approvals
-     * (E4.2). A step back may grant (a revoked approval), so it is the owner's alone but
+     *. A step back may grant (a revoked approval), so it is the owner's alone but
      * where {@link #walksBack} names the area's row. Refused (409) after a hand edit since.
      */
     private JsonObject undo(Args a, String path) throws IOException, RpcException,
@@ -618,7 +618,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         return r.ticket() != null && r.owner();
     }
 
-    /** Decides a set of effect and content kinds with a caller's rights (G91; the server's decision by kind). */
+    /** Decides a set of effect and content kinds with a caller's rights (the server's decision by kind). */
     public interface KindCheck {
         void check(Gate.Rights rights, java.util.Set<String> kinds) throws RpcException;
     }
@@ -630,7 +630,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     }
 
     /**
-     * Whether this call may change the area {@code n} names (E4.5, principle 6: the same rights table decides): the
+     * Whether this call may change the area {@code n} names (principle 6: the same rights table decides): the
      * console or an internal caller always; a request whose player's rights hold the node (the owner always, the
      * table's owner short-circuit; others only where the owner's rights files lowered its row), capped by the agent's
      * ceiling; the agent unasked never (its own initiative gets the friction instead).
@@ -642,14 +642,14 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     }
 
     /**
-     * The row that decides who may put back an earlier text of {@code path} (E4.5, #590): its area's, or null where
+     * The row that decides who may put back an earlier text of {@code path} (#590): its area's, or null where
      * only the owner may, because a step back may grant and cannot wait for the owner as a write that grants does: the
      * policy, the world's profile, approvals, granted roles, grants to roles and the rights, effect and profile tables.
      * One rule for {@code file {action: undo}} and an undo of a change that wrote the file ({@code audit/Undo}).
      */
     public static Node walksBack(String path) {
         // Only the areas named here; anything else (the policy, the profile, approvals, grants, the rights tables,
-        // settings, the GM's datapacks, a path this list does not know) is the owner's (review of #602).
+        // settings, the GM's datapacks, a path this list does not know) is the owner's.
         if (path.equals(NORMS)) return Node.FILE_NORMS;
         if (ROLE.matcher(path).matches()) return Node.FILE_ROLES;
         if (SCRIPT.matcher(path).matches()) return Node.FILE_SCRIPTS;
@@ -665,7 +665,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         return Node.FILE_POLICY;
     }
 
-    /** A proposal for {@code path} the owner applied with their own click (F16; G15 for the active profile's table). */
+    /** A proposal for {@code path} the owner applied with their own click (also for the active profile's table). */
     private static boolean applied(String path) {
         Confirmations.Pending running = Confirmations.running();
         return running != null && running.kind == Confirmations.Kind.REQUESTER && running.method.equals("file")
@@ -724,7 +724,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     }
 
     /**
-     * The world's active profile edited so that it grants: the same owner's click a granting profile choice needs (F16: the
+     * The world's active profile edited so that it grants: the same owner's click a granting profile choice needs (the
      * owner's words may be misread), with the server's own rendered summary. Another profile grants nothing until chosen,
      * and choosing it is decided then.
      */
@@ -785,7 +785,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
             if (Confirmations.running() != null && a.raw().has(BASE) && !a.raw().get(BASE).getAsString().equals(base)) {
                 throw RpcException.conflict("policy.toml changed after this was proposed: not applied; the agent proposes it again against the current file");
             }
-            // G52: the owner's request applies a grant at once; what it grants, as the server reads the two files (never
+            // The owner's request applies a grant at once; what it grants, as the server reads the two files (never
             // the agent's summary), goes to them with [Undo], as grant's receipt.
             String ownerGrants = owner && a.caller().agent() != null && a.caller().requester() != null ? PolicyEdits.grants(old, neu) : null;
             apply(p, text, a.raw().has("undo_of") ? a.raw().get("undo_of").getAsString() : null);

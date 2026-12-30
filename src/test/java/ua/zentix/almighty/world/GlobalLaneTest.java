@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The global lane (VISION V22): an earlier request learns when a later one changed the same setting. */
+/** The global lane: an earlier request learns when a later one changed the same setting. */
 class GlobalLaneTest {
     private final AtomicLong now = new AtomicLong(1_000_000);
     private final GlobalLane lane = new GlobalLane(now::get, () -> 60_000);

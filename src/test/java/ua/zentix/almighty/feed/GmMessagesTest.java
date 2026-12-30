@@ -56,7 +56,7 @@ class GmMessagesTest {
             }
             named("Старый Мерлин");
             assertEquals("Старый Мерлин", ua.zentix.almighty.GmConfig.name());
-            // E7.3: the words that call it in chat follow the name; the built-in words stay while its table names none.
+            // The words that call it in chat follow the name; the built-in words stay while its table names none.
             assertEquals(java.util.List.of(java.util.List.of("almighty", "алмайти", "старый мерлин"), java.util.List.of("almighty")),
                     ua.zentix.almighty.GmConfig.addressBook().get("gm"));
         } finally {
@@ -89,7 +89,7 @@ class GmMessagesTest {
         return n;
     }
 
-    /** The default agent's display name as policy.toml sets it (E7.3). */
+    /** The default agent's display name as policy.toml sets it. */
     static void named(String name) throws ua.zentix.almighty.policy.Policy.Invalid {
         var p = ua.zentix.almighty.policy.Policy.parse("[agents.gm]\ndisplay_name = \"" + name.replace("\\", "\\\\").replace("\"", "\\\"") + "\"");
         ua.zentix.almighty.policy.Nodes.start(null, () -> p);

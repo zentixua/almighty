@@ -423,7 +423,7 @@ public final class SignIn {
         for (Pending p : pending.values()) {
             if (p.code.equals(code) && p.agent == null && !p.denied) {
                 p.denied = true;
-                // Lead's F9: an app told "refused" may start again at once (Codex does); it waits instead.
+                // An app told "refused" may start again at once (Codex does); it waits instead.
                 refusedAt.put(refusalKey(p.client, p.redirect, p.address), clock.getAsLong());
                 return true;
             }
@@ -479,7 +479,7 @@ public final class SignIn {
     private JsonObject refresh(Map<String, String> form, String address) throws OAuthError, IOException {
         String given = form.get("refresh_token");
         Refresh known = given == null ? null : refresh.get(hash(given));
-        // allow_from (plan 9.1): a refresh from elsewhere would rotate the live agent's token away; refused before use.
+        // allow_from: a refresh from elsewhere would rotate the live agent's token away; refused before use.
         if (known != null && address != null && !ua.zentix.almighty.policy.Nodes.policy().allowsFrom(known.agent, address)) {
             LOG.warn("Almighty sign-in: refresh for agent {} from {}, not in its allow_from", known.agent, address);
             throw new OAuthError(403, "access_denied", "This agent's tokens are not issued to " + address + " (allow_from in policy.toml)");

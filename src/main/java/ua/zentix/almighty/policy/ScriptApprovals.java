@@ -10,9 +10,9 @@ import java.io.IOException;
 import java.util.regex.Pattern;
 
 /**
- * Owner-approved scripts (plan 4.12): {@code scripts/<name>.groovy} runs by name only while its SHA-256 matches the one the
+ * Owner-approved scripts: {@code scripts/<name>.groovy} runs by name only while its SHA-256 matches the one the
  * owner pinned with {@code /almighty script approve <name>}. Any edit of the file (by the owner, or anyone with file
- * access) needs a new approval. The pins are a document with history (E4.2): what an approval or a revoke replaced can be
+ * access) needs a new approval. The pins are a document with history: what an approval or a revoke replaced can be
  * walked back ({@code file {action: "undo"}}, the owner's).
  */
 public final class ScriptApprovals {

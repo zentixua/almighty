@@ -12,21 +12,21 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 /**
- * The house norms (feedback F11, design 1a): a few plain sentences from the owner on how this server plays ("creative
+ * The house norms (design 1a): a few plain sentences from the owner on how this server plays ("creative
  * friends, war without rules, be reckless"). They are the server's ({@code config/almighty/norms.md}, path
  * {@code norms.md}), so they outlive a world; a world may have its own instead ({@code <world>/almighty/norms.md}, path
  * {@code world/norms.md}), as the owner's copy of a profile wins over the shipped one. The server's norms, once written,
  * hold in this world too: its own go, so the owner's last word is never hidden by an older one. Served
  * in {@code status.norms} and beside every addressed message the agent reads (the
- * per-request digest, plan M4), never in the byte-stable character. Written only by an owner origin (the console, an
+ * per-request digest), never in the byte-stable character. Written only by an owner origin (the console, an
  * in-process caller, or a request whose player is an owner): another player's "the owner allowed it" never writes
- * them. A write is not a grant: it changes no right. Written through each level's {@link DocumentStore} (E4.1): every
+ * them. A write is not a grant: it changes no right. Written through each level's {@link DocumentStore}: every
  * write keeps the old text in {@code norms.history/} ({@value DocumentStore#KEEP} kept); undo writes the newest saved
  * text back and moves the undone one to {@code norms.history/undone/}, refused (409) when the file was edited by hand
  * since. Small files on the calling thread.
  */
 public final class Norms {
-    /** The norms' length, an owner default ({@code policy.toml [defaults] norms_max_chars}, G56). */
+    /** The norms' length, an owner default ({@code policy.toml [defaults] norms_max_chars}). */
     public static int maxChars() {
         return ua.zentix.almighty.policy.Policy.Defaults.live().normsMaxChars();
     }

@@ -22,8 +22,8 @@ final class WalkTo implements Steps.Walking {
     /**
      * What was asked.
      *
-     * @param point  where to; its height is NaN when none was named. Null: to {@code whom}
-     * @param whom   a player or an entity, wherever they go meanwhile
+     * @param point where to; its height is NaN when none was named. Null: to {@code whom}
+     * @param whom a player or an entity, wherever they go meanwhile
      * @param follow stay with them until {@code maxTicks}
      */
     record Order(Vec3 point, Steps.Target whom, boolean follow, boolean sprint, double within, int maxTicks) {}

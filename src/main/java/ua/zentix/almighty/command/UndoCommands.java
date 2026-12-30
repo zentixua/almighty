@@ -186,7 +186,7 @@ public final class UndoCommands {
     }
 
     /**
-     * G123: once a revert's pieces end, the player who asked is told in one line what stayed as it was (changed since:
+     * Once a revert's pieces end, the player who asked is told in one line what stayed as it was (changed since:
      * a block built over, drops someone took) and what it could not reach (unloaded, offline, not recorded), from the
      * revert's own report; nothing when everything came back. Returns the pieces.
      */
@@ -206,7 +206,7 @@ public final class UndoCommands {
     }
 
     /**
-     * A failed undo in plain words (lead's P7: never a raw exception in the line); operators (level 4) find the
+     * A failed undo in plain words (never a raw exception in the line); operators (level 4) find the
      * server's reason on hover, in English, for the log they may read next.
      */
     private static Component undoFailure(String key, String lang, CommandSourceStack source, String reason) {

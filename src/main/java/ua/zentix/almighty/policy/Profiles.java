@@ -19,7 +19,7 @@ import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 /**
- * Profiles (feedback F11, design 9.2): the rights frame per kind of server, as templates a datapack or modpack may
+ * Profiles: the rights frame per kind of server, as templates a datapack or modpack may
  * override ({@code data/<namespace>/almighty/profiles/<name>.toml}, the top pack wins, like notes) and the owner may
  * copy and edit ({@code config/almighty/profiles/<name>.toml}, which wins over data). A profile holds no people: no
  * UUIDs, names, tokens or coordinates; people live in {@code policy.toml}. The owner picks one for the server in
@@ -29,7 +29,7 @@ import java.util.regex.Pattern;
  * <p>
  * What a profile decides today: where replies belong ({@code [style]}, told to the agent in {@code status}: {@code say}
  * names every audience itself) and what {@code status} names.
- * The effect kinds per role are the vocabulary the rights-by-effect decision (F5) reads; until it lands they are
+ * The effect kinds per role are the vocabulary the rights-by-effect decision reads; until it lands they are
  * parsed and validated, not enforced. Each role adds its kinds to those of the roles below it.
  * <p>
  * Prior art: the same TOML (NightConfig, which the loader ships) and the same data-pack override as the notes; a
@@ -44,7 +44,7 @@ public final class Profiles {
     /** A world without a choice (its world.toml missing or unreadable). */
     public static final String DEFAULT = "survival-friends";
     /**
-     * The effect kinds (design 2.2) a role may hold, the whole vocabulary of what a request does
+     * The effect kinds a role may hold, the whole vocabulary of what a request does
      * ({@link ua.zentix.almighty.policy.effect.Kinds}, their one source). {@code *} in a role means every kind
      * (singleplayer's owner).
      */
@@ -80,7 +80,7 @@ public final class Profiles {
         }
     }
 
-    /** The reply place (design 9.3). Tone is the house norms' business, not a setting. */
+    /** The reply place. Tone is the house norms' business, not a setting. */
     public record Style(Replies replies, int publicFallbackAt) {
         /** Whether a reply to a request belongs to the requester alone, with {@code online} players on. */
         public boolean replyPrivately(int online) {
@@ -150,7 +150,7 @@ public final class Profiles {
                 Object k = one.get("kinds");
                 if (!(k instanceof List<?> list)) throw new Invalid(name + ": roles." + role + ".kinds is a list");
                 for (Object kind : list) {
-                    // A content kind (E2.6) is named to lift that content limit for the role.
+                    // A content kind is named to lift that content limit for the role.
                     if (!(kind instanceof String s) || !(KINDS.contains(s) || s.equals("*") || ua.zentix.almighty.policy.rights.RightsTable.CONTENT.contains(s))) {
                         throw new Invalid(name + ": roles." + role + ": unknown kind " + kind + " (kinds: " + String.join(", ", KINDS)
                                 + "; content: " + String.join(", ", new java.util.TreeSet<>(ua.zentix.almighty.policy.rights.RightsTable.CONTENT)) + ")");
@@ -280,7 +280,7 @@ public final class Profiles {
             this.ownerDir = ownerDir;
             this.serverToml = serverToml;
             this.worldToml = worldToml;
-            // A write or an undo of world.toml through the store is read at the next refresh (E4.2).
+            // A write or an undo of world.toml through the store is read at the next refresh.
             for (Path toml : List.of(serverToml, worldToml)) {
                 ua.zentix.almighty.documents.DocumentStore.at(toml.toAbsolutePath().getParent())
                         .register(toml.getFileName().toString(), Setup::invalid, () -> {
@@ -391,7 +391,7 @@ public final class Profiles {
         }
 
         /**
-         * What a norms write answers while setup is open (G45): norms describe the server but choose no rights, so setup
+         * What a norms write answers while setup is open: norms describe the server but choose no rights, so setup
          * ends only with the profile choice (world.toml, the same profile too); null once setup is done.
          */
         public String setupAfterNorms() {

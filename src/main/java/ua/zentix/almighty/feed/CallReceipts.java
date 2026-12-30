@@ -58,7 +58,7 @@ public final class CallReceipts implements Dispatch.Listener {
         }
         // A request is answered when one of its calls returns with no receipt left waiting (its agent closed it with a
         // reply, or nothing of it makes a receipt): a global setting of it that another request overrode, or overrides
-        // later, is told to its player then (VISION V22), after the reply. Queued after the receipt's bookkeeping, so a
+        // later, is told to its player then, after the reply. Queued after the receipt's bookkeeping, so a
         // call that starts a receipt is not taken for an answered request.
         String answers = looked || joined ? null : ticket(caller, params);
         if (answers != null) server.execute(() -> {

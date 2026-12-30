@@ -434,7 +434,7 @@ public final class EffectDecisions {
             // The owner's one line for these kinds; [Members, tonight/always] give them to the asker's role
             // only where a role up to a builder holds every one of them here, and never the kinds no click gives.
             // The bound is the world's profile (Roles.grantEffects), not live grants: a grant left from an
-            // earlier profile never makes a kind grantable again (review of #602).
+            // earlier profile never makes a kind grantable again.
             if (asks && allowance) {
                 boolean grantable = d.missing().stream().allMatch(k -> !Roles.NEVER_GRANTED.contains(k) && profileHeldUpToBuilder(profile, k));
                 gm.gate().asks().ownerAsk(caller, method, params, r, lowestHolding(d.missing()), "effect:" + String.join(",", d.missing()),

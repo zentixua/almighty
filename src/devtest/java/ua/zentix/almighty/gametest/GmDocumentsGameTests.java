@@ -24,7 +24,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
- * Change records point at document history (E4.3, ADR-7): an agent's call that writes a document lists it in its
+ * Change records point at document history: an agent's call that writes a document lists it in its
  * change, and {@code undo {change}} puts the file back through the store and the live state follows; a hand edit
  * since is a conflict that keeps the edit; the document's own history does not depend on the journal.
  */
@@ -52,7 +52,7 @@ public final class GmDocumentsGameTests {
     }
 
     /**
-     * E4.3 review: an owner's document write outside any call opens a change of its own, and putting an owner-only
+     * An owner's document write outside any call opens a change of its own, and putting an owner-only
      * document back needs its row (the norms': almighty.file.norms, owner by default): an admin's undo.any is no way
      * around the norms' (or policy's) origin rule.
      */
@@ -102,7 +102,7 @@ public final class GmDocumentsGameTests {
             check(Files.readString(note, StandardCharsets.UTF_8).contains("10 64 10"), "the note's earlier text is back");
 
             u = call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", ruleChange)).getAsJsonObject();
-            // Rules are lever state (E5.2): the rule goes by the action's inverse, rules.json is no file pointer of the change.
+            // Rules are lever state: the rule goes by the action's inverse, rules.json is no file pointer of the change.
             check(u.has("rules") && u.getAsJsonObject("rules").getAsJsonArray("removed").toString().contains("e43-persisted"), "the rule removed: " + u);
             check(!u.has("files"), "rules.json is not restored as a file too: " + u);
             check(!Files.exists(rules) || !Files.readString(rules, StandardCharsets.UTF_8).contains("e43-persisted"), "the file follows");
@@ -144,7 +144,7 @@ public final class GmDocumentsGameTests {
     }
 
     /**
-     * E5.2 (ADR-5): rules are lever state, undone by the action's inverse. An added rule goes (one never persisted too,
+     * Rules are lever state, undone by the action's inverse. An added rule goes (one never persisted too,
      * which no file restore could reach); a removed one comes back with its creator and is saved again; a rule replaced
      * since its change is a conflict and stays, and undoing the replacement brings the first rule back.
      */
@@ -181,7 +181,7 @@ public final class GmDocumentsGameTests {
             String live = call(gm, "rules", "{}").toString();
             check(live.contains("e52-x") && !live.contains("\"every\":5"), "the first rule is live again: " + live);
 
-            // E5.2 review: a rule of the owner's (here the owner-ceiling gm's) comes back only for the owner, or an admin's
+            // A rule of the owner's (here the owner-ceiling gm's) comes back only for the owner, or an admin's
             // undo.any would make owner rules (no TTL, no re-checks).
             call(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"e52-own\",\"then\":[" + Gt.EMIT + "]}", event));
             call(gm, "rule.remove", "{\"name\":\"e52-own\",\"then\":[" + Gt.EMIT + "]}");
@@ -209,7 +209,7 @@ public final class GmDocumentsGameTests {
     }
 
     /**
-     * G15 (principle 6): the owner's rights, effect and profile tables are written by {@code file} through the store,
+     * The owner's rights, effect and profile tables are written by {@code file} through the store,
      * validated first, listed, and walked back with history; an agent on its own initiative never writes one.
      */
     @GameTest(template = "floor", batch = "gm_documents_tables", timeoutTicks = 100)
@@ -339,7 +339,7 @@ public final class GmDocumentsGameTests {
     private static final Caller OTHER_MIND = GM.withMind("wp5-companion");
 
     /**
-     * WP5 (file: "every write is journaled and undoable"): a mind's write is listed in its call's change, undo {change}
+     * The file tool says "every write is journaled and undoable": a mind's write is listed in its call's change, undo {change}
      * puts the earlier version back, and file {action: undo} walks back one version too; the version a read gives is a
      * write's base, and a stale base is a 409 with the current text.
      */
@@ -368,7 +368,7 @@ public final class GmDocumentsGameTests {
     }
 
     /**
-     * WP5 (file: "someone outside readers cannot read it, a mind included"): a private file is unreadable to another
+     * The file tool says "someone outside readers cannot read it, a mind included": a private file is unreadable to another
      * mind and to another agent, and list and search never show its name; its own reader reads it.
      */
     @GameTest(template = "floor", batch = "gm_files_private", timeoutTicks = 100)
@@ -455,7 +455,7 @@ public final class GmDocumentsGameTests {
                 ua.zentix.almighty.documents.FileAccess.Who.SERVER).join().getAsJsonObject();
     }
 
-    /** WP5 (file: "skills/<name>.md ... that any mind can find and run later"): a skill one mind saved, another finds by search. */
+    /** The file tool says "skills/<name>.md ... that any mind can find and run later": a skill one mind saved, another finds by search. */
     @GameTest(template = "floor", batch = "gm_files_skill", timeoutTicks = 100)
     public static void aSkillFileIsFoundBySearch(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -476,7 +476,7 @@ public final class GmDocumentsGameTests {
     }
 
     /**
-     * WP5 (file: "the server's own tables (rights/, policy)"): the owner's tables are paths of the same tool and stay the
+     * The file tool says "the server's own tables (rights/, policy)": the owner's tables are paths of the same tool and stay the
      * owner's: a mind or agent unasked writes no rights, effect or profile table and not the settings, readers do not
      * open one, and none is purged; the manual is read-only.
      */
@@ -518,7 +518,7 @@ public final class GmDocumentsGameTests {
     }
 
     /**
-     * Review of WP5 (file: "someone outside readers cannot read it, a mind included"): the journal's undo is no way
+     * The file tool says "someone outside readers cannot read it, a mind included": the journal's undo is no way
      * around a file's readers. Another mind's undo of the change that made a file private (its earlier metadata public)
      * is refused and the file stays unreadable to it; a writer of the file undoes it.
      */
@@ -666,7 +666,7 @@ public final class GmDocumentsGameTests {
     }
 
     /**
-     * Review of WP5 (purge: a file and its history go, nothing else): each file keeps its own earlier texts, so purging
+     * Each file keeps its own earlier texts, so purging
      * one leaves the same words of another, and that file's change still undoes.
      */
     @GameTest(template = "floor", batch = "gm_files_purge_shared", timeoutTicks = 100)

@@ -10,7 +10,7 @@ import ua.zentix.almighty.ui.UiChannel;
 import ua.zentix.almighty.ui.UiProtocol;
 
 /**
- * The long-text box behind {@code /gm} alone (06.12 P3): the chat box cuts a typed line at 256 characters, so a long
+ * The long-text box behind {@code /gm} alone: the chat box cuts a typed line at 256 characters, so a long
  * request is written here, up to {@link UiProtocol#MAX_ASK} (2000, as voice), line breaks kept. On 26.x it is a vanilla
  * dialog with a multiline text input that submits through a custom click action ({@code dynamic/custom}, not
  * {@code dynamic/run_command}: a command string may not hold a line break, and the server disconnects a client that

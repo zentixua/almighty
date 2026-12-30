@@ -16,7 +16,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Principle 7 (E10.2, G130): a lifted default that concerns players is told to them, at every join and, for players
+ * Principle 7: a lifted default that concerns players is told to them, at every join and, for players
  * online when the owner lifts it, at once: each player hears the rows they were not told yet this session. Server
  * thread.
  */

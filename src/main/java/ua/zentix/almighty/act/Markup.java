@@ -51,7 +51,7 @@ import java.util.regex.Pattern;
  * {@code <click:open_url|copy_to_clipboard|suggest_command:'value'>}, {@code <reset>}, our
  * {@code <action:tp x y z [dimension]>label</action>}, {@code <action:undo>} and {@code <coords:x y z [dimension]>}.
  * Below owner suggest_command only suggests {@code /gm …} (run_command and any suggestion too where a row lifts
- * {@code speak.clicks} for the speaker, G36); the owner also gets run_command, any suggestion,
+ * {@code speak.clicks} for the speaker); the owner also gets run_command, any suggestion,
  * {@code <st>}, {@code <obf>} and {@code <insert:text>}. A tag that is unknown, not allowed or
  * malformed stays in the line as literal text: never run, never a 400 (a sloppy line still reads). {@code \<} is a
  * literal {@code <}. Text without any tag is shown exactly as written.
@@ -97,7 +97,7 @@ public final class Markup {
 
     /**
      * As {@link #render(String, boolean, String, Function)}; {@code clicks}: the speaker may give clicks that act as
-     * whoever clicks (run or suggest any command): the owner, or a speaker for whom a row lifts {@code speak.clicks} (G36).
+     * whoever clicks (run or suggest any command): the owner, or a speaker for whom a row lifts {@code speak.clicks}.
      */
     public static Component render(String text, boolean owner, boolean clicks, String lang, Function<Spec, String> idFor) {
         return new Parser(text, owner, clicks, lang == null ? "en_us" : lang, idFor).parse();
@@ -212,7 +212,7 @@ public final class Markup {
     private static final class Parser {
         private final String src;
         private final boolean owner;
-        /** Clicks that act as whoever clicks (run or suggest any command): the owner, or a lifted speak.clicks (G36). */
+        /** Clicks that act as whoever clicks (run or suggest any command): the owner, or a lifted speak.clicks. */
         private final boolean clicks;
         private final String lang;
         private final Function<Spec, String> idFor;

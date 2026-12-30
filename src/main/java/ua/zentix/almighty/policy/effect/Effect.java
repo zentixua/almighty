@@ -21,23 +21,23 @@ import java.util.UUID;
  * names), where it acts, what it takes from the quotas, explosives, how many times an {@code execute} runs it, and the
  * content limit that refuses it ({@code refusal}, null if none).
  *
- * @param parsed   false when the command does not parse even at level 4: vanilla refuses it when it runs
- * @param matched  the table path that decided the kind; null for an unclassified (mod) command
+ * @param parsed false when the command does not parse even at level 4: vanilla refuses it when it runs
+ * @param matched the table path that decided the kind; null for an unclassified (mod) command
  * @param undoable what an undo of its change can bring back (the table's {@code journal|partial|none}); null when
  *                 not read from a table
  * @param mayHitPlayers whether a selector in it (its execute's too) may match players, whoever is online now, @s included
  *                 (a pack's line runs later, for whoever is there and as whoever calls it)
  * @param targetPlaces where the non-player entities it acts on stand (the claims they are in); never a place of
  *                 the command itself, so zones' boxes and area caps leave them out
- * @param spreads  whether what it sets off changes the world on later ticks by itself (an explosive it summons or
+ * @param spreads whether what it sets off changes the world on later ticks by itself (an explosive it summons or
  *                 places; fire or a fluid it places): that lands on the world, whoever runs it
- * @param content  the content kinds it names ({@code RightsTable.CONTENT}), each with the line that says what: the
+ * @param content the content kinds it names ({@code RightsTable.CONTENT}), each with the line that says what: the
  *                 decision's first layer refuses one the subject does not hold (one decision path)
- * @param visit    whether its other players are only named as where it lands, what it faces or rides, or a source
+ * @param visit whether its other players are only named as where it lands, what it faces or rides, or a source
  *                 (tp @s Bob): it is about them ({@code target} others) but changes nothing of theirs
- * @param args     its arguments in plain words by vanilla's names ({@link Arg}): what a question, a receipt and the
+ * @param args its arguments in plain words by vanilla's names ({@link Arg}): what a question, a receipt and the
  *                 memory's log say of it, never what decides it
- * @param unusual  the blocks out of the ordinary it writes, by name ({@link Unusual}): told in words as {@code args} are
+ * @param unusual the blocks out of the ordinary it writes, by name ({@link Unusual}): told in words as {@code args} are
  */
 public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, Set<String> also,
                      EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,

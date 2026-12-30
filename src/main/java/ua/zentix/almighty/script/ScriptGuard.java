@@ -239,7 +239,7 @@ public final class ScriptGuard extends CompilationCustomizer {
         /**
          * Whether blocking work is allowed outside {@code sync} blocks: a script call whose code has no {@code gm.sync}
          * at all. With one anywhere the whole script keeps the server thread's rules, since a helper closure or method
-         * defined outside the block can run inside it, where the parse cannot follow it (review of #728).
+         * defined outside the block can run inside it, where the parse cannot follow it.
          */
         private final boolean free;
         /** How deep inside {@code sync} closures the visit is (game names are allowed there). */

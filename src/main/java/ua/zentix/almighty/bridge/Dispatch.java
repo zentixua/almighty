@@ -47,7 +47,7 @@ public final class Dispatch {
 
         long id(Object token);
 
-        /** Why the call's change is not fully undoable ({@code failed}, {@code truncated}), or null (E0.11). */
+        /** Why the call's change is not fully undoable ({@code failed}, {@code truncated}), or null. */
         default String partial(Object token) {
             return null;
         }
@@ -60,7 +60,7 @@ public final class Dispatch {
     }
 
     /**
-     * Principle 4 (G18): every refusal says who can allow it and why, in plain words. A refusal raised without them (a
+     * Principle 4: every refusal says who can allow it and why, in plain words. A refusal raised without them (a
      * zone, a content limit, a claim, a node) gets them here, at the one choke point, before the caller or any listener
      * sees it; {@code explain} fills what is missing and never replaces what a refusal says itself.
      */
@@ -71,8 +71,8 @@ public final class Dispatch {
     }
 
     /**
-     * G34: a 429 from an owner default (an hourly quota, the prepared areas per agent, an owner limit over its window,
-     * the rules on the server or the world notes; G56: the questions waiting for players and admins, the jobs per worker
+     * A 429 from an owner default (an hourly quota, the prepared areas per agent, an owner limit over its window,
+     * the rules on the server or the world notes; the questions waiting for players and admins, the jobs per worker
      * and agent, the calls per minute): explained as a policy refusal is, since the owner can raise it.
      */
     public static boolean ownerDefault(RpcException r) {
@@ -83,7 +83,7 @@ public final class Dispatch {
 
     private Throwable explained(Caller caller, JsonObject params, Throwable error) {
         Throwable cause = error instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : error;
-        // A mind's refusal says whom the call acted as (P1), as its results do: whichever layer refused it.
+        // A mind's refusal says whom the call acted as, as its results do: whichever layer refused it.
         if (cause instanceof RpcException r && r.status() == 403 && caller.mind() != null
                 && (r.details() == null || !r.details().has("as"))) {
             try {
@@ -146,8 +146,8 @@ public final class Dispatch {
     }
 
     /**
-     * C4: the delivery a call serves ({@code d<seq>}, the person's line on {@code mind/<m>} that {@code for} resolves
-     * to), or null. The hook the mind registry (WP3) sets once {@code for} names a person; until then nothing is
+     * The delivery a call serves ({@code d<seq>}, the person's line on {@code mind/<m>} that {@code for} resolves
+     * to), or null. The hook the mind registry sets once {@code for} names a person; until then nothing is
      * delivered to a mind and every call answers null. Read with {@link #deliveryOf}; the audit row and journal change
      * carry it there.
      */
@@ -198,7 +198,7 @@ public final class Dispatch {
         this.scoper = s;
     }
 
-    /** Whom a mind's call acts as, in words ({@code Ann (member)}), said in its result as {@code as} (P1); null: not said. */
+    /** Whom a mind's call acts as, in words ({@code Ann (member)}), said in its result as {@code as}; null: not said. */
     @FunctionalInterface
     public interface As {
         String of(Caller caller, JsonObject params);
@@ -240,7 +240,7 @@ public final class Dispatch {
 
     /**
      * Parameters whose value never reaches a listener (the audit, its files, receipts): a file's text may be a person's
-     * private memory or a secret role, and a purge must leave no copy behind (WP5). Listeners see its length instead.
+     * private memory or a secret role, and a purge must leave no copy behind. Listeners see its length instead.
      */
     static final Map<String, java.util.Set<String>> UNHEARD = Map.of("file", java.util.Set.of("text"),
             "client", java.util.Set.of("data"));
@@ -393,7 +393,7 @@ public final class Dispatch {
             if (e != null) explained(caller, p, e);
         });
         if (caller.mind() != null) {
-            // Said in the result (P1): the mind sees whose rights the call ran with, as the server worked it out. A
+            // Said in the result: the mind sees whose rights the call ran with, as the server worked it out. A
             // copy: a job's description is shared by every waiter.
             String who = as.of(caller, p);
             if (who != null) out = out.thenApply(v -> {
@@ -412,7 +412,7 @@ public final class Dispatch {
         // Answered once the listeners heard it, with effects or without: what the caller does next (a click ends its ticket)
         // never runs before them.
         if (token == null) return ended.thenCompose(x -> made);
-        // A change that is not fully undoable is said in the result (E0.11): never a silent loss of undo. A copy: a
+        // A change that is not fully undoable is said in the result: never a silent loss of undo. A copy: a
         // job's description is shared by every waiter.
         return ended.thenCompose(closed -> closed).thenCompose(x -> made).thenApply(v -> {
             String why = a.partial(token);
@@ -487,7 +487,7 @@ public final class Dispatch {
         }
         if (key == null || readOnly.test(name, p)) return call(method, caller, name, p, WAITS);
         String slot = caller.principal() + "\u0000" + key;
-        // A digest, not the call itself (stability audit M1): 1024 remembered 16 MB builds would fill the heap.
+        // A digest, not the call itself: 1024 remembered 16 MB builds would fill the heap.
         // The agent's summary is words about the call, not the call: a retry may word it differently.
         JsonObject same = p;
         if (p.has("summary")) {

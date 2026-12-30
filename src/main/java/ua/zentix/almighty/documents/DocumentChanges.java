@@ -15,7 +15,7 @@ import java.nio.file.Path;
 import java.util.concurrent.Executor;
 
 /**
- * Change records point at document history (ADR-7, E4.3): one undo covers files too. Every document write the store
+ * Change records point at document history: one undo covers files too. Every document write the store
  * makes inside a journal change ({@link Journal#current()}: a bridge call with effects, a world task it runs) is listed
  * in {@code changes/<id>.files.json} as {@code {root, path, before, after}} (hashes), and the change is kept though it
  * wrote no block. The texts live once each, by hash, beside the document in its own store ({@link DocumentStore#keep}),
@@ -73,7 +73,7 @@ public final class DocumentChanges implements DocumentStore.Listener {
             JsonObject p = e.getAsJsonObject();
             String path = p.get("path").getAsString();
             boolean worldDoc = Path.of(p.get("root").getAsString()).toAbsolutePath().normalize().equals(world);
-            // packs.json (E6.6): an undo pops or pushes packs back, under the usual undo rules.
+            // packs.json: an undo pops or pushes packs back, under the usual undo rules.
             // A program on clients (client/) runs with its own maker's rights, whoever puts it back.
             // The file tree (FileTree, the server's part and the world's) under the usual undo rules too.
             if (path.startsWith(FileTree.DIR + "/") || path.startsWith(FileTree.META + "/")) continue;

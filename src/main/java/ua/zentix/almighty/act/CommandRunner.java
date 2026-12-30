@@ -129,7 +129,7 @@ public final class CommandRunner {
     }
 
     /**
-     * Who a GM command runs as (plan 4.3): the GM itself at a permission level (unasked: the agent's trust floor), or
+     * Who a GM command runs as: the GM itself at a permission level (unasked: the agent's trust floor), or
      * the requesting player's own command source at their level capped by the agent's ceiling, so vanilla's
      * permission checks and any permission mod decide exactly as if the player had typed it. {@code away}: that player
      * left, and what they asked for goes on without their entity ({@link Absent}).
@@ -159,7 +159,7 @@ public final class CommandRunner {
     /**
      * Whether the caller records each line's global setting into its change (an agent's {@code command} call, the
      * journal's own restores). Otherwise (scripts, rules) a global setting a command changes inside a change is not
-     * recorded, so that change's undo is partial (G51: never a receipt claiming a full undo).
+     * recorded, so that change's undo is partial (never a receipt claiming a full undo).
      */
     private final boolean laneRecords;
     /** Whether the open change records what the lines do ({@code audit/CommandRecord}). */
@@ -207,7 +207,7 @@ public final class CommandRunner {
     }
 
     /**
-     * The journal's and the lane's own commands as the GM (restores, reads): never marked (G51) nor recorded (the undo's
+     * The journal's and the lane's own commands as the GM (restores, reads): never marked nor recorded (the undo's
      * own record of a setting is the lane's).
      */
     public static JsonArray runInternal(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands) {
@@ -261,7 +261,7 @@ public final class CommandRunner {
             throw new IllegalArgumentException("denied: " + denied);
         }
         Journal.Change change = Journal.current();
-        // G13: a script's or rule's command below the owner whose box meets another request's hold does not run,
+        // A script's or rule's command below the owner whose box meets another request's hold does not run,
         // decided before it writes anything (never a write cut halfway: drops, cleared chests).
         String held = change != null && change.guarded ? gm.consistency().heldAgainst(Consistency.owner(change), parsed) : null;
         if (held != null) {
@@ -300,7 +300,7 @@ public final class CommandRunner {
         return result.get("ok").getAsBoolean() && !result.has("ran");
     }
 
-    /** E6.1: a stop line of its own runs through the restart wrapper: countdown, vanilla's stop, the supervisor's exit code. */
+    /** A stop line of its own runs through the restart wrapper: countdown, vanilla's stop, the supervisor's exit code. */
     private JsonObject stop() {
         LOG.info("GM: /stop (through the restart wrapper)");
         JsonObject out;
@@ -314,7 +314,7 @@ public final class CommandRunner {
         return out;
     }
 
-    /** E6.2: reload and datapack enable|disable run off the server thread ({@link Reloads}), never vanilla's blocking way. */
+    /** Reload and datapack enable|disable run off the server thread ({@link Reloads}), never vanilla's blocking way. */
     private JsonObject reload(Reloads.Change change, String text) {
         LOG.info("GM: /{} (off the tick)", text);
         gm.reloads().request(change);

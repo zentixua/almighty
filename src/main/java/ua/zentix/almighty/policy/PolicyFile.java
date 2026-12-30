@@ -15,7 +15,7 @@ import java.util.stream.Collectors;
 /**
  * Small, exact edits to {@code policy.toml} that keep the owner's comments and layout: the new text must parse
  * before it replaces the file, so an edit never leaves a broken policy. Every write goes through the config root's
- * {@link DocumentStore} (E4.1): atomic, the old text kept in {@code policy.history/}, the live policy reloaded.
+ * {@link DocumentStore}: atomic, the old text kept in {@code policy.history/}, the live policy reloaded.
  *
  * <p>Own code beside NightConfig (#591): NightConfig reads and writes TOML as a config tree, and writing the tree back
  * loses the owner's layout (blank lines, comments inside arrays and after values, quoting, number forms); the owner's

@@ -66,11 +66,11 @@ public final class Undo {
         this.queuing = gm::onMain;
     }
 
-    /** {@code /almighty undo since} reaches every change the journal keeps (G79: never only the newest part of them). */
+    /** {@code /almighty undo since} reaches every change the journal keeps (never only the newest part of them). */
     public static final int UNDO_SINCE_MAX = Journal.MAX_CHANGES;
 
     /**
-     * {@code /almighty undo since <time> [agent]} (hard rule 2 at incident scale, E0.10): every change by {@code agent}
+     * {@code /almighty undo since <time> [agent]}: every change by {@code agent}
      * (null: by any agent, not the owner's own {@code internal} ones) made at or after {@code since} (epoch ms), not yet
      * undone and not itself an undo, reverted newest first, each after the one before has finished (the same chained
      * revert as a request's [Undo]). A change that cannot be reverted is reported and the rest go on. Completes on the
@@ -79,15 +79,15 @@ public final class Undo {
      * {@code force}: the owner's force for blocks whose mod is gone (see {@link #revert}). Server thread.
      */
     public CompletableFuture<JsonObject> undoSince(long since, String agent, boolean force) {
-        // G4: every open minute-change of rules and GM datapacks closes now, any agent's (harmless: the next fire
+        // Every open minute-change of rules and GM datapacks closes now, any agent's (harmless: the next fire
         // opens a new one), so their writes so far are reverted, not skipped; what is still open after that (a running
         // job or call) is named.
         gm.ruleChanges().close();
-        // G82 review: an undo whose target was made in the window cancels out with it (the target is undone, so it is
+        // An undo whose target was made in the window cancels out with it (the target is undone, so it is
         // skipped): reverting the undo alone would redo the target. An undo of older work, or of work outside the
         // agents concerned, is the GM's work like any other and is reverted.
         Predicate<JsonObject> whose = e -> agent != null ? e.get("agent").getAsString().equals(agent)
-                // every agent: not the owner's own in-process changes, but the GM's datapacks' functions (E6.3)
+                // every agent: not the owner's own in-process changes, but the GM's datapacks' functions
                 : !e.get("agent").getAsString().equals(Caller.INTERNAL.name())
                         || e.get("method").getAsString().startsWith("pack ");
         // Only a target this undo since would itself revert cancels its undo (tenth audit): an agent's undo of another
@@ -106,7 +106,7 @@ public final class Undo {
     }
 
     /**
-     * {@code scope undo} (gm-sessions C2): every change acting in {@code scope} or below it that {@code select} accepts,
+     * {@code scope undo}: every change acting in {@code scope} or below it that {@code select} accepts,
      * not yet undone and not itself an undo (a redo is the owner's), newest first through the same chain as
      * {@link #undoSince}, each with {@code caller}'s own right to revert it (another requester's change still needs
      * {@code undo.any}: a scope never widens rights; such a change is listed in {@code failed}). Open rule changes of
@@ -257,7 +257,7 @@ public final class Undo {
     }
 
     /**
-     * Revert change {@code id}, or with {@code part} only that player's part of it (a victim's restore, F7: their
+     * Revert change {@code id}, or with {@code part} only that player's part of it (a victim's restore: their
      * player delta, block writes in their chunks, entities summoned near them), never marking the change undone and
      * telling nobody else. A part is given by the caller after {@link Affected} found it, so no rights are checked for it
      * here. An agent's undo with a victim's ticket of a change made for someone else falls back to that player's part when
@@ -267,7 +267,7 @@ public final class Undo {
             throws RpcException {
         JsonObject meta = journal.describe(id);
         if (meta == null) throw RpcException.notFound("No change " + id + " (old changes are dropped beyond the journal's days and size)");
-        // Undone by an owner's /almighty undo, outside any call, the change id is 0 (lead's N8): no "by change 0".
+        // Undone by an owner's /almighty undo, outside any call, the change id is 0: no "by change 0".
         if (meta.has("undone_by")) {
             long by = meta.get("undone_by").getAsLong();
             throw RpcException.conflict("Change " + id + " was already undone" + (by > 0 ? " by change " + by : ""));
@@ -335,7 +335,7 @@ public final class Undo {
         result.whenComplete((o, e) -> {
             if (e != null) reverting.remove(id);
         });
-        // E3.8 (ADR-2): every revert result says what it restored, kept and missed; blocks once their pieces finished
+        // Every revert result says what it restored, kept and missed; blocks once their pieces finished
         // (the pieces run one after another, so waiting for the last waits for all), else pending.
         CompletableFuture<JsonElement> said = result.thenCompose(o -> {
             if (o.has("report")) return CompletableFuture.completedFuture((JsonElement) o);
@@ -369,7 +369,7 @@ public final class Undo {
         }
         if (!Journal.isUndo(meta)) return null;
         // A redo replays what the undo took away, block-entity data and any block included: its content kinds
-        // decide (E2.6), which no row grants by default, so below the owner it is refused as before.
+        // decide, which no row grants by default, so below the owner it is refused as before.
         Gate.Rights rights = gate.rights(caller, params);
         if (rights.owner()) return null;
         var lifted = gate.contentLifted(rights);
@@ -381,7 +381,7 @@ public final class Undo {
 
     /**
      * Refuses an undo that would put back documents its caller may not. Those others may not restore (policy, profile, norms,
-     * roles, notes, scripts, grants; E4.3 review) come back only as {@code file {action: undo}} would put them back: the
+     * roles, notes, scripts, grants) come back only as {@code file {action: undo}} would put them back: the
      * owner's alone where a step back may grant, else for a request holding the area's almighty.file.&lt;area&gt; row (#590,
      * {@link ConfigFiles#walksBack}; owner by default). An undo is no way around the write's own rule.
      */
@@ -395,7 +395,7 @@ public final class Undo {
             throw RpcException.notFound("Change " + id + "'s documents cannot be read: " + e.getMessage());
         }
         Gate.Rights rights = docs.isEmpty() ? null : gate.rights(caller, params);
-        // Every document the change wrote, each by its own rule (review of #602): one the owner's alone refuses all.
+        // Every document the change wrote, each by its own rule: one the owner's alone refuses all.
         for (var doc : docs) {
             if (rights.owner()) break;
             Node row = doc.world() && !doc.path().equals("norms.md") ? null : ConfigFiles.walksBack(doc.path());
@@ -410,13 +410,13 @@ public final class Undo {
             }
             throw e;
         }
-        // The game masters' files (WP5) come back only for a caller who may change each now: an undo never widens a file's
+        // The game masters' files come back only for a caller who may change each now: an undo never widens a file's
         // readers, nor reverts a private file, for someone outside its writers (a mind included).
         if (!tree.isEmpty()) gm.fileTree().mayRevert(id, tree, gm.asker().of(new Args(params == null ? new JsonObject() : params, caller)));
     }
 
     /**
-     * A rule of the owner's would come back with the owner's rights (E5.2 review): the owner's to restore. Not a row: what it
+     * A rule of the owner's would come back with the owner's rights: the owner's to restore. Not a row: what it
      * would hand back is the owner's identity, which no right gives.
      */
     private void mayPutBackRules(long id, List<JsonObject> rules, Caller caller, JsonObject params) throws RpcException {

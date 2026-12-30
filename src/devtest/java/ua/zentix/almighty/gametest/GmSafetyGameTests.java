@@ -188,7 +188,7 @@ public final class GmSafetyGameTests {
             check(!e.code().equals("denied"), "an unparsed line is not the deny list's: " + e.getMessage());
         }
         check(!h.getLevel().noSave, "minecraft:save-off did not run");
-        // Sable's plot band is declared by its compat module (E2.9): only on nodes that run Sable (DenyListTest covers
+        // Sable's plot band is declared by its compat module: only on nodes that run Sable (DenyListTest covers
         // the rule itself on every node).
         if (ua.zentix.almighty.world.UnsafeRegions.at(20480000) != null)
             check(refused(gm, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[20480000,64,0],\"block\":\"stone\"}]}")).status() == 403, "plot build");
@@ -222,7 +222,7 @@ public final class GmSafetyGameTests {
                     "almighty revoke gm", "execute run almighty revoke gm", "gm hello",
                     // As vanilla trims a function line: control characters before the command too.
                     "\u0001stop",
-                    // E6.2: behind execute vanilla's reload would hold the tick; alone it runs off the tick (act/Reloads).
+                    // Behind execute vanilla's reload would hold the tick; alone it runs off the tick (act/Reloads).
                     "reload", "execute as @p run reload", "execute run datapack enable \"file/x\"", "return run datapack disable \"file/x\""}) {
                 check(DenyList.command(dispatcher, source, c) != null, "not refused: " + c);
             }
@@ -241,7 +241,7 @@ public final class GmSafetyGameTests {
                     "minecraft:save-off", "reloadx", "save-off now"}) {
                 check(DenyList.command(dispatcher, source, c) == null, "refused: " + c + ": " + DenyList.command(dispatcher, source, c));
             }
-            // G98: the crash-sized settings, as this node spells them (1.21.1 camelCase, 26.x minecraft:snake_case).
+            // The crash-sized settings, as this node spells them (1.21.1 camelCase, 26.x minecraft:snake_case).
             int read = 0;
             for (String[] cap : new String[][]{{"randomTickSpeed", "random_tick_speed", "minecraft:random_tick_speed", "4097", "4096"},
                     {"maxCommandChainLength", "max_command_sequence_length", "minecraft:max_command_sequence_length", "2147483647", "65536"},
@@ -455,7 +455,7 @@ public final class GmSafetyGameTests {
     }
 
     /**
-     * E6.1 widened (hard-limits proposal): a stop line of its own that reaches the command runner from a script or a rule
+     * A stop line of its own that reaches the command runner from a script or a rule
      * goes to the restart wrapper, not to vanilla's immediate halt and not to the deny list. On a GameTest server the
      * wrapper itself refuses ("only a dedicated server stops"), which is how the test sees the line arrived there.
      */

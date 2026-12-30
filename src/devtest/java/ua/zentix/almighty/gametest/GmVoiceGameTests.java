@@ -207,7 +207,7 @@ public final class GmVoiceGameTests {
     }
 
     /**
-     * 06.12 P3: a message written in the long-text box is the player's own /gm message, whole up to 2000 characters,
+     * A message written in the long-text box is the player's own /gm message, whole up to 2000 characters,
      * line breaks kept, marked input box: the 26.x dialog's submit (its custom click action, handled with the player)
      * and the 1.21.1 client's ask {via: box}. /gm alone opens the client's box only for a client that offers it, and
      * never on 26.x (the vanilla dialog is the box there). Not covered: the dialog and the client screen themselves

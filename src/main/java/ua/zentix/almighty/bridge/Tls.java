@@ -32,7 +32,7 @@ public final class Tls {
 
     /**
      * Why the bridge must not start on {@code host}: plain HTTP off loopback carries the bearer token in clear text
-     * (plan 7.2, R17), so it is refused unless the owner turned on {@code bridge.allow_plain_http_off_loopback}.
+     * (R17), so it is refused unless the owner turned on {@code bridge.allow_plain_http_off_loopback}.
      * Null when the bridge may start.
      */
     public static String plainRefusal(String host, boolean tls, boolean plainAllowed) {

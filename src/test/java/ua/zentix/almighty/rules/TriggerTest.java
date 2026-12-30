@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A rule's {@code on} (gm-sessions WP4, the rule tool's description): streams and patterns with bindings, clocks and
+ * A rule's {@code on} (the rule tool's description): streams and patterns with bindings, clocks and
  * ticks; {@code when} on a stream event's fields; and the claim order of the exactly-one-taker invariant (highest
  * priority first, ties to the newest).
  */
@@ -120,7 +120,7 @@ class TriggerTest {
         }
     }
 
-    /** WP8's /gm leave: leaving a game ends the claims its rules have on the leaver's lines, theirs only, twice harmlessly. */
+    /** /gm leave: leaving a game ends the claims its rules have on the leaver's lines, theirs only, twice harmlessly. */
     @Test
     void leavingAGameEndsItsClaims() throws Exception {
         Rules rules = new Rules(null, null, new Streams(), new java.util.HashMap<>(), null);

@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * F15: on a server with a permission plugin the GM's rights are the plugin's groups. Its {@code almighty.role} and
+ * On a server with a permission plugin the GM's rights are the plugin's groups. Its {@code almighty.role} and
  * {@code almighty.max_level} options set the role and level, and an explicit {@code almighty.kind.<kind>} wins over
  * the profile (false too). The plugin never makes an owner, never reaches an unverified player and never passes the
  * agent's ceiling. The handler here stands in for LuckPerms, as {@code Nodes.handler} does in GameTest.

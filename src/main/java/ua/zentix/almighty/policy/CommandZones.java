@@ -132,7 +132,7 @@ public final class CommandZones {
             }
         }
         var conflicts = table.conflicts(path);
-        // A shared setting (the global lane, VISION V22): a command of a lane kind that names a value beyond the
+        // A shared setting (the global lane): a command of a lane kind that names a value beyond the
         // setting's own nodes (gamerule <rule> alone, difficulty alone are queries; queries the tables call read). The
         // setting is named by the text of those nodes, as typed: a rule is a literal on 1.21.1, an argument on 26.x.
         int depth = conflicts.laneDepth();

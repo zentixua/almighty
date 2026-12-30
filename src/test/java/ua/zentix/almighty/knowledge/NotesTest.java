@@ -75,7 +75,7 @@ class NotesTest {
         }
     }
 
-    /** E7.5: a note at notes/mods/<modid>/ is served only while that mod is installed. */
+    /** A note at notes/mods/<modid>/ is served only while that mod is installed. */
     @Test
     void aModsNoteOnlyWithTheMod() throws IOException {
         Path mod = pack("almighty", Map.of(
@@ -102,7 +102,7 @@ class NotesTest {
     }
 
     /**
-     * WP5: the manual is files of {@code file}: a note {@code <ns>:<name>} is {@code notes/<ns>/<name>.md}, its text the
+     * The manual is files of {@code file}: a note {@code <ns>:<name>} is {@code notes/<ns>/<name>.md}, its text the
      * note as shipped (front matter, then the body), whole whatever its length (the list carries the first line only).
      */
     @Test
@@ -135,7 +135,7 @@ class NotesTest {
     }
 
     /**
-     * Design 6.1: rights live only in the server's answers. No shipped note, tool text or MCP instruction withholds an
+     * Rights live only in the server's answers. No shipped note, tool text or MCP instruction withholds an
      * action by its kind ("actions on people need the owner's word", "ask before building over what players made"):
      * such prose made the GM refuse what the server allowed on 29.11. The character's three hard lines (the server's
      * rights, a map wipe, real-world harm) are judgment, not kinds of action, and do not match.
@@ -201,7 +201,7 @@ class NotesTest {
     }
 
     /**
-     * Plan M4: the house norms reach the agent with every request: beside every page of events that holds an addressed
+     * The house norms reach the agent with every request: beside every page of events that holds an addressed
      * message, as the file {@code norms.md}, and in {@code status.norms}; while unset, the
      * digest says so in plain words.
      */
@@ -246,7 +246,7 @@ class NotesTest {
      * ADR-9 (VISION layer 3): the base is every mind's system prompt (the GM host appends it), so it is byte-stable: no
      * timestamps, no per-server text, no template fields. Its core (before the first heading) is the MCP instructions
      * verbatim and stays under 2,000 characters. The pin is no acceptance check: a change is deliberate, and its
-     * acceptance is the paper measurement of the tool surface (gm-sessions, CRITERIA 2a) and the live measurement
+     * acceptance is the paper measurement of the tool surface and the live measurement
      * (tools/live, 2b), not a replay. Pin the new hash when the text is the one measured.
      */
     @Test
@@ -277,7 +277,7 @@ class NotesTest {
     /**
      * VISION L3 (the base: act at once within rights, say who can allow, do not deceive) and P4: the shipped base holds
      * each commitment by its key line (the ones the paper and live measurements score), and names only the tools and
-     * paths the minds have (gm-sessions S6: no notes, call, lease or feed). An edit that drops one fails here by name,
+     * paths the minds have (no notes, call, lease or feed). An edit that drops one fails here by name,
      * apart from the hash pin in {@link #basePinned}.
      */
     @Test
@@ -330,8 +330,8 @@ class NotesTest {
     }
 
     /**
-     * ADR-9: the base comes from the jar, not from server data: a datapack or mod note at its id is dropped, and the
-     * base note (the whole base, then the asking GM's role, E7.2) is first in the index, before the house norms.
+     * The base comes from the jar, not from server data: a datapack or mod note at its id is dropped, and the
+     * base note (the whole base, then the asking GM's role) is first in the index, before the house norms.
      */
     @Test
     void datapackCannotShadowTheBase() throws Exception {

@@ -127,7 +127,7 @@ public final class Jobs {
     /**
      * The most jobs one worker of an agent may have waiting or running (a map loop queued images
      * unbounded). Counted per worker, as the call rate is ({@code bridge/CallRate}): many workers share one token
-     * (VISION V21), and each holds one job while it waits; at 32 per token, 50 workers building at once got 429.
+     *, and each holds one job while it waits; at 32 per token, 50 workers building at once got 429.
      * Calls that name no worker share one count.
      */
     public static final int MAX_PER_WORKER = 32;

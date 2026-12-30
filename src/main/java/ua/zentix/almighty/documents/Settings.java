@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The mod's settings file as a document (G63, principle 6): {@code almighty-common.toml}, read with NightConfig (the
+ * The mod's settings file as a document (principle 6): {@code almighty-common.toml}, read with NightConfig (the
  * format's own parser, as the loaders read it) and checked against the settings the mod declares ({@code GmConfig},
  * {@code VoiceConfig}): every key known, every value of its type and within its range. The machine's own keys
  * ({@link Portable#MACHINE_KEYS}: where the bridge listens, its certificate, the on/off switches an owner sets by hand)

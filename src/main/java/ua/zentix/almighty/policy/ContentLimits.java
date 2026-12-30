@@ -70,9 +70,9 @@ public final class ContentLimits {
             NEVER_GIVEN = "items.never_give", SPAWN_EGG = "items.spawn_egg", NEVER_SUMMONED = "summon.never_summon",
             PLACE = "world.place", LOOT = "loot.table", ENTITY_ITEMS = "entities.items", PASSENGERS = "execute.passengers",
             UNCHECKED = "content.unchecked", CLICKS = "speak.clicks",
-            /** A resource pack whose language files redefine the server's own lines ({@code almighty.*} keys). */
+            // A resource pack whose language files redefine the server's own lines (almighty.* keys).
             SERVER_TEXT = "packs.server_text",
-            /** Building in a claim the requester may not build in (unasked: any claim), {@code world/Claims}. */
+            // Building in a claim the requester may not build in (unasked: any claim), world/Claims.
             CLAIMS = "others.claims";
 
     /** A content refusal: 403 {@code policy} naming its kind ({@code content_kind}). */

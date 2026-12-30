@@ -48,7 +48,7 @@ public final class Api {
     private static final Logger LOG = LogUtils.getLogger();
     /**
      * A standing feed poll: {@code events} with a {@code wait} above 0 from a reader that has every event, so it parks
-     * until the feed moves. Not counted against the call rate (VISION V21: a standing poll returns whenever the feed
+     * until the feed moves. Not counted against the call rate (a standing poll returns whenever the feed
      * moves, and counted polls alone used up a token's minute); it holds a poll thread, never the server thread, and
      * that pool's size bounds how many stand. A poll that would return at once (no, stale or old {@code after}) is
      * counted, so a loop that never advances its cursor still meets the limit; so are {@code job} and {@code pending}
@@ -104,7 +104,7 @@ public final class Api {
                 if (setup != null) s.add("setup", setup);
                 var voice = ua.zentix.almighty.voice.Voice.of(server);
                 if (voice != null) s.add("voice", voice.status());
-                // How full the bridge's pools are, and what they refused since start (VISION V21: proven by numbers).
+                // How full the bridge's pools are, and what they refused since start (proven by numbers).
                 ua.zentix.almighty.bridge.Bridge bridge = gm.bridge();
                 if (bridge != null) s.add("bridge", bridge.saturation());
                 return ApiDetail.status(s, detail);

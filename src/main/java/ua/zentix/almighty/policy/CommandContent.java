@@ -144,7 +144,7 @@ public final class CommandContent implements CommandWalk.Visitor {
             // An item modifier named by id (a datapack's, a GM pack's) is loot functions no item argument
             // shows: what it writes cannot be read here, so below the owner it is unchecked. Decided by the
             // argument and its text, not the value's class: 1.21.1 hands a Holder, 26.x a ResourceOrIdArgument
-            // result record (review of #542).
+            // result record.
             ContentLimits.refuse(ContentLimits.UNCHECKED, raw + ": a named item modifier writes what cannot be checked first: needs the owner");
         } else if (name.equals("modifier") && at.literals().contains("modify") || Mc.inlineValue(v)) {
             // An inline value (item modify's loot function, a predicate, written as SNBT in the command): read with

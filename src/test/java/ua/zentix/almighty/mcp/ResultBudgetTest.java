@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 06.12 P4, the result budget ({@link ResultBudget}, the tool descriptions' "a cut says how to read the rest"): results
+ * The result budget ({@link ResultBudget}, the tool descriptions' "a cut says how to read the rest"): results
  * are compact JSON; one over its tool's budget keeps its shape and fits, says what it cut and the call for the rest;
  * a cut page of events keeps a cursor that misses nothing; every budget stays under Claude Code's 25,000-token cut (which
  * the tools that declare their size do not have).

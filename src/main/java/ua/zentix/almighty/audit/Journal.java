@@ -27,7 +27,7 @@ import java.util.function.Function;
 import static ua.zentix.almighty.platform.JsonFields.number;
 
 /**
- * The change journal (plan 4.9, step 8): undo reverts exactly what the GM's own operations recorded, and they record it
+ * The change journal (step 8): undo reverts exactly what the GM's own operations recorded, and they record it
  * at the operation itself, never through a hook on the game: a build's writes ({@code BuildJob}), a command's box, the
  * entities it spawned and the slots of the players its item commands target ({@code CommandRecord}), global settings
  * (the lane, {@code world/GlobalChanges}). Each write goes into {@code <world>/almighty/changes/<id>.bin} with its state
@@ -42,11 +42,11 @@ import static ua.zentix.almighty.platform.JsonFields.number;
 public final class Journal {
     private static final Logger LOG = LogUtils.getLogger();
     /**
-     * Twice the positions one change records at most: beyond half of it a change is truncated (E0.11), so undoing one
+     * Twice the positions one change records at most: beyond half of it a change is truncated, so undoing one
      * change never reads more than 2 million positions (about 24 MB on disk).
      */
     public static final long MAX_POSITIONS = 4_000_000;
-    /** Block entities one change saves before edits at most (E3.3); beyond, its undo is partial. */
+    /** Block entities one change saves before edits at most; beyond, its undo is partial. */
     static final int EDITED_MAX = 4096;
     /** Scores one change records at most ({@link Change#score}): an undo sets them back in one tick, by a few commands
      * each (GmUndoGameTests logs the time: about 35 ms for a thousand). */
@@ -57,11 +57,11 @@ public final class Journal {
     private volatile long budget = MAX_POSITIONS;
     /**
      * Bytes kept on disk over all changes (their files and index entries; owner setting {@code journal.max_mb}): the
-     * oldest changes are dropped beyond it, and one change records at most half of it (E3.7; 4 million positions are
+     * oldest changes are dropped beyond it, and one change records at most half of it (4 million positions are
      * about 48 MB).
      */
     private volatile long maxBytes = 256L << 20;
-    /** Age kept (owner setting {@code journal.max_days}): older changes are dropped (E3.7). */
+    /** Age kept (owner setting {@code journal.max_days}): older changes are dropped. */
     private volatile long maxAgeMs = 30L * 24 * 3600 * 1000;
 
     /** Tests: a smaller position budget for this journal (never the server's own: other tests share it). */
@@ -128,7 +128,7 @@ public final class Journal {
         return true;
     }
 
-    /** How to read a block entity's data now (dimension → position → data or null), set by the server (E3.3). */
+    /** How to read a block entity's data now (dimension → position → data or null), set by the server. */
     private static volatile Function<String, Function<Long, CompoundTag>> reader;
 
     public static void reader(Function<String, Function<Long, CompoundTag>> read) {
@@ -166,7 +166,7 @@ public final class Journal {
         /** The stop count when the change began ({@code Scopes.seq}): a stop after it fences the call (in memory only). */
         public volatile long scopeSeq;
         /**
-         * G13: this change's commands are checked against other owners' holds before each runs (a script call's or a
+         * This change's commands are checked against other owners' holds before each runs (a script call's or a
          * rule's below the owner, {@code act/CommandRunner}): one whose box meets another's hold does not run, and the
          * first such refusal is kept here for the call to answer busy.
          */
@@ -199,7 +199,7 @@ public final class Journal {
         private int entities;
         /** Players whose state this change altered (the index's {@code players}, newest first in {@code changes}). */
         private final java.util.LinkedHashSet<UUID> players = new java.util.LinkedHashSet<>();
-        /** Players nearest to where its entities were summoned (the index's {@code near}, F7); bounded. */
+        /** Players nearest to where its entities were summoned (the index's {@code near}); bounded. */
         private final java.util.LinkedHashSet<UUID> near = new java.util.LinkedHashSet<>();
         private int refs = 1;
         private boolean closed;
@@ -207,7 +207,7 @@ public final class Journal {
         private volatile boolean failed;
         /**
          * It reached the journal's whole position budget alone: later writes are not recorded, so its undo reverts only
-         * the first positions up to the budget (index: {@code truncated}; E0.11, never deleted silently).
+         * the first positions up to the budget (index: {@code truncated}, never deleted silently).
          */
         private boolean truncated;
         /** It changed what the journal does not record ({@link #unrecorded}). */
@@ -225,7 +225,7 @@ public final class Journal {
             return failed ? "failed" : truncated ? "truncated" : unrecorded ? "unrecorded" : scripted ? "script" : unrestorable ? "effects" : null;
         }
 
-        /** One of its commands has an effect undo does not fully bring back (its table entry's {@code undoable}, G59). */
+        /** One of its commands has an effect undo does not fully bring back (its table entry's {@code undoable}). */
         private boolean unrestorable;
 
         /** A script ran in it: what its own code edited is not recorded, only its commands (its undo is partial). */
@@ -235,12 +235,12 @@ public final class Journal {
             scripted = true;
         }
 
-        /** A command of this change ran an effect the tables mark {@code none} or {@code partial}: its undo is partial (G59). */
+        /** A command of this change ran an effect the tables mark {@code none} or {@code partial}: its undo is partial. */
         public void unrestorable() {
             unrestorable = true;
         }
 
-        /** It changed what the journal does not record (objectives, teams, boss bars, E3.2; what execute store or summon wrote, a write too large to copy; a script's or rule's global setting, G51): its undo is partial. */
+        /** It changed what the journal does not record (objectives, teams, boss bars; what execute store or summon wrote, a write too large to copy; a script's or rule's global setting): its undo is partial. */
         public void unrecorded() {
             unrecorded = true;
         }
@@ -252,7 +252,7 @@ public final class Journal {
             return true;
         }
 
-        /** A global setting this change set: recorded so its undo puts the value before back (record type 9, E3.2). */
+        /** A global setting this change set: recorded so its undo puts the value before back (record type 9). */
         public void global(String kind, String after, List<String> restore) {
             if (recording()) out.global(kind, after, restore);
         }
@@ -295,7 +295,7 @@ public final class Journal {
 
         /**
          * A block entity is about to be edited without its block being written (a container slot, {@code data merge
-         * block}; E3.3): its data before the change's first edit there, once per position (record type 10). An undo
+         * block}): its data before the change's first edit there, once per position (record type 10). An undo
          * puts it back by replacing the entity, so nothing added since survives a merge.
          */
         public void beforeEdit(String dim, BlockPos pos, CompoundTag before) {
@@ -366,7 +366,7 @@ public final class Journal {
 
         /**
          * The calls a script makes through {@code gm.call} join this change ({@code GmServer}'s {@code Dispatch.Around}):
-         * one change, one undo, for everything the script did (P2, 06.12 review).
+         * one change, one undo, for everything the script did (06.12 review).
          */
         public volatile boolean joinsCalls;
         /**
@@ -425,7 +425,7 @@ public final class Journal {
             if (--refs > 0 || closed) return;
             scores.values().forEach(this::rest);
             // What each block entity it edited holds at its end: an undo puts the data before back only while that
-            // still stands there, so nothing taken or added since is duplicated or lost (E3.3).
+            // still stands there, so nothing taken or added since is duplicated or lost.
             afterEdits();
             closed = true;
             open.decrementAndGet();
@@ -433,7 +433,7 @@ public final class Journal {
         }
 
         /**
-         * What a build write left in a container at {@code pos} (a hash of its contents; 0: none): record type 8 (E3.1).
+         * What a build write left in a container at {@code pos} (a hash of its contents; 0: none): record type 8.
          * An undo puts such a container back only while it still holds exactly that, so a chest someone filled since
          * stays, while one the change itself filled (an undo that brought it back full) is no conflict.
          */
@@ -472,7 +472,7 @@ public final class Journal {
             Place p = place(dim);
             long at = pos.asLong();
             // A block entity this change edited before writing its block: the write's data before is the entity's data
-            // before that edit, so its undo puts back what stood there before the change (E3.3).
+            // before that edit, so its undo puts back what stood there before the change.
             CompoundTag first = p.edited.isEmpty() ? null : p.edited.get(at);
             if (first != null) p.edited.put(at, null);
             recording();
@@ -496,7 +496,7 @@ public final class Journal {
         public void summoned(String dim, net.minecraft.world.entity.Entity entity, boolean ownId) {
             if (!recording()) return;
             entity.addTag(summonTag(id));
-            // The player it was summoned at (nearest within Part.NEAR, not a bot): theirs to restore (F7).
+            // The player it was summoned at (nearest within Part.NEAR, not a bot): theirs to restore.
             UUID at = nearest(entity);
             int held = Fingerprints.held(entity);
             out.summoned(dim, entity.getUUID(), held, at);
@@ -643,7 +643,7 @@ public final class Journal {
     }
 
     /**
-     * One player's part of a change (a victim's restore, F7): their player delta; block writes in {@code claim}
+     * One player's part of a change (a victim's restore): their player delta; block writes in {@code claim}
      * (dimension → chunk keys of a claim they belong to, claimed when written, where the requester may not build);
      * block positions where the change overwrote exactly what their own earlier changes {@code own} left
      * ({@code built}, found when the files are read); and the entities summoned at them ({@link JournalFiles.Summoned#at}).
@@ -672,7 +672,7 @@ public final class Journal {
         return SUMMON_TAG + id;
     }
 
-    /** The change id in an entity's tags ({@link #summonTag}), or 0 (G110: what a change summoned and its blows). */
+    /** The change id in an entity's tags ({@link #summonTag}), or 0 (what a change summoned and its blows). */
     public static long changeOf(net.minecraft.world.entity.Entity e) {
         if (e == null) return 0;
         for (String t : Mc.tags(e)) {
@@ -774,7 +774,7 @@ public final class Journal {
 
     /**
      * As {@link #begin(String, String, UUID, String)}, made by {@code mind} (null: an agent's own call) for the delivered
-     * line {@code delivery} (gm-sessions C4, null: none): its index entry names both.
+     * line {@code delivery} (null: none): its index entry names both.
      */
     public synchronized Change begin(String agent, String method, UUID requester, String scope, String mind, String delivery) {
         Change c = new Change(next++, agent, method, requester, scope);
@@ -872,7 +872,7 @@ public final class Journal {
         }
     }
 
-    /** A change that is not fully undoable says so in the index ({@code failed}, {@code truncated}; E0.11). */
+    /** A change that is not fully undoable says so in the index ({@code failed}, {@code truncated}). */
     private static void flagPartial(JsonObject e, Change c) {
         if (c.failed) e.addProperty("failed", true);
         if (c.truncated) e.addProperty("truncated", true);
@@ -895,7 +895,7 @@ public final class Journal {
 
     /**
      * The journal's usage ({@code status}): bytes kept and the bound, the oldest change's time and the age bound,
-     * changes listed and still open, records kept, and what the bounds dropped since start (E0.11, E3.7).
+     * changes listed and still open, records kept, and what the bounds dropped since start.
      */
     public synchronized JsonObject pressure() {
         JsonObject o = new JsonObject();
@@ -1022,7 +1022,7 @@ public final class Journal {
             if (out.size() >= limit) break;
             if (!which.test(c)) continue;
             JsonObject e = c.deepCopy();
-            // Where it wrote and whom it named is for the server's own lookups (F7), not for agents' listings.
+            // Where it wrote and whom it named is for the server's own lookups, not for agents' listings.
             e.remove("area");
             e.remove("named");
             out.add(e);
@@ -1039,7 +1039,7 @@ public final class Journal {
 
     /**
      * Whether {@code tag} is the summon tag of a listed change made for {@code requester}'s requests, or, with none, of the
-     * agent's own unasked ones (F9's live caps).
+     * agent's own unasked ones (the live caps).
      */
     public synchronized boolean summonedBy(String tag, UUID requester, String agent) {
         JsonObject c = index.get(changeOf(tag));
@@ -1118,7 +1118,7 @@ public final class Journal {
         JsonPrimitive theirs = new JsonPrimitive(player.toString());
         for (JsonObject c : index.descendingMap().values()) {
             if (!theirs.equals(c.get("requester")) || isUndo(c) || c.has("undone_by")) continue;
-            // What the GM wrote in its files (WP5) is bookkeeping, never "what it did for me": undone by undo {change} or
+            // What the GM wrote in its files is bookkeeping, never "what it did for me": undone by undo {change} or
             // file {action: undo}, not by the player's own undo of their latest change.
             if (c.get("method").getAsString().equals("file")) continue;
             // A rule's change collects writes for up to a minute: it is not the player's latest yet.
@@ -1211,7 +1211,7 @@ public final class Journal {
 
     /**
      * The changes of one request, newest first, that its receipt's [Undo] reverts together, kept in the index so the
-     * button undoes the whole request after a restart too (E3.11): the newest change holds the list ({@code group}),
+     * button undoes the whole request after a restart too: the newest change holds the list ({@code group}),
      * every member names it ({@code group_of}), so the index grows by the group's size, not its square.
      */
     public synchronized void group(List<Long> ids) {
@@ -1268,10 +1268,10 @@ public final class Journal {
 
     /**
      * Drop the oldest changes beyond the owner's bounds, by age ({@code journal.max_days}) and by bytes
-     * ({@code journal.max_mb}); never an open change, {@code ending} (the change ending now) nor the newest (E0.11: one
+     * ({@code journal.max_mb}); never an open change, {@code ending} (the change ending now) nor the newest (one
      * that alone outgrows the bound was truncated while it recorded, and says so). Changes are listed oldest first, so
      * this stops at the first one young enough while the bytes fit: its cost is the changes it drops. Never silent:
-     * {@code status} counts what was dropped and the owner's log says so, at most once an hour (E3.7).
+     * {@code status} counts what was dropped and the owner's log says so, at most once an hour.
      */
     private void trim(long ending) {
         if (index.isEmpty()) return;

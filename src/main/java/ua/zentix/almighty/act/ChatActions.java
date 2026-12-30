@@ -182,7 +182,7 @@ public final class ChatActions {
         }
     }
 
-    /** The click is the player's own line (C3): {@code player/<p>}, type {@code click}, for the caller that sent it. */
+    /** The click is the player's own line: {@code player/<p>}, type {@code click}, for the caller that sent it. */
     static void clicked(GmServer gm, Action action, ServerPlayer player) {
         String name = Mc.name(player.getGameProfile());
         gm.streams().append("player/" + name, Streams.Source.player(name), pressed(gm, action, click(action, player)));
@@ -240,7 +240,7 @@ public final class ChatActions {
                 + (reason.equals("expired") ? "; send a new one if it is still wanted" : why != null ? ": " + why : ""));
         e.add("click", d);
         // The server's words, not the player's: the clicker is named in the text and the click. The turn it wakes acts as
-        // the clicker and as whoever's request minted the button (P1: a button carries its minter; its label is their
+        // the clicker and as whoever's request minted the button (a button carries its minter; its label is their
         // work's words), so a stronger clicker never lends their rights to a weaker minter's mind.
         List<Gate.Actor> by = new ArrayList<>();
         by.add(new Gate.Actor(player.getUUID(), name));
@@ -433,8 +433,8 @@ public final class ChatActions {
         boolean policy = e instanceof RpcException r && (r.status() == 403 || r.status() == 423 || r.status() == 429);
         // A refusal without details (a deny-list or zone refusal) is told plainly, never an error of its own.
         JsonObject d = e instanceof RpcException r && r.details() != null ? r.details() : new JsonObject();
-        // A right the clicker lacks: who could allow it, in one line (the refusal's own who_can_allow, E0.7); when the
-        // server already put it to them (F10's owner line), that they were asked.
+        // A right the clicker lacks: who could allow it, in one line (the refusal's own who_can_allow); when the
+        // server already put it to them (the owner's line), that they were asked.
         if (e instanceof RpcException r && r.status() == 403 && d.get("asking") instanceof JsonPrimitive asking
                 && d.get("asked") instanceof JsonPrimitive asked && asked.getAsBoolean()) {
             source.sendFailure(GmMessages.get("almighty.markup.refused_asked", lang, asking.getAsString()));

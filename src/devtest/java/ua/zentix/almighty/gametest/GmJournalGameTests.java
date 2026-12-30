@@ -68,7 +68,7 @@ public final class GmJournalGameTests {
         return new String[] {ta, tb};
     }
 
-    /** F3+: under a ticket, changes {mine: true} lists only the changes made for that player's requests. */
+    /** Under a ticket, changes {mine: true} lists only the changes made for that player's requests. */
     @GameTest(template = "floor", batch = "gm_journal_mine", timeoutTicks = 200)
     public static void ticketListsOnlyOwnChanges(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -93,7 +93,7 @@ public final class GmJournalGameTests {
         h.succeed();
     }
 
-    /** F3+: undo {change: "latest"} under a ticket reverts that player's latest change, not a newer one of someone else's. */
+    /** Undo {change: "latest"} under a ticket reverts that player's latest change, not a newer one of someone else's. */
     @GameTest(template = "floor", batch = "gm_journal_latest", timeoutTicks = 200)
     public static void ticketUndoesOwnLatest(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -147,7 +147,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * P2 (06.12 review): the calls a script makes (gm.command, gm.call) join the script's one change and are undone with
+     * The calls a script makes (gm.command, gm.call) join the script's one change and are undone with
      * it; what the owner's gm.sync block writes directly is not recorded (undo reverts what the GM's own operations
      * recorded): the result and the index say the change is partial, and that block stays.
      */
@@ -185,7 +185,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * G51 under P2: a script's command that changes a global setting (here the time) is a command call like any other,
+     * A script's command that changes a global setting (here the time) is a command call like any other,
      * so the global lane records it: its change is not marked unrecorded, nor is a script writing blocks alone.
      */
     @GameTest(template = "floor", batch = "gm_journal_script_global", timeoutTicks = 4000)
@@ -205,7 +205,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * G59: a command whose effect undo does not bring back (fillbiome: undoable none) leaves its change partial, so the
+     * A command whose effect undo does not bring back (fillbiome: undoable none) leaves its change partial, so the
      * result and the receipt say so beside [Undo]; a plain block write beside a chat line stays whole.
      */
     @GameTest(template = "floor", batch = "gm_journal_g59", timeoutTicks = 200)
@@ -339,8 +339,8 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * Lead's N7 and N8: a receipt's [Undo] answers in the player's language, says "Undoing" only once it started, and a
-     * second click on the same link says once, plainly, that it is already undone (lead's P22: no "change 42" words).
+     * A receipt's [Undo] answers in the player's language, says "Undoing" only once it started, and a
+     * second click on the same link says once, plainly, that it is already undone (no "change 42" words).
      */
     @GameTest(template = "floor", batch = "gm_journal_undo_words", timeoutTicks = 10000)
     public static void undoRepliesInThePlayersLanguageAndOnce(GameTestHelper h) throws Exception {
@@ -412,7 +412,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * Lead's N9: a torch a recorded command's own box holds, broken by that command's knock-on update, drops nothing,
+     * A torch a recorded command's own box holds, broken by that command's knock-on update, drops nothing,
      * and the undo brings back the torch with its block: never both an item and a block.
      */
     @GameTest(template = "floor", batch = "gm_journal_hanging", timeoutTicks = 300)
@@ -745,7 +745,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * Hard rule 2 at incident scale (E0.10): `/almighty undo since <time> <agent>` reverts every change of that agent
+     * Hard rule 2 at incident scale: `/almighty undo since <time> <agent>` reverts every change of that agent
      * since then, newest first (a block one change wrote over another's returns all the way), leaves another agent's
      * work, and reports what changed since as conflicts.
      */
@@ -781,7 +781,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * G82: the GM's own undo calls are its work too: agent since-a undoes since-b's block, and the owner's undo since
+     * The GM's own undo calls are its work too: agent since-a undoes since-b's block, and the owner's undo since
      * of since-a brings that block back.
      */
     @GameTest(template = "floor", batch = "gm_journal_since_undo", timeoutTicks = 4000)
@@ -807,7 +807,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * G82 review: an agent's build and its own undo of it, both in the window, cancel out: undo since leaves the place
+     * An agent's build and its own undo of it, both in the window, cancel out: undo since leaves the place
      * empty (reverting the undo alone would redo the build).
      */
     @GameTest(template = "floor", batch = "gm_journal_since_pair", timeoutTicks = 4000)
@@ -832,7 +832,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * G4 (#372): undo since closes the open minute-changes first (a rule's here; GM datapacks' alike), so what they
+     * Undo since closes the open minute-changes first (a rule's here; GM datapacks' alike), so what they
      * wrote so far is reverted, not silently skipped.
      */
     @GameTest(template = "floor", batch = "gm_journal_since_open", timeoutTicks = 4000)
@@ -853,7 +853,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * Hole 8 (E0.10): a change holding a block whose mod is gone reverts its other positions and names the skipped
+     * Hole 8: a change holding a block whose mod is gone reverts its other positions and names the skipped
      * ones (missing_mod) instead of refusing the whole revert. The change file's palette is edited here to a block no
      * registry has (same length, so the file stays well-formed).
      */
@@ -897,7 +897,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * E0.11: a change that alone outgrows the journal's position budget is kept, truncated and marked (undo: partial),
+     * A change that alone outgrows the journal's position budget is kept, truncated and marked (undo: partial),
      * never deleted; a change whose file cannot be written is kept and marked failed; the receipt says it is not fully
      * undoable. On a journal of its own with a small budget: the server's journal is every test's.
      */
@@ -963,7 +963,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * E3.2 (ADR-3): one call sets the time, the weather, three game rules, the difficulty, the world border and adds an
+     * One call sets the time, the weather, three game rules, the difficulty, the world border and adds an
      * objective; `undo {change}` puts every one back and reports `globals.restored`. All in this one call on the server
      * thread: the revert of globals needs no tick.
      */
@@ -1030,7 +1030,7 @@ public final class GmJournalGameTests {
         h.succeed();
     }
 
-    /** G17 review: a team someone joined since the change added it is a conflict the undo leaves, never removes. */
+    /** A team someone joined since the change added it is a conflict the undo leaves, never removes. */
     @GameTest(template = "floor", batch = "gm_journal_team_kept")
     public static void aTeamJoinedSinceIsKeptByTheUndo(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -1089,7 +1089,7 @@ public final class GmJournalGameTests {
         h.succeed();
     }
 
-    /** E3.2: a function's global settings go into its change too (the whole function runs in one go). */
+    /** A function's global settings go into its change too (the whole function runs in one go). */
     @GameTest(template = "floor", batch = "gm_journal_globals_function")
     public static void undoRestoresAFunctionsGlobalSettings(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -1122,7 +1122,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * E3.3 (ADR-3): a chest's slot ({@code item replace block}), its name ({@code data merge block}) and a barrel's loot
+     * A chest's slot ({@code item replace block}), its name ({@code data merge block}) and a barrel's loot
      * ({@code loot insert}) edited by commands are recorded by the command's box copy (its table entry names the block)
      * and undone by replacing the block entity, so the name the change added does not survive a merge; a chest changed
      * since is a conflict and nothing is duplicated.
@@ -1165,7 +1165,7 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * E3.1: the one undo takes a block in any state of it as the change's, except where the state carries what a player
+     * The one undo takes a block in any state of it as the change's, except where the state carries what a player
      * put in a block entity that is no container: a lectern the GM placed and a player then put a book on stays, book
      * and all (the clear before the write would destroy it).
      */
@@ -1213,7 +1213,7 @@ public final class GmJournalGameTests {
         h.getLevel().setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
         ((net.minecraft.world.level.block.entity.ChestBlockEntity) h.getLevel().getBlockEntity(chest))
                 .setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 4));
-        // An agent's call: its effects are read, so the none of destroy marks its change partial (G59).
+        // An agent's call: its effects are read, so the none of destroy marks its change partial.
         var ran = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\",\"setblock %d %d %d minecraft:air destroy\"]}",
                 marker.getX(), marker.getY(), marker.getZ(), chest.getX(), chest.getY(), chest.getZ())).get(1, java.util.concurrent.TimeUnit.SECONDS);
         long change = newest(gm);

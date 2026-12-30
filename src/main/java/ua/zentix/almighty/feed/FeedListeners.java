@@ -16,7 +16,7 @@ import ua.zentix.almighty.policy.Identity;
 import ua.zentix.almighty.policy.Logins;
 
 /**
- * Game events to the streams (C3): chat ({@code chat}, and a line addressed to the GM on {@code player/<p>} too:
+ * Game events to the streams: chat ({@code chat}, and a line addressed to the GM on {@code player/<p>} too:
  * {@link Inbox}), joins and leaves, player deaths with cause, advancements, dimension changes and player commands
  * (as {@link TypedCommand} lets them be read) on {@code game/<type>}, each with its player as the source. The loader calls these as an
  * observer, last (NeoForge: {@code LOWEST} priority; the bus does not deliver events canceled by another mod there).
@@ -41,19 +41,19 @@ public final class FeedListeners {
     /** A player has come and is who they say. */
     public static void arrived(ServerPlayer p) {
         java.util.List<Runnable> waited = Logins.arrive(p);
-        // The gate's player snapshot follows joins at once (G133: a case twin who just joined is never read as "yourself").
+        // The gate's player snapshot follows joins at once (a case twin who just joined is never read as "yourself").
         ua.zentix.almighty.policy.Nodes.refresh(Mc.server(p));
         add(p, "join", where(p));
         GmServer gm = GmServer.of(Mc.server(p));
         // Plan 4.5: joining players are told an AI reads messages addressed to it (safety.privacy_notice); not bots.
         if (gm != null && gm.bots().of(p) == null && gm.policies().current().safety().privacyNotice()) privacyNotice(p);
-        // E10.2 (principle 7): a lifted default that concerns players is told at every join; not to bots.
+        // A lifted default that concerns players is told at every join; not to bots.
         if (gm != null && gm.bots().of(p) == null) gm.lifted().joined(gm, p);
-        // G69, G87: what reached this player while offline (to/<p> lines kept for them) is shown at their join.
+        // What reached this player while offline (to/<p> lines kept for them) is shown at their join.
         if (gm != null && gm.bots().of(p) == null) gm.kept().showKept(p);
-        // E6.6: vanilla re-sends no resource pack on reconnect: the packs active for this player go again.
+        // Vanilla re-sends no resource pack on reconnect: the packs active for this player go again.
         if (gm != null) gm.packs().joined(p);
-        // A single-player world opened to LAN: the first guest makes the agent ask the host once (F16).
+        // A single-player world opened to LAN: the first guest makes the agent ask the host once.
         if (gm != null && !Mc.server(p).isDedicatedServer()) {
             com.mojang.authlib.GameProfile host = Mc.server(p).getSingleplayerProfile();
             gm.setup().lanGuest(p, host == null ? null : Mc.id(host), Mc.server(p).isPublished());
@@ -64,7 +64,7 @@ public final class FeedListeners {
 
     /**
      * The scoreboard tag a player gets once told of the AI (kept with their player data, on every version and loader):
-     * the notice comes on a player's first join, not every join (lead's P16). A new tag name would tell everyone
+     * the notice comes on a player's first join, not every join. A new tag name would tell everyone
      * again, for a notice that changes what it says.
      */
     public static final String NOTICE_TAG = "almighty.privacy_notice.1";

@@ -33,7 +33,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.xyz;
 
 /**
- * Rights by effect (feedback F5): a request within the player's rights runs at
+ * Rights by effect: a request within the player's rights runs at
  * once at the role's level (no [Allow]), one beyond them is refused with the missing kind, an unclassified mod command
  * runs only at the player's own level, function lines are decided one by one, and what undo cannot restore asks the owner.
  * Each test sets the world to its profile and back to the tests' default.
@@ -207,7 +207,7 @@ public final class GmDecideGameTests {
         h.succeed();
     }
 
-    /** Builders and admins acting within their rights are never asked (design 3.1). */
+    /** Builders and admins acting within their rights are never asked. */
     @GameTest(template = "floor", batch = "gm_decide_builder")
     public static void builderNotAskedForOwnRights(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -274,7 +274,7 @@ public final class GmDecideGameTests {
             check(bob.isAlive(), "Bob alive");
             gm.roles().set(aid, "dc-admin6", Role.ADMIN, null, Role.OWNER, "test");
             String ta = ticket(h, gm, admin, "kill Bob");
-            // An admin holds the kind, but a kill undo cannot bring back is the owner's to decide first (E3.9), and no owner is online.
+            // An admin holds the kind, but a kill undo cannot bring back is the owner's to decide first, and no owner is online.
             RpcException ask = refused(gm, "command", commands(ta, "kill dc-bob6"));
             check(ask.status() == 403 && ask.details().get("layer").getAsString().equals(Decide.UNRESTORABLE)
                     && ask.details().get("not_online").getAsBoolean(), "an admin's kill waits for the owner: " + ask.getMessage() + " " + ask.details());
@@ -367,8 +367,8 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * The owner's own {@code [safety] confirm_first} still asks the requester by effect (review of F5): the only requester
-     * question left (E1.5), keyed by effect kinds or command names; and the gate's reading of the profile is the one the
+     * The owner's own {@code [safety] confirm_first} still asks the requester by effect: the only requester
+     * question left, keyed by effect kinds or command names; and the gate's reading of the profile is the one the
      * call runs with.
      */
     @GameTest(template = "floor", batch = "gm_decide_confirm_first")
@@ -384,7 +384,7 @@ public final class GmDecideGameTests {
             String t = ticket(h, gm, alex, "make it day");
             RpcException asked = refused(gm, "command", commands(t, "time set day"));
             check(asked.status() == 202, "confirm_first asks the requester: " + asked.getMessage());
-            // E1.5: keyed by effect kinds too: the requester's own teleport is self.move, wherever the command comes from.
+            // Keyed by effect kinds too: the requester's own teleport is self.move, wherever the command comes from.
             RpcException move = refused(gm, "command", commands(t, "tp @s ~ ~5 ~"));
             check(move.status() == 202, "a listed effect kind asks: " + move.getMessage());
             // A fill is blocks: the question says the requester can undo it (the effects say it is block writes only).
@@ -406,7 +406,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * E1.6: {@code [safety] ask_admin} by effect kind on a profile, the one admin-ask outcome: a member's call of a listed
+     * {@code [safety] ask_admin} by effect kind on a profile, the one admin-ask outcome: a member's call of a listed
      * kind they lack waits for an admin (202); one of a kind not listed is refused as before.
      */
     @GameTest(template = "floor", batch = "gm_decide_ask_admin")
@@ -430,7 +430,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * Principle 5 (E3.9, ADR-2): a member's act undo cannot restore on another player (a spawn point set for them) asks
+     * Principle 5: a member's act undo cannot restore on another player (a spawn point set for them) asks
      * the owner online, once, and nothing runs; so does lava they pour (its flow is not undoable), and a build placing
      * lava is refused until an owner decides; the owner's own request runs; a cow killed (not brought back, but no one's)
      * runs without a question; with no owner online it is refused, saying who can allow it and that they are not online;
@@ -720,7 +720,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * E6.1: {@code stop} alone runs through the restart wrapper, decided as any command: a member's request is refused by
+     * {@code stop} alone runs through the restart wrapper, decided as any command: a member's request is refused by
      * kind ({@code server.restart}, the owner's by default); the owner's request passes the decision and reaches the
      * wrapper, which never stops a GameTest server (409).
      */
@@ -736,7 +736,7 @@ public final class GmDecideGameTests {
             RpcException member = refused(gm, "command", commands(ticket(h, gm, alex, "restart the server"), "stop"));
             check(member.status() == 403 && member.details().get("kinds").toString().contains("server.restart"),
                     "a member may not stop the server: " + member.getMessage() + " " + member.details());
-            // Any other spelling is not the wrapper's line: the deny list refuses it (review of E6.1).
+            // Any other spelling is not the wrapper's line: the deny list refuses it.
             for (String loose : new String[]{"STOP", " stop", "stop ", "//stop"}) {
                 RpcException e = refused(gm, "command", commands(ticket(h, gm, alex, "restart"), loose));
                 check(e.status() == 403, "\"" + loose + "\" is refused: " + e.getMessage());
@@ -752,7 +752,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * G100: {@code op} makes someone a vanilla operator for good, beyond any role (and a GM bot driven by anyone): its
+     * {@code op} makes someone a vanilla operator for good, beyond any role (and a GM bot driven by anyone): its
      * own kind {@code server.op}, which no template gives, so an admin's request for themselves is refused.
      */
     @GameTest(template = "floor", batch = "gm_decide_op")
@@ -775,7 +775,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * E0.6: by effect, a member's level-2 commands (give, fill, summon) are charged to the hourly quotas as they run.
+     * By effect, a member's level-2 commands (give, fill, summon) are charged to the hourly quotas as they run.
      * They were read at a probe level 0, where they cannot run, and charged nothing (130 items of 128 ran).
      */
     @GameTest(template = "floor", batch = "gm_decide_quotas")
@@ -874,7 +874,7 @@ public final class GmDecideGameTests {
         h.succeed();
     }
 
-    /** E0.6: the profile's {@code [limits] blocks} (an owner's copy with a small one) is charged by effect too. */
+    /** The profile's {@code [limits] blocks} (an owner's copy with a small one) is charged by effect too. */
     @GameTest(template = "floor", batch = "gm_decide_limit_blocks")
     public static void memberProfileBlocksLimitChargedByEffect(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -909,7 +909,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * E2.2: the rights table decides a command call (the allowance by kind, the level) and {@code /almighty check} shows
+     * The rights table decides a command call (the allowance by kind, the level) and {@code /almighty check} shows
      * its rows. A member's {@code execute} that forks 100 times runs; its kind is held by the profile's row, and a kind
      * the member lacks is refused by the table. The cost of the table's allowance per call and of the whole 100-fork call
      * is logged ("Almighty E2.2 rights cost").
@@ -1005,7 +1005,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * E2.4: a zone keyed by an effect kind. Zone {@code spawn} denying {@code world.explosive} refuses a member's TNT
+     * A zone keyed by an effect kind. Zone {@code spawn} denying {@code world.explosive} refuses a member's TNT
      * summon inside it (layer {@code zone}); outside, on creative-friends where members may use explosives, the same
      * summon passes the zone and asks the owner (a blast is not undoable).
      */
@@ -1034,7 +1034,7 @@ public final class GmDecideGameTests {
                 check(!(outside.details().has("layer") && outside.details().get("layer").getAsString().equals("zone"))
                         && outside.getMessage().contains("owner decides"), "outside spawn the owner decides: " + outside.getMessage() + " " + outside.details());
                 // A box write is judged as its box, not its corners: a fill from outside across the zone is refused
-                // where the zone denies its kind (review of E2.4).
+                // where the zone denies its kind.
                 gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n"
                         + "[zones.spawn]\ndim = \"" + dim + "\"\nfrom = [" + (in.getX() - 1) + ", " + (in.getY() + 3) + ", " + (in.getZ() - 1) + "]\nto = ["
                         + (in.getX() + 1) + ", " + (in.getY() + 4) + ", " + (in.getZ() + 1) + "]\ndeny = [\"blocks\"]\n"));
@@ -1052,7 +1052,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * G65, G66: a build is decided by the kind {@code blocks} where it builds, as a command's fill is, and TNT placed
+     * A build is decided by the kind {@code blocks} where it builds, as a command's fill is, and TNT placed
      * (by a setblock or a build) or set up in an entity's NBT (an explosive passenger, an ignited creeper) is an
      * explosion: a zone denying {@code world.explosive} refuses each; one denying {@code blocks} refuses the build.
      */
@@ -1066,7 +1066,7 @@ public final class GmDecideGameTests {
         String dim = ua.zentix.almighty.world.Dims.id(h.getLevel());
         String zone = "[zones.spawn]\ndim = \"" + dim + "\"\nfrom = [" + (in.getX() - 2) + ", " + (in.getY() - 2) + ", " + (in.getZ() - 2)
                 + "]\nto = [" + (in.getX() + 2) + ", " + (in.getY() + 2) + ", " + (in.getZ() + 2) + "]\ndeny = ";
-        // A bot placing TNT is decided as world.explosive at the placement event, as a setblock of it (G65).
+        // A bot placing TNT is decided as world.explosive at the placement event, as a setblock of it.
         check(ua.zentix.almighty.bot.BotActs.explosivePlacement(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.TNT),
                 net.minecraft.world.level.block.Blocks.AIR.defaultBlockState()), "TNT in a bot's hand is an explosive placement");
         check(!ua.zentix.almighty.bot.BotActs.explosivePlacement(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE),
@@ -1085,7 +1085,7 @@ public final class GmDecideGameTests {
                 RpcException tnt = refused(gm, "build", build(t, in, "minecraft:tnt"));
                 check(tnt.details().has("layer") && tnt.details().get("layer").getAsString().equals("zone"), "TNT built in the zone: " + tnt.getMessage());
                 run(gm, "build", build(t, in, "minecraft:stone"));
-                // A zone denying blocks refuses a build there, as it does a fill (G66); outside it builds.
+                // A zone denying blocks refuses a build there, as it does a fill; outside it builds.
                 gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n" + zone + "[\"blocks\"]\n"));
                 RpcException stone = refused(gm, "build", build(t, in, "minecraft:glass"));
                 check(stone.details().has("layer") && stone.details().get("layer").getAsString().equals("zone"), "a build in the zone: " + stone.getMessage());
@@ -1106,7 +1106,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * E2.11 (layer 4): each GM has its own rows. Agent "careful" refuses explosives in its [agents.careful] rows; the
+     * Each GM has its own rows. Agent "careful" refuses explosives in its [agents.careful] rows; the
      * same member's TNT summon is refused through careful and, through gm, reaches the owner's decision.
      */
     @GameTest(template = "floor", batch = "gm_decide_agent_rows")
@@ -1151,7 +1151,7 @@ public final class GmDecideGameTests {
     }
 
     /**
-     * 06.12 P1: a rights-table section through one mind reaches decisions by effect. With {@code [agents.gm.minds.dc-calm]
+     * A rights-table section through one mind reaches decisions by effect. With {@code [agents.gm.minds.dc-calm]
      * deny = ["world.explosive"]} a TNT summon through that mind is refused by kind, while through another mind of the
      * same agent, for the same member, it reaches the owner's decision as the agent's own call does.
      */

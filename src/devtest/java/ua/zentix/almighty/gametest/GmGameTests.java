@@ -71,7 +71,7 @@ public final class GmGameTests {
     }
 
     /**
-     * The profile every test runs on unless it picks another (E1.1). A test that needs another profile writes it and
+     * The profile every test runs on unless it picks another. A test that needs another profile writes it and
      * puts this one back with {@link #restoreProfile}.
      */
     static final String DEFAULT_PROFILE = "survival-friends";
@@ -119,7 +119,7 @@ public final class GmGameTests {
     }
 
     /**
-     * A live mind for a test, opened by the gm agent unless it is live already (gm-sessions WP3: only a live mind acts;
+     * A live mind for a test, opened by the gm agent unless it is live already (only a live mind acts;
      * its rights are the host agent's).
      */
     static void mind(GmServer gm, String name) {
@@ -440,7 +440,7 @@ public final class GmGameTests {
                 .thenSucceed();
     }
 
-    /** Lead's F4: undoing a build with a door leaves no door item (a door's other half broken by a write drops nothing). */
+    /** Undoing a build with a door leaves no door item (a door's other half broken by a write drops nothing). */
     @GameTest(template = "floor", batch = "gm_undo_door", timeoutTicks = 400, skyAccess = true)
     public static void undoOfADoorDropsNothing(GameTestHelper h) {
         loadNow(h, 0, 0, 8, 8);
@@ -470,7 +470,7 @@ public final class GmGameTests {
     }
 
     /**
-     * Undo never destroys what others did since (plan 4.9, critique S3): a build's undo leaves a block a player put
+     * Undo never destroys what others did since (critique S3): a build's undo leaves a block a player put
      * there since, and a chest the build placed that someone filled since; the rest goes back.
      */
     @GameTest(template = "floor", batch = "gm_undo_conflicts", timeoutTicks = 400, skyAccess = true)
@@ -902,7 +902,7 @@ public final class GmGameTests {
         for (JsonElement e : events) {
             JsonObject o = e.getAsJsonObject();
             if (!o.has("player") || !o.get("player").getAsString().equals("gm-feed-player")) continue;
-            // gm-sessions C4: the /gm line's copy on its mind's inbox (mind/<m>) is the mind's, not the feed's.
+            // The /gm line's copy on its mind's inbox (mind/<m>) is the mind's, not the feed's.
             if (o.get("stream").getAsString().startsWith("mind/")) continue;
             types.append(o.get("type").getAsString()).append(' ');
             if (o.get("type").getAsString().equals("death")) death = o.get("message").getAsString().contains("gm-feed-player");

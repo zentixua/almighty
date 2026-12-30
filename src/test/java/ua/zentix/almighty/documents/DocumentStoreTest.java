@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The document store (E4.1, ADR-7): validate, compare-and-swap, atomic write, reload, history by count, undo. */
+/** The document store: validate, compare-and-swap, atomic write, reload, history by count, undo. */
 class DocumentStoreTest {
     @Test
     void writeKeepsHistoryAndReloads(@TempDir Path root) throws Exception {
@@ -61,7 +61,7 @@ class DocumentStoreTest {
         assertEquals(1, st.history("p.toml").size(), "nothing consumed");
     }
 
-    /** E4.1 review: once the store wrote again after a hand edit, walking back goes on past it. */
+    /** Once the store wrote again after a hand edit, walking back goes on past it. */
     @Test
     void walkingBackGoesOnAfterAHandEditWasWrittenOver(@TempDir Path root) throws Exception {
         DocumentStore st = DocumentStore.at(root);
@@ -89,7 +89,7 @@ class DocumentStoreTest {
         assertTrue(st.write("p.toml", "v3", null, newest).undone());
     }
 
-    /** E4.2 review: two documents sharing a history folder (approved.groovy, approved.json) keep apart last-text marks. */
+    /** Two documents sharing a history folder (approved.groovy, approved.json) keep apart last-text marks. */
     @Test
     void documentsSharingAHistoryFolderKeepTheirOwnMarks(@TempDir Path root) throws Exception {
         DocumentStore st = DocumentStore.at(root);

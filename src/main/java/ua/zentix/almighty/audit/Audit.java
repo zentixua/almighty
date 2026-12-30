@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 
 /**
- * Audit log (plan 4.9): one JSON line per GM call with effects, and per refused call, in
+ * Audit log: one JSON line per GM call with effects, and per refused call, in
  * {@code logs/almighty/audit-<date>.jsonl}: time, agent, address, method, parameters (clipped), outcome, status,
  * milliseconds, the requester's ticket and the job it started. Files older than {@code audit.days} are deleted.
  * Writing happens on its own thread (never the server thread); the last {@value #KEEP} entries stay in memory for
@@ -79,7 +79,7 @@ public final class Audit {
 
     /**
      * Record a finished call; {@code readOnly}: a successful read is not recorded; {@code delivery}: the person's line the call
-     * served ({@code d<seq>}, C4), or null.
+     * served ({@code d<seq>}), or null.
      */
     public void ended(Caller caller, String method, JsonObject params, String paramsText, JsonElement result, Throwable error,
                       long nanos, boolean readOnly, long change, String delivery) {
@@ -94,7 +94,7 @@ public final class Audit {
         if (caller.mind() != null) e.addProperty("mind", caller.mind());
         if (delivery != null) e.addProperty("delivery", delivery);
         if (error == null && gameRefused(method, result)) {
-            // F12: the call went through but the game itself refused every command: not "ok" in the owner's record.
+            // The call went through but the game itself refused every command: not "ok" in the owner's record.
             e.addProperty("outcome", "game_refused");
         } else if (error == null) {
             e.addProperty("outcome", "ok");
@@ -127,7 +127,7 @@ public final class Audit {
         return true;
     }
 
-    /** F12: a player's message the server did not pass on to the agent ({@code reason}: not_heard, limit). */
+    /** A player's message the server did not pass on to the agent ({@code reason}: not_heard, limit). */
     public void dropped(String player, java.util.UUID uuid, String reason, String input) {
         JsonObject e = entry("server");
         e.addProperty("requester", uuid.toString());

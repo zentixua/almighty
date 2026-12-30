@@ -93,7 +93,7 @@ class AuditTest {
         assertFalse(p.paused("builder"), "resume all clears agents too");
     }
 
-    /** F12: a command call the game refused every time is game_refused in the audit, not ok. */
+    /** A command call the game refused every time is game_refused in the audit, not ok. */
     @Test
     void zeroSuccessIsGameRefused() {
         Audit audit = new Audit(null, 30);

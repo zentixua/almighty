@@ -104,7 +104,7 @@ public final class GmAuditGameTests {
     }
 
     /**
-     * Hard rule 2 (E0.8): the owner can always undo, a pause of all included. The owner's undo (`/almighty undo`, the
+     * Hard rule 2: the owner can always undo, a pause of all included. The owner's undo (`/almighty undo`, the
      * console: an internal caller) is not an agent's, so its revert job runs while every agent is paused. The pause of all
      * lasts within this one call on the server thread (the job queue ticked here by hand); `/almighty undo` itself reads the change off the server thread, so the test calls the
      * revert it starts.
@@ -131,7 +131,7 @@ public final class GmAuditGameTests {
     }
 
     /**
-     * Hard rule 2 (E0.9): `/almighty stop <agent>` ends what that agent does now, through the scope stop of its root.
+     * Hard rule 2: `/almighty stop <agent>` ends what that agent does now, through the scope stop of its root.
      * Its build running across ticks is cancelled and its change closes, so `/almighty undo` reverts what it wrote; its
      * rule is removed; its bot leaves and so its program ends. One agent is stopped, not every agent.
      */
@@ -219,7 +219,7 @@ public final class GmAuditGameTests {
     }
 
     /**
-     * G61, principle 2 (the owner can always stop the GM): a verified owner from policy.toml who is not an operator
+     * A verified owner from policy.toml who is not an operator
      * pauses and resumes an agent from the game; a player who is no owner cannot.
      */
     @GameTest(template = "floor", batch = "gm_audit_owner_stop", timeoutTicks = 100)

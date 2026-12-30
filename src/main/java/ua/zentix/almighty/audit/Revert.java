@@ -58,7 +58,7 @@ final class Revert {
     private final List<Piece> pieces = new ArrayList<>();
     /** Positions left for a block whose mod is gone: the change then stays revertible (the owner may force it, or the mod come back). */
     private int skipped;
-    /** Block entities it edited whose block it did not write too (E3.3): a write there holds the data from before the edit itself. */
+    /** Block entities it edited whose block it did not write too: a write there holds the data from before the edit itself. */
     private List<JournalFiles.Edited> edits;
     private final List<Job> jobs = new ArrayList<>();
     /** Whether all of the change was put back, the pieces' blocks aside. */
@@ -96,7 +96,7 @@ final class Revert {
         } catch (IOException e) {
             throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
         }
-        // A change that wrote only documents (E4.3) has those to put back and no record.
+        // A change that wrote only documents has those to put back and no record.
         if (rec.empty() && (only != null || !documents.has(id) && history == null)) {
             throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
         }
@@ -110,7 +110,7 @@ final class Revert {
         if (only != null && !only.own().isEmpty()) Undo.built(journal, server, rec, only);
         IntList kept = new IntArrayList();
         for (int i = 0; i < rec.size(); i++) {
-            // Hole 8 (E0.10): a block whose mod is gone is skipped and named (missing_mod), the rest reverts.
+            // Hole 8: a block whose mod is gone is skipped and named (missing_mod), the rest reverts.
             if (rec.before()[i] == null || rec.after()[i] == null && !force) skipped++;
             else if (only == null || only.block(dim(i), rec.pos()[i])) kept.add(i);
         }
@@ -240,7 +240,7 @@ final class Revert {
     }
 
     /**
-     * Put back the global settings the change set (E3.2), newest first: each through vanilla's own commands, only while the
+     * Put back the global settings the change set, newest first: each through vanilla's own commands, only while the
      * setting still holds what the change left; the rest are conflicts.
      */
     private JsonObject globals() {
@@ -281,7 +281,7 @@ final class Revert {
     }
 
     /**
-     * Put the edited block entities back (E3.3), each by replacing it with its data before, only while it still holds exactly
+     * Put the edited block entities back, each by replacing it with its data before, only while it still holds exactly
      * what the change left there (its after-record): items taken out or put in since are neither duplicated nor lost, as a
      * block write's revert never empties a container filled since. False: the chunk of one is not loaded.
      */

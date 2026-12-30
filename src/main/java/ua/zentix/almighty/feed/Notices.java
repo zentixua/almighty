@@ -6,7 +6,7 @@ import java.util.UUID;
 
 /**
  * How often a player hears each server notice about the game master ("away", "paused"): at most once per
- * {@code everyMs} each, counted separately, so an earlier "away" never hides a later pause (lead's N2). Server thread.
+ * {@code everyMs} each, counted separately, so an earlier "away" never hides a later pause. Server thread.
  */
 final class Notices {
     private final long everyMs;

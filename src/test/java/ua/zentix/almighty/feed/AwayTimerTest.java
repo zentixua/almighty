@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * E0.3: a message a worker takes ({@code requests.take}, {@code requests.heartbeat}) within {@code feed.away_seconds}
+ * A message a worker takes ({@code requests.take}, {@code requests.heartbeat}) within {@code feed.away_seconds}
  * gets no "is away right now" notice; one nobody reads or takes still does; reading the feed still counts.
  */
 class AwayTimerTest {

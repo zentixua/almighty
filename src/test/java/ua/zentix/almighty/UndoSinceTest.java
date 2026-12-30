@@ -4,7 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** G79: {@code /almighty undo since} reaches every change the journal keeps, never only its newest part. */
+/** {@code /almighty undo since} reaches every change the journal keeps, never only its newest part. */
 class UndoSinceTest {
     @Test
     void undoSinceReachesEveryKeptChange() {

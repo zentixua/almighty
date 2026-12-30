@@ -35,7 +35,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.count;
 
 /**
- * Undo made true (feedback F6): a change records what its call did to players (slots, effects, experience, game
+ * Undo made true: a change records what its call did to players (slots, effects, experience, game
  * mode, place) and the entities it summoned (tagged {@code almighty.c<change>}); undo puts players back where nothing
  * changed since and discards the summoned entities that are loaded.
  */

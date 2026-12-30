@@ -32,7 +32,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.xyz;
 
 /**
- * Consent as rights on a real server (gm-sessions WP8; JUDGMENT X4, X12; the {@code file} and {@code say} tool
+ * Consent as rights on a real server (the {@code file} and {@code say} tool
  * descriptions: "a join button writes their grant, so the game may act on them until they leave"; "rights/grants/:
  * checked live, never beyond their own rights or the mind's, deleting it, its end or their /gm leave ends it at once").
  * A build battle's end: three participants granted {@code self.state} and {@code self.move} in zone {@code arena} to
@@ -77,7 +77,7 @@ public final class GmConsentGameTests {
     }
 
     /**
-     * P1 (the for tool text): a mind's call needs no for; it acts as whom its work carries and its result says so
+     * A mind's call needs no for; it acts as whom its work carries and its result says so
      * ({@code as}): its owner before any line, the speaker of a line handed to its host, the weaker of two; for: null
      * changes nothing.
      */
@@ -111,7 +111,7 @@ public final class GmConsentGameTests {
         h.succeed();
     }
 
-    /** X4 and X12: the judge acts on its participants by their grants, never on others, never past a grant's end or a leave. */
+    /** The judge acts on its participants by their grants, never on others, never past a grant's end or a leave. */
     @GameTest(template = "floor", batch = "gm_consent", timeoutTicks = 200)
     public static void aJudgeActsOnParticipantsWhoGrantedItUntilTheyLeave(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -244,7 +244,7 @@ public final class GmConsentGameTests {
     }
 
     /**
-     * The host's part (P1): the mind's turns end (each handed delivery acked, the host says it is idle), then {@code p}
+     * The host's part: the mind's turns end (each handed delivery acked, the host says it is idle), then {@code p}
      * speaks: a new turn, acting for them alone.
      */
     private static void turn(GmServer gm, String mind, ServerPlayer p, String text) {
@@ -325,7 +325,7 @@ public final class GmConsentGameTests {
             check(gm.minds().serves(host, a.getUUID()), "with jn_a's line in its work: the game acts for them");
 
             // jn_b joins by the game's button: their click writes their grant. The builder asks for it in a turn of
-            // their own (P1: while jn_a's words are in the game's work, it acts as jn_a, a member).
+            // their own (while jn_a's words are in the game's work, it acts as jn_a, a member).
             turn(gm, host, boss, "let jn_b join");
             RpcException early2 = refused(as(gm, game, "rule.add", params(claimB)), "jn_b not joined yet");
             check(early2.status() == 403, "jn_b not joined: " + early2.getMessage());

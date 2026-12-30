@@ -7,7 +7,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * E3.8 (ADR-2): the GameTest it marks performs a command of effect kind {@link #kind} and reverts it, backing that kind's
+ * The GameTest it marks performs a command of effect kind {@link #kind} and reverts it, backing that kind's
  * {@code undoable: journal} in the effect tables. {@link #command} is a command of that kind as the test writes it
  * ({@code {p}} stands for a player; places are relative): {@code GmUndoKindGameTests.everyJournalKindHasATest} reads it
  * through the effect reader, for that player's own request when {@link #self}, and fails when it is not that kind and

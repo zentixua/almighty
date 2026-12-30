@@ -19,12 +19,12 @@ import java.util.Map;
  * what stands there after its last row to what stood before its first: a chest placed, filled and broken in between never
  * stands again, where taking the rows back one by one would leave it there full. Pure; any thread.
  *
- * @param blocks     one step a position, oldest last row first
- * @param items      the container rows of the containers that then stand there, oldest first
- * @param leftOut    positions left as they are below the owner: fire, a fluid, an explosive or a block never built for
+ * @param blocks one step a position, oldest last row first
+ * @param items the container rows of the containers that then stand there, oldest first
+ * @param leftOut positions left as they are below the owner: fire, a fluid, an explosive or a block never built for
  *                   others stood there, and nothing before it
- * @param gone       positions whose block's mod is gone
- * @param between    positions where somebody outside these rows changed the block between two of them: only what came
+ * @param gone positions whose block's mod is gone
+ * @param between positions where somebody outside these rows changed the block between two of them: only what came
  *                   after is taken back
  * @param otherBoxes container rows left out, since they were about a container that does not stand there then
  */

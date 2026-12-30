@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** E2.13: one view of the rights table: the compiled rows that apply to a subject, each with its source. */
+/** One view of the rights table: the compiled rows that apply to a subject, each with its source. */
 class RightsViewTest {
     @Test
     void listsTheRowsThatApplyWithTheirSources() throws Exception {
@@ -41,7 +41,7 @@ class RightsViewTest {
     }
 
     /**
-     * G35 (principle 7): the shipped template's own others.* rows are not told at join, but the same rows from the
+     * The shipped template's own others.* rows are not told at join, but the same rows from the
      * owner's copy are, and a lifted speak.clicks or undoable.none is told whatever its source; whoami lists them too.
      */
     @Test
@@ -69,7 +69,7 @@ class RightsViewTest {
     }
 
     /**
-     * G55 (principle 7): observe.players and undo.any lowered below the mod's default by the owner's rights file are
+     * Observe.players and undo.any lowered below the mod's default by the owner's rights file are
      * told at join and listed by whoami, with the file as source; at their default they are not.
      */
     @Test
@@ -95,7 +95,7 @@ class RightsViewTest {
     }
 
     /**
-     * G55: a permission plugin's explicit others.* kind and a protecting node it gives a player online (the handler
+     * A permission plugin's explicit others.* kind and a protecting node it gives a player online (the handler
      * stands in for LuckPerms) are what concerns the others; the player's own are not told to them, and without a
      * plugin value nothing is.
      */
@@ -122,7 +122,7 @@ class RightsViewTest {
                     lifts.stream().map(r -> String.join("|", r)).toList().toString());
             assertTrue(lifts.stream().anyMatch(r -> r[1].equals("observe.players") && r[2].equals("player Bob")), "a protecting node");
             assertEquals(1, RightsView.toldAtJoin(lifts).stream().filter(r -> r[0].equals("others.harm")).count(), "told at join");
-            // G83: a plugin's disguise lift is told as the same lift made by a row is.
+            // A plugin's disguise lift is told as the same lift made by a row is.
             assertTrue(RightsView.toldAtJoin(lifts).stream().anyMatch(r -> r[0].equals("bots.disguise") && r[1].equals("player Bob")), "disguise told at join");
             assertFalse(Nodes.pluginLifts(alex).stream().anyMatch(r -> r[2].contains("Alex")), "a player's own grant is not told to them");
         } finally {

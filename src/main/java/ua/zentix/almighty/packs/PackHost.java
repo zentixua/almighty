@@ -37,14 +37,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Resource packs served on the game port itself (E6.6, the design in {@code contributing/design/resource-pack-hosting.md}), so an
+ * Resource packs served on the game port itself (the design in {@code contributing/design/resource-pack-hosting.md}), so an
  * owner whose host exposes only that port needs nothing else. The first bytes of every new connection are read: a
  * request line starting {@code GET } or {@code HEAD } is HTTP (a Minecraft frame starts with a VarInt length and packet
  * id 0, the legacy ping with {@code 0xFE}, so neither ever looks like one); anything else goes to vanilla untouched.
  * Only {@code GET|HEAD /pack/<sha1>.zip} is answered, from the hash-named pack store; any other HTTP path is handed on
  * unchanged (another mod's host, such as Polymer's AutoHost, sees it as if we were not there).
  *
- * <p>Why our own: vanilla has no pack host and no push command (the one mechanism E6 adds), the loaders none either;
+ * <p>Why our own: vanilla has no pack host and no push command (so this is ours), the loaders none either;
  * Polymer's AutoHost does the same with a mixin on {@code Connection} and is Fabric only. No mixin here: a handler is
  * added to the listening channels' own pipelines after start ({@code ServerConnectionListener.channels}, the same
  * Mojang name on every node), before Netty's acceptor, and puts the sniffer first in each accepted connection. Netty's
@@ -65,7 +65,7 @@ public final class PackHost {
     static final int MAX_HEAD = 8192;
     private static final int MAX_HANDSHAKE = 300;
     /**
-     * Downloads at once per address and in all (E6.6 review: a household or school behind one address, a required pack
+     * Downloads at once per address and in all (a household or school behind one address, a required pack
      * pushed to everyone in one tick). Zero-copy sends cost file descriptors, not CPU, so the bounds sit well above player
      * counts; past them a request gets 503 and the owner's log says so (the client counts it as a failed download).
      */
@@ -264,7 +264,7 @@ public final class PackHost {
 
     /**
      * Whether a player at {@code remote} can reach {@code host}: an address literal that is loopback or private while the
-     * player is not (a proxy's backend address, E6.6 review: Velocity forwards with its own target) is not; the push is
+     * player is not (a proxy's backend address: Velocity forwards with its own target) is not; the push is
      * then skipped as unreachable and the owner sets {@code packs.public_url}. A name is taken as typed.
      */
     static boolean reachable(String host, SocketAddress remote) {

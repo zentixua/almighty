@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * E4.2: every writer of Almighty's documents goes through the store: each write leaves a history entry and
+ * Every writer of Almighty's documents goes through the store: each write leaves a history entry and
  * {@code file {action: "undo", path}} puts the earlier text back and the live state follows (owner only).
  */
 class DocumentWritersTest {
@@ -111,7 +111,7 @@ class DocumentWritersTest {
         Setup.store(toml).undo("world.toml");
         assertEquals("survival-friends", Setup.world(toml).profile());
 
-        // WP5: the game masters' files go through the same store (history beside each file, never listed as a file).
+        // The game masters' files go through the same store (history beside each file, never listed as a file).
         var tree = new ua.zentix.almighty.documents.FileTree(world.resolve("config"), world, "world");
         com.google.gson.JsonObject w = new com.google.gson.JsonObject();
         w.addProperty("action", "write");

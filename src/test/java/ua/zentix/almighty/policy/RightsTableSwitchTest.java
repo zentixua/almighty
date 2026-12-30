@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** E2.2: cases the wired gate must answer as the gate before it, found in review. */
+/** Cases the wired gate must answer as the gate before it, found in review. */
 class RightsTableSwitchTest {
     final Caller gm = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "127.0.0.1");
 
@@ -82,7 +82,7 @@ class RightsTableSwitchTest {
         assertTrue(t.allows(admin, "world.reset", null, 0));
     }
 
-    /** E2.4: zones keyed by an effect kind compile to rows: a deny where it meets, an agent_may wholly inside. */
+    /** Zones keyed by an effect kind compile to rows: a deny where it meets, an agent_may wholly inside. */
     @Test
     void zonesKeyedByKind() throws Exception {
         Policy policy = Policy.parse("""
@@ -118,7 +118,7 @@ class RightsTableSwitchTest {
         assertTrue(bad.getMessage().contains("no node or effect kind nope"), bad.getMessage());
     }
 
-    /** E2.5: one how_much column: the hourly quotas (bot minutes too), the profile's 10-minute limits and live caps. */
+    /** One how_much column: the hourly quotas (bot minutes too), the profile's 10-minute limits and live caps. */
     @Test
     void oneHowMuchColumn() throws Exception {
         Policy policy = Policy.parse("preset = \"friends\"\n[quotas]\nbot_minutes = 7\nsummons = 9\n");
@@ -148,7 +148,7 @@ class RightsTableSwitchTest {
         assertEquals(2, withPlugin.limits(s, 0).get("summons@" + RightsCompiler.HOUR).n());
     }
 
-    /** E2.6: a content kind is refused below owner by default; a role row naming it lifts it; "*" never does. */
+    /** A content kind is refused below owner by default; a role row naming it lifts it; "*" never does. */
     @Test
     void contentKindsLiftOnlyByName() throws Exception {
         String base;
@@ -175,7 +175,7 @@ class RightsTableSwitchTest {
         org.junit.jupiter.api.Assertions.assertThrows(Profiles.Invalid.class, () -> Profiles.parse("bad", "test", base.replace("kinds = [\"self.creative\",", "kinds = [\"items.nope\",")));
     }
 
-    /** E2.7: confirm_first, ask_admin and the profile's above_rights are rows of the ask column, read back as lists. */
+    /** Confirm_first, ask_admin and the profile's above_rights are rows of the ask column, read back as lists. */
     @Test
     void asksAreRowsOfTheAskColumn() throws Exception {
         Policy policy = Policy.parse("preset = \"friends\"\n[safety]\nconfirm_first = [\"world.explosive\", \"build\"]\nask_admin = [\"others.harm\"]\n");
@@ -190,7 +190,7 @@ class RightsTableSwitchTest {
         assertEquals(policy.safety().askAdmin(), g.asks().askAdmin());
     }
 
-    /** E2.11: an agent's own rows: deny through it, grant through it to a role and up, deny in a zone; edits that widen are grants. */
+    /** An agent's own rows: deny through it, grant through it to a role and up, deny in a zone; edits that widen are grants. */
     @Test
     void agentRowsArePerGm() throws Exception {
         Policy policy = Policy.parse("""
@@ -221,7 +221,7 @@ class RightsTableSwitchTest {
         Policy wider = Policy.parse("preset = \"friends\"\n[agents.careful]\ndeny = []\n[agents.careful.grant]\nguest = [\"self.creative\"]\n");
         String g = PolicyEdits.grants(Policy.parse("preset = \"friends\"\n[agents.careful]\ndeny = [\"world.explosive\"]\n[agents.careful.grant]\nmember = [\"self.creative\"]\n"), wider);
         assertTrue(g != null && g.contains("refuses less") && g.contains("gives self.creative to guest"), String.valueOf(g));
-        // Review of E2.11: an agent's deny holds inside an agent_may arena too; mods cannot be denied by kind; moving a
+        // An agent's deny holds inside an agent_may arena too; mods cannot be denied by kind; moving a
         // zone an agent's deny_in names is a grant; a zone only deny_in names still guards places.
         Policy arena = Policy.parse("""
                 preset = "friends"
@@ -257,7 +257,7 @@ class RightsTableSwitchTest {
     }
 
     /**
-     * P1: rows through one mind ({@code [agents.gm.minds.<name>]}): the owner lets members ask the event's mind for what
+     * Rows through one mind ({@code [agents.gm.minds.<name>]}): the owner lets members ask the event's mind for what
      * they may not do themselves, until a set time. Only through that mind, only until then; another mind of the same
      * agent stays at the member's own rights; widening such a section is a grant.
      */

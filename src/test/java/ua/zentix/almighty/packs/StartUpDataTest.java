@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 /**
- * G99 (hard-limits proposal): a GM pack may hold start-up data, which acts at the next start and is the owner's code
+ * A GM pack may hold start-up data, which acts at the next start and is the owner's code
  * kind (docs/reference/permission-nodes.md, almighty.packs.write); what vanilla's reload replaces live is not.
  */
 class StartUpDataTest {

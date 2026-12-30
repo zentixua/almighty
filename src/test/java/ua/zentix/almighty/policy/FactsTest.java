@@ -108,7 +108,7 @@ class FactsTest {
 
     /**
      * Review of #604: players a selector matched are counted, never named, so a requester's question or receipt never
-     * tells them who stands where (others.observe, G122); a player the command names is named.
+     * tells them who stands where (others.observe); a player the command names is named.
      */
     @Test
     void aSelectorsPlayersAreCountedNotNamed() {
@@ -239,7 +239,7 @@ class FactsTest {
         assertEquals("выполнить 2 команды", fallbacks(Facts.component(two, "ru_ru")));
     }
 
-    /** B1: a read-only {@code data get} is described as a read; one an execute store writes from is not. */
+    /** A read-only {@code data get} is described as a read; one an execute store writes from is not. */
     @Test
     void dataGetDescribedAsRead() {
         assertEquals("read game data (Bob)", en(fx("data.get.entity", "others.observe", OTHERS, "target", who("Bob"))));
@@ -248,7 +248,7 @@ class FactsTest {
         assertFalse(stored.contains("read"), stored);
     }
 
-    /** Lead's P22: "and N more" in the language's plural forms, never "1 more commands". */
+    /** "and N more" in the language's plural forms, never "1 more commands". */
     @Test
     void moreCommandsTakeThePluralForm() {
         for (int extra : new int[]{1, 2, 5, 21, 22}) {

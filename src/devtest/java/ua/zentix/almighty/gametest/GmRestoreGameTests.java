@@ -47,7 +47,7 @@ import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 import static ua.zentix.almighty.gametest.GmGameTests.xyz;
 
 /**
- * "What was done to me" (feedback F7): the victim lists the changes that touched them, their things, their builds or
+ * "What was done to me": the victim lists the changes that touched them, their things, their builds or
  * their claim, and puts back their own part with one click, asking nobody and telling nobody; the server sends the
  * victim nothing by itself.
  */
@@ -127,7 +127,7 @@ public final class GmRestoreGameTests {
     }
 
     /**
-     * G46 (live proof): a call from the bridge (another thread) keeps what it did to a player. The call is queued to
+     * A call from the bridge (another thread) keeps what it did to a player. The call is queued to
      * the server thread; completing it there ends the change at once, so the players' deltas must be recorded before
      * it completes, or the change is dropped and neither undo nor /gm restore can give the items back.
      */

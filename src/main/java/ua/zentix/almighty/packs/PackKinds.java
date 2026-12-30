@@ -22,7 +22,7 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * What a game master's datapack defines, classified when it is written (E6.4, ADR-8, review I1): packs are the owner's by
+ * What a game master's datapack defines, classified when it is written (review I1): packs are the owner's by
  * default, and the kinds must exist before anyone lifts that row, since a recipe can output a command block and a
  * {@code #minecraft:tick} function runs at level 2 every tick outside any call. Read with the classifiers the rest of
  * the mod uses, never a second list:
@@ -69,21 +69,21 @@ public final class PackKinds {
             JsonElement json = path.endsWith(".json") ? json(text) : null;
             // #890: what a command may name by its id holds the tick as the same written inline does.
             if (CommandContent.rolls(json) > CommandContent.MAX_ROLLS || searches(json)) kinds.add(ContentLimits.UNCHECKED);
-            // Start-up data acts at the next start, where a bad one stops it: the owner's code (G99).
+            // Start-up data acts at the next start, where a bad one stops it: the owner's code.
             if (DataPacks.startUp(path)) kinds.add("code");
             if (folder.equals("recipe")) {
                 recipe(server, json, kinds);
             } else if (folder.equals("loot_table") || folder.equals("item_modifier")) {
-                // G127: an item modifier is loot functions, read as a loot table's are.
+                // An item modifier is loot functions, read as a loot table's are.
                 loot(server, json, kinds, 0);
             } else if (folder.equals("advancement")) {
-                // G127: an advancement's rewards are given to whoever earns it: a loot table's roll, experience to
+                // An advancement's rewards are given to whoever earns it: a loot table's roll, experience to
                 // players (any player, whoever is online when it is written).
                 if (json instanceof JsonObject o && o.get("rewards") instanceof JsonObject r) {
                     if (r.get("loot") instanceof JsonArray l && !l.isEmpty()) kinds.add(ContentLimits.LOOT);
                     if (r.get("experience") instanceof JsonElement x && x.isJsonPrimitive() && x.getAsDouble() > 0) kinds.add("others.give");
                     if (r.get("recipes") instanceof JsonArray rs && !rs.isEmpty()) kinds.add("others.give");
-                    // Its function runs as the player who earns it, as a tick or load function runs (review of #542).
+                    // Its function runs as the player who earns it, as a tick or load function runs.
                     if (ua.zentix.almighty.platform.JsonFields.string(r, "function") instanceof String fn) {
                         runs.computeIfAbsent("reward", k -> new LinkedHashSet<>()).add(fn);
                     }
@@ -147,7 +147,7 @@ public final class PackKinds {
     }
 
     /**
-     * The content kinds a loot table, function or modifier carries (G104: an inline {@code item modify} function in a
+     * The content kinds a loot table, function or modifier carries (an inline {@code item modify} function in a
      * command is read as a pack's): custom-writing functions, the items its entries or {@code set_item} name.
      */
     public static Set<String> lootKinds(MinecraftServer server, JsonElement e) {
@@ -271,7 +271,7 @@ public final class PackKinds {
             Set<String> its = new LinkedHashSet<>(e.kinds());
             // Whom a selector matches depends on who is online when the pack is written (with nobody on, "kill @a" reads
             // as the source's own): a pack runs later, for whoever is there, so every kind its table entry names for any
-            // target counts (review of E6.4).
+            // target counts.
             var match = e.path() == null ? null : table.lookup(e.path());
             if (match != null) {
                 if (match.entry().kind() != null) its.add(match.entry().kind());
@@ -279,7 +279,7 @@ public final class PackKinds {
             }
             // A mod command no table names has no kind (null), and may change anything.
             its.stream().filter(java.util.Objects::nonNull).forEach(kinds::add);
-            // D4: what a pack's functions do is never recorded by the journal (they run on the tick, not as the GM's own
+            // What a pack's functions do is never recorded by the journal (they run on the tick, not as the GM's own
             // operation), so a line that changes anything, for any target it may meet when it runs, is principle 5's:
             // the row undoable.none, which the owner decides. Only reads and chat are not.
             if (its.stream().anyMatch(k -> !ua.zentix.almighty.policy.effect.EffectTable.readLike(k) && !k.equals(Effect.UNRESTORABLE))) {

@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
- * The GM's {@code reload} and {@code datapack enable|disable} (E6.2, layer 1 datapacks; hard rule 1, no stalls).
+ * The GM's {@code reload} and {@code datapack enable|disable} (without a stall).
  * Vanilla's commands reload every datapack on the server thread and wait there for the whole reload
  * ({@code MinecraftServer.reloadResources} ends in {@code managedBlock} when called on that thread): 0.45–2.5 s without
  * mods, 9 s once on a modpack (spike Q2). Here the same vanilla reload is started from this class's own thread, so the

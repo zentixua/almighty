@@ -52,7 +52,7 @@ public final class GmStreamsGameTests {
     }
 
     /**
-     * C6: one say, several audiences, all delivered in the same tick: each person hears only their own line, each
+     * One say, several audiences, all delivered in the same tick: each person hears only their own line, each
      * line is on that person's {@code to/} stream, and a mind's note lands on {@code mind/<m>} with its delivery id.
      */
     @GameTest(template = "floor", batch = "gm_streams_audiences")
@@ -101,7 +101,7 @@ public final class GmStreamsGameTests {
     }
 
     /**
-     * C6: a line to an offline player is kept on {@code to/<p>} (kept: true) and shown when they join next, once
+     * A line to an offline player is kept on {@code to/<p>} (kept: true) and shown when they join next, once
      * (replacing the receipts' kept lines and {@code kept_for_join}); a player the server never saw is a 404.
      */
     @GameTest(template = "floor", batch = "gm_streams_offline")
@@ -183,7 +183,7 @@ public final class GmStreamsGameTests {
     }
 
     /**
-     * G69: a player the server knows only by the name resolver (no kept {@code game/join}) counts as known once this
+     * A player the server knows only by the name resolver (no kept {@code game/join}) counts as known once this
      * world holds their player data, never before: the resolver invents a profile for any name (26.x GameTest's mock
      * resolver, offline mode, a name Mojang knows). 1.21.1's GameTest server has no resolver: the name stays unknown.
      */
@@ -221,7 +221,7 @@ public final class GmStreamsGameTests {
         }
     }
 
-    /** C6: {@code to/@a[...]} is read by vanilla's selector parser; it reaches exactly the players it selects. */
+    /** {@code to/@a[...]} is read by vanilla's selector parser; it reaches exactly the players it selects. */
     @GameTest(template = "floor", batch = "gm_streams_selector")
     public static void aSelectorPicksItsAudience(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -250,7 +250,7 @@ public final class GmStreamsGameTests {
         h.succeed();
     }
 
-    /** C3: game events land on {@code game/<type>}, stamped with the player as their source. */
+    /** Game events land on {@code game/<type>}, stamped with the player as their source. */
     @GameTest(template = "floor", batch = "gm_streams_game")
     public static void aGameEventLandsOnItsStream(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -263,7 +263,7 @@ public final class GmStreamsGameTests {
         check(source.get("kind").getAsString().equals("player") && source.get("name").getAsString().equals("wp1-joiner"), "source: " + source);
         check(read(gm, after, "game/leave").size() == 1, "leave too");
         check(read(gm, after, "game/*").size() >= 2, "game/* reads both");
-        // C3, C5: the host's limits are on system, with who reported them.
+        // The host's limits are on system, with who reported them.
         long before = gm.streams().last();
         // One mind's limit (a global one would hold every person's status line).
         GmGameTests.mind(gm, "wp1-limited");

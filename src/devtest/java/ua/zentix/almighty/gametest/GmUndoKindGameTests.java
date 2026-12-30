@@ -39,7 +39,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.newest;
 import static ua.zentix.almighty.gametest.GmGameTests.count;
 
 /**
- * E3.8 (ADR-2): {@code undoable} in the effect tables is tested data. Every kind some entry or default marks
+ * {@code undoable} in the effect tables is tested data. Every kind some entry or default marks
  * {@code journal} has a GameTest that performs a command of that kind and reverts it ({@link UndoCase} on the test;
  * the kinds the older undo tests already cover are marked there), and {@link #everyJournalKindHasATest} fails when one
  * is missing or a marked command is not that kind. The tests here cover the kinds no older test did. Each runs its
@@ -83,7 +83,7 @@ public final class GmUndoKindGameTests {
     }
 
     /**
-     * The check CI runs (ADR-2): every kind the live effect tables mark journal (but {@code read}, which changes
+     * The check CI runs: every kind the live effect tables mark journal (but {@code read}, which changes
      * nothing) has a marked GameTest, and every marked command is read as its kind with {@code undoable: journal}.
      */
     @GameTest(template = "floor", batch = "gm_undo_kinds_covered")
@@ -91,7 +91,7 @@ public final class GmUndoKindGameTests {
         GmServer gm = gm(h);
         Set<String> journal = new TreeSet<>(gm.effects().table().journalKinds().keySet());
         journal.remove(Effect.READ);
-        journal.remove("others.observe");   // a read of another player: nothing to undo (G78)
+        journal.remove("others.observe");   // a read of another player: nothing to undo
         check(journal.contains("blocks") && journal.size() > 5, "the shipped table marks kinds journal: " + journal);
         String name = "e38cover";
         ServerPlayer p = player(h, name, UUID.randomUUID());
@@ -278,7 +278,7 @@ public final class GmUndoKindGameTests {
     }
 
     /**
-     * Results say it (ADR-2): each command's result names its {@code undoable}, and a revert's {@code report} counts what
+     * Results say it: each command's result names its {@code undoable}, and a revert's {@code report} counts what
      * it put back, what it left because it changed since ({@code kept}), and blocks still {@code pending} at wait 0.
      */
     @GameTest(template = "floor", batch = "gm_undo_kind_report", timeoutTicks = 200)

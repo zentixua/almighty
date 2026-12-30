@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * gm-sessions WP3 (VISION V2, V4): a player's line holds while the host has taken their line to a mind, shows their
+ * A player's line holds while the host has taken their line to a mind, shows their
  * place only while a hold (busy, budget) keeps it back, and never ends in silence: a line no host took is told.
  */
 class StatusTest {
@@ -96,7 +96,7 @@ class StatusTest {
         assertFalse(Status.tellHeld(v, taken(), T + 10 * Status.HOLD_MS), "not held, however long");
     }
 
-    /** E8.4: the player reads which limit holds them: one line per reason. */
+    /** The player reads which limit holds them: one line per reason. */
     @Test
     void eachLimitHasItsOwnLine() {
         assertEquals(Status.Line.QUEUED, Status.Line.queued("workers"));

@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * P2 (06.12 review): a script call's code runs on its own thread. Game objects only inside {@code gm.sync} (read from
+ * A script call's code runs on its own thread. Game objects only inside {@code gm.sync} (read from
  * the parse), a stop reaches a spinning script at its next loop, and a thread stuck in a Java call after its stop is
  * abandoned and keeps its slot until it ends (CC:Tweaked's monitor), so a stuck script costs one slot, never the server.
  */

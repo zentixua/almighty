@@ -60,7 +60,7 @@ final class PolicyCommands {
         return answer.decided() ? 1 : 0;
     }
 
-    /** {@code /almighty grants}: the rights given to whole roles by answers to asks (F10), and until when. */
+    /** {@code /almighty grants}: the rights given to whole roles by answers to asks, and until when. */
     static int grants(GmServer gm, CommandSourceStack source) {
         var list = gm.roles().kindGrants();
         StringBuilder out = new StringBuilder("Rights given to roles (" + list.size() + "):");

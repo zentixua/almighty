@@ -31,7 +31,7 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * The {@code command} and {@code function} methods of {@link Api}: decided by effect, recorded line by line in the
- * lane (VISION V22), marked with what undo covers.
+ * lane, marked with what undo covers.
  */
 final class ApiCommands {
     private ApiCommands() {}
@@ -61,7 +61,7 @@ final class ApiCommands {
                     searches.admit(decided.effects());
                     Landings.loaded(gm, begun, decided.effects());
                 }
-                // Box holds and the global lane (VISION V22): refused where another request's work is held, before anything is charged.
+                // Box holds and the global lane: refused where another request's work is held, before anything is charged.
                 var shapes = gm.consistency().commands(a.caller(), a.raw(), lines,
                         decided == null ? gm.effects().parse(CommandRunner.sourceFor(server, a, as), lines) : decided.lines(), r == null || r.owner());
                 if (decided == null) return commandsRecorded(gm, a, as, shapes, lines, searches);
@@ -97,7 +97,7 @@ final class ApiCommands {
 
     /**
      * A command call's lines run one at a time with the same source, each global setting recorded in the lane as soon
-     * as its line ran (VISION V22): a later line refused at run time does not lose it.
+     * as its line ran: a later line refused at run time does not lose it.
      */
     private static JsonElement commandsRecorded(GmServer gm, Args a, CommandRunner.As as, List<CommandZones.Shape> shapes, List<String> lines,
                                                 Searches.Call searches) throws RpcException {
@@ -181,7 +181,7 @@ final class ApiCommands {
     private static JsonElement functionWhole(GmServer gm, Args a, Gate.Rights r, List<String> lines) throws RpcException {
         EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), commands(lines), true);
         CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
-        // Box holds (VISION V22), of the lines whose edit box is known before they run (no macro, no moving execute). The
+        // Box holds, of the lines whose edit box is known before they run (no macro, no moving execute). The
         // owner's own work holds its boxes too; it is not refused by others'.
         var source = CommandRunner.sourceFor(gm.server(), a, as);
         var shapes = gm.consistency().commands(a.caller(), a.raw(), lines, decided == null ? gm.effects().parse(source, lines) : decided.lines(), true);

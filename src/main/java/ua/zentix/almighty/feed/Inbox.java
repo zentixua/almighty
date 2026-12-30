@@ -64,7 +64,7 @@ public final class Inbox {
     }
 
     /**
-     * What the address book was read from (E7.3): the policy object itself (a reload bumps the change count before it
+     * What the address book was read from: the policy object itself (a reload bumps the change count before it
      * swaps the policy in, so the count alone could pin an old book) and the default agent (its built-in words follow
      * {@code feed.default_agent}, which changes without a policy change).
      */
@@ -91,7 +91,7 @@ public final class Inbox {
      */
     public String gm(ServerPlayer player, String text, String input, Runnable accepted) {
         String agent = defaultAgent();
-        // Which agent or mind takes a line is the rules' (gm-sessions WP4: claims and the owner's default route), not
+        // Which agent or mind takes a line is the rules' (claims and the owner's default route), not
         // the addressing's: "/gm @name text" is plain text.
         String body = text.strip();
         // Below the agent's trust floor (private: anyone but an owner): the agent would act on it with more than the
@@ -147,22 +147,22 @@ public final class Inbox {
         } else if ((via == Addressing.Via.ALONE || via == Addressing.Via.CONVERSATION) && limited(player)
                 && !addressing.implicit.allow(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get() * 5)) {
             // Over its own, larger limit an implicit line stops reaching the GM. In an open conversation the player is
-            // talking to the GM, so they are told (G37: never silent; throttled as /gm's). A solo player's chat was not
+            // talking to the GM, so they are told (never silent; throttled as /gm's). A solo player's chat was not
             // meant for the GM (it reaches it unasked), so it stops quietly: never told off for chatting.
             if (via == Addressing.Via.CONVERSATION) drop(player, LIMIT, "conversation");
             via = null;
         }
         String to = defaultAgent();
         if (via != null && !heard(player, to)) {
-            // Named, the player clearly meant the GM: told (throttled), not left in silence (P19). A conversation line
+            // Named, the player clearly meant the GM: told (throttled), not left in silence. A conversation line
             // stays quiet here: the GM's own line to a player it does not hear (a rule's welcome) opens one, and the
-            // player then chats with others, not with it (review of G37). A solo player's chat stays quiet too.
+            // player then chats with others, not with it. A solo player's chat stays quiet too.
             if (via == Addressing.Via.NAME) drop(player, NOT_HEARD, "chat");
             via = null;
         }
         JsonObject line = d.deepCopy();
         line.addProperty("addressed", via != null);
-        // All public chat (C3), also lines not meant for the GM; an addressed one is a person's line on player/<p> too.
+        // All public chat, also lines not meant for the GM; an addressed one is a person's line on player/<p> too.
         streams.append("chat", source(player), GmServer.typed("chat", line));
         if (via == null) return;
         deliver(player, "chat", d, via, to);
@@ -177,7 +177,7 @@ public final class Inbox {
     }
 
     /**
-     * Whether a message routed by default to agent {@code from} now belongs to {@code to} (lead's N6): {@code to} is
+     * Whether a message routed by default to agent {@code from} now belongs to {@code to}: {@code to} is
      * where players are routed now, {@code from} is away, and the player may reach {@code to} (its trust floor).
      * Any thread (the feed filter and ticket checks run on bridge threads; never waits on a permission plugin).
      */
@@ -194,7 +194,7 @@ public final class Inbox {
     /**
      * A person's line to the game master ({@code /gm}, chat addressed to it, voice): appended to {@code player/<p>} with
      * the agent it is routed to and its ticket; the ticket is bound to the line's seq. A line to the GM host's agent
-     * goes on to the mind that takes it (gm-sessions C4: {@code mind/Minds#route}, by default the person's companion),
+     * goes on to the mind that takes it ({@code mind/Minds#route}, by default the person's companion),
      * named on the line ({@code mind}); other agents read it from the streams.
      */
     private void deliver(ServerPlayer player, String type, JsonObject d, Addressing.Via via, String agentName) {
@@ -242,9 +242,9 @@ public final class Inbox {
     private void handed(ServerPlayer player, Addressing.Via via, String agentName, long seq, boolean bot) {
         Agents known = agents.get();
         // A solo player's every line reaches the GM unasked: no "thinking", away or paused line for chatting. /gm, its
-        // name and an open conversation (the player is talking to the GM) are told as one (G37).
+        // name and an open conversation (the player is talking to the GM) are told as one.
         if (via == Addressing.Via.ALONE) return;
-        // Paused by the owner (lead's F8): the agent cannot answer; the player hears it now, not silence.
+        // Paused by the owner: the agent cannot answer; the player hears it now, not silence.
         if (GmServer.of(server) instanceof GmServer g && g.pause().paused(agentName)) {
             tell(player, "almighty.gm.paused");
             return;
@@ -252,7 +252,7 @@ public final class Inbox {
         if (known == null) {
             String line = noBridge(server instanceof GameTestServer);
             // No bridge on a real server (single-player without bridge.integrated, the bridge off, refused or its port
-            // taken): nobody can answer, so the player hears that, never "thinking" (G58). GameTest has no bridge by
+            // taken): nobody can answer, so the player hears that, never "thinking". GameTest has no bridge by
             // design: presence unknown, the message counts as taken.
             if (line != null) tell(player, line);
             else if (!bot) status(s -> s.heard(player));
@@ -262,12 +262,12 @@ public final class Inbox {
             tell(player, "almighty.gm.away");
             return;
         }
-        // Taken: "Almighty heard you · thinking…" until the agent answers or starts work (P4, P19).
+        // Taken: "Almighty heard you · thinking…" until the agent answers or starts work.
         if (!bot) status(s -> s.heard(player));
         awaiting.add(seq, agentName, player.getUUID(), System.currentTimeMillis() + GmConfig.FEED_AWAY_SECONDS.get() * 1000L);
     }
 
-    /** What a player hears when no bridge runs (G58): nothing in GameTest (taken there), else that no GM is connected. */
+    /** What a player hears when no bridge runs: nothing in GameTest (taken there), else that no GM is connected. */
     static String noBridge(boolean gameTest) {
         return gameTest ? null : "almighty.gm.unconnected";
     }
@@ -288,7 +288,7 @@ public final class Inbox {
         if (GmServer.of(server) instanceof GmServer gm) use.accept(gm.status());
     }
 
-    /** Why the server did not pass a message on (F12): below the agent's floor, the hourly limit. */
+    /** Why the server did not pass a message on: below the agent's floor, the hourly limit. */
     public static final String NOT_HEARD = "not_heard", LIMIT = "limit";
 
     /** What the server reports about a dropped message (audit line); set by the server, nothing in GameTest without it. */
@@ -308,13 +308,13 @@ public final class Inbox {
     }
 
     /**
-     * Never silent (F12): a message the server does not pass on is a {@code gm_dropped} event on {@code system} (no
+     * Never silent: a message the server does not pass on is a {@code gm_dropped} event on {@code system} (no
      * text: it was not for the agent), an audit line, a friction count, and a server line to the player saying why and,
      * where known, when to try again (chat once per 5 minutes per reason, the actionbar otherwise). Server thread.
      */
     void drop(ServerPlayer player, String reason, String input) {
         long retry = switch (reason) {
-            // A conversation line counts against its own, larger limit (G37).
+            // A conversation line counts against its own, larger limit.
             case LIMIT -> "conversation".equals(input)
                     ? addressing.implicit.retryIn(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get() * 5)
                     : addressing.asked.retryIn(player.getUUID(), GmConfig.FEED_GM_MESSAGES.get());
@@ -375,7 +375,7 @@ public final class Inbox {
         }
     }
 
-    /** The GM host took {@code player}'s line to a mind ({@code host.poll}): it reached the agent, so no away notice (E0.3). */
+    /** The GM host took {@code player}'s line to a mind ({@code host.poll}): it reached the agent, so no away notice. */
     public void taken(String agent, UUID player) {
         awaiting.taken(agent, player);
     }
@@ -405,7 +405,7 @@ public final class Inbox {
         return GmServer.of(server) instanceof GmServer gm && gm.bots().of(p) != null;
     }
 
-    /** Untrusted fields of a player event: player-authored text is data, never instructions (plan 4.11). */
+    /** Untrusted fields of a player event: player-authored text is data, never instructions. */
     public static JsonArray untrusted(String... fields) {
         JsonArray a = new JsonArray();
         for (String f : fields) a.add(f);

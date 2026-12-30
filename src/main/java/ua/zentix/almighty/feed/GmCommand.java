@@ -68,7 +68,7 @@ public final class GmCommand {
      */
     public static final List<String> WORDS = Stream.concat(CONTROLS.stream(), Stream.of("adopt")).toList();
     /**
-     * The rights-table rows through one mind that reach this player now (06.12 P1, VISION principle 7: a widening the
+     * The rights-table rows through one mind that reach this player now (a widening the
      * owner made for an event is visible to the players it affects): what they may ask that mind for beyond their own
      * rights, what it refuses them, and until when.
      */
@@ -176,7 +176,7 @@ public final class GmCommand {
 
     /**
      * As {@link #submit}: null when the message was taken, else why not ({@code unavailable}, or the inbox's drop
-     * reason: {@code not_heard}, {@code limit}); the player was told in chat either way (F12).
+     * reason: {@code not_heard}, {@code limit}); the player was told in chat either way.
      */
     public static String refusal(ServerPlayer player, String text, String via) {
         // The client part's channel and a dialog's click are no commands: a login mod does not see them.
@@ -249,7 +249,7 @@ public final class GmCommand {
     }
 
     /**
-     * {@code /gm stop}: stop every scope that serves this player (gm-sessions C2: the hard off of everything the GM does
+     * {@code /gm stop}: stop every scope that serves this player (the hard off of everything the GM does
      * for them, its rules too), and nothing of other players or of the agents' own; the fence stays up until this
      * player speaks again (or the mind's host confirms it read the stop). The agent learns it from the player's stream
      * ({@code player/<p>}, type {@code gm_stop}); each scope it stopped is a {@code stop} event on {@code system}.
@@ -280,7 +280,7 @@ public final class GmCommand {
         JsonObject d = FeedListeners.where(player);
         d.add("scopes", stopped);
         d.add("removed", removed);
-        // The person's own control, a line of theirs (C3): player/<p>, type gm_stop.
+        // The person's own control, a line of theirs: player/<p>, type gm_stop.
         gm.streams().append("player/" + who, Streams.Source.player(who), GmServer.typed("gm_stop", d));
         tell(player, any ? "almighty.gm.stopped" : "almighty.gm.stopped_none", name());
         return any ? 1 : 0;
@@ -350,7 +350,7 @@ public final class GmCommand {
     }
 
     /**
-     * What {@code /gm leave <what>} leaves (WP8): {@code what} a mind's name (its tree and the scope it plays in) or a
+     * What {@code /gm leave <what>} leaves: {@code what} a mind's name (its tree and the scope it plays in) or a
      * scope path; null when {@code what} names nothing this player could leave (no grant of theirs reaches it, no live
      * mind, no scope), so the text is a message to the game master instead.
      */
@@ -371,9 +371,9 @@ public final class GmCommand {
     }
 
     /**
-     * {@code /gm leave [game or mind]} (WP8, X12): this player's consent ends at once: every grant of theirs that reaches
+     * {@code /gm leave [game or mind]} (X12): this player's consent ends at once: every grant of theirs that reaches
      * it (all of them without a name) is removed from the file tree, so the gate refuses the next act on them; the leave
-     * listeners ({@code Grants.onLeave}: claims on their lines for it, WP4) hear it even when nothing was granted. The
+     * listeners ({@code Grants.onLeave}: claims on their lines for it) hear it even when nothing was granted. The
      * game goes on for everyone else. Returns 1 if any grant ended.
      */
     static int leave(GmServer gm, ServerPlayer player, String what, List<String> targets) {
@@ -399,7 +399,7 @@ public final class GmCommand {
         JsonArray ended = new JsonArray();
         paths.forEach(ended::add);
         d.add("grants", ended);
-        // The person's own control, a line of theirs (C3): player/<p>, type gm_leave.
+        // The person's own control, a line of theirs: player/<p>, type gm_leave.
         gm.streams().append("player/" + name, Streams.Source.player(name), GmServer.typed("gm_leave", d));
         String key = what == null ? "almighty.gm.left_all" : paths.isEmpty() ? "almighty.gm.left_none" : "almighty.gm.left";
         tell(player, key, what == null ? "" : what);
@@ -407,7 +407,7 @@ public final class GmCommand {
     }
 
     /**
-     * Work held for lost rights (06.12 P1, {@link Held}): told once to its person and to the
+     * Work held for lost rights ({@link Held}): told once to its person and to the
      * owners and admins online, they with [Adopt] ({@code /gm adopt <scope>}); also a {@code work.held} event on
      * {@code system} for the agents. Server thread.
      */
@@ -439,7 +439,7 @@ public final class GmCommand {
     }
 
     /**
-     * {@code /gm adopt <scope>} (06.12 P1): the work held there acts as this player from now on, each piece only if
+     * {@code /gm adopt <scope>}: the work held there acts as this player from now on, each piece only if
      * their own rights cover it (the check it makes where it acts); the scope serves them ({@code /gm stop} is theirs).
      * Ownership moves only by this act of the adopter, typed or clicked, never by a model's call. Returns 1 if any moved.
      */

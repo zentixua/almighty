@@ -288,7 +288,7 @@ class FileTreeTest {
         call(t, HOST, "{\"action\":\"write\",\"path\":\"world/vault.md\",\"text\":\"The vault is at 0 0 0.\",\"readers\":[\"owner\"]}");
         assertTrue(call(t, OWNER, "{\"action\":\"read\",\"path\":\"world/vault.md\"}").has("text"));
         assertEquals(404, refused(t, BOB, "{\"action\":\"read\",\"path\":\"world/vault.md\"}").status());
-        // WP3's drop (file:<path>) hides a path beyond its readers.
+        // A mind's drop (file:<path>) hides a path beyond its readers.
         t.hide((who, path) -> "raid-host".equals(who.mind()) && path.startsWith("games/raid/roles/"));
         assertEquals(404, refused(t, HOST, "{\"action\":\"read\",\"path\":\"games/raid/roles/bob.md\"}").status(), "dropped: hidden from its own reader");
         // A drop of an owner's table hides this world's own copy of it, before its writer is asked.
@@ -381,7 +381,7 @@ class FileTreeTest {
     }
 
     /**
-     * Review of WP5: {@code plan} and {@code plan.txt} would share one history folder (a bare name is {@code .txt} to the
+     * {@code plan} and {@code plan.txt} would share one history folder (a bare name is {@code .txt} to the
      * store), so one's undo or purge would reach the other's text. A file needs an extension; twins by extension
      * ({@code plan.md}, {@code plan.json}) keep their own history and purge leaves the other whole.
      */

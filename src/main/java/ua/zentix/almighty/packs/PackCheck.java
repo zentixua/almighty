@@ -75,9 +75,9 @@ final class PackCheck {
     /**
      * The problems of a pack, in words that name the file and the way.
      *
-     * @param others      the paths in each other active pack someone has beside this one, by its name
-     * @param present     the paths in the packs everyone with this one has too
-     * @param mods        whether a namespace is a mod's, whose files the client has
+     * @param others the paths in each other active pack someone has beside this one, by its name
+     * @param present the paths in the packs everyone with this one has too
+     * @param mods whether a namespace is a mod's, whose files the client has
      * @param definitions whether this version reads item definitions ({@code items/*.json}, 26.x) instead of a model's
      *                    {@code overrides} (1.21.1)
      */

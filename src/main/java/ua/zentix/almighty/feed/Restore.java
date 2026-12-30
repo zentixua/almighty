@@ -24,7 +24,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 /**
- * "What was done to me" for the player it was done to (feedback F7, technical design §4.6): {@code /gm restore} (and
+ * "What was done to me" for the player it was done to: {@code /gm restore} (and
  * the menu's [Done to me]) lists the last 24 hours of changes that touched the player, newest first, each with who
  * it was for and [Restore]; {@code /almighty restore <change>} puts back that player's part of it. Only the player's
  * own typing or click counts; nobody is asked, and the requester is not told. The server never sends the victim

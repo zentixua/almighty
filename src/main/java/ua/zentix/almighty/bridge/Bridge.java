@@ -250,7 +250,7 @@ public final class Bridge {
     }
 
     /**
-     * The minds' tokens (gm-sessions C1): a bearer token of a live mind authenticates as the host agent acting as that
+     * The minds' tokens: a bearer token of a live mind authenticates as the host agent acting as that
      * mind ({@link Caller#mind}). Set by the server; none in unit tests.
      */
     public interface MindTokens {
@@ -309,7 +309,7 @@ public final class Bridge {
             }
             throw new RpcException(401, "unauthorized", "Header Authorization: Bearer <token> required");
         }
-        // allow_from (plan 9.1, F1): a valid token from an address the owner did not list counts as a failed attempt.
+        // allow_from: a valid token from an address the owner did not list counts as a failed attempt.
         if (!ua.zentix.almighty.policy.Nodes.policy().allowsFrom(agent.name(), address)) {
             long lock = guard.failure(address);
             LOG.warn("Almighty bridge: agent {}'s token used from {}, not in its allow_from{}", agent.name(), address,

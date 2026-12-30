@@ -7,7 +7,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Comparing two policies (plan 4.10): whether a new policy is only more restrictive than the old one (then the agent
+ * Comparing two policies: whether a new policy is only more restrictive than the old one (then the agent
  * may apply it on its own initiative), and which changes are host-level (only the console may make them).
  */
 public final class PolicyEdits {
@@ -89,15 +89,15 @@ public final class PolicyEdits {
             // allow_from: dropping it, or a range not listed before, lets the token in from more places.
             List<String> was = from(old, a), now = from(neu, a);
             if (!was.isEmpty() && (now.isEmpty() || !was.containsAll(now))) out.add("agent " + a + " accepted from more addresses (allow_from)");
-            // E2.11: the agent's own rows: refusing less, or giving more (a kind to a lower role, or a new one).
+            // The agent's own rows: refusing less, or giving more (a kind to a lower role, or a new one).
             Policy.AgentRules ro = old.agents().getOrDefault(a, NO_AGENT), rn = neu.agents().getOrDefault(a, NO_AGENT);
             refusesLess(out, "agent " + a, ro.deny(), rn.deny(), ro.denyIn(), rn.denyIn());
-            // G72: the address book decides whose chat reaches which agent (and mints its speaker's ticket): a name or
+            // The address book decides whose chat reaches which agent (and mints its speaker's ticket): a name or
             // typo name added, or a display name changed, widens what the agent hears or who it speaks as.
             if (!ro.names().containsAll(rn.names()) || !ro.typoNames().containsAll(rn.typoNames())) out.add("agent " + a + " answers to more names (names, typo_names)");
             if (!java.util.Objects.equals(ro.displayName(), rn.displayName())) out.add("agent " + a + " display name changed");
             gives(out, "agent " + a, ro.grant(), rn.grant());
-            // 06.12 P1: rows through one of its minds widen as the agent's own do, and also by lasting longer.
+            // Rows through one of its minds widen as the agent's own do, and also by lasting longer.
             for (String mind : both(ro.minds(), rn.minds())) {
                 String who = "agent " + a + " mind " + mind;
                 Policy.MindRules mw = ro.minds().getOrDefault(mind, NO_MIND), mn = rn.minds().getOrDefault(mind, NO_MIND);
@@ -110,7 +110,7 @@ public final class PolicyEdits {
                 }
             }
         }
-        // A zone an agent's deny_in names guards as the agent's own rows do (E2.11): moving or removing it narrows them.
+        // A zone an agent's deny_in names guards as the agent's own rows do: moving or removing it narrows them.
         Set<String> agentZones = new LinkedHashSet<>();
         for (Policy.AgentRules r : old.agents().values()) {
             agentZones.addAll(r.denyIn().keySet());
@@ -124,7 +124,7 @@ public final class PolicyEdits {
             Policy.Zone was = old.zones().get(z), now = neu.zones().get(z);
             boolean same = was != null && now != null && sameBox(was, now);
             if (was != null && !was.deny().isEmpty() && (!same || !now.deny().containsAll(was.deny()))) out.add("zone " + z + " denies less");
-            // G31: a permission plugin's grant scoped to almighty:zone=<name> applies in that zone's box, whatever the zone
+            // A permission plugin's grant scoped to almighty:zone=<name> applies in that zone's box, whatever the zone
             // denies or lets the agent do, so a zone added, or one whose box now covers more, widens those grants.
             if (was == null) out.add("zone " + z + " added (a permission plugin's almighty:zone grants apply in it)");
             else if (now != null && !within(now, was)) out.add("zone " + z + " covers more (a permission plugin's almighty:zone grants apply in it)");
@@ -135,7 +135,7 @@ public final class PolicyEdits {
         if (old.safety().privacyNotice() && !neu.safety().privacyNotice()) out.add("joining players no longer told an AI reads their messages (privacy_notice)");
         if (neu.limits().wider(old.limits())) out.add("larger quotas");
         if (neu.numbers().wider(old.numbers())) out.add("looser defaults");
-        // F17: version 2 starts new worlds on a profile template instead of today's rules.
+        // Version 2 starts new worlds on a profile template instead of today's rules.
         return out.isEmpty() ? null : String.join("; ", out);
     }
 
@@ -159,7 +159,7 @@ public final class PolicyEdits {
         return a.dim().equals(b.dim()) && java.util.Arrays.equals(a.from(), b.from()) && java.util.Arrays.equals(a.to(), b.to());
     }
 
-    /** A change only the console may make (plan 4.10): an agent raised to an owner ceiling. Null if none. */
+    /** A change only the console may make: an agent raised to an owner ceiling. Null if none. */
     public static String hostLevel(Policy old, Policy neu) {
         Set<String> agents = both(old.agents(), neu.agents());
         agents.add("gm");

@@ -24,7 +24,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.xyz;
 
 /**
- * The effect reader (feedback F4): what a command does, read by the server from vanilla's parse with the source it
+ * The effect reader: what a command does, read by the server from vanilla's parse with the source it
  * runs with: the path (aliases resolved), the kind from the shipped table, whom it targets (the requester, another
  * player, a pet that is someone's), every execute fork, the blocks it takes, and a mod command (unclassified: mods,
  * its strings may name anyone).
@@ -74,7 +74,7 @@ public final class GmEffectsGameTests {
             check(fill.equals("change blocks at " + xyz(at) + " … " + xyz(at.offset(2, 0, 2))), fill);
             String ex = facts.apply("execute as fx-facts-b run kill @s");
             check(ex.equals("kill (1 other player or what is theirs), for each of fx-facts-b"), "@s under execute is whom it picked: " + ex);
-            // Review of #604: whom a selector matched is counted, never named (a requester reads this: others.observe, G122).
+            // Review of #604: whom a selector matched is counted, never named (a requester reads this: others.observe).
             for (String c : new String[]{"execute as @a[distance=..64] run title @s actionbar hi", "kill @a", "execute at @a run say hi"}) {
                 String f = facts.apply(c);
                 check(!f.contains("fx-facts-b"), "a selector names nobody: " + c + " → " + f);
@@ -221,16 +221,16 @@ public final class GmEffectsGameTests {
             check(read(gm, alex, "give fx-bob3 minecraft:bread").kind().equals("others.give"), "give Bob");
             check(read(gm, alex, "kill fx-bob3").kind().equals("others.harm"), "kill Bob");
             check(read(gm, alex, "clear fx-bob3").kind().equals("others.take"), "clear Bob");
-            // G74: Bob into the void is harm undo cannot bring back; G77: lowering his experience takes from him.
+            // Bob into the void is harm undo cannot bring back; lowering his experience takes from him.
             Effect drop = read(gm, alex, "tp fx-bob3 0 -200 0");
             check(drop.kind().equals("others.harm") && "none".equals(drop.undoable()), "tp Bob below the world: " + drop.json());
-            // G94: a long fall, or levitation that lifts him to one, kills Bob as surely as the void.
+            // A long fall, or levitation that lifts him to one, kills Bob as surely as the void.
             BlockPos sky = h.absolutePos(new BlockPos(3, 60, 3));
             check(read(gm, alex, "tp fx-bob3 " + xyz(sky)).kind().equals("others.harm"), "tp Bob into the sky");
             check(read(gm, alex, "tp fx-bob3 " + xyz(h.absolutePos(new BlockPos(3, 2, 3)))).kind().equals("others.move"), "tp Bob onto the floor");
             // Only the destination is read for a fall: a rotation (yaw 90 pitch 0) is no place.
             check(read(gm, alex, "tp fx-bob3 " + xyz(h.absolutePos(new BlockPos(3, 2, 3))) + " 90 0").kind().equals("others.move"), "a turned Bob onto the floor");
-            // G101: particles another player sees are said to them, and a count past the table's cap is a content limit.
+            // Particles another player sees are said to them, and a count past the table's cap is a content limit.
             String flame = "particle minecraft:flame " + xyz(h.absolutePos(new BlockPos(3, 3, 3))) + " 0 0 0 0 ";
             check(read(gm, alex, flame + "5 force fx-alex3").kind().equals("chat.reply"), "particles for oneself");
             Effect shown = read(gm, alex, flame + "5 force fx-bob3");
@@ -238,7 +238,7 @@ public final class GmEffectsGameTests {
             check(read(gm, alex, flame + "2147483647 force fx-bob3").refusal() != null, "a count that freezes Bob's client");
             check(read(gm, alex, "effect give fx-bob3 minecraft:levitation 30 0").kind().equals("others.harm"), "30 s of levitation");
             check(read(gm, alex, "effect give fx-bob3 minecraft:levitation 5 0").kind().equals("others.prank"), "5 s of levitation");
-            // G109: what an execute makes another player run acts on them (speaking as Bob, spending his trigger).
+            // What an execute makes another player run acts on them (speaking as Bob, spending his trigger).
             check(read(gm, alex, "execute as fx-bob3 run say hi").kind().equals("others.prank"), "speaking as Bob");
             check(read(gm, alex, "say hi").kind().equals("chat.all"), "speaking as oneself");
             check(read(gm, alex, "execute as fx-bob3 run trigger fx_shop set 5").kind().equals("others.take"), "Bob's trigger");
@@ -247,12 +247,12 @@ public final class GmEffectsGameTests {
             // Review of #519: forks over every player running a command with its own targets act on those targets only.
             Effect clear = read(gm, alex, "execute as @a at @s run kill @e[type=minecraft:item,distance=..3]");
             check(!clear.kind().startsWith("others.") && clear.others().isEmpty(), "an item clear around everyone: " + clear.json());
-            // G107: a function an execute condition runs is the function command (mods).
+            // A function an execute condition runs is the function command (mods).
             check(read(gm, alex, "execute if function minecraft:fx_none").kinds().contains("mods"), "execute if function");
             check(read(gm, alex, "experience set fx-bob3 0 levels").kind().equals("others.take"), "Bob's levels set to 0");
             check(read(gm, alex, "experience add fx-bob3 -5 levels").kind().equals("others.take"), "Bob loses 5 levels");
             check(read(gm, alex, "experience add fx-bob3 5 levels").kind().equals("others.give"), "Bob gets 5 levels");
-            // G78: reading another player's data is looking at them (where they are, what they hold); one's own is a read.
+            // Reading another player's data is looking at them (where they are, what they hold); one's own is a read.
             check(read(gm, alex, "data get entity fx-bob3 Pos").kind().equals("others.observe"), "Bob's place");
             check(read(gm, alex, "data get entity fx-alex3 Pos").kind().equals("read"), "one's own place");
             // A harmful effect on Bob: a short one is a prank, a long or damaging one is harm.
@@ -374,7 +374,7 @@ public final class GmEffectsGameTests {
             check(e.kind().equals("blocks") && e.amounts().blocks() == 27 && e.places().size() == 2, "fill 3x3x3: " + e.json());
             Effect tnt = read(gm, alex, "summon minecraft:tnt " + xyz(a));
             check(tnt.kind().equals("world.explosive") && tnt.explosives() == 1 && tnt.amounts().summons() == 1 && "none".equals(tnt.undoable()), "primed TNT: " + tnt.json());
-            // G86: lightning sets fire after the call: an explosion's kind, not undoable.
+            // Lightning sets fire after the call: an explosion's kind, not undoable.
             Effect bolt = read(gm, alex, "summon minecraft:lightning_bolt " + xyz(a));
             check(bolt.kind().equals("world.explosive") && "none".equals(bolt.undoable()), "lightning: " + bolt.json());
             // What spreads, flows, falls or explodes on later ticks is not the command's own write: not undoable.
@@ -460,33 +460,33 @@ public final class GmEffectsGameTests {
             ((net.minecraft.world.entity.TamableAnimal) wolves.get(0)).tame(bob);
             Effect owned = read(gm, alex, "kill " + select);
             check(owned.kind().equals("others.harm") && owned.others().containsKey(bob.getUUID()), "Bob's wolf: " + owned.json());
-            // G102: storing a read's result into Bob's wolf writes the wolf: taking from Bob, whatever runs after run.
+            // Storing a read's result into Bob's wolf writes the wolf: taking from Bob, whatever runs after run.
             Effect stored = read(gm, alex, "execute store result entity " + select.replace("]", ",limit=1]") + " Health float 0 run time query gametime");
             check(stored.kind().equals("others.take") && stored.others().containsKey(bob.getUUID()), "a store into Bob's wolf: " + stored.json());
-            // Review of #519: an if entity selector under a store is counted, not written; G106: the store into a
+            // Review of #519: an if entity selector under a store is counted, not written; the store into a
             // score or storage is the write it is (scoreboard players set, data modify storage), whatever runs after run.
             Effect counted = read(gm, alex, "execute store result score @s n if entity " + select);
             check(counted.kind().equals("world.rules") && counted.kinds().contains("others.observe"), "counting Bob's wolf into a score: " + counted.json());
-            // G122: a condition on an entity reads it as data get does: Bob's wolf is Bob's to be looked at.
+            // A condition on an entity reads it as data get does: Bob's wolf is Bob's to be looked at.
             Effect counting = read(gm, alex, "execute if entity " + select);
             check(counting.kind().equals("others.observe") && counting.others().containsKey(bob.getUUID()), "counting Bob's wolf: " + counting.json());
             check(read(gm, bob, "execute if entity " + select).kind().equals("read"), "Bob counting his own wolf");
             check(read(gm, alex, "execute store result storage almighty_test:s v int 1 run time query gametime").kind().equals("world.rules"), "a store into storage");
-            // G105: an entity destination standing high in the air is a fall for whoever is moved there.
+            // An entity destination standing high in the air is a fall for whoever is moved there.
             Effect toWolf = read(gm, alex, "tp fx-bob9 " + select.replace("]", ",limit=1]"));
             check(toWolf.kind().equals("others.move"), "Bob to a wolf on the floor: " + toWolf.json());
             wolves.get(0).teleportTo(at.getX() + 0.5, at.getY() + 40, at.getZ() + 0.5);
             String high = "@e[type=minecraft:wolf,x=" + at.getX() + ",y=" + (at.getY() + 40) + ",z=" + at.getZ() + ",distance=..3,limit=1]";
             check(read(gm, alex, "tp fx-bob9 " + high).kind().equals("others.harm"), "Bob to a wolf high in the air");
             wolves.get(0).teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
-            // G110: a border shrunk so Bob stands outside it kills him by degrees; the world's own size does not.
+            // A border shrunk so Bob stands outside it kills him by degrees; the world's own size does not.
             // Bob far from the border's centre (the world spawn), so a 10-block border leaves him outside.
             bob.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
             check(Math.abs(bob.getX() - h.getLevel().getWorldBorder().getCenterX()) > 100, "Bob is far from the centre");
             Effect border = read(gm, alex, "worldborder set 10");
             check(border.kind().equals("others.harm") && border.others().containsKey(bob.getUUID()), "a border around Bob: " + border.json());
             check(read(gm, alex, "worldborder set 59999968").kind().equals("world.rules"), "the world's full size");
-            // G114: lava written where Bob stands kills him; the same block six blocks off is building.
+            // Lava written where Bob stands kills him; the same block six blocks off is building.
             check(read(gm, alex, "setblock " + xyz(bob.blockPosition()) + " minecraft:lava").kind().equals("others.harm"), "lava on Bob");
             check(read(gm, alex, "setblock " + xyz(bob.blockPosition().east(6)) + " minecraft:lava").kind().equals("blocks"), "lava beside Bob");
             // Review of #528: only what a fill writes counts: a hollow room around Bob, a grass-only replace over him.
@@ -494,12 +494,12 @@ public final class GmEffectsGameTests {
             check(read(gm, alex, "fill " + xyz(b0) + " " + xyz(b1) + " minecraft:stone hollow").kind().equals("blocks"), "a room around Bob");
             check(read(gm, alex, "fill " + xyz(b0) + " " + xyz(b1) + " minecraft:stone replace minecraft:grass_block").kind().equals("blocks"), "grass replaced around Bob");
             check(read(gm, alex, "fill " + xyz(b0) + " " + xyz(b1) + " minecraft:stone").kind().equals("others.harm"), "Bob filled in");
-            // G117: a clone of the floor's stone onto Bob's feet buries him as a fill would.
+            // A clone of the floor's stone onto Bob's feet buries him as a fill would.
             BlockPos under = bob.blockPosition().below();
             check(read(gm, alex, "clone " + xyz(under) + " " + xyz(under) + " " + xyz(bob.blockPosition())).kind().equals("others.harm"), "stone cloned onto Bob");
-            // G116: a place no chunk is loaded at is not known safe.
+            // A place no chunk is loaded at is not known safe.
             check(read(gm, alex, "tp fx-bob9 " + (bob.getBlockX() + 200000) + " 100 " + bob.getBlockZ()).kind().equals("others.harm"), "Bob sent where nothing is loaded");
-            // G110: what a member's change summoned (a zombie with its tag) may not hurt Bob, nor anyone's beside Alex.
+            // What a member's change summoned (a zombie with its tag) may not hurt Bob, nor anyone's beside Alex.
             ua.zentix.almighty.audit.Journal.Change c = gm.journal().begin("gm", "test", alex.getUUID());
             c.keep();
             long id = c.id;
@@ -524,7 +524,7 @@ public final class GmEffectsGameTests {
     }
 
     /**
-     * G111: a bot's block use is decided by what it does: a bed in the Nether or an anchor in the Overworld explodes
+     * A bot's block use is decided by what it does: a bed in the Nether or an anchor in the Overworld explodes
      * (world.explosive), axes, hoes, shovels and bone meal change blocks; a bed in the Overworld is play; fire set and a
      * fluid poured spread on their own (BotActs.useSpreads), so the owner decides them first.
      */

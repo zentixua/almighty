@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Clock rules (gm-sessions WP4, tool description of rule: {@code clock:at}, {@code clock:every}, {@code clock:cron} in a
+ * Clock rules (tool description of rule: {@code clock:at}, {@code clock:every}, {@code clock:cron} in a
  * time zone, {@code missed: skip|once|all}): next fire times, zones and the times the server was down.
  */
 class ScheduleTest {

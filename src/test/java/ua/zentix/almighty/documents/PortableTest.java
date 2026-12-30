@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** E4.4: export to a fresh server without secrets; owners, roles and creators by UUID; unknown agents' rules unloaded; mode change refused. */
+/** Export to a fresh server without secrets; owners, roles and creators by UUID; unknown agents' rules unloaded; mode change refused. */
 class PortableTest {
     static final String OWNER = "00000000-0000-0000-0000-000000000001";
     static final String RULES = "{\"rules\": [{\"event\": \"tick\", \"name\": \"mine\", \"creator\": {\"agent\": \"gm\"}},"
@@ -141,7 +141,7 @@ class PortableTest {
         assertFalse(Files.exists(config.resolve("token")));
     }
 
-    /** G6 (#374): the GM's datapacks and resource packs travel; a pack file must be the pack its SHA-1 name says. */
+    /** The GM's datapacks and resource packs travel; a pack file must be the pack its SHA-1 name says. */
     @Test
     void packsTravelAndArePinnedByTheirSha(@TempDir Path tmp) throws Exception {
         Path a = source(tmp), zip = tmp.resolve("export.zip");
@@ -172,7 +172,7 @@ class PortableTest {
         assertFalse(Files.exists(other.resolve("packs/" + sha + ".zip")), "a swapped pack is never written");
     }
 
-    /** G6 review: an imported datapack passes the pack fence whatever this server has; a name off the pack rule never travels. */
+    /** An imported datapack passes the pack fence whatever this server has; a name off the pack rule never travels. */
     @Test
     void anImportedDatapackIsFencedAndNamedAsAPack(@TempDir Path tmp) throws Exception {
         Path a = source(tmp), zip = tmp.resolve("export.zip");
@@ -189,8 +189,8 @@ class PortableTest {
     }
 
     /**
-     * G23 (principle 6): every document a writer keeps through the store travels with an export unless it is named as
-     * staying; a new path pattern without an example fails here, as G6's packs and G15's rights tables did.
+     * Every document a writer keeps through the store travels with an export unless it is named as
+     * staying; a new path pattern without an example fails here, as packs and rights tables did.
      */
     @Test
     void everyStoreWriterIsExported() {
@@ -215,7 +215,7 @@ class PortableTest {
     }
 
     /**
-     * G16: the mod's settings file travels with the export, its machine-bound keys (where the bridge listens, its
+     * The mod's settings file travels with the export, its machine-bound keys (where the bridge listens, its
      * certificate and key, public addresses) stripped, and an import keeps the new server's own.
      */
     @Test

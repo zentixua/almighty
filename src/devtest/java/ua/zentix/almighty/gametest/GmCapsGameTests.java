@@ -24,7 +24,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
- * The owner's limits (feedback F9, design 3.5-3.6): summed over a player's requests and refused with the number and who
+ * The owner's limits: summed over a player's requests and refused with the number and who
  * can raise it, never a question; live GM mobs capped per player with an alternative; GM-made rules pause while the
  * server lags. Each test runs on an owner's profile {@code caps-test} (config/almighty/profiles) with small limits.
  */

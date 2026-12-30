@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * E3.7: the journal is bounded by age ({@code journal.max_days}) and bytes ({@code journal.max_mb}), not by a count of
+ * The journal is bounded by age ({@code journal.max_days}) and bytes ({@code journal.max_mb}), not by a count of
  * changes: one busy rule's minute changes no longer push undo out within a day, and what the bounds drop is counted in
  * {@code status}, never silent.
  */
@@ -119,7 +119,7 @@ class JournalBoundsTest {
         assertNotNull(j.describe(6));
     }
 
-    /** The newest change is never dropped, even when it alone is older or larger than the bounds (E0.11). */
+    /** The newest change is never dropped, even when it alone is older or larger than the bounds. */
     @Test
     void theNewestChangeIsNeverDropped(@TempDir Path dir) {
         Journal j = new Journal(dir, 1, 30 * DAY);

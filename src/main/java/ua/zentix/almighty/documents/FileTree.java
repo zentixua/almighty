@@ -843,7 +843,7 @@ public final class FileTree {
     }
 
     /**
-     * A grant is filed under its grantor's folder, {@code rights/grants/<grantor>/<name>.json} (WP8), so one join button
+     * A grant is filed under its grantor's folder, {@code rights/grants/<grantor>/<name>.json}, so one join button
      * sent to many people gives each their own file: a person's {@code rights/grants/<name>.json} is theirs
      * ({@link FileAccess.Who#person}); the console's write names the grantor in its text. Any other path as given.
      */

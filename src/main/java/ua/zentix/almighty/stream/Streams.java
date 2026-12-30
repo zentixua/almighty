@@ -26,7 +26,7 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
- * The world's streams (contract C3): one durable, append-only log of everything that happened, each event on a named
+ * The world's streams: one durable, append-only log of everything that happened, each event on a named
  * stream ({@code player/<p>}, {@code chat}, {@code game/<type>}, {@code server}, {@code system}, {@code out/<n>},
  * {@code file/<path>}, {@code mind/<m>}, {@code to/<p>}, {@code clock}). One global {@code seq} numbers every event;
  * it survives restarts ({@link StreamFiles}: JSON-lines segments in {@code <world>/almighty/streams/}, written off the

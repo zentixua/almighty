@@ -49,7 +49,7 @@ public final class Chat {
     public static final ChatFormatting CHARACTER_COLOR = ChatFormatting.GOLD;
 
     /**
-     * A public line: "Almighty: text", the speaking agent's display name coloured (E7.3: each GM its own), the text as
+     * A public line: "Almighty: text", the speaking agent's display name coloured (each GM its own), the text as
      * the agent styled it (white by default).
      */
     public static Component speech(String name, Component text) {
@@ -77,7 +77,7 @@ public final class Chat {
 
     /**
      * A delivery's text for {@code recipients}: a component as given (below owner, clicks that act as whoever clicks
-     * stripped, G36), or MiniMessage text ({@link Markup#line}, its actions minted for the recipients). Below owner the
+     * stripped), or MiniMessage text ({@link Markup#line}, its actions minted for the recipients). Below owner the
      * shown text never carries the server's marker or writes a game master's name as a speaker (#593). A string
      * longer than the game can send ({@link PlainText#MAX_UTF}): 400.
      */
@@ -92,7 +92,7 @@ public final class Chat {
         Markup.Line line;
         if (component != null) {
             JsonElement json = component.deepCopy();
-            // Below owner (plan 4.8): no buttons that run or type commands as the clicker (on 1.21.1 a run_command
+            // Below owner: no buttons that run or type commands as the clicker (on 1.21.1 a run_command
             // click runs without a prompt). Stripped in the JSON, so translation arguments are covered too.
             if (!clicks) strip(json);
             line = Markup.Line.plain(ComponentSerialization.CODEC.parse(server.registryAccess().createSerializationContext(JsonOps.INSTANCE), json)
@@ -104,7 +104,7 @@ public final class Chat {
         // text that writes it again ("Almighty: …", "Almighty → you: …") would read as a second, separate line of the
         // game master's (a forged private answer). One check for every shown text (#593).
         // A component (or MiniMessage with translated parts) is read strictly: its shown form here is the server's
-        // language, and another client's translation may put a part where the shape check would not see it (review of B12).
+        // language, and another client's translation may put a part where the shape check would not see it.
         boolean strict = component != null || text != null && (text.contains("<lang") || text.contains("<tr") || text.contains("<key"));
         String forged = owner ? null : Forgery.text(line.shown().getString(), strict);
         if (forged != null) throw new RpcException(403, "policy", forged);
@@ -116,7 +116,7 @@ public final class Chat {
         return caller.agent() == null || gm.gate().rights(caller, raw).owner();
     }
 
-    /** Whether a row of the rights table lifts {@code speak.clicks} for this call's speaker (G36). */
+    /** Whether a row of the rights table lifts {@code speak.clicks} for this call's speaker. */
     static boolean clicksLifted(GmServer gm, Caller caller, JsonObject raw) throws RpcException {
         return gm.gate().contentLifted(gm.gate().rights(caller, raw)).test(ContentLimits.CLICKS);
     }
@@ -124,7 +124,7 @@ public final class Chat {
     /** Click actions that never act as whoever clicks: everything else (run_command, suggest_command, show_dialog, custom) goes. */
     static final Set<String> SAFE_CLICKS = Set.of("open_url", "copy_to_clipboard", "change_page");
 
-    /** Remove click events that act as whoever clicks, at any depth of a JSON text component (plan 4.8). */
+    /** Remove click events that act as whoever clicks, at any depth of a JSON text component. */
     static void strip(JsonElement e) {
         if (e instanceof JsonArray a) {
             for (JsonElement x : a) strip(x);

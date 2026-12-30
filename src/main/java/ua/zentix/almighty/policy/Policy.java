@@ -42,19 +42,19 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      * protect the server (the hard script deadline, chunk and command caps, rules' self-disable) are not here; they are
      * listed in docs/reference/policy.md. The live values are read where they act ({@link #live}).
      *
-     * @param scriptMsBelowOwner      how long a script call below the owner may run, ms (the owner's own run up to 10 s)
-     * @param ruleBudgetMsBelowOwner  a rule's per-tick time budget below the owner, ms
-     * @param ruleTtlDaysBelowOwner   how long a rule made below the owner lives at most, days
-     * @param maxRules                rules on the server at once
-     * @param maxAreasPerAgent        prepared areas one agent may hold at once
-     * @param conversationSeconds     how long a player's chat stays addressed after the GM addressed or answered them
-     * @param adminAsksPerHour        requests put to the admins per hour (all players)
-     * @param adminAskMinutes         one admin request per player in this many minutes
-     * @param directAsksPerAdmin      direct chat questions to one admin per {@code adminAskMinutes}
-     * @param ownerAsksPerHour        the owner's one-line asks per decider per hour
-     * @param digestMinutes           the admins' quiet digest line at most every so many minutes
-     * @param normsMaxChars           the house norms' length, characters (they go beside every addressed events page)
-     * @param maxFiles                files the game masters may keep in their tree, the server's and the world's together
+     * @param scriptMsBelowOwner how long a script call below the owner may run, ms (the owner's own run up to 10 s)
+     * @param ruleBudgetMsBelowOwner a rule's per-tick time budget below the owner, ms
+     * @param ruleTtlDaysBelowOwner how long a rule made below the owner lives at most, days
+     * @param maxRules rules on the server at once
+     * @param maxAreasPerAgent prepared areas one agent may hold at once
+     * @param conversationSeconds how long a player's chat stays addressed after the GM addressed or answered them
+     * @param adminAsksPerHour requests put to the admins per hour (all players)
+     * @param adminAskMinutes one admin request per player in this many minutes
+     * @param directAsksPerAdmin direct chat questions to one admin per {@code adminAskMinutes}
+     * @param ownerAsksPerHour the owner's one-line asks per decider per hour
+     * @param digestMinutes the admins' quiet digest line at most every so many minutes
+     * @param normsMaxChars the house norms' length, characters (they go beside every addressed events page)
+     * @param maxFiles files the game masters may keep in their tree, the server's and the world's together
      */
     public record Defaults(int scriptMsBelowOwner, double ruleBudgetMsBelowOwner, int ruleTtlDaysBelowOwner, int maxRules,
                            int maxAreasPerAgent, int conversationSeconds, int adminAsksPerHour, int adminAskMinutes,
@@ -223,11 +223,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
     /**
      * {@code [agents.<name>]}: {@code ceiling}, {@code floor}, and the MCP defaults for that agent's connections
      * ({@code profile} full or compact, {@code images}); null: unset (the URL's {@code ?profile=}, {@code ?images=} or
-     * the defaults decide).
-     */
-    /** {@code allowFrom}: addresses the agent's token is accepted from; empty: any. */
-    /**
-     * Several GMs, each with its own rights: {@code deny} kinds or nodes refused through this agent for
+     * the defaults decide). {@code allowFrom}: addresses the agent's token is accepted from; empty: any.
+     * <p>Several GMs, each with its own rights: {@code deny} kinds or nodes refused through this agent for
      * every role below the owner; {@code grant} kinds given through it to a role and up; {@code denyIn} kinds refused
      * through it where a named zone meets the call. Rows of the rights table with the agent as {@code who}.
      */

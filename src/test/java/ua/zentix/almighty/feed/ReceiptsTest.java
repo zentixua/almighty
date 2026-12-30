@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** One receipt per request, only once its jobs are done (P2, P11). */
+/** One receipt per request, only once its jobs are done. */
 class ReceiptsTest {
     private final AtomicLong now = new AtomicLong(1_000_000);
     private final Receipts receipts = new Receipts(now::get);
@@ -127,7 +127,7 @@ class ReceiptsTest {
         assertTrue(Receipts.jobs(JsonParser.parseString("[{\"ok\":true}]")).isEmpty());
     }
 
-    /** A request that leaves without a receipt is named, so a setting it changed is told without one (VISION V22). */
+    /** A request that leaves without a receipt is named, so a setting it changed is told without one. */
     @Test
     void droppedRequestsAreNamed() {
         List<String> dropped = new java.util.ArrayList<>();

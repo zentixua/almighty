@@ -74,7 +74,7 @@ public final class Prompts {
         // The chat line stays: Bedrock, and a dialog closed with Later or Escape leaves the request waiting. Not
         // asserted in GameTest: a mock connection keeps no packets.
         if (dialog(p, bedrock)) {
-            Mc.confirmDialog(player, t("almighty.prompt.dialog_title", lang), dialogBody(p, lang),
+            ua.zentix.almighty.platform.Dialogs.confirm(player, t("almighty.prompt.dialog_title", lang), dialogBody(p, lang),
                     "/almighty confirm " + p.nonce(), "/almighty deny " + p.nonce(),
                     t("almighty.prompt.allow", lang), t("almighty.prompt.deny", lang), t("almighty.prompt.later", lang));
         }

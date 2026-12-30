@@ -34,7 +34,7 @@ public final class ClientMethods {
             if (code.length() > Program.MAX_CODE) throw RpcException.badRequest("code: at most " + Program.MAX_CODE / 1024 + " KB");
             Clients.Who who = who(gm, a);
             return gm.onMain(() -> {
-                ServerPlayer p = Mc.playerByName(gm.server(), player);
+                ServerPlayer p = Logins.byName(gm.server(), player);
                 if (p == null || !Logins.here(p)) throw RpcException.notFound("No player " + player + " online");
                 if (gm.bots().of(p) != null) throw RpcException.badRequest(player + " is a bot: it has no client");
                 boolean own = p.getUUID().equals(who.me().player());

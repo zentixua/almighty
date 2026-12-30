@@ -57,36 +57,6 @@ public final class Mc {
         return w.isThundering() && w.isRaining() ? "thunder" : w.isRaining() ? "rain" : "clear";
     }
 
-    /**
-     * The player of this name who is online and logged in ({@link ua.zentix.almighty.policy.Logins}): an exact match, else the only one matching in another case; null if none or
-     * several. Checks that must weigh every case twin a name may mean ({@code Nodes.isSelf}, {@code Nodes.online},
-     * {@code EffectReader}'s targets, {@code Bots.known}, which skips bots) loop over the players themselves.
-     */
-    public static ServerPlayer playerByName(MinecraftServer server, String name) {
-        var here = ua.zentix.almighty.policy.Logins.players(server);
-        // Beside a login mod names in another case, or even the same, are other people: only one of exactly this name.
-        if (ua.zentix.almighty.policy.Logins.check() != ua.zentix.almighty.policy.Logins.Check.NONE) {
-            here.removeIf(p -> !name(p.getGameProfile()).equals(name));
-            return here.size() == 1 ? here.get(0) : null;
-        }
-        return playerByName(here, name);
-    }
-
-    public static ServerPlayer playerByName(java.util.Collection<ServerPlayer> players, String name) {
-        if (name == null) return null;
-        ServerPlayer folded = null;
-        int foldedCount = 0;
-        for (ServerPlayer p : players) {
-            String n = name(p.getGameProfile());
-            if (n.equals(name)) return p;
-            if (n.equalsIgnoreCase(name)) {
-                folded = p;
-                foldedCount++;
-            }
-        }
-        return foldedCount == 1 ? folded : null;
-    }
-
     //? if >=26.1 {
     /*// Ledger hands a player over as the game's own pair there.
     public static String name(net.minecraft.server.players.NameAndId who) {
@@ -500,28 +470,6 @@ public final class Mc {
         //?}
     }
 
-    /**
-     * Put back a block entity from saved data by replacing it, never by loading into the live one: loading merges, so a
-     * name or item added since would survive an undo. Its data now is kept in a running change first (an undo of
-     * the undo). False when the block holds no such entity any more (another block stands there).
-     */
-    public static boolean replaceBlockEntity(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos,
-                                             net.minecraft.nbt.CompoundTag tag) {
-        net.minecraft.world.level.block.state.BlockState state = level.getBlockState(pos);
-        net.minecraft.world.level.block.entity.BlockEntity now = level.getBlockEntity(pos);
-        if (now == null || !tag.contains("id")
-                || !java.util.Objects.equals(net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(now.getType()), ResourceLocation.tryParse(string(tag, "id")))) {
-            return false;
-        }
-        ua.zentix.almighty.audit.Journal.beforeEdit(now);
-        net.minecraft.world.level.block.entity.BlockEntity fresh = net.minecraft.world.level.block.entity.BlockEntity.loadStatic(pos, state, tag, level.registryAccess());
-        if (fresh == null) return false;
-        level.setBlockEntity(fresh);
-        fresh.setChanged();
-        level.sendBlockUpdated(pos, state, state, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
-        return true;
-    }
-
     /** Where a template saved in the world lies ({@code generated/<namespace>/structures}, on 26.x {@code structure}); throws for a name no file may have. */
     public static java.nio.file.Path templateFile(MinecraftServer server, ResourceLocation id) {
         //? if >=26.1 {
@@ -812,79 +760,6 @@ public final class Mc {
         /*return new ClickEvent.RunCommand(command);
         *///?} else {
         return new ClickEvent(ClickEvent.Action.RUN_COMMAND, command);
-        //?}
-    }
-
-    /**
-     * A confirmation dialog (26.x, vanilla dialogs since 1.21.6): the question with Allow and Deny buttons that run
-     * their commands as the player. False where the game has no dialogs (1.21.1): the chat line stands alone.
-     */
-    public static boolean confirmDialog(net.minecraft.server.level.ServerPlayer player, Component title, Component body,
-                                        String allow, String deny, Component allowLabel, Component denyLabel, Component laterLabel) {
-        //? if >=26.1 {
-        /*var common = new net.minecraft.server.dialog.CommonDialogData(title, java.util.Optional.empty(), true, false,
-                net.minecraft.server.dialog.DialogAction.CLOSE,
-                java.util.List.of(new net.minecraft.server.dialog.body.PlainMessage(body, 300)), java.util.List.of());
-        var yes = new net.minecraft.server.dialog.ActionButton(new net.minecraft.server.dialog.CommonButtonData(
-                allowLabel.copy().withStyle(net.minecraft.ChatFormatting.GREEN), 150),
-                java.util.Optional.of(new net.minecraft.server.dialog.action.StaticAction(new ClickEvent.RunCommand(allow))));
-        var no = new net.minecraft.server.dialog.ActionButton(new net.minecraft.server.dialog.CommonButtonData(
-                denyLabel.copy().withStyle(net.minecraft.ChatFormatting.RED), 150),
-                java.util.Optional.of(new net.minecraft.server.dialog.action.StaticAction(new ClickEvent.RunCommand(deny))));
-        // Allow, Deny and Later: closing (Escape, Later) leaves the request waiting; it is answered from chat or the
-        // typed command until it expires. A confirmation dialog would turn Escape into Deny.
-        var later = new net.minecraft.server.dialog.ActionButton(new net.minecraft.server.dialog.CommonButtonData(
-                laterLabel, 100), java.util.Optional.empty());
-        player.openDialog(net.minecraft.core.Holder.direct(new net.minecraft.server.dialog.MultiActionDialog(common,
-                java.util.List.of(yes, no), java.util.Optional.of(later), 2)));
-        return true;
-        *///?} else {
-        return false;
-        //?}
-    }
-
-    /** Whether the game has vanilla dialogs (26.x). */
-    public static boolean hasDialogs() {
-        //? if >=26.1 {
-        /*return true;
-        *///?} else {
-        return false;
-        //?}
-    }
-
-    /** A dialog button that runs {@code command} (without the slash) as the player who clicks it. */
-    public record DialogButton(Component label, Component hint, String command) {}
-
-    /**
-     * A dialog with one multiline text input (26.x, vanilla dialogs since 1.21.6): {@code send} submits the input as a
-     * custom click action ({@code dynamic/custom}: {@code action} with the payload {@code {<key>: text}}), never as a
-     * command (a command string may not hold a line break); {@code buttons} run their commands; {@code close} closes.
-     * False where the game has no dialogs (1.21.1).
-     */
-    public static boolean textDialog(net.minecraft.server.level.ServerPlayer player, Component title, Component label, int maxLength,
-                                     Component send, net.minecraft.resources.ResourceLocation action, String key,
-                                     java.util.List<DialogButton> buttons, Component close) {
-        //? if >=26.1 {
-        /*var input = new net.minecraft.server.dialog.Input(key, new net.minecraft.server.dialog.input.TextInput(300, label, true, "",
-                maxLength, java.util.Optional.of(new net.minecraft.server.dialog.input.TextInput.MultilineOptions(
-                        java.util.Optional.empty(), java.util.Optional.of(120)))));
-        var common = new net.minecraft.server.dialog.CommonDialogData(title, java.util.Optional.empty(), true, false,
-                net.minecraft.server.dialog.DialogAction.CLOSE, java.util.List.of(), java.util.List.of(input));
-        java.util.List<net.minecraft.server.dialog.ActionButton> actions = new java.util.ArrayList<>();
-        actions.add(new net.minecraft.server.dialog.ActionButton(new net.minecraft.server.dialog.CommonButtonData(
-                send.copy().withStyle(net.minecraft.ChatFormatting.GREEN), 300),
-                java.util.Optional.of(new net.minecraft.server.dialog.action.CustomAll(action, java.util.Optional.empty()))));
-        for (DialogButton b : buttons) {
-            actions.add(new net.minecraft.server.dialog.ActionButton(new net.minecraft.server.dialog.CommonButtonData(
-                    b.label(), java.util.Optional.of(b.hint()), 148),
-                    java.util.Optional.of(new net.minecraft.server.dialog.action.StaticAction(new ClickEvent.RunCommand("/" + b.command())))));
-        }
-        var exit = new net.minecraft.server.dialog.ActionButton(new net.minecraft.server.dialog.CommonButtonData(close, 148), java.util.Optional.empty());
-        player.openDialog(net.minecraft.core.Holder.direct(new net.minecraft.server.dialog.MultiActionDialog(common, actions,
-                java.util.Optional.of(exit), 2)));
-        return true;
-        *///?} else {
-        return false;
         //?}
     }
 

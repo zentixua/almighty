@@ -61,7 +61,7 @@ public final class People {
             return known != null ? known : new GameProfile(id, text);
         }
         if (loginMod()) return joined(text, null);
-        var online = Mc.playerByName(server, text);
+        var online = Logins.byName(server, text);
         return online != null ? online.getGameProfile() : Mc.cachedProfile(server, text);
     }
 

@@ -200,11 +200,19 @@ public abstract class Job {
 
     /**
      * Whether a step now has work to do. False: it can only look whether what it waits for has come (its chunks, a
-     * script's end), so it steps once every tick, whatever the budget, and never in between ({@link Jobs}). Asked often:
+     * script's end), so it steps once every tick, whatever the budget, and in between only when {@link #due} ({@link Jobs}). Asked often:
      * cheap, and without effects.
      */
     protected boolean working() {
         return true;
+    }
+
+    /**
+     * Of a job that only looks ({@link #working} false): whether what it waits for has come, so its next step need not wait
+     * for the tick's end. After that step it is due no more: it is asked again at once.
+     */
+    protected boolean due() {
+        return false;
     }
 
     /** Work while time remains (at least one work unit). State changes use {@link #running}, {@link #finish}, {@link #fail}. */

@@ -401,7 +401,7 @@ public final class Deliveries {
         List<ServerPlayer> players = new ArrayList<>();
         switch (d.audience()) {
             case ToPlayer p -> {
-                ServerPlayer online = Mc.playerByName(server, p.name());
+                ServerPlayer online = Logins.byName(server, p.name());
                 if (online != null) return new Reach(List.of(online), null, null);
                 var known = gm.people().knownPlayer(p.name(), null);
                 if (known == null) throw RpcException.notFound("No player " + p.name() + " on this server");

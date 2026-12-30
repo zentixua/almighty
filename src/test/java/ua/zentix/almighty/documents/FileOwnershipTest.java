@@ -257,14 +257,17 @@ class FileOwnershipTest {
         assertEquals(0, r.getAsJsonArray("conflicts").size(), r.toString());
     }
 
-    /** The list of a change the journal dropped goes with the daily cleanup; a kept change's stays. */
+    /** When the journal drops a change, the list of the documents it wrote goes with it; a kept change's stays. */
     @Test
-    void theListOfADroppedChangeGoesWithTheCleanup() throws Exception {
-        long id = change(() -> call(tree(), HOST, "{'action':'write','path':'notes/a.md','text':'one'}"));
-        Path dropped = Files.writeString(root.resolve("a/changes/999.files.json"), "[]");
-        changes.cleanUp();
-        assertFalse(Files.exists(dropped));
-        assertTrue(changes.has(id));
+    void theListOfADroppedChangeGoesWithIt() throws Exception {
+        long dropped = change(() -> call(tree(), HOST, "{'action':'write','path':'notes/a.md','text':'one'}"));
+        assertTrue(changes.has(dropped));
+        journal.limits(Long.MAX_VALUE, 1);
+        Thread.sleep(20);   // older than the 1 ms it may be
+        long kept = change(() -> call(tree(), HOST, "{'action':'write','path':'notes/a.md','text':'two'}"));
+        journal.written();
+        assertFalse(changes.has(dropped));
+        assertTrue(changes.has(kept));
     }
 
     /** Create, rewrite, open, undo each, redo: each step gives back the text and its readers together. */

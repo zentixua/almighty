@@ -33,8 +33,11 @@ import java.util.regex.Pattern;
  * of the JDK is changed.
  */
 public final class Guard {
-    /** Of the thread: how many holds, and at how many it was let through again. A hold after that counts anew. */
-    private static final ThreadLocal<int[]> HELD = ThreadLocal.withInitial(() -> new int[2]);
+    /**
+     * Of the thread: how many holds, at how many it was let through again (a hold after that counts anew), and which of them is the
+     * player's own key in a program's window, if any: a hold above that one is the program's again.
+     */
+    private static final ThreadLocal<int[]> HELD = ThreadLocal.withInitial(() -> new int[3]);
     /** Holds on all threads: while it is 0, which is nearly always, a check is one read. */
     private static final AtomicInteger ACTIVE = new AtomicInteger();
     /** Tasks and windows a program made, which run held. */
@@ -75,6 +78,12 @@ public final class Guard {
         if (ACTIVE.getPlain() == 0) return false;
         int[] held = HELD.get();
         return held[0] > held[1];
+    }
+
+    /** Is it the player's key in a program's window that runs, and no call of the program's? */
+    private static boolean key() {
+        int[] held = HELD.get();
+        return held[2] > 0 && held[0] == held[2];
     }
 
     static void hold() {
@@ -123,10 +132,11 @@ public final class Guard {
     }
 
     private static Object carried(Object to, Class<?>[] as) {
-        return Proxy.newProxyInstance(as[0].getClassLoader(), as, new Carried(to));
+        return Proxy.newProxyInstance(as[0].getClassLoader(), as, new Carried(to, key()));
     }
 
-    private record Carried(Object to) implements InvocationHandler {
+    /** @param key made by the player's key in a program's window, which it then goes on being */
+    private record Carried(Object to, boolean key) implements InvocationHandler {
         @Override
         public Object invoke(Object self, Method m, Object[] args) throws Throwable {
             if (m.getDeclaringClass() == Object.class) {
@@ -138,22 +148,41 @@ public final class Guard {
             }
             if (!m.trySetAccessible()) throw new IllegalAccessException(m.toString());
             hold();
+            int[] held = HELD.get();
+            int was = held[2];
+            if (key) held[2] = held[0];
             try {
                 return m.invoke(to, args);
             } catch (InvocationTargetException e) {
                 throw e.getCause();
             } finally {
+                held[2] = was;
                 release();
             }
         }
     }
 
-    /** At the end of a constructor of a class that is a task by itself, and for a window a program opened. */
+    /** In the constructor of a class that is a task by itself, and for a window a program opened. */
     public static void mark(Object o) {
-        if (o == null || !held() || starting()) return;
+        if (o != null && held() && !starting()) note(o);
+    }
+
+    private static void note(Object o) {
         for (Object gone; (gone = GONE.poll()) != null; ) MARKED.remove(gone);
         MARKED.add(new Ref(o, GONE));
     }
+
+    /** After a text field changed: a window a program typed into is the program's too, for the player's next key would send its words. */
+    public static void typed() {
+        if (held()) mark(window.get());
+    }
+
+    /** Before the making of a click that acts as whoever clicks it: the player would, later and with rights of their own. */
+    public static void click(Object action) {
+        if (held() && !key() && ACTS.matcher(String.valueOf(action)).matches()) refuse("speech", "a click that acts as the player; let your program hear the click");
+    }
+
+    private static final Pattern ACTS = Pattern.compile("(?i)run_?command|custom|show_?dialog");
 
     private static boolean marked(Object o) {
         return !MARKED.isEmpty() && o != null && MARKED.contains(new Ref(o, null));
@@ -163,16 +192,32 @@ public final class Guard {
     public static int enter(Object task) {
         if (!marked(task)) return 0;
         hold();
-        return 1;
+        return 1 + HELD.get()[2];
     }
 
     /** Around the player's keys and clicks: in a window a program opened they do what the program may. */
     public static int screen(Object ignored) {
-        return MARKED.isEmpty() ? 0 : enter(window.get());
+        int entered = MARKED.isEmpty() ? 0 : enter(window.get());
+        if (entered > 0) HELD.get()[2] = HELD.get()[0];
+        return entered;
+    }
+
+    /** What came out of a key or a click ({@link #screen}): a refusal ends it there, anything else goes on as thrown. */
+    public static void refused(Throwable t, int entered) {
+        leave(entered);
+        for (Throwable c = t; entered > 0 && c != null; c = c.getCause()) {
+            if (String.valueOf(c.getMessage()).startsWith(REFUSED)) {
+                GamePart.LOG.info("The player's key in a program's window: {}", c.getMessage());
+                return;
+            }
+        }
+        Guard.<RuntimeException>raise(t);
     }
 
     public static void leave(int entered) {
-        if (entered > 0) release();
+        if (entered <= 0) return;
+        release();
+        HELD.get()[2] = entered - 1;
     }
 
     // ---- ways out: called by rewritten code ----
@@ -214,15 +259,43 @@ public final class Guard {
         }
     }
 
+    /** Not among them: what the game says of the chat by itself ({@code ChatAck}, {@code ChatSessionUpdate}); without it the player's next line ends the connection. */
     static final Pattern SPEECH = Pattern.compile("net\\.minecraft\\.network\\.protocol\\..*\\.Serverbound"
-            + "(Chat|SignedChat|UnsignedChat|ChatCommand|CustomPayload|SetCommand|SetStructure|SetJigsaw|JigsawGenerate|CustomClickAction|EditBook|SignUpdate).*");
+            + "(Chat(?!Ack|SessionUpdate)|SignedChat|UnsignedChat|ChatCommand|CustomPayload|SetCommand|SetStructure|SetJigsaw|JigsawGenerate|CustomClickAction|EditBook|SignUpdate"
+            // What only an operator may send: a program would act with that player's rights, not with the game master's.
+            + "|ChangeDifficulty|LockDifficulty|ChangeGameMode|SetGameRule|SetTestBlock|TestInstanceBlockAction|EntityTagQuery|BlockEntityTagQuery).*");
+
+    /** What the two below answer for "do not do it at all" ({@link Rewriter}). */
+    static final int DROP = -2;
+
+    /** In the making of a packet that speaks for the player: whoever sends it and when, it is the program that speaks. */
+    public static void said(Object packet) {
+        if (held()) {
+            if (!key()) refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
+            mark(packet);
+        } else if (!MARKED.isEmpty() && !packet.getClass().getSimpleName().contains("CustomPayload") && marked(window.get())) {
+            note(packet); // a program's window that closes by itself; a mod's own messages go on meanwhile
+        }
+    }
+
+    /** Around a line of the chat, before the game signs it: a signed one that is not sent would break the player's next. */
+    public static int line(Object ignored) {
+        if (!held()) return 0;
+        if (!key()) refuse("speech", "in the player's name");
+        return DROP;
+    }
 
     /**
      * Around the sending of a packet. What the client says to the server in the player's name and with the player's rights
      * is the player's own; any other packet is written by the game as ever: a refusal inside its encoder would only drop
-     * the connection. {@link #sent} ends it.
+     * the connection. {@link #sent} ends it. By the player's own key in a program's window it is dropped, not refused: what
+     * sends it goes on, and the window closes as ever.
      */
     public static int packet(Object packet) {
+        if (marked(packet) || held() && key() && SPEECH.matcher(packet.getClass().getName()).matches()) {
+            GamePart.LOG.info("Not sent, for the words are a program's: {}", packet.getClass().getSimpleName());
+            return DROP;
+        }
         if (!held()) return -1;
         if (packet != null && SPEECH.matcher(packet.getClass().getName()).matches()) refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
         return own(packet);
@@ -302,11 +375,13 @@ public final class Guard {
                         || f.getMethodName().equals("loadClass") && !Rewriter.seen(f.getClassName().replace('.', '/'))));
     }
 
+    private static final String REFUSED = "refused to a program: ";
+
     static void refuse(String kind, String what) {
         if (held() && starting()) return;
         refusals++;
         lastRefusal = kind + ": " + what;
-        String m = "refused to a program: " + kind + " (" + what + ")";
+        String m = REFUSED + kind + " (" + what + ")" + (kind.equals("speech") ? "; the game master has the server's own commands and scripts" : "");
         // As the disk or the network would refuse, so that the game's own handling of a failure works.
         Guard.<RuntimeException>raise(switch (kind) {
             case "read", "write", "process" -> new java.io.FileNotFoundException(m);

@@ -107,7 +107,7 @@ Other apps: reinstall it the way you installed it
 
 ## Players' clients
 
-Players who use voice replace the jar in their client's `mods/` with the new release's jar for their Minecraft version
-and loader. Players without it need nothing.
+Players who have the jar, for voice or client programs, replace it in their client's `mods/` with the new
+release's jar for their Minecraft version and loader. Players without it need nothing.
 
 See also: [Install the GM host](gm-host.md) · [Release notes](../releases/README.md)

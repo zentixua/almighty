@@ -32,7 +32,7 @@ Undo needs the mod: once the jar is gone, nothing the game master built can be u
 ## Remove the mod
 
 Stop the server, delete the Almighty jar from `mods/`, and start it. On Fabric, keep Fabric API if other mods need it.
-Players who installed the jar for voice may remove it from their clients; a client with it still joins any server.
+Players who installed the jar may remove it from their clients; a client with it still joins any server.
 
 ## Decide what to keep
 

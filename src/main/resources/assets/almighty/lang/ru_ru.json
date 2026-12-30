@@ -350,7 +350,7 @@
   "almighty.compose.refused.empty": "Не отправлено: сообщение пустое",
   "almighty.compose.refused.not_heard": "Не отправлено: только доверенным игрокам (см. чат)",
   "almighty.compose.refused.limit": "Не отправлено: слишком много сообщений, попробуйте позже",
-  "almighty.compose.refused.unavailable": "Не отправлено: мастер игры выключен",
+  "almighty.compose.refused.unavailable": "Не отправлено: ведущий выключен",
   "almighty.compose.refused.refused": "Не отправлено (см. чат)",
   "almighty.restore.none": "За последние 24 часа ничего не меняли ни у вас, ни у ваших вещей, ни у ваших построек.",
   "almighty.restore.header": "Что с вами сделали за последние 24 часа (нажмите, чтобы вернуть свою часть; никого не спросят и не известят):",
@@ -390,5 +390,5 @@
   "almighty.programs.stop": "Остановить: %s",
   "almighty.configuration.programs": "Программы",
   "almighty.configuration.from_servers": "Программы от серверов",
-  "almighty.configuration.from_servers.tooltip": "Мастер игры на сервере может запускать программы в вашей игре: окна, эффекты, помощь с настройками. Им доступна только игра, не компьютер; при выходе с сервера они заканчиваются."
+  "almighty.configuration.from_servers.tooltip": "Ведущий на сервере может запускать программы в вашей игре: окна, эффекты, помощь с настройками. Им доступна только игра, не компьютер; при выходе с сервера они заканчиваются."
 }

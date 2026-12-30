@@ -248,9 +248,9 @@ public final class DocumentChanges implements DocumentStore.Listener {
     }
 
     /**
-     * Drops the pointer lists of changes the journal no longer has, then the texts beside the documents that are past the
-     * journal's age and that no change of this world names. Those are every world's, and one that is not open cannot be asked: a map not played for longer than the age may still list
-     * a change whose text is gone, and its undo says so.
+     * Drops the texts beside the documents that are past the journal's age and that no change of this world names. They are
+     * every world's, and one that is not open cannot be asked: a map not played for longer than the age may still list a
+     * change whose text is gone, and its undo says so.
      */
     void cleanUp() {
         long oldest = System.currentTimeMillis() - journal.maxAge();

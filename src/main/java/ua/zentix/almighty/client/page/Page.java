@@ -68,7 +68,7 @@ public final class Page implements BoxPart {
 
     private Object called(String op, List<Object> args) throws IOException {
         switch (op) {
-            case "dom" -> tree().apply((String) args.get(0));
+            case "dom" -> tree().apply((String) args.get(0), args.size() < 2 || Boolean.TRUE.equals(args.get(1)));
             case "show" -> show((String) args.get(0), args.get(1) instanceof Map<?, ?> m ? m : Map.of(), (BoxFunction) args.get(2));
             case "hide" -> hide();
             case "ask" -> {

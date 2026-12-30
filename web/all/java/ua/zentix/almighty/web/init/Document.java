@@ -629,7 +629,7 @@ public class Document {
                                       long lifecycleEndNs) {
         long totalNs = lifecycleEndNs - refreshStartNs;
         if (totalNs < SLOW_REFRESH_LOG_THRESHOLD_NS) return;
-        ApricityUI.LOGGER.info(
+        ApricityUI.LOGGER.debug(
                 "[AUI Document] refresh timing path={} total={}ms resetViewport={}ms extraction={}ms "
                         + "initialStyle={}ms expanders={}ms finalStyle={}ms paintPrefetch={}ms scripts={}ms lifecycle={}ms",
                 path,

@@ -1,18 +1,22 @@
 package ua.zentix.almighty.mind;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.JsonFile;
 import ua.zentix.almighty.policy.Gate;
+import ua.zentix.almighty.policy.Node;
+import ua.zentix.almighty.policy.Summary;
 import ua.zentix.almighty.scope.ScopePaths;
 import ua.zentix.almighty.scope.Scopes;
 import ua.zentix.almighty.stream.Streams;
 import ua.zentix.almighty.stream.Words;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
@@ -31,20 +35,20 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
- * The mind registry (gm-sessions WP3, contracts C1 and C4): every mind the host runs, persisted per world in
+ * The mind registry: every mind the host runs, persisted per world in
  * {@code <world>/almighty/minds.json} (owner-only, written off the server thread). A mind has a name unique among live
  * minds, its opener (and its owner, the person whose request opened it), brief, model, effort, what its opener dropped of its own
  * rights, budget and spend, an end time, live or batch delivery, the scope it was opened in (stopping that scope closes
  * it) and its own root {@code mind:<name>}, the host's session id and a bearer token.
  *
- * <p>Tokens (C1): 32 random bytes in hex, minted at open and revoked at close, never logged; only their SHA-256 is on
+ * <p>Tokens: 32 random bytes in hex, minted at open and revoked at close, never logged; only their SHA-256 is on
  * disk, so a restart mints each live mind a new one (the host reads it from {@code host.minds}, which it calls after
  * every bridge gap, and from a {@code set} item). The bridge maps a token to the host agent acting as that mind
  * ({@link #authenticate}); the token never comes from parameters.
  *
- * <p>Inbox (C4): a line to a mind is an event on {@code mind/<m>} with delivery id {@code d<seq>}; until the host acks
+ * <p>Inbox: a line to a mind is an event on {@code mind/<m>} with delivery id {@code d<seq>}; until the host acks
  * it the registry keeps it (and redelivers it after a host or server restart, with what calls made for it already did).
- * Every delivery carries whose authority it is (P1, {@link Gate.Actor}): a line its speaker's, a note its writer's;
+ * Every delivery carries whose authority it is ({@link Gate.Actor}): a line its speaker's, a note its writer's;
  * a call of the mind serves one of the requests its current work holds ({@link Gate#asking}, {@code for}), however long the work
  * lives. The host protocol is {@link Host}.
  *
@@ -103,6 +107,7 @@ public final class Minds {
     volatile Supplier<Double> personBudget = () -> 0.0;
     volatile Powers powers = new Powers() {};
     final Host host;
+    private final News news;
 
     /**
      * #618: the powers the host enforces for a mind (box, web, unboxed engine), as the gate computes them like every
@@ -110,7 +115,7 @@ public final class Minds {
      * Called under the registry's lock: the gate reads the policy and the table, never the registry's lock again.
      */
     public interface Powers {
-        default List<String> of(ua.zentix.almighty.policy.Gate.MindCap cap) {
+        default List<String> of(Gate.MindCap cap) {
             return List.of();
         }
 
@@ -119,7 +124,7 @@ public final class Minds {
         }
 
         /** Who can give a mind with these caps {@code power}, as a refusal's last sentence ("Ann can allow it."); null: unknown. */
-        default String canAllow(ua.zentix.almighty.policy.Gate.MindCap cap, String power) {
+        default String canAllow(Gate.MindCap cap, String power) {
             return null;
         }
 
@@ -130,103 +135,14 @@ public final class Minds {
     }
 
     /** {@code file} null: in memory only (GameTest, unit tests). */
-    public Minds(java.nio.file.Path file, Streams streams, Scopes scopes, LongSupplier clock) {
+    public Minds(Path file, Streams streams, Scopes scopes, LongSupplier clock) {
         this.streams = streams;
         this.scopes = scopes;
         this.clock = clock;
         this.file = file == null ? null : new JsonFile(file, "minds", true);
         this.host = new Host(this);
-        if (streams != null) streams.listen(unasked);
-    }
-
-    /** Kept to stop listening at {@link #close}. */
-    private final java.util.function.Consumer<JsonObject> unasked = this::unasked;
-
-    /**
-     * Game 07.12 (B): the one routing point for changes the server made to work by itself. An event on any stream that
-     * carries {@code unasked: true} and a {@code scope} (marked at its source: a rule turned off or failing, work held for a lost
-     * right, a rule resumed, a job that ended with no call waiting, a bot the server removed) goes to the live mind whose
-     * tree holds that scope, as a note on {@code mind/<m>} carrying nobody's authority ({@link Gate#asking}):
-     * so without the fields its {@code untrusted} marker lists, which may quote somebody's words ({@code events} shows them).
-     * Replies to calls and planned ends carry no mark, so they make no note. Any thread (the streams' listener).
-     */
-    private void unasked(JsonObject e) {
-        try {
-            routeUnasked(e);
-        } catch (RuntimeException ex) {
-            // Never into the appender's bookkeeping (a rule turning off, a job ending): the note is lost, said in the log.
-            org.slf4j.LoggerFactory.getLogger(Minds.class).warn("Almighty: routing a server change to its mind: {}", ex.toString());
-        }
-    }
-
-    private void routeUnasked(JsonObject e) {
-        if (!(e.get("unasked") instanceof com.google.gson.JsonPrimitive u) || !u.isBoolean() || !u.getAsBoolean()) return;
-        if (!(e.get("scope") instanceof com.google.gson.JsonPrimitive s) || !s.isString()) return;
-        String scope = s.getAsString(), mind = null;
-        synchronized (lock) {
-            for (Mind m : live.values()) {
-                if (ScopePaths.within(scope, m.root())) {
-                    mind = m.name;
-                    break;
-                }
-            }
-        }
-        if (mind == null) return;
-        JsonObject event = e.deepCopy();
-        event.remove("unasked");
-        Words.strip(event);
-        JsonObject note = new JsonObject();
-        note.addProperty("type", "note");
-        note.addProperty("origin", "note");
-        note.addProperty("text", "Your work changed while no call of yours waited for it (" + said(event, scope) + ")");
-        note.add("event", event);
-        // Nobody wrote it: no actor rides on it, so the mind's owner stands (as for a timer or the server's own rule).
-        note(mind, Streams.Source.SERVER, note, List.of());
-    }
-
-    /**
-     * What an unasked event says, from its own fields with no per-type table (07.12b C: "rule.off in …" left the mind
-     * guessing which rule): the type's head and the subject ({@code name}, else the field named after the head:
-     * {@code job}, {@code rule}, {@code bot}; a head with no field of its own and a {@code kind} and {@code id}, as
-     * {@code work.held}: that kind and id), the {@code change} it belongs to (what the call that started it answered with),
-     * the scope, what happened ({@code state}, else {@code event}, else the
-     * type's tail), then {@code reason} or {@code error} and its {@code line}. "rule chaos-autopilot in …/worker off:
-     * 203.8 ms over 20 ticks", "job 38 in …/surprise-nuke failed: NullPointerException … (line 5)".
-     */
-    static String said(JsonObject event, String scope) {
-        String type = text(event, "type");
-        if (type == null) type = "event";
-        int dot = type.indexOf('.');
-        String head = dot < 0 ? type : type.substring(0, dot);
-        String subject;
-        if (!event.has(head) && text(event, "kind") != null && text(event, "id") != null) {
-            // Work of some kind (work.held: kind and id, its name the person's): the work, not the person.
-            head = text(event, "kind");
-            subject = text(event, "id");
-        } else {
-            subject = text(event, "name");
-            if (subject == null) subject = text(event, head);
-        }
-        String what = text(event, "state");
-        if (what == null) what = text(event, "event");
-        if (what == null && dot >= 0) what = type.substring(dot + 1);
-        String why = text(event, "reason");
-        if (why == null) why = text(event, "error");
-        String line = text(event, "line");
-        String change = text(event, "change");
-        StringBuilder out = new StringBuilder(head);
-        if (subject != null) out.append(' ').append(subject);
-        if (change != null) out.append(" of change ").append(change);
-        out.append(" in ").append(scope);
-        if (what != null) out.append(' ').append(what);
-        if (why != null) out.append(": ").append(why);
-        if (line != null) out.append(" (line ").append(line).append(')');
-        return out.toString();
-    }
-
-    /** A field as text when it is a string or number, else null. */
-    private static String text(JsonObject o, String key) {
-        return o.get(key) instanceof com.google.gson.JsonPrimitive p && !p.isBoolean() ? p.getAsString() : null;
+        this.news = new News(this);
+        if (streams != null) streams.listen(news);
     }
 
     /** Read the saved registry (after {@link #settings}). */
@@ -292,7 +208,7 @@ public final class Minds {
         item.add("powers", p);
         JsonObject allow = new JsonObject();
         var cap = cap(m);
-        for (ua.zentix.almighty.policy.Node n : ua.zentix.almighty.policy.Gate.POWERS) {
+        for (Node n : Gate.POWERS) {
             if (held.contains(n.id())) continue;
             String who = powers.canAllow(cap, n.id());
             if (who != null) allow.addProperty(n.id(), who);
@@ -309,7 +225,7 @@ public final class Minds {
         return hostAgent.get();
     }
 
-    // ---- tokens (C1) ----
+    // ---- tokens ----
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -383,7 +299,7 @@ public final class Minds {
         }
     }
 
-    /** The requests {@code mind}'s current work holds (P1, the gate's {@code work}), the one that started it first. */
+    /** The requests {@code mind}'s current work holds (the gate's {@code work}), the one that started it first. */
     public List<Gate.Request> work(String mind) {
         synchronized (lock) {
             Mind m = live.get(mind);
@@ -400,7 +316,7 @@ public final class Minds {
         boolean open = m.inbox.values().stream().anyMatch(x -> x != d && x.item > 0);
         if (m.idle && !open) m.work.clear();
         m.idle = false;
-        Gate.Request q = new Gate.Request("line".equals(d.kind) ? Gate.Request.Kind.LINE : d.rule ? Gate.Request.Kind.RULE : Gate.Request.Kind.NOTE, d.by);
+        Gate.Request q = new Gate.Request(d.line() ? Gate.Request.Kind.LINE : d.rule ? Gate.Request.Kind.RULE : Gate.Request.Kind.NOTE, d.by);
         // No bound but the people themselves: dropping one could drop a limit while their work still runs. The newest last.
         if (!d.by.isEmpty()) {
             boolean first = !m.work.isEmpty() && m.work.getFirst().equals(q);
@@ -468,9 +384,11 @@ public final class Minds {
         // A mind of this name before was closed with a fenced stop of its root (nobody is left to confirm it): the new
         // mind starts unfenced.
         if (scopes.exists(m.root())) scopes.lift(m.root());
-        JsonObject out = describe(m);
-        out.addProperty("opened", true);
-        return out;
+        synchronized (lock) {
+            JsonObject out = describe(m);
+            out.addProperty("opened", true);
+            return out;
+        }
     }
 
     /** A change of a live mind ({@code set}); each null field is left as it is. */
@@ -531,7 +449,9 @@ public final class Minds {
             saveSoon();
         }
         told.limits();
-        return describe(m);
+        synchronized (lock) {
+            return describe(m);
+        }
     }
 
     /**
@@ -546,7 +466,7 @@ public final class Minds {
             m.state = Mind.State.CLOSED;
             if (m.tokenHash != null) byToken.remove(m.tokenHash);
             m.token = null;
-            for (Mind.Delivery d : m.inbox.values()) if (d.person != null && "line".equals(d.kind)) unheard.add(d.person);
+            for (Mind.Delivery d : m.inbox.values()) if (d.line()) unheard.add(d.person);
             m.inbox.clear();
             m.stops.clear();
             m.work.clear();
@@ -614,7 +534,7 @@ public final class Minds {
      * What the minds that serve this person now ({@link #serves}) do in the background, at most {@code max} lines. A
      * task does not say who asked for it, so its text is shown only where all of the mind's work is this person's
      * ({@link #alone}); of a mind that works for others too, only that it works. The text is a model's and goes to chat,
-     * so it is cleaned as a call's summary is ({@link ua.zentix.almighty.policy.Summary#clean}); one that spells the
+     * so it is cleaned as a call's summary is ({@link Summary#clean}); one that spells the
      * server's own text is left out.
      */
     public Background doing(UUID person, int max) {
@@ -628,13 +548,13 @@ public final class Minds {
                     else more++;
                     continue;
                 }
-                for (com.google.gson.JsonElement e : m.tasks) {
+                for (JsonElement e : m.tasks) {
                     if (shown.size() >= max) {
                         more++;
                         continue;
                     }
-                    com.google.gson.JsonElement said = e.getAsJsonObject().get("description");
-                    String text = said == null ? null : ua.zentix.almighty.policy.Summary.clean(said.getAsString());
+                    JsonElement said = e.getAsJsonObject().get("description");
+                    String text = said == null ? null : Summary.clean(said.getAsString());
                     if (text != null) shown.add(new Doing(m.name, text));
                 }
             }
@@ -652,7 +572,7 @@ public final class Minds {
         return !m.work.isEmpty() || !m.inbox.isEmpty() || person.equals(m.person);
     }
 
-    // ---- lines and notes (C4) ----
+    // ---- lines and notes ----
 
     /** The companion mind's name for a person. */
     public static String companionName(String person) {
@@ -725,7 +645,7 @@ public final class Minds {
             scopes.serve(root, person, name);
         }
         if (open) return mind;
-        // Its owner is the person it serves: its own turns act as them, never above (P1).
+        // Its owner is the person it serves: its own turns act as them, never above.
         open(new Opening(mind, ROUTE, person, name, null, List.of(), Set.of(), companionBrief(name, role.get()), null, null, 0, 0,
                 false, 60, null));
         scopes.serve(root, person, name);
@@ -752,7 +672,7 @@ public final class Minds {
 
     /**
      * A person's line delivered to {@code mind}: on {@code mind/<m>} as a {@code line} of origin {@code human}, kept until
-     * the host acks it; the turn that reads it acts as the person (P1). Returns the delivery id, or null when the mind
+     * the host acks it; the turn that reads it acts as the person. Returns the delivery id, or null when the mind
      * is not live. {@code ticket}: the line's own, which keys its receipts and answer ({@link #lineTicket}); it is no
      * authority. Server thread.
      */
@@ -784,7 +704,7 @@ public final class Minds {
             JsonArray lacks = new JsonArray();
             JsonObject allow = new JsonObject();
             List<String> held = powersOf(m);
-            for (ua.zentix.almighty.policy.Node n : ua.zentix.almighty.policy.Gate.LENT) {
+            for (Node n : Gate.LENT) {
                 if (!held.contains(n.id()) || powers.personHolds(person, n.id())) continue;
                 lacks.add(n.id());
                 String who = powers.canAllowPerson(person, n.id());
@@ -814,7 +734,7 @@ public final class Minds {
     /**
      * The one way a note reaches a mind (a {@code say} to it, a rule's deliver, a click, an answer, the server's own news):
      * {@code note} goes on {@code mind/<m>} from {@code source} and is kept until the host acks it. {@code by}: whose authority
-     * it carries (P1: its writer, and whoever's words it holds, {@link Words}), kept on the event too, for a rule that hands
+     * it carries (its writer, and whoever's words it holds, {@link Words}), kept on the event too, for a rule that hands
      * it on; empty: nobody's (a timer, the mind's own rule: its owner's own turn when it starts one). Returns its seq; when
      * the mind is not live the note stays on the stream and nobody reads it.
      */
@@ -849,13 +769,13 @@ public final class Minds {
             if (drop == null) drop = m.inbox.keySet().iterator().next();
             Mind.Delivery gone = m.inbox.remove(drop);
             LOG.warn("Almighty: mind {}'s inbox is full ({}): {} dropped unread", m.name, MAX_INBOX, gone.id);
-            if (gone.person != null && "line".equals(gone.kind)) told.unheard(gone.person);
+            if (gone.line()) told.unheard(gone.person);
         }
         m.inbox.put(d.id, d);
     }
 
     /**
-     * The delivery a mind's call serves (C4: on its audit row and journal change, and its redelivery lists what was
+     * The delivery a mind's call serves (on its audit row and journal change, and its redelivery lists what was
      * done): the newest handed delivery of {@code person} ({@code null}: the newest handed one no person carries).
      */
     public String deliveryOf(String mind, UUID person) {
@@ -875,7 +795,7 @@ public final class Minds {
 
     /**
      * The ticket of {@code person}'s newest handed line to {@code mind}, or null: the key a call made for it answers the
-     * line by (receipts, the "on it" line). A key, not a right: the gate never reads it for a mind (P1).
+     * line by (receipts, the "on it" line). A key, not a right: the gate never reads it for a mind.
      */
     public String lineTicket(String mind, UUID person) {
         if (person == null) return null;
@@ -910,15 +830,15 @@ public final class Minds {
             Mind m = live.get(mind);
             if (m == null) return;
             for (Mind.Delivery d : m.inbox.values())
-                if (d.person != null && "line".equals(d.kind) && d.item > 0 && people.contains(d.person)) d.spokenTo = true;
+                if (d.line() && d.item > 0 && people.contains(d.person)) d.spokenTo = true;
         }
     }
 
-    // ---- scopes (C2) ----
+    // ---- scopes ----
 
     /**
      * When the live mind {@code name} was opened (epoch ms), or null when none is live: which mind of that name a grant
-     * was written for (WP8; a mind opened again under the name later is another mind, and its people's grants do not
+     * was written for (a mind opened again under the name later is another mind, and its people's grants do not
      * pass to it).
      */
     public Long openedAt(String name) {
@@ -928,7 +848,15 @@ public final class Minds {
         }
     }
 
-    /** The live minds by the scope they were opened in ({@code Scopes.Holder.live}); a default-route mind by its root. */
+    /** The scope a live mind was opened in; null for one the default route opened, or none live. */
+    public String scope(String name) {
+        synchronized (lock) {
+            Mind m = live.get(name);
+            return m == null ? null : m.scope;
+        }
+    }
+
+    /** The live minds by the scope they were opened in ({@code Scopes.Holder.live}); one the default route opened is in none. */
     public Map<String, String> scoped() {
         Map<String, String> out = new LinkedHashMap<>();
         synchronized (lock) {
@@ -952,26 +880,24 @@ public final class Minds {
      * tree): its host must read the stop, so the fence holds until it confirms ({@code host.stopped}).
      */
     public boolean reaches(String path, String by) {
-        synchronized (lock) {
-            for (Mind m : live.values()) if (ScopePaths.within(path, m.root()) && !m.root().equals(by)) return true;
-            return false;
-        }
+        String mind = ScopePaths.mind(path);
+        return mind != null && !ScopePaths.root(path).equals(by) && isLive(mind);
     }
 
     /**
-     * A scope stopped (server thread, after the stop): each live mind whose own tree it was in (other than the stopper's
+     * A scope stopped (server thread, after the stop): the live mind whose own tree it was in (other than the stopper's
      * own call) gets a {@code stop} item, and the scope's fence holds until that mind's host confirms it. {@code text}:
      * what the stop turned off, in words, for the stop line.
      */
     public void stopped(String path, UUID person, String by, String text) {
+        if (!reaches(path, by)) return;
         synchronized (lock) {
+            Mind m = live.get(ScopePaths.mind(path));
+            if (m == null) return;
             long now = clock.getAsLong();
-            for (Mind m : live.values()) {
-                if (!ScopePaths.within(path, m.root()) || m.root().equals(by)) continue;
-                String id = "s" + Long.toString(now, 36) + "-" + Integer.toString(m.stops.size() + 1, 36);
-                while (m.stops.containsKey(id)) id = id + "x";
-                m.stops.put(id, new Mind.Stop(id, path, by, person, now, text));
-            }
+            String id = "s" + Long.toString(now, 36) + "-" + Integer.toString(m.stops.size() + 1, 36);
+            while (m.stops.containsKey(id)) id = id + "x";
+            m.stops.put(id, new Mind.Stop(id, path, by, person, now, text));
             saveSoon();
             host.changed();
         }
@@ -980,19 +906,19 @@ public final class Minds {
     /** Whether a stop of {@code path} still waits for a host's confirmation (its fence holds until then). */
     public boolean stopPending(String path) {
         synchronized (lock) {
-            for (Mind m : live.values()) for (Mind.Stop s : m.stops.values()) if (s.path.equals(path)) return true;
-            return false;
+            Mind m = live.get(ScopePaths.mind(path));
+            return m != null && m.stops.values().stream().anyMatch(s -> s.path.equals(path));
         }
     }
 
     // ---- list ----
 
     /** The minds {@code visible} accepts (live, then recently closed): who opened them, state, model, spend, scope, live tasks. */
-    public JsonArray list(Predicate<String> visible, Predicate<String> paused) {
+    public JsonArray list(Predicate<String> visible) {
         JsonArray out = new JsonArray();
         synchronized (lock) {
-            for (Mind m : live.values()) if (visible.test(m.name)) out.add(describe(m, paused.test(m.name)));
-            for (Mind m : closed.values()) if (visible.test(m.name)) out.add(describe(m, false));
+            for (Mind m : live.values()) if (visible.test(m.name)) out.add(describe(m));
+            for (Mind m : closed.values()) if (visible.test(m.name)) out.add(describe(m));
         }
         return out;
     }
@@ -1000,7 +926,7 @@ public final class Minds {
     /** Who opened the mind (principal), for {@code list}'s visibility; null when unknown. */
     public String opener(String mind) {
         synchronized (lock) {
-            Mind m = live.containsKey(mind) ? live.get(mind) : closed.get(mind);
+            Mind m = known(mind);
             return m == null ? null : m.opener;
         }
     }
@@ -1008,21 +934,23 @@ public final class Minds {
     /** The person a mind was opened for (its owner), or null: nobody, or no such mind. */
     public UUID person(String mind) {
         synchronized (lock) {
-            Mind m = live.containsKey(mind) ? live.get(mind) : closed.get(mind);
+            Mind m = known(mind);
             return m == null ? null : m.person;
         }
     }
 
-    JsonObject describe(Mind m) {
-        synchronized (lock) {
-            return describe(m, false);
-        }
+    /** Under the lock: the live mind of this name, else the closed one, else null. */
+    private Mind known(String mind) {
+        return live.containsKey(mind) ? live.get(mind) : closed.get(mind);
     }
 
-    private JsonObject describe(Mind m, boolean paused) {
+    /** Under the lock. */
+    private JsonObject describe(Mind m) {
+        boolean open = m.state == Mind.State.LIVE;
+        String hold = open ? host.hold(m) : null;
         JsonObject o = new JsonObject();
         o.addProperty("name", m.name);
-        o.addProperty("state", m.state == Mind.State.CLOSED ? "closed" : paused ? "paused" : "live");
+        o.addProperty("state", !open ? "closed" : "paused".equals(hold) ? "paused" : "live");
         o.addProperty("opener", m.opener);
         o.addProperty("owner", m.owner().toString());
         o.addProperty("model", m.model != null ? m.model : "default");
@@ -1037,16 +965,15 @@ public final class Minds {
         if (m.expires > 0) o.addProperty("expires", m.expires);
         o.addProperty("root", m.root());
         if (m.scope != null) o.addProperty("scope", m.scope);
-        if (m.state == Mind.State.LIVE) {
+        if (open) {
             o.addProperty("inbox", m.inbox.size());
-            // P1: whom a call that names nobody acts as now, and how many people's lines it has read:
+            // Whom a call that names nobody acts as now, and how many people's lines it has read:
             // a mind that read several people's words may be steered by any of them, whoever wakes it.
             JsonArray acting = new JsonArray();
             actingOf(m).forEach(a -> acting.add(a.toString()));
             o.add("acting_for", acting);
             if (m.readFrom.size() > 1) o.addProperty("read_lines_from", m.readFrom.size());
             if (!m.tasks.isEmpty()) o.add("tasks", m.tasks.deepCopy());
-            String hold = host.hold(m);
             if (hold != null) o.addProperty("held", hold);
             String noBox = host.workspaceLimit(m.name);
             if (noBox != null) o.addProperty("workspace_limit", noBox);
@@ -1108,7 +1035,7 @@ public final class Minds {
 
     /** Write what is pending now (server stop). */
     public void close() {
-        if (streams != null) streams.unlisten(unasked);
+        if (streams != null) streams.unlisten(news);
         if (file != null) file.close(this::json);
     }
 }

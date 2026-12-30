@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** What of a rule's time counts against its budget of 5 ms a tick, 100 ms a window: its work at once, waiting when it goes on, a pause never. */
+/** What of a rule's time counts against its budget of 5 ms a tick, 100 ms a window: its work the third time, waiting when it goes on, a pause never. */
 class TimeBudgetTest {
     private static final long MS = 1_000_000L;
     private final TimeBudget time = new TimeBudget(5);
@@ -17,11 +17,52 @@ class TimeBudgetTest {
         return time.over(tick);
     }
 
+    /** A rule that is slow all the time: 6 ms a tick pass the window's 100 ms with every 17th fire. */
     @Test
-    void itsOwnWorkTurnsItOffWithinTheWindow() {
-        for (int tick = 0; tick < 16; tick++) assertNull(fire(tick, 6, 6), "tick " + tick);
-        String why = fire(16, 6, 6);
-        assertTrue(why != null && why.startsWith("102.0 ms over 20 ticks with a budget of 5.0 ms per tick"), why);
+    void itsOwnWorkTurnsItOffTheThirdTime() {
+        for (int tick = 0; tick < 50; tick++) assertNull(fire(tick, 6, 6), "tick " + tick);
+        String why = fire(50, 6, 6);
+        assertTrue(why != null && why.startsWith("102.0 ms over 20 ticks with a budget of 5.0 ms per tick") && why.contains("3 times"), why);
+    }
+
+    /** The real case: a rule's second fire took 102.1 ms, all of it work, on code that ran for the first time; so may another way through it. */
+    @Test
+    void codeThatRunsForTheFirstTimeDoesNotTurnItOff() {
+        for (int tick = 0; tick < 4000; tick++) {
+            long work = tick == 1 ? 103 : tick == 300 ? 150 : 1;
+            assertNull(fire(tick, work, work), "tick " + tick);
+        }
+    }
+
+    /** Overruns are not given back, however rare: a rule that is slow once a minute turns off with its third slow fire. */
+    @Test
+    void aSeldomSlowRuleTurnsOff() {
+        String why = null;
+        int slow = 0;
+        for (int tick = 0; tick < 6000 && why == null; tick++) {
+            long work = tick % 1200 == 0 ? 120 : 1;
+            if (work > 1) slow++;
+            why = fire(tick, work, work);
+        }
+        assertTrue(why != null && slow == 3, slow + ": " + why);
+    }
+
+    /** A run stopped at its limit counts whatever the window says (a budget of 1000 ms a tick allows more than any run may take). */
+    @Test
+    void aRunStoppedAtItsLimitCounts() {
+        TimeBudget t = new TimeBudget(1000);
+        String why = null;
+        for (int run = 1; run <= 3; run++) {
+            t.window(run * 40L);
+            t.charge(10_000 * MS, 10_000 * MS, true);
+            t.cut("Script ran longer than 10000 ms");
+            why = t.over(run * 40L);
+            if (run < 3) assertNull(why);
+        }
+        assertTrue(why != null && why.startsWith("Script ran longer than 10000 ms (budget_ms)"), why);
+        t.window(200);
+        t.charge(MS, MS, true);
+        assertNull(t.over(200), "told once");
     }
 
     @Test

@@ -52,7 +52,12 @@ final class Rule {
     static final long SLOW_EVERY = 1200;
     private long slowTick = -SLOW_EVERY;
     int windowEmits;
-    boolean running, warm;
+    boolean running;
+    /** Asked its condition before, and which parts of its actions ran before: the first time of each is not timed. */
+    private boolean asked;
+    private final Set<Part> ran = java.util.EnumSet.noneOf(Part.class);
+    /** Whether the run now going on is timed. */
+    private boolean timed;
     volatile boolean wrongThread;
     /**
      * Bots controlled by the rule script ({@code act}, {@code send}): disabling the rule stops them.
@@ -149,8 +154,8 @@ final class Rule {
                 brief = quotes(e);
             }
             if (!sees) {
-                if (warm) time.charge(start, false);
-                warm = true;
+                if (asked) time.charge(start, false);
+                asked = true;
                 if (unread != null) {
                     delivery = deliveredTo = nobody = null;
                     failure = unread;
@@ -165,7 +170,6 @@ final class Rule {
         JsonObject args = f != null ? f : event != null && spec.decl().needsFields() ? Json.fields(event) : f;
         CompletableFuture<?> waits = waits(args);
         boolean ok = run(event, args, line, tick, waits == null ? Part.ALL : Part.NOW, start);
-        warm = true;
         fired++;
         // What must happen within the event did; everything else, and what the rule says of it, once the names are known.
         boolean later = waits != null && ok;
@@ -220,8 +224,8 @@ final class Rule {
             } catch (RpcException | Declarative.Unsafe | RuntimeException e) {
                 error(e.getMessage(), quotes(e), 0, false, tick);
             }
-            if (warm) time.charge(start, false);
-            warm = true;
+            if (asked) time.charge(start, false);
+            asked = true;
             if (off == null) overBudget(tick);
         }
         return Fired.SKIPPED;
@@ -259,13 +263,15 @@ final class Rule {
     /** {@code part} of the fire's actions, recorded into the rule's journal change and timed from {@code start}. */
     private boolean run(Object event, JsonObject args, Rules.Line line, long tick, Part part, TimeBudget.Start start) {
         running = true;
+        // The first run links Groovy's calls (5-80 ms), however often the condition was asked before it.
+        timed = !ran.add(part);
         delivery = deliveredTo = nobody = failure = null;
         try {
             // Every fire records into the rule's journal change (E3.5): a script's writes are undoable too.
             return rules.guard.recorded(spec.creator(), label(), () -> act(event, args, line, tick, part));
         } finally {
             running = false;
-            if (warm) time.charge(start, true);
+            if (timed) time.charge(start, true);
             if (spec.creator().scope() != null) rules.spent.accept(spec.creator().scope(), start.held());
         }
     }
@@ -612,12 +618,9 @@ final class Rule {
             turnOff(last + message + at, brief == null ? null : last + brief + at);
             return;
         }
-        // The first run may spend its deadline linking Groovy calls: its abort is an error; the second disables the rule. One
-        // that waited, or that pauses held up, past its deadline is an error too: again and again turns the rule off.
-        if (computedTooLong && warm) {
-            turnOff(message + " (budget_ms)");
-            return;
-        }
+        // A run stopped at its deadline is an error; one that computed until then also passed the budget, unless it was the
+        // first, which links Groovy's calls. One that waited, or that pauses held up, turns the rule off as errors do.
+        if (computedTooLong && timed) time.cut(message);
         // Report an error at most once per second: frequent events can produce hundreds.
         if (tick - lastErrorTick < Rules.WINDOW) return;
         lastErrorTick = tick;

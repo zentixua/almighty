@@ -596,8 +596,8 @@ public final class GmScriptGameTests {
 
     /**
      * A rule disables itself: a run beyond its deadline (20 budgets, at least 50 ms) is interrupted (the first is
-     * only an error: Groovy call linking may consume its time; the second disables it); average time above
-     * {@code budget_ms} per tick disables it from the second run (the first, linking Groovy calls, does not count).
+     * only an error: Groovy call linking may consume its time; the third after it disables it); average time above
+     * {@code budget_ms} per tick disables it the third time (the first run, linking Groovy calls, does not count).
      * Errors enter the feed with a line number; {@value Rules#ERRORS_OFF} consecutive errors disable the rule.
      * A disabled rule remains visible with its reason.
      */
@@ -626,10 +626,10 @@ public final class GmScriptGameTests {
                         JsonObject slowCold = find(gm, after, "rule.error", e -> of(e, slow));
                         check(slowCold != null && slowCold.get("error").getAsString().contains("interrupted"), "first abort is not an error: " + slowCold);
                         check(slowOff != null && slowOff.get("reason").getAsString().contains("interrupted"), "long rule: " + slowOff);
-                        check(described(gm, "gm-test-slow").get("fired").getAsInt() == 2, "long rule: runs " + described(gm, "gm-test-slow"));
+                        check(described(gm, "gm-test-slow").get("fired").getAsInt() == 4, "long rule: runs " + described(gm, "gm-test-slow"));
                         JsonObject heavyOff = find(gm, after, "rule.off", e -> of(e, heavy));
                         check(heavyOff != null && heavyOff.get("reason").getAsString().contains("budget_ms")
-                                && described(gm, "gm-test-heavy").get("fired").getAsInt() == 2, "heavy rule: " + heavyOff + ", " + described(gm, "gm-test-heavy"));
+                                && described(gm, "gm-test-heavy").get("fired").getAsInt() == 4, "heavy rule: " + heavyOff + ", " + described(gm, "gm-test-heavy"));
                         JsonObject error = find(gm, after, "rule.error", e -> of(e, failing));
                         check(error != null && error.get("error").getAsString().contains("intentional") && error.get("line").getAsInt() == 1,
                                 "rule error: " + error);

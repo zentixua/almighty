@@ -37,8 +37,8 @@ Details: [scripts-and-rules.md](../../contributing/architecture/scripts-and-rule
   (a closure coerces to any Java interface), so it is a rule in the `script` tool description and the `scripts_and_rules` note; use rules (`rule.add`) for
   reactions. Scripts must not load chunks (custom `TicketType`, `level.getChunk`); prepare distant locations with
   `area.prepare` (mods loading their own areas do not need this).
-- The first script run links Groovy calls: 5–80 ms (GameTest). Rules therefore omit the first run from timing and
-  average over 20 ticks. Charge a rule or script only with `CpuTime`, never `nanoTime`: a GC pause is not its work (`TimeBudget`, `Scripts.Deadline`).
+- Code that runs for the first time links Groovy calls: 5–80 ms (GameTest) for a script's first run, again for each new way
+  through it. Rules therefore omit the first run from timing, average over 20 ticks and turn off at the third overrun. Charge a rule or script only with `CpuTime`, never `nanoTime`: a GC pause is not its work (`TimeBudget`, `Scripts.Deadline`).
 - FML scan data (`EventTypes`): `module-info` (present in many mod jars) has no parent, so `ClassData.parent()` is
   null. Without a null check, every `rule.add` crashes (absent in the cloud with only the GM mod, present on a modpack server).
 - Rules attach to the loader's static bus (`NeoForge.EVENT_BUS` through `GameEvents`): remove them in `GmServer.stop` (the bus outlives singleplayer

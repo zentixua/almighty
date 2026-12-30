@@ -1139,4 +1139,20 @@ public final class Mc {
         *///?}
         return parsed instanceof net.minecraft.core.Holder<?> h && !(h instanceof net.minecraft.core.Holder.Reference<?>);
     }
+
+    /**
+     * How many slots a parsed slot argument names: from 26.3 a range ({@code hotbar.*}) names several, and {@code item fill}
+     * puts its stack into each. {@code most} for a slot source, whose slots are known only when the command runs.
+     */
+    public static int slots(Object parsed, int most) {
+        //? if >=26.4 {
+        /*if (parsed instanceof net.minecraft.commands.arguments.SlotSourceArgument.SlotResult s) {
+            return s.originalSlotRange().map(net.minecraft.world.inventory.SlotRange::size).orElse(most);
+        }
+        *///?} else if >=26.3 {
+        /*if (parsed instanceof net.minecraft.commands.arguments.SlotSourceArgument.LiteralResult s) return s.slotRange().size();
+        if (parsed instanceof net.minecraft.commands.arguments.SlotSourceArgument.Result) return most;
+        *///?}
+        return 1;
+    }
 }

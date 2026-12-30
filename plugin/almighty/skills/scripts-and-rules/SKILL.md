@@ -121,8 +121,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   another game: keep a rule for the server only when the player means all their worlds. A file `rules/<name>.json` of yours is no rule.
   To change a rule kept for the server, add it again with `persist: "server"`; without it the call is refused.
 - A rule turns itself off (`rule.off` on `system`, with the reason) when its own computing goes over
-  `budget_ms` per tick on average (default 5, at most 2.5 below owner), one run computes over 20 x budget, it keeps the
-  server waiting past that budget 10 times, 10 errors in a row, it writes over 200 events in a second, or its event fires off the
+  `budget_ms` per tick on average (default 5, at most 2.5 below owner) for the third time, a run stopped for computing
+  over 20 x budget counted (code that runs for the first time is slow), it keeps the server waiting past that budget 10 times, 10 errors in a row, it writes over 200 events in a second, or its event fires off the
   server thread. A pause of the whole server now and then does not count. Bots it drove stop. A turned-off rule keeps its
   text: `rule {action: "list", query, detail: true}`; fix it and add it again under the same name.
   The owner's rule files without a script (the default route) only say `rule.slow` past their budget and stay on.

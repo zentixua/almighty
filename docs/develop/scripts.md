@@ -259,14 +259,18 @@ Its return value is ignored.
 
 A rule turns off (a `rule.off` event on `system`, with the reason) when:
 
-- it computes above `budget_ms` per tick on average over the last 20 ticks;
-- one run of its script computes over 20 × `budget_ms` (at least 50 ms, at most 10 s) and is interrupted;
+- it computes above `budget_ms` per tick on average over the last 20 ticks for the third time (the
+  average starts anew after each, the count of times never does);
+- three runs of its script compute over 20 × `budget_ms` (at least 50 ms, at most 10 s) and are interrupted; each counts
+  as one of those three times;
 - 10 times it holds the thread for over 20 × `budget_ms` within 20 ticks without computing (it waits for something), and
   never runs normally for 10 seconds in between;
 - it fails 10 times in a row;
 - it writes over 200 events in a second;
 - its event fires off the server thread.
 
+Code costs far more when it runs for the first time: Groovy links each call and Java loads its classes. So the first run
+of the script is not timed, and the first two overruns, which another way through the script may cause, only count.
 Computing is the thread's CPU time, so a garbage collection or a busy moment of the machine does not count. A run that
 waits in a loop is interrupted after at most twice the limit of one run, which counts as a failure.
 

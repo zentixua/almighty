@@ -740,6 +740,15 @@ public final class GmLimitsGameTests {
             // A function line and item replace count too; nothing was charged for the refusal: 2 more still fit.
             run(GM, gm, "function", lines(t, "item replace entity @s hotbar.8 with minecraft:bread 2"));
             check(refused(gm, "command", commands(t, "give @s minecraft:bread")).status() == 429, "a give after the function line");
+            //? if >=26.3 {
+            /*// item fill puts its stack into every slot it names: 9 loaves, and of a source of slots only its run knows how many.
+            friends(gm, "[quotas]\ngive_items = 28");
+            for (String slots : new String[] {"hotbar.*", "{type:\"minecraft:slot_range\",slots:\"hotbar.*\"}"}) {
+                RpcException filled = refused(gm, "command", commands(t, "item fill entity @s " + slots + " with minecraft:bread"));
+                check(filled.status() == 429 && filled.getMessage().contains("give.items"), "item fill " + slots + ": " + filled.getMessage());
+            }
+            run(GM, gm, "command", commands(t, "item fill entity @s hotbar.8 with minecraft:bread 8"));
+            *///?}
         } finally {
             gm.roles().set(id, "f2-bread", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             gm.policies().set(before);

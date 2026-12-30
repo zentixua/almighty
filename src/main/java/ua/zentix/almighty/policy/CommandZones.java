@@ -37,7 +37,7 @@ public final class CommandZones {
     static final Set<String> EDITS = Set.of("fill", "setblock", "clone", "place", "fillbiome", "summon", "loot");
     /** Commands that run other commands unseen (a datapack function's lines): refused while places are protected. */
     static final Set<String> UNSEEN = Set.of("function", "schedule");
-    static final Set<String> WRITES = Set.of("modify", "merge", "remove", "replace", "insert", "store");
+    static final Set<String> WRITES = Set.of("modify", "merge", "remove", "replace", "override", "insert", "store");
     /** How far {@code place} may reach from its position (jigsaw structures spread up to 128 blocks). */
     static final int PLACE_REACH = 128;
 

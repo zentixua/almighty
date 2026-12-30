@@ -174,3 +174,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   still switched off, after 10 times. `sync_ms` of a script counts the same way: a `gm.sync` block that waits may now
   hold the server for up to twice that ([Automatic
   switch-off](../features/scripts-and-rules.md#automatic-switch-off)).
+- **Minecraft with Almighty installed starts on NeoForge 26.1.2, 26.3 and 26.4.1.** The mod on a player's own game, for
+  talking to the game master by voice, stopped it with "Some clientbound payloads are missing client-side handlers".
+- The game master knows the commands `/posteffect`, `/swing`, `/compute`, `/stopwatch` and `/unpublish` of Minecraft 26.x.
+  Before, they counted as an unknown mod's commands, which only the owner may have it run.
+- A rule no longer switches itself off in its first runs, when its code runs for the first time and is slow. A rule that
+  is slow all the time is switched off the third time it passes its budget ([Automatic
+  switch-off](../features/scripts-and-rules.md#automatic-switch-off)).

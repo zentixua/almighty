@@ -98,10 +98,10 @@ plugin denies them can be read only while they are online; their other work wait
 
 A rule turns itself off, stays in the list as off, and the game master hears why, when it:
 
-- computes longer on average than its time budget per tick over 20 ticks (5 ms by default, at most 2.5 ms for a rule
-  made below the owner);
-- has a script run stopped for computing over 20 times its budget (at least 50 ms, at most 10 s), except on its very
-  first run;
+- computes for the third time longer on average than its time budget per tick over 20 ticks (5 ms by default, at most
+  2.5 ms for a rule made below the owner). A script run stopped for computing over 20 times its budget (at least 50 ms,
+  at most 10 s) counts as one of the three. The very first run does not count, and the first two times are allowed
+  because code is slow when it runs for the first time;
 - keeps the server waiting past that budget 10 times, without 10 seconds of normal runs in between;
 - fails 10 times in a row;
 - emits more than 200 events from its script in 20 ticks.

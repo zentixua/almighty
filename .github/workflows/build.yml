@@ -55,9 +55,9 @@ jobs:
             # gradle*, gradle/, src/, versions/ and LICENSE, which goes into the jar). Any other path builds, so a new
             # build input is never skipped. Read after all, inside those paths: the reference pages, which tests hold
             # against the code (ReferenceCoverageTest, GmReferenceGameTests), NOTICE.md, which goes into the jar, and the
-            # script that starts the development server in the node jobs.
+            # script that starts the development server and client in the node jobs.
             outside='^(docs/|contributing/|publish/|mcp/|plugin/|tools/|scripts/|\.claude/|\.github/scripts/|\.github/ISSUE_TEMPLATE/|\.github/PULL_REQUEST_TEMPLATE\.md$|\.github/workflows/(publish|docs)\.yml$|\.markdownlint-cli2\.jsonc$|lychee\.toml$|[^/]+\.md$)'
-            inside='^(docs/(ru/)?reference/|NOTICE\.md$|scripts/check_run_server\.sh$)'
+            inside='^(docs/(ru/)?reference/|NOTICE\.md$|scripts/check_dev_runs\.sh$)'
             git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
             if [ -s "$RUNNER_TEMP/changed" ] && ! grep -Evq "$outside" "$RUNNER_TEMP/changed" \
               && ! grep -Eq "$inside" "$RUNNER_TEMP/changed"; then mod=false; fi
@@ -220,9 +220,10 @@ jobs:
             --configuration-cache -Dorg.gradle.configureondemand=true --console=plain
           grep -E 'All [0-9]+ required tests passed' run/${{ matrix.node }}/gametest/logs/latest.log
 
-      # GameTest runs another way (its own mods beside ours), so it does not see a development server that cannot start.
-      - name: The development server starts
-        run: scripts/check_run_server.sh ${{ matrix.node }}
+      # GameTest runs another way (its own mods beside ours, no client), so it sees neither a development server that cannot
+      # start nor a client that cannot.
+      - name: The development server and client start
+        run: scripts/check_dev_runs.sh ${{ matrix.node }}
 
       - uses: actions/upload-artifact@v6
         with:
@@ -238,6 +239,8 @@ jobs:
           path: |
             versions/${{ matrix.node }}/build/reports/
             run/${{ matrix.node }}/gametest/logs/
+            run/${{ matrix.node }}/client/logs/
+            run/${{ matrix.node }}/client/crash-reports/
           if-no-files-found: ignore
 
   # One required check for branch protection, whatever the node list: the plan, the toolkit, the host on Windows and

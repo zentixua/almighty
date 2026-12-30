@@ -141,7 +141,7 @@ public final class Portable {
                     JsonObject f = new JsonObject();
                     f.addProperty("root", root.getKey());
                     f.addProperty("path", rel);
-                    f.addProperty("sha", BINARY.matcher(rel).matches() ? sha1(bytes) : DocumentStore.sha(new String(bytes, StandardCharsets.UTF_8)));
+                    f.addProperty("sha", BINARY.matcher(rel).matches() ? ua.zentix.almighty.packs.Packs.sha1(bytes) : DocumentStore.sha(new String(bytes, StandardCharsets.UTF_8)));
                     files.add(f);
                 }
             }
@@ -226,7 +226,7 @@ public final class Portable {
             if (bytes == null) continue;
             if (BINARY.matcher(rel).matches()) {
                 // Content-addressed: the bytes must be the pack the name says, or a hand-made archive could swap one in.
-                if (!rel.equals("packs/" + sha1(bytes) + ".zip")) throw new Refused(root + "/" + rel + " in the export does not match its SHA-1; nothing was imported");
+                if (!rel.equals("packs/" + ua.zentix.almighty.packs.Packs.sha1(bytes) + ".zip")) throw new Refused(root + "/" + rel + " in the export does not match its SHA-1; nothing was imported");
                 binaries.add(new Object[] {roots.get(root).resolve(rel), bytes, root + "/" + rel});
                 continue;
             }
@@ -305,14 +305,6 @@ public final class Portable {
             return write.run();
         } catch (DocumentStore.Invalid | DocumentStore.Conflict e) {
             throw new IOException(label + ": " + e.getMessage());
-        }
-    }
-
-    static String sha1(byte[] bytes) {
-        try {
-            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-1").digest(bytes));
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
         }
     }
 

@@ -1,6 +1,5 @@
 package ua.zentix.almighty.bot;
 
-import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -23,7 +22,6 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.feed.GmMessages;
-import ua.zentix.almighty.feed.Inbox;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.ContentLimits;
 import ua.zentix.almighty.policy.Logins;
@@ -158,7 +156,7 @@ public final class BotActs {
         boolean blast = "world.explosive".equals(kind) && act != Act.PLACE && !(act == Act.USE_BLOCK && held.getItem() == Items.END_CRYSTAL);
         if (act != Act.PLACE && !blast) return null;
         try {
-            gm.gate().charge(agent, requester, new ContentLimits.Amounts(0, act == Act.PLACE ? 1 : 0, 0), blast ? 1 : 0, 0);
+            gm.charges().charge(agent, requester, new ContentLimits.Amounts(0, act == Act.PLACE ? 1 : 0, 0), blast ? 1 : 0, 0);
             return null;
         } catch (RpcException e) {
             return e.getMessage();
@@ -215,7 +213,7 @@ public final class BotActs {
         ServerPlayer p = Logins.player(gm.server(), requester);
         if (p == null) return;
         told.put(bot.name(), now);
-        p.sendSystemMessage(GmMessages.get("almighty.bot.refused", Inbox.lang(p), bot.name(), plain).copy().withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+        GmMessages.tell(p, "almighty.bot.refused", bot.name(), plain);
     }
 
     /** The kind the effect tables give command {@code literal} aimed at another player ({@code damage}, {@code ride}). */

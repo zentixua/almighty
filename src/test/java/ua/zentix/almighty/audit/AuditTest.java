@@ -33,11 +33,11 @@ class AuditTest {
         Files.writeString(dir.resolve("audit-" + LocalDate.now().minusDays(40) + ".jsonl"), "{}\n");
         Files.writeString(dir.resolve("audit-" + LocalDate.now().minusDays(3) + ".jsonl"), "{}\n");
         Audit audit = new Audit(dir, 30);
-        audit.ended(gm, "status", new JsonObject(), ua.zentix.almighty.bridge.Dispatch.clipped(new JsonObject(), 4096), new JsonObject(), null, 1_000_000, true, 0);
+        audit.ended(gm, "status", new JsonObject(), ua.zentix.almighty.bridge.Dispatch.clipped(new JsonObject(), 4096), new JsonObject(), null, 1_000_000, true, 0, null);
         JsonObject job = json("{\"id\":12,\"kind\":\"build\",\"state\":\"done\"}");
-        audit.ended(gm, "build", json("{\"ops\":[],\"for\":\"t1\"}"), ua.zentix.almighty.bridge.Dispatch.clipped(json("{\"ops\":[],\"for\":\"t1\"}"), 4096), job, null, 5_000_000, false, 0);
-        audit.ended(gm, "command", json("{\"commands\":[\"stop\"]}"), ua.zentix.almighty.bridge.Dispatch.clipped(json("{\"commands\":[\"stop\"]}"), 4096), null, new RpcException(403, "denied", "stops the server"), 100_000, false, 0);
-        audit.ended(gm, "map", new JsonObject(), ua.zentix.almighty.bridge.Dispatch.clipped(new JsonObject(), 4096), null, new RpcException(423, "paused", "paused"), 100_000, true, 0);
+        audit.ended(gm, "build", json("{\"ops\":[],\"for\":\"t1\"}"), ua.zentix.almighty.bridge.Dispatch.clipped(json("{\"ops\":[],\"for\":\"t1\"}"), 4096), job, null, 5_000_000, false, 0, null);
+        audit.ended(gm, "command", json("{\"commands\":[\"stop\"]}"), ua.zentix.almighty.bridge.Dispatch.clipped(json("{\"commands\":[\"stop\"]}"), 4096), null, new RpcException(403, "denied", "stops the server"), 100_000, false, 0, null);
+        audit.ended(gm, "map", new JsonObject(), ua.zentix.almighty.bridge.Dispatch.clipped(new JsonObject(), 4096), null, new RpcException(423, "paused", "paused"), 100_000, true, 0, null);
         audit.owner("Server", "pause", "all");
         JsonArray recent = audit.recent(10, e -> true);
         assertEquals(List.of("build", "command", "map", "pause"),
@@ -63,7 +63,7 @@ class AuditTest {
         java.util.UUID player = java.util.UUID.randomUUID();
         ua.zentix.almighty.bridge.Caller gm = new ua.zentix.almighty.bridge.Caller(
                 ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "test").withRequester(player);
-        audit.ended(gm, "build", new JsonObject(), "{}", new JsonObject(), null, 1_000_000, false, 0);
+        audit.ended(gm, "build", new JsonObject(), "{}", new JsonObject(), null, 1_000_000, false, 0, null);
         var e = audit.recent(1, x -> true).get(0).getAsJsonObject();
         assertEquals(player.toString(), e.get("requester").getAsString(), e.toString());
     }
@@ -73,7 +73,7 @@ class AuditTest {
         Audit audit = new Audit(null, 30);
         JsonObject big = new JsonObject();
         big.add("code", new JsonPrimitive("x".repeat(ua.zentix.almighty.bridge.Dispatch.MAX_PARAMS_TEXT * 2)));
-        for (int i = 0; i < Audit.KEEP + 20; i++) audit.ended(gm, "script", big, ua.zentix.almighty.bridge.Dispatch.clipped(big, 4096), new JsonObject(), null, 1, false, 0);
+        for (int i = 0; i < Audit.KEEP + 20; i++) audit.ended(gm, "script", big, ua.zentix.almighty.bridge.Dispatch.clipped(big, 4096), new JsonObject(), null, 1, false, 0, null);
         JsonArray all = audit.recent(Audit.KEEP * 2, e -> true);
         assertEquals(Audit.KEEP, all.size());
         assertTrue(all.get(0).getAsJsonObject().get("params").getAsString().length() <= ua.zentix.almighty.bridge.Dispatch.MAX_PARAMS_TEXT + 1);
@@ -101,10 +101,10 @@ class AuditTest {
         com.google.gson.JsonArray none = com.google.gson.JsonParser.parseString("[{\"ok\":false},{\"ok\":false}]").getAsJsonArray();
         com.google.gson.JsonArray some = com.google.gson.JsonParser.parseString("[{\"ok\":false},{\"ok\":true}]").getAsJsonArray();
         com.google.gson.JsonObject fn = com.google.gson.JsonParser.parseString("{\"ok\":false}").getAsJsonObject();
-        audit.ended(c, "command", new com.google.gson.JsonObject(), "{}", none, null, 1, false, 0);
-        audit.ended(c, "command", new com.google.gson.JsonObject(), "{}", some, null, 1, false, 0);
-        audit.ended(c, "function", new com.google.gson.JsonObject(), "{}", fn, null, 1, false, 0);
-        audit.ended(c, "build", new com.google.gson.JsonObject(), "{}", none, null, 1, false, 0);
+        audit.ended(c, "command", new com.google.gson.JsonObject(), "{}", none, null, 1, false, 0, null);
+        audit.ended(c, "command", new com.google.gson.JsonObject(), "{}", some, null, 1, false, 0, null);
+        audit.ended(c, "function", new com.google.gson.JsonObject(), "{}", fn, null, 1, false, 0, null);
+        audit.ended(c, "build", new com.google.gson.JsonObject(), "{}", none, null, 1, false, 0, null);
         com.google.gson.JsonArray r = audit.recent(10, e -> true);
         java.util.List<String> outcomes = new java.util.ArrayList<>();
         for (var e : r) outcomes.add(e.getAsJsonObject().get("outcome").getAsString());

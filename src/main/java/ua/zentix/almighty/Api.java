@@ -15,10 +15,10 @@ import ua.zentix.almighty.bridge.Method;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.building.BuildJob;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.rules.RuleSpec;
 import ua.zentix.almighty.rules.Rules;
 import ua.zentix.almighty.script.Json;
 import ua.zentix.almighty.script.Scripts;
-import ua.zentix.almighty.view.BlockText;
 import ua.zentix.almighty.view.LookView;
 import ua.zentix.almighty.view.View;
 import ua.zentix.almighty.work.Job;
@@ -152,7 +152,7 @@ public final class Api {
         ua.zentix.almighty.clients.ClientMethods.add(gm, m);
         m.put("pending", a -> gm.decisions().pending(a.caller().name(), a.string("id"), a.integer("wait", 0, 0, MAX_WAIT))
                 .thenApply(o -> (JsonElement) o));
-        m.put("blocks", a -> gm.onMain(() -> BlockText.read(Dims.level(server, a), a.ints("from", 3), a.ints("to", 3), a.bool("properties", true))));
+        m.put("blocks", a -> ApiViews.blocks(gm, a));
         m.put("map", a -> {
             // Player markers show where players are: observe.players, else bots only.
             boolean players = seesPlayers(gm, a, "players on a map");
@@ -320,11 +320,11 @@ public final class Api {
                 throw new RpcException(403, "policy", "A rule cannot be made through an admin's approval: rules act for their own creator");
             }
             ua.zentix.almighty.rules.Declarative.Creator creator = creator(gm, a);
-            if (Rules.Keep.of(a.raw()) == Rules.Keep.SERVER) creator = keptForServer(gm, a, creator);
+            if (RuleSpec.Keep.of(a.raw()) == RuleSpec.Keep.SERVER) creator = keptForServer(gm, a, creator);
             boolean owner = creator.agent() == null || gm.gate().role(creator.agent(), creator.player(), creator.mind()) == ua.zentix.almighty.policy.Role.OWNER;
             // Only the owner's rule files are rules from a file (rules/RuleFiles): a call never makes one.
             a.raw().remove("file");
-            Rules.Spec spec = Rules.parse(a, creator, owner, System.currentTimeMillis());
+            RuleSpec spec = RuleSpec.parse(a, creator, owner, System.currentTimeMillis());
             // The owner's line (hard limits): an agent at the owner's level unasked makes no rule with a script.
             if (owner && spec.decl().scripts() && a.caller().agent() != null
                     && gm.effectDecisions().unaskedOwner(gm.gate().rights(a.caller(), a.raw()))) {
@@ -487,13 +487,13 @@ public final class Api {
      * is logged at INFO, a file's by its path and version ({@link #scriptFile} read it).
      */
     private static CompletableFuture<JsonElement> script(GmServer gm, Args a) throws RpcException {
-        if (!GmConfig.SCRIPTS_ENABLED.get()) throw Rules.scriptsOff();
+        if (!GmConfig.SCRIPTS_ENABLED.get()) throw Scripts.disabled();
         // A script by name: the owner's file, run only while its hash matches the owner's approval.
         boolean named = !a.has("code") && a.has("name");
         String scriptName = named ? a.string("name") : null;
         if (named && !scriptName.matches("[a-z0-9_-]{1,40}")) throw RpcException.badRequest("name: lowercase letters, digits, - and _");
         String code = named ? gm.files().scripts().code(scriptName) : a.string("code");
-        if (code.length() > Rules.MAX_SCRIPT) throw RpcException.badRequest("code: at most " + Rules.MAX_SCRIPT / 1024 + " KB");
+        if (code.length() > Scripts.MAX_SCRIPT) throw RpcException.badRequest("code: at most " + Scripts.MAX_SCRIPT / 1024 + " KB");
         int syncMs = a.integer("sync_ms", 50, 1, MAX_SYNC_MS);
         int timeoutS = a.integer("timeout_s", 0, 0, 86_400);
         int wait = waitSeconds(a);
@@ -632,7 +632,7 @@ public final class Api {
      */
     private static void liveScripts(GmServer gm, Args a) throws RpcException {
         Integer cap = null;
-        for (var h : gm.gate().amounts(a.caller().name(), a.caller().requester()).values()) {
+        for (var h : gm.charges().amounts(a.caller().name(), a.caller().requester()).values()) {
             if (h.type().equals("live") && h.counter().equals("live_scripts")) cap = (int) Math.min(Integer.MAX_VALUE, h.n());
         }
         if (cap == null) return;

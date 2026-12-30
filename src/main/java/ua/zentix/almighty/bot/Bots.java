@@ -109,7 +109,7 @@ public final class Bots {
 
     void chargeMinute(String agent) throws RpcException {
         // A row of the rights table's how_much column ([quotas] bot_minutes), charged like every other amount.
-        gm.gate().chargeCounters(agent, null, Map.of("bot_minutes", 1L));
+        gm.charges().chargeCounters(agent, null, Map.of("bot_minutes", 1L));
     }
 
     /** Whether {@code agent} is paused by the owner (its bots get no new programs). */

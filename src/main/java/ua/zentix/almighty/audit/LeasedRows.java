@@ -1,5 +1,6 @@
 package ua.zentix.almighty.audit;
 
+import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import ua.zentix.almighty.GmServer;
@@ -21,13 +22,13 @@ abstract class LeasedRows extends Job {
     protected final ServerLevel level;
     protected final String dim;
     protected final List<BuildJob> blocks;
-    private final List<List<Integer>> pieces;
+    private final List<IntList> pieces;
     private Areas.Lease lease;
     private int piece, row = -1;
     /** The piece's wait for its chunks; null: not begun. */
     private ChunkWait wait;
 
-    LeasedRows(String kind, GmServer gm, ServerLevel level, List<BuildJob> blocks, List<List<Integer>> pieces) {
+    LeasedRows(String kind, GmServer gm, ServerLevel level, List<BuildJob> blocks, List<IntList> pieces) {
         super(kind);
         this.gm = gm;
         this.level = level;
@@ -72,18 +73,18 @@ abstract class LeasedRows extends Job {
                 last();
                 return;
             }
-            List<Integer> now = pieces.get(piece);
+            IntList now = pieces.get(piece);
             if (row < 0) {
                 if (!ready(now)) return;
                 row = now.size();
             }
-            row(now.get(--row));
+            row(now.getInt(--row));
             if (row == 0) next();
         } while (budget.left());
     }
 
     /** Whether the piece can go on: its chunks are there, or were waited for long enough (its rows then find theirs or not). */
-    private boolean ready(List<Integer> rows) {
+    private boolean ready(IntList rows) {
         if (wait == null) wait = new ChunkWait();
         boolean enough = wait.over();
         if (lease == null) {

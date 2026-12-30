@@ -29,6 +29,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.xyz;
+import static ua.zentix.almighty.gametest.GmGameTests.owners;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
  * The world stays consistent when several workers act at once (VISION V22, brief X3): two players' builds in one place
@@ -42,22 +46,6 @@ public final class GmConsistencyGameTests {
     private GmConsistencyGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
-        }
-        throw new GameTestAssertException("no /gm event");
-    }
 
     private static BlockPos abs(GameTestHelper h, int x, int y, int z) {
         return h.absolutePos(new BlockPos(x, y, z));
@@ -74,16 +62,6 @@ public final class GmConsistencyGameTests {
             for (int cz = (Math.min(a.getZ(), b.getZ()) >> 4) - 1; cz <= (Math.max(a.getZ(), b.getZ()) >> 4) + 1; cz++) {
                 h.getLevel().getChunk(cx, cz);
             }
-        }
-    }
-
-    private static Policy owners(UUID... ids) {
-        StringBuilder s = new StringBuilder("preset = \"private\"\nidentity = \"proxy\"\nowners = [");
-        for (int i = 0; i < ids.length; i++) s.append(i > 0 ? ", " : "").append('"').append(ids[i]).append('"');
-        try {
-            return Policy.parse(s.append("]").toString());
-        } catch (Policy.Invalid e) {
-            throw new GameTestAssertException("policy: " + e.getMessage());
         }
     }
 
@@ -416,10 +394,6 @@ public final class GmConsistencyGameTests {
             h.getLevel().getServer().getPlayerList().remove(alex);
         }
         h.succeed();
-    }
-
-    private static String xyz(BlockPos p) {
-        return p.getX() + " " + p.getY() + " " + p.getZ();
     }
 
     /**

@@ -40,7 +40,11 @@ class FileOwnershipTest {
         changes = new DocumentChanges(journal, root.resolve("a/changes"), Runnable::run, () -> true);
         DocumentStore.listen(changes);
     }
-    @AfterEach void off() { DocumentStore.listen(null); }
+    @AfterEach void off() {
+        DocumentStore.listen(null);
+        // The folder goes with the test: nothing may still be written there.
+        journal.written();
+    }
 
     FileTree tree() { return new FileTree(root.resolve("config"), root.resolve("a"), "world").maxFiles(() -> 5000); }
 

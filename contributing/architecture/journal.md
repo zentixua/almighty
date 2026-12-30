@@ -95,15 +95,22 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   popping off), bots' work, players' state other than slots.
 
 - `audit/Journal` (step 8): every call with effects opens a change (`Dispatch.Around`); what its operations record on
-  the server thread (world calls via `GmServer.onMain`, and its jobs, which retain the change) is appended to
-  `<world>/almighty/changes/<id>.bin` (header, block-state palette, position, state before and after, block entity
-  data before; the record types and the index lines are encoded in `audit/JournalFiles`), flushed every tick and after each turn between ticks (`flushRecords`: before a tick can save the blocks), so a crash
-  mid-build leaves an undoable change (`index.json`, rebuilt from file headers after a crash: `interrupted`). Kept by age and bytes (E3.7, owner settings `journal.max_days` 30 and
-  `journal.max_mb` 256: change files plus index entries; a safety cap of 20 000 changes, since restore lists, summon
-  caps and `status` walk the index on the server thread, so one busy rule's minute changes keep about 14 days, not 17 h), oldest dropped first and counted (`status.gm.journal`: `bytes`, `max_bytes`, `oldest`,
+  the server thread (world calls via `GmServer.onMain`, and its jobs, which retain the change) goes into
+  `<world>/almighty/changes/<id>.bin` (block-state palette, position, state before and after, block entity
+  data before, about 12 bytes for a plain block; the record types: `audit/JournalFiles`). It is encoded in memory and handed to the
+  journal's own thread every tick and after each turn between ticks (`flushRecords`: before a tick can save the blocks), so
+  the server thread never waits for the disk and a crash mid-build leaves an undoable change. That thread
+  (`audit/JournalStore`) does every write of the folder in the order it was handed over; only a disk that stalls while the
+  world's own writes go through could lose a crash's last moment. The index (`index.jsonl`) is appended to: one line when a change
+  first records past a tick, one when it ends, one for each later mark, the last line of a change counts; it is put back to one line for each change at
+  the start, and after 80 000 lines. A change is in the index before its records are in its file, so at the start a change that was open is
+  `interrupted` with what it holds, and a file no change names is deleted (`JournalRecoveryTest`). A change that recorded nothing but is
+  kept (documents) has no `.bin`; with the change its `<id>.files.json` goes too. Kept by age and bytes (E3.7, owner settings `journal.max_days` 30 and
+  `journal.max_mb` 256: change files plus index entries; a safety cap of 20 000 changes, since restore lists walk the index
+  on the server thread and it is in memory, so one busy rule's minute changes keep about 14 days, not 17 h), oldest dropped first and counted (`status.gm.journal`: `bytes`, `max_bytes`, `oldest`,
   `dropped_by_age`, `dropped_by_size`, `dropped_by_count`; an INFO line at most hourly; age also pruned once a minute on a quiet server;
   `JournalBoundsTest`); the newest change and the one ending are never dropped: one
-  that alone outgrows half the byte bound or 2 million positions stops recording and is kept `truncated`, a change whose file write fails is kept `failed` (both
+  that alone outgrows half the byte bound or 2 million positions stops recording and is kept `truncated`, a change whose file write fails is kept `failed` (known a moment after the write, so a call may have answered before; both
   `undo: partial` in the index and `changes`, `undo_partial` in the call's result and its jobs, "not fully undoable" on
   the receipt; `status.gm.journal` gives the pressure; E0.11, `DispatchTest.aPartlyRecordedChangeIsSaidInTheResult`,
   `GmJournalGameTests.anOversizedChangeIsKeptTruncatedAndAFailedOneMarked`). `undo {change}` /
@@ -130,7 +137,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   a block a recorded command's knock-on update breaks inside its box drops nothing, `CommandRecord.restores`, so
   putting it back duplicates nothing). Players and summons (F6): around an item command (`ITEMS` above) the players it targets
   are copied before and after (`audit/PlayerSnapshot`, about 8 µs per player), and an undo records its own slot
-  changes the same way (`Undo.revertOthers`, so a redo gives them back); only inventory slots are copied (the GM
+  changes the same way (`Revert.others`, so a redo gives them back); only inventory slots are copied (the GM
   gives and takes items; nothing else about a player is its to put back), what changed is one delta record per
   player, and the index lists `players`. A player's
   effects, experience, game mode and place are not recorded: `teleport`, `spreadplayers`, `rotate`, `ride`, `effect`,
@@ -152,7 +159,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   reading the change's file (`Journal.summonedFor`); a player's click that changes it takes it off the list. The entity's tags
   prove nothing there, since a command can write, remove or fill them up; nor does a UUID the command's NBT chose, or a
   passenger's, so those are not listed. Undo
-  (`Undo.revertOthers`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged
+  (`Revert.others`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged
   entities nobody changed (`Fingerprints.changed`, #575; `missing`, `kept` for the rest) and
   restores players as one plan per change (`PlayerSnapshot.restore`): a slot goes back only where it still holds
   what the change left (more of the same item keeps the later count, `slotBack`), and what the change took comes
@@ -274,7 +281,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   nothing, entity holds deferred; boxes known only without a moving `execute`), held
   one hold per box (never their hull; at most 256 per change) and never dropped while their change is open, meeting
   another owner's hold (G13: below the owner, a script's or rule's command whose parsed box meets one does not run,
-  `CommandRunner.HoldCheck`, decided before it writes; a script call's result says `busy` with its change; a GM bot's
+  `CommandRunner.run` (`Consistency.heldAgainst`), decided before it writes; a script call's result says `busy` with its change; a GM bot's
   break or placement there is refused at the world event, `Consistency.heldAgainst`; a script's own Java writes are
   neither recorded nor held; `GmConsistencyGameTests.scriptsAndBotsMeetHoldsToo`) are refused 409 `busy` with `holder` (player, agent, mind, what, where, change, `running`/`free_in_seconds`; never the agent's
   summary, V23) and write nothing. Owner (`Holds.owner`) = the mind (`Caller.principal`; a change's or a bot

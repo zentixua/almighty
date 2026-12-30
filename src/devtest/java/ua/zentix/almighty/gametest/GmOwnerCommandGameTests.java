@@ -3,7 +3,6 @@ package ua.zentix.almighty.gametest;
 import com.mojang.brigadier.tree.CommandNode;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,6 +21,7 @@ import java.util.UUID;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * Who may run {@code /almighty}'s owner subcommands, through the server's own command path (typed, {@code execute},
@@ -41,10 +41,6 @@ public final class GmOwnerCommandGameTests {
             "script approve oc", "script revoke oc", "script list", "policy undo", "revoke gm", "export", "import oc.zip", "grants", "grants clear others.harm",
             "approve 0000", "approve 0000 oc-agent", "approve 0000 oc-agent owner", "approve 0000 oc-agent owner oc-mallory",
             "voice key elevenlabs 0123456789abcdef0123456789abcdef", "voice key clear");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     /** Runs {@code command} as the server runs a typed one; whether the command itself was executed (its result aside). */
     private static boolean ran(CommandSourceStack source, String command) {

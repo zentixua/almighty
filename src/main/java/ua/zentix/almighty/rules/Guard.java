@@ -5,14 +5,14 @@ import com.google.gson.JsonObject;
 import ua.zentix.almighty.bridge.RpcException;
 
 /**
- * What a declarative rule's creator may do, asked again at every fire (plan 4.12), so a rule stops working when its
+ * What a declarative rule's creator may do, asked again at every fire, so a rule stops working when its
  * creator loses the right; and what its actions do in the world. Implemented by {@code RuleActions} over the gate,
  * zones, claims, the streams, the minds and the file tree; the default (no server: unit tests) allows everything and
  * does nothing.
  */
 public interface Guard {
     /**
-     * A refusal from {@link #command} whose details carry this key (true) is about the creator's rights (E1.2: a kind or
+     * A refusal from {@link #command} whose details carry this key (true) is about the creator's rights (a kind or
      * level they no longer hold): the rule turns off at that fire, as when they lose {@code almighty.rules}.
      */
     String TURNS_OFF = "turns_off";
@@ -75,11 +75,11 @@ public interface Guard {
     }
 
     /**
-     * Hand the event to mind {@code mind} (C4): a person's own line when {@code line} is the line this rule claimed
+     * Hand the event to mind {@code mind}: a person's own line when {@code line} is the line this rule claimed
      * (origin human, with the person's ticket), else a note (origin note) carrying {@code note} and the event's fields.
      * Returns the delivery id. A refusal names, in {@link #NOBODY}, why nobody took a claimed line.
      */
-    default String deliver(Declarative.Creator c, String rule, String mind, String note, JsonObject fields, Rules.Line line) throws RpcException {
+    default String deliver(Declarative.Creator c, String rule, String mind, String note, JsonObject fields, LineClaims.Line line) throws RpcException {
         return null;
     }
 
@@ -92,7 +92,7 @@ public interface Guard {
     default void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {}
 
     /**
-     * Whether the creator may read this stream event (C3's {@code events} reader, for a rule): a person's line or what
+     * Whether the creator may read this stream event (as {@code events} shows it): a person's line or what
      * they were shown only their own or with {@code observe.lines}, a mind's inbox only that mind's, a file's change only
      * a reader's; {@code claim}: the rule claims it, which a person's lines grant also covers. The default reads
      * everything (no server).
@@ -102,7 +102,7 @@ public interface Guard {
     }
 
     /**
-     * Runs one fire of rule {@code rule} recording into that rule's journal change (E3.5: a script rule's writes are
+     * Runs one fire of rule {@code rule} recording into that rule's journal change (a script rule's writes are
      * undoable as a declarative rule's commands are; one change per creator and rule, open up to a minute). The
      * default records nothing (no server: unit tests).
      */
@@ -111,7 +111,7 @@ public interface Guard {
     }
 
     /**
-     * A rule canceled an event (G22, principle 7): the player it stopped is told, saying which rule and whose.
+     * A rule canceled an event: the player it stopped is told, saying which rule and whose.
      * {@code instead}: the rule then ran a command or script of its own in its place, so what happened is its doing (#774:
      * an item's rule), not a refusal. The default tells nobody (no server: unit tests).
      */

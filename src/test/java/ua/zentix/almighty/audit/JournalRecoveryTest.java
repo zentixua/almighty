@@ -4,36 +4,134 @@ import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.DataOutputStream;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * A crash before the journal's index was ever saved (the world's first changes, still running) leaves change files
- * only: a journal opened on the directory lists them as interrupted, so they stay undoable (plan 4.9).
- */
+/** What a crash leaves in the journal's folder: a journal opened on it, without the old one having stopped. */
 class JournalRecoveryTest {
+    /** contributing/architecture/journal.md: a change still running is listed as interrupted, with what it had recorded. */
     @Test
-    void changeFilesWithoutAnIndexAreListedAsInterrupted(@TempDir Path dir) throws Exception {
-        JsonObject head = new JsonObject();
-        head.addProperty("id", 2);
-        head.addProperty("agent", "gm");
-        head.addProperty("method", "build");
-        head.addProperty("time", 1L);
-        try (DataOutputStream out = new DataOutputStream(Files.newOutputStream(dir.resolve("2.bin")))) {
-            out.writeByte(4);
-            out.writeUTF(head.toString());
+    void aRunningChangeIsListedAsInterrupted(@TempDir Path dir) throws Exception {
+        Journal j = new Journal(dir);
+        Journal.Change c = j.begin("gm", "build", null, "agent:gm");
+        c.global("time", "1", List.of("time set 0"));
+        j.flush();
+        c.global("time", "2", List.of("time set 1"));
+        j.written();
+        Journal after = new Journal(dir);
+        JsonObject meta = after.describe(c.id);
+        assertNotNull(meta, "the change was not listed");
+        assertTrue(meta.has("interrupted") && !meta.has("open"), meta.toString());
+        assertEquals("agent:gm", meta.get("scope").getAsString());
+        assertTrue(after.pressure().get("bytes").getAsLong() > 0, "its file counts");
+        assertEquals(1, after.read(c.id, t -> null).globals().size(), "what the last tick's end handed over");
+        assertEquals(c.id + 1, after.begin("gm", "build", null).id, "its id is not given out again");
+    }
+
+    /** A line or a record the crash cut, and a file no change names: the rest is read, the file goes. */
+    @Test
+    void whatTheCrashCutIsLeftOut(@TempDir Path dir) throws Exception {
+        Journal j = new Journal(dir);
+        Journal.Change c = j.begin("gm", "command", null);
+        c.global("time", "1", List.of("time set 0"));
+        c.release();
+        j.written();
+        Files.write(dir.resolve(c.id + ".bin"), new byte[] {9, 0, 0}, StandardOpenOption.APPEND);
+        Files.writeString(dir.resolve("index.jsonl"), "{\"id\":2,\"agent\":\"g", StandardOpenOption.APPEND);
+        Files.writeString(dir.resolve("2.bin"), "x");
+        Files.writeString(dir.resolve("2" + Journal.DOCUMENTS), "[]");
+        for (int start = 0; start < 2; start++) {
+            Journal after = new Journal(dir);
+            assertEquals(1, after.list(10).size());
+            assertEquals(1, after.read(c.id, t -> null).globals().size());
+            assertFalse(Files.exists(dir.resolve("2.bin")) || Files.exists(dir.resolve("2" + Journal.DOCUMENTS)));
         }
-        Journal journal = new Journal(dir);
-        JsonObject meta = journal.describe(2);
-        assertNotNull(meta, "the change file was not listed without an index");
-        assertTrue(meta.has("interrupted"), meta.toString());
-        assertEquals("build", meta.get("method").getAsString());
-        // The next change does not reuse its id.
-        assertEquals(3, journal.begin("gm", "build", null).id);
+    }
+
+    /** A record cut inside its saved data, where vanilla's own reader throws: what stands before it is undoable. */
+    @Test
+    void aRecordCutInItsDataIsLeftOut(@TempDir Path dir) throws Exception {
+        // Vanilla's error names the version.
+        net.minecraft.SharedConstants.tryDetectVersion();
+        Journal j = new Journal(dir);
+        Journal.Change c = j.begin("gm", "command", null);
+        c.global("time", "1", List.of("time set 0"));
+        var tag = new net.minecraft.nbt.CompoundTag();
+        tag.putString("a", "text");
+        tag.putIntArray("b", new int[] {1, 2, 3});
+        c.beforeEdit("minecraft:overworld", net.minecraft.core.BlockPos.ZERO, tag);
+        c.release();
+        j.written();
+        byte[] whole = Files.readAllBytes(dir.resolve(c.id + ".bin"));
+        for (int cut = 1; cut < 30; cut++) {
+            Files.write(dir.resolve(c.id + ".bin"), java.util.Arrays.copyOf(whole, whole.length - cut));
+            assertEquals(1, j.read(c.id, t -> null).globals().size(), "cut by " + cut);
+        }
+    }
+
+    /** A disk that refuses the index for a while: nothing of it is lost once it takes writes again. */
+    @Test
+    void indexLinesTheDiskRefusedAreWrittenLater(@TempDir Path dir) throws IOException {
+        Journal j = new Journal(dir);
+        Files.createDirectories(dir.resolve("index.jsonl"));
+        for (int i = 0; i < 2; i++) {
+            Journal.Change c = j.begin("gm", "command", null);
+            c.global("time", "1", List.of("time set 0"));
+            c.release();
+        }
+        j.undone(1, 2);
+        j.written();
+        Files.delete(dir.resolve("index.jsonl"));
+        j.written();
+        Journal after = new Journal(dir);
+        assertEquals(2, after.list(10).size());
+        assertEquals(2, after.describe(1).get("undone_by").getAsLong());
+        assertEquals(1, after.read(2, t -> null).globals().size());
+    }
+
+    /** The index is appended to; of a change written many times one line is left when it is opened, of a dropped one none. */
+    @Test
+    void theIndexKeepsOneLineForEachChange(@TempDir Path dir) throws IOException {
+        Journal j = new Journal(dir);
+        for (int i = 0; i < 3; i++) {
+            Journal.Change c = j.begin("gm", "file", null);
+            c.keep();
+            c.release();
+        }
+        j.undone(1, 3);
+        Journal.Change nothing = j.begin("gm", "command", null);
+        nothing.release();
+        j.written();
+        assertEquals(4, Files.readAllLines(dir.resolve("index.jsonl")).size(), "three ends and one undo; a call that wrote nothing leaves nothing");
+        Journal after = new Journal(dir);
+        assertEquals(3, Files.readAllLines(dir.resolve("index.jsonl")).size());
+        assertEquals(3, after.describe(1).get("undone_by").getAsLong());
+        assertNull(after.describe(nothing.id));
+        assertTrue(after.read(2, t -> null).empty(), "kept without a record: it has no file, and holds nothing");
+        assertFalse(Files.exists(dir.resolve("2.bin")));
+    }
+
+    /** A disk that takes no records: said in the change's entry, though it had ended by then. */
+    @Test
+    void aFileThatCannotBeWrittenIsSaid(@TempDir Path dir) throws IOException {
+        Journal j = new Journal(dir);
+        Journal.Change c = j.begin("gm", "command", null);
+        Files.createDirectories(dir.resolve(c.id + ".bin"));
+        c.global("time", "1", List.of("time set 0"));
+        c.release();
+        j.written();
+        assertEquals("failed", c.partial());
+        JsonObject meta = j.describe(c.id);
+        assertTrue(meta.has("failed") && meta.get("undo").getAsString().equals("partial"), meta.toString());
+        assertEquals(1, j.pressure().get("partial").getAsLong());
     }
 }

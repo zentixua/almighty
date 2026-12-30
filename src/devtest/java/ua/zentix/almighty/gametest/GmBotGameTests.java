@@ -55,12 +55,9 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
-import ua.zentix.almighty.Api;
-import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.bot.Bot;
 import ua.zentix.almighty.bot.BotPlayer;
 import ua.zentix.almighty.bot.Bots;
-import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.script.ScriptApi;
@@ -76,9 +73,7 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static ua.zentix.almighty.gametest.GmGameTests.call;
@@ -86,6 +81,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.now;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.settled;
 
 /**
  * GM bots in the world: login, walking, mining and building, chest, chat and whisper, death and respawn,
@@ -1346,20 +1342,6 @@ public final class GmBotGameTests {
             return ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(base64)));
         } catch (IOException e) {
             throw new GameTestAssertException("cannot read PNG: " + e);
-        }
-    }
-
-    /** Snapshot response tail is appended off the server thread (PNG): await it here by wall-clock time. */
-    private static JsonObject settled(CompletableFuture<JsonElement> f) {
-        try {
-            return f.get(30, TimeUnit.SECONDS).getAsJsonObject();
-        } catch (TimeoutException e) {
-            throw new GameTestAssertException("no response 30 s after job completion");
-        } catch (ExecutionException e) {
-            throw new GameTestAssertException("call failed: " + e.getCause());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new GameTestAssertException("response wait interrupted");
         }
     }
 

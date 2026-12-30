@@ -1,5 +1,5 @@
 // The mod's bridge: `POST /rpc {method, params}` with the host agent's bearer token. Every call goes through the
-// mod's `Dispatch.invoke` like any agent's; the host protocol methods answer only the host agent (C5).
+// mod's `Dispatch.invoke` like any agent's; the host protocol methods answer only the host agent.
 import type { EgressCount, HostApi, LimitReason, MindInfo, PollResult, Task } from './protocol.js';
 
 export class BridgeError extends Error {

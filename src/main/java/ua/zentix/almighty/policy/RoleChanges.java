@@ -1,17 +1,27 @@
 package ua.zentix.almighty.policy;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.audit.Journal;
+import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.effect.Effect;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
 
 /**
- * The {@code role} and {@code grant} methods (plan 4.10, E2.14): a player's role or a time-bound row of the rights table,
+ * The {@code role} and {@code grant} methods: a player's role or a time-bound row of the rights table,
  * applied at once or proposed to the owner by origin. The pure parts (ends, whether a change grants) are {@link RoleCalls}.
  */
 public final class RoleChanges {
@@ -23,87 +33,84 @@ public final class RoleChanges {
     }
 
     /**
-     * {@code role {player, role, duration? | until?}} (plan 4.10, O17): give a player a role of the ladder (or
+     * {@code role {player, role, duration? | until?}}: give a player a role of the ladder (or
      * {@code clear}) in {@code config/almighty/roles.json}, as {@code /almighty role} does. Friction follows origin:
      * in-process (the console) as the owner; for a request, with that player's rights (admins and owners only, and
      * only roles below their own); the agent's own initiative applies at once only when it restricts (owners online
      * are told), and a grant waits for the owner's approval (a holder of {@code almighty.policy.approve}). Server thread.
      */
-    public JsonObject role(ua.zentix.almighty.bridge.Args a, com.mojang.authlib.GameProfile looked) throws RpcException {
+    public JsonObject role(Args a, GameProfile looked) throws RpcException {
         String name = a.string("player");
-        String roleName = a.string("role").toLowerCase(java.util.Locale.ROOT);
-        ua.zentix.almighty.policy.Role role = roleName.equals("clear") ? null : ua.zentix.almighty.policy.Role.parse(roleName);
+        String roleName = a.string("role").toLowerCase(Locale.ROOT);
+        Role role = roleName.equals("clear") ? null : Role.parse(roleName);
         if (role == null && !roleName.equals("clear")) throw RpcException.badRequest("role: guest, member, builder, admin, or clear");
         // Before whose request it is: no right gives this one, so nobody is named as the one who can allow it.
-        if (role == ua.zentix.almighty.policy.Role.OWNER) {
-            throw RpcException.hard(ua.zentix.almighty.policy.Roles.OWNER_WAY).detail("plain", new com.google.gson.JsonPrimitive(ua.zentix.almighty.policy.Roles.OWNER_WAY));
+        if (role == Role.OWNER) {
+            throw RpcException.hard(Roles.OWNER_WAY).detail("plain", new JsonPrimitive(Roles.OWNER_WAY));
         }
         if (a.has("duration") && a.has("until")) throw RpcException.badRequest("duration or until, not both");
-        long until = RoleCalls.end(a, gm.policies().current().timezone(), java.time.Instant.now());
-        com.mojang.authlib.GameProfile profile = gm.person(name);
+        long until = RoleCalls.end(a, gm.policies().current().timezone(), Instant.now());
+        GameProfile profile = gm.person(name);
         // The cache lookup which may ask Mojang ran on the bridge thread: `looked`. A login mod's players are none of it.
         if (profile == null && Logins.check() == Logins.Check.NONE) profile = looked;
         if (profile == null) throw RpcException.notFound(gm.nobody(name));
-        java.util.UUID id = Mc.id(profile);
-        ua.zentix.almighty.policy.Roles.Grant before = gm.roles().grant(id);
-        ua.zentix.almighty.policy.Role granter;
+        UUID id = Mc.id(profile);
+        Roles.Grant before = gm.roles().grant(id);
+        Role granter;
         String by;
-        Confirmations.Pending approved = Confirmations.running();
-        boolean ownerApproved = approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.method.equals("role")
-                && approved.node == ua.zentix.almighty.policy.Node.POLICY_APPROVE && approved.decider != null;
+        Confirmations.Pending approved = approval("role");
+        boolean ownerApproved = approved != null;
         // An approval is bound to the player it was shown for, not to whoever holds that name now.
         if (ownerApproved && (!a.raw().has(ROLE_PLAYER) || !a.raw().get(ROLE_PLAYER).getAsString().equals(id.toString()))) {
             throw RpcException.conflict(name + " is not the player this was proposed for: not applied");
         }
         if (ownerApproved) {
-            // G128: an approval gives what its decider could give themself, never more (an admin holding a delegated
+            // An approval gives what its decider could give themself, never more (an admin holding a delegated
             // almighty.policy.approve gives roles below their own, bound by their own grant's end).
             granter = Nodes.role(approved.decider);
             by = approved.deciderName + " (approved)";
         } else if (a.caller().agent() == null) {
-            granter = ua.zentix.almighty.policy.Role.OWNER;
+            granter = Role.OWNER;
             by = a.caller().name();
         } else if (a.caller().requester() != null) {
             Gate.Rights r = gm.gate().rights(a.caller(), a.raw());
             granter = r.effective();
             by = r.ticket().name() + " via " + a.caller().name();
-            if (!ua.zentix.almighty.policy.RoleCalls.givesRoles(granter)) {
+            if (!RoleCalls.givesRoles(granter)) {
                 RpcException e = new RpcException(403, "policy", "Only admins and owners give roles");
-                gm.gate().asks().notYours(e, r, "give roles", ua.zentix.almighty.policy.Role.ADMIN);
+                gm.gate().asks().notYours(e, r, "give roles", Role.ADMIN);
                 throw e;
             }
         } else {
             by = a.caller().name() + " (on its own)";
-            if (ua.zentix.almighty.policy.RoleCalls.grants(before, role, until)) {
+            if (RoleCalls.grants(before, role, until)) {
                 // A grant on the agent's own initiative: one owner's approval, as for a granting policy edit.
                 String text = "role: the agent proposes " + Mc.name(profile) + " → " + roleName
-                        + (until == 0 ? "" : " until " + java.time.Instant.ofEpochMilli(until).atZone(gm.policies().current().timezone())
-                        .toLocalDateTime().withSecond(0).withNano(0));
+                        + (until == 0 ? "" : " until " + minute(until));
                 JsonObject proposal = a.raw().deepCopy();
                 proposal.addProperty(ROLE_PLAYER, id.toString());
                 Confirmations.Pending pending = gm.decisions().confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "role", proposal,
-                        null, ua.zentix.almighty.policy.Node.POLICY_APPROVE, null, "the agent", text);
-                // G128 (principle 3): whoever approves it holds a role above both the one given and the one replaced.
-                ua.zentix.almighty.policy.Role reach = role == null ? ua.zentix.almighty.policy.Role.GUEST : role;
+                        null, Node.POLICY_APPROVE, null, "the agent", text);
+                // Whoever approves it holds a role above both the one given and the one replaced.
+                Role reach = role == null ? Role.GUEST : role;
                 if (before != null && before.role().compareTo(reach) > 0) reach = before.role();
-                pending.needed = ua.zentix.almighty.policy.Role.values()[Math.min(reach.ordinal() + 1, ua.zentix.almighty.policy.Role.OWNER.ordinal())];
+                pending.needed = Role.values()[Math.min(reach.ordinal() + 1, Role.OWNER.ordinal())];
                 if (pending.count() == 1) gm.decisions().prompt(pending);
                 throw Confirmations.waiting(pending, "the owner (it grants a role)");
             }
-            granter = ua.zentix.almighty.policy.Role.OWNER;
+            granter = Role.OWNER;
         }
         String why = gm.roles().setUntil(id, Mc.name(profile), role, until, granter,
-                ownerApproved ? ua.zentix.almighty.policy.Roles.boundBy(approved.decider, granter)
-                        : a.caller().agent() != null ? ua.zentix.almighty.policy.Roles.boundBy(a.caller().requester(), granter) : null, by);
+                ownerApproved ? Roles.boundBy(approved.decider, granter)
+                        : a.caller().agent() != null ? Roles.boundBy(a.caller().requester(), granter) : null, by);
         if (why != null) throw new RpcException(403, "policy", why);
         Nodes.refresh(gm.server());
-        // G52: a grant on a ticket applies at once (an owner or admin asked), and the requester gets the server's own
+        // A grant on a ticket applies at once (an owner or admin asked), and the requester gets the server's own
         // rendering of it with [Undo], as grant's receipt: the GM's reading of their words, which others' text could steer.
         if (a.caller().agent() != null && a.caller().requester() != null && !ownerApproved
-                && ua.zentix.almighty.policy.RoleCalls.grants(before, role, until)) {
+                && RoleCalls.grants(before, role, until)) {
             String words = "the " + roleName + " role for " + Mc.name(profile) + (until == 0 ? ", always" : ", until "
-                    + java.time.Instant.ofEpochMilli(until).atZone(gm.policies().current().timezone()).toLocalDateTime().withSecond(0).withNano(0)
-                    .toString().replace('T', ' '));
+                    + minute(until).toString().replace('T', ' '));
             gm.decisions().grantReceipt(List.of(a.caller().requester()), words, by);
         }
         if (a.caller().agent() != null && a.caller().requester() == null && !ownerApproved) {
@@ -114,12 +121,12 @@ public final class RoleChanges {
         out.addProperty("player", Mc.name(profile));
         out.addProperty("uuid", id.toString());
         out.addProperty("role", roleName);
-        if (until != 0) out.addProperty("until", java.time.Instant.ofEpochMilli(until).atZone(gm.policies().current().timezone()).toOffsetDateTime().toString());
+        if (until != 0) out.addProperty("until", at(until).toOffsetDateTime().toString());
         JsonObject undo = new JsonObject();
         undo.addProperty("player", Mc.name(profile));
         undo.addProperty("role", before == null ? "clear" : before.role().id());
         if (before != null && before.until() != 0) {
-            out.addProperty("previous_until", java.time.Instant.ofEpochMilli(before.until()).atZone(gm.policies().current().timezone()).toOffsetDateTime().toString());
+            out.addProperty("previous_until", at(before.until()).toOffsetDateTime().toString());
         }
         out.addProperty("previous", before == null ? "none" : before.role().id());
         out.add("undo", undo);
@@ -127,39 +134,38 @@ public final class RoleChanges {
     }
 
     /**
-     * {@code grant {kind, role, until? ("HH:MM" | "tonight") | duration? | always?}} (E2.14, L4 "words never grant
+     * {@code grant {kind, role, until? ("HH:MM" | "tonight") | duration? | always?}} ("words never grant
      * rights"): the agent proposes a time-bound row of the rights table from the owner's words ("members may use
      * explosives tonight"), stored in {@code kind-grants.json} beside the owner's clicked grants. {@code kind} is an
-     * effect kind or a method node; never one of {@link ua.zentix.almighty.policy.Roles#NEVER_GRANTED}, never to guests
+     * effect kind or a method node; never one of {@link Roles#NEVER_GRANTED}, never to guests
      * or owners. Origin friction: from the console, an in-process call or the owner's own request it applies at once,
      * and the owner always gets a server-rendered receipt of the row with [Undo] (the row is the GM's reading of the
      * words, which others' text in its context could steer); from any other origin it waits for the owner's click on a
      * server-rendered summary ({@code almighty.policy.approve}). Server thread.
      */
-    public JsonObject grant(ua.zentix.almighty.bridge.Args a) throws RpcException {
+    public JsonObject grant(Args a) throws RpcException {
         String kind = a.string("kind");
-        ua.zentix.almighty.policy.Role role = ua.zentix.almighty.policy.Role.parse(a.string("role").toLowerCase(java.util.Locale.ROOT));
-        if (role == null || role == ua.zentix.almighty.policy.Role.GUEST || role == ua.zentix.almighty.policy.Role.OWNER) {
+        Role role = Role.parse(a.string("role").toLowerCase(Locale.ROOT));
+        if (role == null || role == Role.GUEST || role == Role.OWNER) {
             throw RpcException.badRequest("role: member, builder or admin (that role and up)");
         }
-        ua.zentix.almighty.policy.Node node = null;
-        if (!ua.zentix.almighty.policy.Profiles.KINDS.contains(kind)) {
-            node = ua.zentix.almighty.policy.Nodes.node(ua.zentix.almighty.policy.rights.RightsCompiler.NODE + kind);
-            if (node == null) throw RpcException.badRequest("kind: an effect kind (" + String.join(", ", ua.zentix.almighty.policy.Profiles.KINDS)
+        Node node = null;
+        if (!Profiles.KINDS.contains(kind)) {
+            node = Node.byId(kind);
+            if (node == null) throw RpcException.badRequest("kind: an effect kind (" + String.join(", ", Profiles.KINDS)
                     + ") or a method node such as bots.admin");
         }
         int given = (a.has("until") ? 1 : 0) + (a.has("duration") ? 1 : 0) + (a.bool("always", false) ? 1 : 0);
         if (given != 1) throw RpcException.badRequest("one of until (\"HH:MM\" or \"tonight\"), duration (30m, 3h, 2d) or always: true");
-        java.time.ZoneId zone = gm.policies().current().timezone();
-        long until = RoleCalls.end(a, zone, java.time.Instant.now());
-        Confirmations.Pending approved = Confirmations.running();
-        boolean ownerApproved = approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.method.equals("grant")
-                && approved.node == ua.zentix.almighty.policy.Node.POLICY_APPROVE && approved.decider != null;
+        ZoneId zone = gm.policies().current().timezone();
+        long until = RoleCalls.end(a, zone, Instant.now());
+        Confirmations.Pending approved = approval("grant");
+        boolean ownerApproved = approved != null;
         // The end the owner was shown, fixed when it was proposed (server-set; never from the agent's own call).
-        if (ownerApproved && a.raw().get(GRANT_UNTIL) instanceof com.google.gson.JsonPrimitive u) until = u.getAsLong();
-        String words = (node == null ? ua.zentix.almighty.policy.effect.Effect.words(kind) + " (" + kind + ")" : node.description() + " (" + node.key() + ")")
+        if (ownerApproved && a.raw().get(GRANT_UNTIL) instanceof JsonPrimitive u) until = u.getAsLong();
+        String words = (node == null ? Effect.words(kind) + " (" + kind + ")" : node.description() + " (" + node.key() + ")")
                 + " for " + role.id() + "s and up, " + (until == 0 ? "always" : "until "
-                + java.time.Instant.ofEpochMilli(until).atZone(zone).toLocalDateTime().withSecond(0).withNano(0).toString().replace('T', ' '));
+                + minute(until).toString().replace('T', ' '));
         boolean ownersRequest = a.caller().requester() != null
                 && gm.gate().rights(a.caller(), a.raw()).owner();
         String by;
@@ -171,9 +177,9 @@ public final class RoleChanges {
             JsonObject proposal = a.raw().deepCopy();
             proposal.addProperty(GRANT_UNTIL, until);
             Confirmations.Pending pending = gm.decisions().confirmations().ask(Confirmations.Kind.ADMIN, a.caller(), "grant", proposal,
-                    null, ua.zentix.almighty.policy.Node.POLICY_APPROVE, null, "the agent", "grant: the agent proposes " + words);
-            // G128: a right lifted for a role is the owner's table: only an owner approves it.
-            pending.needed = ua.zentix.almighty.policy.Role.OWNER;
+                    null, Node.POLICY_APPROVE, null, "the agent", "grant: the agent proposes " + words);
+            // A right lifted for a role is the owner's table: only an owner approves it.
+            pending.needed = Role.OWNER;
             if (pending.count() == 1) gm.decisions().prompt(pending);
             throw Confirmations.waiting(pending, "the owner (it grants a right)");
         }
@@ -187,10 +193,25 @@ public final class RoleChanges {
         JsonObject out = new JsonObject();
         out.addProperty("kind", kind);
         out.addProperty("role", role.id());
-        if (until != 0) out.addProperty("until", java.time.Instant.ofEpochMilli(until).atZone(zone).toOffsetDateTime().toString());
+        if (until != 0) out.addProperty("until", at(until).toOffsetDateTime().toString());
         out.addProperty("receipt", words);
         if (change != null) out.addProperty("change", change.id);
         return out;
+    }
+
+    /** The proposal of {@code method} whose approval by an owner (a holder of {@code almighty.policy.approve}) runs now, or null. */
+    private static Confirmations.Pending approval(String method) {
+        Confirmations.Pending p = Confirmations.running();
+        return p != null && p.kind == Confirmations.Kind.ADMIN && p.method.equals(method) && p.node == Node.POLICY_APPROVE && p.decider != null ? p : null;
+    }
+
+    private ZonedDateTime at(long millis) {
+        return Instant.ofEpochMilli(millis).atZone(gm.policies().current().timezone());
+    }
+
+    /** An end as people are told it: the policy's time zone, to the minute. */
+    private LocalDateTime minute(long millis) {
+        return at(millis).toLocalDateTime().withSecond(0).withNano(0);
     }
 
     /** The end of a proposed grant as the owner was shown it (set by the server at ask time, read at the approved replay). */

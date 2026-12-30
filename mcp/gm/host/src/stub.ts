@@ -5,7 +5,6 @@
 //
 // Our own code, not a library: the Agent SDK ships no test double for `query()`, and the gate needs the host's real
 // loop, parking, acks and restart path in front of a session that costs nothing and answers on a fixed clock.
-import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Options, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { readHead } from './envelope.js';
@@ -322,8 +321,8 @@ export class StubClaude {
     return q as any;
   };
 
-  /** The queries started for a mind (by its working directory). */
-  of(mind: string) { return this.queries.filter(q => q.options.cwd?.endsWith(path.join('minds', mind, 'work'))); }
+  /** The queries started for a mind (by its session's title). */
+  of(mind: string) { return this.queries.filter(q => q.options.title === mind); }
   last(mind: string) { const qs = this.of(mind); return qs[qs.length - 1]; }
   live() { return this.queries.filter(q => !q.closed && !q.out.done); }
 }

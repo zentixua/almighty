@@ -131,7 +131,8 @@ message names the number and when it frees.
 
 ### 503 `busy`, `stopping`
 
-**Meaning:** the bridge's queue is full (`bridge.call_queue` and the others), or the server is stopping.
+**Meaning:** the bridge's queue is full (`bridge.call_queue` and the others), the server is stopping, or what the call
+waits for off the tick (whose name it is, the place a teleport lands in) did not come in time. Nothing ran.
 
 **What to do:** try again; on a busy server, raise the bridge's threads and queues.
 

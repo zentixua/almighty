@@ -1,6 +1,5 @@
 package ua.zentix.almighty.scope;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import ua.zentix.almighty.GmServer;
@@ -150,9 +149,8 @@ public final class ScopeMethods {
     /** The journal's changes by scope (count, undone, still open, newest), for the scopes {@code visible} accepts. */
     private static Map<String, JsonObject> changes(GmServer gm, Predicate<String> visible) {
         Map<String, JsonObject> out = new HashMap<>();
-        for (JsonElement el : gm.journal().list(ua.zentix.almighty.audit.Undo.UNDO_SINCE_MAX,
-                e -> e.get("scope") instanceof JsonPrimitive p && visible.test(p.getAsString()))) {
-            JsonObject e = el.getAsJsonObject();
+        gm.journal().each(e -> {
+            if (!(e.get("scope") instanceof JsonPrimitive p) || !visible.test(p.getAsString())) return;
             JsonObject c = out.computeIfAbsent(e.get("scope").getAsString(), k -> {
                 JsonObject o = new JsonObject();
                 o.addProperty("count", 0);
@@ -163,7 +161,7 @@ public final class ScopeMethods {
             if (e.has("undone_by")) c.addProperty("undone", c.get("undone").getAsInt() + 1);
             if (e.has("open")) c.addProperty("open", (c.has("open") ? c.get("open").getAsInt() : 0) + 1);
             if (!c.has("newest")) c.addProperty("newest", e.get("id").getAsLong());
-        }
+        });
         return out;
     }
 }

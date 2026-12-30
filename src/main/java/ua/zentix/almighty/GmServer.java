@@ -54,6 +54,8 @@ public final class GmServer {
     private final MinecraftServer server;
     /** The world's streams: durable, one seq across restarts; in memory on a GameTest server. */
     private final ua.zentix.almighty.stream.Streams streams;
+    private final ua.zentix.almighty.feed.Joined joined;
+    private final ua.zentix.almighty.feed.Kept waiting;
     private final Jobs jobs;
     private final ua.zentix.almighty.scope.Held held = new ua.zentix.almighty.scope.Held();
     /** The threads {@code script} calls run on, off the server thread. */
@@ -91,6 +93,7 @@ public final class GmServer {
     private final ua.zentix.almighty.feed.ReceiptSender receiptSender = new ua.zentix.almighty.feed.ReceiptSender(this);
     private final ua.zentix.almighty.feed.Mutes mutes;
     private final Pause pause;
+    private final ua.zentix.almighty.policy.Charges charges;
     private final ua.zentix.almighty.policy.rights.Usage usage = new ua.zentix.almighty.policy.rights.Usage(System::currentTimeMillis);
     private final ua.zentix.almighty.bridge.CallRate callRate = new ua.zentix.almighty.bridge.CallRate(System::currentTimeMillis);
     private final ua.zentix.almighty.policy.Roles roles;
@@ -104,7 +107,6 @@ public final class GmServer {
     private final ua.zentix.almighty.audit.HistoryUndo historyUndo;
     private final ua.zentix.almighty.audit.Undo undo;
     private final ua.zentix.almighty.documents.DocumentChanges documents;
-    private final ua.zentix.almighty.rules.RuleUndo ruleUndo;
     /** Box holds and the global lane (VISION V22): requests never silently overwrite each other. */
     private final ua.zentix.almighty.world.Consistency consistency;
     private final Policies policies;
@@ -164,6 +166,8 @@ public final class GmServer {
                 ua.zentix.almighty.stream.Streams.Retention::live, System::currentTimeMillis);
         this.ticks = new Ticks(this, server);
         this.effectDecisions = new ua.zentix.almighty.policy.effect.EffectDecisions(this, server);
+        this.joined = new ua.zentix.almighty.feed.Joined(streams);
+        this.waiting = new ua.zentix.almighty.feed.Kept(streams);
         this.jobs = new Jobs(streams, Ticks::jobNanos);
         this.scriptWorkers = new ua.zentix.almighty.script.ScriptWorkers(GmConfig.SCRIPTS_THREADS::get,
                 d -> streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("script_abandoned", d)));
@@ -225,10 +229,6 @@ public final class GmServer {
             // A grant's file put back by a journal undo (not the file tree's own write): read the grants again.
             if (grants != null && path.contains(ua.zentix.almighty.policy.Grants.DIR)) grants.stale();
         });
-        // Rules added or removed by a change are undone by the action's inverse.
-        this.ruleUndo = new ua.zentix.almighty.rules.RuleUndo(journal, worldAlmighty.resolve("changes"));
-        rules.undoLog(ruleUndo);
-
         // Which chunks a change wrote in were claimed then (only those can be a victim's claim later).
         journal.claims((dim, key) -> {
             if (!claims.active()) return false;
@@ -273,7 +273,7 @@ public final class GmServer {
         audit.zone(() -> policies.current().timezone());
         // Bot names from a thread-safe set the bots keep (the gate runs on bridge threads).
         this.gate = new Gate(policies, tickets, Nodes::holds, bots::isBotName);
-        gate.usage(usage);
+        this.charges = new ua.zentix.almighty.policy.Charges(gate, usage);
         // Every world decides by effect, one path, from its profile.
         // A kind node's default (what a permission plugin falls back to) is the world's profile at the player's role.
         Nodes.kindDefault(effectDecisions::profileHolds);
@@ -372,13 +372,8 @@ public final class GmServer {
                 audit.ended(caller, method, params, text, result, error, nanos, Api.readOnly(method, params), change,
                         dispatch.deliveryOf(caller, params)));
         // The change journal: every call with effects records its block writes, and its jobs continue the change.
-        // A guarded change's command whose box meets another owner's hold does not run (scripts, rules below owner).
-        ua.zentix.almighty.act.CommandRunner.holdCheck((c, source, command) -> consistency == null ? null
-                : consistency.heldAgainst(ua.zentix.almighty.world.Consistency.owner(c), source, command));
-        // A script's or rule's command that changes a global setting leaves its change partly undoable, said so.
-        ua.zentix.almighty.act.CommandRunner.globalCheck((source, command) -> consistency != null && consistency.unrecordedGlobal(source, command));
         // Undo reverts what the GM's own operations recorded: each command records itself, read from the effect tables.
-        ua.zentix.almighty.act.CommandRunner.recorder(commandRecord = new ua.zentix.almighty.audit.CommandRecord(effects::table));
+        commandRecord = new ua.zentix.almighty.audit.CommandRecord(effects::table);
         // Principle 4: every policy refusal names who can allow it, in plain words.
         dispatch.explain((caller, e) -> ua.zentix.almighty.policy.OwnerAsks.explain(e,
                 ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, caller.requester())));
@@ -569,7 +564,7 @@ public final class GmServer {
         this.grants = new ua.zentix.almighty.policy.Grants(fileTree.dir(), System::currentTimeMillis);
         grants.reload();
         // Leaving a game or mind also ends the claims its rules have on the person's lines (idempotent: it may fire twice).
-        grants.onLeave(rules::left);
+        grants.onLeave(rules.claims()::left);
         // Every change to a file is an event on file/<path> (its readers then: events shows it only to them).
         fileTree.listen((path, action, version, by, meta) -> {
             ruleActions.fileChanged(path);
@@ -584,7 +579,7 @@ public final class GmServer {
             streams.append("file/" + path, source, typed(action, d));
         });
         this.historyUndo = new ua.zentix.almighty.audit.HistoryUndo(this);
-        this.undo = new ua.zentix.almighty.audit.Undo(this, server, journal, jobs, areas, gate, documents, ruleUndo, rules);
+        this.undo = new ua.zentix.almighty.audit.Undo(this, server, journal, jobs, gate, documents);
         this.clients = new ua.zentix.almighty.clients.Clients(this, worldAlmighty);
         ua.zentix.almighty.ui.UiChannel.programs(clients);
         // A mind's drop: file:<path> hides that file or folder from it, beyond the file's own readers.
@@ -664,7 +659,7 @@ public final class GmServer {
                 server.execute(() -> {
                     var p = ua.zentix.almighty.policy.Logins.player(server, person);
                     status.end(person, true);
-                    if (p != null) inbox.noticeAlways(p, "almighty.gm.unanswered");
+                    if (p != null) ua.zentix.almighty.feed.GmMessages.tell(p, "almighty.gm.unanswered");
                 });
             }
 
@@ -673,7 +668,7 @@ public final class GmServer {
                 server.execute(() -> {
                     var p = ua.zentix.almighty.policy.Logins.player(server, person);
                     status.end(person, true);
-                    if (p != null) inbox.noticeAlways(p, "almighty.gm.unheard");
+                    if (p != null) ua.zentix.almighty.feed.GmMessages.tell(p, "almighty.gm.unheard");
                 });
             }
         });
@@ -740,29 +735,29 @@ public final class GmServer {
 
     /**
      * A person's line to the GM's host agent (server thread, just appended at {@code lineSeq}): the one rule that claims
-     * it takes it ({@code Rules#take}: a claiming rule, else the owner's default route to the person's companion mind,
+     * it takes it ({@code LineClaims#take}: a claiming rule, else the owner's default route to the person's companion mind,
      * whose turn then acts as them). Nobody: the person is told, in their
      * language, that nobody is listening and why (never silent). Not for a GM bot's lines. {@code then}: told who took it, at
      * once unless the rule that claims it first waits for a player's name.
      */
     public void heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, long lineSeq, String ticket, String via,
-                      java.util.function.Consumer<ua.zentix.almighty.rules.Rules.Taken> then) {
+                      java.util.function.Consumer<ua.zentix.almighty.rules.LineClaims.Taken> then) {
         String text = d.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : "";
         String name = Mc.name(player.getGameProfile());
         JsonObject event = streams.get(lineSeq);
-        ua.zentix.almighty.rules.Rules.Line line = new ua.zentix.almighty.rules.Rules.Line(player.getUUID(), name, lineSeq, ticket, text, via, d);
-        java.util.function.Consumer<ua.zentix.almighty.rules.Rules.Taken> told = taken -> {
+        ua.zentix.almighty.rules.LineClaims.Line line = new ua.zentix.almighty.rules.LineClaims.Line(player.getUUID(), name, lineSeq, ticket, text, via, d);
+        java.util.function.Consumer<ua.zentix.almighty.rules.LineClaims.Taken> told = taken -> {
             if (taken.rule() == null) {
                 status.end(player.getUUID(), true);
-                inbox.noticeAlways(player, "almighty.gm.nobody." + taken.nobody());
+                ua.zentix.almighty.feed.GmMessages.tell(player, "almighty.gm.nobody." + taken.nobody());
                 LOG.info("Almighty: nobody took {}'s line ({}{})", name, taken.nobody(), taken.error() != null ? ": " + taken.error() : "");
             } else if (taken.delivery() == null) {
                 status.end(player.getUUID(), true);
             }
             then.accept(taken);
         };
-        if (event == null) told.accept(new ua.zentix.almighty.rules.Rules.Taken(null, null, null, "error", "the line is gone"));
-        else rules.take("player/" + name, event, line, told);
+        if (event == null) told.accept(new ua.zentix.almighty.rules.LineClaims.Taken(null, null, null, "error", "the line is gone"));
+        else rules.claims().take("player/" + name, event, line, told);
     }
 
     /** The key of the line counting kept lines left out at a join ({@code args}: how many). */
@@ -785,7 +780,7 @@ public final class GmServer {
     }
 
     /**
-     * A player this server has seen, by name or by id (the other null): the newest kept {@code game/join}, else the
+     * A player this server has seen, by name or by id (the other null): who joined ({@link ua.zentix.almighty.feed.Joined}), else the
      * game's name resolver when the player it names has data in this world. The resolver alone is not proof: on a
      * real server it looks an unknown name up (or makes an offline profile for it), and GameTest's 26.x resolver
      * answers every name. Null for someone never seen.
@@ -824,8 +819,7 @@ public final class GmServer {
     /** Whether a name reads as that of somebody who plays here, in any case: nobody else speaks under it. */
     public boolean taken(String name) {
         for (var p : server.getPlayerList().getPlayers()) if (Mc.name(p.getGameProfile()).equalsIgnoreCase(name)) return true;
-        for (JsonObject j : streams.stream("game/join", 0)) if (name.equalsIgnoreCase(ua.zentix.almighty.platform.JsonFields.string(j, "player"))) return true;
-        return knownPlayer(name, null) != null;
+        return joined.byName(name) != null || knownPlayer(name, null) != null;
     }
 
     /** What to answer when {@link #person} finds nobody. */
@@ -835,31 +829,20 @@ public final class GmServer {
     }
 
     /**
-     * The one player of exactly this name who has logged in here, as far as the server and the kept {@code game/join} events know: beside a
+     * The one player of exactly this name who has logged in here, as far as the server and {@link ua.zentix.almighty.feed.Joined} know: beside a
      * login mod {@code Ann} and {@code ann} are two people, and even {@code Ann} may be two (a licence and a password).
      */
     private com.mojang.authlib.GameProfile only(String name) {
         java.util.Set<java.util.UUID> ids = new java.util.HashSet<>(Nodes.seenAs(name));
-        for (JsonObject j : streams.stream("game/join", 0)) {
-            java.util.UUID u = ua.zentix.almighty.platform.Uuids.parse(ua.zentix.almighty.platform.JsonFields.string(j, "uuid"));
-            if (u != null && name.equals(ua.zentix.almighty.platform.JsonFields.string(j, "player"))) ids.add(u);
-        }
+        ids.addAll(joined.under(name));
         ids.remove(ua.zentix.almighty.bot.Bots.uuid(name));
         return ids.size() == 1 ? new com.mojang.authlib.GameProfile(ids.iterator().next(), name) : null;
     }
 
-    /** The newest kept {@code game/join} of a player by name or by id (the other null), or null. Any thread. */
+    /** Who joined last under a name, or the player of an id (the other null), or null. Any thread. */
     private com.mojang.authlib.GameProfile joined(String name, java.util.UUID id) {
         if (name != null && LOGIN_MOD.getAsBoolean()) return only(name);
-        List<JsonObject> joins = streams.stream("game/join", 0);
-        for (int i = joins.size() - 1; i >= 0; i--) {
-            JsonObject j = joins.get(i);
-            String n = ua.zentix.almighty.platform.JsonFields.string(j, "player");
-            String u = ua.zentix.almighty.platform.JsonFields.string(j, "uuid");
-            if (n == null || u == null) continue;
-            if (name != null ? n.equalsIgnoreCase(name) : u.equals(id.toString())) return new com.mojang.authlib.GameProfile(java.util.UUID.fromString(u), n);
-        }
-        return null;
+        return name != null ? joined.byName(name) : joined.byId(id);
     }
 
     /** Whether this world keeps data for the player (vanilla writes it at every leave and save). */
@@ -877,18 +860,7 @@ public final class GmServer {
      */
     public void showKept(net.minecraft.server.level.ServerPlayer p) {
         String name = Mc.name(p.getGameProfile());
-        // A notice for a player whose name the server never saw is on to/<uuid> (keep): read with the name's, by seq.
-        List<JsonObject> events = new java.util.ArrayList<>(streams.stream("to/" + name, 0));
-        events.addAll(streams.stream("to/" + p.getUUID(), 0));
-        events.sort(java.util.Comparator.comparingLong(e -> e.get("seq").getAsLong()));
-        List<JsonObject> kept = new java.util.ArrayList<>();
-        for (JsonObject e : events) {
-            // Two people may have one name (a login mod lets a password player use a licensed account's): each reads their own.
-            String whose = ua.zentix.almighty.platform.JsonFields.string(e, "uuid");
-            if (whose != null && !whose.equals(p.getUUID().toString())) continue;
-            if ("shown_at_join".equals(ua.zentix.almighty.platform.JsonFields.string(e, "type"))) kept.clear();
-            else if (e.get("kept") instanceof com.google.gson.JsonPrimitive k && k.isBoolean() && k.getAsBoolean()) kept.add(e);
-        }
+        List<JsonObject> kept = waiting.take(p.getUUID());
         if (kept.isEmpty()) return;
         String lang = ua.zentix.almighty.feed.GmMessages.language(p);
         int max = GmConfig.KEPT_LINES.get();
@@ -1257,7 +1229,7 @@ public final class GmServer {
                 long now = System.currentTimeMillis();
                 boolean had = before != null && before.live(now) && before.kinds().contains(ua.zentix.almighty.policy.Grants.LINES);
                 if (!had && after.kinds().contains(ua.zentix.almighty.policy.Grants.LINES)) {
-                    rules.joined(after.grantorId(), after.grantor(), c -> after.reaches(ua.zentix.almighty.policy.Grants.LINES,
+                    rules.claims().joined(after.grantorId(), after.grantor(), c -> after.reaches(ua.zentix.almighty.policy.Grants.LINES,
                             ua.zentix.almighty.policy.Grants.acting(c.mind(), c.scope(), minds::scope)) && after.sameMind(minds::openedAt));
                 }
                 var p = ua.zentix.almighty.policy.Logins.player(server, after.grantorId());
@@ -1310,7 +1282,7 @@ public final class GmServer {
      */
     public com.google.gson.JsonArray touching(java.util.UUID person, String name, String to) {
         List<ua.zentix.almighty.mind.Touching.Claim> claims = new java.util.ArrayList<>();
-        for (String[] c : rules.claiming(person, name)) {
+        for (String[] c : rules.claims().claiming(person, name)) {
             if (c[4].isEmpty()) claims.add(new ua.zentix.almighty.mind.Touching.Claim(c[0], c[5].isEmpty() ? null : c[5], Integer.parseInt(c[3])));
         }
         List<ua.zentix.almighty.mind.Touching.ScopeAt> at = new java.util.ArrayList<>();
@@ -1333,7 +1305,7 @@ public final class GmServer {
      * {@code scope} that made it when there is one); null when that mind may not look at them (its drops included), as its
      * own call would be refused; another player there needs observe.players, as in {@code see}. Server thread, in the tick the line came.
      */
-    public JsonObject place(ua.zentix.almighty.rules.Rules.Line line, String to) {
+    public JsonObject place(ua.zentix.almighty.rules.LineClaims.Line line, String to) {
         if (!gate.holds(minds.hostAgent(), line.person(), ua.zentix.almighty.policy.Node.OBSERVE_SELF, to)) return null;
         JsonObject out = new JsonObject();
         for (String k : new String[]{"dimension", "x", "y", "z"}) if (line.where().has(k)) out.add(k, line.where().get(k));
@@ -1714,6 +1686,11 @@ public final class GmServer {
 
     public Gate gate() {
         return gate;
+    }
+
+    /** How much a request may take, and its 429. */
+    public ua.zentix.almighty.policy.Charges charges() {
+        return charges;
     }
 
     public ua.zentix.almighty.audit.Undo undo() {

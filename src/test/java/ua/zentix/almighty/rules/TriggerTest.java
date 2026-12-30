@@ -37,16 +37,15 @@ class TriggerTest {
     @Test
     void streamsAndBindings() throws Exception {
         Trigger.Stream p = assertInstanceOf(Trigger.Stream.class, parse("player/{p}"));
-        assertEquals(Map.of("p", "alex"), p.match(event("{\"stream\":\"player/alex\",\"type\":\"line\"}")));
-        assertNull(p.match(event("{\"stream\":\"chat\",\"type\":\"line\"}")));
+        assertEquals(Map.of("p", "alex"), p.match(Trigger.Stream.names(event("{\"stream\":\"player/alex\",\"type\":\"line\"}"))));
+        assertNull(p.match(Trigger.Stream.names(event("{\"stream\":\"chat\",\"type\":\"line\"}"))));
         assertNull(p.person(), "a pattern is no one person's");
-        assertTrue(p.lines());
         Trigger.Stream alex = assertInstanceOf(Trigger.Stream.class, parse("player/Alex"));
         assertEquals("alex", alex.person(), "streams are lowercase");
-        assertEquals(Map.of(), alex.match(event("{\"stream\":\"player/alex\",\"type\":\"line\"}")));
-        assertEquals(Map.of(), ((Trigger.Stream) parse("player/*")).match(event("{\"stream\":\"player/bob\",\"type\":\"line\"}")));
-        assertEquals(Map.of("m", "judge"), ((Trigger.Stream) parse("out/{m}")).match(event("{\"stream\":\"out/judge\",\"type\":\"x\"}")));
-        assertEquals(Map.of(), ((Trigger.Stream) parse("file/arena/*")).match(event("{\"stream\":\"file/arena/score.json\",\"type\":\"changed\"}")));
+        assertEquals(Map.of(), alex.match(Trigger.Stream.names(event("{\"stream\":\"player/alex\",\"type\":\"line\"}"))));
+        assertEquals(Map.of(), ((Trigger.Stream) parse("player/*")).match(Trigger.Stream.names(event("{\"stream\":\"player/bob\",\"type\":\"line\"}"))));
+        assertEquals(Map.of("m", "judge"), ((Trigger.Stream) parse("out/{m}")).match(Trigger.Stream.names(event("{\"stream\":\"out/judge\",\"type\":\"x\"}"))));
+        assertEquals(Map.of(), ((Trigger.Stream) parse("file/arena/*")).match(Trigger.Stream.names(event("{\"stream\":\"file/arena/score.json\",\"type\":\"changed\"}"))));
         assertThrows(RpcException.class, () -> parse("player/x{p}"), "a binding is a whole part");
         assertThrows(RpcException.class, () -> parse("player//x"), "an empty part");
     }
@@ -54,12 +53,12 @@ class TriggerTest {
     @Test
     void flatStreamsMatchTheirTypes() throws Exception {
         // system/<kind> and game/<type>-like names on a flat stream match its event's type; server/restart is the server's start.
-        assertEquals(Map.of(), ((Trigger.Stream) parse("system/rule.off")).match(event("{\"stream\":\"system\",\"type\":\"rule.off\"}")));
-        assertNull(((Trigger.Stream) parse("system/rule.off")).match(event("{\"stream\":\"system\",\"type\":\"pause\"}")));
-        assertEquals(Map.of(), ((Trigger.Stream) parse("system")).match(event("{\"stream\":\"system\",\"type\":\"pause\"}")));
+        assertEquals(Map.of(), ((Trigger.Stream) parse("system/rule.off")).match(Trigger.Stream.names(event("{\"stream\":\"system\",\"type\":\"rule.off\"}"))));
+        assertNull(((Trigger.Stream) parse("system/rule.off")).match(Trigger.Stream.names(event("{\"stream\":\"system\",\"type\":\"pause\"}"))));
+        assertEquals(Map.of(), ((Trigger.Stream) parse("system")).match(Trigger.Stream.names(event("{\"stream\":\"system\",\"type\":\"pause\"}"))));
         Trigger.Stream restart = (Trigger.Stream) parse("server/restart");
-        assertEquals(Map.of(), restart.match(event("{\"stream\":\"server\",\"type\":\"start\",\"down_since\":1}")));
-        assertNull(restart.match(event("{\"stream\":\"server\",\"type\":\"stop\"}")));
+        assertEquals(Map.of(), restart.match(Trigger.Stream.names(event("{\"stream\":\"server\",\"type\":\"start\",\"down_since\":1}"))));
+        assertNull(restart.match(Trigger.Stream.names(event("{\"stream\":\"server\",\"type\":\"stop\"}"))));
     }
 
     @Test
@@ -86,13 +85,13 @@ class TriggerTest {
         assertTrue(!line.has("p"), "the event itself is not changed");
     }
 
-    private static Rules.Spec claim(String name, int priority, String mind, String when) throws RpcException {
+    private static RuleSpec claim(String name, int priority, String mind, String when) throws RpcException {
         JsonObject p = event("{\"on\":\"player/{p}\",\"claim\":true,\"then\":[{\"deliver\":\"mind/" + mind + "\"}]}");
         p.addProperty("name", name);
         p.addProperty("priority", priority);
         p.addProperty("persist", false);
         if (when != null) p.add("when", event(when));
-        return Rules.parse(new Args(p));
+        return RuleSpec.parse(new Args(p));
     }
 
     @Test
@@ -102,20 +101,20 @@ class TriggerTest {
             JsonObject alex = event("{\"stream\":\"player/alex\",\"type\":\"line\",\"player\":\"Alex\",\"text\":\"hello\"}");
             UUID id = UUID.randomUUID();
             rules.add(claim("default", -1000, "companion-{p}", null));
-            assertEquals("companion-alex", rules.target("player/alex", alex, id), "the default route fills the person's companion");
+            assertEquals("companion-alex", rules.claims().target("player/alex", alex, id), "the default route fills the person's companion");
             rules.add(claim("arena", 10, "arena", null));
             rules.add(claim("judge", 50, "judge", "{\"text\":{\"contains\":\"duel\"}}"));
-            assertEquals("arena", rules.target("player/alex", alex, id), "the highest whose when holds takes it");
+            assertEquals("arena", rules.claims().target("player/alex", alex, id), "the highest whose when holds takes it");
             JsonObject duel = event("{\"stream\":\"player/alex\",\"type\":\"line\",\"player\":\"Alex\",\"text\":\"a duel!\"}");
-            assertEquals("judge", rules.target("player/alex", duel, id), "the highest priority first");
+            assertEquals("judge", rules.claims().target("player/alex", duel, id), "the highest priority first");
             rules.add(claim("arena2", 10, "arena2", null));
-            assertEquals("arena2", rules.target("player/alex", alex, id), "a tie goes to the newest");
-            assertEquals(4, rules.claiming(id, "alex").size());
-            assertEquals("judge", rules.claiming(id, "alex").get(0)[0], "claims are listed highest first");
+            assertEquals("arena2", rules.claims().target("player/alex", alex, id), "a tie goes to the newest");
+            assertEquals(4, rules.claims().claiming(id, "alex").size());
+            assertEquals("judge", rules.claims().claiming(id, "alex").get(0)[0], "claims are listed highest first");
             // The person takes their lines back from a claim: the next one takes them, others' lines stay claimed.
-            assertTrue(rules.release("arena2", id, "alex"));
-            assertEquals("arena", rules.target("player/alex", alex, id));
-            assertEquals("arena2", rules.target("player/bob", event("{\"stream\":\"player/bob\",\"type\":\"line\",\"player\":\"Bob\"}"), UUID.randomUUID()));
+            assertTrue(rules.claims().release("arena2", id, "alex"));
+            assertEquals("arena", rules.claims().target("player/alex", alex, id));
+            assertEquals("arena2", rules.claims().target("player/bob", event("{\"stream\":\"player/bob\",\"type\":\"line\",\"player\":\"Bob\"}"), UUID.randomUUID()));
         } finally {
             rules.stop();
         }
@@ -128,15 +127,15 @@ class TriggerTest {
         try {
             JsonObject p = event("{\"on\":\"player/{p}\",\"name\":\"duel\",\"claim\":true,\"persist\":false,\"then\":[{\"deliver\":\"mind/judge\"}]}");
             Declarative.Creator judge = new Declarative.Creator("gm", null, null, "mind:judge/round");
-            rules.add(Rules.parse(new Args(p), judge, true, NOW));
+            rules.add(RuleSpec.parse(new Args(p), judge, true, NOW));
             UUID alex = UUID.randomUUID(), bob = UUID.randomUUID();
             JsonObject line = event("{\"stream\":\"player/alex\",\"type\":\"line\",\"player\":\"Alex\"}");
-            assertEquals(0, rules.left(alex, "alex", "mind:arena"), "another game's leave changes nothing");
-            assertEquals("judge", rules.target("player/alex", line, alex));
-            assertEquals(1, rules.left(alex, "alex", "mind:judge"), "a rule made below the left scope lets go");
-            assertNull(rules.target("player/alex", line, alex));
-            assertEquals(0, rules.left(alex, "alex", "mind:judge"), "a second call finds nothing more");
-            assertEquals("judge", rules.target("player/bob", event("{\"stream\":\"player/bob\",\"type\":\"line\",\"player\":\"Bob\"}"), bob));
+            assertEquals(0, rules.claims().left(alex, "alex", "mind:arena"), "another game's leave changes nothing");
+            assertEquals("judge", rules.claims().target("player/alex", line, alex));
+            assertEquals(1, rules.claims().left(alex, "alex", "mind:judge"), "a rule made below the left scope lets go");
+            assertNull(rules.claims().target("player/alex", line, alex));
+            assertEquals(0, rules.claims().left(alex, "alex", "mind:judge"), "a second call finds nothing more");
+            assertEquals("judge", rules.claims().target("player/bob", event("{\"stream\":\"player/bob\",\"type\":\"line\",\"player\":\"Bob\"}"), bob));
         } finally {
             rules.stop();
         }
@@ -179,25 +178,25 @@ class TriggerTest {
         rules.guard(builder, () -> NOW);
         try {
             Declarative.Creator host = new Declarative.Creator("gm", null, null, "mind:host");
-            rules.add(Rules.parse(new Args(event("{\"on\":\"player/alex\",\"name\":\"join-alex\",\"claim\":true,\"persist\":false,"
+            rules.add(RuleSpec.parse(new Args(event("{\"on\":\"player/alex\",\"name\":\"join-alex\",\"claim\":true,\"persist\":false,"
                     + "\"then\":[{\"deliver\":\"mind/host\"}]}")), host, false, NOW));
             UUID alex = UUID.randomUUID();
             JsonObject line = event("{\"stream\":\"player/alex\",\"type\":\"line\",\"player\":\"Alex\"}");
-            assertEquals("host", rules.target("player/alex", line, alex), "joined: the game takes Alex's lines");
-            assertEquals(1, rules.claiming(alex, "alex").size(), "and /gm who lists it");
+            assertEquals("host", rules.claims().target("player/alex", line, alex), "joined: the game takes Alex's lines");
+            assertEquals(1, rules.claims().claiming(alex, "alex").size(), "and /gm who lists it");
             joined.set(false);
-            assertNull(rules.target("player/alex", line, alex), "the grant ended: the claim lets go at the next line");
-            assertTrue(rules.claiming(alex, "alex").isEmpty(), "and /gm who no longer lists it");
+            assertNull(rules.claims().target("player/alex", line, alex), "the grant ended: the claim lets go at the next line");
+            assertTrue(rules.claims().claiming(alex, "alex").isEmpty(), "and /gm who no longer lists it");
             assertTrue(rules.describe().toString().contains("join-alex") && !rules.describe().toString().contains("\"state\":\"off\""),
                     "the rule stays on for a join again: " + rules.describe());
             joined.set(true);
-            assertEquals("host", rules.target("player/alex", line, alex), "joined again");
-            assertTrue(rules.release("join-alex", alex, "alex"));
-            assertNull(rules.target("player/alex", line, alex), "taken back");
-            assertEquals(0, rules.joined(alex, "alex", c -> "mind:other".equals(c.scope())), "a join of another game undoes nothing here");
-            assertNull(rules.target("player/alex", line, alex), "still taken back");
-            assertEquals(1, rules.joined(alex, "alex", c -> "mind:host".equals(c.scope())), "a new join undoes the taking back of the claims it reaches");
-            assertEquals("host", rules.target("player/alex", line, alex));
+            assertEquals("host", rules.claims().target("player/alex", line, alex), "joined again");
+            assertTrue(rules.claims().release("join-alex", alex, "alex"));
+            assertNull(rules.claims().target("player/alex", line, alex), "taken back");
+            assertEquals(0, rules.claims().joined(alex, "alex", c -> "mind:other".equals(c.scope())), "a join of another game undoes nothing here");
+            assertNull(rules.claims().target("player/alex", line, alex), "still taken back");
+            assertEquals(1, rules.claims().joined(alex, "alex", c -> "mind:host".equals(c.scope())), "a new join undoes the taking back of the claims it reaches");
+            assertEquals("host", rules.claims().target("player/alex", line, alex));
         } finally {
             rules.stop();
         }
@@ -207,21 +206,21 @@ class TriggerTest {
     @Test
     void whichTriggersCarryPlaces() throws Exception {
         Declarative.Creator alex = new Declarative.Creator("gm", UUID.randomUUID(), "Alex");
-        assertTrue(Rules.Spec.places(parse("g*"), alex), "a glob kind reaches game/...");
-        assertTrue(Rules.Spec.places(parse("*"), alex));
-        assertTrue(Rules.Spec.places(parse("chat"), alex));
-        assertTrue(Rules.Spec.places(parse("player/*"), alex), "others' lines carry where they stand");
-        assertTrue(!Rules.Spec.places(parse("player/alex"), alex), "one's own lines are one's own");
-        assertTrue(!Rules.Spec.places(parse("out/log"), alex));
-        assertTrue(!Rules.Spec.places(parse("clock:every 1m"), alex));
-        assertThrows(RpcException.class, () -> Rules.parse(new Args(event(
+        assertTrue(RuleSpec.places(parse("g*"), alex), "a glob kind reaches game/...");
+        assertTrue(RuleSpec.places(parse("*"), alex));
+        assertTrue(RuleSpec.places(parse("chat"), alex));
+        assertTrue(RuleSpec.places(parse("player/*"), alex), "others' lines carry where they stand");
+        assertTrue(!RuleSpec.places(parse("player/alex"), alex), "one's own lines are one's own");
+        assertTrue(!RuleSpec.places(parse("out/log"), alex));
+        assertTrue(!RuleSpec.places(parse("clock:every 1m"), alex));
+        assertThrows(RpcException.class, () -> RuleSpec.parse(new Args(event(
                 "{\"on\":\"player/{p}\",\"claim\":true,\"then\":[{\"deliver\":\"mind/a\"},{\"deliver\":\"mind/b\"}]}"))),
                 "a claimed line has one taker: one deliver");
     }
 
     @Test
     void claimsOnlyOnLines() {
-        RpcException e = assertThrows(RpcException.class, () -> Rules.parse(new Args(event(
+        RpcException e = assertThrows(RpcException.class, () -> RuleSpec.parse(new Args(event(
                 "{\"on\":\"chat\",\"claim\":true,\"then\":[{\"deliver\":\"mind/x\"}]}"))));
         assertEquals(400, e.status());
     }

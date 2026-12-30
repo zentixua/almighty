@@ -82,7 +82,7 @@ Run Groovy on its own thread, never the server's: the world keeps ticking howeve
 | `name` | string | Run the owner-approved config/almighty/scripts/\<name>.groovy instead of code (builder and up; it runs as the owner's code, with gm.sync, and also gets requester) |
 | `args` | object | Values the script reads as args |
 | `wait` | integer | default `30`; Seconds to wait for the result; past it the running job comes back (it goes on) |
-| `timeout_s` | integer | Stop the script after this many seconds (none by default: it runs until it ends, you cancel it or its scope stops) |
+| `timeout_s` | integer | Stop the script by itself after this many seconds (none by default: it runs until it ends, you cancel it or its scope stops) |
 | `sync_ms` | integer | default `50`; How long each gm.sync block may compute on the server thread before it is interrupted; one that waits, after at most twice that (owner only) |
 
 ## rule
@@ -101,7 +101,7 @@ Make the server itself react, in the tick, while you are busy or gone: you get n
 | `claim` | boolean | add: take people's lines (on player/...) instead of copying them |
 | `priority` | integer | default `0`; add: higher runs first; among claims the highest wins |
 | `every` | integer | add: at most once per N ticks |
-| `limit` | integer | add: remove the rule after N firings |
+| `limit` | integer | add: remove the rule after N firings (a repeating thing is one rule: clock:every with limit) |
 | `missed` | string | one of `skip`, `once`, `all`; add, clock: what to do with times the server was down |
 | `budget_ms` | number | add: average computing time per tick (default 5, at most 2.5 below owner) |
 | `persist` | boolean/string | one of `true`, `false`, `server`; default `true`; add: how long it is kept: true with this world (restarts too, a new map starts without it), "server" on every map (almighty.rules.server, the owner's by default; needs a name; acts for the person, not for this mind), false until the server restarts; the answer's kept says it |
@@ -246,11 +246,11 @@ Durable, versioned files: everything that must outlive this conversation, since 
 | Parameter | Type | Notes |
 |---|---|---|
 | `action` | string | one of `read`, `write`, `append`, `list`, `search`, `history`, `undo`, `purge`; default `"list"` |
-| `path` | string | A file, or a folder for list and search (empty: the root) |
+| `path` | string | A file, or a folder for list and search (empty: the root). What several minds share is one path they all read, not a copy in each memory |
 | `text` | string/object | write: the whole new text (JSON as text for data); empty removes the file (its versions stay until purge). append: what to add at the end, as it is (its own line break included), so a log is never sent whole again; no file yet: it begins one. Under client/\<name> an object {players: "all" or names, code, data}: a program kept running on those players' clients, again at each join, in the game of whoever has Almighty installed too. The answer: running, failed (with the reason), without (no client part: reach them with say, dialogs, commands). code is JavaScript and starts it anew; data alone is merged into its live data (null takes a field out) and nothing restarts. The program has data, on('data' \| 'frame' \| 'tick' \| 'close' \| 'key:\<KEY>', fn), emit(value) (an event on the stream client/\<name>, for a rule or events), setTimeout, setInterval, console.log. An empty text ends it and the client goes back to how it was, so a setting a player wants kept is a program that sets it. Example: {"players": ["Alex"], "code": "on('key:B', () => emit({buy: data.item}))", "data": {"item": "bread"}} |
 | `base` | string | write, append: the version you read (compare-and-set); "new": only if the file does not exist yet |
 | `readers` | array | write, append: who may read it (names of people and minds, "all", "owner"); unset: every game master mind and agent. A name new to the file means whoever has it as you write, and stays theirs when written again: a player by their account, also after a rename; a mind (open it first) only until it closes, a file you made included (a person's companion stays theirs), so what must outlive a mind also names a person or "owner" |
 | `writers` | array | write, append: who may change it (as readers; a writer must be a reader) |
 | `subject` | string | write, append: the person the file is about (they may read and purge it; of an existing file only they or the owner change it, or its creator while it is about nobody) |
-| `query` | string | search: words |
+| `query` | string | search: words of names and text, the owner's tables included |
 | `offset` | integer | list or search under catalog/: skip this many entries; read: skip this many characters, for a file too long for one answer or one inside a datapack (datapacks/\<name>/data/…) (each the next_offset of the answer before) |

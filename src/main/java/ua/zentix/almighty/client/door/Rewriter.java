@@ -89,33 +89,6 @@ public final class Rewriter implements Opcodes {
         for (Package p : loader.getDefinedPackages()) packages.add(p.getName().replace('.', '/'));
         early = Set.copyOf(packages);
         Exits.library = library;
-        // A library with a module of its own reads only what it names; the others of the layer read everything.
-        Module ours = Guard.class.getModule();
-        Set<String> cannot = new HashSet<>();
-        if (ours.isNamed() && ours.getLayer() != null) {
-            for (Module m : ours.getLayer().modules()) if (!m.canRead(ours)) for (String p : m.getPackages()) cannot.add(p.replace('.', '/'));
-        }
-        strict = Set.copyOf(cannot);
-    }
-
-    /** Packages of modules that do not read ours: their rewritten classes let theirs do so, which only a module's own code may. */
-    private static volatile Set<String> strict = Set.of();
-
-    private static void readUs(ClassNode node) {
-        MethodNode start = node.methods.stream().filter(m -> m.name.equals("<clinit>")).findFirst().orElse(null);
-        if (start == null) {
-            node.methods.add(start = new MethodNode(ACC_STATIC, "<clinit>", "()V", null, null));
-            start.instructions.add(new InsnNode(RETURN));
-        }
-        String module = "java/lang/Module", layer = "java/lang/ModuleLayer", optional = "java/util/Optional";
-        Type self = Type.getObjectType(node.name);
-        start.instructions.insert(list(
-                new LdcInsnNode(self), new MethodInsnNode(INVOKEVIRTUAL, "java/lang/Class", "getModule", "()L" + module + ";", false), new InsnNode(DUP),
-                new MethodInsnNode(INVOKEVIRTUAL, module, "getLayer", "()L" + layer + ";", false), new LdcInsnNode(Guard.class.getModule().getName()),
-                new MethodInsnNode(INVOKEVIRTUAL, layer, "findModule", "(L" + STRING + ";)L" + optional + ";", false),
-                new MethodInsnNode(INVOKEVIRTUAL, optional, "get", "()L" + OBJECT + ";", false), new TypeInsnNode(CHECKCAST, module),
-                new MethodInsnNode(INVOKEVIRTUAL, module, "addReads", "(L" + module + ";)L" + module + ";", false), new InsnNode(POP)));
-        start.maxStack = Math.max(start.maxStack, 3);
     }
 
     /** Did the guard come in time? It stands when the game's own first class came through it. */
@@ -134,7 +107,6 @@ public final class Rewriter implements Opcodes {
         long start = System.nanoTime();
         Addresses.note(node);
         boolean changed = new Rewriter(node).all();
-        if (changed && strict.contains(packageOf(node.name))) readUs(node);
         SEEN.add(node.name);
         NANOS.add(System.nanoTime() - start);
         if (changed) CHANGED.increment();

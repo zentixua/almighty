@@ -131,7 +131,7 @@ public final class GmConfig {
         b.section("streams");
         STREAMS_MAX_EVENTS = b.integer("max_events", ua.zentix.almighty.stream.Streams.MAX_EVENTS, 1_000, 1_000_000,
                         "Events kept in the world's streams (<world>/almighty/streams/: what players said to the game master, chat, game",
-                        "events, what each player was shown...). Past it the oldest go; readers are told how many they missed.");
+                        "events, what each player was shown...). Past it the stream with the most events loses its oldest; readers are told how many went.");
         STREAMS_DAYS = b.integer("days", ua.zentix.almighty.stream.Streams.DAYS, 1, 365, "Days an event stays in the streams; older ones go.");
         KEPT_LINES = b.integer("kept_lines", 8, 2, 256, "Lines shown at a player's next join that reached them while they were offline (the game master's",
                         "lines to them, receipts, dropped requests); past it the oldest are left out and they are told how many.");

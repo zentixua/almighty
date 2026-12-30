@@ -25,6 +25,8 @@ the server folder; `<world>` is the world folder (`world/` by default).
 | `config/almighty/roles/<agent>.md` | Your copy of one game master's role | No | Yes |
 | `config/almighty/world.toml` | The profile you chose for the server; every world without its own uses it | No | Yes |
 | `config/almighty/norms.md` | The house norms; every world without its own uses them | No | Yes |
+| `config/almighty/files/` | The game masters' files that outlive a world (the `file` tool): memory about players, skills, notes; every version kept | No | Yes |
+| `config/almighty/files.meta/` | Who may read and change each of them | No | Yes, with `files/` |
 
 ## The world's `almighty/`
 
@@ -33,7 +35,8 @@ the server folder; `<world>` is the world folder (`world/` by default).
 | `<world>/almighty/world.toml` | This world's own profile, instead of the server's | No | With the world |
 | `<world>/almighty/norms.md` | This world's own house norms, instead of the server's | No | With the world |
 | `<world>/almighty/rules.json` | Rules saved with the world | No | With the world |
-| `<world>/almighty/files/` | The game masters' files (the `file` tool): memory about players, games, skills, notes, facts about places; every version kept | No | With the world |
+| `<world>/almighty/files/` | The game masters' files about this world: games, facts about places, players' consents; every version kept. `files.meta/` beside it: who may read and change each | No | With the world |
+| `<world>/almighty/world.id` | This world's id, by which a file written in another world is told apart | No | With the world |
 | `<world>/almighty/minds.json`, `scopes.json` | The live minds and the scope tree (what each mind and agent runs) | No | With the world |
 | `<world>/almighty/mutes.json` | Players who hid the game master's messages (`/gm mute`) | No | With the world |
 | `<world>/almighty/changes/` | The change journal: every block the game master wrote, for undo. Kept for `journal.max_days` and up to `journal.max_mb` | No | With the world |

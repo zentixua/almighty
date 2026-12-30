@@ -57,19 +57,6 @@ public final class GmScriptGameTests {
         return call(h, "script", p);
     }
 
-    /**
-     * Wait a few ms of wall time on the server thread while a test waits for a script's seconds: GameTest ticks do not
-     * wait out 50 ms (an idle 26.x test server ran 40 000 ticks in about a second), so a tick timeout alone cannot hold
-     * a wait of seconds. The script's own thread runs meanwhile; only the test's ticks slow down.
-     */
-    static void pace(int ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
     /** A script's answer, once it came. */
     private static JsonObject answer(java.util.concurrent.CompletableFuture<JsonElement> f) {
         check(f.isDone(), "the script has not answered yet");
@@ -289,7 +276,7 @@ public final class GmScriptGameTests {
                 [sent: text.length(), read: back.length(), same: back == text]
                 """, null, null);
         h.succeedWhen(() -> {
-            pace(5);
+            GmGameTests.pace(5);
             JsonObject r = answer(main);
             JsonObject v = r.getAsJsonObject("value");
             check(r.get("ok").getAsBoolean(), "script: " + r);
@@ -318,7 +305,7 @@ public final class GmScriptGameTests {
         int start = h.getLevel().getServer().getTickCount();
         int[] spun = {-1};
         h.succeedWhen(() -> {
-            pace(5);
+            GmGameTests.pace(5);
             if (spun[0] < 0 && spin.isDone()) spun[0] = h.getLevel().getServer().getTickCount() - start;
             check(spin.isDone() && calls.isDone(), "scripts still running");
             JsonObject s = answer(spin), c = answer(calls);
@@ -360,7 +347,7 @@ public final class GmScriptGameTests {
         check(rejected(h, "script", params(run, ",\"version\":\"" + version.substring(0, 10) + "\"")).contains("not run"), "a part of the version pins nothing");
         var f = call(h, "script", params("{\"path\":\"games/gm-test-path/run.groovy\",\"version\":\"" + version + "\",\"args\":{\"n\":21}}"));
         h.succeedWhen(() -> {
-            pace(5);
+            GmGameTests.pace(5);
             JsonObject r = answer(f);
             check(r.get("ok").getAsBoolean() && r.get("value").getAsInt() == 42, "the file ran: " + r);
             String rows = gm.audit().recent(50, e -> e.get("method").getAsString().equals("script") && e.toString().contains("gm-test-path/run.groovy")
@@ -387,7 +374,7 @@ public final class GmScriptGameTests {
         java.util.concurrent.CompletableFuture<?>[] quick = {null};
         boolean[] stopped = {false};
         h.succeedWhen(() -> {
-            pace(5);
+            GmGameTests.pace(5);
             if (quick[0] == null) {
                 for (long id : waiting) {
                     check(gm.jobs().get(id).state() == ua.zentix.almighty.work.Job.State.RUNNING, "it started: " + gm.jobs().get(id).describe());
@@ -419,7 +406,7 @@ public final class GmScriptGameTests {
         check(running.get("kind").getAsString().equals("script") && !running.has("ok"), "wait 0 answers the running job: " + running);
         boolean[] cancelled = {false};
         h.succeedWhen(() -> {
-            pace(10);
+            GmGameTests.pace(10);
             if (!cancelled[0]) {
                 check(gm.jobs().get(id).state() == ua.zentix.almighty.work.Job.State.RUNNING, "the script started");
                 JsonObject c = new JsonObject();
@@ -736,7 +723,7 @@ public final class GmScriptGameTests {
         var f = script(h, "Thread.sleep(5); def t = File.createTempFile('almighty', '.txt'); t.text = 'written';"
                 + " def back = t.text; t.delete(); back", null, null);
         h.succeedWhen(() -> {
-            pace(5);
+            GmGameTests.pace(5);
             JsonObject r = answer(f);
             check(r.get("ok").getAsBoolean() && r.toString().contains("written"), "the script slept and used a file: " + r);
         });

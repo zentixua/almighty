@@ -111,7 +111,7 @@ class DocumentWritersTest {
         assertEquals("survival-friends", Setup.world(toml).profile());
 
         // WP5: the game masters' files go through the same store (history beside each file, never listed as a file).
-        var tree = new ua.zentix.almighty.documents.FileTree(world);
+        var tree = new ua.zentix.almighty.documents.FileTree(world.resolve("config"), world, "world");
         com.google.gson.JsonObject w = new com.google.gson.JsonObject();
         w.addProperty("action", "write");
         w.addProperty("path", "world/farm.md");

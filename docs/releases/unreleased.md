@@ -5,6 +5,8 @@ English · [Русский](../ru/releases/unreleased.md)
 What `main` has that the latest release does not. Every pull request that changes what an owner, a player or an
 agent sees adds its line here and to the Russian twin; at release this file becomes `<version>.md`.
 
+- The game master knows where you stand and which block or creature you look at when you say "here" or "this", and sees
+  the game you are in as one game instead of a list of its parts.
 - The GM host acks a line exactly when the game master has read it, and a request ends as soon as the work for it does,
   also after a restart of the host. Long work of a helper stays cheaper, as its conversation is shortened by itself.
 - The GM host tells people at the first refusal that the model provider is overloaded, limited or refuses the account, and
@@ -12,6 +14,25 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   restart no longer restarts the game master's conversations. With a subscription, boxed minds use its one-hour cache
   and know when its limit resets; Claude Code's own model settings reach boxes too
   ([Models](../reference/gm-host.md#models)).
+- Before Minecraft 26.4, a bot sent to a place someone had just passed through could hang there for good, its
+  chunks never loading, while the server was busy making chunks. Players who stood still in such a place were affected too.
+- A bot's first step after a teleport into another dimension no longer holds the server up to load a far chunk.
+- On Minecraft 26.x a bot's `walk_to` ends for its own reasons (`max_ticks`, another dimension) also while the bot's level
+  is still loading.
+- An undo right after a call's answer is no longer refused now and then as "still running".
+- Rolling back from the logging mod's history: a chest left alone by a redo, because somebody had used it since, no longer
+  drops out of later rollbacks once another rollback over the same place is undone.
+- Busy bots no longer push what people said out of the server's log. Past `streams.max_events` the stream with the
+  most events loses its oldest, not whichever event is oldest; the count of missed events covers the gaps, and the files
+  on disk shrink with the log.
+- A player may have the named creatures the game master summoned at their request removed or changed as any unnamed
+  mob, without a question to the owner. All other named creatures stay protected
+  ([Rights by effect](../admin/permissions.md#rights-by-effect-world-profiles)).
+- **What the game master learned outlives a map.** Its skills, notes and memory of players are now the server's, in
+  `config/almighty/files/`; games and facts about places stay with their world. Before you update, move the old ones
+  there once ([what to move](../install/updating.md#before-you-update)), or they are not read; an export made by an
+  earlier version is refused, so export again. Erasing what it remembers about a player now covers every map
+  ([Privacy](../admin/privacy.md#deleting-data)).
 - **A script can be a file.** The game master writes a script once and runs it by its path (`script {path, version,
   args}`) with other values each time, instead of sending the whole text again. A file somebody changed since that version
   does not run. The audit names the file and its version.

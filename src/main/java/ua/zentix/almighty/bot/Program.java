@@ -52,6 +52,7 @@ final class Program {
         state = "running";
         int instant = 0;
         while (index < steps.size()) {
+            if (bot.loading() && !(steps.get(index) instanceof Steps.Walking)) return false;
             ServerPlayer p = bot.player();
             boolean finished;
             try {

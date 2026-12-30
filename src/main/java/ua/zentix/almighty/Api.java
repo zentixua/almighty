@@ -150,7 +150,11 @@ public final class Api {
             });
         });
         m.put("players", a -> gm.onMain(() -> Observe.players(server)));
-        m.put("player", a -> gm.onMain(() -> Observe.player(server, a)));
+        m.put("player", a -> {
+            // Someone's own request (observe.self) sees through their eyes, where another player is observe.players, as in see.
+            boolean others = seesPlayers(gm, a, "players under a player's crosshair");
+            return gm.onMain(() -> Observe.player(server, a, others));
+        });
         m.put("entities", a -> gm.onMain(() -> Observe.entities(server, a)));
         ApiCommands.register(gm, m);
         // E6.6: resource packs on players. add {name, zip_base64 | files, keep?, players?: "all" | [names], required?, prompt?},

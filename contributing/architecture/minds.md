@@ -122,8 +122,20 @@ to everyone it serves; a line tells it when the speaker lacks one (`lacks`, belo
   each carrying its writer (Rights, above). Each line also carries `touching` (`mind/Touching`,
   `GmServer.touching`): the claiming rules on the person's lines (not the owner's route) and the live scopes serving
   them or reached by their live grants (path, owner mind, paused), the receiving mind's own root left out, at most 6
-  entries then `{more}`; the host renders it as `in: …` in the envelope, so a mind sees which games run for the
-  person without asking (`TouchingTest`, `GmClaimGameTests`, the host's `config.test`).
+  entries then `{more}`. It names games, not their fragments: a scope the server made by itself (a subagent's, a
+  `for-<name>` child) is told as the nearest opened scope above it (`Scopes.opened`), a scope below another entry is
+  left out, and so is a bare mind when a game of it is named; one whose paused state differs is told by itself (game 29.12:
+  1,807 of 2,008 entries were `for-` children, each under another parent);
+  the host renders it as `in: …` in the envelope, so a mind sees which games run for the
+  person without asking (`TouchingTest`, `ScopesTest`, `GmClaimGameTests`, the host's `config.test`).
+- Each line carries where its person stood and what was under their crosshair as it came (`GmServer.place`: `dimension`,
+  `x`, `y`, `z`, `looking_at`, the same `Observe.crosshair` as `status {player}`; an entity with the `scope` of the bot
+  or of the change that summoned it). Only what the mind could read by its own call: nothing without `observe.self` for
+  that person (a mind's drop counts), no other player without `observe.players` (as `see`), no scope
+  without `observe.world`. The host renders `at …` and `looking at …`; a
+  mob's name never enters the head, since a player wrote it. A block's scope is not told: the journal's index knows
+  a change's chunks, not its blocks. A spoken line has the place and look of the moment its text arrived
+  (`GmClaimGameTests.aLineSaysWhereItsPersonStandsAndLooks`).
 - A mind's own jobs and changes stay its own to `cancel` and `undo` whoever they were made for
   (`ScopePaths.ofMind`). A mind's own rules are its own whatever person they were made for (`Api.sameCreator`). The
   delivery a call serves (the principal's newest handed delivery, `Minds.deliveryOf`) is stamped on the call's audit

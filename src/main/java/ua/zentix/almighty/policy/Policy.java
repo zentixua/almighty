@@ -38,7 +38,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      * @param ownerAsksPerHour        the owner's one-line asks per decider per hour
      * @param digestMinutes           the admins' quiet digest line at most every so many minutes
      * @param normsMaxChars           the house norms' length, characters (they go beside every addressed events page)
-     * @param maxFiles                files the game masters may keep in the world's tree ({@code <world>/almighty/files/})
+     * @param maxFiles                files the game masters may keep in their tree, the server's and the world's together
      */
     public record Defaults(int scriptMsBelowOwner, double ruleBudgetMsBelowOwner, int ruleTtlDaysBelowOwner, int maxRules,
                            int maxAreasPerAgent, int conversationSeconds, int adminAsksPerHour, int adminAskMinutes,
@@ -836,7 +836,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 # direct_asks_per_admin = 3
                 # owner_asks_per_hour = 6
                 # digest_minutes = 10
-                # The house norms' length (characters) and the files the game masters may keep (<world>/almighty/files/).
+                # The house norms' length (characters) and the files the game masters may keep.
                 # norms_max_chars = 1000
                 # max_files = 2000
 

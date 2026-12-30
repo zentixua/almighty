@@ -171,6 +171,7 @@ public final class Scopes {
                 child = new Scope(path, clock.getAsLong());
                 Scope parent = tree.get(at);
                 child.agent = parent != null ? parent.agent : null;
+                child.personal = true;
                 tree.put(path, child);
             } else if (child.state != Scope.State.STOPPED || child.fenced) {
                 // Live or paused: acts there; stopped and fenced: the fence refuses the call.
@@ -297,6 +298,21 @@ public final class Scopes {
         }
     }
 
+    /**
+     * The scope a person or a mind knows {@code path} by: itself when somebody opened it, else the nearest one above that
+     * was opened (or the root). The server makes the rest by itself: a subagent's own ({@link #callScope}) and the
+     * {@code for-<name>} child of work done for a person ({@link #personal}). One whose paused state differs from the
+     * scope above it keeps its own path.
+     */
+    public synchronized String opened(String path) {
+        for (Scope s = tree.get(path); s != null && !ScopePaths.isRoot(path) && (s.implicit || s.personal); s = tree.get(path)) {
+            String above = ScopePaths.parent(path);
+            if (paused(above) != paused(path)) break;
+            path = above;
+        }
+        return path;
+    }
+
     /** Whether {@code path} (or a scope above it) is stopped. */
     public synchronized boolean isStopped(String path) {
         for (String p = path; p != null; p = ScopePaths.parent(p)) {
@@ -375,6 +391,7 @@ public final class Scopes {
         }
         if (budgetUsd != null) tree.get(path).budgetUsd = budgetUsd;
         tree.get(path).implicit = false;
+        tree.get(path).personal = false;
         // Opening in another principal's tree (an admin's, the owner's) makes the scope, not their current one; a call
         // acting in its own scope (a mind's subagent) makes it without moving its principal's.
         boolean own = root.equals(caller.principal()) && caller.scope() == null;

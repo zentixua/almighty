@@ -57,7 +57,7 @@ class GrantsTest {
 
     @Test
     void onlyThePersonsOwnClickWritesTheirGrantFiledUnderThem() throws Exception {
-        FileTree t = new FileTree(root).maxFiles(() -> 100);
+        FileTree t = new FileTree(root.resolve("config"), root, "world").maxFiles(() -> 100);
         String write = "{\"action\":\"write\",\"path\":\"rights/grants/bb.json\",\"text\":\"" + JOIN + "\"}";
         assertEquals(403, assertThrows(RpcException.class, () -> call(t, WORDS, write)).status(), "a mind serving their words never grants");
         assertEquals(403, assertThrows(RpcException.class, () -> call(t, JUDGE, write)).status(), "nor a mind on its own");
@@ -125,7 +125,7 @@ class GrantsTest {
 
     @Test
     void consentIsLiveAndLeavingEndsWhatReachesTheTarget() throws Exception {
-        FileTree t = new FileTree(root).maxFiles(() -> 100);
+        FileTree t = new FileTree(root.resolve("config"), root, "world").maxFiles(() -> 100);
         AtomicLong now = new AtomicLong(System.currentTimeMillis());
         call(t, CLICK, "{\"action\":\"write\",\"path\":\"rights/grants/bb.json\",\"text\":\"{\\\"grantee\\\": \\\"mind:alex/bb\\\", \\\"kinds\\\": [\\\"self.move\\\"]}\"}");
         call(t, CLICK, "{\"action\":\"write\",\"path\":\"rights/grants/tutor.json\",\"text\":\"{\\\"grantee\\\": \\\"tutor\\\", \\\"kinds\\\": [\\\"self.items\\\"]}\"}");
@@ -149,7 +149,7 @@ class GrantsTest {
      */
     @Test
     void aGrantOfLinesReachesTheGranteesTree() throws Exception {
-        FileTree t = new FileTree(root).maxFiles(() -> 100);
+        FileTree t = new FileTree(root.resolve("config"), root, "world").maxFiles(() -> 100);
         String lines = "{\"action\":\"write\",\"path\":\"rights/grants/host.json\",\"text\":\"{\\\"grantee\\\": \\\"host\\\", \\\"kinds\\\": [\\\"lines\\\"]}\"}";
         assertEquals(403, assertThrows(RpcException.class, () -> call(t, JUDGE, lines)).status(), "a mind on its own never writes it");
         assertEquals(403, assertThrows(RpcException.class, () -> call(t, WORDS, lines)).status(), "nor on their words, with their ticket");

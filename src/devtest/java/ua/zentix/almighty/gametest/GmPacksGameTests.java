@@ -234,6 +234,8 @@ public final class GmPacksGameTests {
         p.addProperty("code", "gm.sync { 1 }; def out = []; for (int i = 0; i < 600; i++) { try { out << " + write + ".name } catch (e) { out << e.message; break }; gm.sleep(50) }; try { gm.sync { out << 'synced' } } catch (e) { out << e.message }; out");
         p.addProperty("for", line);
         p.addProperty("timeout_s", 60);
+        // The first gm.sync of a server loads classes, which can take longer than the default cap.
+        p.addProperty("sync_ms", 1000);
         var asked = gm.dispatch().invoke(GM, "script", p);
         Runnable restore = () -> {
             for (var k : List.copyOf(packs.active())) {
@@ -248,14 +250,15 @@ public final class GmPacksGameTests {
             h.getLevel().getServer().getPlayerList().remove(owner);
         };
         h.onEachTick(() -> {
-            if (!asked.isDone()) GmScriptGameTests.pace(5);
-            if (h.getTick() == 1990 && !asked.isDone()) restore.run();
+            if (!asked.isDone()) GmGameTests.pace(5);
+            // However the script ended: its asker's policy must not stay for the tests after it.
+            if (h.getTick() == 1990) restore.run();
         });
         Policy noOwner = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"");
         int[] step = {0};
         h.succeedWhen(() -> {
             if (step[0] == 0) {
-                check(packs.active("e66-script") != null, "the owner's script writes a pack");
+                check(packs.active("e66-script") != null, "the owner's script writes a pack" + (asked.isDone() ? ", but ended: " + asked.join() : ""));
                 // The line's ticket ends (its ten minutes, or a click's answer); the script goes on for the same person.
                 gm.tickets().forget(line);
                 try {
@@ -320,7 +323,7 @@ public final class GmPacksGameTests {
             h.getLevel().getServer().getPlayerList().remove(member);
         };
         h.onEachTick(() -> {
-            if (waiting.state() == ua.zentix.almighty.policy.Confirmations.State.ALLOWED) GmScriptGameTests.pace(5);
+            if (waiting.state() == ua.zentix.almighty.policy.Confirmations.State.ALLOWED) GmGameTests.pace(5);
             if (h.getTick() == 3990 && waiting.state() == ua.zentix.almighty.policy.Confirmations.State.ALLOWED) restore.run();
         });
         h.succeedWhen(() -> {
@@ -355,7 +358,7 @@ public final class GmPacksGameTests {
         check(gm.decisions().decide(waiting.nonce(), null, true).decided(), "the console allows it");
         gm.policies().set(before);
         h.succeedWhen(() -> {
-            GmScriptGameTests.pace(5);
+            GmGameTests.pace(5);
             check(waiting.state() != ua.zentix.almighty.policy.Confirmations.State.ALLOWED, "the script runs");
             String r = String.valueOf(waiting.describe());
             check(r.contains("asked about") && !r.contains("changed later"), "what ran: " + r);
@@ -402,7 +405,7 @@ public final class GmPacksGameTests {
             server.getPlayerList().remove(admin);
         };
         h.onEachTick(() -> {
-            if (!run.isDone()) GmScriptGameTests.pace(5);
+            if (!run.isDone()) GmGameTests.pace(5);
             if (h.getTick() == 1990 && !run.isDone()) restore.run();
         });
         h.succeedWhen(() -> {
@@ -487,7 +490,7 @@ public final class GmPacksGameTests {
             h.getLevel().getServer().getPlayerList().remove(p);
         };
         h.onEachTick(() -> {
-            if (!run.isDone()) GmScriptGameTests.pace(5);
+            if (!run.isDone()) GmGameTests.pace(5);
             if (h.getTick() == 11990 && !run.isDone()) restore.run();
         });
         h.succeedWhen(() -> {

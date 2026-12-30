@@ -12,7 +12,9 @@ can read:
 
 - the world: blocks, entities, maps and views;
 - players: names, UUIDs, positions, health and inventories (other players' only with `almighty.observe.players`,
-  admin by default, see [Permission nodes](../reference/permission-nodes.md));
+  admin by default, see [Permission nodes](../reference/permission-nodes.md)). Each message a player sends it comes with
+  where that player stands and the block or creature under their crosshair (another
+  player there only with the same right);
 - who changed what, where and when, if the server has a [logging mod](../features/compatibility.md#world-history). With
   `almighty.observe.players` that is everyone's history. Any player can ask for their own, and for what happened to
   blocks and containers inside a claim they belong to. That includes what others did there before it was claimed, and
@@ -68,7 +70,8 @@ bots that look like players, joining players are told of that too ([Safety](safe
 | Audit log: every call with an effect and every refusal | `logs/almighty/audit-<date>.jsonl` | `audit.days`, 30 days |
 | Streams: what players said to the game master, chat, game and server events, what each player was shown | `<world>/almighty/streams/` | `streams.days`, 7 days, and at most `streams.max_events`, 50000 events |
 | Change journal: the blocks the game master wrote and what was there before | `<world>/almighty/changes/` | `journal.max_days`, 30 days, and at most `journal.max_mb`, 256 MB |
-| The game masters' files: memory about players, games, notes; every version | `<world>/almighty/files/` | Until deleted |
+| What the game masters remember: about players, skills, notes; every version | `config/almighty/files/` | Until erased, also when you change the map |
+| Their games and facts about places; every version | `<world>/almighty/files/` | Until erased, or with the world |
 | Players who hid the game master's messages (`/gm mute`) | `<world>/almighty/mutes.json` | Until they unmute |
 
 The keys are in `config/almighty-common.toml` ([Configuration](../reference/configuration.md)); every file is in
@@ -83,11 +86,13 @@ them.
 ## Deleting data
 
 - **What the game master keeps about one player.** The player, or an owner, asks the game master to forget it: a file
-  about a player can be purged by that player or an owner, and a purge removes the file with every earlier version and
-  every copy the change journal kept.
+  about a player can be purged by that player or an owner, and a purge removes the file with every earlier version. One
+  request covers every map: memory about players is kept once for the server, and no world's change journal holds a copy
+  of it. Changing or deleting the map does not erase it.
 - **The streams and the change journal** go by themselves after the times above; lower the keys to keep less.
 - **The audit log:** delete old `logs/almighty/audit-<date>.jsonl` files.
-- **Everything:** stop the server and delete `<world>/almighty/` and `logs/almighty/`; for the host, its `state_dir`.
+- **Everything:** stop the server and delete `<world>/almighty/` of every map, `config/almighty/files/`,
+  `config/almighty/files.meta/` and `logs/almighty/`; for the host, its `state_dir`.
   Without `<world>/almighty/` nothing the game master did can be undone any more.
 
 ## What to tell your players
@@ -96,8 +101,8 @@ Tell them, in your rules or on your website:
 
 - that an AI game master runs on the server, which model provider it uses, and that what it reads goes there;
 - what it reads (above) and that private messages stay out;
-- how long the server keeps what they said (`streams.days`) and that they can ask it to forget what it keeps about
-  them;
+- how long the server keeps what they said (`streams.days`), that what it remembers about them stays when the map
+  changes, and that they can ask it to forget that;
 - with voice on, that their speech goes from their client to ElevenLabs.
 
 See also: [Safety and security](safety.md) · [Files](../reference/files.md) ·

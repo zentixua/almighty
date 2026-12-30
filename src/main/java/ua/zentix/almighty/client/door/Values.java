@@ -116,6 +116,8 @@ final class Values {
     /** The object itself stays here, whatever it is. */
     Object handle(Object o) {
         if (o == null) return null;
+        if (Reach.secret(o)) return HIDDEN;
+        if (o instanceof String s) o = hide(s);
         for (Object k; (k = gone.poll()) != null; ) if (refs.get(((Known) k).of) == k) refs.remove(((Known) k).of);
         Object key = o instanceof Class<?> c ? statics.computeIfAbsent(c, Static::new) : o instanceof Static s ? statics.computeIfAbsent(s.of, c -> s) : o;
         Known known = refs.get(key);
@@ -129,6 +131,7 @@ final class Values {
         if (s == null) return null;
         for (String secret : secrets) if (s.contains(secret)) return HIDDEN;
         String shown = s.length() > MAX_TEXT ? s.substring(0, MAX_TEXT) : s;
+        if (shown.contains("PRIVATE KEY") || shown.contains("private exponent")) return HIDDEN;
         return shown.contains("eyJ") ? TOKEN.matcher(shown).replaceAll(HIDDEN) : shown;
     }
 
@@ -149,6 +152,8 @@ final class Values {
                 if (o instanceof File || o instanceof Path || o instanceof URI || o instanceof URL || o instanceof InetAddress || o instanceof SocketAddress) {
                     throw new SecurityException("a file or an address: " + o.getClass().getSimpleName());
                 }
+                // A text the game made of the program's values is the program's text.
+                if (o instanceof CharSequence s && as.isInstance(o)) text(s.toString(), String.class);
                 yield as.isInstance(o) ? o : NO;
             }
             case Boolean b -> as == boolean.class || as.isAssignableFrom(Boolean.class) ? b : NO;

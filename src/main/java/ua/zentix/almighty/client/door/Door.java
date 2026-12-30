@@ -16,7 +16,9 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Deque;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -151,6 +153,9 @@ final class Door {
                 for (String step : ((String) path).split("\\.")) {
                     if (step.isEmpty() || at == null) break;
                     if (at instanceof Options options) lists(options);
+                    if (at instanceof String s) at = values.hide(s); // else its letters would pass one by one
+                    if (Reach.secret(at)) at = null;
+                    if (at == null) break;
                     boolean isStatic = at instanceof Values.Static, call = step.endsWith("()");
                     Class<?> c = classOf(at);
                     if (call) {
@@ -189,6 +194,13 @@ final class Door {
         Field f = field(c, isStatic, name);
         Reach.checkWrite(f);
         Object at = isStatic ? null : o, was = f.get(at), now = fitting(name, to, f.getType());
+        if (o instanceof OptionInstance<?> option && f.getName().equals("value")) {
+            Method back = Reach.methods(OptionInstance.class, false, "set").getFirst();
+            held(Kept.keep(kept, option, f, was, back));
+            f.set(at, now);
+            return;
+        }
+        if (o instanceof KeyMapping key) binding(key);
         f.set(at, now);
         // What the game writes into the player's settings file: there it must stay the player's own meanwhile.
         if (o instanceof Options || o instanceof KeyMapping) held(Kept.keep(kept, o, f, was, null));
@@ -219,20 +231,32 @@ final class Door {
         if (c.on instanceof OptionInstance<?> option && c.what.getName().equals("set")) {
             held(Kept.keep(kept, option, field(OptionInstance.class, false, "value"), option.get(), (Method) c.what));
         } else if (c.on instanceof KeyMapping key && c.what.getName().startsWith("setKey")) {
-            Field f = field(KeyMapping.class, false, "key");
-            held(Kept.keep(kept, key, f, f.get(key), null));
+            binding(key);
+        }
+    }
+
+    /** All of a key's binding (NeoForge has its modifier beside it): the game writes both into the player's file. */
+    private void binding(KeyMapping key) throws ReflectiveOperationException {
+        for (Field f : KeyMapping.class.getDeclaredFields()) {
+            if (f.getName().matches("key|keyModifier") && f.trySetAccessible()) held(Kept.keep(kept, key, f, f.get(key), null));
         }
     }
 
     private boolean listsKept;
 
-    /** The lists among the settings (packs, say) change in themselves: the player's own are copied before a program sees them. */
+    /** The lists and sets among the settings (packs, say) change in themselves: the player's own are copied before a program sees them. */
     private void lists(Options options) throws ReflectiveOperationException {
         if (listsKept) return;
         listsKept = true;
         for (Field f : Options.class.getDeclaredFields()) {
-            if (!List.class.isAssignableFrom(f.getType()) || Modifier.isStatic(f.getModifiers()) || Modifier.isFinal(f.getModifiers()) || !f.trySetAccessible()) continue;
-            if (f.get(options) instanceof List<?> own) held(Kept.keep(kept, options, f, new ArrayList<>(own), null));
+            if (!Collection.class.isAssignableFrom(f.getType()) || Modifier.isStatic(f.getModifiers()) || !f.trySetAccessible()) continue;
+            Object own = switch (f.get(options)) {
+                case EnumSet<?> s -> s.clone();
+                case List<?> l -> new ArrayList<>(l);
+                case Set<?> s -> new HashSet<>(s);
+                case null, default -> null;
+            };
+            if (own != null) held(Kept.keep(kept, options, f, own, null));
         }
     }
 

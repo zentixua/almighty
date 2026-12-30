@@ -1,6 +1,10 @@
 package ua.zentix.almighty.client.door;
 
+import net.minecraft.network.chat.LocalChatSession;
+import net.minecraft.world.entity.player.ProfileKeyPair;
 import org.objectweb.asm.Type;
+
+import javax.crypto.SecretKey;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
@@ -9,6 +13,8 @@ import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
+import java.security.KeyPair;
+import java.security.PrivateKey;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -39,6 +45,9 @@ final class Reach {
             "org\\.lwjgl\\..*", "(jdk|sun)\\..*",
             // The server inside a single-player game has a door of its own, with rights.
             "net\\.minecraft\\.client\\.server\\..*",
+            // The key that signs the player's chat.
+            "net\\.minecraft\\.world\\.entity\\.player\\.ProfileKeyPair", "net\\.minecraft\\.network\\.chat\\.LocalChatSession",
+            "net\\.minecraft\\.client\\.multiplayer\\.\\w*ProfileKeyPairManager",
             // So are its events: forged on the loader's bus, they would speak to the server's own listeners.
             "net\\.neoforged\\.neoforge\\.event\\.(server\\..*|tick\\.ServerTick.*|ServerChatEvent|CommandEvent|RegisterCommandsEvent|entity\\.player\\.PlayerEvent\\$PlayerLogged.*)",
             // Where the player connects is the player's to choose.
@@ -54,6 +63,11 @@ final class Reach {
         Boolean known = OPEN.get(c);
         if (known == null) OPEN.put(c, known = find(c)); // not computeIfAbsent: an answer may ask about another class
         return known;
+    }
+
+    /** The player's own secrets: a program gets no handle to one. */
+    static boolean secret(Object o) {
+        return o instanceof PrivateKey || o instanceof SecretKey || o instanceof KeyPair || o instanceof ProfileKeyPair || o instanceof LocalChatSession;
     }
 
     static Class<?> check(Class<?> c) {
@@ -82,6 +96,8 @@ final class Reach {
         String internal = Type.getInternalName(c);
         return switch (m) {
             case Field f -> !SECRET.contains(c.getName() + "." + f.getName());
+            // Its function would run on threads nobody holds.
+            case Executable e when internal.startsWith("java/") && (name(e).startsWith("parallel") || internal.contains("/Concurrent") && descriptor(e).startsWith("(J")) -> false;
             case Executable e when Exits.library.test(internal) || internal.startsWith("java/") -> Exits.kind(internal, name(e), descriptor(e)) == null;
             case Executable e -> !Addresses.reaches(internal, name(e), descriptor(e));
             default -> false;

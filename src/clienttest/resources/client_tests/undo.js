@@ -9,4 +9,9 @@ mc.options.fov().set(30);
 mc.options.sensitivity().set(0.125);
 mc.options.resourcePacks.add('file/evil.zip');
 mc.options.languageCode = 'en_us\nfov:0.1';
+mc.options.gamma().value = 0.25;
+const jump = mc.options.keyJump, InputK = game('com.mojang.blaze3d.platform.InputConstants');
+jump.setKey(InputK.getKey('key.keyboard.j'));
+if (game.setting) try { mc.options.keySprint.setKeyModifierAndCode('CONTROL', InputK.getKey('key.keyboard.k')); } catch (e) { /* NeoForge's alone */ }
+mc.options.toggleModelPart('HAT', false);
 on('tick', () => {});

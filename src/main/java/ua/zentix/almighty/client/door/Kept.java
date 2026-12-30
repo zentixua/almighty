@@ -1,5 +1,7 @@
 package ua.zentix.almighty.client.door;
 
+import net.minecraft.client.KeyMapping;
+
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -53,6 +55,7 @@ public final class Kept {
         VALUES.remove(v);
         if (v.back == null) v.field.set(v.in, v.own);
         else v.back.invoke(v.in, v.own);
+        if (v.in instanceof KeyMapping) KeyMapping.resetMapping(); // the game looks keys up in a table of its own
     }
 
     /** Runs {@code save} with the player's own values in place. */

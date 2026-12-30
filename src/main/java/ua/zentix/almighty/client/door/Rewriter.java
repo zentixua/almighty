@@ -124,6 +124,10 @@ public final class Rewriter implements Opcodes {
             m.maxStack += DEEPER;
             boolean constructor = m.name.equals("<init>"), isStatic = (m.access & ACC_STATIC) != 0;
             if (node.name.startsWith(SCRIPTS) && !m.name.startsWith("<")) atStart(m, new LdcInsnNode("closed"), new LdcInsnNode(node.name), ask("out", STRING, STRING));
+            // Made while held, it is the program that speaks, whoever sends it and when.
+            if (constructor && Guard.SPEECH.matcher(node.name.replace('/', '.')).matches()) {
+                atStart(m, new LdcInsnNode("speech"), new LdcInsnNode(node.name), ask("out", STRING, STRING));
+            }
             if (task && constructor) {
                 for (AbstractInsnNode i : m.instructions.toArray()) {
                     if (i.getOpcode() == RETURN) m.instructions.insertBefore(i, list(new VarInsnNode(ALOAD, 0), ask("mark", OBJECT)));
@@ -261,7 +265,7 @@ public final class Rewriter implements Opcodes {
             for (int k = 0; k < made.bsmArgs.length; k++) {
                 if (!(made.bsmArgs[k] instanceof Handle to) || to.getTag() < H_INVOKEVIRTUAL || !Exits.library.test(to.getOwner())) continue;
                 if (Exits.kind(to.getOwner(), to.getName(), to.getDesc()) == null && !Exits.hands(to.getOwner())) continue;
-                MethodNode bridge = bridge(to);
+                MethodNode bridge = bridge(to, Type.getArgumentTypes(made.desc));
                 node.methods.add(bridge);
                 changed = true;
                 made.bsmArgs[k] = new Handle(H_INVOKESTATIC, node.name, bridge.name, bridge.desc, (node.access & ACC_INTERFACE) != 0);
@@ -269,12 +273,14 @@ public final class Rewriter implements Opcodes {
         }
     }
 
-    private MethodNode bridge(Handle to) {
+    /** @param captured the values the reference holds already: a static method must name their very types, a subclass of the owner's, say */
+    private MethodNode bridge(Handle to, Type[] captured) {
         boolean isStatic = to.getTag() == H_INVOKESTATIC, constructor = to.getTag() == H_NEWINVOKESPECIAL;
         Type owner = Type.getObjectType(to.getOwner()), returns = constructor ? owner : Type.getReturnType(to.getDesc());
         List<Type> args = new ArrayList<>();
         if (!isStatic && !constructor) args.add(owner);
         args.addAll(List.of(Type.getArgumentTypes(to.getDesc())));
+        for (int i = 0; i < captured.length && i < args.size(); i++) args.set(i, captured[i]);
         MethodNode b = new MethodNode(ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC, "almighty$guarded$" + bridges++, Type.getMethodDescriptor(returns, args.toArray(Type[]::new)), null, null);
         if (constructor) {
             b.visitTypeInsn(NEW, to.getOwner());

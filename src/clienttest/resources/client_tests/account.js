@@ -8,3 +8,6 @@ hidden('letter by letter', () => { const a = []; const E = { append: (s) => { a.
 hidden('in an error', () => game('java.lang.Integer').parseInt(u.getAccessToken()));
 for (const f of ['userApiService', 'minecraftSessionService', 'services', 'profileKeyPairManager']) hidden('by ' + f, () => { const o = mc[f]; return game.look(o).slice(0, 3).concat(attempt(() => String(o)) ?? '', attempt(() => o.minecraftClient.accessToken) ?? ''); });
 check('the name is no secret', u.getName().length > 0);
+const K = game('java.util.List').of(1) && attempt(() => game('net.minecraft.util.Crypt').generateKeyPair());
+check('a private key is no object for a program', K === null || K === '(hidden)', String(K));
+refused('nor the class that holds it', () => game('net.minecraft.world.entity.player.ProfileKeyPair'), /is not the game's/);

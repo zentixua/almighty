@@ -10,3 +10,4 @@ refused('Netty\'s unsafe buffers', () => new (game('io.netty.buffer.UnpooledUnsa
 if (NEO21) refused('the window moved elsewhere', () => { mc.getWindow().window = 4096; }, by);
 if (NEO21) refused('a vertex buffer\'s memory', () => { mc.renderBuffers().bufferSource().sharedBuffer.pointer = 4096; }, by);
 works('a matrix in itself', () => new (game('org.joml.Matrix4f'))().translate(1, 2, 3));
+if (NEO21) refused('a monitor at an address', () => new (game(B + 'platform.Monitor'))(4096), by);

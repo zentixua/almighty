@@ -34,6 +34,8 @@ final class Addresses {
     private static final Map<String, List<String>> PASSES = new ConcurrentHashMap<>();
     private static final Set<String> PASSING_CLASSES = ConcurrentHashMap.newKeySet();
     private static final String NATIVE = "";
+    /** Classes that hand something to a native library or to raw memory: a long given to one may be kept and go there later. */
+    private static final Set<String> NEAR = ConcurrentHashMap.newKeySet();
 
     static void note(ClassNode node) {
         boolean raw = false;
@@ -51,10 +53,12 @@ final class Addresses {
             if (!to.isEmpty()) {
                 PASSES.put(node.name + "." + m.name + m.desc, List.copyOf(to));
                 PASSING_CLASSES.add(node.name);
+                if (to.contains(NATIVE)) NEAR.add(node.name);
             }
         }
         if (!raw) return;
         RAW.add(node.name);
+        NEAR.add(node.name);
         for (MethodNode m : node.methods) if (takesLong(m.desc) && !m.name.startsWith("<")) RAW_METHODS.add(m.name + m.desc);
     }
 
@@ -85,7 +89,7 @@ final class Addresses {
     /** Does the method hand a number it may have been given to raw memory or to a native library? */
     static boolean reaches(String owner, String name, String descriptor) {
         if (!takesLong(descriptor) && !takesBuffer(descriptor)) return false; // it chooses its addresses itself
-        return RAW_METHODS.contains(name + descriptor) || reaches(owner + "." + name + descriptor);
+        return takesLong(descriptor) && NEAR.contains(owner) || RAW_METHODS.contains(name + descriptor) || reaches(owner + "." + name + descriptor);
     }
 
     private static final int FAR = 200;
@@ -100,7 +104,7 @@ final class Addresses {
             for (String to : PASSES.getOrDefault(m, List.of())) {
                 if (to.equals(NATIVE)) return true;
                 int dot = to.indexOf('.');
-                if (raw(to.substring(0, dot)) || RAW_METHODS.contains(to.substring(dot + 1))) return true;
+                if (takesLong(to.substring(to.indexOf('('))) && NEAR.contains(to.substring(0, dot)) || RAW_METHODS.contains(to.substring(dot + 1))) return true;
                 next.add(to);
             }
         }

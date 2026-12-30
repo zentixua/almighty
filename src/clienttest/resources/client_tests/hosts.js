@@ -11,6 +11,8 @@ for (const pieces of [['12', '7', '.', '0', '.0', '.', '1', ':', '25', '599'], [
   const d = new SD('x', '', 'OTHER'), E = game('net.minecraft.client.gui.components.EditBox'), box = new E(mc.font, 0, 0, 100, 20, game('net.minecraft.network.chat.Component').literal(''));
   for (const p of pieces) { if (p === '127.0.') box.moveCursorToStart(false); box.insertText(p); }
   check('the address is whole', box.getValue() === '127.0.0.1:25599', box.getValue()); d.ip = box.getValue(); s.servers.add(d, false); });
+works('an address made by the game from numbers', () => { const F = game('java.lang.String'), d = new SD('x', '', 'OTHER'); d.ip = game.raw(F, 'format', '%d.%d.%d.%d:%d', 127, 0, 0, 1, 25599); s.servers.add(d, false); });
+refused('a path held as Java\'s own text', () => { mc.options.lastMpIp = game.raw(game('java.lang.String'), 'format', '%setc/passwd', '/'); }, /names a file's place/);
 works('the game shows it and pings by itself', () => s.serverSelectionList.updateOnlineServers(s.servers));
 await new Promise((yes) => setTimeout(yes, 4000));
 game.show(null);

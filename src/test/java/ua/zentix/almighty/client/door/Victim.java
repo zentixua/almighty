@@ -52,6 +52,12 @@ public class Victim {
         List.of(to).forEach(wrap(Files::delete));
     }
 
+    /** The reference names a method of a class above the one it holds, as the game's own downloads do. */
+    public static String above(java.net.HttpURLConnection c) {
+        java.util.Map.of("a", "b").forEach(c::setRequestProperty);
+        return c.getRequestProperty("a");
+    }
+
     private interface Io<T> {
         void run(T t) throws IOException;
     }

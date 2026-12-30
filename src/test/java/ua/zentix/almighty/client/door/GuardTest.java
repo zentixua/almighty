@@ -1,6 +1,7 @@
 package ua.zentix.almighty.client.door;
 
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassReader;
@@ -60,6 +61,11 @@ final class GuardTest {
         victim = new Loader().loadClass(Victim.class.getName());
     }
 
+    @BeforeEach
+    void noProgramYet() {
+        Words.forget();
+    }
+
     private static Object call(String name, Object... args) throws Throwable {
         for (Method m : victim.getMethods()) {
             if (!m.getName().equals(name)) continue;
@@ -95,6 +101,7 @@ final class GuardTest {
         call("reference", to);
         assertFalse(Files.exists(to));
         assertNotNull(call("reflect"));
+        assertEquals("b", call("above", java.net.URI.create("http://127.0.0.1:9/").toURL().openConnection()));
         ((Runnable) call("later", to)).run();
         assertTrue(Files.exists(to));
         assertEquals("written", call("task", to));
@@ -168,6 +175,16 @@ final class GuardTest {
         for (String piece : new String[]{"0.7", "10", ".0."}) Words.add(piece);
         assertTrue(Words.brought("10.0.0.7"), "typed piece by piece, the front last");
         assertFalse(Words.brought("sessionserver.mojang.com"));
+    }
+
+    /** Whatever words led there: once a program came, the game goes to no new place at home by itself. */
+    @Test
+    void noNewPlaceAtHome() throws Exception {
+        Words.add("any");
+        Object[] home = {new java.net.InetSocketAddress(InetAddress.getByAddress(new byte[]{(byte) 192, (byte) 168, 1, 77}), 22)};
+        assertThrows(java.net.ConnectException.class, () -> Words.check("network", "io/netty/bootstrap/Bootstrap.connect", home));
+        Words.check("network", "io/netty/bootstrap/ServerBootstrap.bind", home);
+        Words.check("network", "io/netty/bootstrap/Bootstrap.connect", new Object[]{new java.net.InetSocketAddress(InetAddress.getByAddress(new byte[]{8, 8, 4, 4}), 443)});
     }
 
     @Test

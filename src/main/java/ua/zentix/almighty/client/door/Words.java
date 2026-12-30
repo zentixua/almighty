@@ -1,5 +1,6 @@
 package ua.zentix.almighty.client.door;
 
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -26,28 +27,40 @@ final class Words {
     private static final int MAX_WORDS = 200_000, MAX_KNOWN = 10_000;
     /** The game's own services: named by nobody else, and no place in anyone's home. */
     private static final Pattern MOJANG = Pattern.compile("(.+\\.)?(minecraft\\.net|mojang\\.com|minecraftservices\\.com)");
+    private static final Pattern CONNECTS = Pattern.compile(".*\\.(connect|send\\w*|isReachable|open\\w*)");
     private static final Pattern DOTS = Pattern.compile("[\u3002\uff0e\uff61]"), BETWEEN = Pattern.compile("[^\\p{L}\\p{N}.-]+");
 
     private Words() {}
+
+    /** As before the first program (tests). */
+    static void forget() {
+        WORDS.clear();
+        KNOWN.clear();
+        SERVERS.clear();
+    }
 
     static void add(String text) {
         for (String w : split(text)) if (WORDS.size() < MAX_WORDS) WORDS.add(w);
     }
 
     /** A call the game makes by itself. */
-    static void check(String kind, Object[] args) {
+    static void check(String kind, String what, Object[] args) {
         if (kind.equals("network")) {
             // The player's own click on a server: a program's click is held, and so is one in a window it opened.
-            if (Thread.currentThread().getName().startsWith("Server Connector")) return;
+            boolean own = Thread.currentThread().getName().startsWith("Server Connector");
             for (Object o : args) {
                 String host = host(o);
                 if (host == null || MOJANG.matcher(host).matches()) continue;
                 // By its port as well: the machine one plays on has other doors than the game's.
                 String place = o instanceof InetSocketAddress a ? host + ":" + a.getPort() : host;
+                if (own) {
+                    SERVERS.add(host);
+                    continue;
+                }
                 if (WORDS.isEmpty()) {
                     if (KNOWN.size() < MAX_KNOWN) KNOWN.add(place);
-                } else if (!KNOWN.contains(place) && brought(host)) {
-                    Guard.refuse(kind, "a program's words in " + place);
+                } else if (!KNOWN.contains(place) && (brought(host) || CONNECTS.matcher(what).matches() && home(o) && !SERVERS.contains(host))) {
+                    Guard.refuse(kind, "a place at home or a program's words: " + place);
                 }
             }
         } else if (kind.equals("process") && !WORDS.isEmpty()) {
@@ -60,6 +73,16 @@ final class Words {
                 }
             }
         }
+    }
+
+    /** Hosts of the servers the player joined: a mod's voice may go to another port there. */
+    private static final Set<String> SERVERS = ConcurrentHashMap.newKeySet();
+
+    /** An address inside the player's machine or home: once a program came, the game goes to no new one by itself, whatever words led there. */
+    private static boolean home(Object o) {
+        InetAddress a = o instanceof InetSocketAddress s ? s.getAddress() : o instanceof InetAddress i ? i : null;
+        return a != null && (a.isLoopbackAddress() || a.isAnyLocalAddress() || a.isLinkLocalAddress() || a.isSiteLocalAddress()
+                || a instanceof Inet6Address && (a.getAddress()[0] & 0xfe) == 0xfc);
     }
 
     private static String plain(String s) {

@@ -190,7 +190,7 @@ public final class Guard {
     /** Before a call where the arguments decide. */
     public static void out(String kind, String what, Object[] args) {
         if (!held()) {
-            Words.check(kind, args);
+            Words.check(kind, what, args);
             return;
         }
         switch (kind) {
@@ -214,7 +214,7 @@ public final class Guard {
         }
     }
 
-    private static final Pattern SPEECH = Pattern.compile("net\\.minecraft\\.network\\.protocol\\..*\\.Serverbound"
+    static final Pattern SPEECH = Pattern.compile("net\\.minecraft\\.network\\.protocol\\..*\\.Serverbound"
             + "(Chat|SignedChat|UnsignedChat|ChatCommand|CustomPayload|SetCommand|SetStructure|SetJigsaw|JigsawGenerate|CustomClickAction|EditBook|SignUpdate).*");
 
     /**

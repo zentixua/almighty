@@ -47,14 +47,16 @@ message there (chat carries its player). Tests of a mod without a build for the 
 (`runGameTestServer` → Loom's `runGametest`) writes `run/<node>/gametest/logs/latest.log` and `report.xml` and exits
 with the number of failed tests, as NeoForge's.
 
-CI (GitHub Actions) checks every PR and push to `main`: GM toolkit once and, beside it, build, unit tests and GameTest
-for every node in parallel (`versions/*`), each node in one Gradle run with the configuration cache (so its unit tests
-run while its GameTest server does). Two caches per node, `~/.gradle` and the game's assets (one per game version), are written
-when a push to `main` finds none for its Gradle files and read by PRs; a branch with PRs of its own gets them by a manual run
-of `build` on it. All seven must fit GitHub's 10 GB per repository, or they evict each other. Each node's jar is the
-`almighty-<node>` artifact; the required check is "Сборка и тесты", which waits for all
-of them. A draft PR builds two nodes, the oldest NeoForge and the newest Fabric, under the check "Черновик"; marking it ready
-builds them all. A PR that changes nothing the GM host reads (`mcp/`, `plugin/`, its docs page, the licence, `gradle.properties`, the workflow) skips the three host jobs. A PR that changes only files the Gradle build never reads (the `plan` job's pattern in `build.yml` is the list:
+CI (GitHub Actions) checks every PR and push to `main`: first the plan with the toolkit's quick checks, then side by side the GM
+host and one job per game version, which builds and tests both its loaders in one Gradle run with the configuration cache (unit
+tests and GameTest servers run beside each other). The account's runners are few and shared with its other repositories: a job
+less, above all one that others wait for, saves more than a faster one. Two caches per game version, `~/.gradle` and the game's
+assets, are written when a push to `main` finds none for its Gradle files and read by PRs; a branch with PRs of its own gets them
+by a manual run of `build` on it. All must fit GitHub's 10 GB per repository, or they evict each other. The jars are the
+`almighty-<game version>` artifacts; the required check is "Сборка и тесты", which waits for all of them. A draft PR builds two
+nodes, the oldest NeoForge and the newest Fabric, under the check "Черновик"; marking it ready builds them all. A PR that changes
+nothing the GM host reads (`mcp/`, `plugin/`, its docs page, the licence, `gradle.properties`, the workflow) skips the three
+host jobs. A PR that changes only files the Gradle build never reads (the `plan` job's pattern in `build.yml` is the list:
 docs but not the reference pages, `mcp/`, `plugin/`, `tools/`, `scripts/`, `.claude/`, top-level `*.md` but not `NOTICE.md`, issue and PR templates, `.github/scripts/`,
 the publish workflow; renames count both paths) skips the node jobs and passes on the toolkit; any other path
 builds every node. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge

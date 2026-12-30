@@ -4,9 +4,8 @@ Drawn on a 64x64 grid (Python + Pillow, pixel by pixel), enlarged only by whole 
 Every shape is symmetric about the centre seam x = 32 (between pixel columns 31 and 32) unless lighting says
 otherwise: light comes from the upper left, so left faces are one ramp step lighter than right faces.
 """
-from pix import Layer, hexc, T
-from art import R, c, mix, INK, outline_outer, aa_corners
-import clouds32  # registers the cloud ramp
+from pix import Layer, hexc
+from art import aa_corners
 
 # ---------------------------------------------------------------- palette (hue-shifted ramps, dark -> light)
 PAL = {

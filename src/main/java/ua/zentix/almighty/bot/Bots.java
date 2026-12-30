@@ -793,8 +793,7 @@ public final class Bots {
         ServerPlayer p = ua.zentix.almighty.policy.Logins.player(gm.server(), requester);
         if (p == null) return;
         toldRefused.put(bot.name(), now);
-        p.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get("almighty.bot.refused", ua.zentix.almighty.feed.Inbox.lang(p), bot.name(), plain)
-                .copy().withStyle(net.minecraft.ChatFormatting.GRAY, net.minecraft.ChatFormatting.ITALIC));
+        ua.zentix.almighty.feed.GmMessages.tell(p, "almighty.bot.refused", bot.name(), plain);
     }
 
     /** When each bot's requester was last told of a refused act (G64). */

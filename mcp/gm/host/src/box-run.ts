@@ -3,7 +3,7 @@
 // sandbox runtime (`@anthropic-ai/sandbox-runtime`, bubblewrap on Linux: own mount, PID and network namespace, same uid, no root),
 // with this process's stdin, stdout and stderr. The host starts one per mind (box.ts, through the Agent SDK's
 // `spawnClaudeCodeProcess`), so the runtime's proxy is the mind's own and every connection it decides belongs to that
-// mind (FINAL V7: a shared proxy cannot tell minds apart). Why the library and not the `srt` CLI: the CLI cannot allow
+// mind (a shared proxy cannot tell minds apart). Why the library and not the `srt` CLI: the CLI cannot allow
 // the open web (its allow list refuses `*`), and only the library's ask callback sees each destination, which is how
 // the host's egress audit learns them without parsing debug logs.
 //
@@ -53,7 +53,7 @@ async function main() {
     return allowed;
   });
   // Inside, srt lists 127.0.0.1 in NO_PROXY, but the box's loopback is its own: the relay is reached through the
-  // proxy, so the inner command starts with NO_PROXY emptied (U4).
+  // proxy, so the inner command starts with NO_PROXY emptied.
   const command = ['env', 'NO_PROXY=', 'no_proxy=', spec.command, ...spec.args].map(quote).join(' ');
   // On Linux the runtime passes its proxy settings with bubblewrap's --setenv; the command gets the spec's environment
   // and nothing of this process's (which keeps the host's own proxy, for the runtime's upstream).

@@ -27,6 +27,7 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * What a game master sets up for the server lasts (the rule tool's {@code persist}, {@code files} and {@code deliver}):
@@ -39,10 +40,6 @@ public final class GmLastingGameTests {
     private GmLastingGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static JsonElement call(GmServer gm, Caller by, String method, String json, Object... args) throws RpcException {
         return GmGameTests.now(gm.dispatch().invoke(by, method, params(json, args)));

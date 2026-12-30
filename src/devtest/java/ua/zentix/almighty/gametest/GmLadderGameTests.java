@@ -29,6 +29,7 @@ import java.util.concurrent.CompletableFuture;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * Presets, zones, roles, quotas and claims (plan step 9): a zone that denies building, an arena the agent may build in
@@ -40,10 +41,6 @@ public final class GmLadderGameTests {
     private GmLadderGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p) throws InterruptedException {
         long after = gm.streams().last();

@@ -4,25 +4,21 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.slf4j.Logger;
+import ua.zentix.almighty.platform.DataFiles;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Policies;
 import ua.zentix.almighty.policy.Role;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 
 /**
  * The method kinds' default rows (principle 2, "every limit is a default in the rights table, and the owner lifts
@@ -126,22 +122,17 @@ public final class MethodDefaults {
         }
     }
 
-    private static Object seen;
-    private static String ownerSeen = "";
-    private static long ownerCheckedAt;
+    private static DataFiles.Watch watch = new DataFiles.Watch(".json");
 
     /**
      * Read the defaults again when the server's data was reloaded or the owner's files changed (checked at most every
      * 2 s). Server thread.
      */
     public static synchronized void refresh(ResourceManager resources, Path ownerDir, long now) {
-        if (now - ownerCheckedAt < 2000 && resources == seen && ownerCheckedAt != 0) return;
-        ownerCheckedAt = now;
-        String owner = signature(ownerDir);
-        if (resources == seen && owner.equals(ownerSeen)) return;
-        seen = resources;
-        ownerSeen = owner;
-        load(resources, ownerDir);
+        watch.ifChanged(resources, ownerDir, now, () -> {
+            load(resources, ownerDir);
+            return true;
+        });
     }
 
     /** Read every source now (tests; {@link #refresh} otherwise). */
@@ -149,26 +140,14 @@ public final class MethodDefaults {
         List<String> errs = new ArrayList<>();
         Map<Node, Default> out = new EnumMap<>(MOD);
         if (resources != null) {
-            // The mod's own file first (a datapack at its path replaces it), then the rest by id, namespace first
-            // (ResourceLocation's own order compares paths first).
-            Map<ResourceLocation, Resource> found = new TreeMap<>(java.util.Comparator
-                    .comparing((ResourceLocation id) -> !id.toString().equals(MOD_ID)).thenComparing(ResourceLocation::toString));
-            found.putAll(resources.listResources(DIR, f -> f.getPath().endsWith(".json")));
-            for (var e : found.entrySet()) {
-                try (BufferedReader reader = e.getValue().openAsReader()) {
-                    String text = reader.lines().collect(java.util.stream.Collectors.joining("\n"));
-                    apply(out, MOD, e.getKey().toString(), text, false, errs);
-                } catch (IOException ex) {
-                    errs.add(e.getKey() + ": " + ex.getMessage());
-                }
-            }
+            // The mod's own file first (a datapack at its path replaces it), then the rest by id, namespace first (packs orders
+            // by path first).
+            var files = DataFiles.packs(resources, DIR, ".json", (f, e) -> errs.add(f.source() + ": " + e.getMessage()));
+            files.sort(java.util.Comparator.comparing((DataFiles.DataFile f) -> !f.source().equals(MOD_ID)).thenComparing(DataFiles.DataFile::source));
+            for (var f : files) apply(out, MOD, f.source(), f.text(), false, errs);
         }
-        for (Path f : files(ownerDir)) {
-            try {
-                apply(out, MOD, "config:" + f.getFileName(), Files.readString(f, StandardCharsets.UTF_8), true, errs);
-            } catch (IOException ex) {
-                errs.add("config:" + f.getFileName() + ": " + ex.getMessage());
-            }
+        for (var f : DataFiles.owners(ownerDir, ".json", (f, e) -> errs.add(f.source() + ": " + e.getMessage()))) {
+            apply(out, MOD, f.source(), f.text(), true, errs);
         }
         set(out, errs);
     }
@@ -189,30 +168,7 @@ public final class MethodDefaults {
 
     /** Back to the mod's own defaults (server stop: the next world reads its own data). */
     public static synchronized void reset() {
-        seen = null;
-        ownerSeen = "";
-        ownerCheckedAt = 0;
+        watch = new DataFiles.Watch(".json");
         set(new EnumMap<>(MOD), new ArrayList<>());
-    }
-
-    static List<Path> files(Path dir) {
-        if (dir == null || !Files.isDirectory(dir)) return List.of();
-        try (var s = Files.list(dir)) {
-            return s.filter(f -> f.getFileName().toString().endsWith(".json") && Files.isRegularFile(f)).sorted().toList();
-        } catch (IOException e) {
-            return List.of();
-        }
-    }
-
-    private static String signature(Path dir) {
-        StringBuilder b = new StringBuilder();
-        for (Path f : files(dir)) {
-            try {
-                b.append(f.getFileName()).append(':').append(Files.size(f)).append(':').append(Files.getLastModifiedTime(f).toMillis()).append(';');
-            } catch (IOException e) {
-                b.append(f.getFileName()).append(":?;");
-            }
-        }
-        return b.toString();
     }
 }

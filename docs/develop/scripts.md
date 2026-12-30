@@ -135,7 +135,7 @@ the tick, with its creator's rights as they are when it fires.
 | Form | Fires on |
 |---|---|
 | `player/<p>`, `player/{p}`, `player/*` | A person's lines to the game master; `{p}` binds the name for `when` and `then` |
-| `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `system/<kind>`, `to/<p>`, `mind/<m>` | That stream's events; `*` globs a part |
+| `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `client/<program>`, `system/<kind>`, `to/<p>`, `mind/<m>` | That stream's events; `*` globs a part |
 | `server/restart` | The server's start, with `down_since` |
 | An event class (`BlockEvent.BreakEvent`, `CommandEvent` on NeoForge; `PlayerBlockBreakEvents.BEFORE` on Fabric) | A loader or mod event; `event.types {query}` finds the names |
 | `clock:at +5m`, `clock:at 2026-12-12T20:00 Europe/Warsaw` | Once at that time |
@@ -151,6 +151,16 @@ repeated then.
 A command event has one field, `command`, the same text as on `game/command`: only a command the server understood whole,
 with the name of each free-text argument in place of its text (`login <password>`). `/msg`, `/teammsg`, `/gm` and `/almighty`
 fire no rule but a script's, which reads the event itself.
+
+Events on `client/<program>` come from a [program on players' clients](../features/client-programs.md): `running`,
+`event` (what it sent with `emit`, in `event`), `log` (`console.log`, in `text`) and `ended` (`reason`), each with
+`player`. They are that player's word: check prices and scores on the server. To answer, a rule writes the program's
+data: `{"file": {"path": "client/<program>", "set": {"data": {…}}}}`.
+
+Three events serve menus for players without the client part: a click in an open window (`ContainerClickEvent` on
+NeoForge, `ContainerClickCallback` on Fabric; `cancel` keeps the item in place), a dialog's button on 26.x
+(`CustomClickActionEvent`, on Fabric `CustomClickCallback`, with what was filled in under `payload`) and `game/pack`, a
+player's answer to a resource pack (`state`: `loaded`, `declined` or `failed`).
 
 A rule on a stream fires in the tick after the event; it never hears its own output. For clocks, `missed` says what
 to do with times that fell while the server was down: `skip`, `once` or `all` (up to 100); the default is `once` for
@@ -239,9 +249,9 @@ A rule's script runs on the server thread, inside its per-fire budget. Its varia
 
 | Name | What it is |
 |---|---|
-| `event` | The event: a loader event object, or a stream event's fields as a map |
+| `event` | The event: a loader event object, or a stream event's fields as a map (a whole number stays whole: `5`, not `5.0`) |
 | `rule` | The rule's id |
-| `files` | What the files in the rule's `files` hold, by name |
+| `files` | What the files in the rule's `files` hold, by name (numbers as in `event`) |
 | `state` | A map shared by all rules until the server stops (lasting state belongs in files) |
 | `server` | The `MinecraftServer` |
 | `gm.command('…')`, `gm.commandAs(entity, '…')` | Commands at the Overworld spawn, or as an entity |

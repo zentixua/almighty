@@ -54,7 +54,8 @@ See what the game master did and for whom, undo it, and stop it at once.
 ## Larger stops and undos
 
 - `/almighty stop [agent]` pauses, then ends at once everything that agent (or every agent) runs: its minds' work,
-  rules, jobs, bots and areas. What it changed stays until undone; `/almighty resume` lifts the pause.
+  rules, jobs, bots, areas and programs on clients. What it changed stays until undone; `/almighty resume` lifts the
+  pause.
 - `/almighty undo since <time> [agent | all] [force]` undoes every change since a time (`30m`, `1h30m`, or a time of day
   such as `12.30`), newest first, and says at the end what stayed because it changed since and what it could not reach.
 - `/almighty cancel <job | all>` ends a job, or every job, now.

@@ -184,7 +184,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `lp group <group> …` lines and `problems` names FTB Ranks (`NodesTest`, `GmLadderGameTests.handlerDecidesKind`); a grant scoped by the dynamic context
   `almighty:zone=<zone>` (NeoForge's permission API; Fabric's has no contexts) lets a request beyond the player's rights
   run wholly inside that zone (`Gate.ZONE_GRANT`, set by the gate only, checked in `Gate.zone`); per worker of an agent `calls_per_minute` (1200, any agent, `bridge/CallRate`; 429), under the agent's
-  `agent_calls_per_minute` (unset: 20× that), standing feed polls (`Api.standingPoll`: `events` with `wait` whose `after` is the newest event, `Feed.caughtUp`) not counted and
+  `agent_calls_per_minute` (unset: 20× that), standing feed polls (`Api.standingPoll`: `events` with `wait` whose `after` is the newest event, `Feed.caughtUp`) not counted, the GM host's `host.*` only under the ceiling, and
   `bot_minutes` (240 an hour for bots spawned below owner: spawn refused, a running bot removed). Below owner a
   script runs at most 50 ms. Product numbers are owner defaults (E2.8,
   principle 2): `policy.toml [defaults]` (`Policy.Defaults`, read live through `Policy.Defaults.live()`, set with the

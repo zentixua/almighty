@@ -1074,14 +1074,28 @@ public final class GmMindGameTests {
         h.succeed();
     }
 
-    /** One host speaks for every mind: its protocol never uses up the minute of a worker (#743); its other calls do. */
+    /**
+     * One host speaks for every mind: its protocol counts only under the agent's ceiling, never in a worker's minute
+     * (#743). Its other calls and a mind's {@code host.*} (refused anyway) have a minute, each mind its own.
+     */
     @GameTest(template = "floor", batch = "gm_mind_host_calls")
-    public static void hostProtocolHasNoMinuteOfItsOwn(GameTestHelper helper) {
-        GmServer gm = gm(helper);
-        Caller host = new Caller(AGENTS.get("gm"), "test", null, "host-743");
-        for (int i = 0; i <= 1200; i++) GmGameTests.now(as(gm, host, "host.minds", "{}"));
-        for (int i = 0; i < 1200; i++) GmGameTests.now(as(gm, host, "minds", "{}"));
-        check("rate".equals(refused(as(gm, host, "minds", "{}"), "a worker's call past its minute").code()), "a worker's own calls are still limited");
-        helper.succeed();
+    public static void hostProtocolHasNoMinuteOfItsOwn(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        Caller host = new Caller(AGENTS.get("gm"), "test", null, "host");
+        Caller one = GM.withMind("rate-one"), two = GM.withMind("rate-two");
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[quotas]\ncalls_per_minute = 3\nagent_calls_per_minute = 14"));
+            for (int i = 0; i < 5; i++) GmGameTests.now(as(gm, host, "host.minds", "{}"));
+            for (int i = 0; i < 3; i++) GmGameTests.now(as(gm, host, "jobs", "{}"));
+            check("rate".equals(refused(as(gm, host, "jobs", "{}"), "a worker's fourth call").code()), "the host's other calls have a worker's minute");
+            for (int i = 0; i < 3; i++) check(!"rate".equals(refused(as(gm, one, "host.minds", "{}"), "a mind's host.minds").code()), "refused as not the host");
+            check("rate".equals(refused(as(gm, one, "host.minds", "{}"), "a mind's fourth call").code()), "a mind's host.* has a minute");
+            for (int i = 0; i < 3; i++) check(!"rate".equals(refused(as(gm, two, "jobs", "{}"), "a mind nobody opened").code()), "another mind has a minute of its own");
+            check("rate".equals(refused(as(gm, host, "host.minds", "{}"), "the fifteenth call of the agent").code()), "the agent's ceiling holds for the host too");
+        } finally {
+            gm.policies().set(before);
+        }
+        h.succeed();
     }
 }

@@ -101,7 +101,7 @@ public final class GmSearchGameTests {
     }
 
     /** A search is a job like any other: an open one names its job, and a cancelled one says so to the call that waits. */
-    @GameTest(template = "floor", batch = "gm_search_job", timeoutTicks = LONG)
+    @GameTest(template = "field", batch = "gm_search_job", timeoutTicks = LONG)
     public static void aSearchIsAJob(GameTestHelper h) {
         GmServer gm = gm(h);
         BlockPos far = new BlockPos(60_000, 64, 60_000);
@@ -187,7 +187,7 @@ public final class GmSearchGameTests {
      * chunks of the same dimension (each writes into the level's record of structures), they find exactly what the server
      * thread then finds itself. The chunks they need take many of the test's short ticks, so they are held, not given up.
      */
-    @GameTest(template = "floor", batch = "gm_search_threads", timeoutTicks = LONG)
+    @GameTest(template = "field", batch = "gm_search_threads", timeoutTicks = LONG)
     public static void offTheServerThreadTheySeeTheSameWorld(GameTestHelper h) {
         ServerLevel nether = searched(h.getLevel().getServer());
         List<BlockPos> origins = new ArrayList<>();

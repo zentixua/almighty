@@ -177,6 +177,13 @@ public final class Guard {
         if (held()) mark(window.get());
     }
 
+    /** Before the making of a click that acts as whoever clicks it: the player would, later and with rights of their own. */
+    public static void click(Object action) {
+        if (held() && !key() && ACTS.matcher(String.valueOf(action)).matches()) refuse("speech", "a click that acts as the player; let your program hear the click");
+    }
+
+    private static final Pattern ACTS = Pattern.compile("(?i)run_?command|custom|show_?dialog");
+
     private static boolean marked(Object o) {
         return !MARKED.isEmpty() && o != null && MARKED.contains(new Ref(o, null));
     }

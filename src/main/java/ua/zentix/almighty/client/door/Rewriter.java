@@ -162,6 +162,12 @@ public final class Rewriter implements Opcodes {
                     changed = true;
                 }
             }
+            case "net/minecraft/network/chat/ClickEvent" -> { // up to 1.21.4 one class, its action the first value
+                if (m.name.equals("<init>")) atStart(m, new VarInsnNode(ALOAD, 1), ask("click", OBJECT));
+            }
+            case "net/minecraft/network/chat/ClickEvent$RunCommand", "net/minecraft/network/chat/ClickEvent$Custom", "net/minecraft/network/chat/ClickEvent$ShowDialog" -> {
+                if (m.name.equals("<init>")) atStart(m, new LdcInsnNode(node.name.substring(node.name.indexOf('$') + 1)), ask("click", OBJECT));
+            }
             case "net/minecraft/client/User" -> {
                 for (AbstractInsnNode i : m.instructions.toArray()) {
                     if (i instanceof FieldInsnNode f && f.getOpcode() == GETFIELD && f.name.equals("accessToken")) {

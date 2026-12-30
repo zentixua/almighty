@@ -360,6 +360,8 @@ public final class ContentLimits {
                                    String command, ua.zentix.almighty.policy.effect.EffectTable table) throws RpcException {
         HolderLookup<Block> blocks = server.registryAccess().lookupOrThrow(Registries.BLOCK);
         long[] taken = new long[3];
+        // What its inline values roll, and what one use of its item modifier does.
+        long[] rolls = {0}, modifier = {0};
         Amounts[] perBlock = {Amounts.NONE};
         // Every text the command carries, checked once the walk is done (ComponentCheck, E2.10).
         List<com.google.gson.JsonElement> components = new ArrayList<>();
@@ -438,6 +440,8 @@ public final class ContentLimits {
                         for (String kind : ua.zentix.almighty.packs.PackKinds.lootKinds(server, asJson(inline))) {
                             refuse(kind, raw + ": an inline loot function that writes what survival items do not carry");
                         }
+                        if (name.equals("modifier")) modifier[0] = rolls(asJson(inline));
+                        else rolls[0] += times(rolls(asJson(inline)), at.sources().size());
                         Amounts carried = nbt(server, inline);
                         taken[0] += carried.items() * at.sources().size();
                     } catch (CommandSyntaxException | RuntimeException e) {
@@ -469,6 +473,15 @@ public final class ContentLimits {
         }
         String root = w.root();
         var args = w.last().getArguments();
+        // A modifier is used on each slot of each target ("target" from 26.3, a block's position too: one a fork).
+        if (modifier[0] > 0) {
+            rolls[0] += times(times(modifier[0], targets(args, args.containsKey("target") ? "target" : "targets", w.sources())),
+                    args.containsKey("slots") ? Mc.slots(args.get("slots").getResult()) : 1);
+        }
+        if (rolls[0] > MAX_ROLLS) {
+            refuse(UNCHECKED, "a number the game rolls one by one (binomial's n, set_random_dyes' number_of_dyes) would hold the tick: below the owner a command may roll "
+                    + MAX_ROLLS + " times over all it runs for, and this one may roll " + rolls[0] + "; write it as a smaller number (a score, a sum or a stored value counts as the largest there is)");
+        }
         // data merge entity {…}: an entity's item data at the top of the compound.
         if ("data".equals(root) && lits.contains("merge") && args.get("nbt") != null && args.get("nbt").getResult() instanceof CompoundTag c) {
             for (String k : Mc.keys(c)) {
@@ -499,6 +512,56 @@ public final class ContentLimits {
             }
         }
         return new Amounts(taken[0], taken[1], taken[2], 0, copies);
+    }
+
+    /**
+     * How often an inline value may roll in one command (#888). Vanilla rolls in a loop up to 2^31-1 times, and what it rolls
+     * may be a number provider of its own. Measured, 1.21.1 to 26.4.1: 11-24 ns a roll of a binomial, 18-52 ns of a dye, so
+     * this many take 11 to 52 ms, about a tick at most, and the largest binomial 24 s.
+     */
+    static final long MAX_ROLLS = 1_000_000;
+
+    /** The most rolls {@code e}, an inline value, makes when it is asked once: the loops whose length a command writes. */
+    static long rolls(com.google.gson.JsonElement e) {
+        long n = 0;
+        if (e instanceof com.google.gson.JsonArray a) {
+            for (var x : a) n += rolls(x);
+        } else if (e instanceof com.google.gson.JsonObject o) {
+            // A number provider is named by "type", a function by "function" up to 26.1.2; the game ignores the other key.
+            for (String key : new String[] {"type", "function"}) {
+                switch (ua.zentix.almighty.packs.PackKinds.vanilla(o, key)) {
+                    case "binomial" -> n += most(o.get("n"));
+                    case "set_random_dyes" -> n += most(o.get("number_of_dyes"));
+                    default -> {}
+                }
+            }
+            for (var x : o.entrySet()) n += rolls(x.getValue());
+        }
+        return Math.min(n, Integer.MAX_VALUE);
+    }
+
+    /**
+     * {@code rolls} for each of {@code n}, at most the largest int. One that is nobody yet counts once: an earlier line of the
+     * same call may make it. How many a line makes is not known here.
+     */
+    private static long times(long rolls, long n) {
+        return Math.min(rolls * Math.max(1, n), Integer.MAX_VALUE);
+    }
+
+    /** The largest number a provider gives: a constant or the end of a range; of any other, known only when it runs, the largest there is. */
+    private static long most(com.google.gson.JsonElement e) {
+        if (e instanceof com.google.gson.JsonPrimitive p && p.isNumber()) {
+            // Past an int the game cuts it to one: which, differs by version and by how it is written.
+            double d = p.getAsDouble();
+            return d >= Integer.MIN_VALUE && d <= Integer.MAX_VALUE ? Math.max(0, (long) d) : Integer.MAX_VALUE;
+        }
+        if (e instanceof com.google.gson.JsonObject o) {
+            String type = ua.zentix.almighty.packs.PackKinds.vanilla(o, "type");
+            if (type.equals("constant")) return most(o.get("value"));
+            // Without a type it is a range too.
+            if (type.equals("uniform") || !o.has("type")) return Math.max(most(o.get("min")), most(o.get("max")));
+        }
+        return Integer.MAX_VALUE;
     }
 
     /** NBT as JSON for the component check: names, sign lines and book pages it stores (strings of component JSON or compounds). */

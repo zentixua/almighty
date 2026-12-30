@@ -9,7 +9,7 @@ follows) and [CONTRIBUTING.md](../CONTRIBUTING.md) (building, tests, pull reques
 | [vision.md](vision.md) | The product vision every feature, design and release is judged against |
 | [architecture/](architecture/) | How each area works, in full: one page per area, every bridge method |
 | [agent-bots.md](agent-bots.md) | Bot players and vision, read in full before changing them |
-| [design/](design/) | Decision records ([decisions-1.0.md](design/decisions-1.0.md), [resource-pack-hosting.md](design/resource-pack-hosting.md)) |
+| [design/](design/) | Decision records ([decisions-1.0.md](design/decisions-1.0.md), [resource-pack-hosting.md](design/resource-pack-hosting.md)) and proposals ([pages.md](design/pages.md)) |
 | [docs-style.md](docs-style.md) | How the public docs are organised, named and written; the docs rules of a pull request |
 | [docs-templates/](docs-templates/) | A template per page type |
 | [archive/](archive/) | Superseded documents kept for their references (the earlier vision checklist) |

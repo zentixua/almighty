@@ -48,7 +48,7 @@ public interface Guard {
         return null;
     }
 
-    /** Write a world file as the creator ({@code mode} set or append), in the rule's change. */
+    /** Write a file of the game masters' tree as the creator ({@code mode} set or append), in the rule's change. */
     default void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {}
 
     /**

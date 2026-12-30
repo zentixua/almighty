@@ -46,7 +46,7 @@ The drivers do these themselves; they are listed so a hand-made run does them to
 - **Close every live mind** (`common.close_minds`, `mind.close` as `driver`): their scopes stop (rules, jobs, bots) and
   a new host gets no redelivery of another run's lines.
 - **Purge GM-written files** (`common.clear_world_files`: `notes/`, `skills/`, `memory/`, `games/`, `world/`): notes
-  reach every new session's instructions and skills are found by search, so a run would start with another run's facts.
+  outlive a world and reach every new session's instructions and skills are found by search, so a run would start with another run's facts.
 - **Clear leftover mobs where the run plays**: they sit in unloaded chunks and come back when the run loads them. The
   drivers lease their areas first (`area.prepare`), then kill.
 - **One client per name**: `bots.js` keeps a name's first client; spawning it again does not log in a second one (two

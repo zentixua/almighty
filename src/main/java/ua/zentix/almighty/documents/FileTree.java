@@ -35,27 +35,36 @@ import java.util.stream.Stream;
  * <li>the mod's manual, read-only: {@code notes/almighty/} (the jar's notes, the base, the role templates) and
  * {@code notes/<namespace>/} for notes other mods and datapacks ship ({@code data/<ns>/almighty/notes/});</li>
  * <li>the live catalog, read-only: {@code catalog/<kind>} (mods, blocks, items, tags, recipes ...), searched;</li>
- * <li>everything else, the world's tree under {@code <world>/almighty/files/}: {@code notes/}, {@code skills/<name>.md}
- * (Agent Skills front matter: name, description, parameters), {@code memory/<person>/}, {@code games/<name>/},
- * {@code world/}, any other folder.</li>
+ * <li>everything else, the game masters' own files. A file is the server's ({@code config/almighty/files/}) and
+ * outlives a world: {@code notes/}, {@code skills/<name>.md} (Agent Skills front matter: name, description, parameters),
+ * {@code memory/<person>/}, any other folder; unless its path says it is about this world ({@link #ofWorld}:
+ * {@code world/}, {@code games/<name>/}, {@code rights/grants/}), then it lies in {@code <world>/almighty/files/} and
+ * goes with it.</li>
  * </ul>
- * The world's tree is one {@link DocumentStore} (the one store mechanism: validate, compare-and-set, atomic write,
+ * One path has one home, so reading, listing, history and undo never merge two. What a server's file says may still
+ * be about the world it was written in (a place, coordinates): its metadata records that world, and a read, list or
+ * search in another one says so.
+ *
+ * <p>Each part is one {@link DocumentStore} (the one store mechanism: validate, compare-and-set, atomic write,
  * history of 50, undo refused after a hand edit), so every write is listed in its call's journal change and undone
  * with it. A file's version is the first {@value #VERSION_CHARS} hex digits of its text's SHA-256 ({@code new}: no
  * file); {@code base} makes a write compare-and-set (409 with the current text and version). Each file's metadata
  * ({@link FileAccess}: readers, writers, subject, creator) is a document of the same store under
  * {@code files.meta/<path>.json}, so it is journaled and undone beside the text. List and search never show a file
- * the caller cannot read, not even its name. Purge removes a file, its metadata and every text kept of it (history,
- * the journal's copies). Every write, undo and purge is announced ({@link Listener}: the {@code file/<path>} stream).
+ * the caller cannot read, not even its name. Purge removes a file, its metadata and every text kept of it (the
+ * texts the journal of every world only points at). Every write, undo and purge is announced
+ * ({@link Listener}: the {@code file/<path>} stream).
  *
  * <p>Why our own: a file tree with per-file readers for named minds and players, versions the model can name and a
  * journal shared with the world's other changes has no library equivalent; the storage under it is the existing store.
  */
 public final class FileTree {
-    /** The tree's folder under {@code <world>/almighty}. */
+    /** The tree's folder under {@code config/almighty} and {@code <world>/almighty}. */
     public static final String DIR = "files";
-    /** The metadata documents' folder under {@code <world>/almighty}. */
+    /** The metadata documents' folder beside it. */
     public static final String META = "files.meta";
+    /** This world's id, made once: names repeat (a new map is "world" again), a copy of the world keeps it. */
+    private static final String WORLD_ID = "world.id";
     /** A file's text, at most (game state as JSON, a person's memory, a skill). */
     public static final int MAX_CHARS = 64_000;
     /** Hex digits of a version. */
@@ -109,8 +118,9 @@ public final class FileTree {
 
     public record StoredAt(DocumentStore store, String path) {}
 
-    private final Path root;
-    private final DocumentStore store;
+    private final DocumentStore server, world;
+    private final String worldName;
+    private String worldId;
     private final Object lock = new Object();
     private volatile Tables tables;
     private volatile java.util.function.Supplier<CompletableFuture<List<Manual>>> manual = () -> CompletableFuture.completedFuture(List.of());
@@ -121,10 +131,39 @@ public final class FileTree {
     /** When each live mind was opened (null when none): a grant to a mind names that mind's generation. */
     private volatile java.util.function.Function<String, Long> minds = name -> 0L;
 
-    /** {@code root}: the world's {@code <world>/almighty} folder. */
-    public FileTree(Path root) {
-        this.root = root;
-        this.store = DocumentStore.at(root);
+    /** {@code server}: {@code config/almighty}; {@code world}: the world's {@code <world>/almighty} folder, {@code worldName} its name. */
+    public FileTree(Path server, Path world, String worldName) {
+        this.server = DocumentStore.at(server);
+        this.world = DocumentStore.at(world);
+        this.worldName = worldName;
+    }
+
+    /** Whether a file is about this world and goes with it; any other is the server's. */
+    static boolean ofWorld(String path) {
+        return path.startsWith("world/") || path.startsWith("games/") || path.startsWith(ua.zentix.almighty.policy.Grants.DIR);
+    }
+
+    private DocumentStore store(String path) {
+        return ofWorld(path) ? world : server;
+    }
+
+    /** This world as a file's metadata names it: its name for people, its id to tell it from another of that name. */
+    private String here() throws IOException {
+        synchronized (lock) {
+            if (worldId == null) {
+                Path f = world.file(WORLD_ID);
+                if (!Files.isRegularFile(f)) ua.zentix.almighty.platform.AtomicFiles.write(f, java.util.UUID.randomUUID().toString().substring(0, 8) + "\n");
+                worldId = Files.readString(f, StandardCharsets.UTF_8).strip();
+            }
+            return worldName + " (" + worldId + ")";
+        }
+    }
+
+    /** The other world a file's text was last written in; null when it was this one, or is not known. */
+    private String elsewhere(FileAccess.Meta meta) throws IOException {
+        if (meta == null || meta.world() == null) return null;
+        here();
+        return meta.world().endsWith("(" + worldId + ")") ? null : meta.world();
     }
 
     public FileTree minds(java.util.function.Function<String, Long> opened) {
@@ -164,8 +203,9 @@ public final class FileTree {
         return this;
     }
 
+    /** The world's part of the tree ({@code policy/Grants} reads its files there). */
     public Path dir() {
-        return root.resolve(DIR);
+        return world.file(DIR);
     }
 
     /** Whether {@code path} is one of the owner's tables (handed to {@code ConfigFiles}). */
@@ -210,7 +250,7 @@ public final class FileTree {
     }
 
     /**
-     * A world file's name has an extension ({@code plan.md}, not {@code plan}): the store keeps a file's history in
+     * A file's name has an extension ({@code plan.md}, not {@code plan}): the store keeps a file's history in
      * {@code <name>.history/} by extension and reads a bare name as {@code .txt}, so {@code plan} and {@code plan.txt}
      * would share one history, one's undo or purge reaching the other's (possibly private) text.
      */
@@ -298,7 +338,7 @@ public final class FileTree {
         }));
     }
 
-    /** A write, undo or purge, refused on the manual (a world file never shadows a note a mod or datapack ships). */
+    /** A write, undo or purge, refused on the manual (a file of theirs never shadows a note a mod or datapack ships). */
     private CompletableFuture<JsonElement> changing(String path, Io<JsonElement> change) throws IOException, RpcException {
         RpcException readOnly = new RpcException(403, "policy", path + " is the manual a mod or datapack ships: read-only (write your own how-to "
                 + "under notes/<name>.md)");
@@ -318,7 +358,7 @@ public final class FileTree {
         return out;
     }
 
-    // ---- the world's tree --------------------------------------------------------------------------------------
+    // ---- the game masters' files --------------------------------------------------------------------------------------
 
     private static String doc(String path) {
         return DIR + "/" + path;
@@ -330,11 +370,11 @@ public final class FileTree {
 
     /** The file's metadata, null when it has none (the default). */
     FileAccess.Meta meta(String path) throws IOException {
-        return FileAccess.Meta.parse(store.read(metaDoc(path)));
+        return FileAccess.Meta.parse(store(path).read(metaDoc(path)));
     }
 
     /**
-     * An undo of change {@code id} puts back {@code paths} (world files it wrote, {@code DocumentChanges.treeFiles}) only
+     * An undo of change {@code id} puts back {@code paths} (files of the tree it wrote, {@code DocumentChanges.treeFiles}) only
      * for a caller who may change each now: the journal's undo is no way around a file's readers and writers (an earlier
      * metadata may be public; putting it back would open a private file to whoever undoes). 403 otherwise, naming no
      * private file.
@@ -361,14 +401,20 @@ public final class FileTree {
 
     private JsonElement read(String path, FileAccess.Who who) throws IOException, RpcException {
         FileAccess.Meta meta = meta(path);
-        String text = store.read(doc(path));
+        String text = store(path).read(doc(path));
         // Unreadable reads as missing: the name of a private file is not told either.
         if (text.isEmpty() || !mayRead(who, path, meta)) throw RpcException.notFound("No " + path + " (or not yours to read); file {action: \"list\"}");
         JsonObject out = new JsonObject();
         out.addProperty("path", path);
         out.addProperty("version", version(text));
         out.addProperty("text", text);
-        if (meta != null) meta.json().entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
+        if (meta != null) meta.in(null).json().entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
+        String other = elsewhere(meta);
+        if (other != null) {
+            out.addProperty("world", other);
+            out.addProperty("note", "Last written in another world, " + other + "; this one is " + here()
+                    + ": the places and coordinates in it may not be here, look before you use them");
+        }
         return out;
     }
 
@@ -396,6 +442,7 @@ public final class FileTree {
         String version;
         boolean removed, metaChanged;
         DocumentStore.Result r;
+        DocumentStore store = store(path);
         synchronized (lock) {
             meta = meta(path);
             String now = store.read(doc(path));
@@ -429,23 +476,24 @@ public final class FileTree {
             }
             if (!exists && !text.isEmpty() && count() >= maxFiles.getAsInt()) {
                 int max = maxFiles.getAsInt();
-                throw new RpcException(429, "limit", "The world already keeps " + max + " files ([defaults] max_files in policy.toml, the owner's): "
+                throw new RpcException(429, "limit", "The game masters already keep " + max + " files ([defaults] max_files in policy.toml, the owner's): "
                         + "merge or remove some first").detail("limit", new JsonPrimitive(max));
             }
             next = meta;
             if (grant && subject != null) {
                 // A grant's file is its grantor's: readers and writers fixed each write (a rewrite by the owner hands it over).
                 next = new FileAccess.Meta(readers, writers, subject, "person:" + subject,
-                        meta != null && subject.equalsIgnoreCase(meta.subject()) ? meta.created() : Instant.now().truncatedTo(ChronoUnit.SECONDS).toString());
+                        meta != null && subject.equalsIgnoreCase(meta.subject()) ? meta.created() : Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(), null);
             } else if (meta == null && (exists || !text.isEmpty())) {
                 // A new file records who made it, when, and (under memory/<person>/) whom it is about.
                 String about = subject;
                 if (about == null && path.startsWith("memory/") && path.indexOf('/', 7) > 7) about = path.substring(7, path.indexOf('/', 7));
                 next = new FileAccess.Meta(readers, writers, about == null || about.isEmpty() ? null : about, who.principal(),
-                        Instant.now().truncatedTo(ChronoUnit.SECONDS).toString());
+                        Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(), null);
             } else if (meta != null && (readers != null || writers != null || subject != null)) {
                 next = meta.with(readers, writers, subject);
             }
+            if (next != null && !ofWorld(path) && !text.isEmpty()) next = next.in(here());
             try {
                 store.declare(doc(path), true);
                 r = store.write(doc(path), text, base == null ? null : DocumentStore.sha(now), null);
@@ -538,13 +586,21 @@ public final class FileTree {
     private JsonElement undo(String path, FileAccess.Who who) throws IOException, RpcException {
         DocumentStore.Result r;
         FileAccess.Meta meta;
+        DocumentStore store = store(path);
         synchronized (lock) {
             meta = meta(path);
             if (!mayRead(who, path, meta)) throw RpcException.notFound("No " + path + " (or not yours)");
             if (ua.zentix.almighty.policy.Grants.isGrant(path) && !FileAccess.mayWriteGrant(who, meta)) throw grantRefusal(meta);
             if (!writable(who, path, meta)) throw new RpcException(403, "policy", path + " is not yours to write (its readers and writers say who may)");
             try {
+                List<Path> earlier = store.history(doc(path));
+                String then = earlier.isEmpty() || meta == null ? null : worldAt(path, meta, earlier.getLast());
                 r = store.undo(doc(path));
+                // The earlier text comes back with its own world; its readers and writers stay as they are now.
+                if (r != null && meta != null && !java.util.Objects.equals(then, meta.world())) {
+                    store.declare(metaDoc(path), true);
+                    store.write(metaDoc(path), meta.in(then).json().toString());
+                }
             } catch (DocumentStore.Invalid e) {
                 throw RpcException.badRequest(e.getMessage());
             } catch (DocumentStore.Conflict e) {
@@ -561,9 +617,25 @@ public final class FileTree {
         return out;
     }
 
+    /**
+     * The world of the text kept as {@code entry}: that of the metadata in force when it was replaced, which is the first
+     * metadata replaced since (entries are named by their time), or today's when none was. A hint: after an {@code undo {change}}, which puts the
+     * two back in the other order, it may name the other world.
+     */
+    private String worldAt(String path, FileAccess.Meta now, Path entry) throws IOException {
+        String name = entry.getFileName().toString(), at = name.substring(0, name.indexOf('.'));
+        for (Path m : store(path).history(metaDoc(path))) {
+            if (m.getFileName().toString().compareTo(at) < 0) continue;
+            FileAccess.Meta then = FileAccess.Meta.parse(Files.readString(m, StandardCharsets.UTF_8));
+            return then == null ? null : then.world();
+        }
+        return now.world();
+    }
+
     private JsonElement purge(String path, FileAccess.Who who) throws IOException, RpcException {
         FileAccess.Meta meta;
         boolean any;
+        DocumentStore store = store(path);
         synchronized (lock) {
             meta = meta(path);
             boolean exists = Files.exists(store.file(doc(path))) || !store.history(doc(path)).isEmpty() || meta != null;
@@ -586,7 +658,7 @@ public final class FileTree {
     private JsonElement history(String path, FileAccess.Who who) throws IOException, RpcException {
         FileAccess.Meta meta = meta(path);
         if (!mayRead(who, path, meta)) throw RpcException.notFound("No " + path + " (or not yours to read)");
-        return history(store, doc(path), path);
+        return history(store(path), doc(path), path);
     }
 
     static JsonElement history(DocumentStore st, String doc, String path) throws IOException, RpcException {
@@ -615,15 +687,20 @@ public final class FileTree {
 
     /** Files of the tree under {@code folder} (relative paths), sorted; histories and metadata are never files. */
     private List<String> files(String folder) throws IOException {
-        Path dir = root.resolve(DIR);
-        Path start = folder.isEmpty() ? dir : dir.resolve(folder);
-        if (!Files.isDirectory(start)) return List.of();
-        try (Stream<Path> w = Files.walk(start, 9)) {
-            return w.filter(Files::isRegularFile).map(p -> dir.relativize(p).toString().replace('\\', '/'))
-                    .filter(FileTree::treePath).sorted().toList();
-        } catch (java.io.UncheckedIOException e) {
-            throw e.getCause();
+        List<String> out = new ArrayList<>();
+        for (DocumentStore part : List.of(server, world)) {
+            Path dir = part.file(DIR);
+            Path start = folder.isEmpty() ? dir : dir.resolve(folder);
+            if (!Files.isDirectory(start)) continue;
+            try (Stream<Path> w = Files.walk(start, 9)) {
+                w.filter(Files::isRegularFile).map(p -> dir.relativize(p).toString().replace('\\', '/'))
+                        .filter(p -> treePath(p) && store(p) == part).forEach(out::add);
+            } catch (java.io.UncheckedIOException e) {
+                throw e.getCause();
+            }
         }
+        out.sort(null);
+        return out;
     }
 
     private static boolean treePath(String rel) {
@@ -675,12 +752,14 @@ public final class FileTree {
                 more++;
                 continue;
             }
-            String text = store.read(doc(p));
+            String text = store(p).read(doc(p));
             JsonObject f = new JsonObject();
             f.addProperty("path", p);
             f.addProperty("first", first(text));
             f.addProperty("version", version(text));
             if (meta != null && meta.restricted()) f.addProperty("private", true);
+            String other = elsewhere(meta);
+            if (other != null) f.addProperty("world", other);
             out.add(f);
         }
         JsonObject res = new JsonObject();
@@ -688,8 +767,8 @@ public final class FileTree {
         res.add("files", out);
         if (more > 0) res.addProperty("more", more + " more: list a narrower folder or search");
         if (folder.isEmpty()) {
-            res.addProperty("folders", "notes/ (how-tos; notes/almighty/ is the mod's manual), skills/<name>.md, memory/<person>/, games/<name>/, "
-                    + "world/ (facts about places), catalog/<kind> (what is installed: search it); the owner's tables, every setting of the mod: "
+            res.addProperty("folders", "notes/ (how-tos; notes/almighty/ is the mod's manual), skills/<name>.md, memory/<person>/, "
+                    + "any other folder: the server's, kept on every map; games/<name>/, world/ (facts about places): this world's; catalog/<kind> (what is installed: search it); the owner's tables, every setting of the mod: "
                     + String.join(", ", TABLE_FILES_SHOWN) + ", " + String.join(", ", TABLE_DIRS) + " (search finds a key in them)");
         }
         return res;
@@ -701,7 +780,7 @@ public final class FileTree {
 
     /**
      * Everything {@code list} shows this reader, searched: the owner's tables it may read first ({@code tableHits},
-     * read on the bridge thread by {@link FileTables#search}), then the manual, then the world's tree, so "search,
+     * read on the bridge thread by {@link FileTables#search}), then the manual, then the game masters' files, so "search,
      * else list" never answers a false "nowhere".
      */
     private JsonElement search(String folder, String query, FileAccess.Who who, List<Manual> manual, FileTables.Found tableHits) throws IOException {
@@ -721,8 +800,10 @@ public final class FileTree {
             if (seen.contains(p)) continue;
             FileAccess.Meta meta = meta(p);
             if (!mayRead(who, p, meta)) continue;
-            JsonObject hit = hit(p, store.read(doc(p)), words);
+            JsonObject hit = hit(p, store(p).read(doc(p)), words);
             if (hit == null) continue;
+            String other = elsewhere(meta);
+            if (other != null) hit.addProperty("world", other);
             if (others.size() < MAX_FOUND) others.add(hit);
             else more++;
         }

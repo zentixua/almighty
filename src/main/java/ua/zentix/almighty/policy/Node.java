@@ -8,9 +8,9 @@ import java.util.Locale;
  * at its default role, which is data (E2.3, {@link #defaultRole}).
  */
 public enum Node {
-    KNOWLEDGE("knowledge", "read files (the manual, the catalog, the world's files) and the event feed"),
-    // WP5: the world's file tree (memory, games, skills, notes, world facts); who reads and writes one file is its own list.
-    FILES_WRITE("files.write", "write, undo and purge the world's files (memory, games, skills, notes)"),
+    KNOWLEDGE("knowledge", "read files (the manual, the catalog, the game masters' files) and the event feed"),
+    // WP5: the game masters' file tree (memory, games, skills, notes, world facts); who reads and writes one file is its own list.
+    FILES_WRITE("files.write", "write, undo and purge the game masters' files (memory, games, skills, notes)"),
     OBSERVE_WORLD("observe.world", "look at the world: status, maps, views, blocks, entities, jobs"),
     OBSERVE_PLAYERS("observe.players", "look at other players: where they are and what they see"),
     // C3: people's lines and what they were shown, beyond those delivered to the reader (events, player/<p> and to/<p>).

@@ -26,3 +26,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A player may have the named creatures the game master summoned at their request removed or changed as any unnamed
   mob, without a question to the owner. All other named creatures stay protected
   ([Rights by effect](../admin/permissions.md#rights-by-effect-world-profiles)).
+- **What the game master learned outlives a map.** Its skills, notes and memory of players are now the server's, in
+  `config/almighty/files/`; games and facts about places stay with their world. Before you update, move the old ones
+  there once ([what to move](../install/updating.md#before-you-update)), or they are not read; an export made by an
+  earlier version is refused, so export again. Erasing what it remembers about a player now covers every map
+  ([Privacy](../admin/privacy.md#deleting-data)).

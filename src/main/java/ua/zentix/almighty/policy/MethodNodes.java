@@ -71,7 +71,7 @@ public final class MethodNodes {
             case "scopes", "scope.open", "scope.use", "scope.pause", "scope.resume", "scope.stop" -> Node.KNOWLEDGE;
             case "scope.undo" -> Node.BUILD;
             case "file" -> {
-                // WP5: the owner's tables keep their own rows and friction (ConfigFiles, under policy); the world's tree
+                // WP5: the owner's tables keep their own rows and friction (ConfigFiles, under policy); the game masters' files
                 // is read with knowledge and changed with files.write, each file's readers and writers deciding the rest.
                 String path;
                 try {

@@ -101,8 +101,9 @@ game.setting = (name, ...to) => {
 game.command = text => {
   const H1 = has('net.neoforged.neoforge.client.ClientCommandHandler');
   if (H1) return H1.runCommand(text);
-  const F = has('net.fabricmc.fabric.impl.command.v2.client.ClientCommandInternals') || has('net.fabricmc.fabric.impl.client.command.v2.ClientCommandInternals');
-  return F.executeCommand(text); };
+  const F = game('net.fabricmc.fabric.impl.command.client.ClientCommandInternals');
+  // From 26.3 on it is told who asks: the client itself.
+  return game.look(F).some((l) => l.includes('executeCommand(String)')) ? F.executeCommand(text) : F.executeCommand(text, MC().player.connection.suggestionsProvider, null); };
 
 // ---- any screen: what is on it, and a hand for it ----
 const screen = () => maybe(() => MC().gui.screen()) || maybe(() => MC().screen);

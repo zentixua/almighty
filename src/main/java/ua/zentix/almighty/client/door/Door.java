@@ -137,11 +137,17 @@ final class Door {
         boolean isStatic = o instanceof Values.Static, field = name.startsWith("#"); // #name: the field where a method has the same name
         Class<?> c = classOf(o);
         if (!isStatic && c.isArray()) return values.out(name.equals("length") ? (Object) Array.getLength(o) : Array.get(o, Integer.parseInt(name)));
-        // A field and a method of one name: the one the class shows. Vec3 has a public x beside x(), a record hides its field behind the method.
-        Field shown = field ? null : Reach.field(c, isStatic, name);
-        if (!field && !Reach.methods(c, isStatic, name).isEmpty() && (shown == null || !Modifier.isPublic(shown.getModifiers()))) return METHOD;
+        if (!field && !Reach.methods(c, isStatic, name).isEmpty() && !shows(Reach.field(c, isStatic, name))) return METHOD;
         if (!field && isStatic) for (Class<?> inner : c.getDeclaredClasses()) if (inner.getSimpleName().equals(name)) return values.out(new Values.Static(Reach.check(inner)));
         return values.out(field(c, isStatic, name).get(isStatic ? null : o));
+    }
+
+    /**
+     * A field and a method of one name: is it the field that the class shows? Vec3 has a public x beside x(). A record hides its
+     * field behind the method, and a flag its own behind isDown(): there a public one was only opened by some mod (access widener).
+     */
+    private static boolean shows(Field f) {
+        return f != null && Modifier.isPublic(f.getModifiers()) && f.getType() != boolean.class && !f.getDeclaringClass().isRecord();
     }
 
     /**

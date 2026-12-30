@@ -202,11 +202,18 @@ final class Rule {
                 if (rules.has(id)) fire(event, null, null, null);
             });
         } else if (spec.decl().cancels() && rules.bus.cancellable(event)) {
+            // Within its budget as any fire: the condition may read files, and whoever sends this event may send many.
+            long tick = rules.server.getTickCount();
+            time.window(tick);
+            TimeBudget.Start start = TimeBudget.Start.now();
             try {
                 if (sees(Json.fields(event)) && rules.guard.cancel(spec.creator(), event) == null) rules.bus.cancel(event);
             } catch (RpcException | Declarative.Unsafe | RuntimeException e) {
-                error(e.getMessage(), 0, false, rules.server.getTickCount());
+                error(e.getMessage(), 0, false, tick);
             }
+            if (warm) time.charge(start, false);
+            warm = true;
+            if (off == null) overBudget(tick);
         }
         return Fired.SKIPPED;
     }

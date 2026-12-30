@@ -464,10 +464,10 @@ final class Rule {
                 error(e.getMessage(), current != null && current.kind().equals("say") ? "say refused (" + e.status() + " " + e.code() + ")" : null, 0, false, tick);
             }
         } catch (Declarative.Unsafe | RuntimeException e) {
-            // Unsafe names the field, never its value.
+            // Unsafe names the field, never its value; why a cancel is refused quotes nobody.
             told = true;
             failure = e.getMessage();
-            error(e.getMessage(), e instanceof Declarative.Unsafe ? null : e.getClass().getSimpleName(), 0, false, tick);
+            error(e.getMessage(), e instanceof Declarative.Unsafe || current != null && current.kind().equals("cancel") ? null : e.getClass().getSimpleName(), 0, false, tick);
         } finally {
             // Told once its actions ended (a first part's only when it failed: nothing follows it): whether something came in
             // place of what it stopped.
@@ -554,7 +554,7 @@ final class Rule {
         // The rule goes on, but what it was to do is not done, and nobody waits for its answer: its owning mind hears it
         // (Minds.unasked) when the rule begins to fail or fails in another way; the next time after a minute, then ten, up to
         // a day, so one that fails now and then does not keep waking it. A run cut short while Groovy linked is no news.
-        String said = String.valueOf(brief != null ? brief : message);
+        String said = (brief != null ? brief : message) + ":" + line;
         if (!timedOut && tick >= toldNext && (!toldThis || !said.equals(toldError))) {
             // Quiet for longer than the longest wait: it begins again.
             if (tick - toldNext >= TOLD_WAIT_MAX) toldWait = SLOW_EVERY;

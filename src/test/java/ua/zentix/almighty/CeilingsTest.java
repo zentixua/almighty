@@ -37,6 +37,7 @@ class CeilingsTest {
     private static final String HEAP = "heap bound: an internal table that players or callers could grow without end";
     private static final String TICK = "tick bound: work one call or tick may do, so the server never stalls";
     private static final String OUTPUT = "output bound: what one answer or chat line shows";
+    private static final String BOX = "client bound: what a server's program may take on a player's machine";
     private static final String GAME = "the game's or the protocol's own limit";
 
     /** Protections: not the owner's to raise, each with why. */
@@ -217,6 +218,14 @@ class CeilingsTest {
             Map.entry("world/Holds.MAX_UNDECLARED_SIDE", TICK + " (an undeclared hold's side)"),
             Map.entry("world/Observe.MAX_BOX", TICK + " (an observed box's side)"),
             Map.entry("world/Observe.MAX_ENTITIES", OUTPUT + " (entities one look lists)"),
+            Map.entry("client/program/Box.MAX_HANDLES", BOX + " (the game's objects it holds)"),
+            Map.entry("client/program/Box.MAX_ASK", BOX + " (one question)"),
+            Map.entry("client/program/Box.MAX_EMIT", BOX + " (one emitted value)"),
+            Map.entry("client/program/Box.MAX_EVENTS", BOX + " (events waiting for it)"),
+            Map.entry("client/program/Box.MAX_CALLS_DEEP", BOX + " (its functions nested through the game)"),
+            Map.entry("ui/UiProtocol.MAX_TO_CLIENT", INPUT + " (a message in pieces to a client)"),
+            Map.entry("ui/UiProtocol.MAX_TO_SERVER", INPUT + " (a message in pieces from a client)"),
+            Map.entry("ui/UiProtocol.MAX_DEPTH", INPUT + " (a message's nesting, which Gson walks by recursion)"),
             Map.entry("client/voice/VoiceSession.DEFAULT_CAP_SECONDS", "the client's fallback when the server names no utterance length"),
             Map.entry("packs/PackHost.PER_ADDRESS", "a guard: pack downloads at once per address (503, logged for the owner)"),
             Map.entry("policy/Confirmations.PER_REQUESTER", "a guard: questions one player waits on at once (refused 429, said, beyond it)"),

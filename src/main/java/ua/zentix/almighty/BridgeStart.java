@@ -92,7 +92,7 @@ final class BridgeStart {
 
     /** The bridge's lanes at the owner's sizes. */
     private static Lanes lanes() {
-        return Api.LANES.sized(Map.of(
+        return ua.zentix.almighty.policy.Methods.LANES.sized(Map.of(
                 Lanes.Lane.CALL, new Lanes.Size(GmConfig.BRIDGE_CALL_THREADS.get(), GmConfig.BRIDGE_CALL_QUEUE.get()),
                 Lanes.Lane.WAIT, new Lanes.Size(GmConfig.BRIDGE_WAIT_THREADS.get(), GmConfig.BRIDGE_WAIT_QUEUE.get()),
                 Lanes.Lane.POLL, new Lanes.Size(GmConfig.BRIDGE_POLL_THREADS.get(), GmConfig.BRIDGE_POLL_QUEUE.get())));

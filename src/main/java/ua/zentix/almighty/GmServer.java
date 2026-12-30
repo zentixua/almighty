@@ -20,6 +20,7 @@ import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Confirmations;
 import ua.zentix.almighty.policy.Decisions;
 import ua.zentix.almighty.policy.Gate;
+import ua.zentix.almighty.policy.Methods;
 import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.policy.Policies;
 import ua.zentix.almighty.policy.Policy;
@@ -136,13 +137,6 @@ public final class GmServer {
     public Path rulesDir() {
         return rulesDir;
     }
-    private static final java.util.Set<String> PAUSE_ALLOWS = java.util.Set.of("cancel", "area.release", "rule.remove", "bot.remove");
-    /**
-     * What a stopped scope's fence lets through: cleaning up (as a pause does), undo, and moving to another scope; every
-     * other call with effects acting in a stopped scope is refused 409 {@code stopped}.
-     */
-    public static final java.util.Set<String> FENCE_ALLOWS = java.util.Set.of("cancel", "area.release", "rule.remove", "bot.remove", "undo",
-            "scope.open", "scope.use", "scope.pause", "scope.resume", "scope.stop", "scope.undo");
     /** The ownership tree: what each call makes joins its caller's current scope. */
     private final ua.zentix.almighty.scope.Scopes scopes;
     private final Audit audit;
@@ -303,7 +297,7 @@ public final class GmServer {
                     // under the ceiling, never in its own window, so a looping worker can be cancelled.
                     if (caller.agent() != null && !Api.standingPoll(streams, method, params)) {
                         var limits = policies.current().limits();
-                        long own = PAUSE_ALLOWS.contains(method) ? 0 : limits.callsPerMinute();
+                        long own = Methods.is(method, Methods.Trait.CLEANS) ? 0 : limits.callsPerMinute();
                         callRate.charge(caller.name(), caller.worker(), caller.scope(), own, limits.agentCallsPerMinute());
                     }
                 }),
@@ -313,13 +307,13 @@ public final class GmServer {
                 },
                 (caller, method, params) -> {
                     // Cancelling, releasing and removing only reduce effects: allowed, so a paused agent can clean up.
-                    if (!Api.readOnly(method, params) && !PAUSE_ALLOWS.contains(method) && pause.paused(caller.name())) {
+                    if (!Methods.readOnly(method, params) && !Methods.is(method, Methods.Trait.CLEANS) && pause.paused(caller.name())) {
                         throw new RpcException(423, "paused", "Paused by the owner (/almighty resume): only reading is allowed");
                     }
                 },
                 (caller, method, params) -> {
                     // A stopped scope's fence (scope stop, /gm stop): nothing more with effects acts there until it lifts.
-                    if (!Api.readOnly(method, params) && !FENCE_ALLOWS.contains(method) && scopes.fenced(caller)) {
+                    if (!Methods.readOnly(method, params) && !Methods.passesFence(method) && scopes.fenced(caller)) {
                         String at = scopes.fencedAt(scopes.acting(caller));
                         // The one short reply to the person who stopped it (no buttons) still goes.
                         if (!("say".equals(method) && ua.zentix.almighty.act.Deliveries.onlyTo(params, scopes.stopper(at)))) {
@@ -328,7 +322,7 @@ public final class GmServer {
                     }
                 },
                 gate),
-                Api::readOnly);
+                Methods::readOnly);
         decisions.dispatch(dispatch);
         decisions.owners(() -> policies.current().owners());
         rules.guard(ruleActions, System::currentTimeMillis);
@@ -362,7 +356,7 @@ public final class GmServer {
         dispatch.requester((caller, params) -> gate.designate(caller, params));
         // A call made for a delivered line carries its delivery id (Dispatch.delivery).
         dispatch.listen((caller, method, params, text, result, error, nanos, change) ->
-                audit.ended(caller, method, params, text, result, error, nanos, Api.readOnly(method, params), change,
+                audit.ended(caller, method, params, text, result, error, nanos, Methods.readOnly(method, params), change,
                         dispatch.deliveryOf(caller, params)));
         // The change journal: every call with effects records its block writes, and its jobs continue the change.
         // Undo reverts what the GM's own operations recorded: each command records itself, read from the effect tables.
@@ -998,7 +992,7 @@ public final class GmServer {
                 return;
             }
             // A call already in flight when its scope was stopped does nothing more there (the fence).
-            if (change != null && change.scopeSeq < scopes.seq() && !FENCE_ALLOWS.contains(change.method)
+            if (change != null && change.scopeSeq < scopes.seq() && !Methods.passesFence(change.method)
                     && scopes.stoppedSince(change.scope, change.scopeSeq)) {
                 out.completeExceptionally(ua.zentix.almighty.scope.Scopes.refusal(change.scope));
                 return;

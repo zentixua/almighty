@@ -66,10 +66,10 @@ public final class MindWiring {
         // A call's own scope (a mind's subagent): resolved in the caller's tree, before anything reads where it acts.
         // A stopped one refuses what the fence refuses (cleanup, undo and the scope methods still pass).
         gm.dispatch().scoper((caller, method, params, given) -> gm.scopes().callScope(caller, given,
-                !Api.readOnly(method, params) && !GmServer.FENCE_ALLOWS.contains(method)));
+                !ua.zentix.almighty.policy.Methods.readOnly(method, params) && !ua.zentix.almighty.policy.Methods.passesFence(method)));
         gm.dispatch().delivery((caller, params) -> caller.mind() == null ? null : gm.minds().deliveryOf(caller.mind(), caller.requester()));
         gm.dispatch().listen((caller, method, params, text, result, error, nanos, change) -> {
-            if (error != null || caller.mind() == null || Api.readOnly(method, params)) return;
+            if (error != null || caller.mind() == null || ua.zentix.almighty.policy.Methods.readOnly(method, params)) return;
             String d = gm.minds().deliveryOf(caller.mind(), caller.requester());
             if (d == null) return;
             String summary = JsonFields.string(params, Summary.PARAM);

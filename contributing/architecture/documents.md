@@ -163,7 +163,7 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   is read in parts by `offset` (`chars`, `next_offset`), and a part has no version, so it is never written back as the whole.
   Tests: `FileOwnershipTest` from `aFileGrowsWithoutBeingKeptAgainForEveryLine` on, `FileTreeTest.aFileGrowsToItsLimitAndThenSaysSo`,
   `ResultBudgetTest.aLongFileIsReadInParts`.
-- **Access** (`FileAccess`). The caller's `Who` comes from the request (`GmServer.who`: its mind, agent, the ticket's
+- **Access** (`FileAccess`). The caller's `Who` comes from the request (`Asker.of`: its mind, agent, the ticket's
   person and whether they are an owner); the console and in-process calls are the server. With no metadata limits
   every mind and agent reads and writes, a person only as subject. With `readers`, only its creator, its subject and
   the names listed read it (`all`, `owner`, `mind:<n>`, `agent:<n>`, or a bare name matching a mind, agent or person;

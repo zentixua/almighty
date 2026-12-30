@@ -15,6 +15,7 @@ import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Decisions;
 import ua.zentix.almighty.policy.Grants;
+import ua.zentix.almighty.policy.Methods;
 import ua.zentix.almighty.policy.Tickets;
 import ua.zentix.almighty.policy.effect.Decide;
 
@@ -37,8 +38,8 @@ public final class CallReceipts implements Dispatch.Listener {
     @Override
     public void ended(Caller caller, String method, JsonObject params, String text, JsonElement result, Throwable error, long nanos, long change) {
         if (method.equals("say") && error == null) replied(caller, params, result);
-        boolean looked = Api.readOnly(method, params);
-        boolean bookkeeping = Receipts.bookkeeping(method);
+        boolean looked = Methods.readOnly(method, params);
+        boolean bookkeeping = Methods.is(method, Methods.Trait.NO_RECEIPT);
         // A click is the player's own request, apart from any line of theirs that waits for an answer; one on a button the
         // server or an owner's rule sent runs in-process, for nobody by its caller.
         String clicked = click(caller, params);
@@ -105,7 +106,7 @@ public final class CallReceipts implements Dispatch.Listener {
         if (!asked && !Decide.LEVEL.equals(JsonFields.string(r.details(), "layer"))) gm.inbox().friction().refused(player);
     }
 
-    /** What a player allowed by a click was told in the server's own words ({@code GmServer.granted}), never the button's label. */
+    /** What a player allowed by a click was told in the server's own words ({@code ConsentNotice.changed}), never the button's label. */
     private static boolean consent(String method, JsonObject params) {
         return method.equals("file") && "write".equals(JsonFields.string(params, "action")) && Grants.isGrant(JsonFields.string(params, "path", ""));
     }

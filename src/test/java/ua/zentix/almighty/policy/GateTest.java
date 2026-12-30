@@ -46,10 +46,10 @@ class GateTest {
 
     @Test
     void everyMethodDeclaresANode() throws Exception {
-        for (String m : METHODS) assertNotNull(MethodNodes.node(m, new JsonObject(), n -> false), m);
-        assertEquals(Node.SCRIPTS_RUN, MethodNodes.node("script", json("{\"name\":\"hello\"}"), n -> false), "an approved script by name");
-        assertEquals(Node.ENGINE, MethodNodes.node("script", json("{\"name\":\"hello\",\"code\":\"1\"}"), n -> false), "code is always the engine");
-        assertNull(MethodNodes.node("delete.world", new JsonObject(), n -> false), "unknown methods have none: refused");
+        for (String m : METHODS) assertNotNull(Methods.node(m, new JsonObject(), n -> false), m);
+        assertEquals(Node.SCRIPTS_RUN, Methods.node("script", json("{\"name\":\"hello\"}"), n -> false), "an approved script by name");
+        assertEquals(Node.ENGINE, Methods.node("script", json("{\"name\":\"hello\",\"code\":\"1\"}"), n -> false), "code is always the engine");
+        assertNull(Methods.node("delete.world", new JsonObject(), n -> false), "unknown methods have none: refused");
     }
 
     @Test
@@ -136,30 +136,30 @@ class GateTest {
 
     @Test
     void nodesFollowParameters() throws Exception {
-        assertEquals(Node.OBSERVE_WORLD, MethodNodes.node("see", json("{\"name\":\"Robo\"}"), n -> n.equals("Robo")), "a bot's eyes");
-        assertEquals(Node.OBSERVE_PLAYERS, MethodNodes.node("see", json("{\"name\":\"Bob\"}"), n -> false), "a player's eyes");
-        assertEquals(Node.ENGINE, MethodNodes.node("rule.add", json("{\"script\":\"x\"}"), n -> false));
-        assertEquals(Node.RULES, MethodNodes.node("rule.add", json("{\"event\":\"x\"}"), n -> false));
-        assertEquals(Node.BOTS_ADMIN, MethodNodes.node("bot.spawn", json("{\"gamemode\":\"creative\"}"), n -> false));
-        assertEquals(Node.BOTS_ADMIN, MethodNodes.node("bot.spawn", json("{\"marker\":false}"), n -> false));
-        assertEquals(Node.BOTS, MethodNodes.node("bot.spawn", json("{\"gamemode\":\"survival\"}"), n -> false));
-        assertEquals(Node.BOTS_ADMIN, MethodNodes.node("bot.act", json("{\"actions\":[{\"payload\":\"x:y\"}]}"), n -> false));
+        assertEquals(Node.OBSERVE_WORLD, Methods.node("see", json("{\"name\":\"Robo\"}"), n -> n.equals("Robo")), "a bot's eyes");
+        assertEquals(Node.OBSERVE_PLAYERS, Methods.node("see", json("{\"name\":\"Bob\"}"), n -> false), "a player's eyes");
+        assertEquals(Node.ENGINE, Methods.node("rule.add", json("{\"script\":\"x\"}"), n -> false));
+        assertEquals(Node.RULES, Methods.node("rule.add", json("{\"event\":\"x\"}"), n -> false));
+        assertEquals(Node.BOTS_ADMIN, Methods.node("bot.spawn", json("{\"gamemode\":\"creative\"}"), n -> false));
+        assertEquals(Node.BOTS_ADMIN, Methods.node("bot.spawn", json("{\"marker\":false}"), n -> false));
+        assertEquals(Node.BOTS, Methods.node("bot.spawn", json("{\"gamemode\":\"survival\"}"), n -> false));
+        assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"x:y\"}]}"), n -> false));
         // WP5: the world's files are read with knowledge, changed with files.write; the owner's tables stay under policy.
-        assertEquals(Node.FILES_WRITE, MethodNodes.node("file", json("{\"action\":\"write\",\"path\":\"memory/ann/a.md\",\"text\":\"t\"}"), n -> false));
-        assertEquals(Node.FILES_WRITE, MethodNodes.node("file", json("{\"action\":\"purge\",\"path\":\"memory/ann/a.md\"}"), n -> false));
-        assertEquals(Node.KNOWLEDGE, MethodNodes.node("file", json("{\"action\":\"search\",\"query\":\"x\"}"), n -> false));
-        assertEquals(Node.KNOWLEDGE, MethodNodes.node("file", json("{}"), n -> false));
-        assertEquals(Node.POLICY, MethodNodes.node("file", json("{\"action\":\"write\",\"path\":\"rights/x.json\",\"text\":\"{}\"}"), n -> false));
-        assertEquals(Node.POLICY, MethodNodes.node("file", json("{\"action\":\"read\",\"path\":\"/Policy.toml\"}"), n -> false));
+        assertEquals(Node.FILES_WRITE, Methods.node("file", json("{\"action\":\"write\",\"path\":\"memory/ann/a.md\",\"text\":\"t\"}"), n -> false));
+        assertEquals(Node.FILES_WRITE, Methods.node("file", json("{\"action\":\"purge\",\"path\":\"memory/ann/a.md\"}"), n -> false));
+        assertEquals(Node.KNOWLEDGE, Methods.node("file", json("{\"action\":\"search\",\"query\":\"x\"}"), n -> false));
+        assertEquals(Node.KNOWLEDGE, Methods.node("file", json("{}"), n -> false));
+        assertEquals(Node.POLICY, Methods.node("file", json("{\"action\":\"write\",\"path\":\"rights/x.json\",\"text\":\"{}\"}"), n -> false));
+        assertEquals(Node.POLICY, Methods.node("file", json("{\"action\":\"read\",\"path\":\"/Policy.toml\"}"), n -> false));
         // A file inside a datapack needs what the pack does, whatever its name: long, deep or a Windows device's.
         for (String inside : List.of("", "/data/a/function/aux.mcfunction", "/data/a/function/" + "n".repeat(100) + ".mcfunction", "/data/a/function/a/b/c/d/e/f/g.mcfunction")) {
             for (String action : List.of("read", "write", "undo")) {
-                assertEquals(Node.POLICY, MethodNodes.node("file", json("{\"action\":\"" + action + "\",\"path\":\"datapacks/arena" + inside + "\"}"), n -> false), action + inside);
+                assertEquals(Node.POLICY, Methods.node("file", json("{\"action\":\"" + action + "\",\"path\":\"datapacks/arena" + inside + "\"}"), n -> false), action + inside);
             }
         }
-        assertEquals(Node.SPEAK_ALL, MethodNodes.node("say", json("{\"deliveries\":[{\"to\":\"to/a\",\"style\":\"title\"}]}"), n -> false));
-        assertEquals(Node.OBSERVE_PLAYERS, MethodNodes.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "players are entities");
-        assertEquals(Node.OBSERVE_WORLD, MethodNodes.node("entities", json("{\"type\":\"zombie\"}"), n -> false));
+        assertEquals(Node.SPEAK_ALL, Methods.node("say", json("{\"deliveries\":[{\"to\":\"to/a\",\"style\":\"title\"}]}"), n -> false));
+        assertEquals(Node.OBSERVE_PLAYERS, Methods.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "players are entities");
+        assertEquals(Node.OBSERVE_WORLD, Methods.node("entities", json("{\"type\":\"zombie\"}"), n -> false));
         assertEquals(Set.of(), Set.of());
     }
 
@@ -211,7 +211,7 @@ class GateTest {
      */
     @Test
     void aMindsPowersAreItsRights() throws Exception {
-        assertNull(MethodNodes.node("web.read", json("{\"url\":\"https://x.example/\"}"), n -> false), "web.read is gone");
+        assertNull(Methods.node("web.read", json("{\"url\":\"https://x.example/\"}"), n -> false), "web.read is gone");
         assertEquals(Role.MEMBER, Node.WEB.defaultRole());
         assertEquals(Role.MEMBER, Node.WORKSPACE.defaultRole());
         Gate.MindCap mine = new Gate.MindCap(null, Gate.Actor.FLOOR, Set.of());
@@ -356,10 +356,10 @@ class GateTest {
     @Test
     void malformedParametersAre400() {
         for (String[] c : new String[][]{{"see", "{\"name\":{}}"}, {"entities", "{\"type\":[]}"}, {"bot.spawn", "{\"gamemode\":{}}"}}) {
-            RpcException e = assertThrows(RpcException.class, () -> MethodNodes.node(c[0], json(c[1]), n -> false));
+            RpcException e = assertThrows(RpcException.class, () -> Methods.node(c[0], json(c[1]), n -> false));
             assertEquals(400, e.status(), c[0] + " " + c[1]);
         }
-        assertDoesNotThrow(() -> MethodNodes.node("bot.spawn", json("{\"marker\":null}"), n -> false));
+        assertDoesNotThrow(() -> Methods.node("bot.spawn", json("{\"marker\":null}"), n -> false));
     }
 
     /**

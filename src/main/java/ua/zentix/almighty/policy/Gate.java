@@ -476,7 +476,7 @@ public final class Gate implements Dispatch.Check {
         // Only the gate sets this marker: whatever the agent sent under the name is dropped.
         params.remove(ZONE_ONLY);
         params.remove(ZONE_GRANT);
-        Node node = MethodNodes.node(method, params, isBot);
+        Node node = Methods.node(method, params, isBot);
         if (node == null) throw RpcException.hard("No permission node for " + method + ": refused by default");
         Rights r = rights(caller, params);
         if (method.equals("say") && MethodNodes.replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
@@ -642,7 +642,7 @@ public final class Gate implements Dispatch.Check {
 
     /** The node a call needs (for methods that check zones themselves). */
     public Node nodeOf(String method, JsonObject params) throws RpcException {
-        return MethodNodes.node(method, params, isBot);
+        return Methods.node(method, params, isBot);
     }
 
     /** Refuse unless the call's rights hold {@code node} (checks made inside a method, e.g. another agent's job). */

@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
  * several audiences get one moment; the answer lists who received each. The address is the privacy:
  * <ul>
  * <li>{@code to/<player>}: that player alone; offline, the line is kept on {@code to/<player>} and shown at their next
- * join ({@link GmServer#showKept});</li>
+ * join ({@code KeptLines#showKept});</li>
  * <li>{@code to/@a[...]}: a vanilla selector audience, read with vanilla's own {@link EntitySelectorParser} (never a
  * regex) and resolved as the server's console would;</li>
  * <li>{@code to/@near(x,y,z,r[,dimension])}: everyone within r blocks;</li>

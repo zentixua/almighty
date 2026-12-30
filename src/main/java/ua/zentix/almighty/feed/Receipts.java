@@ -18,7 +18,7 @@ import java.util.function.LongSupplier;
  * player hears "Done for you: … [Undo]" once, when every job those calls started has finished and the request has
  * gone quiet ({@value #QUIET_MS} ms after its last call, or at once after the agent's reply to that player). A call
  * whose job failed or was cancelled is left out, and so is one that turned out to only look (#774: a script that read
- * the biome); a request with nothing left gives no receipt. Bookkeeping ({@link #bookkeeping}) never makes one. A click
+ * the biome); a request with nothing left gives no receipt. Bookkeeping ({@code Methods.Trait.NO_RECEIPT}) never makes one. A click
  * on a button ({@link #clicked}) is a request of one call that the player made themself: whatever it did is its answer,
  * so it is always told, as soon as its jobs are done: with a receipt, or that it did not work when they failed. Server
  * thread only; pure bookkeeping so unit tests drive it with a clock.
@@ -28,20 +28,6 @@ public final class Receipts {
     static final long QUIET_MS = 5_000;
     /** A request that never settles (a job that never ends) is forgotten after this long. */
     static final long MAX_MS = 30 * 60_000;
-
-    /** Calls that only look, prepare or tidy up: the player never asked for them, so they never make a receipt. */
-    static final Set<String> BOOKKEEPING = Set.of("say", "area.prepare", "area.release", "pending", "events",
-            "cancel", "job", "jobs", "areas", "audit", "changes", "rules", "event.types", "bots", "bot",
-            "scopes", "scope.open", "scope.use", "scope.pause", "scope.resume", "scope.stop",
-            // WP5: the game masters' files (memory, game state, notes) are their notebook, not an act for the player; a
-            // grant through the owner's tables has its own receipt (Decisions.grantReceipt).
-            "file",
-            // Run once on a client: its answer is the game master's, and nothing of it is kept to undo.
-            "client.run");
-
-    public static boolean bookkeeping(String method) {
-        return BOOKKEEPING.contains(method);
-    }
 
     /** Calls whose name does not say whether they change anything: what they ran does. */
     private static final Set<String> CODE = Set.of("command", "function", "script");

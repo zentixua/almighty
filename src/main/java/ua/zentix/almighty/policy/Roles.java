@@ -218,8 +218,7 @@ public final class Roles {
                     kinds.put(e.getKey(), new KindGrant(e.getKey(), r, until, by));
                     continue;
                 }
-                Node n = null;
-                for (Node x : Node.values()) if (x.id().equals(e.getKey())) n = x;
+                Node n = Node.byId(e.getKey());
                 if (r == null || r == Role.OWNER || r == Role.GUEST || n == null || ua.zentix.almighty.policy.rights.MethodDefaults.builtIn(n).compareTo(Role.BUILDER) > 0) continue;
                 kinds.put(n.id(), new KindGrant(n.id(), r, g.has("until") ? g.get("until").getAsLong() : 0, g.has("by") ? g.get("by").getAsString() : ""));
             }

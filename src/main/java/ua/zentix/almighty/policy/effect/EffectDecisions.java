@@ -153,7 +153,7 @@ public final class EffectDecisions {
                     throw x;
                 }
                 if (s.player() == null && !held.contains(k)) {
-                    inside.merge(k, pinned && t.evaluate(s, java.util.Set.of(k), place, now).allowed(), Boolean::logicalAnd);
+                    inside.merge(k, pinned && t.allows(s, k, place, now), Boolean::logicalAnd);
                 }
             }
         }

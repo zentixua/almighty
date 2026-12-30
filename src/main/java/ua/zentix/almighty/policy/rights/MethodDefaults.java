@@ -32,7 +32,7 @@ import java.util.TreeMap;
  * path replaces it), then the owner's {@code config/almighty/rights/*.json} in name order; a later file wins per node.
  * Format: {@code {"defaults": {"<node>": "<role>"}}}, role {@code guest|member|builder|admin|owner}: that role and up.
  * <p>
- * Only the owner's own files may lower a node the mod gives admins or the owner alone ({@link #ownerFilesOnly}: code in
+ * Only the owner's own files may lower a node the mod gives admins or the owner alone (code in
  * the server JVM, allowing the agent's own policy changes, other players' places …): a mod's datapack must not hand
  * those out. A permission plugin still
  * decides per player above these rows ({@code Nodes.holds}); the default is also its default resolver's answer.
@@ -46,15 +46,6 @@ public final class MethodDefaults {
     static final String BUILT_IN = "/data/almighty/almighty/rights/methods.json";
     /** The mod's own file as a resource id. */
     static final String MOD_ID = "almighty:" + DIR + "/methods.json";
-    /**
-     * Whether only the owner's own files may lower {@code n} below the mod's default: every node the mod gives admins
-     * or the owner alone (code, policy approval, other players' places, other agents' undo, the audit, approvals). A
-     * mod's datapack must not hand those to every player.
-     */
-    public static boolean ownerFilesOnly(Node n) {
-        return MOD.get(n).role().atLeast(Role.ADMIN);
-    }
-
     /** A node's default: the lowest role holding it, and where that came from. */
     public record Default(Role role, String source) {}
 
@@ -98,7 +89,7 @@ public final class MethodDefaults {
     }
 
     /**
-     * One file's rows onto {@code into}. {@code mod}: the mod's defaults (the bound for {@link #ownerFilesOnly}; null
+     * One file's rows onto {@code into}. {@code mod}: the mod's defaults (which a mod's datapack does not lower for an admin's or the owner's node; null
      * while reading them); {@code owner}: the owner's own file (may lower anything). Bad entries are skipped and named.
      */
     public static void apply(Map<Node, Default> into, Map<Node, Default> mod, String source, String text, boolean owner, List<String> errs) {
@@ -116,8 +107,7 @@ public final class MethodDefaults {
             return;
         }
         for (var entry : defaults.entrySet()) {
-            Node n = null;
-            for (Node x : Node.values()) if (x.id().equals(entry.getKey())) n = x;
+            Node n = Node.byId(entry.getKey());
             if (n == null) {
                 errs.add(source + ": unknown node " + entry.getKey());
                 continue;

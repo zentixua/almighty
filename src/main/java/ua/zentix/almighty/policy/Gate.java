@@ -120,7 +120,7 @@ public final class Gate implements Dispatch.Check {
     public java.util.function.Predicate<String> contentLifted(ua.zentix.almighty.policy.rights.RightsTable.Subject s) {
         ua.zentix.almighty.policy.rights.RightsTable t = table();
         long now = now();
-        return kind -> t.evaluate(s, Set.of(kind), null, now).allowed();
+        return kind -> t.allows(s, kind, null, now);
     }
 
     /**
@@ -140,8 +140,8 @@ public final class Gate implements Dispatch.Check {
      * node's default role. Decides whether an ask above the requester's rights can be offered at all.
      */
     boolean ceilingHolds(Rights r, Node node) {
-        return table().evaluate(new ua.zentix.almighty.policy.rights.RightsTable.Subject(r.ceiling, null, true, r.agent, r.ceiling, 0,
-                        Set.of(), java.util.List.of(), r.mind), Set.of(ua.zentix.almighty.policy.rights.RightsCompiler.node(node)), null, now()).allowed();
+        return table().holds(new ua.zentix.almighty.policy.rights.RightsTable.Subject(r.ceiling, null, true, r.agent, r.ceiling, 0,
+                Set.of(), java.util.List.of(), r.mind), node.kind(), null, now());
     }
 
     /**
@@ -149,24 +149,31 @@ public final class Gate implements Dispatch.Check {
      * through no agent; the owner when no lower role does.
      */
     Role lowestHolding(Node node) {
-        return lowestHolding(ua.zentix.almighty.policy.rights.RightsCompiler.node(node));
+        return lowestHolding(node.kind());
     }
 
     /** As {@link #lowestHolding(Node)} for a key of the table: an effect kind, a content kind. */
     public Role lowestHolding(String kind) {
         ua.zentix.almighty.policy.rights.RightsTable t = table();
         long now = now();
-        Set<String> k = Set.of(kind);
         for (Role role : Role.values()) {
             if (role == Role.OWNER) break;
-            if (t.evaluate(new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, null, true, null, Role.OWNER, 0), k, null, now).allowed()) return role;
+            if (t.allows(new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, null, true, null, Role.OWNER, 0), kind, null, now)) return role;
         }
         return Role.OWNER;
     }
 
     /** Whether these rights hold {@code node} (at {@code place}; null: anywhere the call has no box yet). */
     public boolean holds(Rights r, Node node, ua.zentix.almighty.policy.rights.RightsTable.Place place) {
-        return table().evaluate(subject(r), Set.of(ua.zentix.almighty.policy.rights.RightsCompiler.node(node)), place, now()).allowed();
+        return table().holds(subject(r), node.kind(), place, now());
+    }
+
+    /** {@link #holds(Rights, Node, ua.zentix.almighty.policy.rights.RightsTable.Place)} anywhere, for many nodes of the same rights at one moment. */
+    private Predicate<Node> held(Rights r) {
+        var t = table();
+        var s = subject(r);
+        long now = now();
+        return n -> t.holds(s, n.kind(), null, now);
     }
 
     private ua.zentix.almighty.policy.rights.Usage usage;
@@ -220,7 +227,7 @@ public final class Gate implements Dispatch.Check {
                 ? new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(pol.floor(agent), Role.ADMIN), null, true, agent, ceiling, 0)
                 : new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Role.min(Nodes.role(requester), ceiling), Role.ADMIN),
                 requester, Identity.verified(requester), agent, ceiling, 0);
-        return table().limits(s, Set.of("*"), null, now());
+        return table().limits(s, now());
     }
 
     /**
@@ -304,7 +311,7 @@ public final class Gate implements Dispatch.Check {
      */
     private void ownersConfirm(Caller caller, String method, JsonObject params, Rights r, Node node, boolean decided) throws RpcException {
         if (decided || confirmations == null || r.ticket == null || method.equals("command") || method.equals("function")) return;
-        if (Nodes.role(r.ticket.player()) == Role.OWNER || !asks.confirmFirst().contains(method)) return;
+        if (!asks.confirmFirst().contains(method) || Nodes.role(r.ticket.player()) == Role.OWNER) return;
         Confirmations.Pending p = confirmations.ask(Confirmations.Kind.REQUESTER, caller, method, params,
                 r.ticket.player(), node, r.ticket.player(), r.ticket.name());
         prompter.prompt(p);
@@ -441,7 +448,8 @@ public final class Gate implements Dispatch.Check {
     public java.util.List<String> powers(String agent, MindCap cap) {
         Rights r = owned(agent, cap);
         java.util.List<String> out = new java.util.ArrayList<>();
-        for (Node n : POWERS) if (holds(r, n, null)) out.add(n.id());
+        Predicate<Node> held = held(r);
+        for (Node n : POWERS) if (held.test(n)) out.add(n.id());
         return out;
     }
 
@@ -458,11 +466,12 @@ public final class Gate implements Dispatch.Check {
         com.google.gson.JsonArray lacks = new com.google.gson.JsonArray();
         com.google.gson.JsonArray dropped = new com.google.gson.JsonArray();
         Node first = null;
+        Predicate<Node> held = held(r);
         for (Node n : Node.values()) {
             // Held nowhere: a row that allows it only inside a zone still lists it (the zone decides at the call).
-            if (n.playerOnly() || holds(r, n, null)) continue;
+            if (n.playerOnly() || held.test(n)) continue;
             lacks.add(n.id());
-            if (r.drop().contains(ua.zentix.almighty.policy.rights.RightsCompiler.node(n))) dropped.add(n.id());
+            if (r.drop().contains(n.kind())) dropped.add(n.id());
             else if (first == null) first = n;
         }
         o.add("lacks", lacks);
@@ -483,11 +492,11 @@ public final class Gate implements Dispatch.Check {
      * the host tells the mind, so it can answer a person who asks for what the power would do (#618, principle 4).
      */
     public String canAllow(String agent, MindCap cap, String power) {
-        Node n = Nodes.node(ua.zentix.almighty.policy.rights.RightsCompiler.NODE + power);
+        Node n = Node.byId(power);
         if (n == null) return null;
         Rights r = owned(agent, cap);
         // A drop is structural, as a call on it is refused (check): no grant reaches it while this mind lives.
-        if (r.drop().contains(ua.zentix.almighty.policy.rights.RightsCompiler.node(n))) return DROPPED;
+        if (r.drop().contains(n.kind())) return DROPPED;
         return asks.canAllow(r, n);
     }
 
@@ -496,14 +505,14 @@ public final class Gate implements Dispatch.Check {
 
     /** As {@link #canAllow(String, MindCap, String)} for a person's own rights through {@code agent} ({@code lacks}). */
     public String canAllowPerson(String agent, UUID person, String power) {
-        Node n = Nodes.node(ua.zentix.almighty.policy.rights.RightsCompiler.NODE + power);
+        Node n = Node.byId(power);
         Rights r = n == null ? null : creatorRights(agent, person, null);
         return r == null ? null : asks.canAllow(r, n);
     }
 
     /** Whether a person holds {@code power} themself, as their own request through {@code agent} would ({@code lacks}). */
     public boolean personHolds(String agent, UUID person, String power) {
-        Node n = Nodes.node(ua.zentix.almighty.policy.rights.RightsCompiler.NODE + power);
+        Node n = Node.byId(power);
         return n != null && holds(agent, person, n);
     }
 
@@ -511,7 +520,8 @@ public final class Gate implements Dispatch.Check {
     public static Set<String> dropKeys(java.util.Collection<String> drop) {
         Set<String> out = new java.util.HashSet<>();
         for (String d : drop) {
-            for (Node n : Node.values()) if (n.id().equals(d)) out.add(ua.zentix.almighty.policy.rights.RightsCompiler.node(n));
+            Node n = Node.byId(d);
+            if (n != null) out.add(n.kind());
         }
         return out;
     }
@@ -822,7 +832,7 @@ public final class Gate implements Dispatch.Check {
             ownersConfirm(caller, method, params, r, node, decided);
             return;
         }
-        if (r.drop().contains(ua.zentix.almighty.policy.rights.RightsCompiler.node(node))) {
+        if (r.drop().contains(node.kind())) {
             // Structural (a kept secret): no ask, no grant reaches it while this mind lives.
             throw new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + node.description() + "): the opener of mind "
                     + caller.mind() + " dropped it; nobody can give it back to this mind (its opener may open another mind without the drop)")
@@ -833,10 +843,10 @@ public final class Gate implements Dispatch.Check {
             // Refused everywhere, but a grant inside a zone (a plugin's almighty:zone grant to the requester, or the
             // owner's agent_may for the agent unasked): the method checks its exact box against the table (zone()),
             // where a deny zone meeting that box still refuses.
-            String k = ua.zentix.almighty.policy.rights.RightsCompiler.node(node);
+            String k = node.kind();
             ua.zentix.almighty.policy.rights.RightsTable.Subject s = subject(r);
             long now = now();
-            for (ua.zentix.almighty.policy.rights.RightsTable.Zone z : t.zones()) {
+            for (Policy.Zone z : t.zones()) {
                 if (!t.grantedIn(s, k, z, now)) continue;
                 if (r.ticket != null) ownersConfirm(caller, method, params, r, node, decided);
                 params.addProperty(r.ticket != null ? ZONE_GRANT : ZONE_ONLY, true);
@@ -887,12 +897,12 @@ public final class Gate implements Dispatch.Check {
         // The table at the call's box (E2.2): a zone's deny refuses whatever else allows; a call the gate let through
         // only for a zone must be allowed here, wholly inside one.
         var s = subject(r);
-        String k = ua.zentix.almighty.policy.rights.RightsCompiler.node(node);
+        String k = node.kind();
         var place = new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, lo, hi);
         long now = now();
         String deny = zoneRefusal(t.refusedHere(s, k, place, now), node);
         if (deny != null) throw new RpcException(403, "policy", deny);
-        if (!params.has(ZONE_ONLY) && !params.has(ZONE_GRANT) || t.evaluate(s, Set.of(k), place, now).allowed()) return;
+        if (!params.has(ZONE_ONLY) && !params.has(ZONE_GRANT) || t.holds(s, k, place, now)) return;
         if (params.has(ZONE_ONLY) || r.ticket() == null) {
             throw new RpcException(403, "policy", "Not allowed: " + node.key() + " outside the zones where the agent may (agent_may)");
         }
@@ -910,7 +920,7 @@ public final class Gate implements Dispatch.Check {
         if (effective == Role.OWNER) return null;
         // The agent too (E2.11): its own deny_in rows hold for its rules and bots.
         var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(effective, null, true, agent, Role.OWNER, 0, Set.of(), java.util.List.of(), mind);
-        return zoneRefusal(table().refusedHere(s, ua.zentix.almighty.policy.rights.RightsCompiler.node(node),
+        return zoneRefusal(table().refusedHere(s, node.kind(),
                 new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, lo, hi), now()), node);
     }
 
@@ -1017,7 +1027,7 @@ public final class Gate implements Dispatch.Check {
      * subject (the requester under the ceiling, else the floor unasked); unbounded when no row says.
      */
     public long mindsOpen(Rights r) {
-        var limits = table().limits(subject(r), Set.of("*"), null, now());
+        var limits = table().limits(subject(r), now());
         var row = limits.get(ua.zentix.almighty.policy.rights.RightsCompiler.MINDS_OPEN);
         return row == null ? Long.MAX_VALUE : row.n();
     }
@@ -1025,7 +1035,8 @@ public final class Gate implements Dispatch.Check {
     /** The nodes these rights hold: the refusal's hint and {@code status} rights. */
     public JsonArray allowed(Rights r) {
         JsonArray out = new JsonArray();
-        for (Node n : Node.values()) if (!n.playerOnly() && holds(r, n, null)) out.add(n.key());
+        Predicate<Node> held = held(r);
+        for (Node n : Node.values()) if (!n.playerOnly() && held.test(n)) out.add(n.key());
         return out;
     }
 
@@ -1041,11 +1052,11 @@ public final class Gate implements Dispatch.Check {
         var place = new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, pos, pos);
         ua.zentix.almighty.policy.rights.RightsTable t = table();
         long now = now();
-        if (kind != null && !t.evaluate(s, Set.of(kind), place, now).allowed()) {
+        if (kind != null && !t.allows(s, kind, place, now)) {
             return "not allowed: " + ua.zentix.almighty.policy.effect.Effect.words(kind) + " (" + kind + ") for " + (requester == null ? "agent " + agent : role.id());
         }
         if (node != null) {
-            String deny = zoneRefusal(t.refusedHere(s, ua.zentix.almighty.policy.rights.RightsCompiler.node(node), place, now), node);
+            String deny = zoneRefusal(t.refusedHere(s, node.kind(), place, now), node);
             if (deny != null) return deny;
         }
         return null;
@@ -1058,12 +1069,9 @@ public final class Gate implements Dispatch.Check {
      * where the row does not ask; else why the act is refused.
      */
     public String unrestorableRefusal(String agent, UUID requester, String kind) {
-        Policy pol = policies.current();
-        Role ceiling = pol.ceiling(agent);
         if (requester != null && Nodes.role(requester) == Role.OWNER) return null;
-        Role role = requester == null ? pol.floor(agent) : Role.min(Nodes.role(requester), ceiling);
-        if (role == Role.OWNER) return null;
-        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
+        var s = subject(agent, requester);
+        if (s.role() == Role.OWNER) return null;
         if (!table().asks(s, ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE, ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_ALLOW, null, now())
                 .contains("owner")) return null;
         return ua.zentix.almighty.policy.effect.Effect.words(kind) + " (" + kind + ") cannot be undone, so an owner decides first: ask an owner to"
@@ -1111,8 +1119,7 @@ public final class Gate implements Dispatch.Check {
         }
         if (!r.drop.isEmpty()) {
             JsonArray d = new JsonArray();
-            r.drop.stream().sorted().forEach(k -> d.add(k.startsWith(ua.zentix.almighty.policy.rights.RightsCompiler.NODE)
-                    ? "almighty." + k.substring(ua.zentix.almighty.policy.rights.RightsCompiler.NODE.length()) : k));
+            r.drop.stream().sorted().forEach(k -> d.add(Node.byKind(k) instanceof Node n ? n.key() : k));
             out.add("dropped", d);
         }
         out.add("allowed", allowed(r));

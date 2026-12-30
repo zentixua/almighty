@@ -144,7 +144,7 @@ public final class RoleChanges {
         }
         ua.zentix.almighty.policy.Node node = null;
         if (!ua.zentix.almighty.policy.Profiles.KINDS.contains(kind)) {
-            node = ua.zentix.almighty.policy.Nodes.node(ua.zentix.almighty.policy.rights.RightsCompiler.NODE + kind);
+            node = Node.byId(kind);
             if (node == null) throw RpcException.badRequest("kind: an effect kind (" + String.join(", ", ua.zentix.almighty.policy.Profiles.KINDS)
                     + ") or a method node such as bots.admin");
         }

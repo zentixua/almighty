@@ -75,23 +75,11 @@ public final class Grants {
         GRANTABLE = java.util.Collections.unmodifiableSet(all);
     }
 
-    /** A box in a dimension, inclusive. */
-    public record Box(String dim, int[] from, int[] to) {
-        public boolean contains(String dimension, int x, int y, int z) {
-            if (!dim.equals(dimension)) return false;
-            int[] p = {x, y, z};
-            for (int a = 0; a < 3; a++) {
-                if (p[a] < Math.min(from[a], to[a]) || p[a] > Math.max(from[a], to[a])) return false;
-            }
-            return true;
-        }
-    }
-
     /** Where a person stands now (null: not online). */
     public record At(String dim, int x, int y, int z) {}
 
     /** One grant as stored. {@code zone}: a zone's name, or null; {@code box}: its own box, or null; neither: anywhere. */
-    public record Grant(String path, UUID grantorId, String grantor, String grantee, Set<String> kinds, String zone, Box box, long until, long since) {
+    public record Grant(String path, UUID grantorId, String grantor, String grantee, Set<String> kinds, String zone, Policy.Zone box, long until, long since) {
         public boolean live(long now) {
             return until > now;
         }
@@ -118,12 +106,11 @@ public final class Grants {
         public boolean holdsAt(At at, Function<String, Policy.Zone> zones) {
             if (zone == null && box == null) return true;
             if (at == null) return false;
-            if (box != null) return box.contains(at.dim(), at.x(), at.y(), at.z());
-            Policy.Zone z = zones.apply(zone);
+            Policy.Zone z = box != null ? box : zones.apply(zone);
+            int[] here = {at.x(), at.y(), at.z()};
             // A zone the owner removed holds nobody: the grant fails closed.
-            return z != null && z.holds(at.dim(), new int[] {at.x(), at.y(), at.z()}, new int[] {at.x(), at.y(), at.z()});
+            return z != null && z.holds(at.dim(), here, here);
         }
-
     }
 
     /** A written grant: its text as stored and the names its file's readers and writers are made of. */
@@ -334,7 +321,7 @@ public final class Grants {
             for (JsonElement k : o.getAsJsonArray("kinds")) if (GRANTABLE.contains(k.getAsString())) kinds.add(k.getAsString());
             long until = Instant.parse(o.get("until").getAsString()).toEpochMilli();
             String zone = null;
-            Box box = null;
+            Policy.Zone box = null;
             if (o.get("zone") instanceof JsonPrimitive z) zone = z.getAsString();
             else if (o.get("zone") instanceof JsonObject b) box = box(b);
             return new Grant(path, id, grantor, grantee, Set.copyOf(kinds), zone, box, until, o.get("grantee_since") instanceof JsonPrimitive s && s.isNumber() ? s.getAsLong() : 0);
@@ -420,7 +407,7 @@ public final class Grants {
             if (!name.matches("[A-Za-z0-9_-]{1,64}")) throw bad("zone: a zone's name, or {dim, from: [x, y, z], to: [x, y, z]}");
             out.addProperty("zone", name);
         } else if (in.get("zone") instanceof JsonObject b) {
-            Box box = box(b);
+            Policy.Zone box = box(b);
             JsonObject o = new JsonObject();
             o.addProperty("dim", box.dim());
             o.add("from", ints(box.from()));
@@ -454,11 +441,12 @@ public final class Grants {
         return "mind:" + low;
     }
 
-    private static Box box(JsonObject b) throws RpcException {
+    /** A grant's own box: a zone nobody named. */
+    private static Policy.Zone box(JsonObject b) throws RpcException {
         try {
             String dim = b.has("dim") ? b.get("dim").getAsString() : "minecraft:overworld";
             if (!dim.contains(":")) dim = "minecraft:" + dim;
-            return new Box(dim.toLowerCase(Locale.ROOT), xyz(b.getAsJsonArray("from")), xyz(b.getAsJsonArray("to")));
+            return new Policy.Zone(null, dim.toLowerCase(Locale.ROOT), xyz(b.getAsJsonArray("from")), xyz(b.getAsJsonArray("to")), Set.of(), Set.of());
         } catch (RuntimeException e) {
             throw bad("zone: {dim, from: [x, y, z], to: [x, y, z]}");
         }

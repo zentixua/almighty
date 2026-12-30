@@ -250,7 +250,8 @@ public final class Nodes {
     }
 
     /** Effect kinds that are permission nodes {@code almighty.kind.<kind>} (F15): every profile kind but {@code mods}. */
-    public static final java.util.List<String> KIND_NODES = Profiles.KINDS.stream().filter(k -> !k.equals("mods")).toList();
+    public static final java.util.Set<String> KIND_NODES = java.util.Collections.unmodifiableSet(new java.util.LinkedHashSet<>(
+            Profiles.KINDS.stream().filter(k -> !k.equals("mods")).toList()));
 
     /** The profile's default for a player and kind (the node's default resolver); set by the server. */
     private static volatile java.util.function.BiPredicate<UUID, String> kindDefault = (id, k) -> false;
@@ -362,7 +363,7 @@ public final class Nodes {
      * (level 4 is the owner's); null when unset: the profile's role decides.
      */
     public static Integer maxLevel(UUID id) {
-        if (id == null || !Identity.verified(id) || role(id) == Role.OWNER) return null;
+        if (id == null || !Identity.verified(id)) return null;
         Handler h = handler;
         Integer v = h == null ? null : h.maxLevel(id);
         if (v == null) {
@@ -375,7 +376,7 @@ public final class Nodes {
                 }
             }
         }
-        return v == null || v < 0 ? null : Math.min(v, 3);
+        return v == null || v < 0 || role(id) == Role.OWNER ? null : Math.min(v, 3);
     }
 
     /**
@@ -383,13 +384,15 @@ public final class Nodes {
      * plugin's), or null: unset, an owner, an unverified player, or a kind with no node.
      */
     public static Boolean kindValue(UUID id, String kind) {
-        if (id == null || !KIND_NODES.contains(kind) || !Identity.verified(id) || role(id) == Role.OWNER) return null;
+        if (id == null || !KIND_NODES.contains(kind) || !Identity.verified(id)) return null;
         Handler h = handler;
         Boolean v = h == null ? null : h.kind(id, kind);
-        if (v != null) return v;
-        ServerPlayer player = server == null ? null : online.get(id);
-        if (player != null) return Platform.present() ? Platform.get().kind(id, player, kind) : null;
-        return away(id, a -> a.kinds().get(kind));
+        if (v == null) {
+            ServerPlayer player = server == null ? null : online.get(id);
+            if (player == null) v = away(id, a -> a.kinds().get(kind));
+            else if (Platform.present()) v = Platform.get().kind(id, player, kind);
+        }
+        return v == null || role(id) == Role.OWNER ? null : v;
     }
 
     /**
@@ -445,14 +448,6 @@ public final class Nodes {
         return byKind;
     }
 
-    /** The node a rights-table kind {@code node:<id>} names, or null. */
-    public static Node node(String kind) {
-        if (!kind.startsWith(ua.zentix.almighty.policy.rights.RightsCompiler.NODE)) return null;
-        String id = kind.substring(ua.zentix.almighty.policy.rights.RightsCompiler.NODE.length());
-        for (Node n : Node.values()) if (n.id().equals(id)) return n;
-        return null;
-    }
-
     /**
      * The permission handler's answers as the rights table's per-player rows (E2.2, ADR-1: LuckPerms stays a source):
      * a node is {@code holds} (the handler, the offline query, else the ladder: the same answer the gate read before),
@@ -461,13 +456,13 @@ public final class Nodes {
     public static ua.zentix.almighty.policy.rights.RightsTable.Live live(java.util.function.BiPredicate<UUID, Node> holds) {
         return new ua.zentix.almighty.policy.rights.RightsTable.Live() {
             public Boolean value(UUID player, String kind) {
-                Node n = node(kind);
+                Node n = Node.byKind(kind);
                 if (n != null) return holds.test(player, n);
                 return kindValue(player, kind);
             }
 
             public boolean valueIn(UUID player, String kind, String zone) {
-                Node n = node(kind);
+                Node n = Node.byKind(kind);
                 return n != null && holdsIn(player, n, zone);
             }
 

@@ -73,19 +73,13 @@ public final class RightsView {
     }
 
     /**
-     * The rows a joining player is told of (E10.2, principle 7: "a lifted default can be seen by the players it
-     * affects"): of {@link #concerning}, the disguise, {@code speak.clicks} and {@code undoable.none} rows lifted below
-     * the owner, {@code observe.players} and {@code undo.any} lowered below the mod's default (G55: a rights file or a
-     * click grant), and grants of {@code others.*} that are not a shipped profile's own defaults (the owner's copy of a
-     * profile, a click grant, a zone's {@code agent_may}; G35); each as {kind, who, source}. A permission plugin's
-     * {@code others.*} kinds and protecting nodes given to players online are added by {@code Gate.liftedForJoin}
-     * ({@code Nodes.pluginLifts}, G55). Empty when every default holds.
+     * What a joining player is told of (principle 7: "a lifted default can be seen by the players it affects"), of
+     * {@link #concerning} and of what a permission plugin gives ({@code Nodes.pluginLifts}): the disguise, {@code
+     * speak.clicks} and {@code undoable.none} rows lifted below the owner, {@code observe.players} and {@code undo.any}
+     * lowered below the mod's default (G55: a rights file or a click grant), and grants of {@code others.*} that are not a
+     * shipped profile's own defaults (the owner's copy of a profile, a click grant, a zone's {@code agent_may}; G35); each
+     * as {kind, who, source}. Empty when every default holds.
      */
-    public static List<String[]> liftedForJoin(RightsTable t, RightsTable.Subject s, long now) {
-        return toldAtJoin(concerning(t, s, now));
-    }
-
-    /** Of {@code concerning} rows ({class, kind, who, source}), those told at join, as {kind, who, source}. */
     public static List<String[]> toldAtJoin(List<String[]> concerning) {
         List<String[]> out = new ArrayList<>();
         for (String[] r : concerning) {
@@ -103,7 +97,7 @@ public final class RightsView {
      */
     private static ua.zentix.almighty.policy.Node protecting(RightsTable.Row r) {
         for (ua.zentix.almighty.policy.Node n : PROTECTING) {
-            if (!r.kind().equals(RightsCompiler.node(n))) continue;
+            if (!r.kind().equals(n.kind())) continue;
             ua.zentix.almighty.policy.Role mod = MethodDefaults.builtIn(n);
             if (r.who() instanceof RightsTable.AtLeast a) return a.role().atLeast(mod) ? null : n;
             return lifted(r) ? n : null;
@@ -119,8 +113,7 @@ public final class RightsView {
     static String who(RightsTable.Who w) {
         if (w instanceof RightsTable.AtLeast a) return a.role().id() + " and up";
         if (w instanceof RightsTable.Below b) return "below " + b.role().id();
-        if (w instanceof RightsTable.Player p) return "player " + p.id();
-        if (w instanceof RightsTable.Unasked u) return u.agent() == null ? "any agent unasked" : "agent " + u.agent() + " unasked";
+        if (w instanceof RightsTable.Unasked) return "any agent unasked";
         if (w instanceof RightsTable.ForAgent f) return f.role().id() + " and up through agent " + f.agent();
         if (w instanceof RightsTable.ForMind m) return m.role().id() + " and up through mind " + m.mind() + " of agent " + m.agent();
         return String.valueOf(w);

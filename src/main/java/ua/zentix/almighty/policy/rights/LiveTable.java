@@ -6,7 +6,6 @@ import ua.zentix.almighty.policy.Profiles;
 import ua.zentix.almighty.policy.Roles;
 
 import java.util.List;
-import java.util.Map;
 import java.util.function.Supplier;
 
 /**
@@ -62,7 +61,7 @@ public final class LiveTable {
         if (fresh(b, changes, pol, p)) return b.table;
         Built o = other;
         if (fresh(o, changes, pol, p)) return o.table;
-        Built built = new Built(changes, pol, p, RightsCompiler.compile(pol, p, grants.get(), Map.of(), live));
+        Built built = new Built(changes, pol, p, RightsCompiler.compile(pol, p, grants.get(), live));
         if (p == profile.get()) current = built;
         else other = built;
         return built.table;

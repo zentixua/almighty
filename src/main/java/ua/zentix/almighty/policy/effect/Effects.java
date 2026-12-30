@@ -151,7 +151,7 @@ public final class Effects {
                                              java.util.UUID player) {
         List<ua.zentix.almighty.policy.Roles.KindGrant> grants = new ArrayList<>();
         for (String k : granted) grants.add(new ua.zentix.almighty.policy.Roles.KindGrant(ua.zentix.almighty.policy.Roles.EFFECT + k, role, 0, "granted"));
-        var t = ua.zentix.almighty.policy.rights.RightsCompiler.compile(ua.zentix.almighty.policy.Policy.defaults(), profile, grants, java.util.Map.of(),
+        var t = ua.zentix.almighty.policy.rights.RightsCompiler.compile(ua.zentix.almighty.policy.Policy.defaults(), profile, grants,
                 player == null ? ua.zentix.almighty.policy.rights.RightsTable.Live.NONE : ua.zentix.almighty.policy.Nodes.live(ua.zentix.almighty.policy.Nodes::holds));
         var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, player,
                 player == null || ua.zentix.almighty.policy.Identity.verified(player), null, ceiling, opLevel);
@@ -178,9 +178,9 @@ public final class Effects {
             Set<String> held = new java.util.LinkedHashSet<>();
             for (String k : EffectTable.KINDS) if (t.holds(s, k, null, now)) held.add(k);
             // Content kinds a row lifts for the subject (E2.6; none by default): Decide's content layer reads them here.
-            for (String k : ua.zentix.almighty.policy.rights.RightsTable.CONTENT) if (t.evaluate(s, Set.of(k), null, now).allowed()) held.add(k);
+            for (String k : ua.zentix.almighty.policy.rights.RightsTable.CONTENT) if (t.holds(s, k, null, now)) held.add(k);
             kinds = Set.copyOf(held);
-            var level = t.limits(s, Set.of("*"), null, now).get("level");
+            var level = t.limits(s, now).get("level");
             max = level == null ? 0 : (int) level.n();
         }
         // Principle 5's row (E3.9): whether what undo cannot restore asks an owner first for this subject.

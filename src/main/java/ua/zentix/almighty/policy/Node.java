@@ -1,6 +1,9 @@
 package ua.zentix.almighty.policy;
 
+import java.util.Arrays;
 import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Capabilities as permission nodes (plan 4.3): {@code almighty.<id>}, registered with the server's permission API
@@ -67,17 +70,38 @@ public enum Node {
     // A player's own right, not an agent's: the client part's voice to the game master (the owner's speech minutes).
     VOICE("voice", "speak to the game master by voice (the owner's speech-to-text minutes)");
 
+    /** What the rights table's kinds of nodes start with, beside the effect kinds. */
+    public static final String KIND = "node:";
+    private static final Map<String, Node> BY_KIND = Arrays.stream(values()).collect(Collectors.toUnmodifiableMap(Node::kind, n -> n));
+
     private final String id;
+    private final String kind;
     private final String description;
 
     Node(String id, String description) {
         this.id = id;
+        this.kind = KIND + id;
         this.description = description;
+    }
+
+    /** The node of this {@link #id}, or null. */
+    public static Node byId(String id) {
+        return BY_KIND.get(KIND + id);
+    }
+
+    /** The node of this {@link #kind}, or null (an effect kind, no such node). */
+    public static Node byKind(String kind) {
+        return BY_KIND.get(kind);
     }
 
     /** The node's name after {@code almighty.}. */
     public String id() {
         return id;
+    }
+
+    /** Its key in the rights table: {@code node:<id>}. */
+    public String kind() {
+        return kind;
     }
 
     /** The node as LuckPerms and the permission API see it. */

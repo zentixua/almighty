@@ -131,6 +131,17 @@ public final class Declarative {
             return then.stream().anyMatch(a -> a.kind.equals("cancel"));
         }
 
+        /** Whether it does nothing but stop what it is about: a guard, which stays on ({@code Rule#overBudget}). */
+        public boolean guards() {
+            return then.stream().allMatch(a -> a.kind.equals("cancel"));
+        }
+
+        /** Whether a say hands on what a file holds. */
+        boolean saysFile() {
+            return actions("say").stream().flatMap(a -> a.deliveries.asList().stream())
+                    .anyMatch(d -> quotesFile(ua.zentix.almighty.platform.JsonFields.string(d.getAsJsonObject(), "text")));
+        }
+
         /** Whether any say speaks to anyone but the creator themself (see {@link #speaksToAll}). */
         public boolean saysToAll(Creator c) {
             for (Action a : actions("say")) {
@@ -219,7 +230,12 @@ public final class Declarative {
 
     /** Whether {@code text} would hand a file's words to a mind as the rule's own. */
     static boolean fileToMind(String to, String text) {
-        if (to == null || text == null || !to.startsWith("mind/")) return false;
+        return to != null && to.startsWith("mind/") && quotesFile(text);
+    }
+
+    /** Whether {@code text} is filled from what a file holds. */
+    static boolean quotesFile(String text) {
+        if (text == null) return false;
         Matcher m = FIELD.matcher(text);
         while (m.find()) if (m.group(1).equals(FILES) || ofFile(m.group(1))) return true;
         return false;

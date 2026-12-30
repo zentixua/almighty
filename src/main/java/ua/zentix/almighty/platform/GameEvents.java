@@ -72,6 +72,16 @@ public interface GameEvents {
         return Map.of();
     }
 
+    /** Whether an object of the loader's own says no more than ids and places: nobody's words ({@code stream/Words}). */
+    default boolean plain(Object value) {
+        return false;
+    }
+
+    /** Whether an event's property is the loader's name for the event, not something it holds. */
+    default boolean names(String property) {
+        return false;
+    }
+
     /** The bus's event base class: its getters and those above it are not event properties. */
     Class<?> base();
 

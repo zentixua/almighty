@@ -75,9 +75,9 @@ public final class ScriptCalls {
     /** Whether {@link #sync} is allowed now: the owner's code (an owner's call, the console, an approved script). */
     private final java.util.function.BooleanSupplier owner;
     private final long syncMs;
-    private final Consumer<JsonElement> emit;
+    private final Consumer<Json.Read> emit;
 
-    ScriptCalls(GmServer gm, Caller caller, ScriptJob job, java.util.function.BooleanSupplier owner, long syncMs, Consumer<JsonElement> emit) {
+    ScriptCalls(GmServer gm, Caller caller, ScriptJob job, java.util.function.BooleanSupplier owner, long syncMs, Consumer<Json.Read> emit) {
         this.gm = gm;
         this.caller = caller;
         this.job = job;
@@ -204,7 +204,7 @@ public final class ScriptCalls {
             throw new CallError("gm.emit: more than " + ua.zentix.almighty.rules.Rules.EMITS_PER_SECOND
                     + " emits a second; emit what changed, or gm.sleep between them");
         }
-        emit.accept(Json.from(data));
+        emit.accept(Json.read(data));
     }
 
     /** Wait {@code ms} milliseconds on the script's own thread (never the server's); a stop ends the wait. */

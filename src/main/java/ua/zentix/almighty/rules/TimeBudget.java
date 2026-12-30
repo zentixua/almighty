@@ -69,6 +69,11 @@ final class TimeBudget {
         cpu += cpuNanos;
     }
 
+    /** Whether the work of this window alone fills its ticks (50 ms each): the server cannot keep its pace, whatever else it does. */
+    boolean wholeTicks() {
+        return Math.min(cpu, held) >= Rules.WINDOW * 50_000_000L;
+    }
+
     /** Asked once after each fire, in {@code tick}: why the rule is over its budget, or null while it is within. */
     String over(long tick) {
         // Never more than the wall clock shows: CPU time is coarse on Windows (CpuTime).

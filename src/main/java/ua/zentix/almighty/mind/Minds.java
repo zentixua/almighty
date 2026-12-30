@@ -10,6 +10,7 @@ import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.scope.ScopePaths;
 import ua.zentix.almighty.scope.Scopes;
 import ua.zentix.almighty.stream.Streams;
+import ua.zentix.almighty.stream.Words;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -173,15 +174,14 @@ public final class Minds {
         if (mind == null) return;
         JsonObject event = e.deepCopy();
         event.remove("unasked");
-        if (event.remove("untrusted") instanceof JsonArray marked) marked.forEach(field -> event.remove(field.getAsString()));
+        Words.strip(event);
         JsonObject note = new JsonObject();
         note.addProperty("type", "note");
         note.addProperty("origin", "note");
         note.addProperty("text", "Your work changed while no call of yours waited for it (" + said(event, scope) + ")");
         note.add("event", event);
-        long seq = streams.append("mind/" + mind, Streams.Source.SERVER, note);
         // Nobody wrote it: no actor rides on it, so the mind's owner stands (as for a timer or the server's own rule).
-        noted(mind, seq, List.of());
+        note(mind, Streams.Source.SERVER, note, List.of());
     }
 
     /**
@@ -812,27 +812,29 @@ public final class Minds {
     }
 
     /**
-     * A note already on {@code mind/<m>} (a {@code say} to the mind, a rule's deliver, a click, an answer): kept until
-     * the host acks it. {@code by}: whose authority it carries (P1: its writer, and a speaker whose words it quotes);
-     * empty: nobody's (a timer, the mind's own rule: its owner's own turn when it starts one). False when the mind is not live (the note stays on the
-     * stream; nobody reads it).
+     * The one way a note reaches a mind (a {@code say} to it, a rule's deliver, a click, an answer, the server's own news):
+     * {@code note} goes on {@code mind/<m>} from {@code source} and is kept until the host acks it. {@code by}: whose authority
+     * it carries (P1: its writer, and whoever's words it holds, {@link Words}), kept on the event too, for a rule that hands
+     * it on; empty: nobody's (a timer, the mind's own rule: its owner's own turn when it starts one). Returns its seq; when
+     * the mind is not live the note stays on the stream and nobody reads it.
      */
-    public boolean noted(String mind, long seq, List<Gate.Actor> by) {
-        return noted(mind, seq, by, false);
+    public long note(String mind, Streams.Source source, JsonObject note, List<Gate.Actor> by) {
+        return note(mind, source, note, by, false);
     }
 
     /** As above; {@code rule}: a rule's note, its maker's standing order ({@link Gate.Request.Kind#RULE}). */
-    public boolean noted(String mind, long seq, List<Gate.Actor> by, boolean rule) {
+    public long note(String mind, Streams.Source source, JsonObject note, List<Gate.Actor> by, boolean rule) {
+        long seq = streams.append("mind/" + mind, source, Words.by(note, by));
         synchronized (lock) {
             Mind m = live.get(mind);
-            if (m == null) return false;
+            if (m == null) return seq;
             Mind.Delivery d = new Mind.Delivery("d" + seq, seq, "note", null, null, clock.getAsLong());
             d.by = List.copyOf(new LinkedHashSet<>(by));
             d.rule = rule;
             add(m, d);
             saveSoon();
             host.changed();
-            return true;
+            return seq;
         }
     }
 

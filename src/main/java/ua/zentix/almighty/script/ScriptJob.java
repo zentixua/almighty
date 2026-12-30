@@ -8,6 +8,8 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Dispatch;
+import ua.zentix.almighty.policy.Gate;
+import ua.zentix.almighty.stream.Words;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
 
@@ -67,8 +69,7 @@ public final class ScriptJob extends Job {
             JsonObject d = new JsonObject();
             d.addProperty("script", true);
             d.addProperty("job", id());
-            d.add("data", data);
-            gm.streams().append("game/emit", ua.zentix.almighty.stream.Streams.Source.of(calls), GmServer.typed("emit", d));
+            gm.streams().append("game/emit", ua.zentix.almighty.stream.Streams.Source.of(calls), GmServer.typed("emit", Words.emitted(d, data, gm.actors(calls))));
         });
     }
 
@@ -109,7 +110,8 @@ public final class ScriptJob extends Job {
             releaseChange();
             if (timedOut) fail("Script ran past its timeout_s of " + timeoutNanos / 1_000_000_000L + " s and was stopped; what it did up to then stays");
             else if (r.ok()) finish();
-            else fail(r.message());
+            else if (r.brief() == null) fail(r.message());
+            else fail(r.brief(), r.message());
             return;
         }
         if (worker.abandoned) {
@@ -224,6 +226,12 @@ public final class ScriptJob extends Job {
         // Any end: a cancel or scope stop tells a still-running script to stop (it ends at its next check or call).
         if (worker == null) compiled.close();
         else if (result == null) stopWorker();
+    }
+
+    /** What it returned and printed: whatever it read. */
+    @Override
+    protected java.util.List<String> quotes() {
+        return java.util.List.of("value", "output");
     }
 
     @Override

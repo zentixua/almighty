@@ -200,7 +200,7 @@ public final class GmServer {
             // C5: each mind whose tree it was in reads a stop item, and its fence holds until the host confirms.
             minds.stopped(path, person, by, stopText(path, by, removed));
         });
-        this.reloads = new ua.zentix.almighty.act.Reloads(server, r -> streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("reload", r)));
+        this.reloads = new ua.zentix.almighty.act.Reloads(server, r -> streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.stream.Words.unknown(typed("reload", r), "errors")));
         this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
         this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"),
@@ -576,6 +576,7 @@ public final class GmServer {
         grants.onLeave(rules::left);
         // C3: every change to a file is an event on file/<path> (its readers then: events shows it only to them).
         fileTree.listen((path, action, version, by, meta) -> {
+            ruleActions.fileChanged(path);
             if (ua.zentix.almighty.policy.Grants.isGrant(path)) granted(path);
             JsonObject d = new JsonObject();
             d.addProperty("path", path);
@@ -780,6 +781,8 @@ public final class GmServer {
         if (name != null) e.addProperty("player", name);
         e.addProperty("uuid", player.toString());
         e.addProperty("kept", true);
+        // What fills a notice in (a receipt's summary) is not the server's own.
+        if (e.has("args")) ua.zentix.almighty.stream.Words.by(e, java.util.List.of(Gate.Actor.FLOOR));
         streams.append("to/" + (name != null ? name : player.toString()), ua.zentix.almighty.stream.Streams.Source.SERVER, e);
     }
 

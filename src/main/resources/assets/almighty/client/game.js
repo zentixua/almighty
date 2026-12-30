@@ -15,6 +15,7 @@ call.wrap = (handle) => {
       return typeof v === 'object' && v?.method ? methods[n] = (...a) => call('call', handle, n, a) : v; // an object of the game is a 'function'
     },
     set(t, n, v) { call('set', handle, n, v); return true; },
+    apply() { throw new Error(String(p) + ' is an object, not a method'); },
     construct: (t, a) => Object(call('new', handle, a)),
     has: () => true,
   });

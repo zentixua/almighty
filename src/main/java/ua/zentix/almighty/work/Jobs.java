@@ -185,6 +185,10 @@ public final class Jobs {
         job.scope = scope.get();
         job.watched = job.needs() != null && lacks.of(job) == null;
         ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
+        if (c != null) {
+            job.call = c.id;
+            job.fired = c.fires;
+        }
         if (c != null && job.effects()) {
             job.change = c.retain();
             job.changeId = c.id;
@@ -325,7 +329,22 @@ public final class Jobs {
         return out;
     }
 
+    /**
+     * Whether a job's end is news to the mind it belongs to ({@code Minds.unasked}): no call was waiting for it, and it
+     * failed or is done. A crowd is told as one: of the jobs one call started (the pieces of an undo, what a script
+     * builds beside itself, which is a job of the same call) the last to end speaks for all, after the first that failed.
+     * What a rule's fire started is nobody's call, so only its failure is told. Whoever cancels a job knows it.
+     */
+    private boolean news(Job job) {
+        if (!job.unwatched() || job.state() == Job.State.CANCELLED) return false;
+        if (job.state() == Job.State.FAILED) return job.change == null || job.change.failureTold.compareAndSet(false, true);
+        if (job.fired) return false;
+        return job.call == 0 || active.stream().noneMatch(j -> j.call == job.call && !j.ended);
+    }
+
     private void ended(Job job) {
+        job.ended = true;
+        boolean news = news(job);
         if (job.heldFor != null) held.release("job", String.valueOf(job.id()));
         releaseChange(job);
         history.addLast(job);
@@ -340,8 +359,7 @@ public final class Jobs {
         if (!job.announce()) return;
         JsonObject event = job.describe();
         event.addProperty("job", event.remove("id").getAsLong());
-        // A job that failed with no call waiting on it: nobody heard the failure, so its owning mind does (Minds.unasked).
-        if (job.state() == Job.State.FAILED && job.unwatched()) event.addProperty("unasked", true);
+        if (news) event.addProperty("unasked", true);
         streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("job", event));
     }
 }

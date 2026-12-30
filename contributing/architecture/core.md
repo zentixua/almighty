@@ -33,7 +33,8 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
 
 - `work/`: job queue, processed in order at tick end (`ServerTickEvent.Post`) while time remains (`work.ms_per_tick`,
   3 ms); the first job gets at least one slice. With several agents' jobs each agent gets an equal share and one slice,
-  the first turn rotating per tick (`JobsTest`). Completion emits a `job` feed event (except snapshots). History:
+  the first turn rotating per tick (`JobsTest`). Completion emits a `job` feed event (a view or a search only when no call waited for it), and
+  an end no call waited for is a note to the mind that started the job ([minds](minds.md#the-servers-own-changes-to-a-minds-work)). History:
   last 50 jobs, views' images totaling at most 4 million pixels; a job keeps nothing for undo (E3.1): its
   answer names the journal change it wrote into (`Job.changeId`), which `undo {change}` reverts.
 

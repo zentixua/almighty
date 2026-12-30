@@ -30,10 +30,10 @@ the deliveries; the host (`mcp/gm/host`) runs the sessions. Code: `mind/` (`Mind
 
 ## The server's own changes to a mind's work
 
-When the server changes the state of work by itself, not in reply to a call, the event's source marks it
+When a mind's work changes by itself, not in reply to a call, the event's source marks it
 `unasked: true` beside its `scope`: `rule.off` (budget, errors in a row, an event flood, an off-thread event),
 `work.held` (held for a lost right; `rule.held` itself stays unmarked, so one hold is one note), `rule.resumed`, a
-`job` that ended `failed` with no call waiting on it (`Job.unwatched`), a `bot` the server removed (kicked, its bot
+`job` that ended with no call waiting on it (below), a `bot` the server removed (kicked, its bot
 minutes spent). One listener on the streams (`Minds.unasked`) routes each marked event to the live mind whose tree
 holds its scope, as a note on `mind/<m>` (`text`, the event under `event`) carrying nobody. The text is built from the
 event's own fields with no per-type table (`Minds.said`): the subject (`name`, else the field named after the type's
@@ -44,6 +44,24 @@ budget hold keeps the mind's deliveries waiting, so it stays on `system` and the
 bot program the server ended, and a bot the mind's own `command` kicked (read as the
 server's). A listener's failure is logged and never reaches the source's bookkeeping. A new kind of unasked
 change only marks its event (game 07.12: a screen rule turned off for its budget, and its mind still said it ran).
+
+A job that ends unheard tells the mind that started it, so no mind asks for its jobs by the clock. `Jobs.news` decides,
+once, as the job leaves the queue:
+
+- A call that waits hears the end itself: no note (`Job.awaited`, counted from the moment the job is submitted; a call
+  with `wait: 0` counts until it has answered).
+- `failed` and `done` are told. `cancelled` is not: whoever cancelled it knows, and a stop cancels a whole tree. A gap:
+  a mind hears nothing when someone else cancels its job.
+- One call is one note, however many jobs it started. The journal change they share is the call: the last of them to end
+  speaks for all. A script is a job of its call too, so what it builds beside itself is silent while it runs. The first
+  that failed is told at once, the ones failing after it are not.
+- What a rule's fire started (`Journal.Change.fires`) is nobody's call: only its failure is told, once per rule change.
+- A closed mind is not live, so nothing is routed to it.
+
+Tests: `JobsTest.anEndNobodyWaitedForIsNewsOnce`, GameTest `GmMindGameTests.aJobThatEndsUnheardTellsItsMind`.
+
+Agents that are not minds read the same `job` event on `system`. A view or a search is on `system` only when no call
+waited for it.
 
 ## Rights
 

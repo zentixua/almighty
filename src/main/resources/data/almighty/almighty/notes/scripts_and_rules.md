@@ -20,7 +20,8 @@ server method by its own name (`gm.call('ships')`). `gm.command('...')` runs com
 `gm.sleep(ms)` waits. `args`; an approved script also `requester`. Values are maps, lists, strings and numbers; what
 you give a call arrives whole. The last value comes back as JSON, shortened for reading (texts past 4000 characters
 and lists past 1000 items end with a count of the rest); `println` goes to `output`. Past `wait` seconds (default 30) you get the running job:
-`job {id, wait}` shows its calls and output so far, `cancel {id}` stops it, `timeout_s` stops it by itself.
+a note tells you when it ends, `job {id}` shows its calls and output so far, `job {id, cancel: true}` stops it,
+`timeout_s` stops it by itself.
 
 Game objects (players, levels, a mod's state) only inside `gm.sync { server -> ... }` or `gm.sync { server, g -> ... }`,
 where `g` has `player(name)`, `level('minecraft:the_nether')`, `bot(name).act(steps)`, `ship(name)`, `commandAs(entity,

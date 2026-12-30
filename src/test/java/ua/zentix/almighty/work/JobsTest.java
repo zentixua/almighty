@@ -117,6 +117,93 @@ class JobsTest {
         assertTrue(other.state().finished());
     }
 
+    /**
+     * A job that ends unheard is news to the mind that started it ({@code Minds.unasked} reads the mark; contributing/
+     * architecture/minds.md): an end no call waited for is marked once, a heard or cancelled one never, one call's crowd
+     * of jobs once, its failures once, and what a rule's fire started only when it failed.
+     */
+    @Test
+    void anEndNobodyWaitedForIsNewsOnce(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        AtomicLong t = new AtomicLong();
+        var streams = new ua.zentix.almighty.stream.Streams(null, () -> new ua.zentix.almighty.stream.Streams.Retention(1000, Long.MAX_VALUE), t::get);
+        java.util.List<JsonObject> news = new java.util.ArrayList<>();
+        streams.listen(e -> {
+            if (e.has("unasked")) news.add(e);
+        });
+        Jobs jobs = new Jobs(streams, t::get);
+
+        Units alone = jobs.submit(new Units(t, 1), "gm", null);
+        jobs.tick(1_000_000_000L);
+        assertEquals(1, news.size(), "nobody waited: " + news);
+        assertEquals(alone.id(), news.getFirst().get("job").getAsLong());
+        assertEquals("done", news.getFirst().get("state").getAsString());
+
+        news.clear();
+        Units heard = jobs.submit(new Units(t, 1), "gm", null);
+        heard.awaited(heard.done());
+        jobs.tick(1_000_000_000L);
+        assertTrue(heard.state().finished() && news.isEmpty(), "the waiting call hears it: " + news);
+
+        Units late = jobs.submit(new Units(t, 1), "gm", null);
+        var gaveUp = new java.util.concurrent.CompletableFuture<Void>();
+        late.awaited(gaveUp);
+        gaveUp.complete(null);
+        jobs.tick(1_000_000_000L);
+        assertEquals(1, news.size(), "a call that gave up waiting heard nothing: " + news);
+
+        news.clear();
+        jobs.cancel(jobs.submit(new Units(t, 1), "gm", null).id());
+        assertTrue(news.isEmpty(), "whoever cancelled it knows: " + news);
+
+        ua.zentix.almighty.audit.Journal journal = new ua.zentix.almighty.audit.Journal(dir);
+        var call = journal.begin("gm", "undo", null);
+        ua.zentix.almighty.audit.Journal.with(call, () -> {
+            // Some end in the same tick, some later.
+            for (int i = 0; i < 30; i++) jobs.submit(new Units(t, 1 + i % 3 * 5L), "gm", null);
+            return null;
+        });
+        while (jobs.running() > 0) jobs.tick(20_000_000L);
+        assertEquals(1, news.size(), "thirty jobs of one call: " + news);
+
+        news.clear();
+        ua.zentix.almighty.audit.Journal.with(call, () -> {
+            for (int i = 0; i < 5; i++) jobs.submit(new Failing(t), "gm", null);
+            return null;
+        });
+        jobs.tick(1_000_000_000L);
+        assertEquals(1, news.size(), "five failures of one call: " + news);
+        assertEquals("failed", news.getFirst().get("state").getAsString());
+        call.release();
+
+        news.clear();
+        var fire = journal.begin("gm", "rule wave", null);
+        fire.fires = true;
+        ua.zentix.almighty.audit.Journal.with(fire, () -> jobs.submit(new Units(t, 1), "gm", null));
+        jobs.tick(1_000_000_000L);
+        assertTrue(news.isEmpty(), "a rule's fire is nobody's call: " + news);
+        ua.zentix.almighty.audit.Journal.with(fire, () -> jobs.submit(new Failing(t), "gm", null));
+        jobs.tick(1_000_000_000L);
+        assertEquals(1, news.size(), "its failure is told: " + news);
+        fire.release();
+    }
+
+    /** A job that writes and fails at its first step. */
+    private static final class Failing extends Units {
+        Failing(AtomicLong clock) {
+            super(clock, 1);
+        }
+
+        @Override
+        public boolean effects() {
+            return true;
+        }
+
+        @Override
+        protected void step(Budget budget) {
+            fail("no");
+        }
+    }
+
     /** A build: its requester must keep {@code build} while it runs. */
     private static final class Build extends Units {
         Build(AtomicLong clock, long units) {

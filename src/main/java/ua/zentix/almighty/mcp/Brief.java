@@ -162,7 +162,7 @@ final class Brief {
         if (j.has("error")) out.append(" - ").append(PlainText.clip(string(j, "error", "?"), 120));
         if (j.has("change")) out.append("; change ").append(num(j, "change"));
         if (state.equals("running") || state.equals("waiting")) {
-            out.append("; still going: job {id: ").append(num(j, "id")).append(", wait: 5}");
+            out.append("; still going, job {id: ").append(num(j, "id")).append("} shows it");
         }
         return out.append('.').toString();
     }

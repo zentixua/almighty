@@ -272,7 +272,7 @@ class McpProtocolTest {
         assertEquals("No new events; next after = 3.", Brief.of("events", JsonParser.parseString("{\"next\":3,\"events\":[]}")));
         assertEquals("1 of 2 commands failed (first: kill Bob); see errors and needs_level.", Brief.of("command", JsonParser.parseString(
                 "[{\"command\":\"time set day\",\"ok\":true},{\"command\":\"kill Bob\",\"ok\":false,\"needs_level\":2}]")));
-        assertEquals("build job 4: running; still going: job {id: 4, wait: 5}.", Brief.of("build", JsonParser.parseString(
+        assertEquals("build job 4: running; still going, job {id: 4} shows it.", Brief.of("build", JsonParser.parseString(
                 "{\"id\":4,\"kind\":\"build\",\"state\":\"running\"}")));
         assertEquals("3 entities: 2 zombie, 1 skeleton.", Brief.of("entities", JsonParser.parseString(
                 "{\"total\":3,\"by_type\":{\"minecraft:zombie\":2,\"minecraft:skeleton\":1},\"nearest\":[]}")));

@@ -144,7 +144,7 @@ public final class Minds {
     /**
      * Game 07.12 (B): the one routing point for changes the server made to work by itself. An event on any stream that
      * carries {@code unasked: true} and a {@code scope} (marked at its source: a rule turned off, work held for a lost
-     * right, a rule resumed, a job failed with no call waiting, a bot the server removed) goes to the live mind whose
+     * right, a rule resumed, a job that ended with no call waiting, a bot the server removed) goes to the live mind whose
      * tree holds that scope, as a note on {@code mind/<m>} carrying nobody's authority ({@link Gate#asking}).
      * Replies to calls and planned ends carry no mark, so they make no note. Any thread (the streams' listener).
      */
@@ -175,7 +175,7 @@ public final class Minds {
         JsonObject note = new JsonObject();
         note.addProperty("type", "note");
         note.addProperty("origin", "note");
-        note.addProperty("text", "The server changed your work on its own (" + said(event, scope) + ")");
+        note.addProperty("text", "Your work changed while no call of yours waited for it (" + said(event, scope) + ")");
         note.add("event", event);
         long seq = streams.append("mind/" + mind, Streams.Source.SERVER, note);
         // Nobody wrote it: no actor rides on it, so the mind's owner stands (as for a timer or the server's own rule).

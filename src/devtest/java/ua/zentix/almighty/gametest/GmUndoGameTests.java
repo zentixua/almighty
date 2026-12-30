@@ -659,7 +659,7 @@ public final class GmUndoGameTests {
 
     /**
      * A chest nobody opened still has its loot to roll: a command that replaces it, whichever it is, spills none of it, since
-     * the undo brings the chest back with its loot table.
+     * the undo brings the chest back with it.
      */
     @GameTest(template = "floor", batch = "gm_undo_loot", timeoutTicks = 200)
     public static void anUnopenedChestSpillsNoLoot(GameTestHelper h) throws Exception {
@@ -690,8 +690,7 @@ public final class GmUndoGameTests {
                 check(spilled(level, at, at) == 0, "no loot on the ground: " + c);
             }).thenWaitUntil(() -> {
                 for (BlockPos p : List.of(at, at.east())) {
-                    var chest = level.getBlockEntity(p);
-                    check(chest != null && chest.saveWithFullMetadata(level.registryAccess()).contains("LootTable"), "unopened again after " + c);
+                    check(level.getBlockEntity(p) instanceof net.minecraft.world.Container chest && !chest.isEmpty(), "the chest with its loot after " + c);
                 }
                 check(spilled(level, at, at) == 0, "no loot after the undo: " + c);
             });

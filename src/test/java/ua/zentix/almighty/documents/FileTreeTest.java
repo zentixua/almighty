@@ -264,7 +264,7 @@ class FileTreeTest {
         assertFalse(late.details().has("text"));
         assertEquals(v2, late.details().get("version").getAsString());
         assertTrue(late.getMessage().contains("read the file again"), late.getMessage());
-        assertEquals(400, refused(t, HOST, "{\"action\":\"read\",\"path\":\"games/a.md\",\"offset\":3}").status(), "never ignored silently");
+        assertEquals("e \nline", call(t, HOST, "{\"action\":\"read\",\"path\":\"games/a.md\",\"offset\":3}").get("text").getAsString().substring(0, 7));
     }
 
     @Test
@@ -455,7 +455,7 @@ class FileTreeTest {
                 "settings.toml", "[voice]\nplayer_minutes_per_hour = 10\n",
                 "policy.toml", "preset = \"friends\"\n[quotas]\n",
                 "rights/secret.json", "{\"voice\": \"owner\"}",
-                "effects/huge.json", "{\"voice\": \"" + "x".repeat(FileTree.MAX_CHARS) + "\"}");
+                "effects/huge.json", "{\"voice\": \"" + "x".repeat(FileTree.MAX_BYTES) + "\"}");
         FileTree t = tree().tables(new FileTree.Tables() {
             @Override
             public JsonObject call(Args a) throws RpcException {
@@ -706,5 +706,99 @@ class FileTreeTest {
         assertEquals("Ann (owner)", act(t, HOST, "read", p).get("written_for").getAsString());
         act(t, HOST, "undo", p);
         assertEquals("Eve (guest)", act(t, HOST, "read", p).get("written_for").getAsString(), "an earlier text comes back as whose it was");
+    }
+
+    /** append adds a text as it is, or begins the file; history and undo walk back line by line, over whole writes too. */
+    @Test
+    void anAppendIsAVersionLikeAnyOther() throws Exception {
+        FileTree t = tree();
+        String add = "{\"action\":\"append\",\"path\":\"games/raid/log.jsonl\",\"text\":%s}";
+        assertEquals("appended", call(t, HOST, add.formatted("\"é1\\n\"")).get("done").getAsString());
+        JsonObject two = call(t, OTHER, add.formatted("\"2\\n\""));
+        assertEquals(FileTree.version("é1\n2\n"), two.get("version").getAsString());
+        assertEquals(5, two.get("chars").getAsInt());
+        write(t, HOST, "games/raid/log.jsonl", "new\n");
+        call(t, HOST, add.formatted("\"3\\n\""));
+        JsonObject last = call(t, HOST, add.formatted("\"4\\n\""));
+        assertEquals(last.get("version"), act(t, HOST, "read", "games/raid/log.jsonl").get("version"));
+        List<String> texts = List.of("new\n3\n", "new\n", "é1\n2\n", "é1\n");
+        var earlier = act(t, HOST, "history", "games/raid/log.jsonl").getAsJsonArray("earlier");
+        for (int i = 0; i < texts.size(); i++) {
+            JsonObject v = earlier.get(i).getAsJsonObject();
+            assertEquals(FileTree.version(texts.get(i)), v.get("version").getAsString());
+            assertEquals(texts.get(i).length(), v.get("chars").getAsInt());
+        }
+        for (String text : texts) {
+            act(t, HOST, "undo", "games/raid/log.jsonl");
+            assertEquals(text, act(t, HOST, "read", "games/raid/log.jsonl").get("text").getAsString());
+        }
+        assertEquals(409, refused(t, HOST, "{\"action\":\"append\",\"path\":\"games/raid/log.jsonl\",\"text\":\"x\",\"base\":\"abcdef\"}").status());
+    }
+
+    /** Who may not write a file may not add to it, and a file's rules hold for the text as it becomes. */
+    @Test
+    void anAppendMeetsTheFilesOwnRules() throws Exception {
+        FileTree t = tree();
+        call(t, HOST, "{\"action\":\"append\",\"path\":\"games/raid/own.md\",\"text\":\"a\",\"readers\":[\"all\"],\"writers\":[\"raid-host\"]}");
+        assertEquals(403, refused(t, OTHER, "{\"action\":\"append\",\"path\":\"games/raid/own.md\",\"text\":\"b\"}").status());
+        assertEquals(400, refused(t, HOST, "{\"action\":\"append\",\"path\":\"skills/x.md\",\"text\":\"no front matter\"}").status());
+        write(t, HOST, "skills/x.md", "---\nname: x\ndescription: y\n---\n1.");
+        call(t, HOST, "{\"action\":\"append\",\"path\":\"skills/x.md\",\"text\":\" Start.\"}");
+        assertEquals(400, refused(t, HOST, "{\"action\":\"append\",\"path\":\"rights/grants/bob/x.json\",\"text\":\" \"}").status());
+        assertEquals(403, refused(t, HOST, "{\"action\":\"append\",\"path\":\"notes/almighty/base.md\",\"text\":\"x\"}").status());
+    }
+
+    /** #810: a file past 64,000 characters is written, added to and read in parts; a full one says so and stays as it is. */
+    @Test
+    void aFileGrowsToItsLimitAndThenSaysSo() throws Exception {
+        FileTree t = tree();
+        String big = "x".repeat(FileTree.MAX_BYTES - 10);
+        write(t, HOST, "games/raid/state.json", big);
+        call(t, HOST, "{\"action\":\"append\",\"path\":\"games/raid/state.json\",\"text\":\"0123456789\"}");
+        RpcException full = refused(t, HOST, "{\"action\":\"append\",\"path\":\"games/raid/state.json\",\"text\":\"!\"}");
+        assertTrue(full.status() == 400 && full.getMessage().contains("games/raid/state.json has 1000000 bytes") && full.getMessage().contains("another file"), full.getMessage());
+        JsonObject end = call(t, HOST, "{\"action\":\"read\",\"path\":\"games/raid/state.json\",\"offset\":" + (FileTree.MAX_BYTES - 4) + "}");
+        assertEquals("6789", end.get("text").getAsString());
+        assertFalse(end.has("version") || end.has("next_offset"), "a part is not to be written back");
+        JsonObject whole = act(t, HOST, "read", "games/raid/state.json");
+        assertEquals(FileTree.MAX_BYTES, whole.get("text").getAsString().length(), "a script reads it whole");
+        assertEquals(400, refused(t, HOST, "{\"action\":\"read\",\"path\":\"games/raid/state.json\",\"offset\":2000000}").status());
+    }
+
+    /** The beginning of a text changed by hand: the versions that were only its beginning are said to be gone, never made up. */
+    @Test
+    void anEarlierTextLostToAHandEditIsNotMadeUp() throws Exception {
+        FileTree t = tree();
+        write(t, HOST, "notes/log.md", "one\n");
+        call(t, HOST, "{\"action\":\"append\",\"path\":\"notes/log.md\",\"text\":\"two\\n\"}");
+        Path f = root.resolve("config/files/notes/log.md");
+        Files.writeString(f, "ONE\ntwo\n");
+        assertEquals(409, refused(t, HOST, "{\"action\":\"undo\",\"path\":\"notes/log.md\"}").status());
+        call(t, HOST, "{\"action\":\"append\",\"path\":\"notes/log.md\",\"text\":\"three\\n\"}");
+        act(t, HOST, "undo", "notes/log.md");
+        assertEquals("ONE\ntwo\n", act(t, HOST, "read", "notes/log.md").get("text").getAsString());
+        assertEquals(409, refused(t, HOST, "{\"action\":\"undo\",\"path\":\"notes/log.md\"}").status());
+        assertEquals("ONE\ntwo\n", Files.readString(f), "nothing written");
+    }
+
+    /** list and search read every file: not on the thread that completes the manual, which is the server's. */
+    @Test
+    void theServerThreadNeverWalksTheTree() throws Exception {
+        for (String json : List.of("{\"action\":\"list\"}", "{\"action\":\"search\",\"query\":\"zebra\"}")) {
+            var walkers = java.util.concurrent.ConcurrentHashMap.<Thread>newKeySet();
+            CompletableFuture<List<FileTree.Manual>> manual = new CompletableFuture<>();
+            FileTree t = tree().manual(() -> manual);
+            write(t, HOST, "games/raid/log.jsonl", "zebra");
+            t.hide((who, path) -> {
+                walkers.add(Thread.currentThread());
+                return false;
+            });
+            var answer = t.call(new Args(JsonParser.parseString(json).getAsJsonObject(), Caller.INTERNAL), HOST);
+            Thread server = new Thread(() -> manual.complete(List.of()));
+            server.start();
+            assertTrue(answer.get(10, java.util.concurrent.TimeUnit.SECONDS).toString().contains("games/raid/log.jsonl"));
+            server.join();
+            assertFalse(walkers.isEmpty() || walkers.contains(server), json + ": " + walkers);
+        }
     }
 }

@@ -104,7 +104,7 @@ public final class RuleActions implements Guard {
         if (!owner(c) && !gm.gate().holds(c.agent(), c.player(), Node.SPEAK_REPLY, c.mind())) {
             throw new RpcException(403, "policy", c.describe() + " may not " + Node.SPEAK_REPLY.description());
         }
-        if (!gm.minds().isLive(mind)) throw RpcException.notFound("No live mind " + mind + " (mind list shows them)");
+        if (!gm.minds().isLive(mind)) open(c, mind, fields);
         JsonObject e = new JsonObject();
         e.addProperty("type", "note");
         e.addProperty("origin", "note");
@@ -127,8 +127,52 @@ public final class RuleActions implements Guard {
         }
         if (c.player() != null) e.addProperty("for", c.name());
         long seq = gm.streams().append("mind/" + mind, Streams.Source.rule(rule), e);
-        gm.minds().noted(mind, seq, noteActors(c, fields), true);
+        gm.minds().noted(mind, seq, noteBy(c, fields), true);
         return "d" + seq;
+    }
+
+    /**
+     * Opens the companion a note is for, as the person's own line would and under the same limits: a host is there, the
+     * game master hears the person, and {@code Minds#companion}'s own. The creator's companion, or, for the owner's rule, that of the player
+     * the event is about (never a bot's): nobody else's rule sets a model to work for a person. Any other mind that is not live is refused.
+     */
+    private void open(Declarative.Creator c, String mind, JsonObject fields) throws RpcException {
+        UUID person = c.player();
+        String name = c.name();
+        if (person == null || !mind.equals(gm.minds().companionOf(person, name))) {
+            person = null;
+            name = ua.zentix.almighty.platform.JsonFields.string(fields, "player");
+            String id = ua.zentix.almighty.platform.JsonFields.string(fields, "uuid");
+            if (owner(c) && name != null && id != null) {
+                try {
+                    person = UUID.fromString(id);
+                } catch (IllegalArgumentException notAPlayer) {
+                    // An event about something else that has a uuid.
+                }
+            }
+            if (person != null && (person.equals(ua.zentix.almighty.bot.Bots.uuid(name)) || !mind.equals(gm.minds().companionOf(person, name)))) person = null;
+        }
+        if (person == null) throw RpcException.notFound("No live mind " + mind + " (mind list shows them)");
+        if (!hostPresent()) throw RpcException.unavailable("No game master host is connected to open " + mind);
+        if (!ua.zentix.almighty.policy.Nodes.covers(person, ua.zentix.almighty.policy.Nodes.policy().floor(gm.minds().hostAgent()))) {
+            // Away, and the permission plugin has not answered for them yet (#693): this fire is skipped, no error of the rule's.
+            if (!ua.zentix.almighty.policy.Nodes.known(person)) {
+                throw ua.zentix.almighty.act.Absent.away(name, "the permission plugin has not answered for them yet, so no companion opens for them");
+            }
+            throw new RpcException(403, "policy", "The game master does not hear " + name + " (its trust floor in policy.toml), so no companion opens for them");
+        }
+        gm.minds().companion(person, name);
+    }
+
+    /** {@link #noteActors}, the creator with what bounds the mind or agent that made the rule, as a note it writes itself ({@code GmServer#actors}). */
+    private java.util.List<ua.zentix.almighty.policy.Gate.Actor> noteBy(Declarative.Creator c, JsonObject fields) {
+        java.util.List<ua.zentix.almighty.policy.Gate.Actor> by = noteActors(c, fields);
+        if (c.agent() == null) return by;
+        ua.zentix.almighty.mind.Minds.Caps caps = c.mind() == null ? null : gm.minds().caps(c.mind());
+        String via = c.mind() != null ? caps == null ? null : caps.capAgent() : c.agent().equals(gm.minds().hostAgent()) ? null : c.agent();
+        java.util.Set<String> drop = caps == null ? java.util.Set.of() : caps.drop();
+        if (via != null || !drop.isEmpty()) by.set(0, by.getFirst().through(via, drop));
+        return by;
     }
 
     /**
@@ -160,6 +204,23 @@ public final class RuleActions implements Guard {
         return by;
     }
 
+    @Override
+    public String read(Declarative.Creator c, String path) throws RpcException {
+        String clean = ua.zentix.almighty.documents.FileTree.clean(path, false);
+        if (ua.zentix.almighty.documents.FileTree.table(clean) || clean.startsWith(ua.zentix.almighty.documents.FileTree.CATALOG)) {
+            throw new RpcException(403, "policy", "A rule reads the game masters' files, not " + clean + " (the owner's tables, the catalog)");
+        }
+        JsonObject read = new JsonObject();
+        read.addProperty("action", "read");
+        read.addProperty("path", clean);
+        try {
+            return now(gm.fileTree().call(new ua.zentix.almighty.bridge.Args(read), gm.who(c, owner(c)))).getAsJsonObject().get("text").getAsString();
+        } catch (RpcException e) {
+            if (e.status() == 404) return null;
+            throw e;
+        }
+    }
+
     /** A file of the game masters' tree as the creator (its readers and writers decide), in the rule's change; not the owner's tables or the manual. */
     @Override
     public void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {
@@ -171,25 +232,10 @@ public final class RuleActions implements Guard {
             throw new RpcException(403, "policy", "A rule writes the game masters' files, not " + clean + " (the owner's tables, the manual, the catalog)");
         }
         ua.zentix.almighty.documents.FileAccess.Who who = gm.who(c, owner(c));
-        String full = text;
-        String base = null;
-        if (mode.equals("append")) {
-            JsonObject read = new JsonObject();
-            read.addProperty("action", "read");
-            read.addProperty("path", clean);
-            try {
-                JsonObject was = now(gm.fileTree().call(new ua.zentix.almighty.bridge.Args(read), who)).getAsJsonObject();
-                full = was.get("text").getAsString() + text;
-                base = was.get("version").getAsString();
-            } catch (RpcException e) {
-                if (e.status() != 404) throw e;
-            }
-        }
         JsonObject write = new JsonObject();
-        write.addProperty("action", "write");
+        write.addProperty("action", mode.equals("append") ? "append" : "write");
         write.addProperty("path", clean);
-        write.addProperty("text", full);
-        if (base != null) write.addProperty("base", base);
+        write.addProperty("text", text);
         now(gm.fileTree().call(new ua.zentix.almighty.bridge.Args(write), who));
     }
 
@@ -299,7 +345,7 @@ public final class RuleActions implements Guard {
                 }
             }
         }
-        ua.zentix.almighty.act.Deliveries.deliverAsRule(gm, p, parsed, Streams.Source.rule(rule), owner, noteActors(c, fields));
+        ua.zentix.almighty.act.Deliveries.deliverAsRule(gm, p, parsed, Streams.Source.rule(rule), owner, noteBy(c, fields));
     }
 
     @Override

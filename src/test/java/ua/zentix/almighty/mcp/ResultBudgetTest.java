@@ -152,4 +152,34 @@ class ResultBudgetTest {
         assertTrue(!cut.has("version") && cut.get("text").getAsString().endsWith("…") && start.json().length() <= ResultBudget.budget("file"));
         assertTrue(start.note().contains("gm.call('file', [action: 'read', path: 'policy.toml'])"), start.note());
     }
+
+    /**
+     * A file of the game masters longer than one answer comes as its first part, which says how to read on: the calls it
+     * names give the whole text, and no part has a version to write it back with. Also where JSON makes a part longer.
+     */
+    @Test
+    void aLongFileIsReadInParts() throws Exception {
+        for (String all : java.util.List.of("{\"who\": \"Alex\"}\n".repeat(20_000), "\u0001".repeat(150_000), "\ud83d\ude00".repeat(100_000))) {
+            JsonObject whole = new JsonObject();
+            whole.addProperty("path", "games/x/log.jsonl");
+            whole.addProperty("version", "abc");
+            whole.addProperty("text", all);
+            StringBuilder read = new StringBuilder();
+            JsonObject answer = whole;
+            for (int i = 0; ; i++) {
+                ResultBudget.Fitted f = ResultBudget.fit("file", answer);
+                JsonObject got = JsonParser.parseString(f.json()).getAsJsonObject();
+                assertTrue(f.json().length() <= ResultBudget.WHOLE_FILE && !got.has("version") && i < 100, "" + f.json().length());
+                assertEquals(all.length(), got.get("chars").getAsInt());
+                read.append(got.get("text").getAsString());
+                if (!got.has("next_offset")) break;
+                int next = got.get("next_offset").getAsInt();
+                assertEquals(read.length(), next);
+                if (f.note() != null) assertTrue(f.note().contains("file {action: \"read\", path: \"games/x/log.jsonl\", offset: " + next + "}"), f.note());
+                answer = ua.zentix.almighty.documents.FileTree.part(whole.deepCopy(), next);
+            }
+            assertEquals(all, read.toString());
+        }
+        Tools.route("file", JsonParser.parseString("{\"action\": \"read\", \"path\": \"games/x/log.jsonl\", \"offset\": 5}").getAsJsonObject());
+    }
 }

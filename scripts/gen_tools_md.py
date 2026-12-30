@@ -45,12 +45,14 @@ def render():
         if props:
             lines += ["| Parameter | Type | Notes |", "|---|---|---|"]
             for name, p in props.items():
-                kind = p.get("type") or "/".join(x.get("type", "?") for x in p.get("anyOf", []))
+                kind = p.get("type") or [x.get("type", "?") for x in p.get("anyOf", [])]
+                if isinstance(kind, list):
+                    kind = "/".join(kind)
                 notes = []
                 if name in required:
                     notes.append("required")
                 if "enum" in p:
-                    notes.append("one of " + ", ".join(f"`{v}`".replace("|", "\\|") for v in p["enum"]))
+                    notes.append("one of " + ", ".join(f"`{v if isinstance(v, str) else json.dumps(v)}`".replace("|", "\\|") for v in p["enum"]))
                 if "default" in p:
                     notes.append(f"default `{json.dumps(p['default'])}`")
                 if "description" in p:

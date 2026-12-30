@@ -51,8 +51,8 @@ public final class Portable {
                     // Scripts travel, their approvals never: the owner of the new server approves the code they run there.
                     Pattern.compile("scripts/[^/]+\\.groovy"),
                     Pattern.compile("profiles/[^/]+\\.toml"), Pattern.compile("effects/[^/]+\\.json"), Pattern.compile("roles/[^/]+\\.md"),
-                    // The server's own norms and profile choice; a world's own travel with the world.
-                    Pattern.compile("world\\.toml"), Pattern.compile("norms\\.md"),
+                    // The server's own norms, profile choice and rules; a world's own travel with the world.
+                    Pattern.compile("world\\.toml"), Pattern.compile("norms\\.md"), Pattern.compile("rules\\.json"),
                     // G15: the owner's method defaults travel with the rest of the rights.
                     Pattern.compile("rights/[^/]+\\.json"),
                     // The server's part of the file tree, each file's readers and writers with it.
@@ -229,11 +229,11 @@ public final class Portable {
                 continue;
             }
             String text = new String(bytes, StandardCharsets.UTF_8);
-            if (root.equals("world") && rel.equals("rules.json")) {
+            if (rel.equals("rules.json")) {
                 try {
                     text = unknownAgents(text, agents, unloaded);
                 } catch (RuntimeException e) {
-                    throw new Refused("world/rules.json in the export cannot be read: " + e.getMessage());
+                    throw new Refused(root + "/rules.json in the export cannot be read: " + e.getMessage());
                 }
             }
             if (root.equals("settings")) {

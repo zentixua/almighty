@@ -105,7 +105,7 @@ thread with `server`, `state` and `ScriptApi` as `gm`, under its per-fire budget
 - `rules/`: rules (`Rules`, the registry and the line router; `Rule`, one rule's fire, counters and budget;
   `Trigger`, what `on` names; `Schedule` and `Cron`, clocks; `RuleState`, clock times and releases; `RuleFiles`, the
   owner's rule files; `Declarative`, `when`/`then`; `Guard`/`RuleActions`, the per-fire rights and actions), saved with
-  the world (`<world>/almighty/rules.json`, `rules.state.json`); `neoforge/EventTypes`: all NeoForge and mod events
+  the world (`<world>/almighty/rules.json`, `rules.state.json`) or the server (the same two in `config/almighty/`, below); `neoforge/EventTypes`: all NeoForge and mod events
   from FML scan data.
 
 ## Triggers, claims and the default route
@@ -147,6 +147,32 @@ with `observe.lines`. `/gm who` lists the claims on a player's lines with a [Tak
 release, kept in `rules.state.json`; others' lines stay claimed); `/gm leave <game>` (`Grants.onLeave`) releases
 the claims of every rule made in that scope or below (`Rules.left`, idempotent). `rule list` shows the caller's rules
 and every claiming rule. Tests: `TriggerTest` (bindings, claim order, leave), `GmClaimGameTests`.
+
+## How long a rule lasts (#851)
+
+`Rules.Keep`: `persist` false (this run), true (this world), `"server"` (every world). One registry, two homes: which file
+a rule lies in follows from its spec, its clock and take-backs (`RuleState`) lie beside it, and a take-back counts
+under the rule's name in both homes, so no move or undo of one takes a person's lines again. A name is one live rule: where a
+world already has its own of it, the server's waits in the list as `unloaded`, kept in its file, and undo compares
+names within one home. Adding a world's rule over a live server's is a 409 (it would act on every map, or be lost on them);
+a rule file wins while it is there, and the saved rule stays saved. The norms' pattern (`config/almighty/` first, the world's
+own wins) on the same `DocumentStore`.
+
+**It acts for the person, not the mind.** The gate gives a mind that is not live no rights (`Gate.creatorRights`), and on a new
+map none is, so a rule of `mind:companion-ann` would wait there until Ann speaks. `Api.keptForServer` makes the creator
+the same person through the same agent, in the agent's root scope: no mind's end, no scope of a map stops it, `/almighty
+stop` does (`Scopes.known` makes sure the root exists on a map the agent has not called on). A mind with dropped
+rights keeps none, nor does a call that serves its note, since the drop ends with the mind. The right is `almighty.rules.server`, asked at add and at each fire
+(`Rule.creatorLacks`: held without it). On a map its person never joined, `Absent` puts them where vanilla would, at the spawn.
+Tests: `KeptRulesTest`, `GmLastingGameTests`.
+
+**Files (#852).** `files: {name: path}` is read by `Rule.sees` at each fire, as the creator (`RuleActions.read`, the `file`
+tool's own read), after the conditions on the event and before those on `files.*`, inside the measured time. The text
+never goes to a mind (`Declarative.fileToMind`): a note carries the rule's authority, a file may be anyone's words.
+A `file/<path>` event still carries no text: streams are kept on disk, and a purge must leave no copy.
+
+**A companion opens (#853).** `RuleActions.open`: the creator's own, or for an owner's rule that of the event's player
+(no bot), under a line's conditions: a host is connected, the person passes the agent's floor, `Minds.companion`'s own limits.
 
 ## Scripts, declarative rules and budgets
 
@@ -213,7 +239,8 @@ A rule disables itself (`rule.off` with a reason; stays in `rules`, listed once 
 again; who sees a rule is unchanged: its creator, and with `undo.any` every rule, script text included) on: its own work above `budget_ms` per tick on average
 over the last 20 ticks; one run over 20×`budget_ms` of it (at least 50 ms; the first such abort emits only `rule.error`);
 holding the tick past the window's budget without computing 10 times, never with 10 windows of runs within it in between;
-10 consecutive errors (`rule.error` at most once a second); over 200 events written in 20 ticks; an event off the
+10 consecutive errors (`rule.error` at most once a second; its owning mind gets a note when the rule begins to fail or fails in another way,
+[at growing intervals](minds.md#the-servers-own-changes-to-a-minds-work): `GmMindGameTests.aRuleWhoseLogIsFullTellsItsMind`); over 200 events written in 20 ticks; an event off the
 server thread. Disabling stops bots its script controlled (`act`, `send`) at the start of their next tick:
 programs removed, keys released (`bot_stopped`, `bots_stopped` in `rule.off`). Otherwise a disabled autopilot's
 controls would stay held (nose-down control → aircraft into the sea). `limit` removes the rule permanently

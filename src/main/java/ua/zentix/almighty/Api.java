@@ -87,10 +87,10 @@ public final class Api {
         }
     }
 
-    /** Whether a call has no effects: idempotency keys are ignored for it. {@code file} changes only by write, undo and purge. */
+    /** Whether a call has no effects: idempotency keys are ignored for it. {@code file} changes only by write, append, undo and purge. */
     public static boolean readOnly(String method, JsonObject params) {
         return READ_ONLY.contains(method)
-                || (method.equals("file") && !java.util.Set.of("write", "undo", "purge").contains(ua.zentix.almighty.platform.JsonFields.string(params, "action", "list")))
+                || (method.equals("file") && !java.util.Set.of("write", "append", "undo", "purge").contains(ua.zentix.almighty.platform.JsonFields.string(params, "action", "list")))
                 || (method.equals("pack") && ("list".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))
                 || "read".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))));
     }
@@ -328,6 +328,7 @@ public final class Api {
                 throw new RpcException(403, "policy", "A rule cannot be made through an admin's approval: rules act for their own creator");
             }
             ua.zentix.almighty.rules.Declarative.Creator creator = creator(gm, a);
+            if (Rules.Keep.of(a.raw()) == Rules.Keep.SERVER) creator = keptForServer(gm, a, creator);
             boolean owner = creator.agent() == null || gm.gate().role(creator.agent(), creator.player(), creator.mind()) == ua.zentix.almighty.policy.Role.OWNER;
             // Only the owner's rule files are rules from a file (rules/RuleFiles): a call never makes one.
             a.raw().remove("file");
@@ -369,6 +370,7 @@ public final class Api {
                 if (!spec.decl().actions("deliver").isEmpty() || !spec.decl().actions("say").isEmpty()) {
                     gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_REPLY, "a rule that hands events to a mind or speaks");
                 }
+                if (!spec.decl().files().isEmpty()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.KNOWLEDGE, "a rule that reads files");
                 if (!spec.decl().actions("file").isEmpty()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.FILES_WRITE, "a rule that writes files");
                 // The same shown-text check as the GM's own say (#593), again when the rule fires (RuleActions.say).
                 for (ua.zentix.almighty.rules.Declarative.Action s : spec.decl().actions("say")) {
@@ -463,6 +465,25 @@ public final class Api {
         ua.zentix.almighty.policy.Gate.Rights r = gm.gate().rights(a.caller(), a.raw());
         return (r.ticket() == null ? new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), null, null)
                 : new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), r.ticket().player(), r.ticket().name())).in(scope);
+    }
+
+    /**
+     * Who a rule kept for the server acts for: the same person through the same agent, but no mind and no scope of this
+     * world. Both end with the map (a mind that is not live has no rights, so on the next map the rule would wait for a
+     * mind to open), and the rule does not. It joins the agent's root, which the owner's {@code /almighty stop} reaches. A mind
+     * whose opener took rights away keeps none: the rule would outlive what was taken.
+     */
+    private static ua.zentix.almighty.rules.Declarative.Creator keptForServer(GmServer gm, Args a, ua.zentix.almighty.rules.Declarative.Creator c) throws RpcException {
+        gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.RULES_SERVER, "a rule kept for the server outlives this world");
+        ua.zentix.almighty.mind.Minds.Caps caps = a.caller().mind() == null ? null : gm.minds().caps(a.caller().mind());
+        // Every drop, a file:<path> too, which the gate's own set leaves out; and what bounds a note this call serves: the drops
+        // of the mind that wrote it, the ceiling of another agent it came through.
+        boolean less = caps != null && !caps.drop().isEmpty()
+                || a.caller().acts() != null && a.caller().acts().stream().anyMatch(by -> !by.drop().isEmpty() || by.via() != null && !by.via().equals(c.agent()));
+        if (less) {
+            throw new RpcException(403, "policy", "This work is for a mind or an agent held to less than the person's own rights, and a rule kept for the server would outlive that: the person asks for it themself, or whoever opened the mind");
+        }
+        return c.in("agent:" + (c.agent() != null ? c.agent() : ua.zentix.almighty.bridge.Agents.RESERVED));
     }
 
     /**

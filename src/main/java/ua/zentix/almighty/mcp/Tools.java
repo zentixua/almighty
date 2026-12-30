@@ -320,14 +320,15 @@ public final class Tools {
                 a.allow("action", "path", "text", "base", "readers", "writers", "subject", "query", "offset");
                 String action = a.string("action", "list");
                 Map<String, List<String>> takes = Map.of("read", List.of("path", "offset"), "write", List.of("path", "text", "base", "readers", "writers", "subject"),
+                        "append", List.of("path", "text", "base", "readers", "writers", "subject"),
                         "list", List.of("path", "offset"), "search", List.of("path", "query", "offset"), "history", List.of("path"), "undo", List.of("path"),
                         "purge", List.of("path"));
-                if (!takes.containsKey(action)) throw new ToolError("file: action is read, write, list, search, history, undo or purge, not '" + action + "'");
+                if (!takes.containsKey(action)) throw new ToolError("file: action is read, write, append, list, search, history, undo or purge, not '" + action + "'");
                 List<String> not = new ArrayList<>(List.of("path", "text", "base", "readers", "writers", "subject", "query", "offset"));
                 not.removeAll(takes.get(action));
                 a.only("file " + action, not.toArray(String[]::new));
                 if (!action.equals("list") && !action.equals("search")) a.need("path");
-                if (action.equals("write")) a.need("text");
+                if (action.equals("write") || action.equals("append")) a.need("text");
                 if (action.equals("search")) a.need("query");
                 Call lever = fileLever(action, a);
                 if (lever != null) yield lever;
@@ -374,7 +375,7 @@ public final class Tools {
     }
 
     private static Call rule(A a) throws ToolError {
-        List<String> adds = List.of("on", "when", "then", "script", "claim", "priority", "every", "limit", "missed", "budget_ms", "persist",
+        List<String> adds = List.of("on", "when", "then", "files", "script", "claim", "priority", "every", "limit", "missed", "budget_ms", "persist",
                 "ttl_hours", "name");
         List<String> all = new ArrayList<>(adds);
         all.add("query");

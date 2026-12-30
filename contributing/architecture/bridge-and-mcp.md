@@ -56,7 +56,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `build {ops, override?}`, `jobs`, `job {id, wait?}`, `cancel {id}`, `area.prepare {from, to [x,z], ttl_seconds?, wait?}`,
 `area.release {id}`, `areas`, `events {streams?, after?, wait? ≤50, limit? ≤1000}`,
 `script {code | name, args?, wait? ≤50, timeout_s?, sync_ms? ≤1000}` → its job, ended `{ok, value | error+line, output, ms, calls, change}` or running `{id, state, calls, output}`,
-`rule.add {on, script? | when?+then?, name?, every?, limit?, priority?, budget_ms?, persist?, ttl_hours?, claim?, missed?}` (`file` is set only by `RuleFiles`; a call's is dropped), `rule.remove {id | name}`,
+`rule.add {on, script? | when?+then?, files?, name?, every?, limit?, priority?, budget_ms?, persist? (true | "server" | false), ttl_hours?, claim?, missed?}` → the rule and `kept` (`file` is set only by `RuleFiles`; a call's is dropped), `rule.remove {id | name}`,
 `rules {query?, detail?}`, `event.types {query, limit?}`, `bots`, `bot {name, after?}`,
 `bot.spawn {name, pos?, dimension?, yaw?, pitch?, gamemode?, skin? (account name | {value, signature}), marker?, auto_respawn?}`,
 `bot.remove {name}`, `bot.act {name, actions, replace? (the same requester's programs only, G88), wait?}`,
@@ -64,7 +64,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `history {from, to, since | page, until?, by? (a player | @cause), dimension?}` (503 without a logging mod),
 `ships {name?, center+radius?}` (Sable ships; 503 without Sable),
 `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
-`changes {limit?}`, `undo {change | history: {from, to, since, until?, by?, dimension?}}`, `file {action: read|write|list|search|history|undo|purge, path?, text?, base?, readers?, writers?, subject?, query?, offset?}` (the file tree, [documents](documents.md#the-file-tree)),
+`changes {limit?}`, `undo {change | history: {from, to, since, until?, by?, dimension?}}`, `file {action: read|write|append|list|search|history|undo|purge, path?, text?, base?, readers?, writers?, subject?, query?, offset?}` (the file tree, [documents](documents.md#the-file-tree)),
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
 `grant {kind, role (member|builder|admin), until? ("HH:MM" | "tonight") | duration? | always?}`,
 `mind.open {name, brief, model?, effort?, drop?, budget_usd?, ttl_hours?, delivery?, batch_s?}`, `mind.set {name, …}`,
@@ -82,7 +82,7 @@ the job then releases it. The 15 MCP tools (`assets/almighty/mcp/tools.json`, ro
 all the way down": nine world tools, `status` (+ player), `entities`, `command` (commands or function lines), `script`,
 `view` (map/look/blocks/eye), `build` (+ undo), `area`, `job` (+ cancel), `bot`
 (spawn/remove/list/state/act), and six mechanisms, `say`, `events`, `rule` (add/remove/list/types), `file`
-(read/write/list/search/history/undo/purge), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
+(read/write/append/list/search/history/undo/purge), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
 paths are levers routed to their own method in `Tools.fileLever`, so the gate checks that method's rights and
 friction (`packs/<name>` → `pack`, `rights/roles/<player>` → `role`, `rights/lifts/<kind>` → `grant`, each written as
 JSON text); `changes`, `audit`, `players`, `ships` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` and
@@ -95,7 +95,7 @@ add a separate tool only if it really prevents errors. `from`/`to` are `start`/`
 Results (06.12 P4, Anthropic's "Writing effective tools for agents"): a plain summary line (`mcp/Brief`), then the
 result as compact JSON (no indentation), within its method's budget (`mcp/ResultBudget`: 20,000 characters by
 default; `blocks` 60,000, `file`, `events` and `rules` 30,000; at most 80,000, under Claude Code's 25,000-token
-cut; a `file` read comes whole, up to `WHOLE_FILE`, since it is needed whole to write back; a longer datapack comes as the list of its files, read one by one). The tools that may answer over 50,000 characters
+cut; a `file` read comes whole, up to `WHOLE_FILE`, since it is needed whole to write back; a longer one comes as its first part without a version, read on by `offset`; a longer datapack comes as the list of its files, read one by one). The tools that may answer over 50,000 characters
 (`view`, `file`) declare it in `tools/list` (`_meta`, `anthropic/maxResultSizeChars`): without that Claude Code saves
 the result to a file and shows its first 2 KB. The declared size also replaces the client's token cut for these two tools, so the
 mod's own bounds are all that protects the context there. Past its budget the result keeps its shape: the largest array keeps its leading items (the largest string is cut where

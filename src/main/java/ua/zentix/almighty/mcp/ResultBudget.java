@@ -50,8 +50,8 @@ public final class ResultBudget {
             "status", "status {detail: [one section]} reads one part");
     static final String NARROW = "narrow the call (its filters, a smaller area or limit) to see the rest";
     private static final int MAX_CUTS = 8;
-    /** A file read is sent whole up to this much JSON: a file of the longest text, whose line breaks and quotes JSON doubles. */
-    static final int WHOLE_FILE = 2 * FileTree.MAX_CHARS + 1_000;
+    /** A file read is sent whole up to this much JSON: the longest part of a text, whose line breaks and quotes JSON doubles. */
+    static final int WHOLE_FILE = 2 * FileTree.PART_CHARS + 1_000;
     /** What a result may hold beside its JSON: the summary line and the note about a cut. */
     static final int SPARE = 1_000;
 
@@ -78,14 +78,15 @@ public final class ResultBudget {
     }
 
     /**
-     * A file over {@link #WHOLE_FILE}: only an owner's table can be (a datapack holds up to 1 MB). It goes without its
-     * version, so that nothing is written back from a part of it: a datapack as the list of its files, which are read
-     * one by one; any other table as its start.
+     * A file over {@link #WHOLE_FILE} goes without its version, so that nothing is written back from a part of it: a
+     * datapack as the list of its files, which are read one by one; any other owner's table as its start; every other
+     * file as its first part, read on by {@code offset}.
      */
     private static Fitted longFile(JsonObject result, int whole) {
         JsonObject r = result.deepCopy();
-        r.remove("version");
         String path = r.has("path") ? r.get("path").getAsString() : "";
+        if (r.has("chars") || !FileTree.table(path)) return firstPart(r, path);
+        r.remove("version");
         String script = "a script reads it whole: gm.call('file', [action: 'read', path: '" + path + "'])";
         JsonArray files = path.startsWith(DataPacks.DIR) ? packFiles(r.get("text").getAsString()) : null;
         if (files == null) return cut("file", r, whole, budget("file"), new StringBuilder(), script);
@@ -93,6 +94,28 @@ public final class ResultBudget {
         r.remove("text");
         r.add("files", files);
         return cut("file", r, whole, WHOLE_FILE, cut, "file {action: \"read\", path: \"" + path + "/<path of a file>\"} reads one file; " + script);
+    }
+
+    /** The beginning of a file's text, or of a part of it that JSON made too long, as {@link FileTree#part} answers one. */
+    private static Fitted firstPart(JsonObject r, String path) {
+        String text = r.get("text").getAsString();
+        int all = r.has("chars") ? r.get("chars").getAsInt() : text.length();
+        int start = (r.has("next_offset") ? r.get("next_offset").getAsInt() : all) - text.length();
+        // The version of a whole file; a part of a datapack has its pack's.
+        if (!r.has("chars")) r.remove("version");
+        r.addProperty("chars", all);
+        String json;
+        int end = Math.min(text.length(), FileTree.PART_CHARS);
+        while (true) {
+            if (end < text.length() && Character.isHighSurrogate(text.charAt(end - 1))) end--;
+            r.addProperty("text", text.substring(0, end));
+            r.addProperty("next_offset", start + end);
+            json = GSON.toJson(r);
+            if (json.length() <= WHOLE_FILE) break;
+            end = end * 3 / 4;
+        }
+        return new Fitted(r, json, "Characters " + start + " to " + (start + end) + " of " + all + "; read on: file {action: \"read\", path: \"" + path
+                + "\", offset: " + (start + end) + "}; a script reads it whole: gm.call('file', [action: 'read', path: '" + path + "']).");
     }
 
     /** The files of a datapack's document with their sizes; null when it is no such document. */
@@ -133,7 +156,7 @@ public final class ResultBudget {
     }
 
     private static boolean wholeFile(String method, JsonElement result) {
-        return method.equals("file") && result instanceof JsonObject o && o.has("text") && o.has("version");
+        return method.equals("file") && result instanceof JsonObject o && o.has("text") && (o.has("version") || o.has("chars"));
     }
 
     /** The largest array or string in the result: its parent and its place there. */

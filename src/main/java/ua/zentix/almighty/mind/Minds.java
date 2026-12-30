@@ -143,9 +143,10 @@ public final class Minds {
 
     /**
      * Game 07.12 (B): the one routing point for changes the server made to work by itself. An event on any stream that
-     * carries {@code unasked: true} and a {@code scope} (marked at its source: a rule turned off, work held for a lost
+     * carries {@code unasked: true} and a {@code scope} (marked at its source: a rule turned off or failing, work held for a lost
      * right, a rule resumed, a job that ended with no call waiting, a bot the server removed) goes to the live mind whose
-     * tree holds that scope, as a note on {@code mind/<m>} carrying nobody's authority ({@link Gate#asking}).
+     * tree holds that scope, as a note on {@code mind/<m>} carrying nobody's authority ({@link Gate#asking}):
+     * so without the fields its {@code untrusted} marker lists, which may quote somebody's words ({@code events} shows them).
      * Replies to calls and planned ends carry no mark, so they make no note. Any thread (the streams' listener).
      */
     private void unasked(JsonObject e) {
@@ -172,6 +173,7 @@ public final class Minds {
         if (mind == null) return;
         JsonObject event = e.deepCopy();
         event.remove("unasked");
+        if (event.remove("untrusted") instanceof JsonArray marked) marked.forEach(field -> event.remove(field.getAsString()));
         JsonObject note = new JsonObject();
         note.addProperty("type", "note");
         note.addProperty("origin", "note");

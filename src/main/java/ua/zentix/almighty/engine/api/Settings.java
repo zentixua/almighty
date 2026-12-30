@@ -82,11 +82,6 @@ public final class Settings {
     public final Setting<Double> costHeuristic = new Setting<>(3.563);
     public final Setting<Integer> pathingMaxChunkBorderFetch = new Setting<>(50);
     public final Setting<Double> backtrackCostFavoringCoefficient = new Setting<>(0.5);
-    public final Setting<Boolean> avoidance = new Setting<>(false);
-    public final Setting<Double> mobSpawnerAvoidanceCoefficient = new Setting<>(2.0);
-    public final Setting<Integer> mobSpawnerAvoidanceRadius = new Setting<>(16);
-    public final Setting<Double> mobAvoidanceCoefficient = new Setting<>(1.5);
-    public final Setting<Integer> mobAvoidanceRadius = new Setting<>(8);
     public final Setting<Boolean> minimumImprovementRepropagation = new Setting<>(true);
     public final Setting<Boolean> cutoffAtLoadBoundary = new Setting<>(false);
     public final Setting<Double> maxCostIncrease = new Setting<>(10D);

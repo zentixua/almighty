@@ -15,7 +15,6 @@ public final class BaritoneAPI {
         SETTINGS.allowPlace.value = false;
         SETTINGS.allowWaterBucketFall.value = false;
         SETTINGS.autoTool.value = false;
-        SETTINGS.avoidance.value = false;
         // Portals are ways to somewhere else (END_PORTAL is refused by the core itself).
         SETTINGS.blocksToAvoid.value = List.of(Blocks.TRIPWIRE, Blocks.NETHER_PORTAL, Blocks.END_GATEWAY);
     }

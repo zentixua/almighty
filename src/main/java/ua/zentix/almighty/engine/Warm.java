@@ -73,7 +73,6 @@ public final class Warm {
             "utils.InputOverrideHandler",
             "utils.ToolSet",
             "utils.accessor.IBlockStateFlags",
-            "utils.pathing.Avoidance",
             "utils.pathing.BetterWorldBorder",
             "utils.pathing.Favoring",
             "utils.pathing.MutableMoveResult",

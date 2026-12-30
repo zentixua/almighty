@@ -21,7 +21,7 @@ MODIFIED = "2026-12-22"
 # Files changed further since then (the licence asks for the date of a change).
 MODIFIED_SINCE = {"pathing/movement/" + name + ".java": "2026-12-30" for name in (
     "MovementHelper", "movements/MovementAscend", "movements/MovementDescend", "movements/MovementDiagonal", "movements/MovementTraverse")}
-MODIFIED_SINCE |= dict.fromkeys(("api/Settings.java", "pathing/path/PathExecutor.java"), "2026-12-30")
+MODIFIED_SINCE |= dict.fromkeys(("api/Settings.java", "pathing/path/PathExecutor.java", "utils/pathing/Favoring.java"), "2026-12-30")
 REPO = Path(__file__).resolve().parent.parent
 PACKAGE = "ua.zentix.almighty.engine"
 OUT = REPO / "src/main/java" / PACKAGE.replace(".", "/")
@@ -39,11 +39,12 @@ SKIP = {"IPathingControlManager.java", "PathingCommandContext.java",
         # An open set upstream itself no longer uses, and the block kinds of its chunk cache, which is not taken.
         "LinkedListOpenSet.java", "PathingBlockType.java",
         # Joins a next path to the present one; our PathingBehavior takes the new path instead.
-        "SplicedPath.java"}
+        "SplicedPath.java",
+        # Ways round mobs and spawners: the avoidance setting is off.
+        "Avoidance.java"}
 
 # 26.x names (upstream) and the 1.21.1 names of the committed source: the same pairs as in stonecutter.gradle.
-NAMES = [("Enderman", "EnderMan"), ("monster.spider.Spider", "monster.Spider"),
-         ("monster.zombie.ZombifiedPiglin", "monster.ZombifiedPiglin"), ("getUnitVec3i", "getNormal"),
+NAMES = [("getUnitVec3i", "getNormal"),
          ("MobEffects.JUMP_BOOST", "MobEffects.JUMP"), ("MobEffects.HASTE", "MobEffects.DIG_SPEED"),
          ("MobEffects.MINING_FATIGUE", "MobEffects.DIG_SLOWDOWN"), ("LilyPadBlock", "WaterlilyBlock")]
 
@@ -169,6 +170,8 @@ FILES = {
         ("        cancelRequested = false;\n", "", 1),
         ("            Helper.HELPER.logDirect(\"Pathing exception: \" + e);\n            e.printStackTrace();\n",
          "            Helper.LOG.warn(\"Path search failed\", e);\n", 1)],
+    "utils/pathing/Favoring.java": [
+        ("        for (Avoidance avoid : Avoidance.create(ctx)) {\n            avoid.applySpherical(favorings);\n        }\n", "", 1)],
     "utils/BlockStateInterfaceAccessWrapper.java": [
         ("    public int getMinY() {\n        return bsi.world.getMinY();",
          "    //? if >=26.1 {\n    /*public int getMinY() {\n    *///?} else {\n    public int getMinBuildHeight() {\n    //?}\n"

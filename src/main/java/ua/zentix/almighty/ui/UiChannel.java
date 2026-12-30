@@ -65,8 +65,8 @@ public final class UiChannel {
 
     /** Players whose client's hello offered programs ({@link UiProtocol#FEATURE_PROGRAM}). */
     private static final java.util.Set<java.util.UUID> RUNS = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    /** Each player's message in pieces (server thread). */
-    private static final java.util.Map<java.util.UUID, UiProtocol.Pieces> PIECES = new java.util.HashMap<>();
+    /** What each player's client sends (server thread). */
+    private static final java.util.Map<java.util.UUID, Incoming> INCOMING = new java.util.HashMap<>();
 
     /** The server's end of client programs, set once by its owner. Server thread. */
     public interface Programs {
@@ -88,12 +88,18 @@ public final class UiChannel {
         return RUNS.contains(player.getUUID()) && reaches(player);
     }
 
+    /** How many events of this client's programs were dropped unread since this was last asked. */
+    public static int droppedEvents(ServerPlayer player) {
+        Incoming in = INCOMING.get(player.getUUID());
+        return in == null ? 0 : in.droppedEvents();
+    }
+
     /** The player left: forget their hello. */
     public static void left(ServerPlayer player) {
         GREETED.remove(player.getUUID());
         COMPOSES.remove(player.getUUID());
         RUNS.remove(player.getUUID());
-        PIECES.remove(player.getUUID());
+        INCOMING.remove(player.getUUID());
     }
 
     /** Opens the client part's long-text box for this player (at most {@code max} characters); false when their client has none. */
@@ -138,7 +144,7 @@ public final class UiChannel {
     public static void receive(ServerPlayer player, String text) {
         UiProtocol.Message m;
         try {
-            m = PIECES.computeIfAbsent(player.getUUID(), id -> new UiProtocol.Pieces(UiProtocol.MAX_TO_SERVER)).add(text);
+            m = INCOMING.computeIfAbsent(player.getUUID(), id -> new Incoming(System::nanoTime)).add(text);
         } catch (UiProtocol.Malformed e) {
             LOG.debug("Almighty: dropped a malformed ui message from {}: {}", Mc.name(player.getGameProfile()), e.getMessage());
             return;

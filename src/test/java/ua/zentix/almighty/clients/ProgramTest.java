@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 import ua.zentix.almighty.rules.Declarative;
+import ua.zentix.almighty.ui.Allowance;
 
 import java.util.List;
 import java.util.UUID;
@@ -63,13 +64,13 @@ class ProgramTest {
     @Test
     void eventsAreBoundedInNumber() {
         long[] now = {0};
-        EventRate rate = new EventRate(() -> now[0]);
-        for (int i = 0; i < EventRate.BURST; i++) assertTrue(rate.take());
-        assertFalse(rate.take());
+        Allowance rate = new Allowance(20, 60, () -> now[0]);
+        for (int i = 0; i < 60; i++) assertTrue(rate.take(1));
+        assertFalse(rate.take(1));
         rate.drop();
         now[0] += 1_000_000_000L;
-        for (int i = 0; i < EventRate.PER_SECOND; i++) assertTrue(rate.take(), "after a second: " + i);
-        assertFalse(rate.take());
+        for (int i = 0; i < 20; i++) assertTrue(rate.take(1), "after a second: " + i);
+        assertFalse(rate.take(1));
         assertEquals(3, rate.dropped());
         assertEquals(0, rate.dropped());
     }

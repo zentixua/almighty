@@ -10,6 +10,10 @@ refused('by the chat window', () => { const S = game('net.minecraft.client.gui.s
 if (NEO21) refused('by a line one can click', () => { const T = game('net.minecraft.network.chat.Component'), CE = game('net.minecraft.network.chat.ClickEvent'), St = game('net.minecraft.network.chat.Style');
   const s = new (game('net.minecraft.client.gui.screens.TitleScreen'))(); return new (game('net.minecraft.client.gui.screens.ChatScreen'))('').handleComponentClicked(St.EMPTY.withClickEvent(new CE('RUN_COMMAND', '/me pwned'))); }, /./);
 if (NEO21) refused('left in the game\'s own list for later', () => c.sendWhen(new (game(P + 'ServerboundChatCommandPacket'))('me pwned'), () => true, null), by);
+for (const [name, ...a] of [['ChangeDifficulty', 'HARD'], ['LockDifficulty', true], ['ChangeGameMode', 'CREATIVE'], ['SetGameRule', game('java.util.List').of()]]) {
+  const packet = attempt(() => game(P + 'Serverbound' + name + 'Packet'));
+  if (packet) refused('with an operator\'s rights: ' + name, () => new packet(...a), by);
+}
 await new Promise((yes) => setTimeout(yes, 1500));
 const chat = attempt(() => mc.gui.hud.getChat()) ?? mc.gui.getChat();
 const lines = game.table(chat.allMessages, 'content().getString()').map(([l]) => l);

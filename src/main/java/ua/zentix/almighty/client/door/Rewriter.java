@@ -49,7 +49,7 @@ public final class Rewriter implements Opcodes {
             TASK_CLASS = Pattern.compile("java/lang/Thread|java/util/TimerTask|java/util/concurrent/(ForkJoinTask|Recursive.*|FutureTask|CountedCompleter)|kotlin/jvm/internal/Lambda"),
             TASK_RUNS = Pattern.compile("run|call|get(As.*)?|accept|apply(As.*)?|test|invoke|compute|exec");
     private static final Pattern INPUT = Pattern.compile("net/minecraft/client/(MouseHandler\\.(onPress|onButton|onScroll|onMove|handleAccumulatedMovement)"
-            + "|KeyboardHandler\\.(keyPress|charTyped)|Minecraft\\.resizeDisplay)");
+            + "|KeyboardHandler\\.(keyPress|charTyped|textEditing|preedit\\w*)|Minecraft\\.(resizeDisplay|framebufferSizeChanged|resizeGui))");
     /** Whole works of the game that a program may start and that start threads or read files of their own ({@link Guard#own}). */
     private static final Pattern OWN = Pattern.compile("net/minecraft/client/(Minecraft\\.reloadResourcePacks|sounds/SoundEngine\\.(stopAll|reload))");
     /** What a question to the guard needs on the stack at most: its two texts, the array, that again with a number and a value. */

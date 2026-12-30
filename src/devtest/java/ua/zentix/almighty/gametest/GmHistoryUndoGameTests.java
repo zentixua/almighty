@@ -927,6 +927,37 @@ public final class GmHistoryUndoGameTests {
         }).thenSucceed();
     }
 
+    /**
+     * The row an undo of an undo left standing, because its chest was used meanwhile, stands also after another rollback over
+     * the same place came and was undone: the next one still puts its items back.
+     */
+    @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
+    public static void aRowLeftStandingStaysSo(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        Log log = log(h);
+        BlockPos used = h.absolutePos(new BlockPos(2, 2, 2)), free = h.absolutePos(new BlockPos(6, 2, 2));
+        for (BlockPos p : List.of(used, free)) level.setBlock(p, Blocks.CHEST.defaultBlockState(), Block.UPDATE_CLIENTS);
+        Logged one = log.taken(used, 5), two = log.taken(free, 4);
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        f.add(rollback(gm, log.lo, log.hi, 50));
+        h.startSequence().thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            long id = done(f.getLast()).get("change").getAsLong();
+            f.add(undoChange(gm, id).thenApply(o -> gm.journal().describe(id)));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            ((Container) level.getBlockEntity(used)).setItem(5, new ItemStack(Items.DIRT));
+            f.add(undoChange(gm, done(f.getLast()).get("undone_by").getAsLong()));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(!one.marked && two.marked, "the used chest's row stands: " + f.getLast().join());
+            f.add(rollback(gm, log.lo, log.hi, 50));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(one.marked && diamonds(level, used) == 5 && diamonds(level, free) == 4, "the next rollback puts its items back: " + f.getLast().join());
+            f.add(undoChange(gm, done(f.getLast()).get("change").getAsLong()));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() ->
+                check(!one.marked && two.marked && diamonds(level, used) == 0 && diamonds(level, free) == 4, "and stands again once that is undone: " + f.getLast().join())
+        ).thenSucceed();
+    }
+
     /** A script's calls share one change, whose undo could not tell its own container edits from the rollback's. */
     @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
     public static void noRollbackInsideAScript(GameTestHelper h) {

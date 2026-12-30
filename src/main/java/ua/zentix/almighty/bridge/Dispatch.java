@@ -40,7 +40,8 @@ public final class Dispatch {
 
         <T, E extends Exception> T within(Object token, ThrowingSupplier<T, E> work) throws E;
 
-        void end(Object token);
+        /** The call ended; done once its change is closed, and the call answers only then: what comes next may undo it. */
+        CompletableFuture<?> end(Object token);
 
         long id(Object token);
 
@@ -380,14 +381,16 @@ public final class Dispatch {
                 return marked;
             });
         }
-        out.whenComplete((v, e) -> {
-            if (token != null) a.end(token);
+        CompletableFuture<JsonElement> made = out;
+        CompletableFuture<CompletableFuture<?>> ended = made.handle((v, e) -> {
+            CompletableFuture<?> closed = token == null ? null : a.end(token);
             tell(caller, name, shown, text, v, e, start, change);
+            return closed;
         });
-        if (token == null) return out;
+        if (token == null) return made;
         // A change that is not fully undoable is said in the result (E0.11): never a silent loss of undo. A copy: a
         // job's description is shared by every waiter.
-        return out.thenApply(v -> {
+        return ended.thenCompose(closed -> closed).thenCompose(x -> made).thenApply(v -> {
             String why = a.partial(token);
             if (why == null || !(v instanceof JsonObject o) || o.has("undo_partial")) return v;
             JsonObject marked = o.deepCopy();

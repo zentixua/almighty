@@ -156,10 +156,19 @@ again (a new click for `attack`/`use`).
   lease 100 more ticks, as player tickets enter through a queue). Create `ServerPlayer` in the Overworld, like
   vanilla login (`getPlayerForLogin`): its constructor searches around spawn, which would load chunks in a mod
   dimension with a sky. Bot/player responses (`looking_at`) use `Rays`, not `pick`.
+- The player ticket itself (`PlayerTicketTrackerMixin`): vanilla compares a chunk's level with a record a worker thread
+  writes later. With the workers busy, someone who came and left within that time made the next one to come to that place
+  get no ticket, and a bot hung there for good. Any player's fault, a bot's only shows it: a person walks on
+  (`GmBotGameTests.chunksComeForTheNextOneToo`).
+- While its level loads (26.x: after login, respawn and a change of dimension, `Bot.loading`) a bot's keys do nothing, so
+  its steps wait, except those on their way somewhere (`Steps.Walking`): they count `max_ticks` and end when the bot is
+  in another dimension or whom they follow is gone. Keys pressed meanwhile are sent once it is loaded, as a client does.
 - Teleports: reply with `ServerboundAcceptTeleportationPacket` to every `ClientboundPlayerPositionPacket`, or
   `isChangingDimension` stays set and the bot remains invulnerable after a dimension change. Acknowledgment moves
   the player (`absMoveTo`), so send it only when the destination chunk is ready (`getChunkNow`, `loading` in `bot`):
-  returning bots log in at their saved location, and login teleport acknowledgment occurs in the world.
+  returning bots log in at their saved location, and login teleport acknowledgment occurs in the world. The block it stood
+  on is forgotten then (`mainSupportingBlockPos`): the next step of its physics would read that place in the new level,
+  outside what `Controls.ready` looked at, and wait for its chunk (#778).
   Head: `setYHeadRot` on login and rotation; a living entity's view (`getViewYRot`) uses head rotation.
 - Chat: acknowledge signed messages with `ServerboundChatAckPacket` (server disconnects at 4096 unacknowledged).
   Bots have no Mojang key: servers with `enforce-secure-profile` (dedicated, online) expect signatures, and clients

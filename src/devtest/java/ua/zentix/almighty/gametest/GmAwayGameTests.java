@@ -69,14 +69,6 @@ public final class GmAwayGameTests {
         return p.getX() + " " + p.getY() + " " + p.getZ();
     }
 
-    private static void pace(int ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
     /**
      * An owner's own request (nothing about rights in the way) while they are away: commands run from where they left and
      * looked; what means them comes to nothing and says that they are offline; what would act on someone or somewhere
@@ -350,7 +342,7 @@ public final class GmAwayGameTests {
         p.addProperty("code", String.format(Locale.ROOT, "gm.command('setblock %s minecraft:gold_block')\ngm.sleep(300)\ngm.command('setblock %s minecraft:gold_block')", xyz(a), xyz(b)));
         Job job = gm.jobs().get(gm.dispatch().invoke(GM.withMind("aw-mind"), "script", p).join().getAsJsonObject().get("id").getAsLong());
         boolean[] left = {false};
-        h.onEachTick(() -> pace(5));
+        h.onEachTick(() -> GmGameTests.pace(5));
         h.succeedWhen(() -> {
             if (!left[0]) {
                 check(h.getLevel().getBlockState(a).is(Blocks.GOLD_BLOCK) || job.state().finished(), "waiting for the first block");

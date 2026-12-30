@@ -230,8 +230,16 @@ public final class GmGameTests {
      * thousand a second, so a tick that still waits takes a millisecond and a timeout in ticks is no shorter than that.
      */
     static void inRealTime(boolean ok, String message) {
-        if (!ok) java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);
+        if (!ok) pace(1);
         check(ok, message);
+    }
+
+    /**
+     * This tick takes {@code ms} at least: for work in real time measured in ticks (a follower's search while the one it
+     * follows walks on), or a script's seconds. Other threads run meanwhile; only the test's ticks slow down.
+     */
+    static void pace(int ms) {
+        java.util.concurrent.locks.LockSupport.parkNanos(ms * 1_000_000L);
     }
 
     /**

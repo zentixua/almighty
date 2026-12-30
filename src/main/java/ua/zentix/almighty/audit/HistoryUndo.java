@@ -27,7 +27,9 @@ import ua.zentix.almighty.world.WorldHistory;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
@@ -240,18 +242,23 @@ public final class HistoryUndo {
     /**
      * The rows of {@code which} stand again in the log, except those whose work still stands: our other standing rollbacks', and
      * those at containers an undo left as they were ({@code kept}). They stay marked, or the next rollback would put the
-     * same items back twice.
+     * same items back twice. A standing rollback that is an undo of an undo put nothing back where it found a change
+     * ({@code left}): those rows are not its own, and stand unless another standing one holds them.
      */
     private CompletableFuture<Void> unmark(long id, List<WorldHistory.Query> which) {
         CompletableFuture<Void> all = CompletableFuture.completedFuture(null);
         for (WorldHistory.Query q : which) all = all.thenCompose(v -> gm.history().giveBack(q));
         List<WorldHistory.Query> standing = new ArrayList<>();
+        Map<WorldHistory.Query, Set<Long>> left = new IdentityHashMap<>();
         for (JsonObject e : gm.journal().entries()) {
             if (!(e.get("history") instanceof JsonObject h)) continue;
             WorldHistory.Query other = WorldHistory.Query.of(h);
             if (which.stream().noneMatch(other::overlaps)) continue;
             boolean own = e.get("id").getAsLong() == id;
-            if (!own && stands(e, h)) standing.add(other);
+            if (!own && stands(e, h)) {
+                standing.add(other);
+                if (h.has("left")) left.put(other, positions(h, "left"));
+            }
             else if (h.has("kept")) for (JsonElement p : h.getAsJsonArray("kept")) standing.add(other.at(BlockPos.of(p.getAsLong())));
             // A rollback the journal has dropped since: whether it was undone is no longer known, so its rows stay marked.
             if (own && h.has("beside")) for (JsonElement b : h.getAsJsonArray("beside")) {
@@ -260,6 +267,11 @@ public final class HistoryUndo {
         }
         // Only marked: that rollback already did their work.
         for (WorldHistory.Query s : standing) all = all.thenCompose(v -> gm.history().take(s)).thenAccept(t -> {});
+        for (Map.Entry<WorldHistory.Query, Set<Long>> l : left.entrySet()) for (long p : l.getValue()) {
+            WorldHistory.Query there = l.getKey().at(BlockPos.of(p));
+            if (standing.stream().anyMatch(s -> s.overlaps(there) && !left.getOrDefault(s, Set.of()).contains(p))) continue;
+            all = all.thenCompose(v -> gm.history().giveBack(there));
+        }
         return all;
     }
 
@@ -421,6 +433,7 @@ public final class HistoryUndo {
                     JsonObject mine = q.json();
                     mine.addProperty("state", "done");
                     if (!given) mine.addProperty("given", true);
+                    else if (!all && !kept.isEmpty()) mine.add("left", positions(kept));
                     gm.journal().history(by, mine, false);
                 }
                 // Within its turn: the next one must not take it for standing.

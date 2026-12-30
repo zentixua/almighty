@@ -184,7 +184,7 @@ public final class GmLimitsGameTests {
         h.runAfterDelay(390, () -> gm.policies().set(before));
         h.succeedWhen(() -> {
             // The script compiles in wall time, and 400 idle ticks pass in less than that takes (26.4.1: under a second).
-            if (!run.isDone()) GmScriptGameTests.pace(10);
+            if (!run.isDone()) GmGameTests.pace(10);
             check(run.isDone(), "the script has not answered yet");
             gm.policies().set(before);
             JsonObject r = run.join().getAsJsonObject();

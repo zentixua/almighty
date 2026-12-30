@@ -189,7 +189,7 @@ public final class GmScopeGameTests {
      * {@code agent:internal} is never touched. Not here: a confirmed call acting in its scope again (its stored
      * parameters keep {@code scope}; Confirmations).
      */
-    @GameTest(template = "floor", batch = "gm_scope_percall", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_scope_percall", timeoutTicks = 10000)
     public static void eachCallActsInItsOwnScope(GameTestHelper h) {
         GmServer gm = gm(h);
         Caller w = Caller.INTERNAL;
@@ -219,8 +219,11 @@ public final class GmScopeGameTests {
             cleanUp.run();
             throw e;
         }
+        // Also when the script never ends: its rule would fire into later tests.
+        h.runAtTickTime(9990, cleanUp);
         h.startSequence()
-                .thenWaitUntil(() -> check(script.get().state() == Job.State.DONE && rule(gm, ruleScript) != null,
+                // The script runs on a thread of its own, in real time.
+                .thenWaitUntil(() -> GmGameTests.inRealTime(script.get().state() == Job.State.DONE && rule(gm, ruleScript) != null,
                         "the script ran: " + script.get().describe()))
                 .thenExecute(() -> {
                     try {

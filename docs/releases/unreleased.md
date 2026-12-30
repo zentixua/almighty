@@ -59,3 +59,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   `GroovyScriptEngine` and `Eval`, which go past the guard, are refused: use `evaluate(text)`.
 - **A script that waits no longer holds up the others.** `scripts.threads` now counts only scripts that compute when
   another wants to start. A battle that sleeps between rounds, waits for its calls or is paused takes no place.
+- A rule that fills an event's place into its command works beyond ten million blocks too: `{entity.pos.0}` no longer
+  comes out as `1.2E7`, which no command takes.

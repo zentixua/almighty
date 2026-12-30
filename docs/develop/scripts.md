@@ -200,7 +200,8 @@ That is a block event. An event about an entity has `{entity.dimension}` and `{e
 decimals, which `setblock` itself does not take. Field names differ between loaders and events: read one event first.
 A rule made below the owner may not move its command with `execute in` or `positioned` (zones and claims are read from
 the command itself): on a block event it writes `setblock {pos.0} {pos.1} {pos.2} minecraft:glass`, in the dimension
-its player is in. The commands of a rule file, or of a rule nobody asked for, run at the event's place.
+its player is in, so limit it to that one: `"when": {"level": "minecraft:overworld"}`. The commands of a rule file, or
+of a rule nobody asked for, run at the event's place.
 
 ### A rule's script
 

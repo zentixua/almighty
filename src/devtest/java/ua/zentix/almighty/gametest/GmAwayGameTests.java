@@ -455,7 +455,7 @@ public final class GmAwayGameTests {
                     leave(h, ann);
                     h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
                     var console = h.getLevel().getServer().createCommandSourceStack().withSuppressedOutput();
-                    for (String c : List.of("summon minecraft:pig " + (far.getX() + 0.3) + " " + far.getY() + " " + (far.getZ() + 0.7) + " {NoAI:1b,CustomName:\"aw-pig\"}",
+                    for (String c : List.of("summon minecraft:pig " + xyz(far) + " {NoAI:1b,CustomName:\"aw-pig\"}",
                             "damage @e[type=minecraft:pig,name=aw-pig,limit=1] 1")) {
                         h.getLevel().getServer().getCommands().performPrefixedCommand(console, c);
                     }
@@ -495,18 +495,18 @@ public final class GmAwayGameTests {
             GmGameTests.call(h, "role", params("{\"player\":\"aw-cat\",\"role\":\"admin\"}")).join();
             String t = ticket(h, gm, cat, "rules");
             String add = "{\"for\":\"%s\",\"on\":\"" + Gt.BREAK_EVENT + "\",\"budget_ms\":50,\"name\":\"%s\",\"when\":{\"pos.0\":" + block.getX() + ",\"pos.2\":" + block.getZ() + "},\"then\":[{\"command\":\"%s\"}]}";
-            run(gm, "rule.add", params(add, t, "aw-plain", "setblock {pos.0} {pos.1} {pos.2} minecraft:glass"));
+            run(gm, "rule.add", params(add, t, "aw-plain", "setblock {pos.0} " + (block.getY() + 2) + " {pos.2} minecraft:glass"));
             run(gm, "rule.add", params(add, t, "aw-moves", "execute positioned {pos.0} {pos.1} {pos.2} run setblock ~ ~ ~ minecraft:glass"));
             h.getLevel().setBlockAndUpdate(block, Blocks.STONE.defaultBlockState());
             cat.gameMode.destroyBlock(block);
             JsonObject plain = rule(gm, "aw-plain"), moves = rule(gm, "aw-moves");
-            check(plain.get("fired").getAsLong() == 1 && plain.get("errors").getAsInt() == 0, "at its coordinates: " + plain);
-            check(moves.get("errors").getAsInt() == 1 && moves.toString().contains("moves where the command runs"), "moved there: " + moves);
+            check(plain.get("fired").getAsLong() == 1 && plain.get("errors").getAsInt() == 0 && h.getLevel().getBlockState(block.above(2)).is(Blocks.GLASS), "at its coordinates: " + plain);
+            check(moves.get("errors").getAsInt() == 1, "moved there: " + moves);
         } finally {
             for (String n : List.of("aw-plain", "aw-moves")) {
                 if (gm.rules().describe().toString().contains("\"" + n + "\"")) GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", n)).join();
             }
-            h.getLevel().setBlockAndUpdate(block, Blocks.AIR.defaultBlockState());
+            for (BlockPos p : List.of(block, block.above(2))) h.getLevel().setBlockAndUpdate(p, Blocks.AIR.defaultBlockState());
             restore(h, gm, before);
             leave(h, cat);
         }

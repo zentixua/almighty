@@ -21,9 +21,10 @@ A rule waits for something and then acts, with no model involved:
 
 A rule acts with the rights of whoever it was made for, checked again at every event. A command it runs is that
 player's, an owner's too: `~` and `@s` are the player, and to act where the event happened the command names the
-event's dimension and coordinates. A rule file, or a rule nobody asked for, runs its commands at the event's place. A
-rule made below the owner lives at most 7 days, and pauses while its creator lacks a right it needs. A rule is kept
-across restarts unless it says otherwise, and the blocks its commands change are one undoable change.
+event's dimension and coordinates (in a rule made below the owner, the coordinates only). A rule file, or a rule
+nobody asked for, runs its commands at the event's place. A rule made below the owner lives at most 7 days, and pauses
+while its creator lacks a right it needs. A rule is kept across restarts unless it says otherwise, and the blocks its
+commands change are one undoable change.
 
 When a rule cancels something a player did, that player is told once a minute at most: "A rule stopped that: \<rule>
 (made by \<player>)." [`/almighty whoami`](../reference/commands.md#almighty-whoami) lists the rules that can stop

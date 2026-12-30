@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "slowmod",
+  "version": "0",
+  "name": "Slow mod",
+  "description": "A planted slow mod for Almighty's tests (Gradle runs only).",
+  "license": "GPL-3.0-only",
+  "environment": "*",
+  "mixins": ["slowmod.mixins.json"]
+}

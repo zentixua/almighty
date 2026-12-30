@@ -35,7 +35,7 @@ script that sleeps, waits for a call's answer or is paused does not count, and a
 | `args` | `{}` | Values the script reads as `args` |
 | `wait` | 30 | Seconds to wait for the result (at most 50); past it the call answers with the running job |
 | `timeout_s` | none | Stop the script after this many seconds (up to 86400) |
-| `sync_ms` | 50 | How long each `gm.sync` block may hold the server thread (at most 1000) |
+| `sync_ms` | 50 | How long each `gm.sync` block may compute on the server thread (at most 1000); one that waits ends after at most twice that |
 
 The answer is `{ok, value, output, ms, calls, change}`, or `{ok: false, error, line, …}` when the script failed. A
 script that does not compile answers `ok: false` with the compiler's message. Past `wait`, follow the job with
@@ -71,11 +71,11 @@ Players, levels and a mod's state are touched only inside `gm.sync`:
 gm.sync { server, g -> g.player('Alex')?.health }
 ```
 
-The block runs on the server thread for at most `sync_ms`, and its value comes back as plain data: a game object never
-leaves the server thread. `g` is the rule API below (`player`, `level`, `bot`, `ship`, `commandAs`, `fields`). Only the
-owner's code may use it: a call from the owner, the console, or an approved script. Below the owner a script that
-calls `gm.sync` is refused before it runs (403 `owner_only`), and a game class named anywhere else is refused at
-compile time.
+The block runs on the server thread and is interrupted past `sync_ms` of computing, and its value comes back as plain
+data: a game object never leaves the server thread. `g` is the rule API below (`player`, `level`, `bot`, `ship`,
+`commandAs`, `fields`). Only the owner's code may use it: a call from the owner, the console, or an approved script.
+Below the owner a script that calls `gm.sync` is refused before it runs (403 `owner_only`), and a game class named
+anywhere else is refused at compile time.
 
 Common classes are imported: `BlockPos`, `Direction`, `BuiltInRegistries`, `CompoundTag`, `Component`,
 `ResourceLocation`, `ServerLevel`, `ServerPlayer`, `Entity`, `EntityType`, `LivingEntity`, `ItemStack`, `Items`,
@@ -180,7 +180,7 @@ a last `{"script"}` action.
 | `limit` | 0 (none) | Remove the rule after this many fires |
 | `priority` | 0 | Higher runs first; among claiming rules the highest wins |
 | `claim` | `false` | On `player/…`: the rule is the one taker of the person's line, instead of a copy |
-| `budget_ms` | 5 | Average time per tick the rule may take (0.1 to 1000; below the owner at most 2.5) |
+| `budget_ms` | 5 | Average computing time per tick the rule may take (0.1 to 1000; below the owner at most 2.5) |
 | `persist` | `true` | Keep the rule across restarts |
 | `ttl_hours` | none for the owner | Lifetime; below the owner at most 7 days, and that by default |
 
@@ -230,11 +230,16 @@ Its return value is ignored.
 
 A rule turns off (a `rule.off` event on `system`, with the reason) when:
 
-- its average time per tick over the last 20 ticks is above `budget_ms`;
-- one run takes over 20 × `budget_ms` (at least 50 ms, at most 10 s);
+- it computes above `budget_ms` per tick on average over the last 20 ticks;
+- one run of its script computes over 20 × `budget_ms` (at least 50 ms, at most 10 s) and is interrupted;
+- 10 times it holds the thread for over 20 × `budget_ms` within 20 ticks without computing (it waits for something), and
+  never runs normally for 10 seconds in between;
 - it fails 10 times in a row;
 - it writes over 200 events in a second;
 - its event fires off the server thread.
+
+Computing is the thread's CPU time, so a garbage collection or a busy moment of the machine does not count. A run that
+waits in a loop is interrupted after at most twice the limit of one run, which counts as a failure.
 
 A run that fails is a `rule.error` event on `system` (at most one a second). The mind whose rule it is gets a note
 when the rule begins to fail or fails in another way, the next one after a minute at the earliest, then ten, up to a

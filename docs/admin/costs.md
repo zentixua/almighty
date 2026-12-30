@@ -47,9 +47,9 @@ set limits with its maker.
 
 ## Choose models
 
-- Players' companion minds run on Claude Code's default model at the host's `effort` (`low`). For a cheaper model,
-  set Claude Code's own `ANTHROPIC_MODEL=sonnet` (or `haiku`, or a full model id) in the host's environment, such as
-  `/etc/almighty/host.env` ([Models](../reference/gm-host.md#models)).
+- Players' companion minds run on Claude Code's default model at the host's `effort` (`low`). For a cheaper model, name
+  one in `host.toml`: `model = "sonnet"` (or `haiku`, or a full model id) in
+  [`[claude_code]`](../reference/gm-host.md#models).
 - A mind the game master opens for a game may name its own model (an alias such as `sonnet`, or a full model id) and
   effort (`low`, `medium`, `high`, `xhigh` or `max`).
 - Long work goes to the background `worker` helper of the Almighty plugin (Opus at medium effort), so the conversation

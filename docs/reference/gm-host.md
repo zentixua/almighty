@@ -28,7 +28,8 @@ macOS, which have no boxes, it says so and only names the credential.
 
 ## `host.toml`
 
-`host.example.toml` lists every key; an unknown key is an error.
+Only `token_file` has to be set, and the first run does that. `host.example.toml` holds the keys most owners look at; an
+unknown key is an error.
 
 | Key | Environment | Default | Description |
 |---|---|---|---|
@@ -84,26 +85,32 @@ Not settings, but read from the host's environment: `ANTHROPIC_API_KEY`, `ANTHRO
 
 ## Models
 
-A mind runs on the model the server names for it: an alias such as `opus`, or a full id, passed to Claude Code as it
-is. A name Claude Code refuses is reported to the game master as a limit on the `system` stream. The rest is yours to
-choose:
+You need not set anything. Minds run on Claude Code's default model, which moves on to new models by itself, and Sonnet
+answers while it is overloaded or missing. What most owners choose is the [`effort`](#hosttoml).
 
-| What | How | Default |
-|---|---|---|
-| The model of a mind the server names none for | `ANTHROPIC_MODEL`, or `model` in [`[claude_code]`](#claude_code) | Claude Code's, which depends on the account |
-| What answers while that model is overloaded or missing | `fallbackModel` in [`[claude_code]`](#claude_code) | Sonnet |
-| What each alias means | `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` | Claude Code's |
-| The model of the background `worker` and every other helper | `CLAUDE_CODE_SUBAGENT_MODEL` together with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`; without the second the `worker` keeps its own | Opus for the `worker` |
-| Effort | `effort` | `low` |
-| The effort of the `worker`, and the size at which it compacts | `effort` and `autoCompactWindow` in `agents/worker.md` of a copy of the plugin, named in `plugin_dir`. An update of the host does not touch the copy | `medium`, 120,000 tokens |
-| How many helpers, turns, web searches or retries, and how long an answer | `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`, `CLAUDE_CODE_MAX_TURNS`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` and the other `CLAUDE_CODE_MAX_…` | Claude Code's |
-| A written task list for long work | `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` | off on newer models, as in Claude Code |
+To choose the models yourself, name a family (`opus`, `sonnet`, `haiku`: always its newest model) or an exact model id:
 
-Names in capitals are Claude Code's own [environment variables](https://code.claude.com/docs/en/env-vars): set them in
-the host's environment. Those for models, requests and limits reach boxed minds too, for example
-`ANTHROPIC_CUSTOM_HEADERS` for a gateway, or `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`: with an API key it keeps a
-conversation cached through pauses of up to an hour, for dearer cache writes (a subscription has this by itself).
-Boxed minds reach the model through the host's relay, so set `ANTHROPIC_MODEL` if every mind must run on the same
-model.
+```toml
+[claude_code]
+model = "opus"
+fallbackModel = ["sonnet", "haiku"]
+```
+
+The game master may open a mind on another model; that name goes to Claude Code as it is, and one it refuses is reported
+to the game master on the `system` stream.
+
+### Helpers and limits
+
+Everything else is Claude Code's too, through its own [variables](https://code.claude.com/docs/en/env-vars) in the host's
+environment. Those for models, requests and limits reach boxed minds as well. The ones owners ask about:
+
+| What | How |
+|---|---|
+| One model for the background `worker` (Opus by default) and every other helper | `CLAUDE_CODE_SUBAGENT_MODEL` together with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
+| Another effort (`medium`) or compaction size (120,000 tokens) for the `worker` | Copy the plugin, change `agents/worker.md` in the copy and name the copy in `plugin_dir`; an update of the host does not touch it |
+| Limits on helpers at once, turns, retries, answer length | `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`, `CLAUDE_CODE_MAX_TURNS`, `CLAUDE_CODE_MAX_RETRIES`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` |
+| A written task list for long work, off on newer models | `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` |
+| With an API key, a conversation cached through pauses of up to an hour, for dearer cache writes | `CLAUDE_CODE_PROMPT_CACHE_TTL=1h` (a subscription has this by itself) |
+| Headers for a gateway | `ANTHROPIC_CUSTOM_HEADERS` |
 
 See also: [Install the GM host](../install/gm-host.md) · [Game master mode](../features/game-master.md)

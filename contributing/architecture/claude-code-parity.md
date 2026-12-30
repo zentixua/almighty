@@ -71,7 +71,8 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 ## What the owner chooses, and what stays fixed
 
 A choice is opened through Claude Code's own setting or variable where there is one, else in `host.toml`; the value here is
-the default. A number becomes a setting only when an owner would have a reason to change it: each one is something to read.
+the default. An owner need not set anything: models are Claude Code's defaults, which move on by themselves, and no model id
+stands in the host. A number becomes a setting only when an owner has asked for it: each one is something to read.
 
 | The owner's | Default | Through |
 |---|---|---|

@@ -15,7 +15,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   restart no longer restarts the game master's conversations. With a subscription, boxed minds use its one-hour cache
   and know when its limit resets; Claude Code's own model settings reach boxes too
   ([Models](../reference/gm-host.md#models)).
-- You choose which models stand in for the game master's own when it is overloaded, or none: `fallbackModel` in the new
+- The game master runs on Claude Code's default model and moves on to new ones by itself. If you want to choose, name a
+  family or a model, and which models stand in while it is overloaded, or none: `model` and `fallbackModel` in the new
   `[claude_code]` table of `host.toml`, which passes any of Claude Code's own settings on to every mind
   ([`[claude_code]`](../reference/gm-host.md#claude_code)). Your variables for limits (`CLAUDE_CODE_MAX_…`) and for a task
   list now reach boxed minds too, and boxes start for a service whose bubblewrap is installed for its user only.

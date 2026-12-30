@@ -257,6 +257,20 @@ test('the owner\'s chain of stand-ins is the one used, in its order, boxed or no
   }
 });
 
+test('nothing set names no model; a family in the owner\'s settings is what a mind runs on, boxed or not', async () => {
+  const runsOn = async (claude_code: Record<string, unknown>, boxes?: (m: FakeModel) => Boxes) => {
+    const { model, bridge, dir, acked } = await setup(undefined, {}, { claude_code }, [], { boxes });
+    bridge.minds[0].model = undefined;
+    bridge.push(line('d1', 'hello'));
+    await acked('d1');
+    assert.equal(log(dir).find(e => e.kind === 'mind_start').model, null, 'the host names none');
+    return model.requests.at(-1)!.model;
+  };
+  const box = unwalled({ ANTHROPIC_API_KEY: 'k-1' });
+  assert.doesNotMatch(await runsOn({}), /haiku/, 'Claude Code\'s own default');
+  for (const boxes of [undefined, box]) assert.match(await runsOn({ model: 'haiku' }, boxes), /haiku/);
+});
+
 test('with the stand-in turned off no other model answers', async () => {
   const { model, bridge, dir } = await setup(() => ({ status: 529 }), {}, { claude_code: { fallbackModel: [] } });
   bridge.push(line('d1', 'hello'));

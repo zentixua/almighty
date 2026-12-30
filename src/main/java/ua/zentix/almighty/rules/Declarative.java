@@ -39,6 +39,8 @@ public final class Declarative {
     static final int MAX_TEXT = 256;
     /** A note, a file's text and a say's text may be longer than a command. */
     static final int MAX_NOTE = 4000;
+    /** The paths of programs on clients ({@code clients/Clients}). */
+    public static final String CLIENT = "client/";
     private static final Pattern FIELD = Pattern.compile("\\{([A-Za-z0-9_.]{1,64})}");
     private static final Pattern SAFE = Pattern.compile("[A-Za-z0-9_:.\\-]{1,64}");
     private static final Set<String> OPS = Set.of("ne", "lt", "gt", "in", "contains", "exists");
@@ -374,7 +376,9 @@ public final class Declarative {
             only(f, "path", "set", "append");
             if (f.has("set") == f.has("append")) throw RpcException.badRequest("file: exactly one of set or append");
             String mode = f.has("set") ? "set" : "append";
-            String text = ua.zentix.almighty.platform.JsonFields.string(f, mode);
+            // A program on clients is JSON: as an object or as its text.
+            String text = f.get(mode) instanceof JsonObject o2 && ua.zentix.almighty.platform.JsonFields.string(f, "path", "").startsWith(CLIENT)
+                    ? o2.toString() : ua.zentix.almighty.platform.JsonFields.string(f, mode);
             if (text == null || text.length() > MAX_NOTE) throw RpcException.badRequest("file." + mode + ": text of at most " + MAX_NOTE + " characters");
             String path = string(f, "path", MAX_TEXT);
             if (grants(path)) throw new RpcException(403, "policy", "A rule never writes people's consent (" + ua.zentix.almighty.policy.Grants.DIR + "): only their own click does");
@@ -469,6 +473,42 @@ public final class Declarative {
         }
         m.appendTail(out);
         return out.toString();
+    }
+
+    /**
+     * Fill the texts of a JSON template: one that is a single {@code {path}} becomes the field as it is (a number stays
+     * one, an object too), a longer one is filled as text. A value never becomes part of the JSON around it.
+     */
+    public static String fillJson(String template, JsonObject fields) throws RpcException, Unsafe {
+        if (template.isBlank()) return "";
+        JsonElement read;
+        try {
+            read = com.google.gson.JsonParser.parseString(template);
+        } catch (com.google.gson.JsonParseException e) {
+            throw RpcException.badRequest("file: " + CLIENT + "<name> takes a JSON object {players?, code?, data?}");
+        }
+        return filled(read, fields).toString();
+    }
+
+    private static JsonElement filled(JsonElement e, JsonObject fields) throws Unsafe {
+        if (e instanceof JsonObject o) {
+            JsonObject out = new JsonObject();
+            // Code is code: its braces are its own.
+            for (var x : o.entrySet()) out.add(x.getKey(), x.getKey().equals("code") ? x.getValue() : filled(x.getValue(), fields));
+            return out;
+        }
+        if (e instanceof JsonArray a) {
+            JsonArray out = new JsonArray();
+            for (JsonElement x : a) out.add(filled(x, fields));
+            return out;
+        }
+        if (!(e instanceof com.google.gson.JsonPrimitive p) || !p.isString()) return e;
+        Matcher whole = FIELD.matcher(p.getAsString());
+        if (whole.matches()) {
+            JsonElement v = path(fields, whole.group(1));
+            return v == null ? com.google.gson.JsonNull.INSTANCE : v.deepCopy();
+        }
+        return new com.google.gson.JsonPrimitive(fill(p.getAsString(), fields, false));
     }
 
     /**

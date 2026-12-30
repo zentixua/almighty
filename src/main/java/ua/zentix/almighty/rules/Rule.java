@@ -572,7 +572,8 @@ final class Rule {
                             deliveredTo = mind;
                         }
                     }
-                    case "file" -> guard.file(c, label(), Declarative.fill(a.target(), fields, true), a.mode(), Declarative.fill(a.text(), fields, false));
+                    case "file" -> guard.file(c, label(), Declarative.fill(a.target(), fields, true), a.mode(),
+                            a.target().startsWith(Declarative.CLIENT) ? Declarative.fillJson(a.text(), fields) : Declarative.fill(a.text(), fields, false));
                     case "script" -> {
                         // Its own Java edits are not recorded (undo reverts what the GM's own operations recorded:
                         // its commands are): the rule's change is partial.

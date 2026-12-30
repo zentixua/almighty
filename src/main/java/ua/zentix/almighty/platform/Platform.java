@@ -44,6 +44,9 @@ public interface Platform {
 
     List<ModInfo> mods();
 
+    /** The id of the mod whose file holds this class (a mixin's too, which never loads), or null: the game, the loader or a library. */
+    String modOf(String className);
+
     /** One value of a mod's loaded common or server config (secret-looking keys are filtered by the caller). */
     record ConfigValue(String mod, String file, String key, Object value) {}
 

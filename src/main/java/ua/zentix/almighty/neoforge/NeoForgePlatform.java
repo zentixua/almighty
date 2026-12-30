@@ -28,6 +28,7 @@ import net.neoforged.neoforge.server.permission.exceptions.UnregisteredPermissio
 import net.neoforged.neoforge.server.permission.nodes.PermissionNode;
 import net.neoforged.neoforge.server.permission.nodes.PermissionTypes;
 import net.neoforged.neoforgespi.language.IModInfo;
+import net.neoforged.neoforgespi.language.ModFileScanData;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.platform.GameEvents;
 import ua.zentix.almighty.platform.Platform;
@@ -38,6 +39,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -220,6 +222,28 @@ public final class NeoForgePlatform implements Platform {
                     mod.getModURL().map(Object::toString).orElse(null)));
         }
         return out;
+    }
+
+    /** Package to mod: a package is in one mod file only (Java's modules see to it). */
+    private static final class Packages {
+        static final Map<String, String> MODS = new HashMap<>();
+
+        static {
+            for (ModFileScanData file : ModList.get().getAllScanData()) {
+                String mod = file.getIModInfoData().stream().flatMap(i -> i.getMods().stream()).map(IModInfo::getModId).findFirst().orElse(null);
+                if (mod == null || mod.equals("minecraft") || mod.equals("neoforge")) continue;
+                for (ModFileScanData.ClassData c : file.getClasses()) MODS.put(packageOf(c.clazz().getClassName()), mod);
+            }
+        }
+    }
+
+    private static String packageOf(String className) {
+        return className.substring(0, Math.max(0, className.lastIndexOf('.')));
+    }
+
+    @Override
+    public String modOf(String className) {
+        return Packages.MODS.get(packageOf(className));
     }
 
     @Override

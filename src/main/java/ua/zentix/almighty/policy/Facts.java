@@ -128,6 +128,13 @@ public final class Facts {
             case "rule.remove" -> out.add(new Fact("almighty.fact.rule_remove", word(JsonFields.string(p, "name", JsonFields.string(p, "id", "?")))));
             case "role" -> out.add(new Fact("almighty.fact.role", word(JsonFields.string(p, "player", "?")), word(JsonFields.string(p, "role", "?"))));
             case "file" -> out.add(new Fact("almighty.fact.file", word(JsonFields.string(p, "path", "?"))));
+            case "client", "client.run" -> {
+                String who = p.get("players") instanceof JsonArray names ? String.join(", ", JsonFields.strings(names)) : JsonFields.string(p, "players", JsonFields.string(p, "player"));
+                String name = method.equals("client") ? JsonFields.string(p, "name", "?") : "";
+                if (Set.of("remove", "purge").contains(JsonFields.string(p, "action", ""))) out.add(new Fact("almighty.fact.client_remove", word(name)));
+                else if ("all".equals(who)) out.add(new Fact("almighty.fact.client_all", word(name)));
+                else out.add(who == null ? new Fact("almighty.fact.client", word(name)) : new Fact("almighty.fact.client_for", word(name), word(who)));
+            }
             case "undo" -> out.add(p.get("history") instanceof JsonObject h ? new Fact("almighty.fact.undo_history", box2(h.get("from"), h.get("to")))
                     : new Fact("almighty.fact.undo_change", word(JsonFields.string(p, "change", "?"))));
             case "bot.spawn" -> out.add(new Fact("almighty.fact.bot_spawn", word(JsonFields.string(p, "name", "?"))));

@@ -62,7 +62,9 @@ public final class Portable {
                     Pattern.compile(FileTree.DIR + "/.+"), Pattern.compile(Pattern.quote(FileTree.META) + "/.+\\.json"), Pattern.compile("mutes\\.json"),
                     // G6: the GM's datapacks (documents; written out and left disabled on the new server until its owner
                     // enables them) and resource packs (the state and its content-addressed files).
-                    DATAPACK, Pattern.compile("packs\\.json"), BINARY),
+                    DATAPACK, Pattern.compile("packs\\.json"), BINARY,
+                    // Programs on clients; they run after the restart an import asks for.
+                    Pattern.compile("client/[a-z0-9_-]{1,40}\\.json")),
             // G16: the mod's own settings file beside the other mods' (config/), its machine-bound keys stripped.
             "settings", List.of(Pattern.compile("almighty-common\\.toml")));
     /** The mod's settings file under {@code config/} (G16). */

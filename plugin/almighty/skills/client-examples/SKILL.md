@@ -3,7 +3,7 @@ name: client-examples
 description: "Choosing between a program on a player's client and what every client can do, and eight worked examples - tune settings and measure, find the lagging mod, a personal panel, a shop with a server rule, a cutscene, a mod's setting, a board in the world, a small game. Read client_programs first for how programs are sent, answered and ended."
 ---
 
-<!-- Generated from src/main/resources/data/almighty/almighty/notes/client_examples.md by scripts/export_skills.py; edit the note, not this file. -->
+<!-- The same text as the file notes/almighty/client_examples.md on the server. Generated: scripts/export_skills.py. -->
 
 # Client programs: choosing, and eight examples
 

@@ -2,6 +2,7 @@ package ua.zentix.almighty.policy;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.policy.rights.LiveTable;
 import ua.zentix.almighty.policy.rights.RightsCompiler;
 import ua.zentix.almighty.policy.rights.RightsTable;
@@ -11,6 +12,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -51,5 +53,15 @@ class LiveTableTest {
         assertSame(zoned, live.table(), "and the world's stays");
         profile.set(creative);
         assertSame(template, live.table(), "the world moved to that profile: its table");
+
+        // docs/reference/configuration.md: [minds] open_* holds at once.
+        int before = GmConfig.MINDS_OPEN_MEMBER.get();
+        GmConfig.MINDS_OPEN_MEMBER.set(before + 4);
+        try {
+            assertEquals(before + 4, live.table().limits(member, clock.get()).get(RightsCompiler.MINDS_OPEN).n());
+        } finally {
+            GmConfig.MINDS_OPEN_MEMBER.set(before);
+        }
+        assertEquals(before, live.table().limits(member, clock.get()).get(RightsCompiler.MINDS_OPEN).n());
     }
 }

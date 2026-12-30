@@ -31,8 +31,14 @@ import java.util.List;
  * S→C program.put {name, rev, code, data}        S→C program.data {name, patch}      S→C program.stop {name}
  * S→C program.run {id, code}                     (once; answered by program.result)
  * C→S program.event {name, event}                (what it emits; a console.log line is the event {log: "..."})
- * C→S program.state {name, rev, state: "running" | "ended", reason?}
+ * C→S program.state {name, rev, state: "running" | "ended", reason?, note?,
+ *                    page?: {state: "seen" | "empty" | "closed" | "hidden", place: "window" | "hud" | "world" | "hidden", size, visible, body: [w, h],
+ *                    pictures?: [{picture, reason}]}}   (all that are not shown now; alone when only they changed)
+ *                    ("running" again: something new about its page, which "closed" says showed nothing in a window, or another note)
  * C→S program.result {id, value | error, log?: [lines]}
+ * C→S media.get {path, at, have?}                (a file under media/ from byte {@code at} on; {@code have}: its hash alone, to compare)
+ * S→C media.part {path, at, sha, size, data, limited?}   (data: base64; limited: not for every program)   | {path, sha} | {path, error}
+ * S→C media.changed {path?}                      (this one is another now, or any may be: ask again for what is held)
  * </pre>
  * A message longer than one payload travels in pieces ({@link #pieces}, {@link Pieces}); every other one as it is.
  */
@@ -66,6 +72,7 @@ public final class UiProtocol {
     public static final String FEATURE_PROGRAM = "program";
     public static final String PROGRAM_PUT = "program.put", PROGRAM_DATA = "program.data", PROGRAM_STOP = "program.stop",
             PROGRAM_RUN = "program.run", PROGRAM_EVENT = "program.event", PROGRAM_STATE = "program.state", PROGRAM_RESULT = "program.result";
+    public static final String MEDIA_GET = "media.get", MEDIA_PART = "media.part", MEDIA_CHANGED = "media.changed";
     public static final String STATE_RUNNING = "running", STATE_ENDED = "ended";
     /** Longest message in pieces, characters: a program with its data to a client, and what a client may send back. */
     public static final int MAX_TO_CLIENT = 1 << 20, MAX_TO_SERVER = 1 << 16;

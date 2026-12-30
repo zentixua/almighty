@@ -51,6 +51,13 @@ public final class ClientMc {
         return InputConstants.isKeyDown(Minecraft.getInstance().getWindow().getWindow(), key);
     }
 
+    /** Whether this mapping takes that key in the world ({@link ClientHooks#takes}). Vanilla's that act with F3 held do not. */
+    public static boolean takes(net.minecraft.client.KeyMapping mapping, InputConstants.Key key, boolean now) {
+        //? if >=26.1
+        /*if (java.util.Arrays.asList(Minecraft.getInstance().options.debugKeys).contains(mapping)) return false;*/
+        return AlmightyClient.hooks.takes(mapping, key, now);
+    }
+
     /** The screen open now, or null. */
     public static net.minecraft.client.gui.screens.Screen screen(Minecraft mc) {
         //? if >=26.3 {

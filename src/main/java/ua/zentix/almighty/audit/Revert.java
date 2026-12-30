@@ -163,6 +163,8 @@ final class Revert {
         if (only == null) {
             if (!rec.globals().isEmpty()) others.add("globals", globals());
             put(others, "files", () -> documents.has(id) ? gm.fileTree().whole(() -> documents.revert(id)) : null);
+            // Which of them it put back, each client finds out by itself.
+            if (others.has("files") && others.get("files").toString().contains(ua.zentix.almighty.documents.Media.DIR)) gm.clients().mediaChanged(null, null);
             put(others, "rules", () -> rec.rules().isEmpty() ? null : RuleUndo.revert(rec.rules(), gm.rules()));
             // One in an unloaded chunk leaves the change revertible (undo it again once that chunk is loaded).
             if (history == null && !edits.isEmpty()) reached &= edits(others);

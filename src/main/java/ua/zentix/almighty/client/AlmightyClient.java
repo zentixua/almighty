@@ -5,6 +5,8 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import ua.zentix.almighty.client.page.Pages;
+import ua.zentix.almighty.client.program.MediaFiles;
 import ua.zentix.almighty.client.program.Programs;
 import ua.zentix.almighty.client.voice.VoiceController;
 import ua.zentix.almighty.client.voice.VoiceSession;
@@ -28,7 +30,7 @@ public final class AlmightyClient {
      */
     public static final KeyMapping TALK = ClientMc.keyMapping("key.almighty.talk", com.mojang.blaze3d.platform.InputConstants.KEY_V);
 
-    private static ClientHooks hooks;
+    static ClientHooks hooks;
     private static VoiceController voice;
     /** The server's voice feature (welcome), or null: no voice here. */
     private static JsonObject feature;
@@ -54,6 +56,10 @@ public final class AlmightyClient {
         Programs.init(m -> {
             if (hooks.connected()) UiProtocol.pieces(m).forEach(hooks::send);
         });
+        Minecraft mc = Minecraft.getInstance();
+        MediaFiles.init(m -> mc.execute(() -> {
+            if (hooks.connected()) hooks.send(m);
+        }), mc::isSameThread, () -> mc.execute(Pages::mediaChanged));
         UiChannel.client = text -> Minecraft.getInstance().execute(() -> receive(text));
     }
 
@@ -103,6 +109,7 @@ public final class AlmightyClient {
         helloUntil = 0;
         offered = null;
         Programs.left();
+        MediaFiles.left();
         ComposeScreen.forget();
         if (voice != null) voice.reset();
         StatusLine.clear(SOURCE);
@@ -125,6 +132,7 @@ public final class AlmightyClient {
             }
             case UiProtocol.COMPOSE -> ComposeScreen.open((int) Math.max(1, Math.min(UiProtocol.MAX_ASK, m.number("max", UiProtocol.MAX_ASK))));
             case UiProtocol.PROGRAM_PUT, UiProtocol.PROGRAM_DATA, UiProtocol.PROGRAM_STOP, UiProtocol.PROGRAM_RUN -> Programs.receive(m);
+            case UiProtocol.MEDIA_PART, UiProtocol.MEDIA_CHANGED -> MediaFiles.receive(m);
             default -> { }
         }
     }
@@ -157,7 +165,8 @@ public final class AlmightyClient {
             offer();
         }
         Programs.tick();
-        ua.zentix.almighty.client.page.Pages.tick();
+        MediaFiles.tick();
+        Pages.tick();
         Minecraft mc = Minecraft.getInstance();
         long now = System.currentTimeMillis();
         VoiceSession s = voice.session();

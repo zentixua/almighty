@@ -52,6 +52,7 @@ import ua.zentix.almighty.web.platform.RenderService;
 import ua.zentix.almighty.web.platform.ResourceService;
 import ua.zentix.almighty.web.model.ModelRenderService;
 import ua.zentix.almighty.web.render.Base;
+import ua.zentix.almighty.web.render.Drawer;
 import ua.zentix.almighty.web.render.GuiItemDepths;
 import ua.zentix.almighty.web.render.PageGuard;
 import ua.zentix.almighty.web.resource.async.image.ImageAsyncHandler;
@@ -158,6 +159,23 @@ public final class Pages {
         Selector.clearCompiledCache();
     }
 
+    /** A file under {@code media/} is another now: styles name it by its address, which they keep; an {@code <img>} looks by itself. */
+    public static void mediaChanged() {
+        for (Page p : LIVE) {
+            if (p.document() == null) continue;
+            for (Element e : p.document().getElements()) {
+                forget(e);
+                e.getRenderChildren().forEach(Pages::forget);
+            }
+            p.document().markDirty(Drawer.REPAINT);
+        }
+    }
+
+    private static void forget(Element e) {
+        e.getRenderer().background.clear();
+        e.getRenderer().maskLayers.clear();
+    }
+
     // ---- places
 
     static void show(Page page, Place to) {
@@ -170,7 +188,11 @@ public final class Pages {
             WorldWindow.windows.remove(page.world);
             if (to == Place.WORLD) WorldWindow.windows.add(page.world);
         }
-        if (page.document() != null) page.document().setManuallyRendered(to != Place.WINDOW);
+        if (page.document() != null) {
+            page.document().setManuallyRendered(to != Place.WINDOW);
+            // Hidden, it is what it was: it may come back.
+            if (to != Place.HIDDEN) page.document().window(to == Place.WINDOW);
+        }
         if (to == Place.WINDOW) {
             if (!(ClientMc.screen(mc) instanceof PageScreen s && s.page == page)) ClientMc.setScreen(mc, new PageScreen(page));
             resized(page);
@@ -253,8 +275,14 @@ public final class Pages {
     *///?} else
     private static void draw(GuiGraphics g, @Nullable Page window) {
         List<Document> back = new ArrayList<>();
-        for (Page p : SHOWN) if (p.place == Place.HUD) back.add(p.document());
-        if (window != null && window.document() != null) back.add(window.document());
+        for (Page p : SHOWN) if (p.place == Place.HUD) {
+            back.add(p.document());
+            p.drawn();
+        }
+        if (window != null && window.document() != null) {
+            back.add(window.document());
+            window.drawn();
+        }
         if (back.isEmpty()) return;
         //? if >=26.1 {
         /*// Recorded here and drawn with the rest of the interface, as one picture (PageGuard holds what a page throws there).
@@ -286,6 +314,7 @@ public final class Pages {
         var kind = com.mojang.blaze3d.systems.RenderSystem.getProjectionType();
         RenderService.INSTANCE.setProjectionMatrix(new Matrix4f(projection));
         *///?}
+        for (Page p : SHOWN) if (p.world != null) p.drawn();
         for (WorldWindow w : List.copyOf(WorldWindow.windows)) PageGuard.run(w.document, () -> w.render(pose, view, projection, partial));
         //? if >=26.1 && <26.3
         /*com.mojang.blaze3d.systems.RenderSystem.setProjectionMatrix(before, kind);*/

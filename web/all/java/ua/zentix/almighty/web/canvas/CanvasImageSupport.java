@@ -15,7 +15,6 @@ import ua.zentix.almighty.web.util.AuiLog;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Base64;
@@ -147,11 +146,9 @@ public final class CanvasImageSupport {
 
     private static BufferedImage readImageBytes(byte[] bytes) {
         if (bytes == null || bytes.length == 0) return null;
-        if (!ua.zentix.almighty.web.resource.Pictures.fits(bytes)) return null;
-        try (ByteArrayInputStream stream = new ByteArrayInputStream(bytes)) {
-            return ImageIO.read(stream);
-        } catch (IOException exception) {
-            ApricityUI.LOGGER.error("[AUI Canvas] failed to decode image bytes size={}", bytes.length, exception);
+        try {
+            return ua.zentix.almighty.web.resource.Pictures.read(bytes);
+        } catch (IOException | RuntimeException refused) {
             return null;
         }
     }

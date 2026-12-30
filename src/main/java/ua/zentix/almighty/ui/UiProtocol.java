@@ -68,7 +68,7 @@ public final class UiProtocol {
             PROGRAM_RUN = "program.run", PROGRAM_EVENT = "program.event", PROGRAM_STATE = "program.state", PROGRAM_RESULT = "program.result";
     public static final String STATE_RUNNING = "running", STATE_ENDED = "ended";
     /** Longest message in pieces, characters: a program with its data to a client, and what a client may send back. */
-    public static final int MAX_TO_CLIENT = 1 << 20, MAX_TO_SERVER = 1 << 18;
+    public static final int MAX_TO_CLIENT = 1 << 20, MAX_TO_SERVER = 1 << 16;
     /** Deepest nesting of what is read ({@link #json}): Gson writes and copies by recursion, so a deeper one could end the thread that handles it. */
     public static final int MAX_DEPTH = 100;
     /** {@code ask}'s {@code via}: spoken (voice) or written in the long-text box. */
@@ -162,6 +162,14 @@ public final class UiProtocol {
 
     /** A piece with more to come, and the last piece: a payload's first character. A whole message begins with its brace. */
     private static final char MORE = '+', LAST = '=';
+
+    static boolean isPiece(String payload) {
+        return !payload.isEmpty() && (payload.charAt(0) == MORE || payload.charAt(0) == LAST);
+    }
+
+    static boolean isLast(String payload) {
+        return payload.charAt(0) == LAST;
+    }
 
     /** The payloads of one message, in order: itself, or its pieces of at most {@link #MAX_CHARS}. */
     public static List<String> pieces(String message) {

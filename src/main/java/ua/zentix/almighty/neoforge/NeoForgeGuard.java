@@ -22,7 +22,6 @@ import cpw.mods.modlauncher.api.ITransformerActivity;
 import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.ClassNode;
-import org.spongepowered.asm.launch.IClassProcessor;
 //?}
 
 /**
@@ -32,12 +31,18 @@ import org.spongepowered.asm.launch.IClassProcessor;
  * this needs no flag, no agent and no Unsafe. When it does not work out, nothing is seen, and the door stays shut.
  */
 public final class NeoForgeGuard {
+    /** Packages of the libraries with a module-info of their own: their modules do not read ours, and the guard's calls would stop them. */
+    private static final Set<String> STRICT = new HashSet<>();
+    private static final String OURS = NeoForgeGuard.class.getModule().getName();
+
     private NeoForgeGuard() {}
 
     public static void install() {
         try {
             if (dist() != Dist.CLIENT) return;
             Set<String> game = new HashSet<>();
+            Module ours = NeoForgeGuard.class.getModule();
+            for (Module m : ours.getLayer().modules()) if (!m.canRead(ours)) STRICT.addAll(m.getPackages());
             layer().modules().forEach(m -> game.addAll(m.getPackages()));
             Rewriter.begin(owner -> !game.contains(owner.substring(0, Math.max(0, owner.lastIndexOf('/'))).replace('/', '.')));
             join();
@@ -117,11 +122,34 @@ public final class NeoForgeGuard {
         return Launcher.INSTANCE.findLayerManager().flatMap(m -> m.getLayer(IModuleLayerManager.Layer.GAME)).orElseThrow();
     }
 
+    @SuppressWarnings("unchecked")
     private static void join() throws ReflectiveOperationException {
-        append(Launcher.INSTANCE.environment().findLaunchPlugin("mixin").orElseThrow(), "processors", new Processor());
+        Field f = Launcher.class.getDeclaredField("launchPlugins");
+        f.setAccessible(true);
+        Object handler = f.get(Launcher.INSTANCE);
+        Field p = handler.getClass().getDeclaredField("plugins");
+        p.setAccessible(true);
+        java.util.Map<String, ILaunchPluginService> all = new java.util.LinkedHashMap<>((java.util.Map<String, ILaunchPluginService>) p.get(handler));
+        all.put("almighty_guard", new Processor());
+        p.set(handler, all);
     }
 
-    private static final class Processor implements IClassProcessor {
+    private static final class Processor implements ILaunchPluginService {
+        @Override
+        public String name() {
+            return "almighty_guard";
+        }
+
+        @Override
+        public EnumSet<ILaunchPluginService.Phase> handlesClass(Type type, boolean empty) {
+            return NEVER;
+        }
+
+        @Override
+        public int processClassWithFlags(ILaunchPluginService.Phase phase, ClassNode node, Type type, String reason) {
+            return processClass(phase, node, type, reason) ? ILaunchPluginService.ComputeFlags.COMPUTE_MAXS : ILaunchPluginService.ComputeFlags.NO_REWRITE;
+        }
+
         private static final EnumSet<ILaunchPluginService.Phase> AFTER = EnumSet.of(ILaunchPluginService.Phase.AFTER), NEVER = EnumSet.noneOf(ILaunchPluginService.Phase.class);
 
         @Override
@@ -131,17 +159,34 @@ public final class NeoForgeGuard {
 
         @Override
         public boolean processClass(ILaunchPluginService.Phase phase, ClassNode node, Type type, String reason) {
-            return phase == ILaunchPluginService.Phase.AFTER && Rewriter.rewrite(node);
+            if (phase != ILaunchPluginService.Phase.AFTER || !Rewriter.rewrite(node)) return false;
+            int slash = node.name.lastIndexOf('/');
+            if (slash > 0 && STRICT.contains(node.name.substring(0, slash).replace('/', '.'))) reads(node);
+            return true;
         }
 
-        @Override
-        public boolean generatesClass(Type type) {
-            return false;
-        }
-
-        @Override
-        public boolean generateClass(Type type, ClassNode node) {
-            return false;
+        /** A library with a module-info of its own does not read ours: its class says so itself, as only its module may. */
+        private static void reads(ClassNode node) {
+            org.objectweb.asm.tree.MethodNode init = node.methods.stream().filter(m -> m.name.equals("<clinit>")).findFirst().orElse(null);
+            if (init == null) {
+                init = new org.objectweb.asm.tree.MethodNode(8, "<clinit>", "()V", null, null);
+                init.instructions.add(new org.objectweb.asm.tree.InsnNode(177));
+                node.methods.add(init);
+            }
+            org.objectweb.asm.tree.MethodNode l = new org.objectweb.asm.tree.MethodNode(8, "x", "()V", null, null);
+            Type self = Type.getObjectType(node.name);
+            l.visitLdcInsn(self);
+            l.visitMethodInsn(182, "java/lang/Class", "getModule", "()Ljava/lang/Module;", false);
+            l.visitInsn(89);
+            l.visitMethodInsn(182, "java/lang/Module", "getLayer", "()Ljava/lang/ModuleLayer;", false);
+            l.visitLdcInsn(OURS);
+            l.visitMethodInsn(182, "java/lang/ModuleLayer", "findModule", "(Ljava/lang/String;)Ljava/util/Optional;", false);
+            l.visitMethodInsn(182, "java/util/Optional", "get", "()Ljava/lang/Object;", false);
+            l.visitTypeInsn(192, "java/lang/Module");
+            l.visitMethodInsn(182, "java/lang/Module", "addReads", "(Ljava/lang/Module;)Ljava/lang/Module;", false);
+            l.visitInsn(87);
+            init.instructions.insert(l.instructions);
+            init.maxStack = Math.max(init.maxStack, 3);
         }
     }
     //?}

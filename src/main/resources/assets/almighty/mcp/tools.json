@@ -291,7 +291,7 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 86400,
-      "description": "Stop the script after this many seconds (none by default: it runs until it ends, you cancel it or its scope stops)"
+      "description": "Stop the script by itself after this many seconds (none by default: it runs until it ends, you cancel it or its scope stops)"
      },
      "sync_ms": {
       "type": "integer",
@@ -374,7 +374,7 @@
      "limit": {
       "type": "integer",
       "minimum": 1,
-      "description": "add: remove the rule after N firings"
+      "description": "add: remove the rule after N firings (a repeating thing is one rule: clock:every with limit)"
      },
      "missed": {
       "type": "string",
@@ -1030,7 +1030,7 @@
      },
      "path": {
       "type": "string",
-      "description": "A file, or a folder for list and search (empty: the root)"
+      "description": "A file, or a folder for list and search (empty: the root). What several minds share is one path they all read, not a copy in each memory"
      },
      "text": {
       "type": [
@@ -1063,7 +1063,7 @@
      },
      "query": {
       "type": "string",
-      "description": "search: words"
+      "description": "search: words of names and text, the owner's tables included"
      },
      "offset": {
       "type": "integer",

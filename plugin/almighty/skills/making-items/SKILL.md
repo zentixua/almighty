@@ -3,7 +3,7 @@ name: making-items
 description: "Making an item with its own look, sound and behaviour in Almighty (a lightning sword, a healing wand) - the resource pack, the marked item and the rule together, what differs between game versions, and one worked example."
 ---
 
-<!-- Generated from src/main/resources/data/almighty/almighty/notes/making_items.md by scripts/export_skills.py; edit the note, not this file. -->
+<!-- The same text as the file notes/almighty/making_items.md on the server. Generated: scripts/export_skills.py. -->
 
 # Making items
 

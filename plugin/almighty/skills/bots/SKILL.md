@@ -3,7 +3,7 @@ name: bots
 description: "Driving Almighty player bots - spawning, key and mouse steps, menus, vehicles (horses, boats, mod vehicles), mod packets, timed keys for rule autopilots, and seeing through a bot's eyes."
 ---
 
-<!-- Generated from src/main/resources/data/almighty/almighty/notes/bots.md by scripts/export_skills.py; edit the note, not this file. -->
+<!-- The same text as the file notes/almighty/bots.md on the server. Generated: scripts/export_skills.py. -->
 
 # Bots
 

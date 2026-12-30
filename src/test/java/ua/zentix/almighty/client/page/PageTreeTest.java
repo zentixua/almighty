@@ -60,7 +60,7 @@ final class PageTreeTest {
     /** Each list is one record on a page of its own: the clock, which ends a page on a slow machine, is asked between records alone. */
     @Test
     void aPageHoldsSoManyElementsAndNoMore() {
-        int room = PageTree.MAX_NODES - 3; // its head, its body and the list
+        int room = PageTree.MAX_NODES - 2; // its head and its body; an element is counted after what is in it
         tree.apply(list(room), true);
         assertEquals(room, tree.document.body.getChildNodes().get(0).getChildNodes().size());
         page();

@@ -371,7 +371,7 @@ public final class Clients implements UiChannel.Programs {
             JsonObject page = PageSeen.read(m.object("page"));
             boolean again = !ended && s.state == State.RUNNING, noted = !java.util.Objects.equals(note, s.note);
             s.note = note;
-            if (page != null) s.page = page;
+            if (page != null) s.page = PageSeen.with(s.page, page);
             // Once running, only something new is an event, at an event's rate; the client says it once, so it is kept above in any case.
             if (again && (page == null && !noted || !rate(p).take(1))) return;
             s.state = ended ? State.ENDED : State.RUNNING;

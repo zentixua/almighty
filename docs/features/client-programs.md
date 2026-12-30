@@ -106,6 +106,8 @@ saved and run again when you switch it back on.
 
 - On one client run up to 6 programs that the player asked for themself and 6 others. The server keeps 256 of each kind.
 - A program's code and its data are at most 256 KB each, and it has 16 MB of memory of its own.
+- Pages show PNG, JPEG, GIF and SVG pictures of up to 8 million pixels, such as 3840 × 2160; WebP is not shown. The
+  game master is told which picture a player does not see and why.
 - A picture or a data file is at most 8 MB, all of them with their earlier versions 512 MB. The server reads only
   public `https` addresses, for someone with the right [`almighty.web`](../reference/permission-nodes.md) (members by
   default). A client gets a file only while a program runs there, asks nobody but your server for it and writes

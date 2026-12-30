@@ -244,7 +244,12 @@ newest version when it changes.
   clips the painting goes by), and each change is told with `program.state`; the program's start is told with the first word, a bounded time later.
   A window in which nothing can be seen for 2 s is closed, whatever the page does: it would hold the player's mouse and keys for nothing. Only time
   counts in which it was drawn, the program waited and no picture was on its way (`Wanted`); at most 10 s otherwise. Hiding it starts no new count.
-- **Where the copy differs from ApricityUI**: the `html` and `body` of a window are as high as it (the body's margins and padding taken off, `Size.bodyEdges`)
+- **Pictures**: the game's own reader takes PNG alone, Java's ImageIO the rest, on the engine's picture threads (half the processors, at least two; a JPEG of 8 million pixels: 0.1 to 0.2 s, in
+  passes 0.6 s; the game sets AWT headless, so no window system starts). ImageIO reads no WebP, and a library for it is not worth its size: the reason names the way out.
+  `Pictures.check` refuses by the header, before anything is unpacked. `Wanted` has what a page asked for (`<img>` and styles) and does not have:
+  the whole set is told with the reasons whenever it changes (`pictures` in `program.state`, `not_shown` in the answer), and each is logged once. Only Java's own
+  readers of PNG, JPEG and GIF are used, chosen by the file's first bytes: another mod's reader has limits nobody here knows.
+- **Where the copy differs from ApricityUI**: an `<img>` has its natural size and proportions, and its `width` and `height` are a style below the page's rules (`Img.present`); the `html` and `body` of a window are as high as it (the body's margins and padding taken off, `Size.bodyEdges`)
   and the body's background covers it all (`Root`; over the game and in the world they stay boxes like any other). A box off the screen or of no height takes
   its children along only where it clips (`Base.shouldSkipSubtree`: a page of `position: absolute` blocks was not drawn at all); one that opens a layer
   is left out when nothing in it reaches the screen, for a page has 64 layers.

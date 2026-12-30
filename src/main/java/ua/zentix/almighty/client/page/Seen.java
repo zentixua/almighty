@@ -30,11 +30,17 @@ final class Seen {
      */
     private static final long EMPTY_NS = 2_000_000_000L, BUSY_NS = 10_000_000_000L, AGAIN_NS = 250_000_000L, STEP_NS = 500_000_000L;
 
+    /** Pictures told of at once, the letters of an address, and how often that may change. */
+    private static final int MAX_NAMED = 16, MAX_ADDRESS = 100;
+    private static final long PICTURES_NS = 1_000_000_000L;
+
     private final Page page;
     private final long born = System.nanoTime();
     private Place place = Place.HIDDEN;
     private long since = born, looked = born;
     private int frames, framesLooked;
+    /** Whether a picture it asked for is on its way: from a pack, or from the server. */
+    private boolean loading;
     /** For how long nothing was seen of it, in all since something was: in peace, and at all. */
     private long empty, busy;
     /** The player's own presses of its keys, when its window was last opened. */
@@ -42,6 +48,9 @@ final class Seen {
     /** What was last told: "seen", "empty", "closed" or "hidden". */
     private @Nullable String told;
     private @Nullable JsonObject news;
+    /** The pictures it lacks, as last told, and when. */
+    private JsonArray lacks = new JsonArray();
+    private long lacksTold = born - PICTURES_NS;
 
     Seen(Page page) {
         this.page = page;
@@ -67,6 +76,7 @@ final class Seen {
     /** Between frames, every tick. {@code waits}: its program computes nothing now. */
     void tick(Document document, boolean waits) {
         long now = System.nanoTime();
+        pictures(document, now);
         if (page.place != place) {
             // One that goes before it was looked at counts as well, or a page could come and go for ever.
             if (place == Place.WINDOW && frames > framesLooked) PageGuard.run(document, () -> count(document, Math.min(now - looked, STEP_NS), waits));
@@ -92,7 +102,7 @@ final class Seen {
             return true;
         }
         busy += step;
-        if (waits && !Wanted.any(document)) empty += step;
+        if (waits && !loading) empty += step;
         return false;
     }
 
@@ -104,6 +114,8 @@ final class Seen {
         if (place == Place.HIDDEN) {
             say(document, "hidden");
         } else if (count(document, step, waits)) {
+            // Its pictures belong to the first word of it.
+            if (loading && !settled()) return;
             say(document, "seen");
         } else {
             if (!over()) return;
@@ -128,7 +140,32 @@ final class Seen {
         o.add("visible", pair(Visible.size(document)));
         var body = document.body.getBoundingClientRect();
         o.add("body", pair(new Size(body.width, body.height)));
-        news = o;
+        tell(o);
+    }
+
+    /** The pictures the player does not see now, with the reasons: told whenever they are others, none at all as well. */
+    private void pictures(Document document, long now) {
+        JsonArray all = new JsonArray();
+        loading = Wanted.look(document, page.place != Place.HIDDEN, (address, why) -> {
+            if (all.size() >= MAX_NAMED) return;
+            JsonObject one = new JsonObject();
+            one.addProperty("picture", address.length() <= MAX_ADDRESS ? address : address.substring(0, MAX_ADDRESS) + "... (" + address.length() + " letters)");
+            one.addProperty("reason", why);
+            all.add(one);
+        });
+        // Before the first word of the page every one counts: the answer waits for that word alone.
+        if (all.equals(lacks) || told != null && now - lacksTold < PICTURES_NS) return;
+        lacks = all;
+        lacksTold = now;
+        JsonObject o = new JsonObject();
+        o.add("pictures", all);
+        tell(o);
+    }
+
+    /** Beside what waits to be told; a newer word takes the place of an older one. */
+    private void tell(JsonObject more) {
+        if (news == null) news = more;
+        else for (var e : more.entrySet()) news.add(e.getKey(), e.getValue());
     }
 
     private static JsonArray pair(Size s) {

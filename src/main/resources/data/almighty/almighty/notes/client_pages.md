@@ -27,11 +27,13 @@ All of it is there as globals; there is nothing to import.
 - **Mobs:** `<model type="bakedmodel" yaw="30">minecraft:zombie</model>`. **Charts:** `new (page.chart())(canvas, {...})`, with
   `responsive: false` and a `width` and `height` on the canvas. Keep a chart under 200 points: more take seconds to appear, and
   thousands end the program.
-- **Pictures** are files of yours, `src="media/map.png"` or `url(media/map.png)` (skill `client_programs`), or lie in resource
-  packs (`minecraft:textures/item/apple.png`). A page reads no web address itself. Give every `<img>` a width and a height: without them it has none.
+- **Pictures** are files of yours, `src="media/map.jpg"` or `url(media/map.jpg)` (skill `client_programs`), or lie in resource
+  packs (`minecraft:textures/item/apple.png`). A page reads no web address itself. PNG, JPEG, GIF and SVG; no WebP. An `<img>` is as
+  large as in a browser: by CSS, else its `width` and `height`, else as its picture. A phone's photo may lie on
+  its side (its turn, EXIF, is not applied) and one in print colours (CMYK) may be refused. To play a sheet of frames change only `backgroundPosition`.
 - **Size:** the page covers the screen and is at least 640 by 480 pixels, more on most. In a window `body` is as high as it and its
   background fills it; in the HUD and in the world `body` is as high as what is in it.
-- **Is it seen?** Read the answer: `not_shown` says which player sees nothing of the page and why, `hidden` who has it hidden until the
+- **Is it seen?** Read the answer: `not_shown` says which player sees nothing of the page or lacks a picture, and why, `hidden` who has it hidden until the
   program shows it. A window that shows nothing for 2 s is closed, so that the player is not stuck.
 - **Cost:** `opacity` and CSS filters draw the whole screen once more: use a paler colour (at most 6 such elements deep and 64 in
   all). Nest flex boxes at most about ten deep. A page that holds the game over a second ends, with the reason in `ended`.

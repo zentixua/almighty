@@ -91,12 +91,6 @@ public abstract class AbstractAsyncHandler<TApplyTask> {
         try {
             workers.execute(task);
         } catch (RejectedExecutionException ex) {
-            ApricityUI.LOGGER.error(
-                    "[AUI Async] worker queue rejected task handler={} queued={}",
-                    id,
-                    workers.getQueue().size(),
-                    ex
-            );
             if (onRejected != null) onRejected.accept(ex);
         }
     }

@@ -1,13 +1,16 @@
 package ua.zentix.almighty.web.resource;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.resource.async.image.DecodedImage;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.Shape;
 import java.awt.geom.PathIterator;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Map;
@@ -20,6 +23,10 @@ import java.util.WeakHashMap;
 public final class Pictures {
     /** Pixels, over all frames: a screen of 3840 x 2160, 32 MiB. */
     public static final int MOST = 1 << 23;
+    /** Passes of a progressive JPEG: cameras and programs write about ten. One more over {@link #MOST} pixels takes 63 ms and ten bytes of the file. */
+    static final int PASSES = 32;
+    /** Frames of a picture that moves: each is a texture of its own. */
+    static final int FRAMES = 1000;
     /** Pixels of all pages' pictures together: 128 MiB, and as much again on the card. */
     public static final int ALL = 1 << 25;
     /** Pixels of one page's canvases together. */
@@ -71,7 +78,10 @@ public final class Pictures {
     }
 
     public static long size(DecodedImage image) {
-        return (long) image.getWidth() * image.getHeight() * Math.max(1, image.getFrames().size());
+        if (!image.isAnimated()) return (long) image.getWidth() * image.getHeight();
+        long all = 0;
+        for (NativeImage frame : image.getFrames()) all += (long) frame.getWidth() * frame.getHeight();
+        return all;
     }
 
     /** A canvas of this page takes this many pixels now, 0 when it is gone. Render thread. */
@@ -84,20 +94,90 @@ public final class Pictures {
         else of.remove(canvas);
     }
 
-    /** Whether the header names at most {@link #MOST} pixels; true as well for kinds this cannot read (SVG has a limit of its own). */
-    public static boolean fits(byte[] data) {
-        try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
-            var readers = ImageIO.getImageReaders(in);
-            if (!readers.hasNext()) return true;
-            ImageReader reader = readers.next();
-            try {
-                reader.setInput(in);
-                return (long) reader.getWidth(0) * reader.getHeight(0) * Math.max(1, reader.getNumImages(true)) <= MOST;
-            } finally {
-                reader.dispose();
+    /**
+     * Says why this is no picture for a page, by its header alone, before anything of it is unpacked. SVG has limits of its own.
+     * Java's reader of JPEG goes over the whole picture once for each pass the file names, however short that pass is.
+     */
+    public static void check(byte[] data) throws IOException {
+        if (data == null || data.length == 0) throw new IOException("the file is empty");
+        if (ImageFormatSniffer.starts(data, 8, "WEBP") || ImageFormatSniffer.starts(data, 4, "ftyp")) {
+            throw new IOException("WebP, AVIF and HEIC are not read here: make it a JPEG or a PNG");
+        }
+        if (ImageFormatSniffer.looksLikeHtmlOrJsonError(data)) throw new IOException("it is a text, not a picture");
+        String format = format(data);
+        if (format == null) {
+            if (ImageFormatSniffer.isPointer(data) || ImageFormatSniffer.isAni(data) || ImageFormatSniffer.looksLikeSvg(data)) return;
+            throw new IOException("not a picture of a kind that is read here: PNG, JPEG, GIF or SVG");
+        }
+        long width, height, all, frames = 1;
+        ImageReader reader = reader(format);
+        try (ImageInputStream in = input(data)) {
+            reader.setInput(in);
+            width = reader.getWidth(0);
+            height = reader.getHeight(0);
+            all = width * height;
+            if (format.equals("gif")) {
+                // Each frame has a size of its own, beside that of the screen they are shown on.
+                frames = reader.getNumImages(true);
+                all = 0;
+                for (int i = 0; i < Math.min(frames, FRAMES) && all <= MOST; i++) all += (long) reader.getWidth(i) * reader.getHeight(i);
+                long screen = (long) unsigned(data, 6) * unsigned(data, 8);
+                if (screen > MOST) {
+                    width = unsigned(data, 6);
+                    height = unsigned(data, 8);
+                    all = screen;
+                    frames = Math.min(frames, 1);
+                }
             }
         } catch (IOException | RuntimeException broken) {
-            return false;
+            throw new IOException("the file is broken");
+        } finally {
+            reader.dispose();
+        }
+        if (frames > FRAMES) throw new IOException("too long: " + frames + " frames, at most " + FRAMES);
+        if (all > MOST) throw new IOException("too large: " + (frames > 1 ? frames + " frames" : width + " x " + height + " pixels") + ", at most " + MOST + " pixels together");
+        int passes = 0;
+        if (format.equals("jpeg")) for (int i = 1; i < data.length; i++) if (data[i] == (byte) 0xda && data[i - 1] == (byte) 0xff) passes++;
+        if (passes > PASSES) throw new IOException("a JPEG of " + passes + " passes, at most " + PASSES);
+    }
+
+    private static int unsigned(byte[] data, int at) {
+        return data[at] & 0xff | (data[at + 1] & 0xff) << 8;
+    }
+
+    /** What Java reads for a page, by the first bytes; null for everything else, whatever ImageIO could make of it. */
+    private static String format(byte[] data) {
+        return ImageFormatSniffer.isPng(data) ? "png" : ImageFormatSniffer.isGif(data) ? "gif"
+                : data.length > 2 && data[0] == (byte) 0xff && data[1] == (byte) 0xd8 && data[2] == (byte) 0xff ? "jpeg" : null;
+    }
+
+    /** Java's own reader of this format: another mod may have registered one, whose limits nobody here knows. */
+    static ImageReader reader(String format) throws IOException {
+        for (var all = ImageIO.getImageReadersByFormatName(format); all.hasNext(); ) {
+            ImageReader reader = all.next();
+            if (reader.getClass().getModule() == ImageIO.class.getModule()) return reader;
+            reader.dispose();
+        }
+        throw new IOException("Java reads no " + format + " here");
+    }
+
+    /** In memory: ImageIO's own way writes each picture to a file first. */
+    static ImageInputStream input(byte[] data) {
+        return new MemoryCacheImageInputStream(new ByteArrayInputStream(data));
+    }
+
+    /** The picture, the first of several, once {@link #check} let it pass; null for what Java does not read. */
+    public static BufferedImage read(byte[] data) throws IOException {
+        check(data);
+        String format = format(data);
+        if (format == null) return null;
+        ImageReader reader = reader(format);
+        try (ImageInputStream in = input(data)) {
+            // Its texts are not wanted, and may unpack to anything.
+            reader.setInput(in, true, true);
+            return reader.read(0);
+        } finally {
+            reader.dispose();
         }
     }
 

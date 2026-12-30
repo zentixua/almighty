@@ -848,7 +848,7 @@ public final class GmBotWalkGameTests {
         seq.thenSucceed();
     }
 
-    /** In a saddle the step goes straight, as before: the engine knows a body on foot. */
+    /** In a saddle the step goes straight, since the engine knows a body on foot, and a key held before it stays down. */
     @GameTest(template = "floor", batch = "gm_bot_walk_ride", timeoutTicks = 2000, skyAccess = true)
     public static void ridesStraight(GameTestHelper h) {
         Bot bot = spawn(h, "GmWalkRide", 10.5, 2, 10.5, "survival");
@@ -857,12 +857,14 @@ public final class GmBotWalkGameTests {
         Gt.saddle(horse);
         check(Gt.ride(bot.player(), horse), "mounts");
         Entity mount = horse;
-        walk(h, "ride", bot, to(h, 40, 2, 14, ",\"within\":2"), r -> {
+        walk(h, "ride", bot, "{\"hold\":\"sprint\"}," + to(h, 40, 2, 14, ",\"within\":2"), r -> {
             boolean riding = bot.player().getVehicle() == mount;
+            String keys = bot.describe(0).get("keys").toString();
             bot.player().stopRiding();
             mount.discard();
             arrived(r);
             check(riding, "still in the saddle");
+            check(keys.equals("[\"sprint\"]"), "keys after the ride: " + keys);
         });
     }
 

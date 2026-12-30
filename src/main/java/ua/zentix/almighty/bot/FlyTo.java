@@ -167,7 +167,8 @@ final class FlyTo implements Steps.Walking {
     }
 
     private boolean end(Bot bot, ServerPlayer p, JsonObject out, double left, String reason) {
-        return WalkTo.end(bot, p, out, reason, order.whom() != null && them == null ? Double.NaN : left, ticks);
+        cancel(bot, p);
+        return WalkTo.end(p, out, reason, order.whom() != null && them == null ? Double.NaN : left, ticks);
     }
 
     @Override

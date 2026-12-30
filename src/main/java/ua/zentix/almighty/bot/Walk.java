@@ -365,8 +365,8 @@ final class Walk implements Steps.Walking {
     }
 
     private boolean end(Bot bot, ServerPlayer p, JsonObject out, String reason) {
-        engine.getPathingBehavior().cancel();
-        return WalkTo.end(bot, p, out, reason, order.whom() != null && !whomSeen ? Double.NaN : left(p), Math.min(ticks, order.maxTicks()));
+        cancel(bot, p);
+        return WalkTo.end(p, out, reason, order.whom() != null && !whomSeen ? Double.NaN : left(p), Math.min(ticks, order.maxTicks()));
     }
 
     @Override

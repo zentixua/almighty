@@ -53,6 +53,7 @@ import java.lang.reflect.Field;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -342,17 +343,21 @@ public final class Bot {
      * which a bot's never has; its 11th message in a lifetime would get it kicked for spamming. No public way to them.
      */
     private static final class Spam {
-        //? if >=26.1 {
-        /*private static final Field CHAT = Reflect.field(ServerGamePacketListenerImpl.class, "chatSpamThrottler");
-        private static final Field DROP = Reflect.field(ServerGamePacketListenerImpl.class, "dropSpamThrottler");
+        //? if >=26.3 {
+        /*private static final List<Field> COUNTERS = counters("chatSpamThrottler", "commandSpamThrottler", "dropSpamThrottler");
+        *///?} else if >=26.1 {
+        /*private static final List<Field> COUNTERS = counters("chatSpamThrottler", "dropSpamThrottler");
         *///?} else {
-        private static final Field CHAT = Reflect.field(ServerGamePacketListenerImpl.class, "chatSpamTickCount");
-        private static final Field DROP = Reflect.field(ServerGamePacketListenerImpl.class, "dropSpamTickCount");
+        private static final List<Field> COUNTERS = counters("chatSpamTickCount", "dropSpamTickCount");
         //?}
+
+        private static List<Field> counters(String... names) {
+            return Arrays.stream(names).map(n -> Reflect.field(ServerGamePacketListenerImpl.class, n)).toList();
+        }
 
         static void decay(ServerGamePacketListenerImpl listener) {
             try {
-                for (Field counter : List.of(CHAT, DROP)) {
+                for (Field counter : COUNTERS) {
                     //? if >=26.1 {
                     /*((net.minecraft.util.TickThrottler) counter.get(listener)).tick();
                     *///?} else {

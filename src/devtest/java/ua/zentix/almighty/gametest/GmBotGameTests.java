@@ -746,14 +746,14 @@ public final class GmBotGameTests {
 
     /**
      * Chat as the bot (player chat in the feed), {@code /gm}, whisper to the bot in its inbox and as a GM event.
-     * Cyrillic chat fixtures check Unicode delivery. One message per second does not accumulate spam: 14 messages leave the bot online (vanilla disconnects at 11 consecutive messages).
+     * Cyrillic chat fixtures check Unicode delivery. One line a second does not add up to spam: 14 messages and 12 commands leave the bot online (vanilla disconnects at 11 at once).
      */
     @GameTest(template = "floor", batch = "gm_bot_chat", timeoutTicks = 500, skyAccess = true)
     public static void botChatsAndHearsWhispers(GameTestHelper h) {
         long after = feedEnd(h);
         Bot bot = spawn(h, "GmTestTalker", 10.5, 10.5, "");
         StringBuilder steps = new StringBuilder("[{\"chat\":\"привет всем\"},{\"chat\":\"/gm вижу пещеру\"}");
-        for (int i = 1; i <= 12; i++) steps.append(",{\"wait\":20},{\"chat\":\"раз ").append(i).append("\"}");
+        for (int i = 1; i <= 12; i++) steps.append(",{\"wait\":20},{\"chat\":\"раз ").append(i).append("\"},{\"chat\":\"/list\"}");
         CompletableFuture<JsonElement> talk = act(h, "GmTestTalker", steps.append("]").toString());
         h.startSequence()
                 .thenWaitUntil(() -> finished(talk))
@@ -780,6 +780,16 @@ public final class GmBotGameTests {
                     }
                     check(whisper, "bot inbox: " + bot.describe(0).get("inbox"));
                     check(bot.online() && hasEvent(h, after, "chat", "text", "раз 12"), "bot disconnected for spam: " + bot.describe(0).get("inbox"));
+                    //? if >=26.3 {
+                    /*// This server has no command limit: read what a dedicated one would compare with its own.
+                    try {
+                        Object counter = ua.zentix.almighty.platform.Reflect.field(net.minecraft.server.network.ServerGamePacketListenerImpl.class, "commandSpamThrottler").get(bot.player().connection);
+                        int count = ua.zentix.almighty.platform.Reflect.field(net.minecraft.util.TickThrottler.class, "count").getInt(counter);
+                        check(count <= 20, "commands a second apart add up: " + count);
+                    } catch (IllegalAccessException e) {
+                        throw new IllegalStateException(e);
+                    }
+                    *///?}
                     leave(h, "GmTestTalker");
                 })
                 .thenSucceed();

@@ -14,9 +14,9 @@ import java.util.Set;
 
 /**
  * {@code walk_to}: the way of going is chosen as the step starts: in creative flight ({@link FlyTo}), on a mount or a
- * vehicle ({@link Ride}), else on foot ({@link Walk}). Each names, tick by tick, the movement keys it wants held
- * ({@link Controls#steer}) and nothing else; it owns those keys while it runs, or one left down by an earlier step would
- * carry the bot off.
+ * vehicle ({@link Ride}), else on foot ({@link Walk}). Each names, tick by tick, the movement keys it wants held.
+ * On foot and in flight it owns them all ({@link Controls#steer}), or one left down by an earlier step would carry the bot
+ * off; in a saddle such a key stays down: a pilot may hold the climb while the step steers.
  */
 final class WalkTo implements Steps.Walking {
     /**
@@ -55,8 +55,8 @@ final class WalkTo implements Steps.Walking {
     @Override
     public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
         if (way == null) {
-            bot.controls.steer(p, Set.of());
             way = FlyTo.flying(p) ? new FlyTo(order) : p.isPassenger() && order.whom() == null ? new Ride(order) : new Walk(order, bot);
+            if (!(way instanceof Ride)) bot.controls.steer(p, Set.of());
         }
         return way.tick(bot, p, out);
     }
@@ -66,9 +66,8 @@ final class WalkTo implements Steps.Walking {
         if (way != null) way.cancel(bot, p);
     }
 
-    /** The end of any of the ways: keys up, and what came of it; {@code reason} null: arrived, {@code left} NaN: nobody was found to measure to. */
-    static boolean end(Bot bot, ServerPlayer p, JsonObject out, String reason, double left, int ticks) {
-        bot.controls.steer(p, Set.of());
+    /** What came of any of the ways; {@code reason} null: arrived, {@code left} NaN: nobody was found to measure to. */
+    static boolean end(ServerPlayer p, JsonObject out, String reason, double left, int ticks) {
         out.addProperty("do", "walk_to");
         out.addProperty("reached", reason == null);
         if (reason != null) out.addProperty("reason", reason);

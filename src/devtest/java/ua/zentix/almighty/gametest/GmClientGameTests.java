@@ -618,6 +618,11 @@ public final class GmClientGameTests {
                 .thenSucceed();
     }
 
+    /** A call as the bridge makes it, on a thread of its own: files under media/ are never written on the server's. Answered in a later tick. */
+    private static CompletableFuture<JsonElement> aside(GmServer gm, Caller c, String tool, String args) {
+        return CompletableFuture.supplyAsync(() -> tool(gm, c, tool, args).join());
+    }
+
     private static JsonObject part(Wires w, ServerPlayer p) {
         List<JsonObject> parts = w.sent.get(p.getUUID());
         check(parts.stream().anyMatch(o -> o.get("type").getAsString().equals("media.part")) || parts.stream().anyMatch(o -> o.has("part")), "no part yet");
@@ -640,17 +645,26 @@ public final class GmClientGameTests {
         byte[] data = new byte[300 << 10];
         new java.util.Random(5).nextBytes(data);
         String b64 = java.util.Base64.getEncoder().encodeToString(data);
-        JsonObject first = done(tool(gm, GM, "file", "{'action':'write','path':'media/big.bin','text':{'base64':'" + b64 + "'}}"));
-        long change = change(gm, "file");
-        check(first.get("kind").getAsString().equals("data") && first.get("bytes").getAsInt() == data.length, "what came: " + first);
-        done(tool(gm, GM, "file", "{'action':'write','path':'media/hers.json','text':'[1]','readers':['someone']}"));
+        var big = aside(gm, GM, "file", "{'action':'write','path':'media/big.bin','text':{'base64':'" + b64 + "'}}");
         tool(gm, GM, "file", "{'action':'write','path':'client/md','text':{'players':['cm-ann'],'code':'1'}}");
-        w.sent.values().forEach(List::clear);
-        w.says(bob, "media.get", "{'path':'media/big.bin','at':0}");
-        w.says(ann, "media.get", "{'path':'media/big.bin','at':0}");
         String[] sha = {null};
+        long[] change = {0};
+        List<CompletableFuture<JsonElement>> hers = new ArrayList<>();
         java.io.ByteArrayOutputStream got = new java.io.ByteArrayOutputStream();
         h.startSequence()
+                .thenWaitUntil(() -> {
+                    JsonObject first = done(big);
+                    change[0] = change(gm, "file");
+                    check(first.get("kind").getAsString().equals("data") && first.get("bytes").getAsInt() == data.length, "what came: " + first);
+                    hers.add(aside(gm, GM, "file", "{'action':'write','path':'media/hers.json','text':'[1]','readers':['someone']}"));
+                })
+                .thenWaitUntil(() -> done(hers.getFirst()))
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    w.sent.values().forEach(List::clear);
+                    w.says(bob, "media.get", "{'path':'media/big.bin','at':0}");
+                    w.says(ann, "media.get", "{'path':'media/big.bin','at':0}");
+                })
                 .thenWaitUntil(() -> {
                     JsonObject o = part(w, ann);
                     sha[0] = o.get("sha").getAsString();
@@ -674,19 +688,21 @@ public final class GmClientGameTests {
                 .thenWaitUntil(() -> {
                     check(part(w, ann).has("error"), "only what lies under media/");
                     check(w.sent.get(bob.getUUID()).isEmpty(), "a client without a program gets nothing");
-                    JsonObject undone = done(tool(gm, GM, "build", "{'undo_change':" + change + "}"));
+                    JsonObject undone = done(tool(gm, GM, "build", "{'undo_change':" + change[0] + "}"));
                     check(refused(tool(gm, GM, "file", "{'action':'read','path':'media/big.bin'}")) == 404, "undone: " + undone);
                     check(w.sent.get(ann.getUUID()).stream().anyMatch(o -> o.get("type").getAsString().equals("media.changed")), "told: " + w.sent.get(ann.getUUID()));
                     done(tool(gm, GM, "file", "{'action':'undo','path':'media/big.bin'}"));
                     w.sent.get(ann.getUUID()).clear();
                     // Another start of the server reads the same folders.
-                    var next = new ua.zentix.almighty.documents.FileTree(gm.files().dir(), world(h), "world").media(new ua.zentix.almighty.documents.Media(world(h), a -> { }));
+                    var next = new ua.zentix.almighty.documents.FileTree(gm.files().dir(), world(h), "world").media(new ua.zentix.almighty.documents.Media(world(h), a -> { }, () -> false));
                     try {
                         check(java.util.Arrays.equals(next.bytes("media/big.bin", ua.zentix.almighty.documents.FileAccess.Who.SERVER), data), "kept with the world");
                     } catch (RpcException e) {
                         throw new GameTestAssertException("after a restart: " + e.getMessage());
                     }
                     for (String p : List.of("big.bin", "hers.json")) done(tool(gm, Caller.INTERNAL, "file", "{'action':'purge','path':'media/" + p + "'}"));
+                })
+                .thenWaitUntil(() -> {
                     try (var left = java.nio.file.Files.list(world(h).resolve("media"))) {
                         check(left.noneMatch(f -> f.getFileName().toString().equals(sha[0])), "a purge leaves no bytes");
                     } catch (java.io.IOException e) {
@@ -698,27 +714,94 @@ public final class GmClientGameTests {
     }
 
     /** "almighty.web, of whoever the call is for, beside the right to write the file": in a file's {url} and in a pack's. */
-    @GameTest(template = "floor", batch = "gm_client_media_rights")
+    @GameTest(template = "floor", batch = "gm_client_media_rights", timeoutTicks = 200)
     public static void aWebAddressNeedsTheWebRight(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        try (Wires w = new Wires(h)) {
-            ServerPlayer ann = w.client("cx-ann", true);
-            // The test's datapack asks a builder for it.
-            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"guest\""));
-            Nodes.refresh(h.getLevel().getServer());
-            String t = "'for':'" + ticket(h, gm, ann) + "'", write = "{'action':'write','path':'media/x.png','text':{'url':'https://10.0.0.1/x.png'}";
-            check(refused(tool(gm, GM, "file", write + "," + t + "}")) == 403, "a member without almighty.web");
-            done(tool(gm, GM, "file", "{'action':'write','path':'media/cx.txt','text':'theirs'," + t + "}"));
-            gm.policies().set(w.policy);
-            check(refused(tool(gm, GM, "file", write + "}")) == 400, "on the server's own thread, which would wait");
-            String pack = "{'action':'write','path':'packs/cx','text':'{\\'players\\':\\'all\\',\\'files\\':{\\'a.txt\\':{%s}}}'}";
-            check(refused(tool(gm, GM, "file", pack.formatted("\\'url\\':\\'https://10.0.0.1/x\\'"))) == 400, "a pack's as well");
-            done(tool(gm, GM, "file", pack.formatted("\\'file\\':\\'media/cx.txt\\'")));
-            check(done(tool(gm, GM, "file", "{'action':'read','path':'packs/cx'}")).toString().contains("theirs"), "a pack takes a file by its name");
-            done(tool(gm, GM, "file", "{'action':'write','path':'packs/cx','text':''}"));
-            done(tool(gm, Caller.INTERNAL, "file", "{'action':'purge','path':'media/cx.txt'}"));
+        Wires w = new Wires(h);
+        h.runAtTickTime(190, w::close);
+        ServerPlayer ann = w.client("cx-ann", true);
+        // The test's datapack asks a builder for it.
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"guest\""));
+        Nodes.refresh(h.getLevel().getServer());
+        String t = "'for':'" + ticket(h, gm, ann) + "'", write = "{'action':'write','path':'media/x.png','text':{'url':'https://10.0.0.1/x.png'}";
+        String pack = "{'action':'write','path':'packs/cx','text':'{\\'players\\':\\'all\\',\\'files\\':{\\'a.txt\\':{%s}}}'}";
+        var member = aside(gm, GM, "file", write + "," + t + "}");
+        var text = aside(gm, GM, "file", "{'action':'write','path':'media/cx.txt','text':'theirs'," + t + "}");
+        List<CompletableFuture<JsonElement>> then = new ArrayList<>();
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    check(refused(member) == 403, "a member without almighty.web");
+                    done(text);
+                    gm.policies().set(w.policy);
+                    then.add(aside(gm, GM, "file", write + "}"));
+                    then.add(aside(gm, GM, "file", pack.formatted("\\'url\\':\\'https://10.0.0.1/x\\'")));
+                    then.add(aside(gm, GM, "file", pack.formatted("\\'file\\':\\'media/cx.txt\\'")));
+                })
+                .thenWaitUntil(() -> {
+                    check(then.stream().allMatch(CompletableFuture::isDone), "not answered yet");
+                    check(refused(then.get(0)) == 400, "a private address");
+                    check(refused(then.get(1)) == 400, "a pack's as well");
+                    done(then.get(2));
+                    check(done(tool(gm, GM, "file", "{'action':'read','path':'packs/cx'}")).toString().contains("theirs"), "a pack takes a file by its name");
+                    done(tool(gm, GM, "file", "{'action':'write','path':'packs/cx','text':''}"));
+                    done(tool(gm, Caller.INTERNAL, "file", "{'action':'purge','path':'media/cx.txt'}"));
+                    w.close();
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * "A file with readers goes to a client only if the player and whoever made a program that runs there may each read it": another's
+     * program or run on the reader's own client gets it neither, and a client that would not get it is not told its name.
+     */
+    @GameTest(template = "floor", batch = "gm_client_media_private", timeoutTicks = 200)
+    public static void aPrivateFileIsNoOthersThroughItsReadersClient(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Wires w = new Wires(h);
+        h.runAtTickTime(190, w::close);
+        ServerPlayer ann = w.client("cp-ann", true), bob = w.client("cp-bob", true);
+        for (String p : List.of("cp-ann", "cp-bob")) {
+            tool(gm, Caller.INTERNAL, "file", "{'action':'write','path':'client/" + p + "','text':{'players':['" + p + "'],'code':'1'}}");
         }
-        h.succeed();
+        w.sent.values().forEach(List::clear);
+        var plan = aside(gm, Caller.INTERNAL, "file", "{'action':'write','path':'media/plan.json','text':'[1]','readers':['cp-ann']}");
+        Runnable asks = () -> w.says(ann, "media.get", "{'path':'media/plan.json','at':0}");
+        java.util.function.Consumer<Boolean> gets = may -> {
+            JsonObject o = part(w, ann);
+            check(may ? o.has("data") && o.get("limited").getAsBoolean() : o.has("error") && !o.has("sha"), (may ? "hers: " : "not to another's program: ") + o);
+        };
+        h.startSequence()
+                .thenWaitUntil(() -> done(plan))
+                .thenWaitUntil(() -> {
+                    List<JsonObject> hers = w.sent.get(ann.getUUID()), his = w.sent.get(bob.getUUID());
+                    check(!hers.isEmpty() && !his.isEmpty(), "not told yet");
+                    check(hers.get(0).get("path").getAsString().equals("media/plan.json") && !his.get(0).has("path"), "its name to her alone: " + hers + his);
+                    hers.clear();
+                    asks.run();
+                })
+                .thenWaitUntil(() -> {
+                    gets.accept(true);
+                    // The game master is not among its readers: neither a run of its own there nor a program it keeps gets it.
+                    tool(gm, GM, "script", "{'on':'cp-ann','code':'return await media.text(1)'}");
+                    JsonObject run = w.one(ann, "program.run");
+                    asks.run();
+                    h.runAfterDelay(5, () -> w.says(ann, "program.result", "{'id':" + run.get("id") + ",'value':1}"));
+                })
+                .thenWaitUntil(() -> gets.accept(false))
+                .thenIdle(6)
+                .thenExecute(asks)
+                .thenWaitUntil(() -> {
+                    gets.accept(true);
+                    tool(gm, GM, "file", "{'action':'write','path':'client/spy','text':{'players':['cp-ann'],'code':'1'}}");
+                    w.sent.get(ann.getUUID()).clear();
+                    asks.run();
+                })
+                .thenWaitUntil(() -> {
+                    gets.accept(false);
+                    done(tool(gm, Caller.INTERNAL, "file", "{'action':'purge','path':'media/plan.json'}"));
+                    w.close();
+                })
+                .thenSucceed();
     }
 
     /** The world keeps them: a server that starts reads the programs of its world, removed ones to undo too. */

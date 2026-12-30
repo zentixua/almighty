@@ -724,18 +724,29 @@ public final class FileTree {
     public byte[] bytes(String path, FileAccess.Who who) throws RpcException {
         String clean = clean(path, false);
         if (!clean.startsWith(Media.DIR)) throw RpcException.badRequest(path + ": a file by name is one under " + Media.DIR);
+        media.offTheTick(clean);
         try {
             return media.part(Media.named(read(clean, who).get("text").getAsString()), 0, Media.MAX_BYTES);
         } catch (IOException e) {
-            throw new RpcException(500, "io", clean + " could not be read: " + e.getMessage());
+            throw new RpcException(500, "io", clean + ": its bytes are not here (" + e.getClass().getSimpleName() + "): write it again");
         }
     }
 
-    /** The line of a file under {@code media/} for a player's client: any but one with readers, which {@code player} must then be among. Null: none. */
-    public String served(String path, FileAccess.Who player) throws IOException {
+    /** A file's line for a client, and whether readers limit it. */
+    public record Served(String line, boolean limited) {}
+
+    /** What a client is handed of a file under {@code media/} ({@link #serves}); null: nothing. */
+    public Served served(String path, List<FileAccess.Who> all) throws IOException {
         Held held = held(path);
-        boolean theirs = held.meta() == null || !held.meta().restricted() || FileAccess.mayRead(player, held.meta());
-        return theirs && !held.text().isEmpty() ? held.text() : null;
+        return held.text().isEmpty() || !serves(held.meta(), all) ? null : new Served(held.text(), held.meta() != null && held.meta().restricted());
+    }
+
+    /**
+     * Whether a client gets a file with this metadata: one without readers always, one with readers when the player and whoever
+     * made a program that runs there may each read it, for any of those programs could tell its maker.
+     */
+    public static boolean serves(FileAccess.Meta meta, List<FileAccess.Who> all) {
+        return meta == null || !meta.restricted() || all.stream().allMatch(w -> FileAccess.mayRead(w, meta));
     }
 
     /**

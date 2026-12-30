@@ -96,6 +96,8 @@ class CeilingsTest {
             Map.entry("clients/MediaParts.MAX_PER_TICK", TICK + " (parts of files under media/ sent to clients)"),
             Map.entry("clients/MediaParts.MAX_ASKS", HEAP + " (one client's questions for them that wait)"),
             Map.entry("clients/MediaParts.PER_SECOND", "a guard: bytes of them one client may take of the server's line"),
+            Map.entry("client/program/MediaPart.MAX_WAITS", BOX + " (files it waits for)"),
+            Map.entry("packs/Packs.MAX_GIVEN", HEAP + " (what one call gives a pack, together)"),
             Map.entry("clients/MediaParts.MAX_PATH", INPUT + " (a file's name from a client)"),
             Map.entry("documents/Media.MAX_BYTES", INPUT + " (one file under media/: what a page reads of one address, and base64 in one call)"),
             Map.entry("documents/Media.MAX_ALL", "a guard: the world's disk (all of them with their kept versions; what no version names goes first)"),

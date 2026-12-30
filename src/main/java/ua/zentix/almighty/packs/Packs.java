@@ -537,6 +537,9 @@ public final class Packs {
         return zip(entries(files, false, ua.zentix.almighty.documents.Media::base64));
     }
 
+    /** Bytes of the files one call gives a pack, held in memory together while it is made; a larger pack is made in several calls (keep). */
+    static final int MAX_GIVEN = 64 << 20;
+
     /** The bytes a pack's file given as an object stands for ({@code {base64}}, {@code {url}}, {@code {file}}); {@code what}: its path, for a refusal. */
     @FunctionalInterface
     public interface Bytes {
@@ -547,6 +550,7 @@ public final class Packs {
     public static Map<String, byte[]> entries(JsonObject files, boolean removes, Bytes objects) throws RpcException {
         if (files.isEmpty()) throw RpcException.badRequest("files: at least one, path → text, {url}, {file} or {base64}");
         Map<String, byte[]> entries = new TreeMap<>();
+        long all = 0;
         for (Map.Entry<String, JsonElement> e : files.entrySet()) {
             String path = e.getKey();
             if (!ENTRY.matcher(path).matches() || path.startsWith("/") || path.contains("..") || path.endsWith("/")) {
@@ -561,6 +565,9 @@ public final class Packs {
             if (v.isJsonPrimitive()) bytes = v.getAsString().getBytes(StandardCharsets.UTF_8);
             else if (v.isJsonObject()) bytes = objects.of("files: " + path, v.getAsJsonObject());
             else throw RpcException.badRequest("files: " + path + ": a text or an object");
+            if ((all += bytes.length) > MAX_GIVEN) {
+                throw RpcException.badRequest("files: over " + (MAX_GIVEN >> 20) + " MB together at " + path + ": add the rest in another call with keep: true");
+            }
             entries.put(path, bytes);
         }
         return entries;

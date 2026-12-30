@@ -29,4 +29,19 @@ class PacksTest {
         font.addProperty("assets/minecraft/font/default.json", "{\"providers\":[]}");
         assertTrue(Packs.definesServerText(Packs.zip(font)), "a font");
     }
+
+    /** One small call never fills the memory: the same large file under many names is counted for each. */
+    @Test
+    void whatOneCallGivesIsBounded() {
+        byte[] large = new byte[8 << 20];
+        com.google.gson.JsonObject files = new com.google.gson.JsonObject(), one = new com.google.gson.JsonObject();
+        one.addProperty("file", "media/x.png");
+        for (int i = 0; i < 9; i++) files.add("assets/x" + i + ".png", one);
+        int[] read = {0};
+        assertTrue(org.junit.jupiter.api.Assertions.assertThrows(ua.zentix.almighty.bridge.RpcException.class, () -> Packs.entries(files, false, (what, o) -> {
+            read[0]++;
+            return large;
+        })).getMessage().contains("64 MB together"));
+        org.junit.jupiter.api.Assertions.assertEquals(9, read[0]);
+    }
 }

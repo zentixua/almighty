@@ -9,9 +9,11 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BooleanSupplier;
@@ -40,6 +42,8 @@ public final class MediaFiles {
         final ByteArrayOutputStream data = new ByteArrayOutputStream();
         String sha;
         boolean asked;
+        /** Another one was written, or another program started, since it was asked for. */
+        boolean changed, joined;
         long since;
     }
 
@@ -48,6 +52,8 @@ public final class MediaFiles {
 
     /** Each file's hash as the server last said it, and how often it became another one. */
     private static final Map<String, String> SHAS = new HashMap<>();
+    /** Those with readers: asked for anew once another program runs here, whose maker may not read them. */
+    private static final Set<String> LIMITED = new HashSet<>();
     private static final Map<String, Integer> TURNS = new HashMap<>();
     private static final LinkedHashMap<String, byte[]> HELD = new LinkedHashMap<>(16, 0.75f, true);
     private static final Map<String, Coming> COMING = new LinkedHashMap<>();
@@ -132,11 +138,19 @@ public final class MediaFiles {
         if (m.type().equals(UiProtocol.MEDIA_CHANGED)) {
             synchronized (MediaFiles.class) {
                 REFUSED.clear();
+                COMING.forEach((name, c) -> c.changed |= c.asked && (path == null || path.equals(name)));
                 for (String known : new ArrayList<>(SHAS.keySet())) if (path == null || path.equals(known)) fetch(known);
             }
         } else if (path != null) {
             part(path, m);
         }
+    }
+
+    /** A program starts: what readers limit is the server's to decide again, for this one too. */
+    static synchronized void joined() {
+        for (String path : LIMITED) HELD.remove(SHAS.get(path));
+        LIMITED.clear();
+        COMING.values().forEach(c -> c.joined = c.asked);
     }
 
     private static synchronized void part(String path, UiProtocol.Message m) {
@@ -147,6 +161,15 @@ public final class MediaFiles {
             end(path, c, null, null, error == null ? "the server's answer is not understood" : error);
             return;
         }
+        boolean limited = m.body().has("limited");
+        if (limited && c.joined) {
+            c.joined = false;
+            c.data.reset();
+            ask(path, c);
+            return;
+        }
+        if (limited) LIMITED.add(path);
+        else LIMITED.remove(path);
         if (data == null) {
             // As it was.
             end(path, c, sha, HELD.get(sha), "it was let go");
@@ -185,6 +208,7 @@ public final class MediaFiles {
         next();
         if (bytes == null) refuse(path, c, why);
         else c.done.complete(bytes);
+        if (bytes != null && c.changed) fetch(path);
         if (was == null || was.equals(sha)) return;
         TURNS.merge(path, 1, Integer::sum);
         changed.run();
@@ -216,6 +240,7 @@ public final class MediaFiles {
         List<Coming> open = List.copyOf(COMING.values());
         COMING.clear();
         SHAS.clear();
+        LIMITED.clear();
         TURNS.clear();
         HELD.clear();
         REFUSED.clear();

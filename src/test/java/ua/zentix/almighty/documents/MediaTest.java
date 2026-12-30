@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,12 +34,13 @@ class MediaTest {
     Path root;
     private FileTree tree;
     private Media media;
+    private boolean tick;
 
     @BeforeEach
     void tree() {
         media = new Media(root, a -> {
             throw new RpcException(403, "policy", "no web");
-        });
+        }, () -> tick);
         tree = new FileTree(root.resolve("config"), root, "world").maxFiles(() -> 100).media(media);
     }
 
@@ -129,14 +131,51 @@ class MediaTest {
         put("media/open.png", PNG, "");
         put("media/ann.png", PNG, ",\"readers\":[\"Ann\"]");
         put("media/secret.png", PNG, ",\"readers\":[\"owner\"]");
-        assertNotNull(tree.served("media/open.png", ANN));
-        assertNotNull(tree.served("media/ann.png", ANN));
-        assertNull(tree.served("media/ann.png", new FileAccess.Who(false, null, null, "Bob", false)));
-        assertNull(tree.served("media/secret.png", ANN));
-        assertNull(tree.served("media/none.png", ANN));
+        assertNotNull(tree.served("media/open.png", List.of(ANN)));
+        assertNotNull(tree.served("media/ann.png", List.of(ANN)));
+        assertNull(tree.served("media/ann.png", List.of(new FileAccess.Who(false, null, null, "Bob", false))));
+        assertTrue(tree.served("media/ann.png", List.of(ANN)).limited() && !tree.served("media/open.png", List.of(ANN, OTHER)).limited());
+        assertNull(tree.served("media/ann.png", List.of(ANN, OTHER)), "nor to a program whose maker may not read it");
+        assertNull(tree.served("media/secret.png", List.of(ANN)));
+        assertNull(tree.served("media/none.png", List.of(ANN)));
         assertThrows(RpcException.class, () -> tree.bytes("media/secret.png", OTHER));
         call(GM, "write", "memory/ann/likes.md", ",\"text\":\"tea\"");
         assertThrows(RpcException.class, () -> tree.bytes("memory/ann/likes.md", GM));
+    }
+
+    /** "What a rule changes goes into the program's data": the server's thread neither writes nor reads one, and the refusal names the way. */
+    @Test
+    void neverOnTheServersThread() throws Exception {
+        put("media/a.png", PNG, "");
+        tick = true;
+        assertTrue(refused("media/score.json", "\"[1]\"").contains("program's data (client/<name>)"));
+        assertThrows(RpcException.class, () -> put("media/a.png", PNG, ""));
+        assertThrows(RpcException.class, () -> tree.bytes("media/a.png", GM));
+        call(GM, "write", "media/a.png", ",\"text\":\"\"");
+        call(GM, "undo", "media/a.png", "");
+        tick = false;
+        assertArrayEquals(PNG, tree.bytes("media/a.png", GM));
+    }
+
+    /** A sweep beside texts that come and go neither fails nor deletes what one of them names. */
+    @Test
+    void aSweepWhileFilesChange() throws Exception {
+        put("media/a.png", PNG, "");
+        byte[] second = PNG.clone();
+        second[59] = 7;
+        var sweeps = java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                for (int i = 0; i < 60; i++) media.sweep();
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        });
+        do {
+            put("media/a.png", second, "");
+            call(GM, "undo", "media/a.png", "");
+        } while (!sweeps.isDone());
+        sweeps.join();
+        assertArrayEquals(PNG, tree.bytes("media/a.png", GM));
     }
 
     @Test
@@ -144,7 +183,7 @@ class MediaTest {
         byte[] file = new byte[1000];
         new java.util.Random(1).nextBytes(file);
         put("media/x.bin", file, "");
-        Media.Named named = Media.named(tree.served("media/x.bin", ANN));
+        Media.Named named = Media.named(tree.served("media/x.bin", List.of(ANN)).line());
         assertEquals(1000, named.bytes());
         assertArrayEquals(Arrays.copyOfRange(file, 900, 1000), media.part(named, 900, 300));
         assertEquals(0, media.part(named, 1000, 300).length);

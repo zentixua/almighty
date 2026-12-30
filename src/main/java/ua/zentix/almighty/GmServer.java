@@ -329,10 +329,8 @@ public final class GmServer {
             });
         });
         ua.zentix.almighty.mind.MindWiring.wire(this);
-        this.media = new ua.zentix.almighty.documents.Media(worldAlmighty, a -> {
-            gate.require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.WEB, "the server reads a web address");
-            if (server.isSameThread()) throw RpcException.badRequest("a web address is not read on the server thread, which would wait for it: call it outside gm.sync");
-        });
+        this.media = new ua.zentix.almighty.documents.Media(worldAlmighty,
+                a -> gate.require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.WEB, "the server reads a web address"), server::isSameThread);
         this.fileTree = new ua.zentix.almighty.documents.FileTree(configDir, worldAlmighty, server.getWorldData().getLevelName()).tables(files).media(media)
                 .manual(() -> ua.zentix.almighty.knowledge.Knowledge.manual(this))
                 .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this))
@@ -358,12 +356,14 @@ public final class GmServer {
             ruleActions.fileChanged(path);
             if (ua.zentix.almighty.policy.Grants.isGrant(path)) consent.changed(path);
             if (path.startsWith(ua.zentix.almighty.documents.Media.DIR)) {
-                server.execute(() -> clients.mediaChanged(path));
-                if (action.equals("purge")) try {
-                    media.sweep();
-                } catch (java.io.IOException e) {
-                    LOG.warn("Almighty: the bytes of the purged {} are not deleted: {}", path, e.toString());
-                }
+                server.execute(() -> clients.mediaChanged(path, meta));
+                if (action.equals("purge")) java.util.concurrent.CompletableFuture.runAsync(() -> {
+                    try {
+                        media.sweep();
+                    } catch (java.io.IOException e) {
+                        LOG.warn("Almighty: the bytes of the purged {} are not deleted: {}", path, e.toString());
+                    }
+                });
             }
             JsonObject d = new JsonObject();
             d.addProperty("path", path);

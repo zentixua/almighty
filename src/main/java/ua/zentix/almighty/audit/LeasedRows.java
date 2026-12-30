@@ -23,8 +23,9 @@ abstract class LeasedRows extends Job {
     protected final List<BuildJob> blocks;
     private final List<List<Integer>> pieces;
     private Areas.Lease lease;
-    private int piece, row = -1, waited;
-    private long since;
+    private int piece, row = -1;
+    /** When the piece's wait began ({@link #ticks}, {@link System#nanoTime}); -1: not yet. */
+    private long sinceTick = -1, since;
 
     LeasedRows(String kind, GmServer gm, ServerLevel level, List<BuildJob> blocks, List<List<Integer>> pieces) {
         super(kind);
@@ -48,6 +49,12 @@ abstract class LeasedRows extends Job {
     @Override
     public boolean effects() {
         return true;
+    }
+
+    @Override
+    protected boolean working() {
+        for (BuildJob b : blocks) if (b.state() != State.DONE) return false;
+        return piece == pieces.size() || row >= 0 || lease != null && lease.isReady();
     }
 
     @Override
@@ -77,9 +84,12 @@ abstract class LeasedRows extends Job {
 
     /** Whether the piece can go on: its chunks are there, or were waited for long enough (its rows then find theirs or not). */
     private boolean ready(List<Integer> rows) {
-        if (waited++ == 0) since = System.nanoTime();
+        if (sinceTick < 0) {
+            sinceTick = ticks();
+            since = System.nanoTime();
+        }
         // Both: chunks load by the clock, and ticks may race (/tick sprint) or crawl.
-        boolean enough = waited > HistoryUndo.CHUNK_WAIT_TICKS && System.nanoTime() - since > HistoryUndo.CHUNK_WAIT_TICKS * 50_000_000L;
+        boolean enough = ticks() - sinceTick > HistoryUndo.CHUNK_WAIT_TICKS && System.nanoTime() - since > HistoryUndo.CHUNK_WAIT_TICKS * 50_000_000L;
         if (lease == null) {
             int x1 = Integer.MAX_VALUE, z1 = Integer.MAX_VALUE, x2 = Integer.MIN_VALUE, z2 = Integer.MIN_VALUE;
             for (int i : rows) {
@@ -104,7 +114,7 @@ abstract class LeasedRows extends Job {
         lease = null;
         piece++;
         row = -1;
-        waited = 0;
+        sinceTick = -1;
     }
 
     protected final boolean loaded(BlockPos p) {

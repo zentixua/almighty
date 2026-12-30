@@ -30,7 +30,7 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   parameters: nothing to reuse, no second receipt; it lasts as long as the script, their role and the ceiling read at each
   call, and a `for` in such a call is refused; whoever allowed
   the script, the console too, lends it `gm.sync`, not their rights in its calls, and an owner's own `gm.sync` ends with their role), and the method touches the world on the server thread through `GmServer.onMain`, whose
-  queue drains between ticks and at tick end within `work.ms_per_tick` (shared with jobs, at least one call per tick).
+  queue drains in the server's idle time and at tick end within `work.ms_per_tick` (shared with jobs, at least one call per tick).
   `gm.command(...)` is `gm.call('command', [commands: ...])`; `gm.emit(data)`, `gm.sleep(ms)`. Values in and out are
   plain data. Variables: `gm`, `args`, `out` (`println`); an approved script also `requester`. No `server`, no
   `state` (that map is the rules'; shared with another thread it would race). A method `gm` lacks (`gm.ships()`, a
@@ -65,7 +65,7 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   `[limits]` key, per requester, 1 in every shipped profile) bounds how many run at once (429 `limit`), so nobody
   below the owner holds every thread. The call answers within `wait` seconds
   (default 30) with the result (`ok`, `value` or `error`+`line`, `output`, `ms`, `calls`, `change`, `tick_ms_max`: the
-  most its calls held the server thread in one tick, `Change.onServer` timed in `onMain`: at most the budget plus two
+  most its calls took from one tick, idle time aside, `Change.onServer` timed in `onMain`: at most the budget plus two
   calls, the one running when the budget ran out and tick end's one; `call_ms_max`: its longest call) or the running job.
   `job {id}` answers all of it; a row of the `jobs` list leaves out `value`, `output`, `undo_partial` and the
   `*_ms_max` timings unless `detail` (`ApiDetail.jobs`).

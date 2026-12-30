@@ -955,7 +955,7 @@ public final class GmServer {
         if (server.getTickCount() % 100 == 0) profile();
         ticks.runGmWork(jobs);
         scriptWorkers.tick();
-        areas.tick(server.getTickCount());
+        areas.tick(ticks.count());
         // Rules on streams (the events appended since the last tick), times and tick counts (gm-sessions WP4).
         rules.tick();
         closeRuleChanges(false);
@@ -987,6 +987,25 @@ public final class GmServer {
             rules.files(server.getResourceManager(), rulesDir, System.currentTimeMillis());
         }
         if (server.getTickCount() % 72_000 == 0) usage.prune();
+    }
+
+    /**
+     * The server is about to sleep (between ticks: until its next one): true when the GM worked instead ({@link Ticks#idle}).
+     */
+    public boolean idle() {
+        return !stopped && !ticks.ticking() && ticks.idle(jobs);
+    }
+
+    /**
+     * What {@link #tickEnd} does for calls and jobs, for a tick an empty server passed over: they are answered and end as
+     * on a running one. Rules, bots and what is told to players wait for the world to go on.
+     */
+    public void passedTick() {
+        ticks.runGmWork(jobs);
+        scriptWorkers.tick();
+        areas.tick(ticks.count());
+        journal.flush();
+        consistency.tick();
     }
 
     private static long journalBytes() {
@@ -1726,7 +1745,7 @@ public final class GmServer {
                     try {
                         Dispatch.as(caller, () -> Journal.with(change, () -> out.complete(call.run())));
                     } finally {
-                        change.onServer(server.getTickCount(), System.nanoTime() - t0);
+                        change.onServer(ticks.count(), System.nanoTime() - t0, !ticks.idling());
                     }
                 } else {
                     Dispatch.as(caller, () -> Journal.with(change, () -> out.complete(call.run())));

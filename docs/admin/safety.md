@@ -95,10 +95,10 @@ search runs at the model's provider and is not); nothing outside the game is und
   world's region files (reading them, and a copy of a world elsewhere, is fine) or exit the JVM; rules
   and `gm.sync` blocks also may not sleep, start processes or read and write files, since the world waits for them (a
   script call without a `gm.sync` block may). You can still run such commands in the console.
-- **The server keeps its tick time.** Game master work shares a fixed time per tick (`work.ms_per_tick`, 3 ms), whatever
-  the server's own tick time: Almighty never switches itself off or slows down on lag, which anyone able to lag the
+- **The server keeps its tick time.** Game master work runs in the time the server would sleep between ticks, and on a
+  busy server in a fixed time per tick (`work.ms_per_tick`, 3 ms), whatever the server's own tick time: Almighty never switches itself off or slows down on lag, which anyone able to lag the
   server could abuse. A script runs on its own thread, never the server's: it changes the world only through the game
-  master's methods, each checked against the rights of whoever ran it and run within that tick time, so a long or stuck
+  master's methods, each checked against the rights of whoever ran it and run within that time, so a long or stuck
   script never freezes the world. A rule that runs over its time budget, fails 10 times in a row or emits too much turns
   itself off, and bots its script was driving stop. Bots share their own time per tick (`bots.ms_per_tick`, 10 ms) and
   take turns past it, however many there are.

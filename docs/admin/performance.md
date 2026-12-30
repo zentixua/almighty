@@ -6,8 +6,11 @@ How much of the server the game master takes, how it stays within that, and how 
 
 ## The server's tick
 
-Game master work (builds, undos, pictures, other world calls) shares a fixed time per tick: `work.ms_per_tick`, 3 ms
-by default. These budgets are fixed: Almighty never slows itself down, pauses or switches off because the server lags,
+Game master work (builds, undos, pictures, other world calls) runs in the time the server would otherwise sleep until its
+next tick: about 2 ms at a time, after the server's own tasks (packets, chunks), and it stops about 2 ms before the tick is
+due. So it is fast on a server with time to spare and takes nothing from the tick; the server's CPU use rises while there is
+work and only then. On a server with no time to spare it still gets a fixed share of each tick: `work.ms_per_tick`, 3 ms
+by default. This share is fixed: Almighty never slows itself down, pauses or switches off because the server lags,
 since anyone able to lag the server (a redstone clock) could then switch the game master off. A script runs on its own
 thread, never the server's. A bot costs the server as much as a player; `bots.max` (8) caps them, and all bots together
 take at most `bots.ms_per_tick` (10 ms) of a tick: past it they take turns. `status` shows the measured tick rate and

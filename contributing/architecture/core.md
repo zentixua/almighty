@@ -32,7 +32,10 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   `GmServer.onMain` (`server.execute`, between ticks) or a job (`work/`) within the tick budget.
 
 - `work/`: job queue, processed in order at tick end (`ServerTickEvent.Post`) while time remains (`work.ms_per_tick`,
-  3 ms); the first job gets at least one slice. With several agents' jobs each agent gets an equal share and one slice,
+  3 ms) and in the server's idle time (below); the first job gets at least one slice. Only jobs that have work
+  (`Job.working`) take time: a job that waits (a script for its thread, a build for its chunks) looks once every tick,
+  whatever the budget, so a script starts and ends beside a build, and causes no idle work. A wait's limit counts ticks
+  (`Job.ticks`), never steps. With several agents' jobs each agent gets an equal share and one slice,
   the first turn rotating per tick (`JobsTest`). Completion emits a `job` feed event (except snapshots). History:
   last 50 jobs, views' images totaling at most 4 million pixels; a job keeps nothing for undo (E3.1): its
   answer names the journal change it wrote into (`Job.changeId`), which `undo {change}` reverts.
@@ -50,6 +53,15 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
 
 - `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), blocks as text
   (`BlockText`), PNG without AWT (`Png`).
+
+- Idle time (`Ticks.idle`, #823, #789): where the server would sleep until its next tick (`waitForTasks`, reached once its
+  own tasks and chunk work are done; `mixin/MinecraftServerMixin`), waiting world calls, then jobs that have work, take a turn
+  of at most 2 ms, and the server looks at its own tasks again; no turn starts within 2 ms of the next tick (one call or
+  one portion of a job is not cut short). Nothing to do: the server sleeps. Each turn flushes the journal, since the next tick
+  may save the chunks. The tick's share stays as it is: the floor on a server with no idle time. An empty 26.x server that paused
+  itself goes round without ticks: each round then runs `GmServer.passedTick` (calls, jobs, scripts, leases, settles; no
+  rules, bots or anything told to players), and `Ticks.count` counts it, which waits, leases and settles go by. A paused
+  single-player game stays still. Tests: `JobsTest`, `GmIdleGameTests`.
 
 - Server-thread budget (`work/Ticks`: the budget, the world-call queue, pacing, the `lag` event, the measured tick rate
   and the jobs' clock; `GmServer.tickEnd` runs the tick's other work around it): `GmServer.onMain` from another thread queues the

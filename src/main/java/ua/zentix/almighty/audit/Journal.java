@@ -355,19 +355,20 @@ public final class Journal {
         private int callTick = Integer.MIN_VALUE;
         private long callTickNanos, callTickMax, callMax;
 
-        /** A joined call's world work took {@code nanos} on the server thread in {@code tick}. Server thread. */
-        public void onServer(int tick, long nanos) {
+        /** A joined call's world work took {@code nanos} on the server thread in {@code tick} ({@code shared}: of the tick's own time, not idle time). Server thread. */
+        public void onServer(int tick, long nanos, boolean shared) {
+            callMax = Math.max(callMax, nanos);
+            if (!shared) return;
             if (tick != callTick) {
                 callTick = tick;
                 callTickNanos = 0;
             }
             callTickNanos += nanos;
             callTickMax = Math.max(callTickMax, callTickNanos);
-            callMax = Math.max(callMax, nanos);
         }
 
         /**
-         * The most server-thread time its joined calls took in one tick, ns. The GM budget bounds it: a queued call starts
+         * The most server-thread time its joined calls took from one tick, ns (idle time between ticks aside). The GM budget bounds it: a queued call starts
          * only while the tick's budget lasts, so a tick holds at most the budget plus the call running when it ran out
          * and the one call tick end always runs ({@link #longestCallNanos}).
          */
@@ -966,9 +967,17 @@ public final class Journal {
         pending = true;
     }
 
+    /**
+     * What was recorded so far reaches the files. Whoever writes blocks between ticks calls it before the next tick, which may
+     * save them: after a crash the journal knows every block the world has.
+     */
+    public synchronized void flushRecords() {
+        for (Change c : active) c.flush();
+    }
+
     /** Tick end: flush what was recorded this tick; save the index at most every 5 seconds. */
     public synchronized void flush() {
-        for (Change c : active) c.flush();
+        flushRecords();
         // The age bound holds on a quiet server too (pruning otherwise runs as changes end).
         if (++pruneTicks >= PRUNE_TICKS) {
             pruneTicks = 0;

@@ -120,8 +120,19 @@ public final class Areas {
             return n;
         }
 
+        /** The chunk last found missing: asked first, so that asking again and again while they load costs one look. */
+        private int missing;
+
         public boolean isReady() {
-            return ready() == chunks();
+            int wide = maxX - minX + 1, all = chunks();
+            for (int i = 0; i < all; i++) {
+                int at = (missing + i) % all;
+                if (level.getChunkSource().getChunkNow(minX + at % wide, minZ + at / wide) == null) {
+                    missing = at;
+                    return false;
+                }
+            }
+            return true;
         }
 
         /** How many leased chunks refused the ticket (managed by another mod). */

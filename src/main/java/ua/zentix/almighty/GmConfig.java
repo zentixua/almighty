@@ -94,7 +94,8 @@ public final class GmConfig {
         BRIDGE_POLL_QUEUE = b.integer("poll_queue", 128, 1, 65_536, "Parked polls that may queue for a thread; past it, 503 busy. Keep it at least poll_threads: an",
                         "event answers every standing poll at once and each sends the next at once.");
         b.section("work");
-        WORK_MS_PER_TICK = b.real("ms_per_tick", 3.0, 0.5, 20.0, "Time per server tick for builds, undos and image views, in ms.");
+        WORK_MS_PER_TICK = b.real("ms_per_tick", 3.0, 0.5, 20.0, "Time per server tick for builds, undos and image views, in ms: what they get",
+                        "however busy the server is. In the time the server would sleep between ticks they work on, whatever this says.");
         BUILD_MAX_BLOCKS = b.integer("build_max_blocks", 2_000_000, 1, 16_000_000, "Maximum number of block positions in one build.");
         MAX_CHUNKS = b.integer("max_chunks", 1500, 9, CHUNK_CEILING, "How many chunks the game master keeps loaded at once (builds and prepared areas, including",
                         "the ring of neighbouring chunks). At most half the server's heap at 512 KiB a chunk (never below 1500).");

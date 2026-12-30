@@ -9,8 +9,9 @@ changes, and lets players and owners put it back.
 
 ### Build
 
-A build changes blocks in portions between ticks, within the game master's share of each tick (`work.ms_per_tick`, 3 ms
-by default), so the world keeps running however large the build is. It loads the
+A build changes blocks in portions, in the time the server would otherwise sleep until its next tick, so the world keeps
+running however large the build is. On a server too busy to sleep it still gets the game master's share of each tick
+(`work.ms_per_tick`, 3 ms by default). It goes on while an empty server pauses itself (Minecraft 26.x). It loads the
 chunks it needs by itself in the background: no player has to be there. A build whose chunks are not ready within 2
 minutes fails and says how many were ready. The game master can also prepare a distant place before it starts, so the
 build begins at once.
@@ -133,7 +134,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 
 | Key | Default | Meaning |
 |---|---|---|
-| `work.ms_per_tick` | `3.0` | Time per server tick for builds, undos and pictures, in ms (0.5 to 20) |
+| `work.ms_per_tick` | `3.0` | Time per server tick that builds, undos and pictures get however busy the server is, in ms (0.5 to 20) |
 | `work.build_max_blocks` | `2000000` | Most block positions in one build, and logged rows in one rollback |
 | `work.max_chunks` | `1500` | Most chunks the game master keeps loaded at once |
 | `journal.max_days` | `30` | Days a change stays undoable |

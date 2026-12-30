@@ -199,4 +199,107 @@ class JobsTest {
         jobs.tick(2_000_000L);
         assertTrue(other.done > 0, "not held for a node it never needed");
     }
+
+    /** A job that only looks (a script waiting for its end, a build for its chunks) until {@code come}. */
+    private static final class Looks extends Job {
+        boolean come;
+        int steps;
+        long waited;
+
+        Looks() {
+            super("test");
+        }
+
+        @Override
+        public boolean effects() {
+            return true;
+        }
+
+        @Override
+        protected boolean working() {
+            return false;
+        }
+
+        @Override
+        protected void step(Budget budget) {
+            steps++;
+            waited = ticks();
+            if (come) finish();
+        }
+
+        @Override
+        protected void release() {}
+
+        @Override
+        protected void details(JsonObject out) {}
+    }
+
+    private static Jobs jobs(AtomicLong t) {
+        return new Jobs(new ua.zentix.almighty.stream.Streams(null, () -> new ua.zentix.almighty.stream.Streams.Retention(1000, Long.MAX_VALUE), t::get), t::get);
+    }
+
+    /** A build uses every tick's whole budget; what waits beside it still sees its time come in the same tick. */
+    @Test
+    void aJobThatLooksStepsEveryTickBesideABuild() {
+        AtomicLong t = new AtomicLong();
+        Jobs jobs = jobs(t);
+        Units build = jobs.submit(new Units(t, 1000), "a", null);
+        Looks script = jobs.submit(new Looks(), "a", null), others = jobs.submit(new Looks(), "b", null);
+        for (int tick = 1; tick <= 5; tick++) {
+            jobs.tick(3_000_000L);
+            assertEquals(tick, script.steps);
+            assertEquals(tick, others.steps);
+        }
+        assertEquals(15, build.done, "a look takes nothing of the build's budget");
+        script.come = true;
+        jobs.tick(3_000_000L);
+        assertEquals(Job.State.DONE, script.state());
+        assertEquals(2, jobs.running());
+    }
+
+    /** Idle time with nothing to do costs nothing: no step, and the server is told that it may sleep. */
+    @Test
+    void nothingToDoIsNoWork() {
+        AtomicLong t = new AtomicLong();
+        Jobs jobs = jobs(t);
+        assertTrue(!jobs.work(2_000_000L), "no jobs");
+        Looks sleeping = jobs.submit(new Looks(), "a", null);
+        jobs.paused(j -> j.agent().equals("paused"));
+        Units frozen = jobs.submit(new Units(t, 10) {
+            @Override
+            public boolean effects() {
+                return true;
+            }
+        }, "paused", null);
+        jobs.tick(3_000_000L);
+        for (int i = 0; i < 100; i++) assertTrue(!jobs.work(2_000_000L), "a sleeping script and a paused build are no work");
+        assertEquals(1, sleeping.steps);
+        assertEquals(0, frozen.done);
+        Units build = jobs.submit(new Units(t, 4), "a", null);
+        assertTrue(jobs.work(2_000_000L));
+        assertEquals(2, build.done);
+        assertTrue(jobs.work(2_000_000L));
+        assertEquals(Job.State.DONE, build.state());
+        assertTrue(!jobs.work(2_000_000L), "done: no work again");
+    }
+
+    /** A wait is limited in ticks: turns between ticks do not count, nor do ticks the job was held. */
+    @Test
+    void aWaitCountsTicks() {
+        AtomicLong t = new AtomicLong();
+        Jobs jobs = jobs(t);
+        boolean[] paused = {false};
+        jobs.paused(j -> paused[0]);
+        Looks waiting = jobs.submit(new Looks(), "a", null);
+        jobs.submit(new Units(t, 100_000), "b", null);
+        jobs.tick(3_000_000L);
+        for (int i = 0; i < 1000; i++) jobs.work(2_000_000L);
+        jobs.tick(3_000_000L);
+        assertEquals(2, waiting.waited);
+        paused[0] = true;
+        jobs.tick(3_000_000L);
+        paused[0] = false;
+        jobs.tick(3_000_000L);
+        assertEquals(3, waiting.waited);
+    }
 }

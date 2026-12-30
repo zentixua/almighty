@@ -465,7 +465,7 @@ public final class Consistency {
                 later.completeExceptionally(x);
             }
         };
-        settling.add(new Settle(gm.server().getTickCount() + ticks, caller.requester(), read));
+        settling.add(new Settle(gm.ticks().count() + ticks, caller.requester(), read));
         return later;
     }
 
@@ -476,7 +476,7 @@ public final class Consistency {
 
     /** Tick end (server thread): settles whose tick has come answer. */
     public void tick() {
-        int now = gm.server().getTickCount();
+        int now = gm.ticks().count();
         for (var it = settling.iterator(); it.hasNext(); ) {
             Settle s = it.next();
             if (s.due() > now || testSettling != null && s.requester() != null && testSettling.contains(s.requester())) continue;

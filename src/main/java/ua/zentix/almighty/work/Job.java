@@ -8,8 +8,8 @@ import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * A GM job within the tick budget (build, undo, snapshot): steps on the server thread while time remains,
- * at least one work unit per tick; each unit is bounded (tens of positions). Completion uses {@link #done()}:
+ * A GM job (build, undo, snapshot): steps on the server thread within the tick budget and, between ticks, in the time the
+ * server would sleep ({@link Jobs}), so it may step many times in one tick; each work unit is bounded (tens of positions). Completion uses {@link #done()}:
  * the bridge waits for it, and the feed receives a {@code job} event (except snapshots: {@link #announce}).
  */
 public abstract class Job {
@@ -162,6 +162,27 @@ public abstract class Job {
     /** Future with the job description on completion (successful or otherwise). */
     public CompletableFuture<JsonObject> done() {
         return done;
+    }
+
+    /** Server ticks it has lived through; those it was held do not count. */
+    private long ticks;
+
+    final void ticked() {
+        ticks++;
+    }
+
+    /** Server ticks it has lived through, not counting those it was held: what a wait is limited by. Steps are no measure of time. */
+    protected final long ticks() {
+        return ticks;
+    }
+
+    /**
+     * Whether a step now has work to do. False: it can only look whether what it waits for has come (its chunks, a
+     * script's end), so it steps once every tick, whatever the budget, and never in between ({@link Jobs}). Asked often:
+     * cheap, and without effects.
+     */
+    protected boolean working() {
+        return true;
     }
 
     /** Work while time remains (at least one work unit). State changes use {@link #running}, {@link #finish}, {@link #fail}. */

@@ -10,8 +10,9 @@ import java.util.List;
 import java.util.function.LongSupplier;
 
 /**
- * GM job queue: at server tick end, jobs run in submission order while time remains; the first gets at least
- * one work unit, so the queue progresses even in a heavy tick. Jobs awaiting chunks check readiness and yield.
+ * GM job queue: jobs that have work ({@link Job#working}) run in submission order while time remains, at server tick end
+ * and in the time the server would sleep ({@link Ticks}); the first gets at least one work unit, so the queue progresses
+ * even in a heavy tick. The others only look whether what they wait for has come, once every tick, whatever the budget.
  * Completed jobs enter history (last {@value #HISTORY}); what views retain (images) totals at most {@value #RETAINED}
  * pixels. Undo is the journal's: by the change a job wrote into, which outlives the job here. Server thread only.
  */
@@ -193,37 +194,59 @@ public final class Jobs {
         return job;
     }
 
-    /** Which agent's jobs go first this tick when several agents have work (rotates every tick). */
+    /** Which agent's jobs go first when several agents have work (rotates every time). */
     private long turn;
 
     /**
-     * Work for no more than {@code nanos} this tick. One agent: its jobs in submission order, the first at least one
-     * unit. Several agents (plan S6, F2): each gets an equal share and at least one unit for its first job, the first
-     * turn rotating every tick, so one agent's huge build never starves another's; time a share leaves unused goes to
-     * the jobs in order.
+     * One tick: every job that only looks takes its look (a build before it would otherwise keep a script from starting
+     * or ending), then those with work go on for {@code nanos} ({@link #work}).
      */
     public void tick(long nanos) {
         ticks++;
-        if (active.isEmpty()) return;
-        List<Job> runnable = new ArrayList<>();
+        Budget look = null;
+        for (Job job : List.copyOf(active)) {
+            boolean frozen = frozen(job);
+            job.held(frozen);
+            if (frozen || job.state().finished()) continue;
+            job.ticked();
+            if (job.working()) continue;
+            if (look == null) look = new Budget(clock, 0);
+            run(job, look);
+        }
+        // Also ends the jobs whose look was their last.
+        work(nanos);
+    }
+
+    /**
+     * Whether a job is frozen in place: a paused agent's builds and undos (resume continues them, cancel ends them), and
+     * held ones. Views and area preparation go on, so the paused agent can still look.
+     */
+    private boolean frozen(Job job) {
+        return job.effects() && (paused.test(job) || held(job));
+    }
+
+    /**
+     * The jobs that have work go on for no more than {@code nanos}; false: none has any. One agent: its jobs in submission
+     * order, the first at least one unit. Several agents (plan S6, F2): each gets an equal share and at least one unit for
+     * its first job, the first turn rotating, so one agent's huge build never starves another's; time a share leaves
+     * unused goes to the jobs in order.
+     */
+    public boolean work(long nanos) {
+        List<Job> working = new ArrayList<>();
         java.util.LinkedHashSet<String> agents = new java.util.LinkedHashSet<>();
         for (Job job : active) {
-            // A paused agent's builds and undos are frozen in place (resume continues them, cancel ends them); views
-            // and area preparation go on, so the paused agent can still look.
-            boolean waits = job.effects() && (paused.test(job) || held(job));
-            job.held(waits);
-            if (waits) continue;
-            runnable.add(job);
+            if (job.state().finished() || frozen(job) || !job.working()) continue;
+            working.add(job);
             agents.add(job.agent());
         }
-        if (agents.size() <= 1) {
+        if (agents.size() == 1) {
             Budget budget = new Budget(clock, nanos);
             boolean first = true;
-            for (Job job : runnable) {
+            for (Job job : working) {
                 if (first || budget.left()) run(job, budget);
                 first = false;
             }
-        } else {
+        } else if (!working.isEmpty()) {
             Budget all = new Budget(clock, nanos);
             List<String> order = new ArrayList<>(agents);
             java.util.Collections.rotate(order, -(int) (turn++ % order.size()));
@@ -231,16 +254,15 @@ public final class Jobs {
             for (String agent : order) {
                 Budget mine = new Budget(clock, share);
                 boolean first = true;
-                for (Job job : runnable) {
+                for (Job job : working) {
                     if (!job.agent().equals(agent)) continue;
                     if (first || mine.left()) run(job, mine);
                     first = false;
                 }
             }
-            for (Job job : runnable) {
+            for (Job job : working) {
                 if (!all.left()) break;
-                // Only jobs already running: a waiting job counts its wait per step, so a second step would halve its timeout.
-                if (job.state() == Job.State.RUNNING) run(job, all);
+                if (!job.state().finished() && job.working()) run(job, all);
             }
         }
         active.removeIf(job -> {
@@ -248,6 +270,7 @@ public final class Jobs {
             ended(job);
             return true;
         });
+        return !working.isEmpty();
     }
 
     private void run(Job job, Budget budget) {

@@ -56,6 +56,25 @@ class AuditTest {
         assertTrue(Files.exists(dir.resolve("audit-" + LocalDate.now().minusDays(3) + ".jsonl")));
     }
 
+    /** Lines a disk refuses are counted as dropped, and the log goes on once it takes them again; every other line is there, in order. */
+    @Test
+    void aFailingDiskIsCountedAndTheLogGoesOn(@TempDir Path tmp) throws Exception {
+        // A file where the folder should be: nobody can write there.
+        Path dir = Files.writeString(tmp.resolve("logs"), "");
+        Audit audit = new Audit(dir, 30);
+        audit.owner("Server", "lost", "1");
+        audit.owner("Server", "lost", "2");
+        for (int i = 0; i < 500 && audit.dropped() < 2; i++) Thread.sleep(10);
+        assertEquals(2, audit.dropped());
+        Files.delete(dir);
+        for (int i = 0; i < 2000; i++) audit.owner("Server", "kept", String.valueOf(i));
+        audit.stop();
+        List<String> lines = Files.readAllLines(dir.resolve("audit-" + LocalDate.now() + ".jsonl"));
+        assertEquals(2000, lines.size());
+        for (int i = 0; i < lines.size(); i++) assertEquals(String.valueOf(i), json(lines.get(i)).get("params").getAsString());
+        assertEquals(2, audit.dropped());
+    }
+
     /** A call made for a player's request names that player, so /almighty log <player> finds it. */
     @Test
     void recordsTheRequester() {

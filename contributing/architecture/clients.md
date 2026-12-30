@@ -64,7 +64,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **Memory**: a class that works on raw addresses is closed, and so is a method that passes a `long` on to one (`Addresses`, read from
   the bytecode): such a number would write past every check in Java.
 - **The player's own**: the account token (hidden in every text and error, `User` gives a held thread nothing), chat and commands in
-  the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), joining a server.
+  the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), a line of text that does so when clicked (`Guard.click`), joining a server.
 - **A window of a program's** is one it made, brought to the screen by any way, or wrote or typed into (`Guard.mark`, `Guard.typed`). The player's keys and
   clicks in it are held, but the game goes on: a packet in the player's name is dropped (`Guard.said`, `packet`, `line`), so the window closes as ever, and any
   other refusal ends the key, not the game (`Guard.refused`). The mark goes with the window object, which may come back with the program's text still in it.

@@ -12,7 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * 06.12 P4, the result budget ({@link ResultBudget}, the tool descriptions' "a cut says how to read the rest"): results
  * are compact JSON; one over its tool's budget keeps its shape and fits, says what it cut and the call for the rest;
- * a cut page of events keeps a cursor that misses nothing; every budget stays under Claude Code's 25,000-token cut.
+ * a cut page of events keeps a cursor that misses nothing; every budget stays under Claude Code's 25,000-token cut (which
+ * the tools that declare their size do not have).
  */
 class ResultBudgetTest {
     private static JsonObject page(int events, int textChars) {
@@ -96,6 +97,7 @@ class ResultBudgetTest {
                 {"view", "{\"kind\": \"history\", \"start\": [0, 0, 0], \"end\": [1, 1, 1], \"since\": 60}"},
                 {"entities", "{\"type\": \"minecraft:cow\", \"radius\": 8, \"center\": [0, 64, 0]}"},
                 {"file", "{\"action\": \"search\", \"path\": \"notes/\", \"query\": \"x\"}"}, {"job", "{\"id\": 3}"}, {"file", "{\"action\": \"read\", \"path\": \"packs/items\"}"},
+                {"file", "{\"action\": \"read\", \"path\": \"datapacks/arena/data/arena/function/load.mcfunction\", \"offset\": 64000}"},
                 {"rule", "{\"action\": \"list\", \"query\": \"raid\"}"}, {"status", "{\"detail\": [\"rights\"]}"}};
         for (String[] c : calls) Tools.route(c[0], JsonParser.parseString(c[1]).getAsJsonObject());
         assertEquals(java.util.Set.of("events", "blocks", "entities", "file", "history", "jobs", "pack", "rules", "status"), ResultBudget.REST.keySet(),
@@ -121,5 +123,33 @@ class ResultBudgetTest {
         ResultBudget.Fitted f = ResultBudget.fit("file", file);
         assertNull(f.note());
         assertEquals(file, JsonParser.parseString(f.json()));
+    }
+
+    /**
+     * A file too long to send whole goes without its version, so that nobody writes back a part of it: a datapack as its
+     * files with their sizes, each read by itself, another table as its start; both name the way to the rest.
+     */
+    @Test
+    void aFileTooLongIsNeverSentAsIfWhole() {
+        JsonObject inside = new JsonObject();
+        inside.addProperty("data/arena/function/load.mcfunction", "say hi\n".repeat(30_000));
+        inside.addProperty("data/arena/recipe/key.json", "{}");
+        JsonObject document = new JsonObject();
+        document.add("files", inside);
+        JsonObject pack = new JsonObject();
+        pack.addProperty("path", "datapacks/arena");
+        pack.addProperty("version", "abc");
+        pack.addProperty("text", document.toString());
+        JsonObject listed = JsonParser.parseString(ResultBudget.fit("file", pack).json()).getAsJsonObject();
+        assertTrue(!listed.has("version") && !listed.has("text"), listed.toString());
+        assertEquals("[{\"path\":\"data/arena/function/load.mcfunction\",\"chars\":210000},{\"path\":\"data/arena/recipe/key.json\",\"chars\":2}]", listed.get("files").toString());
+        assertTrue(listed.getAsJsonObject("truncated").get("rest").getAsString().contains("path: \"datapacks/arena/<path of a file>\""), listed.get("truncated").toString());
+
+        pack.addProperty("path", "policy.toml");
+        pack.addProperty("text", "x".repeat(200_000));
+        ResultBudget.Fitted start = ResultBudget.fit("file", pack);
+        JsonObject cut = JsonParser.parseString(start.json()).getAsJsonObject();
+        assertTrue(!cut.has("version") && cut.get("text").getAsString().endsWith("…") && start.json().length() <= ResultBudget.budget("file"));
+        assertTrue(start.note().contains("gm.call('file', [action: 'read', path: 'policy.toml'])"), start.note());
     }
 }

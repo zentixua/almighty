@@ -50,7 +50,7 @@ public final class Programs {
         final Map<String, Key> keys = new HashMap<>();
         Box box;
         boolean told, tick;
-        long frame = System.nanoTime(), shutUntil;
+        long frame = System.nanoTime(), shutUntil, presses;
 
         Running(String name, JsonElement rev, JsonElement id) {
             this.name = name;
@@ -259,6 +259,11 @@ public final class Programs {
         return of(box) instanceof Running r && System.currentTimeMillis() < r.shutUntil;
     }
 
+    /** How often the player pressed one of its keys. */
+    public static long presses(Box box) {
+        return of(box) instanceof Running r ? r.presses : 0;
+    }
+
     private static Running of(Box box) {
         for (Running r : ALL.values()) if (r.box == box) return r;
         return null;
@@ -335,6 +340,7 @@ public final class Programs {
             if (was || !k.down) continue;
             // The player's own hand asks for it: it may open a window again.
             r.shutUntil = 0;
+            r.presses++;
             r.box.event(e.getKey());
         }
         if (!r.box.rested()) return;

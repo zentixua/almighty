@@ -1,18 +1,21 @@
 package ua.zentix.almighty.policy;
 
+import com.google.gson.JsonObject;
 import ua.zentix.almighty.bridge.RpcException;
 
 import java.security.SecureRandom;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 /**
- * Request tickets (plan 4.6): minted by the server only for a message a player addressed to the game master, bound to
+ * Request tickets: minted by the server only for a message a player addressed to the game master, bound to
  * (player UUID, agent, feed event, time); it lives {@value #TTL_MS} ms from its message, never extended. A mind never
- * acts on a ticket (P1: its registry tracks whom its turn acts as); a line's ticket only keys that line's receipts. A ticket says who asked; it never
+ * acts on a ticket (its registry tracks whom its turn acts as); a line's ticket only keys that line's receipts. A ticket says who asked; it never
  * raises rights (the gate evaluates the requester's rights live at each call, so an old ticket never widens anything).
  * Unguessable: 128 random bits. Thread-safe: minted on the server thread, checked on bridge threads.
  */
@@ -37,7 +40,7 @@ public final class Tickets {
     }
 
     /**
-     * Whether a ticket of a message routed by default may move to {@code agent} (lead's N6: the player was told the
+     * Whether a ticket of a message routed by default may move to {@code agent} (the player was told the
      * message is kept; it belongs to whoever players are routed to now, if the agent it went to is away).
      */
     @FunctionalInterface
@@ -83,7 +86,7 @@ public final class Tickets {
             byId.values().removeIf(t -> !alive(t, now));
             // Still full: drop the oldest, so a flood cannot grow the table.
             while (byId.size() >= MAX) {
-                byId.values().stream().min(java.util.Comparator.comparingLong(Ticket::created)).ifPresent(t -> byId.remove(t.id()));
+                byId.values().stream().min(Comparator.comparingLong(Ticket::created)).ifPresent(t -> byId.remove(t.id()));
             }
             own.keySet().removeIf(k -> !byId.containsKey(k));
         }
@@ -123,7 +126,7 @@ public final class Tickets {
     }
 
     /** A click's own call: the mind whose button it was (null: an agent's) and the parameters the person clicked for. */
-    private record Own(String mind, com.google.gson.JsonObject params) {}
+    private record Own(String mind, JsonObject params) {}
 
     /** Tickets of a person's own act (their click on a button, run as them), not of a line a game master reads. */
     private final Map<String, Own> own = new ConcurrentHashMap<>();
@@ -134,21 +137,21 @@ public final class Tickets {
      * {@code policy/Grants}). Another call carrying the same ticket is not their act (another mind or agent that learned
      * the id while the click's call waited), nor is a line's ticket ever (words never grant rights).
      */
-    public void own(String id, String mind, com.google.gson.JsonObject params) {
+    public void own(String id, String mind, JsonObject params) {
         if (byId.containsKey(id)) own.put(id, new Own(mind, params.deepCopy()));
     }
 
     /** Whether {@code id} is a live click ticket of a button {@code mind} sent ({@link #own}). */
     public boolean isOwnBy(String id, String mind) {
         Own o = id == null ? null : own.get(id);
-        return o != null && java.util.Objects.equals(o.mind(), mind) && peek(id) != null;
+        return o != null && Objects.equals(o.mind(), mind) && peek(id) != null;
     }
 
     /**
      * Whether a call with {@code params} is the person's own act under click ticket {@code id}: the ticket lives and
      * every parameter the button's call gave ({@code for} aside) is given the same.
      */
-    public boolean isOwn(String id, com.google.gson.JsonObject params) {
+    public boolean isOwn(String id, JsonObject params) {
         Own o = id == null ? null : own.get(id);
         if (o == null || peek(id) == null) return false;
         for (var e : o.params().entrySet()) {

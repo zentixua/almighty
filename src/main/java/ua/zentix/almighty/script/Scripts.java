@@ -18,6 +18,7 @@ import org.codehaus.groovy.control.customizers.ASTTransformationCustomizer;
 import org.codehaus.groovy.control.customizers.ImportCustomizer;
 import org.codehaus.groovy.runtime.InvokerHelper;
 import org.codehaus.groovy.runtime.InvokerInvocationException;
+import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.work.CpuTime;
 
 import java.io.IOException;
@@ -40,6 +41,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * and its classes unload after {@link Compiled#close}.
  */
 public final class Scripts {
+    /** Maximum script text size (one-shot and rule). */
+    public static final int MAX_SCRIPT = 64 * 1024;
     /** Maximum {@code println} output; truncate anything beyond it. */
     static final int MAX_OUTPUT = 64 * 1024;
     private static final AtomicLong NEXT = new AtomicLong(1);
@@ -94,6 +97,11 @@ public final class Scripts {
     }
 
     private Scripts() {}
+
+    /** The refusal while the owner has scripts turned off. */
+    public static RpcException disabled() {
+        return RpcException.unavailable("Scripts are disabled: scripts.enabled = false in " + ua.zentix.almighty.policy.ConfigFiles.SETTINGS_WHERE);
+    }
 
     /** Compiled script: a class in its own loader, a deadline for one run and the guard it passed. */
     public record Compiled(Class<? extends Script> type, GroovyClassLoader loader, String file, long timeoutMs, ScriptGuard guard) implements AutoCloseable {
@@ -182,15 +190,27 @@ public final class Scripts {
     private static Compiled parse(ClassLoader parent, String name, String code, long timeoutMs, ScriptGuard guard) {
         CompilerConfiguration config = new CompilerConfiguration();
         config.setScriptBaseClass(ScriptBase.class.getName());
+        // Call sites that link by themselves: Groovy's invokedynamic ones settle after thousands of calls each, which a script that
+        // runs once or a rule fired now and then never reaches, and are several times slower until then (Groovy 6 has these in a
+        // module of its own, groovy-callsite).
+        config.setOptimizationOptions(Map.of(CompilerConfiguration.INVOKEDYNAMIC, false));
         ImportCustomizer imports = new ImportCustomizer();
         imports.addImports(IMPORTS);
-        // Accident guard (plan 4.11, E2.9): calls known to crash or freeze the server are refused from the parse.
+        // Accident guard: calls known to crash or freeze the server are refused from the parse.
         config.addCompilationCustomizers(guard, imports, new ASTTransformationCustomizer(
                 Map.of("value", expiredCondition(), "thrown", TimeoutException.class), ConditionalInterrupt.class));
         GroovyClassLoader loader = new GroovyClassLoader(parent, config);
         String file = name + "_" + NEXT.getAndIncrement() + ".groovy";
         try {
-            return new Compiled(loader.parseClass(new GroovyCodeSource(code, file, "/groovy/almighty")), loader, file, timeoutMs, guard);
+            Class<? extends Script> type = loader.parseClass(new GroovyCodeSource(code, file, "/groovy/almighty"));
+            // What Groovy reads of the script and its closures before their first call, here and not on the server thread.
+            try {
+                for (Class<?> c : loader.getLoadedClasses()) InvokerHelper.getMetaClass(c);
+            } catch (RuntimeException | Error e) {
+                // The run that needs it says so (Mixin answers some lookups with a plain Error); the JVM's trouble goes on.
+                if (e instanceof VirtualMachineError) throw e;
+            }
+            return new Compiled(type, loader, file, timeoutMs, guard);
         } catch (CompilationFailedException e) {
             closeQuietly(loader);
             throw e;

@@ -105,30 +105,30 @@ records who asked; what those people may do is read live at each check, from the
   told after half a second of rest, and for every mind when the host starts); no clock ends work. A note nobody wrote (the server's) adds nobody: while
   nobody asks anything, the work is the owner's own turn.
 - A call that names nobody acts for the people who *spoke* to the mind in this work, for all of them at once when
-  several did; when nobody spoke, for whoever's note started the work (`Gate.asking`). A note that arrives meanwhile
+  several did; when nobody spoke, for whoever's note started the work (`Authority.asking`). A note that arrives meanwhile
   informs: it changes nothing (game 29.12: one "for your information" took an owner's rights from five minds).
-- `for: "<name>"` picks one person whose own request is in the work (`Gate.request`, by UUID; their own line first, then a
+- `for: "<name>"` picks one person whose own request is in the work (`Authority.request`, by UUID; their own line first, then a
   note they alone bound, then a mixed one); anyone else is 403 `for`, the mind's owner included when they asked nothing in it. A rule's note
   is its maker's standing order: work it starts acts for them, but it is not their asking, so `for` cannot name them by it.
 - Every one of a request's actors bounds the call, and so does the mind's owner when a person: it never acts above whoever
-  opened it or whom it serves (`Gate.bounded`, `Gate.Rights.with`, `RightsTable.Subject.also`): a kind passes only when
+  opened it or whom it serves (`Authority.bounded`, `Gate.Rights.with`, `RightsTable.Subject.also`): a kind passes only when
   each of them is allowed it, each amount is the smallest of theirs. It is recorded as one of them (the requester:
   receipts, the journal, quotas, what it makes): the lowest role, a tie going to the newest.
-- Whose request a call serves is worked out once, as it starts (`Gate.designate`, the `Dispatch.requester` hook), and
+- Whose request a call serves is worked out once, as it starts (`Authority.designate`, the `Dispatch.requester` hook), and
   carried on `Caller.acts` by a script and its calls, a button, a note and a waiting confirmation, so nothing that arrives
   later changes it. A rule, a job, a bot and a helper mind keep the person the call was recorded as, the weakest of those
   who bound it. An admin's yes lends rights to that one call; the mind it opens is the asker's. A click on a button runs
   with that click's ticket (`ChatActions`), and only what whoever the button was made for may.
 - The result of every mind call names whom it acted as: `as: "Ann (member)"` (`"Ann (member) with Bob (builder)"` for
   several) (`Dispatch.As`, `Gate.as`), and so does every 403 to a mind (the error's `as` detail); `status` shows it too.
-  When somebody who asked holds the right the call lacked, the refusal names them and the way (`Gate.narrowed`): `for`,
+  When somebody who asked holds the right the call lacked, the refusal names them and the way (`Authority.narrowed`): `for`,
   or their own companion when the mind works for someone weaker.
 - Residual risk, not prevented by code: while a person's own request is in the work, somebody else's words there may
   persuade the model to act on them as that person. The audit, receipts and Undo show it; an agent's `ceiling` and a
   mind's `drop` bound it for everyone. A mind's listing says `read_lines_from: N` when more than one person's lines
   reached it, and `acting_for` lists whom a call that names nobody acts as now.
 
-The mind's ceiling: its opener's (`Gate.capped`): the host agent's, or, for a mind an agent X opened, X's as the
+The mind's ceiling: its opener's (`Authority.rights`): the host agent's, or, for a mind an agent X opened, X's as the
 table's subject (X's ceiling, floor, its own deny rows and quotas), minus `drop` (`Gate.MindCap`,
 `RightsTable.Subject.drop`): a dropped node is missing from the table for that subject, a 403 with no ask. A mind a
 mind opens inherits its parent's ceiling and drops, and its owner is the principal of the call that opened it (a

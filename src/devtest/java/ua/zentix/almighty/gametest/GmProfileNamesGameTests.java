@@ -293,7 +293,7 @@ public final class GmProfileNamesGameTests {
             Gt.op(gm.server(), admin.getGameProfile(), 3);
             ua.zentix.almighty.policy.Nodes.refresh(gm.server());
             for (String name : List.of("known_f", "gone_f")) {
-                String ticket = GmConfirmGameTests.ticket(h, gm, guests.get(asked.size()), "let my friend in");
+                String ticket = GmDecideGameTests.ticket(h, gm, guests.get(asked.size()), "let my friend in");
                 try {
                     gm.dispatch().invoke(AGENT, "command", params("{\"commands\": [\"whitelist add " + name + "\", \"tag @s add gm_names_asker\"], \"for\": \"" + ticket + "\"}")).join();
                     throw new GameTestAssertException("a guest changed the whitelist");
@@ -339,7 +339,7 @@ public final class GmProfileNamesGameTests {
         gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\"\nidentity = \"proxy\"\nowners = [\"" + UUID.randomUUID() + "\"]\n[safety]\nask_admin = [\"server.admin\"]"));
         Gt.op(gm.server(), admin.getGameProfile(), 3);
         ua.zentix.almighty.policy.Nodes.refresh(gm.server());
-        String ticket = GmConfirmGameTests.ticket(h, gm, guest, "let my friend in");
+        String ticket = GmDecideGameTests.ticket(h, gm, guest, "let my friend in");
         try {
             gm.dispatch().invoke(AGENT, "command", params("{\"commands\": [\"tag @s add gm_names_lost\", \"whitelist add known_x\", \"say " + "a long line ".repeat(100) + "\"], \"for\": \"" + ticket + "\"}")).join();
         } catch (CompletionException e) {
@@ -491,7 +491,7 @@ public final class GmProfileNamesGameTests {
     public static void aClaimThatFailsLatePassesTheLineOn(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Mojang mojang = new Mojang(h, true);
-        List<ua.zentix.almighty.rules.Rules.Taken> taken = new ArrayList<>();
+        List<ua.zentix.almighty.rules.LineClaims.Taken> taken = new ArrayList<>();
         var p = GmGameTests.player(h, "names-asker", UUID.randomUUID());
         List<String> rules = List.of("names-first", "names-second", "names-third");
         Runnable end = () -> {
@@ -608,7 +608,7 @@ public final class GmProfileNamesGameTests {
         Mojang mojang = new Mojang(h, true);
         mojang.silent = true;
         gm.policies().set(trusted);
-        String ticket = GmConfirmGameTests.ticket(h, gm, owner, "let my friends in");
+        String ticket = GmDecideGameTests.ticket(h, gm, owner, "let my friends in");
         var command = offThread(gm, AGENT, "command", "{\"commands\": [\"whitelist add known_i\"], \"for\": \"" + ticket + "\"}");
         var function = offThread(gm, AGENT, "function", "{\"lines\": [\"whitelist add known_j\"], \"for\": \"" + ticket + "\"}");
         Runnable end = () -> {

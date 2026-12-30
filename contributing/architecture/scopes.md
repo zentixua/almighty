@@ -37,8 +37,7 @@ paused, stopped or undone as a whole. Package `scope/`.
   GameTest keeps it in memory. A restart ends fences (their calls are gone), and revives a stopped root; rules and minds
   come back stamped (below).
 - **Stamping, one source per artifact**: the scope a call acts in is fixed when its journal change begins
-  (`GmServer`'s `Dispatch.Around.begin`: `Journal.begin(..., scope)`, `Change.scope`, the index entry's and change
-  file header's `scope`); whatever runs within the change joins it (`Scopes.here()`: the current change's scope, else
+  (`GmServer`'s `Dispatch.Around.begin`: `Journal.begin(..., scope)`, `Change.scope`, the index entry's `scope`); whatever runs within the change joins it (`Scopes.here()`: the current change's scope, else
   the caller's). So: a rule's creator carries `scope` (`Declarative.Creator.scope`, saved with the rule), a job
   (`Job.scope`, `Jobs.submit`), a bot (`Bot.scope`, at spawn) and a bot program (`Program.scope`), a prepared area
   (`Areas.Lease.scope`), a chat button (`ChatActions.Action.scope`), and a rule's fires record into a change in the

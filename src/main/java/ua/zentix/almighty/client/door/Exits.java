@@ -112,7 +112,8 @@ final class Exits {
     /** Calls that hand an argument to another thread. */
     private static final Pattern HAND = Pattern.compile("(java/util/concurrent|com/google/common/util/concurrent|io/netty/(util/concurrent|channel))/.*");
     private static final Pattern NET = Pattern.compile("(java|javax)/net/.*|io/netty/(bootstrap|resolver)/.*|com/mojang/authlib/.*");
-    private static final Pattern PROCESS = Pattern.compile("java/lang/Process.*|java/awt/Desktop");
+    /** The last one opens a link or a file with the computer's own program for it: so the game does from 26.3 on. */
+    private static final Pattern PROCESS = Pattern.compile("java/lang/Process.*|java/awt/Desktop|org/lwjgl/sdl/SDLMisc");
 
     private static final Map<String, String> KINDS = new ConcurrentHashMap<>();
     private static final Map<String, Boolean> INERTS = new ConcurrentHashMap<>();

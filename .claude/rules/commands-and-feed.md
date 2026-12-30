@@ -21,14 +21,15 @@ Details: [feed-and-chat.md](../../contributing/architecture/feed-and-chat.md); m
   source is who caused it (`Source.of(caller)`, `Source.player`, `Source.rule`), never a parameter.
 - `Streams.Reader.view` runs outside the streams' lock (only references are copied under it, `HOLD` at a time), once
   per examined event: still no permission-plugin lookups or waits in it; ask such things before the read
-  (`ApiStreams.reader` computes `observe.lines`, `observe.players` and the file reader first). A view returns a copy to
-  redact, never mutates the stored event. Never index events by `seq - first`: seq may have gaps.
+  (`ApiStreams.reader` computes `observe.lines`, `observe.players` and the file reader first). Every read parses its
+  events: a question asked on each call or join follows the stream and keeps the answer (`Streams.follow`, as
+  `feed/Joined` and `feed/Kept`), never `Streams.stream`. Never index events by `seq - first`: seq may have gaps.
 - Everyone is `to/@all`; `to/<name>` is always one player (even one named All). Classify an address with
   `Deliveries.personName`, never by string compare.
 - An addressed chat line is on two streams: `chat` (as everyone saw it, `addressed: true`) and `player/<p>` (as
   delivered, with agent and ticket). Count player lines on `player/`, never on everything.
 - `say` resolves every audience and renders and checks every text before the first line goes out: a refused delivery
-  sends none. Name lookups for offline players go through `GmServer.knownPlayer` (the newest `game/join`, else the name
+  sends none. Name lookups for offline players go through `GmServer.knownPlayer` (whoever joined last, `feed/Joined`, else the name
   cache when that player has `playerdata/<uuid>.dat`). On the server thread ask only `Mc.cachedProfile`: vanilla's own
   lookup asks Mojang for a name it does not hold (`Mc.findProfile`, other threads) and invents profiles for unknown names
   (offline mode, a name Mojang knows, 26.x GameTest's mock), and 1.21.1's GameTest server has none.

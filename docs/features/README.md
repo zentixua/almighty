@@ -17,5 +17,6 @@ settings and its limits. Start with game master mode, then read the pages for wh
 | [Scripts and rules](scripts-and-rules.md) | Groovy scripts and event rules: approval, budgets, automatic switch-off |
 | [Memory, notes and files](memory.md) | What the game master keeps in its files, who reads it, erasing it |
 | [Datapacks, resource packs and restarts](packs.md) | The game master's datapacks and resource packs, reloads, supervised restarts |
+| [Programs on players' clients](client-programs.md) | Windows, settings and lag measurements in the game of players with the client part: what they can and cannot do, stopping them |
 | [Voice](voice.md) | Players speaking to the game master: the ElevenLabs key, cost and limits |
 | [Other mods](compatibility.md) | What LuckPerms, claim mods, Immersive Aircraft and Sable add |

@@ -7,7 +7,7 @@ Letters are shaded like the cloud: lit top row, white body, a violet-grey unders
 """
 from pix import Layer
 from fonts import DISPLAY
-from final_mark import PAL, P, outline_outside
+from final_mark import PAL, outline_outside
 
 
 def _a():

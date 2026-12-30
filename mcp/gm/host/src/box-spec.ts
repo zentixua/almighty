@@ -1,4 +1,4 @@
-// What one mind's box holds (FINAL §3.2), as plain data: the host builds it (box.ts), the runner applies it
+// What one mind's box holds, as plain data: the host builds it (box.ts), the runner applies it
 // (box-run.ts). Pure functions only, so the boundary can be checked without starting a box.
 import fs from 'node:fs';
 import net from 'node:net';
@@ -34,8 +34,8 @@ export interface MindDirs {
   tmp: string;
 }
 
-export function mindDirs(stateDir: string, mind: string): MindDirs {
-  const root = path.join(stateDir, 'minds', mind);
+export function mindDirs(stateDir: string, folder: string): MindDirs {
+  const root = path.join(stateDir, 'minds', folder);
   return { root, work: path.join(root, 'work'), home: path.join(root, 'home'), claude: path.join(root, 'claude'),
     tmp: path.join(root, 'tmp') };
 }
@@ -118,7 +118,7 @@ export function socketDir(): string {
 export const PROGRAM_ROOTS = ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/libx32', '/libexec', '/etc', '/nix', '/gnu'];
 
 /**
- * A box reads only what it is given (VISION, Limits; game 07.12b D: workers listed other servers' uploaded backups
+ * A box reads only what it is given (VISION, Limits; workers listed other servers' uploaded backups
  * under `/srv`). The deny list holds `/` itself, and the program roots that exist are re-opened read-only: the sandbox
  * runtime expands a `/` deny into the root's children at each box start, skipping `/proc`, `/dev`, `/sys` and every
  * child an allowed path covers by where it lands (so `/bin -> usr/bin` stays, and a closed name never denies a program
@@ -166,7 +166,7 @@ export interface SpecInput {
   home?: string;
 }
 
-/** The boundary of FINAL §3.2: the host user's home, every server root the owner lists and every other mind are
+/** The box's boundary: the host user's home, every server root the owner lists and every other mind are
  * unreadable; the mind's own folders are the only writable ones; the relay is the only listed destination. */
 export function buildSpec(i: SpecInput): BoxSpec {
   const home = i.home ?? os.homedir();

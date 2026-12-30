@@ -40,6 +40,10 @@ import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.inRealTime;
 import static ua.zentix.almighty.gametest.GmGameTests.within;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.newest;
+import static ua.zentix.almighty.gametest.GmGameTests.count;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
  * "What was done to me" (feedback F7): the victim lists the changes that touched them, their things, their builds or
@@ -52,10 +56,6 @@ public final class GmRestoreGameTests {
     private GmRestoreGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     /** A mock player that keeps every chat and actionbar line the server sends them. */
     record Heard(ServerPlayer player, List<Component> lines) {
@@ -102,10 +102,6 @@ public final class GmRestoreGameTests {
         for (Heard p : ps) h.getLevel().getServer().getPlayerList().remove(p.player());
     }
 
-    private static long newest(GmServer gm) {
-        return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
-    }
-
     private static long command(GmServer gm, String ticket, String... commands) throws Exception {
         com.google.gson.JsonArray a = new com.google.gson.JsonArray();
         for (String c : commands) a.add(c);
@@ -115,18 +111,6 @@ public final class GmRestoreGameTests {
         JsonElement r = gm.dispatch().invoke(GM, "command", p).join();
         for (JsonElement e : r.getAsJsonArray()) check(e.getAsJsonObject().get("ok").getAsBoolean(), "the command ran: " + r);
         return newest(gm);
-    }
-
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
-        }
-        throw new GameTestAssertException("no /gm event");
     }
 
     private static void type(GameTestHelper h, ServerPlayer p, String command) {
@@ -139,14 +123,6 @@ public final class GmRestoreGameTests {
         } catch (Policy.Invalid e) {
             throw new GameTestAssertException("policy: " + e.getMessage());
         }
-    }
-
-    private static int count(ServerPlayer p, net.minecraft.world.item.Item item) {
-        int n = 0;
-        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
-            if (p.getInventory().getItem(i).is(item)) n += p.getInventory().getItem(i).getCount();
-        }
-        return n;
     }
 
     private static String xyz(BlockPos p) {

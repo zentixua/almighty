@@ -39,8 +39,9 @@ one-line menu with `[Ask]`. Each player may send `feed.gm_messages` (120) messag
 
 **Who:** every player.
 
-Stop everything the game master runs for you (its rules, jobs, bots and the minds opened for you); the minds working
-for you are interrupted. Nothing of it acts again until you write to the game master. Other players' games go on.
+Stop everything the game master runs for you (its rules, jobs, bots, programs on clients made at your request and the
+minds opened for you); the minds working for you are interrupted. Nothing of it acts again until you write to the game
+master. Other players' games go on.
 
 ### /gm undo
 

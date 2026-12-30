@@ -306,7 +306,7 @@ public final class Status {
                 continue;
             }
             // Never silence: a line no host took in time is told plainly.
-            Component words = GmMessages.get("almighty.status.waiting", GmMessages.language(p), name());
+            Component words = GmMessages.get("almighty.status.waiting", p, name());
             boolean chat = now - told.getOrDefault(e.getKey(), Long.MIN_VALUE / 2) >= TELL_EVERY_MS;
             if (chat) {
                 told.put(e.getKey(), now);
@@ -351,7 +351,7 @@ public final class Status {
     }
 
     private static Component label(String key, Job job, ServerPlayer p) {
-        return GmMessages.get(key, GmMessages.language(p), String.format(Locale.ROOT, "%d", (int) Math.floor(job.progress() * 100)));
+        return GmMessages.get(key, p, String.format(Locale.ROOT, "%d", (int) Math.floor(job.progress() * 100)));
     }
 
     /** A soft chime only this player hears: a question that waits for their answer, or their "Done" receipt. */

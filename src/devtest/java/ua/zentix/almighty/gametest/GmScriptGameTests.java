@@ -23,6 +23,7 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.rules.RuleSpec;
 import ua.zentix.almighty.rules.Rules;
 
 import java.io.IOException;
@@ -94,7 +95,7 @@ public final class GmScriptGameTests {
             JsonObject p = new JsonObject();
             p.addProperty("name", name);
             try {
-                gm.rules().remove(new Args(p));
+                gm.rules().remove(new Args(p), c -> true);
             } catch (RpcException e) {
                 // Already removed (limit), or never added.
             }
@@ -667,11 +668,11 @@ public final class GmScriptGameTests {
             p.addProperty("name", "gm-test-kept");
             p.addProperty("persist", true);
             p.add("then", com.google.gson.JsonParser.parseString("[" + Gt.EMIT + "]"));
-            rules.add(Rules.parse(new Args(p)));
+            rules.add(RuleSpec.parse(new Args(p)));
             check(read(store).contains("gm-test-lost") && read(store).contains("gm-test-kept"), "after save: " + read(store));
             JsonObject r = new JsonObject();
             r.addProperty("name", "gm-test-lost");
-            rules.remove(new Args(r));
+            rules.remove(new Args(r), c -> true);
             check(!read(store).contains("gm-test-lost") && rules.describe().size() == 1, "removed: " + read(store));
 
             Files.writeString(broken, "{\"rules\": [");

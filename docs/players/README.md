@@ -53,7 +53,8 @@ runs without your answer. On 26.x a dialog with the same choice opens too, and `
 
 - **`[Undo]`** in a receipt ("Done for you: … [Undo]") takes back what that request changed. `/gm undo` takes back your
   latest change. What others built over it since stays.
-- **`/gm stop`** stops everything the game master runs for you: its jobs, rules, bots and the minds working for you.
+- **`/gm stop`** stops everything the game master runs for you: its jobs, rules, bots, programs on clients made at your
+  request and the minds working for you.
   Nothing of it acts again until you write to it. Other players' games go on.
 - **`/gm restore`** lists what was done to you in the last 24 hours, at anyone's request: items given to you or taken
   from you, blocks in your claim or your builds, creatures summoned next to you. `[Restore]` puts your part back;
@@ -81,12 +82,20 @@ The game master can bring in bots: players it controls. They are marked `[bot]` 
 and in chat, unless the server uses another marker. If the server owner lets the game master hide the marker, you
 are told when you join.
 
+## Programs in your game
+
+With the Almighty jar on your client, the game master can run small programs in your game: a window, a panel, a changed
+setting, a search for what makes your game lag. They reach the game, not your computer, and nobody asks you before one
+starts. While one is kept running, the pause menu has a button **Programs: \<number>**: stop one there, or turn off
+**Programs from servers** for good. More: [Programs on players' clients](../features/client-programs.md).
+
 ## What it reads and where it goes
 
 On your first join the server tells you what the game master reads: public chat, and what is meant for it (`/gm`, its
 name in chat, your next lines after it talks to you, all your chat while you are alone online). It can also see the
-world, players' names, positions and inventories, and commands players type. Private messages between players
-(`/msg`, `/tell`, `/w`, `/teammsg`) never reach it, and neither does a password you type in a command such as `/login`.
+world, players' names, positions and inventories, and commands players type. Private messages between players (`/msg`,
+`/tell`, `/w`, `/teammsg`) do not reach it from the server, and neither does a password you type in a command such as
+`/login`. [A program in your game](../features/client-programs.md#what-it-cannot-do) can read both.
 
 What it reads goes to the AI model the server owner uses, and from there to that model's provider. With voice, your
 speech goes to ElevenLabs on the owner's account. The game master may keep notes about you on the server (what you

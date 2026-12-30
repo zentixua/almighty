@@ -20,7 +20,7 @@ class OwnersLineTest {
     private static final Tickets.Ticket OWNER = new Tickets.Ticket("t1", UUID.randomUUID(), "Owner", "gm", 1, 0, true);
 
     private static Gate.Rights rights(Tickets.Ticket t, List<Gate.Rights> with) {
-        return new Gate.Rights("gm", Role.OWNER, Role.OWNER, t, null, with);
+        return new Gate.Rights("gm", Role.OWNER, Role.OWNER, t, null, with, null);
     }
 
     @Test

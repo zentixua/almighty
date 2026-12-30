@@ -43,6 +43,8 @@ import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.xyz;
 
 /**
  * #693: work a person asked for goes on while they are away, from where they left and with exactly their rights; what means
@@ -55,18 +57,10 @@ public final class GmAwayGameTests {
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
 
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
     private static void leave(GameTestHelper h, ServerPlayer p) {
         // Null: a test that failed before this player came back still cleans up.
         if (p != null) h.getLevel().getServer().getPlayerList().remove(p);
         Nodes.refresh(h.getLevel().getServer());
-    }
-
-    private static String xyz(BlockPos p) {
-        return p.getX() + " " + p.getY() + " " + p.getZ();
     }
 
     /**

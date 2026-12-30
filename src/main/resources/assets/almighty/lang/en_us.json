@@ -374,5 +374,12 @@
   "almighty.stop.countdown": "The server stops in %s s.",
   "almighty.stop.now": "The server is stopping now.",
   "almighty.restart.countdown": "The server restarts in %s s.",
-  "almighty.restart.now": "The server is restarting now; it is back in a minute or two."
+  "almighty.restart.now": "The server is restarting now; it is back in a minute or two.",
+  "almighty.programs.title": "Programs of this server",
+  "almighty.programs.button": "Programs: %s",
+  "almighty.programs.allow": "Programs from servers",
+  "almighty.programs.stop": "Stop: %s",
+  "almighty.configuration.programs": "Programs",
+  "almighty.configuration.from_servers": "Programs from servers",
+  "almighty.configuration.from_servers.tooltip": "A server's game master may run programs in your game: windows, effects, help with settings. They reach the game alone, not your computer, and end when you leave."
 }

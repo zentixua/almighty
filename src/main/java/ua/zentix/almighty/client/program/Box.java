@@ -80,6 +80,7 @@ public final class Box {
     private final LinkedBlockingQueue<Ask> asks = new LinkedBlockingQueue<>();
     private final LinkedBlockingQueue<JsonObject> answers = new LinkedBlockingQueue<>();
     private volatile String ended;
+    private static Box active;
 
     // The program's clock: computed this turn, and since when it computes now (0: it waits).
     private volatile long computed, since;
@@ -145,6 +146,23 @@ public final class Box {
         return ended;
     }
 
+    /** The program whose call the game answers right now, or null. On the client thread. */
+    static Box active() {
+        return active;
+    }
+
+    /** Does what the program asked for later (a task it left in the game's queue) as its call: a window that opens is the program's. */
+    public void as(Runnable work) {
+        if (ended != null) return;
+        Box before = active;
+        active = this;
+        try {
+            work.run();
+        } finally {
+            active = before;
+        }
+    }
+
     /** Its first lines have run: it waits for events, or ended without an error ({@link #result}). */
     boolean running() {
         return running && ended == null;
@@ -176,9 +194,14 @@ public final class Box {
         if (ended == null) queue.add(new Object[]{"data", patch});
     }
 
-    /** Whether it waits for an event now, its rest over: it rests as long as its last turn took, so it never holds more than half a core. */
-    boolean idle() {
-        return ended == null && waiting != null && waiting.what == What.NEXT && queue.isEmpty() && System.nanoTime() >= rested;
+    /** Whether it waits for an event and none is on its way. */
+    boolean waits() {
+        return ended == null && waiting != null && waiting.what == What.NEXT && queue.isEmpty();
+    }
+
+    /** Whether to raise what comes with every frame: it waits, and has rested as long as its last turn took, so it never holds more than half a core. */
+    boolean rested() {
+        return waits() && System.nanoTime() >= rested;
     }
 
     /** Ends the program and puts back what it changed. On the client thread. */
@@ -301,7 +324,13 @@ public final class Box {
                     if (p == null) throw new IllegalArgumentException("no part " + a.text);
                     List<Object> args = new ArrayList<>(a.args.size());
                     for (JsonElement x : a.args) args.add(decode(x));
-                    o.add("v", encode(p.call(a.op, args), 0));
+                    Box before = active;
+                    active = this;
+                    try {
+                        o.add("v", encode(p.call(a.op, args), 0));
+                    } finally {
+                        active = before;
+                    }
                 }
                 default -> throw new IllegalArgumentException("unexpected " + a.what);
             }

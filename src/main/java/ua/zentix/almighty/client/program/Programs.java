@@ -147,7 +147,7 @@ public final class Programs {
 
     /** On joining a server: the engine starts beside the game, so the first program finds it warm. */
     public static void warm() {
-        if (allowed()) Box.warm();
+        if (allowed()) Box.warm(BoxParts.SCRIPTS);
     }
 
     /** The names of the kept programs, for the player's list. */

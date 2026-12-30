@@ -1,0 +1,248 @@
+/*
+ * This file is part of ApricityUI (https://github.com/Tower-of-Sighs/AUI), copyright Tower of Sighs, LGPL-2.1.
+ *
+ * Modified for Almighty, 2026-12-30: relocated, cut and changed by scripts/sync_apricity.py from upstream commit
+ * dc84ad0f444d7b9cde682037f4bdef70d56b260b.
+ */
+package ua.zentix.almighty.web.platform;
+
+import com.mojang.blaze3d.pipeline.BlendFunction;
+import com.mojang.blaze3d.pipeline.ColorTargetState;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.platform.DestFactor;
+import com.mojang.blaze3d.platform.SourceFactor;
+import com.mojang.blaze3d.shaders.UniformType;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
+
+import java.util.Optional;
+
+/**
+ * Builds the custom {@link RenderPipeline}s that replace the old filter
+ * {@code ShaderInstance}s (1.21.2 removed {@code ShaderInstance} in favour of
+ * code-defined pipelines; 1.21.5 removed the shader JSONs, so the GLSL files
+ * under {@code assets/apricityui/shaders/core/} are referenced directly).
+ *
+ * <p>The composite samples the rendered and pre-blurred sources, applies the
+ * color, opacity, shadow, and clip operations, and receives its std140
+ * {@code FilterParams} block from {@link RenderService}. Blur itself is split
+ * into horizontal and vertical passes to keep the per-pixel work bounded.</p>
+ */
+public final class PipelineRegistry {
+    private static volatile RenderPipeline filterPipeline;
+    private static volatile RenderPipeline filterBlurPipeline;
+    private static volatile RenderPipeline filterBlendPipeline;
+    private static volatile RenderPipeline filterCopyPipeline;
+    private static volatile RenderPipeline filterMaskPipeline;
+    private static volatile RenderPipeline filterMaskLumPipeline;
+    private static volatile RenderPipeline filterMaskIntersectPipeline;
+    private static volatile RenderPipeline filterMaskSubtractPipeline;
+    private static volatile RenderPipeline filterMaskExcludePipeline;
+
+    /**
+     * Registers the pipelines for precompilation at client startup.
+     */
+    public static void registerPipelines(java.util.function.Consumer<RenderPipeline> to) {
+        to.accept(getFilter());
+        to.accept(getFilterBlur());
+        to.accept(getFilterBlend());
+        to.accept(getFilterCopy());
+        to.accept(getFilterMask());
+        to.accept(getFilterMaskLum());
+        to.accept(getFilterMaskIntersect());
+        to.accept(getFilterMaskSubtract());
+        to.accept(getFilterMaskExclude());
+    }
+
+    public static RenderPipeline getFilter() {
+        RenderPipeline p = filterPipeline;
+        if (p == null) {
+            p = buildFilter(false);
+            filterPipeline = p;
+        }
+        return p;
+    }
+
+    public static RenderPipeline getFilterBlur() {
+        RenderPipeline p = filterBlurPipeline;
+        if (p == null) {
+            p = buildFilter(true);
+            filterBlurPipeline = p;
+        }
+        return p;
+    }
+
+    /**
+     * CSS blend pass: Sampler0 is the source layer, Sampler1 the backdrop.
+     */
+    public static RenderPipeline getFilterBlend() {
+        RenderPipeline p = filterBlendPipeline;
+        if (p == null) {
+            p = buildBlend();
+            filterBlendPipeline = p;
+        }
+        return p;
+    }
+
+    /**
+     * Copies a texture region without filtering, blending, or alpha
+     * conversion. This is used for backdrop snapshots before a filter pass.
+     */
+    public static RenderPipeline getFilterCopy() {
+        RenderPipeline p = filterCopyPipeline;
+        if (p == null) {
+            p = buildCopy();
+            filterCopyPipeline = p;
+        }
+        return p;
+    }
+
+    private static RenderPipeline buildFilter(boolean blur) {
+        Identifier shader = Identifier.fromNamespaceAndPath("almighty", "core/" + (blur ? "filter_blur" : "filter"));
+        RenderPipeline.Builder builder = RenderPipeline.builder(RenderPipelines.MATRICES_PROJECTION_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath("almighty",
+                        "pipeline/" + (blur ? "filter_blur" : "filter")))
+                .withVertexShader(shader)
+                .withFragmentShader(shader)
+                .withSampler("Sampler0")
+                .withUniform("FilterParams", UniformType.UNIFORM_BUFFER);
+        if (!blur) builder.withSampler("Sampler1");
+        return builder
+                .withVertexFormat(DefaultVertexFormat.POSITION_TEX, VertexFormat.Mode.QUADS)
+                .withDepthStencilState(Optional.empty())
+                .withColorTargetState(new ColorTargetState(
+                        blur ? Optional.empty() : Optional.of(BlendFunction.TRANSLUCENT),
+                        ColorTargetState.WRITE_ALL))
+                .withCull(false)
+                .build();
+    }
+
+    private static RenderPipeline buildBlend() {
+        Identifier shader = Identifier.fromNamespaceAndPath("almighty", "core/filter_blend");
+        return RenderPipeline.builder(RenderPipelines.MATRICES_PROJECTION_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath("almighty", "pipeline/filter_blend"))
+                .withVertexShader(shader)
+                .withFragmentShader(shader)
+                .withSampler("Sampler0")
+                .withSampler("Sampler1")
+                .withUniform("FilterParams", UniformType.UNIFORM_BUFFER)
+                .withVertexFormat(DefaultVertexFormat.POSITION_TEX, VertexFormat.Mode.QUADS)
+                .withDepthStencilState(Optional.empty())
+                // The fragment shader writes the premultiplied source-over
+                // result directly; applying a second blend would double the
+                // alpha factors and break transparent layers.
+                .withColorTargetState(new ColorTargetState(Optional.empty(), ColorTargetState.WRITE_ALL))
+                .withCull(false)
+                .build();
+    }
+
+    private static RenderPipeline buildCopy() {
+        Identifier shader = Identifier.fromNamespaceAndPath("almighty", "core/filter_copy");
+        return RenderPipeline.builder(RenderPipelines.MATRICES_PROJECTION_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath("almighty", "pipeline/filter_copy"))
+                .withVertexShader(shader)
+                .withFragmentShader(shader)
+                .withSampler("Sampler0")
+                .withVertexFormat(DefaultVertexFormat.POSITION_TEX, VertexFormat.Mode.QUADS)
+                .withDepthStencilState(Optional.empty())
+                .withColorTargetState(new ColorTargetState(Optional.empty(), ColorTargetState.WRITE_ALL))
+                .withCull(false)
+                .build();
+    }
+
+    public static RenderPipeline getFilterMask() {
+        RenderPipeline p = filterMaskPipeline;
+        if (p == null) {
+            p = buildMask();
+            filterMaskPipeline = p;
+        }
+        return p;
+    }
+
+    private static RenderPipeline buildMask() {
+        Identifier shader = Identifier.fromNamespaceAndPath("almighty", "core/filter_mask");
+        return RenderPipeline.builder(RenderPipelines.MATRICES_PROJECTION_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath("almighty", "pipeline/filter_mask"))
+                .withVertexShader(shader)
+                .withFragmentShader(shader)
+                .withSampler("Sampler0")
+                .withVertexFormat(DefaultVertexFormat.POSITION_TEX, VertexFormat.Mode.QUADS)
+                .withDepthStencilState(Optional.empty())
+                .withColorTargetState(new ColorTargetState(
+                        Optional.of(new BlendFunction(SourceFactor.ZERO, DestFactor.SRC_ALPHA)),
+                        ColorTargetState.WRITE_ALL))
+                .withCull(false)
+                .build();
+    }
+
+    public static RenderPipeline getFilterMaskLum() {
+        RenderPipeline p = filterMaskLumPipeline;
+        if (p == null) {
+            p = buildMaskLum();
+            filterMaskLumPipeline = p;
+        }
+        return p;
+    }
+
+    private static RenderPipeline buildMaskLum() {
+        Identifier shader = Identifier.fromNamespaceAndPath("almighty", "core/filter_mask_lum");
+        return RenderPipeline.builder(RenderPipelines.MATRICES_PROJECTION_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath("almighty", "pipeline/filter_mask_lum"))
+                .withVertexShader(shader)
+                .withFragmentShader(shader)
+                .withSampler("Sampler0")
+                .withVertexFormat(DefaultVertexFormat.POSITION_TEX, VertexFormat.Mode.QUADS)
+                .withDepthStencilState(Optional.empty())
+                .withColorTargetState(new ColorTargetState(
+                        Optional.of(new BlendFunction(SourceFactor.ZERO, DestFactor.SRC_ALPHA)),
+                        ColorTargetState.WRITE_ALL))
+                .withCull(false)
+                .build();
+    }
+
+    public static RenderPipeline getFilterMaskIntersect() {
+        RenderPipeline p = filterMaskIntersectPipeline;
+        if (p == null) {
+            p = buildMaskMerge("filter_mask_intersect",
+                    new BlendFunction(SourceFactor.DST_ALPHA, DestFactor.ZERO));
+            filterMaskIntersectPipeline = p;
+        }
+        return p;
+    }
+
+    public static RenderPipeline getFilterMaskSubtract() {
+        RenderPipeline p = filterMaskSubtractPipeline;
+        if (p == null) {
+            p = buildMaskMerge("filter_mask_subtract",
+                    new BlendFunction(SourceFactor.ONE_MINUS_DST_ALPHA, DestFactor.ZERO));
+            filterMaskSubtractPipeline = p;
+        }
+        return p;
+    }
+
+    public static RenderPipeline getFilterMaskExclude() {
+        RenderPipeline p = filterMaskExcludePipeline;
+        if (p == null) {
+            p = buildMaskMerge("filter_mask_exclude",
+                    new BlendFunction(SourceFactor.ONE_MINUS_DST_ALPHA, DestFactor.ONE_MINUS_SRC_ALPHA));
+            filterMaskExcludePipeline = p;
+        }
+        return p;
+    }
+
+    private static RenderPipeline buildMaskMerge(String name, BlendFunction blend) {
+        Identifier shader = Identifier.fromNamespaceAndPath("almighty", "core/filter_copy");
+        return RenderPipeline.builder(RenderPipelines.MATRICES_PROJECTION_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath("almighty", "pipeline/" + name))
+                .withVertexShader(shader)
+                .withFragmentShader(shader)
+                .withSampler("Sampler0")
+                .withVertexFormat(DefaultVertexFormat.POSITION_TEX, VertexFormat.Mode.QUADS)
+                .withDepthStencilState(Optional.empty())
+                .withColorTargetState(new ColorTargetState(Optional.of(blend), ColorTargetState.WRITE_ALL))
+                .withCull(false)
+                .build();
+    }
+}

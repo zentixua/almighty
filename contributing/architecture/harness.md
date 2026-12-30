@@ -34,7 +34,8 @@ runtime's proxy outside it. The only listed destination is the mind's relay (`re
 origin-form targets only, each path with its own methods (`/mcp`, `/rpc` to the bridge with the mind's token;
 `/v1/messages`, `count_tokens`, `/v1/models` to the model API with the host's credential), no body on bodyless
 methods, no upstream connection reuse, and a per-relay random key the box sends in place of every credential (no
-other local process can use the relay). The relay meters every model response's `usage` (JSON or SSE, a cut stream
+other local process can use the relay), under the name of the owner's own (`ModelAuth.mode`), so that Claude Code knows a subscription
+from a key: its cache time, its limits with their reset. The relay meters every model response's `usage` (JSON or SSE, a cut stream
 too) at the rates Claude Code's own results report per model (`meter.ts`, no price table); that is a boxed mind's
 spend, and model calls get 429 while `budget_usd_per_hour` is spent. With `web` the runtime's ask callback allows any
 public host or `[workspace] domains` (`*.x` covers `x`; `api.anthropic.com`, WebFetch's preflight, stays allowed in
@@ -93,8 +94,11 @@ Restart: `host.minds` again (the mod redelivers unacked deliveries with their ef
 note naming the background tasks the restart ended; a dead process is resumed with backoff (`host.limit failed` after
 three); a session Claude Code cannot resume starts fresh. `max_live` parks the least recently used idle mind (no turn,
 no task), else the new one waits (`host.limit limit`); `budget_usd_per_hour` over a sliding hour kept in the state
-file holds new turns and stops background tasks (`host.limit budget`); a provider rate limit holds new turns
-(`host.limit model_limit`). Auth is Claude Code's own (API key, `setup-token`, `claude auth login`); boxes need a
+file holds new turns and stops background tasks (`host.limit budget`); a provider rate limit or overload holds new turns from
+Claude Code's first retry (`api_retry`) until the reset it names, else `model_limit_pause_s` or the next answered turn
+(`host.limit model_limit`); a refused account is `host.limit failed` at once. Sonnet stands in for an overloaded or missing model
+(`fallbackModel`). A new model, effort or token goes into the running session (`Mind.apply`), and after a bridge gap it gets a
+new connection (`Mind.reconnect`); once no call to the bridge runs; only a new brief, base or powers, or a model after Sonnet (the stand-in is chosen at the start), restart it. Auth is Claude Code's own (API key, `setup-token`, `claude auth login`); boxes need a
 credential in the host's environment for the relays to add (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `CLAUDE_CODE_OAUTH_TOKEN` from `setup-token`): a bare `claude auth login` or a cloud provider cannot be relayed, and boxes
 are then off. An optional local

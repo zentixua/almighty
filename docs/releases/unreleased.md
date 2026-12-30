@@ -7,6 +7,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 - The GM host acks a line exactly when the game master has read it, and a request ends as soon as the work for it does,
   also after a restart of the host. Long work of a helper stays cheaper, as its conversation is shortened by itself.
+- The GM host tells people at the first refusal that the model provider is overloaded, limited or refuses the account, and
+  Sonnet answers while the game master's own model is overloaded. A new model or effort works at once, and a server
+  restart no longer restarts the game master's conversations. With a subscription, boxed minds use its one-hour cache
+  and know when its limit resets; Claude Code's own model settings reach boxes too
+  ([Models](../reference/gm-host.md#models)).
 - **A script can be a file.** The game master writes a script once and runs it by its path (`script {path, version,
   args}`) with other values each time, instead of sending the whole text again. A file somebody changed since that version
   does not run. The audit names the file and its version.

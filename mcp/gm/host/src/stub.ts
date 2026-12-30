@@ -243,6 +243,14 @@ export class StubQuery {
     if (gone.length && !tasks.length && !this.turn) this.works(false);
   }
 
+  /** The last background task ends and wakes a turn, which no message starts; the session never rests between. */
+  wakes() {
+    this.turn = true;
+    this.turnNo++;
+    this.setTasks([]);
+    this.emit({ type: 'assistant', session_id: this.sessionId, message: { content: [] }, parent_tool_use_id: null });
+  }
+
   rateLimited(resetsAt?: number) {
     this.emit({ type: 'rate_limit_event', session_id: this.sessionId, rate_limit_info: { status: 'rejected', resetsAt } });
   }
@@ -268,6 +276,16 @@ export class StubQuery {
     this.stopped.push(id);
     this.setTasks(this.tasks.filter(t => t.task_id !== id), 'stopped');
   }
+  /** What the host changed in the running session (`setModel`, `applyFlagSettings`, `setMcpServers`, `reconnectMcpServer`). */
+  readonly live: [string, unknown][] = [];
+  private async change(what: string, value: unknown) {
+    if (this.ctl.refuseLive) throw new Error('refused');
+    this.live.push([what, value]);
+  }
+  setModel(model?: string) { return this.change('model', model); }
+  applyFlagSettings(settings: unknown) { return this.change('settings', settings); }
+  async setMcpServers(servers: unknown) { await this.change('servers', servers); return { added: [], removed: [], errors: this.ctl.mcpErrors }; }
+  reconnectMcpServer(name: string) { return this.change('reconnect', name); }
   close() { this.closed = true; this.out.end(); }
 
   async *[Symbol.asyncIterator]() {
@@ -290,6 +308,10 @@ export class StubClaude {
   hangControl = false;
   /** interrupt() answers at once but the turn goes on (it ends at the next finish()). */
   lateInterrupt = false;
+  /** Claude Code refuses every change to a running session. */
+  refuseLive = false;
+  /** What `setMcpServers` answers as `errors`: a failed connection is no exception. */
+  mcpErrors: Record<string, string> = {};
   costPerTurn = 0.01;
   /** What a turn does before it ends (none: it ends after 5 ms, having done nothing). */
   turn?: TurnFn;

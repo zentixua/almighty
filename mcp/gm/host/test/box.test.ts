@@ -16,7 +16,7 @@ import { allowedBy, buildSpec, CLOSED_ROOT, closedCanary, hostTmp, mindDirs, pro
 import { defaults } from '../src/config.js';
 import { Meter, weight } from '../src/meter.js';
 import { waitFor } from './fakes.js';
-import { modelAuth, Relay, resetAt, type Usage } from '../src/relay.js';
+import { modelAuth, Relay, type Usage } from '../src/relay.js';
 
 /** The box is Linux's; elsewhere the host never builds one (box.ts, probe), so what draws its boundary has no meaning. */
 const BOX = { skip: process.platform === 'win32' && 'no boxes on Windows: their paths are POSIX paths' };
@@ -56,7 +56,7 @@ test('a box\'s environment holds no host secret: the relay\'s key, the relay, it
   process.env.ALMIGHTY_TOKEN = 'host-secret';
   process.env.ANTHROPIC_API_KEY = 'real-key';
   const d = mindDirs('/state', 'alex');
-  const env = boxEnv(d, 4100, 'box-key', { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', ANTHROPIC_API_KEY: 'real-key', GH_TOKEN: 'x', HOME: '/home/mc' });
+  const env = boxEnv(d, 4100, 'box-key', 'ANTHROPIC_API_KEY', { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', ANTHROPIC_API_KEY: 'real-key', GH_TOKEN: 'x', HOME: '/home/mc' });
   delete process.env.ALMIGHTY_TOKEN;
   delete process.env.ANTHROPIC_API_KEY;
   assert.equal(env.ANTHROPIC_API_KEY, 'box-key');
@@ -72,17 +72,21 @@ test('a box\'s environment holds no host secret: the relay\'s key, the relay, it
   assert.ok(!Object.values(env).includes('host-secret') && !Object.values(env).includes('real-key'));
 });
 
-test('a box gets the owner\'s model pins (Claude Code\'s own settings), nothing else of the host\'s', () => {
+test('a box gets the owner\'s settings for models, and nothing that may hold a secret; nothing else of the host\'s', () => {
   const set = { ANTHROPIC_MODEL: 'opus', ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-5', ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-5-5',
-    CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', ANTHROPIC_MODEL_KEY: 'not-a-pin' };
+    CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_PROMPT_CACHE_TTL: '1h', ANTHROPIC_MODEL_KEY: 'not-a-pin', ANTHROPIC_CUSTOM_HEADERS: 'X-Key: s',
+    CLAUDE_CODE_EXTRA_BODY: '{}' };
   Object.assign(process.env, set);
-  const env = boxEnv(mindDirs('/state', 'alex'), 4100, 'box-key', {});
+  const env = boxEnv(mindDirs('/state', 'alex'), 4100, 'box-key', 'CLAUDE_CODE_OAUTH_TOKEN', {});
   for (const k of Object.keys(set)) delete process.env[k];
   assert.equal(env.ANTHROPIC_MODEL, 'opus');
   assert.equal(env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'claude-opus-5-5');
   assert.equal(env.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'claude-haiku-5-5');
   assert.equal(env.CLAUDE_CODE_SUBAGENT_MODEL, 'sonnet');
-  assert.equal(env.ANTHROPIC_MODEL_KEY, undefined);
+  assert.equal(env.CLAUDE_CODE_PROMPT_CACHE_TTL, '1h');
+  for (const k of ['ANTHROPIC_MODEL_KEY', 'ANTHROPIC_CUSTOM_HEADERS', 'CLAUDE_CODE_EXTRA_BODY']) assert.equal(env[k], undefined, k);
+  assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, 'box-key', 'the relay\'s key, under the name of the owner\'s credential');
+  assert.equal(env.ANTHROPIC_API_KEY, undefined);
 });
 
 test('a box reads only what it is given: / is closed, the program roots re-opened (VISION, Limits); the probe looks into a closed folder', () => {
@@ -132,7 +136,8 @@ test('the relay adds the mind\'s token to /mcp and /rpc and the host\'s credenti
   await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
   const upUrl = `http://127.0.0.1:${(up.address() as AddressInfo).port}`;
   let token = 'tok-1';
-  const relay = await new Relay({ bridgeUrl: upUrl, token: () => token, auth: modelAuth({ CLAUDE_CODE_OAUTH_TOKEN: 'oauth-secret', ANTHROPIC_BASE_URL: `${upUrl}/` })! }).start();
+  const relay = await new Relay({ bridgeUrl: upUrl, token: () => token, auth: modelAuth({ CLAUDE_CODE_OAUTH_TOKEN: 'oauth-secret', ANTHROPIC_BASE_URL: `${upUrl}/`,
+    ANTHROPIC_CUSTOM_HEADERS: 'X-Tenant: craft\nno colon here\nnocolon\nbad name: x\nHost: elsewhere\nanthropic-beta: mine-1\nX-Gate: a:b' })! }).start();
   const call = async (p: string, headers: Record<string, string>) => {
     const r = await fetch(`http://127.0.0.1:${relay.port}${p}`, { method: 'POST', headers, body: '{"x":1}' });
     return r.text();
@@ -149,46 +154,16 @@ test('the relay adds the mind\'s token to /mcp and /rpc and the host\'s credenti
   assert.equal(seen[2].url, '/v1/messages?beta=true');
   assert.equal(seen[2].headers.authorization, 'Bearer oauth-secret');
   assert.equal(seen[2].headers['x-api-key'], undefined, 'the box\'s key is dropped');
-  assert.equal(seen[2].headers['anthropic-beta'], 'a-1,oauth-2025-04-20');
+  assert.equal(seen[2].headers['anthropic-beta'], 'a-1', 'as Claude Code sent it');
+  assert.deepEqual([seen[2].headers['x-tenant'], seen[2].headers['x-gate']], ['craft', 'a:b'], 'the owner\'s own headers are added outside the box');
+  assert.equal(seen[2].headers.host, new URL(upUrl).host);
+  assert.deepEqual(Object.keys(modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_CUSTOM_HEADERS: 'no colon here\nnocolon\nbad name: x\nX-A: b' })!.own), ['x-a'], 'a line that is no header is skipped');
+  assert.equal(seen[0].headers['x-tenant'], undefined, 'to the model only');
   await relay.close();
   up.close();
   assert.equal(modelAuth({ CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_API_KEY: 'k' }), undefined, 'a cloud provider cannot be relayed');
   assert.equal(modelAuth({}), undefined, 'only a login: nothing to inject');
   assert.deepEqual(modelAuth({ ANTHROPIC_API_KEY: 'k' })!.headers, { 'x-api-key': 'k' });
-});
-
-test('a provider\'s 429 through the relay tells the host when the limit lifts (game 08.12: a boxed mind retried every 30 s for hours)', async () => {
-  const reset = Math.floor(Date.now() / 1000) + 14 * 3600;
-  const up = http.createServer((q, r) => {
-    if (q.url === '/mcp') { r.writeHead(429, { 'retry-after': '5' }); return r.end('busy bridge'); }
-    r.writeHead(429, { 'anthropic-ratelimit-unified-status': 'rejected', 'anthropic-ratelimit-unified-reset': String(reset) });
-    r.end('{"type":"error","error":{"type":"rate_limit_error"}}');
-  });
-  await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
-  const upUrl = `http://127.0.0.1:${(up.address() as AddressInfo).port}`;
-  const told: (number | undefined)[] = [];
-  const relay = await new Relay({ bridgeUrl: upUrl, token: () => 't', auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: upUrl })!,
-    limited: u => told.push(u) }).start();
-  const r = await fetch(`http://127.0.0.1:${relay.port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': relay.key }, body: '{}' });
-  assert.equal(r.status, 429, 'the refusal still reaches the box as it was');
-  await r.text();
-  assert.deepEqual(told, [reset * 1000]);
-  const b = await fetch(`http://127.0.0.1:${relay.port}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${relay.key}` }, body: '{}' });
-  await b.text();
-  assert.equal(told.length, 1, 'the bridge\'s own 429 is not the model provider\'s');
-  await relay.close();
-  up.close();
-});
-
-test('resetAt reads the provider\'s reset or retry-after, the later of the two, never a past time', () => {
-  const now = 1_800_000_000_000;
-  assert.equal(resetAt({ 'anthropic-ratelimit-unified-reset': String(now / 1000 + 60) }, now), now + 60_000);
-  assert.equal(resetAt({ 'retry-after': '30' }, now), now + 30_000);
-  assert.equal(resetAt({ 'retry-after': new Date(now + 90_000).toUTCString() }, now), now + 90_000);
-  assert.equal(resetAt({ 'anthropic-ratelimit-unified-reset': String(now / 1000 + 60), 'retry-after': '600' }, now), now + 600_000);
-  assert.equal(resetAt({ 'anthropic-ratelimit-unified-reset': String(now / 1000 - 5) }, now), undefined, 'already past');
-  assert.equal(resetAt({ 'retry-after': 'soon' }, now), undefined);
-  assert.equal(resetAt({}, now), undefined);
 });
 
 /** One raw request through the relay: the request line as given (absolute-form included). */
@@ -228,6 +203,8 @@ test('the relay sends nothing elsewhere: absolute or // targets, other paths, no
   assert.equal(conns, 2);
   allow = false;
   assert.equal(await raw(relay.port, '/v1/models', key), 429, 'the hourly budget is spent');
+  const spent = await fetch(`http://127.0.0.1:${relay.port}/v1/messages`, { method: 'POST', headers: key, body: '{}' });
+  assert.equal(spent.headers.get('x-should-retry'), 'false', 'Claude Code does not try again for minutes');
   assert.equal(await raw(relay.port, '/mcp', key), 200, 'the bridge stays reachable');
   await relay.close();
   up.close();
@@ -242,7 +219,7 @@ test('the relay meters every model response from the box (JSON and stream), pric
       r.end('event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":20}}\n\n');
     } else {
       r.writeHead(200, { 'content-type': 'application/json' });
-      r.end('{"model":"m-2","usage":{"input_tokens":10,"output_tokens":2,"cache_creation_input_tokens":8}}');
+      r.end('{"model":"m-2","usage":{"input_tokens":10,"output_tokens":2,"cache_creation_input_tokens":8,"cache_creation":{"ephemeral_1h_input_tokens":4}}}');
     }
   });
   await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
@@ -254,7 +231,7 @@ test('the relay meters every model response from the box (JSON and stream), pric
   await new Promise(r => setTimeout(r, 50));
   assert.deepEqual(got, [
     ['m-1', { input: 100, output: 20, cacheWrite: 0, cacheRead: 1000 }],
-    ['m-2', { input: 10, output: 2, cacheWrite: 8, cacheRead: 0 }],
+    ['m-2', { input: 10, output: 2, cacheWrite: 8, cacheWrite1h: 4, cacheRead: 0 }],
   ]);
   await relay.close();
   up.close();

@@ -20,6 +20,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code status}, never silent.
  */
 class JournalBoundsTest {
+    /** The folder goes with the test: nothing may still be written there. */
+    @org.junit.jupiter.api.AfterEach
+    void written(@TempDir Path dir) {
+        new JournalStore(dir).written().join();
+    }
+
     private static final long DAY = 86_400_000L;
 
     /** Two thousand small rule-minute changes (twice the old cap of 1000) are all kept within the byte bound. */

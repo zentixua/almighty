@@ -40,6 +40,19 @@ public final class GmJournalGameTests {
         if (!ok) throw new GameTestAssertException(what);
     }
 
+    /** The server's journal as the next start finds it, had the server died now: opened on a copy, since opening clears the folder. */
+    static Journal reopened(GmServer gm) {
+        gm.journal().written();
+        try (var files = java.nio.file.Files.newDirectoryStream(gm.server().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+                .resolve("almighty").resolve("changes"), "*.*")) {
+            java.nio.file.Path copy = java.nio.file.Files.createTempDirectory("almighty-journal-reopened");
+            for (java.nio.file.Path f : files) java.nio.file.Files.copy(f, copy.resolve(f.getFileName()));
+            return new Journal(copy);
+        } catch (java.io.IOException e) {
+            throw new GameTestAssertException("the journal's folder: " + e);
+        }
+    }
+
     /** The newest change: each test runs in its own batch, so no other test's change is newer. */
     private static long newest(GmServer gm) {
         return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
@@ -694,8 +707,6 @@ public final class GmJournalGameTests {
         // The build and its neighbour ring ready now (as other build tests): writes start within the ticks below even
         // when this is the first batch on a fresh world.
         for (int x = (a.getX() >> 4) - 1; x <= (b.getX() >> 4) + 1; x++) for (int z = (a.getZ() >> 4) - 1; z <= (b.getZ() >> 4) + 1; z++) h.getLevel().getChunk(x, z);
-        java.nio.file.Path dir = h.getLevel().getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
-                .resolve("almighty").resolve("changes");
         var blocks = h.getLevel().registryAccess().lookupOrThrow(Registries.BLOCK);
         java.util.concurrent.atomic.AtomicReference<JournalFiles.Records> seen = new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.atomic.AtomicLong id = new java.util.concurrent.atomic.AtomicLong();
@@ -720,7 +731,7 @@ public final class GmJournalGameTests {
                         check(live != null && live.has("open"), "the build is no longer running: " + live + "; until then: " + reasons
                                 + ", jobs " + gm.jobs().describe());
                         try {
-                            Journal restarted = new Journal(dir);
+                            Journal restarted = reopened(gm);
                             JsonObject meta = restarted.describe(id.get());
                             check(meta != null, "the change is not on disk yet");
                             check(meta.has("interrupted"), "after a restart the change is listed as interrupted: " + meta);

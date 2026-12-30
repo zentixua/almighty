@@ -9,6 +9,7 @@ import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
+import net.minecraft.ReportedException;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtUtils;
@@ -100,6 +101,11 @@ public final class JournalFiles {
             return taken + out.readableBytes();
         }
 
+        /** Whether there are records since the last time. */
+        boolean waiting() {
+            return out.isReadable();
+        }
+
         /** The records since the last time; null: none. */
         byte[] take() {
             if (!out.isReadable()) return null;
@@ -162,7 +168,8 @@ public final class JournalFiles {
         }
 
         void global(String kind, String after, List<String> restore) {
-            out.writeByte(9).writeUtf(kind, TEXT).writeUtf(after, TEXT).writeCollection(restore, (o, r) -> ((FriendlyByteBuf) o).writeUtf(r, TEXT));
+            out.writeByte(9).writeUtf(kind, TEXT).writeUtf(after, TEXT).writeVarInt(restore.size());
+            for (String r : restore) out.writeUtf(r, TEXT);
         }
 
         /** A block entity's data before the change's first edit there. */
@@ -235,7 +242,12 @@ public final class JournalFiles {
                         if (hash == 0) byPos.remove(at);
                         else byPos.put(at, hash);
                     }
-                    case 9 -> globals.add(new Global(in.readUtf(TEXT), in.readUtf(TEXT), List.copyOf(in.readList(o -> ((FriendlyByteBuf) o).readUtf(TEXT)))));
+                    case 9 -> {
+                        String kind = in.readUtf(TEXT), left = in.readUtf(TEXT);
+                        List<String> restore = new ArrayList<>();
+                        for (int n = in.readVarInt(); n > 0; n--) restore.add(in.readUtf(TEXT));
+                        globals.add(new Global(kind, left, List.copyOf(restore)));
+                    }
                     case 10 -> {
                         At at = new At(dims.get(in.readVarInt()), in.readLong());
                         edits.put(at, new Edited(at.dim(), at.pos(), nbt(in), null));
@@ -248,7 +260,7 @@ public final class JournalFiles {
                     default -> throw new IOException("unknown record " + type);
                 }
             }
-        } catch (IndexOutOfBoundsException | CodecException cut) {
+        } catch (IndexOutOfBoundsException | CodecException | ReportedException cut) {
             // The record a crash cut.
         }
         return new Records(dims, dim.toIntArray(), pos.toLongArray(), before.toArray(BlockState[]::new), after.toArray(BlockState[]::new),

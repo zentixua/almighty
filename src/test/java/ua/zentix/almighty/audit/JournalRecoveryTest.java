@@ -57,6 +57,47 @@ class JournalRecoveryTest {
         }
     }
 
+    /** A record cut inside its saved data, where vanilla's own reader throws: what stands before it is undoable. */
+    @Test
+    void aRecordCutInItsDataIsLeftOut(@TempDir Path dir) throws Exception {
+        // Vanilla's error names the version.
+        net.minecraft.SharedConstants.tryDetectVersion();
+        Journal j = new Journal(dir);
+        Journal.Change c = j.begin("gm", "command", null);
+        c.global("time", "1", List.of("time set 0"));
+        var tag = new net.minecraft.nbt.CompoundTag();
+        tag.putString("a", "text");
+        tag.putIntArray("b", new int[] {1, 2, 3});
+        c.beforeEdit("minecraft:overworld", net.minecraft.core.BlockPos.ZERO, tag);
+        c.release();
+        j.written();
+        byte[] whole = Files.readAllBytes(dir.resolve(c.id + ".bin"));
+        for (int cut = 1; cut < 30; cut++) {
+            Files.write(dir.resolve(c.id + ".bin"), java.util.Arrays.copyOf(whole, whole.length - cut));
+            assertEquals(1, j.read(c.id, t -> null).globals().size(), "cut by " + cut);
+        }
+    }
+
+    /** A disk that refuses the index for a while: nothing of it is lost once it takes writes again. */
+    @Test
+    void indexLinesTheDiskRefusedAreWrittenLater(@TempDir Path dir) throws IOException {
+        Journal j = new Journal(dir);
+        Files.createDirectories(dir.resolve("index.jsonl"));
+        for (int i = 0; i < 2; i++) {
+            Journal.Change c = j.begin("gm", "command", null);
+            c.global("time", "1", List.of("time set 0"));
+            c.release();
+        }
+        j.undone(1, 2);
+        j.written();
+        Files.delete(dir.resolve("index.jsonl"));
+        j.written();
+        Journal after = new Journal(dir);
+        assertEquals(2, after.list(10).size());
+        assertEquals(2, after.describe(1).get("undone_by").getAsLong());
+        assertEquals(1, after.read(2, t -> null).globals().size());
+    }
+
     /** The index is appended to; of a change written many times one line is left when it is opened, of a dropped one none. */
     @Test
     void theIndexKeepsOneLineForEachChange(@TempDir Path dir) throws IOException {

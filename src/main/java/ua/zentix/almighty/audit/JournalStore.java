@@ -8,12 +8,15 @@ import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 import ua.zentix.almighty.platform.AtomicFiles;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryIteratorException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -43,6 +46,10 @@ final class JournalStore {
     private final Path dir, index;
     /** Lines written since the index had one for each change. Writer thread. */
     private int lines;
+    /** Index lines the disk has not taken yet. Writer thread. */
+    private final ByteArrayOutputStream unsaved = new ByteArrayOutputStream();
+    /** Changes whose file misses records: what followed would be read by names it does not have. Writer thread. */
+    private final Set<Long> broken = new HashSet<>();
 
     JournalStore(Path dir) {
         this.dir = dir;
@@ -116,22 +123,38 @@ final class JournalStore {
     void index(JsonObject entry) {
         byte[] line = line(entry);
         WRITER.execute(() -> {
-            try {
-                append(index, line);
-                // A server that runs for months: about 20 MB.
-                if (++lines >= 4 * Journal.MAX_CHANGES) inOrder();
-            } catch (IOException e) {
-                LOG.warn("Almighty journal: cannot save the index: {}", e.toString());
-            }
+            unsaved.writeBytes(line);
+            lines++;
+            saveIndex();
         });
     }
 
-    /** Appends records to change {@code id}'s file; {@code failed} is told on the writer's thread. */
+    /** Appends the lines not on disk yet; what a full disk refuses waits for the next time. Writer thread. */
+    private void saveIndex() {
+        if (unsaved.size() == 0) return;
+        try {
+            append(index, unsaved.toByteArray());
+            unsaved.reset();
+            // A server that runs for months: about 20 MB.
+            if (lines >= 4 * Journal.MAX_CHANGES) inOrder();
+        } catch (IOException e) {
+            LOG.warn("Almighty journal: cannot save the index yet: {}", e.toString());
+            // A part of a line may be there: the next try begins on a line of its own.
+            byte[] again = unsaved.toByteArray();
+            unsaved.reset();
+            if (again.length > 0 && again[0] != '\n') unsaved.write('\n');
+            unsaved.writeBytes(again);
+        }
+    }
+
+    /** Appends records to change {@code id}'s file, none after some were lost; {@code failed} is told on the writer's thread. */
     void records(long id, byte[] records, Consumer<IOException> failed) {
         WRITER.execute(() -> {
+            if (broken.contains(id)) return;
             try {
                 append(file(id), records);
             } catch (IOException e) {
+                broken.add(id);
                 failed.accept(e);
             }
         });
@@ -155,7 +178,7 @@ final class JournalStore {
 
     /** Done, on the writer's thread, once all that was handed over so far is on disk. */
     CompletableFuture<Void> written() {
-        return CompletableFuture.runAsync(() -> {}, WRITER);
+        return CompletableFuture.runAsync(this::saveIndex, WRITER);
     }
 
     Path file(long id) {

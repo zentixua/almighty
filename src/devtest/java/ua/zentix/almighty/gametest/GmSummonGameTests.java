@@ -12,7 +12,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -262,8 +261,7 @@ public final class GmSummonGameTests {
 
             // The list is on disk with the change, and no listing shows it.
             check(gm.journal().list(1000).toString().indexOf("\"named\"") < 0, "the list stays the server's");
-            gm.journal().written();
-            check(new Journal(h.getLevel().getServer().getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes")).summonedFor(guest, alex.getUUID()),
+            check(GmJournalGameTests.reopened(gm).summonedFor(guest, alex.getUUID()),
                     "after a restart too");
 
             check(GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(t, "kill " + bobs.getStringUUID())).status() != 200 && bobs.isAlive(),

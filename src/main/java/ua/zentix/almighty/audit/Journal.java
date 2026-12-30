@@ -42,7 +42,7 @@ public final class Journal {
     private static final Logger LOG = LogUtils.getLogger();
     /**
      * Twice the positions one change records at most: beyond half of it a change is truncated (E0.11), so undoing one
-     * change never reads more than 2 million positions (about 36 MB).
+     * change never reads more than 2 million positions (about 24 MB on disk).
      */
     public static final long MAX_POSITIONS = 4_000_000;
     /** Block entities one change saves before edits at most (E3.3); beyond, its undo is partial. */
@@ -57,7 +57,7 @@ public final class Journal {
     /**
      * Bytes kept on disk over all changes (their files and index entries; owner setting {@code journal.max_mb}): the
      * oldest changes are dropped beyond it, and one change records at most half of it (E3.7; 4 million positions are
-     * about 73 MB).
+     * about 48 MB).
      */
     private volatile long maxBytes = 256L << 20;
     /** Age kept (owner setting {@code journal.max_days}): older changes are dropped (E3.7). */
@@ -806,6 +806,8 @@ public final class Journal {
             if (c.listed) store.drop(c.id);
             return;
         }
+        // Before its last line: a crash between the two leaves it interrupted, never whole with records missing.
+        if (c.out.waiting()) c.hand(e);
         e.remove("open");
         e.addProperty("positions", c.blocks);
         flagPartial(e, c);
@@ -826,8 +828,6 @@ public final class Journal {
         e.addProperty("bytes", c.out.size() + e.toString().length());
         tally(e, 1);
         store.index(e);
-        c.listed = true;
-        c.hand(e);
         trim(c.id);
     }
 

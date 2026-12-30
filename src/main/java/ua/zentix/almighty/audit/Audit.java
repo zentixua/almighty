@@ -84,9 +84,10 @@ public final class Audit {
     public void ended(Caller caller, String method, JsonObject params, String paramsText, JsonElement result, Throwable error,
                       long nanos, boolean readOnly, long change, String delivery) {
         if (readOnly && error == null) return;
-        JsonObject e = entry(caller.name(), method);
+        JsonObject e = entry(caller.name());
         if (caller.requester() != null) e.addProperty("requester", caller.requester().toString());
         e.addProperty("address", caller.address());
+        e.addProperty("method", method);
         e.addProperty("params", paramsText);
         if (change > 0) e.addProperty("change", change);
         if (ua.zentix.almighty.platform.JsonFields.string(params, "for") instanceof String ticket) e.addProperty("ticket", ticket);
@@ -128,9 +129,10 @@ public final class Audit {
 
     /** F12: a player's message the server did not pass on to the agent ({@code reason}: not_heard, limit). */
     public void dropped(String player, java.util.UUID uuid, String reason, String input) {
-        JsonObject e = entry("server", "gm");
+        JsonObject e = entry("server");
         e.addProperty("requester", uuid.toString());
         e.addProperty("player", player);
+        e.addProperty("method", "gm");
         if (input != null) e.addProperty("input", input);
         e.addProperty("outcome", "dropped");
         e.addProperty("reason", reason);
@@ -142,10 +144,11 @@ public final class Audit {
      * and why ({@code ChatActions.refusedClick}); a click that runs is audited as its call.
      */
     public void click(String player, java.util.UUID uuid, String agent, String mind, String label, String reason) {
-        JsonObject e = entry(agent == null ? "server" : agent, "click");
+        JsonObject e = entry(agent == null ? "server" : agent);
         if (mind != null) e.addProperty("mind", mind);
         e.addProperty("requester", uuid.toString());
         e.addProperty("player", player);
+        e.addProperty("method", "click");
         e.addProperty("params", label);
         e.addProperty("outcome", "refused");
         e.addProperty("reason", reason);
@@ -158,8 +161,9 @@ public final class Audit {
      * {@code params} and listed whole in {@code egress}. Outside actions are visible here and never undone.
      */
     public void egress(String agent, String mind, JsonArray egress) {
-        JsonObject e = entry(agent, "egress");
+        JsonObject e = entry(agent);
         e.addProperty("mind", mind);
+        e.addProperty("method", "egress");
         StringBuilder text = new StringBuilder();
         int shown = 0;
         for (JsonElement x : egress) {
@@ -181,19 +185,19 @@ public final class Audit {
 
     /** Record an owner action (pause, revoke, undo …) from the console or a command. */
     public void owner(String who, String action, String detail) {
-        JsonObject e = entry("owner", action);
+        JsonObject e = entry("owner");
         e.addProperty("by", who);
+        e.addProperty("method", action);
         e.addProperty("params", detail);
         e.addProperty("outcome", "ok");
         record(e);
     }
 
-    private JsonObject entry(String agent, String method) {
+    private JsonObject entry(String agent) {
         JsonObject e = new JsonObject();
         e.addProperty("n", seq.incrementAndGet());
         e.addProperty("time", Instant.now().toString());
         e.addProperty("agent", agent);
-        e.addProperty("method", method);
         return e;
     }
 

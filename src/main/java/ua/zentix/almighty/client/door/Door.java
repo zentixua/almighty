@@ -55,6 +55,7 @@ final class Door {
     Object call(String op, List<Object> args) {
         if (!clientThread.getAsBoolean()) throw new IllegalStateException("the door opens on the client thread only");
         Guard.hold();
+        Guard.calls++;
         try {
             if (!args.isEmpty() && args.getFirst() instanceof Values.Ref(Options options)) lists(options);
             return switch (op) {
@@ -106,6 +107,7 @@ final class Door {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             throw refusal(e);
         } finally {
+            Guard.calls--;
             Guard.release();
         }
     }

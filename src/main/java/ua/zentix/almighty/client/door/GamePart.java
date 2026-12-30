@@ -51,7 +51,7 @@ public final class GamePart implements BoxPart {
         Guard.readable = List.copyOf(readable);
         Guard.open = Reach::open;
         Guard.window = () -> ClientMc.screen(Minecraft.getInstance());
-        Guard.holds = Windows::holds;
+        Guard.fields = Windows::fields;
         Guard.unsent = GamePart::unsent;
         ready = true;
         LOG.info("The guard for client programs stands: {}", Rewriter.cost());

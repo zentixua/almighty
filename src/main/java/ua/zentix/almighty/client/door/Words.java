@@ -28,6 +28,12 @@ final class Words {
     /** The game's own services: named by nobody else, and no place in anyone's home. */
     private static final Pattern MOJANG = Pattern.compile("(.+\\.)?(minecraft\\.net|mojang\\.com|minecraftservices\\.com)");
     private static final Pattern CONNECTS = Pattern.compile(".*\\.(connect|send\\w*|isReachable|open\\w*)|java/net/(Socket|DatagramPacket)\\.<init>");
+    /**
+     * A datagram: a voice mod sends them to every player's own address, at home too in a world opened to it. So one is refused only where a
+     * program's word names the place, and never to somebody the socket has heard from.
+     */
+    private static final Pattern LETTERS = Pattern.compile("java/net/DatagramPacket\\.<init>|java/nio/channels/DatagramChannel\\.send");
+    private static final Set<InetAddress> HEARD = ConcurrentHashMap.newKeySet();
     private static final Pattern DOTS = Pattern.compile("[\u3002\uff0e\uff61]"), BETWEEN = Pattern.compile("[^\\p{L}\\p{N}.-]+");
 
     private Words() {}
@@ -37,6 +43,12 @@ final class Words {
         WORDS.clear();
         KNOWN.clear();
         SERVERS.clear();
+        HEARD.clear();
+    }
+
+    static void heard(Object from) {
+        InetAddress a = address(from);
+        if (a != null && HEARD.size() < MAX_KNOWN) HEARD.add(a);
     }
 
     static void add(String text) {
@@ -60,9 +72,11 @@ final class Words {
                     continue;
                 }
                 if (SERVERS.contains(host) && address(o) != null && !home(o)) continue; // whose name may stand in any program's text
+                boolean letter = LETTERS.matcher(what).matches();
+                if (letter && address(o) != null && HEARD.contains(address(o))) continue;
                 if (WORDS.isEmpty()) {
                     if (KNOWN.size() < MAX_KNOWN) KNOWN.add(place);
-                } else if (!KNOWN.contains(place) && (brought(host) || address(o) != null && brought(address(o).getHostAddress()) || CONNECTS.matcher(what).matches() && home(o) && !SERVERS.contains(host))) {
+                } else if (!KNOWN.contains(place) && (brought(host) || address(o) != null && brought(address(o).getHostAddress()) || !letter && CONNECTS.matcher(what).matches() && home(o) && !SERVERS.contains(host))) {
                     Guard.refuse(kind, "a place at home or a program's words: " + place);
                 }
             }

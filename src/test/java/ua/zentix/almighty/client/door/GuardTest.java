@@ -206,7 +206,7 @@ final class GuardTest {
         joins.join();
         Words.add("welcome to play.example.com and box.example.com");
         Words.check("network", "DatagramPacket.<init>", new Object[]{far, 24454});
-        assertThrows(java.net.ConnectException.class, () -> Words.check("network", "DatagramPacket.<init>", new Object[]{near, 24454}));
+        assertThrows(java.net.ConnectException.class, () -> Words.check("network", "java/net/DatagramPacket.<init>", new Object[]{near, 24454}), "at home, and named by a program");
         assertThrows(java.net.ConnectException.class, () -> Words.check("network", "Socket.<init>", new Object[]{"box.example.com", 22}));
     }
 
@@ -215,7 +215,8 @@ final class GuardTest {
     void anAddressWithoutANameIsAPlaceToo() throws Exception {
         Words.add("10 0 0 7 and 93.5.5.5");
         for (String what : new String[]{"io/netty/bootstrap/Bootstrap.connect", "java/net/Socket.<init>", "java/net/DatagramPacket.<init>"}) {
-            assertThrows(java.net.ConnectException.class, () -> Words.check("network", what, new Object[]{InetAddress.getByAddress(new byte[]{10, 0, 0, 7}), 22}), what);
+            // At home a letter is let through that no program's word names: a voice mod's, say.
+            if (!what.contains("Datagram")) assertThrows(java.net.ConnectException.class, () -> Words.check("network", what, new Object[]{InetAddress.getByAddress(new byte[]{10, 0, 0, 7}), 22}), what);
             assertThrows(java.net.ConnectException.class, () -> Words.check("network", what, new Object[]{InetAddress.getByAddress(new byte[]{93, 5, 5, 5}), 22}), what);
             assertThrows(java.net.ConnectException.class, () -> Words.check("network", what, new Object[]{InetAddress.getByAddress("named.example.com", new byte[]{93, 5, 5, 5}), 22}), what);
             Words.check("network", what, new Object[]{InetAddress.getByAddress(new byte[]{93, 5, 5, 6}), 22});
@@ -331,6 +332,55 @@ final class GuardTest {
         String game = "net.minecraft.network.protocol.game.Serverbound";
         for (String own : List.of("ChatAckPacket", "ChatSessionUpdatePacket")) assertFalse(Guard.SPEECH.matcher(game + own).matches(), own);
         for (String speech : List.of("ChatPacket", "ChatCommandPacket", "ChatCommandSignedPacket")) assertTrue(Guard.SPEECH.matcher(game + speech).matches(), speech);
+    }
+
+    /** In a world opened to the home network a voice mod sends to every player's own address, whatever a program has said before. */
+    @Test
+    void aVoiceModStillReachesThePlayersAtHome() throws Throwable {
+        InetAddress player = InetAddress.getByAddress(new byte[]{(byte) 192, (byte) 168, 1, 5}), named = InetAddress.getByAddress(new byte[]{(byte) 192, (byte) 168, 1, 6});
+        Words.add("hello, 192.168.1.6");
+        assertNotNull(call("letter", player, 24454));
+        assertThrows(java.net.ConnectException.class, () -> call("letter", named, 24454), "a place a program names");
+        // It wrote first: a packet as the socket fills it.
+        java.net.DatagramPacket came = new java.net.DatagramPacket(new byte[1], 1);
+        came.setAddress(named);
+        call("from", came);
+        assertNotNull(call("letter", named, 24454));
+        assertThrows(java.net.ConnectException.class, () -> call("connect", named, 22), "for letters alone");
+    }
+
+    /** A window that makes its fields anew keeps whose each text is, and an empty one is nobody's. */
+    @Test
+    void whoseATextIsOutlivesAResize() {
+        Object window = new Object(), a = new Object(), b = new Object(), a2 = new Object(), b2 = new Object();
+        var fields = Guard.fields;
+        var shown = Guard.window;
+        List<Object> now = new ArrayList<>(List.of(a, b));
+        try {
+            Guard.fields = w -> w == window ? List.copyOf(now) : null;
+            Guard.window = () -> window;
+            Guard.hold();
+            Guard.typed(a, "");
+            Guard.release();
+            assertEquals(0, Guard.screen(null), "the empty text marks nothing");
+            Guard.hold();
+            Guard.typed(a, "a program's");
+            int entered = Guard.rebuild(window);
+            now.clear();
+            now.addAll(List.of(a2, b2));
+            Guard.typed(a2, "a program's");
+            Guard.typed(b2, "the player's");
+            Guard.rebuilt(entered);
+            Guard.release();
+            int key = Guard.screen(null);
+            assertEquals(1, key);
+            Guard.leave(key);
+            Guard.typed(a2, "");
+            assertEquals(0, Guard.screen(null), "emptied, and the other is the player's");
+        } finally {
+            Guard.fields = fields;
+            Guard.window = shown;
+        }
     }
 
     /** A key in a program's window: a refusal ends there, since the game above would end with it; a fault of the game goes on. */

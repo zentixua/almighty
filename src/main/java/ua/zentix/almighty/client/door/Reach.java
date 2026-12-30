@@ -56,8 +56,10 @@ final class Reach {
             "net\\.minecraft\\.client\\.gui\\.screens\\.ConnectScreen",
             "net\\.minecraft\\.server\\.(MinecraftServer|level\\.Server|players\\.|commands\\.|network\\.|dedicated\\.|rcon\\.).*"));
 
-    /** Fields closed by name: the player's account. */
-    private static final Set<String> SECRET = Set.of("net.minecraft.client.User.accessToken");
+    /** Fields closed by name: the player's account, first of all. */
+    private static final Set<String> SECRET = Set.of("net.minecraft.client.User.accessToken",
+            // What Tab offers in the chat: a line of a program's there would go out as the player's own.
+            "net.minecraft.client.multiplayer.ClientSuggestionProvider.customCompletionSuggestions", "net.minecraft.client.multiplayer.ClientSuggestionContext.customCompletionSuggestions");
 
     private static final Map<Class<?>, Boolean> OPEN = new ConcurrentHashMap<>();
 

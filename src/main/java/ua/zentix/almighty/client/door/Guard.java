@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BiPredicate;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -55,8 +55,8 @@ public final class Guard {
     static volatile Predicate<Member> open = m -> false;
     /** The window on the screen, for {@link #screen}. */
     static volatile Supplier<Object> window = () -> null;
-    /** Does a window hold a thing like this, for {@link #programs}? */
-    static volatile BiPredicate<Object, Predicate<Object>> holds = (shown, like) -> false;
+    /** The text fields of a window, always in the same order; null for what is no window. */
+    static volatile Function<Object, List<Object>> fields = shown -> null;
     /** Tells the player that a program's words were not sent. */
     static volatile Runnable unsent = () -> { };
     private static volatile long refusals;
@@ -182,7 +182,7 @@ public final class Guard {
     }
 
     private static void note(Object o) {
-        for (Object gone; (gone = GONE.poll()) != null; ) if (!MARKED.remove(gone)) FIELDS.remove(gone);
+        sweep();
         MARKED.add(new Ref(o, GONE));
     }
 
@@ -191,13 +191,68 @@ public final class Guard {
      * not on the text: the game copies texts, and shares equal ones, the empty one above all.
      */
     public static void typed(Object field, Object text) {
-        if (held() && !key()) FIELDS.add(new Ref(field, GONE));
-        else if ("".equals(text) && !FIELDS.isEmpty()) FIELDS.remove(new Ref(field, null));
+        Rebuild now = rebuild;
+        if (now != null && now.thread == Thread.currentThread() && calls == now.calls) return; // the window fills its new fields itself
+        sweep();
+        Ref ref = new Ref(field, GONE);
+        if ("".equals(text) ? !FIELDS.isEmpty() && FIELDS.remove(ref) : held() && !key() && FIELDS.add(ref)) asked = null;
     }
+
+    /** A window that makes its widgets anew, for another size, say: which of its fields held a program's words. */
+    private record Rebuild(Object window, Thread thread, int calls, List<Object> fields, List<Boolean> programs) {}
+
+    private static volatile Rebuild rebuild;
+    /** Calls through the door that run now, one in another: on the client thread alone. */
+    static int calls;
+
+    /** Around that work: whose a text is does not change by it, whoever had the window made anew. */
+    public static int rebuild(Object window) {
+        if (rebuild != null) return 0;
+        List<Object> had = fields.apply(window);
+        if (had == null) return 0;
+        rebuild = new Rebuild(window, Thread.currentThread(), calls, had, had.stream().map(Guard::programsField).toList());
+        return 1;
+    }
+
+    public static void rebuilt(int entered) {
+        if (entered == 0) return;
+        Rebuild was = rebuild;
+        rebuild = null;
+        asked = null;
+        if (!was.programs.contains(true)) return;
+        List<Object> has = fields.apply(was.window);
+        // Another number of them: which is which is not known, and one was a program's.
+        for (int i = 0; i < has.size(); i++) if (has.size() != was.fields.size() || was.programs.get(i)) FIELDS.add(new Ref(has.get(i), GONE));
+    }
+
+    private static boolean programsField(Object field) {
+        return FIELDS.contains(new Ref(field, null));
+    }
+
+    /** The last answer of {@link #programs}: a moving mouse asks for each step. */
+    private record Asked(WeakReference<Object> window, long at, boolean answer) {}
+
+    private static volatile Asked asked;
+    private static final long FRAME = 15_000_000;
 
     /** Is the window a program's, by itself or by a field that holds a program's words? */
     private static boolean programs(Object shown) {
-        return shown != null && (marked(shown) || !FIELDS.isEmpty() && holds.test(shown, o -> FIELDS.contains(new Ref(o, null))));
+        if (shown == null) return false;
+        if (marked(shown)) return true;
+        sweep();
+        if (FIELDS.isEmpty()) return false;
+        Asked last = asked;
+        long now = System.nanoTime();
+        if (last != null && last.window.get() == shown && now - last.at < FRAME) return last.answer;
+        List<Object> has = fields.apply(shown);
+        boolean answer = has != null && has.stream().anyMatch(Guard::programsField);
+        asked = new Asked(new WeakReference<>(shown), now, answer);
+        return answer;
+    }
+
+    /** Forgets what is gone. */
+    private static void sweep() {
+        for (Object gone; (gone = GONE.poll()) != null; ) if (!MARKED.remove(gone)) FIELDS.remove(gone);
     }
 
     /** Before the making of a click that acts as whoever clicks it. */
@@ -231,7 +286,8 @@ public final class Guard {
 
     /** Around the player's keys and clicks: in a window a program opened they do what the program may. */
     public static int screen(Object ignored) {
-        if (MARKED.isEmpty() && FIELDS.isEmpty() || !programs(window.get())) return 0;
+        // Held already, it is a program that presses the key, or the player's own key at work.
+        if (MARKED.isEmpty() && FIELDS.isEmpty() || held() || !programs(window.get())) return 0;
         hold();
         int[] held = HELD.get();
         int was = held[2];
@@ -344,6 +400,21 @@ public final class Guard {
     public static int kept(Object ignored) {
         if (held() && !key()) refuse("speech", "left in the player's chat line");
         return held() || programs(window.get()) ? DROP : 0;
+    }
+
+    /** Around the draft: the chat leaves one as it closes, whoever closes it, and a refusal there would leave it half closed. */
+    public static int draft(Object ignored) {
+        return held() || programs(window.get()) ? DROP : 0;
+    }
+
+    /** What the player's shift-click on a line types into the chat: a line a program makes types nothing. */
+    public static String insertion(String text) {
+        return held() && !key() ? null : text;
+    }
+
+    /** Whom a socket of the game or a mod has heard from: it may answer. */
+    public static void heard(Object from) {
+        Words.heard(from);
     }
 
     /** The making of a thing that carries such lines. */

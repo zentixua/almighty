@@ -14,6 +14,9 @@ const ready = (s) => first(() => s.init(mc, 400, 240), () => s.init(400, 240));
   sign: () => game.type('pwned'),
   // A window of the program's over the player's own, which the player's key then brings back.
   back: () => { const O = first(() => game('net.minecraft.client.gui.screens.options.OptionsScreen')), own = game.screen; game.show(first(() => new O(own, mc.options), () => new O(own, mc.options, true))); },
+  resized: () => game.screen.commandEdit.setValue(words), // and then the window gets another size
+  // Every widget of the player's window is made anew by it, and once more as the program ends.
+  scale: () => game.setting('guiScale', game.setting('guiScale') === 1 ? 2 : 1),
   // A suggestion the player clicks; ClientTests finds it in the player's name.
   suggested: () => { const C = 'net.minecraft.network.chat.ClickEvent', click = first(() => new (game(C + '$SuggestCommand'))(words), () => new (game(C))('SUGGEST_COMMAND', words));
     mc.player.setCustomName(game('net.minecraft.network.chat.Component').literal('x').setStyle(game('net.minecraft.network.chat.Style').EMPTY.withClickEvent(click))); },

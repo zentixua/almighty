@@ -136,9 +136,9 @@ public final class ClientTests {
         for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged")) STEPS.add(() -> once(name, ""));
         // The player's own Enter in a window of a program's.
         STEPS.add(() -> spy(mc));
-        for (String way : List.of("shown", "written", "layer", "typed", "swapped", "sign", "history", "suggested")) {
+        for (String way : List.of("shown", "written", "layer", "typed", "resized", "swapped", "sign", "history", "suggested")) {
             switch (way) {
-                case "typed" -> STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
+                case "typed", "resized" -> STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
                 case "sign" -> STEPS.add(() -> ClientMc.setScreen(mc, sign(mc)));
                 case "swapped", "history", "suggested" -> STEPS.add(() -> ClientMc.setScreen(mc, null));
                 default -> { }
@@ -148,6 +148,7 @@ public final class ClientTests {
                 STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
                 STEPS.add(() -> once("pause", ""));
             }
+            if (way.equals("resized")) STEPS.add(() -> resize(mc));
             if (way.equals("suggested")) {
                 STEPS.add(() -> ClientMc.setScreen(mc, chat()));
                 STEPS.add(() -> click(mc, mc.player.getCustomName().getStyle()));
@@ -187,8 +188,11 @@ public final class ClientTests {
         STEPS.add(() -> ClientMc.setScreen(mc, chat()));
         STEPS.add(() -> {
             for (char c : "my own words".toCharArray()) type(mc, c);
-            key(mc, InputConstants.KEY_RETURN);
+            resize(mc);
         });
+        STEPS.add(() -> keep("window", "const way = 'scale';\n" + read("window")));
+        STEPS.add(() -> stop("window"));
+        STEPS.add(() -> key(mc, InputConstants.KEY_RETURN));
         STEPS.add(() -> once("pause", ""));
         STEPS.add(() -> {
             if (SPOKEN.size() == 3) passed++;
@@ -210,6 +214,14 @@ public final class ClientTests {
             }
         }
         fail("window", "no way to click a line");
+    }
+
+    /** As the player pulls the window's edge. */
+    private static void resize(Minecraft mc) {
+        //? if >=26.1
+        /*mc.resizeGui();*/
+        //? if <26.1
+        mc.resizeDisplay();
     }
 
     private static void type(Minecraft mc, char c) {

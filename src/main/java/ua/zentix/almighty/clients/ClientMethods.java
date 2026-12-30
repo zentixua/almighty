@@ -118,7 +118,7 @@ public final class ClientMethods {
 
     /**
      * A rule's {@code {"file": {"path": "client/<name>", "set": ...}}} as its creator, in the rule's change: how a program's
-     * event is answered with no model in between. {@code text}: JSON, already filled in ({@code Declarative.fillJson}).
+     * event is answered with no model in between. {@code text}: JSON, already filled in ({@code Fields.fillJson}).
      */
     public static void write(GmServer gm, Creator c, String name, String text) throws RpcException {
         Clients.Who who = new Clients.Who() {

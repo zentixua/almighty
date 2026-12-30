@@ -86,15 +86,15 @@ public final class LineClaims {
             JsonObject f = Rules.fields(event, Trigger.bind(s.pattern(), stream.toLowerCase(Locale.ROOT)));
             try {
                 if (!r.sees(f)) continue;
-            } catch (RpcException | Declarative.Unsafe | RuntimeException e) {
+            } catch (RpcException | Fields.Unsafe | RuntimeException e) {
                 // It will fail the same way when it is asked to take the line, which then goes to the next.
                 continue;
             }
             for (Declarative.Action a : r.spec.decl().actions("deliver")) {
                 try {
-                    String mind = Declarative.fill(a.target(), f, true).substring(5).toLowerCase(Locale.ROOT);
+                    String mind = Fields.fill(a.target(), f, true).substring(5).toLowerCase(Locale.ROOT);
                     return person == null ? mind : rules.guard.taker(mind, person, stream.substring("player/".length()));
-                } catch (Declarative.Unsafe e) {
+                } catch (Fields.Unsafe e) {
                     return null;
                 }
             }

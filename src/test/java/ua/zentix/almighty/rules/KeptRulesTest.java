@@ -193,9 +193,9 @@ class KeptRulesTest {
 
     @Test
     void whatARuleSeesOfItsFiles() throws Exception {
-        assertEquals("3", Declarative.fill("{files.s.red}", files("{\"red\":3}", "games/war/s.json"), true));
-        assertEquals("a plan", Declarative.fill("{files.s}", files("a plan", "notes/plan.md"), false));
-        assertTrue(Declarative.matches(json("{\"files.s\":{\"exists\":false}}"), files(null, "games/none.json")), "none, or not theirs to read");
+        assertEquals("3", Fields.fill("{files.s.red}", files("{\"red\":3}", "games/war/s.json"), true));
+        assertEquals("a plan", Fields.fill("{files.s}", files("a plan", "notes/plan.md"), false));
+        assertTrue(Fields.matches(json("{\"files.s\":{\"exists\":false}}"), files(null, "games/none.json")), "none, or not theirs to read");
         assertThrows(IllegalStateException.class, () -> Declarative.content("games/war/s.json", "{red"));
         // Read, copied and written as text on the server thread: one that would overflow its stack is refused.
         assertThrows(IllegalStateException.class, () -> Declarative.content("games/war/s.json", "[".repeat(1000) + "]".repeat(1000)));

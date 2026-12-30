@@ -80,8 +80,8 @@ class TriggerTest {
         // The fields a rule on a stream sees: the event, its bindings, and from (the speaker) on a person's line.
         JsonObject line = event("{\"stream\":\"player/alex\",\"type\":\"line\",\"player\":\"Alex\",\"text\":\"let's play a duel\"}");
         JsonObject f = Rules.fields(line, Map.of("p", "alex"));
-        assertTrue(Declarative.matches(event("{\"p\":\"alex\",\"from\":\"Alex\",\"text\":{\"contains\":\"duel\"}}"), f));
-        assertTrue(!Declarative.matches(event("{\"text\":{\"contains\":\"trade\"}}"), f));
+        assertTrue(Fields.matches(event("{\"p\":\"alex\",\"from\":\"Alex\",\"text\":{\"contains\":\"duel\"}}"), f));
+        assertTrue(!Fields.matches(event("{\"text\":{\"contains\":\"trade\"}}"), f));
         assertTrue(!line.has("p"), "the event itself is not changed");
     }
 

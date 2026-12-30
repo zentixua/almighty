@@ -42,6 +42,7 @@ import ua.zentix.almighty.policy.Role;
 import ua.zentix.almighty.policy.Roles;
 import ua.zentix.almighty.policy.rights.RightsTable;
 import ua.zentix.almighty.rules.Declarative;
+import ua.zentix.almighty.rules.Fields;
 import ua.zentix.almighty.rules.Guard;
 import ua.zentix.almighty.world.Dims;
 
@@ -231,7 +232,7 @@ public final class EffectDecisions {
         Role role = c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
         if (role == Role.OWNER) {
             for (String t : templates) {
-                if (!Declarative.hasFields(t)) {
+                if (!Fields.hasFields(t)) {
                     ownersLineOfRule(c, server.overworld(), Vec3.atBottomCenterOf(Mc.spawnPos(server.overworld())), t);
                 }
             }
@@ -245,7 +246,7 @@ public final class EffectDecisions {
         for (String t : templates) {
             // The same forgery guard a command call gets below owner, on the template's parse (one with fields that do
             // not parse yet is read again filled, each time it runs).
-            if (Declarative.hasFields(t)) {
+            if (Fields.hasFields(t)) {
                 String forged = forged(gm.effects().parse(at, List.of(t)));
                 if (forged != null) throw new RpcException(403, "policy", forged);
                 continue;

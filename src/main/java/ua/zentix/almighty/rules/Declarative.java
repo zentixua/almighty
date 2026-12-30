@@ -10,8 +10,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Declarative rules: conditions on an event's fields ({@code when}) and actions in order
@@ -41,9 +39,6 @@ public final class Declarative {
     static final int MAX_NOTE = 4000;
     /** The paths of programs on clients ({@code clients/Clients}). */
     public static final String CLIENT = "client/";
-    private static final Pattern FIELD = Pattern.compile("\\{([A-Za-z0-9_.]{1,64})}");
-    private static final Pattern SAFE = Pattern.compile("[A-Za-z0-9_:.\\-]{1,64}");
-    private static final Pattern INDEX = Pattern.compile("\\d{1,3}");
     private static final Set<String> OPS = Set.of("ne", "lt", "gt", "in", "contains", "exists");
     private static final String THEN = "then: \"cancel\", {\"command\": text}, {\"script\": groovy}, {\"say\": [deliveries]},"
             + " {\"deliver\": \"mind/<name>\", \"note\": text}, {\"file\": {\"path\": p, \"set\" or \"append\": text}}";
@@ -186,9 +181,9 @@ public final class Declarative {
             for (Action a : then) {
                 boolean fills = switch (a.kind) {
                     case "deliver" -> true;
-                    case "command", "file" -> observes(a.text, !files.isEmpty()) || observes(a.target, !files.isEmpty());
+                    case "command", "file" -> Fields.observes(a.text, !files.isEmpty()) || Fields.observes(a.target, !files.isEmpty());
                     case "say" -> a.deliveries.asList().stream().map(JsonElement::getAsJsonObject).anyMatch(d ->
-                            observes(ua.zentix.almighty.platform.JsonFields.string(d, "text"), !files.isEmpty()) && !hasFields(d.get("to").getAsString()));
+                            Fields.observes(ua.zentix.almighty.platform.JsonFields.string(d, "text"), !files.isEmpty()) && !Fields.hasFields(d.get("to").getAsString()));
                     default -> false;
                 };
                 if (fills) return true;
@@ -246,12 +241,7 @@ public final class Declarative {
 
     /** Whether {@code text} is filled from what a file holds. */
     static boolean quotesFile(String text) {
-        return named(text).anyMatch(path -> path.equals(FILES) || ofFile(path));
-    }
-
-    /** The fields {@code template} fills in. */
-    private static java.util.stream.Stream<String> named(String template) {
-        return template == null ? java.util.stream.Stream.empty() : FIELD.matcher(template).results().map(m -> m.group(1));
+        return Fields.named(text).anyMatch(path -> path.equals(FILES) || ofFile(path));
     }
 
     /** What a rule sees of a file: a {@code .json} by its fields, any other as its text; nothing (null) when there is none. */
@@ -286,7 +276,7 @@ public final class Declarative {
             if (!e.getKey().matches("[A-Za-z0-9_]{1,32}")) throw RpcException.badRequest(form + "; a name is letters, digits and _");
             String path = string(o, e.getKey(), MAX_TEXT);
             // A path filled from the event is checked as it is read.
-            if (!hasFields(path)) {
+            if (!Fields.hasFields(path)) {
                 String clean = ua.zentix.almighty.documents.FileTree.clean(path, false);
                 if (ua.zentix.almighty.documents.FileTree.table(clean) || clean.startsWith(ua.zentix.almighty.documents.FileTree.CATALOG)) {
                     throw RpcException.badRequest("files: " + clean + ": a rule reads the game masters' files, not the owner's tables or the catalog");
@@ -419,149 +409,5 @@ public final class Declarative {
         String s = ua.zentix.almighty.platform.JsonFields.string(o, key);
         if (s == null || s.isBlank() || s.length() > max) throw RpcException.badRequest(key + ": text of 1 to " + max + " characters");
         return s;
-    }
-
-    /** The field at a dotted path (array elements by index); null if absent. */
-    static JsonElement path(JsonObject fields, String path) {
-        JsonElement at = fields;
-        for (String part : path.split("\\.")) {
-            if (at == null) return null;
-            if (at.isJsonObject()) at = at.getAsJsonObject().get(part);
-            else if (at.isJsonArray() && INDEX.matcher(part).matches() && Integer.parseInt(part) < at.getAsJsonArray().size()) {
-                at = at.getAsJsonArray().get(Integer.parseInt(part));
-            } else return null;
-        }
-        return at == null || at.isJsonNull() ? null : at;
-    }
-
-    public static boolean matches(JsonObject when, JsonObject fields) {
-        for (var e : when.entrySet()) {
-            JsonElement v = path(fields, e.getKey()), want = e.getValue();
-            if (!want.isJsonObject()) {
-                if (!same(v, want)) return false;
-                continue;
-            }
-            var c = want.getAsJsonObject().entrySet().iterator().next();
-            JsonElement x = c.getValue();
-            boolean ok = switch (c.getKey()) {
-                case "ne" -> !same(v, x);
-                case "lt" -> number(v) != null && number(x) != null && number(v) < number(x);
-                case "gt" -> number(v) != null && number(x) != null && number(v) > number(x);
-                case "in" -> x.isJsonArray() && x.getAsJsonArray().asList().stream().anyMatch(y -> same(v, y));
-                case "contains" -> v != null && (v.isJsonArray() ? v.getAsJsonArray().asList().stream().anyMatch(y -> same(y, x))
-                        : v.isJsonPrimitive() && x.isJsonPrimitive() && v.getAsString().contains(x.getAsString()));
-                case "exists" -> (v != null) == (x.isJsonPrimitive() && x.getAsJsonPrimitive().isBoolean() && x.getAsBoolean());
-                default -> false;
-            };
-            if (!ok) return false;
-        }
-        return true;
-    }
-
-    private static Double number(JsonElement e) {
-        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber() ? e.getAsDouble() : null;
-    }
-
-    private static boolean same(JsonElement a, JsonElement b) {
-        if (a == null) return b == null || b.isJsonNull();
-        if (number(a) != null && number(b) != null) return number(a).doubleValue() == number(b).doubleValue();
-        if (a.isJsonPrimitive() && b.isJsonPrimitive()) return a.getAsString().equals(b.getAsString());
-        return a.equals(b);
-    }
-
-    /**
-     * Fill {@code {path}} with field values. {@code safe}: only short values of letters, digits and {@code _ : . -}
-     * (names, ids, numbers), else {@link Unsafe}; otherwise any value as plain text.
-     */
-    public static String fill(String template, JsonObject fields, boolean safe) throws Unsafe {
-        return fill(template, fields, safe, s -> s);
-    }
-
-    private static String fill(String template, JsonObject fields, boolean safe, java.util.function.UnaryOperator<String> written) throws Unsafe {
-        Matcher m = FIELD.matcher(template);
-        StringBuilder out = new StringBuilder();
-        while (m.find()) {
-            String s = text(path(fields, m.group(1)));
-            if (safe && !SAFE.matcher(s).matches()) throw new Unsafe(m.group(1));
-            m.appendReplacement(out, Matcher.quoteReplacement(written.apply(s)));
-        }
-        return m.appendTail(out).toString();
-    }
-
-    /**
-     * Fill the texts of a JSON template: one that is a single {@code {path}} becomes the field as it is (a number stays
-     * one, an object too), a longer one is filled as text. A value never becomes part of the JSON around it.
-     */
-    public static String fillJson(String template, JsonObject fields) throws RpcException, Unsafe {
-        if (template.isBlank()) return "";
-        JsonElement read;
-        try {
-            read = com.google.gson.JsonParser.parseString(template);
-        } catch (com.google.gson.JsonParseException e) {
-            throw RpcException.badRequest("file: " + CLIENT + "<name> takes a JSON object {players?, code?, data?}");
-        }
-        return filled(read, fields).toString();
-    }
-
-    private static JsonElement filled(JsonElement e, JsonObject fields) throws Unsafe {
-        if (e instanceof JsonObject o) {
-            JsonObject out = new JsonObject();
-            // Code is code: its braces are its own.
-            for (var x : o.entrySet()) out.add(x.getKey(), x.getKey().equals("code") ? x.getValue() : filled(x.getValue(), fields));
-            return out;
-        }
-        if (e instanceof JsonArray a) {
-            JsonArray out = new JsonArray();
-            for (JsonElement x : a) out.add(filled(x, fields));
-            return out;
-        }
-        if (!(e instanceof com.google.gson.JsonPrimitive p) || !p.isString()) return e;
-        Matcher whole = FIELD.matcher(p.getAsString());
-        if (whole.matches()) {
-            JsonElement v = path(fields, whole.group(1));
-            return v == null ? com.google.gson.JsonNull.INSTANCE : v.deepCopy();
-        }
-        return new com.google.gson.JsonPrimitive(fill(p.getAsString(), fields, false));
-    }
-
-    /**
-     * Fill a say text: the template is the creator's (its markup renders, Markup.line), each field value is escaped so a
-     * player's words can add no markup ({@code \<} before each {@code <}, {@code \\} for each backslash).
-     */
-    public static String fillText(String template, JsonObject fields) throws Unsafe {
-        return fill(template, fields, false, s -> s.replace("\\", "\\\\").replace("<", "\\<"));
-    }
-
-    /** A field's value as a command and a person read it: Java writes a decimal from ten million on as 1.2E7, which is no coordinate. Only what can be one is written out: a number's exponent may be anyone's. */
-    private static String text(JsonElement v) {
-        if (v == null) return "";
-        if (!(v instanceof com.google.gson.JsonPrimitive p)) return v.toString();
-        String s = p.getAsString();
-        if (!p.isNumber() || s.indexOf('E') < 0) return s;
-        double d = p.getAsDouble();
-        return Math.abs(d) >= 1 && Math.abs(d) < 1e9 ? java.math.BigDecimal.valueOf(d).toPlainString() : s;
-    }
-
-    /** Whether {@code template} has a {@code {path}} field that a fire fills in (not JSON or SNBT braces). */
-    public static boolean hasFields(String template) {
-        return named(template).findAny().isPresent();
-    }
-
-    /** Field names that say who, not where or with what. */
-    private static final java.util.Set<String> WHO = java.util.Set.of("name", "uuid", "id", "type", "player", "entity", "from", "p");
-
-    /**
-     * Whether a template fills in a field of the event beyond who it is (a place, a dimension, an inventory, health, …).
-     * {@code files}: the rule reads files, and what they hold is no event's.
-     */
-    static boolean observes(String template, boolean files) {
-        return named(template).anyMatch(path -> !(files && ofFile(path)) && !WHO.contains(path.substring(path.lastIndexOf('.') + 1)));
-    }
-
-    /** A field value that cannot go into a command or a player name. */
-    public static final class Unsafe extends Exception {
-        public Unsafe(String field) {
-            super("field " + field + " is not a plain name, id or number: not filled into a command");
-        }
     }
 }

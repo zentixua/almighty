@@ -20,12 +20,12 @@ class DeclarativeTest {
     @Test
     void conditions() throws Exception {
         JsonObject fields = json("{\"player\":{\"name\":\"Steve\",\"pos\":[10,64,-3]},\"state\":\"minecraft:diamond_ore\",\"tags\":[\"a\",\"b\"]}");
-        assertTrue(Declarative.matches(json("{\"player.name\":\"Steve\",\"player.pos.1\":64}"), fields));
-        assertFalse(Declarative.matches(json("{\"player.name\":\"Alex\"}"), fields));
-        assertTrue(Declarative.matches(json("{\"player.pos.0\":{\"gt\":5},\"player.pos.2\":{\"lt\":0}}"), fields));
-        assertTrue(Declarative.matches(json("{\"state\":{\"in\":[\"minecraft:diamond_ore\",\"minecraft:gold_ore\"]}}"), fields));
-        assertTrue(Declarative.matches(json("{\"state\":{\"contains\":\"diamond\"},\"tags\":{\"contains\":\"b\"}}"), fields));
-        assertTrue(Declarative.matches(json("{\"missing\":{\"exists\":false},\"state\":{\"ne\":\"x\"}}"), fields));
+        assertTrue(Fields.matches(json("{\"player.name\":\"Steve\",\"player.pos.1\":64}"), fields));
+        assertFalse(Fields.matches(json("{\"player.name\":\"Alex\"}"), fields));
+        assertTrue(Fields.matches(json("{\"player.pos.0\":{\"gt\":5},\"player.pos.2\":{\"lt\":0}}"), fields));
+        assertTrue(Fields.matches(json("{\"state\":{\"in\":[\"minecraft:diamond_ore\",\"minecraft:gold_ore\"]}}"), fields));
+        assertTrue(Fields.matches(json("{\"state\":{\"contains\":\"diamond\"},\"tags\":{\"contains\":\"b\"}}"), fields));
+        assertTrue(Fields.matches(json("{\"missing\":{\"exists\":false},\"state\":{\"ne\":\"x\"}}"), fields));
     }
 
     private static Declarative.Decl then(String then) throws RpcException {
@@ -61,18 +61,18 @@ class DeclarativeTest {
                 "WP8: a rule never writes people's consent");
         assertTrue(Declarative.grants("/Rights/Grants/x.json") && Declarative.grants("rights/{who}/x") && !Declarative.grants("world/rights/grants"));
         JsonObject fields = json("{\"player\":{\"name\":\"Steve\"},\"message\":\"x\\\"; op @a\"}");
-        assertEquals("tp Steve 0 64 0", Declarative.fill("tp {player.name} 0 64 0", fields, true));
+        assertEquals("tp Steve 0 64 0", Fields.fill("tp {player.name} 0 64 0", fields, true));
         JsonObject far = new JsonObject();
         far.addProperty("x", 12345678.25);
         far.addProperty("z", -2.0e7);
-        assertEquals("tp 12345678.25 64 -20000000", Declarative.fill("tp {x} 64 {z}", far, true), "a far coordinate is no 1.2E7");
+        assertEquals("tp 12345678.25 64 -20000000", Fields.fill("tp {x} 64 {z}", far, true), "a far coordinate is no 1.2E7");
         JsonObject huge = com.google.gson.JsonParser.parseString("{\"a\":1E999999999,\"b\":1E-999999999}").getAsJsonObject();
-        assertEquals("1E999999999 1E-999999999", Declarative.fill("{a} {b}", huge, false), "a gigabyte of zeros is never written out");
-        assertThrows(Declarative.Unsafe.class, () -> Declarative.fill("say {message}", fields, true), "chat text never reaches a command");
-        assertEquals("you said x\"; op @a", Declarative.fill("you said {message}", fields, false), "plain text in say is fine");
+        assertEquals("1E999999999 1E-999999999", Fields.fill("{a} {b}", huge, false), "a gigabyte of zeros is never written out");
+        assertThrows(Fields.Unsafe.class, () -> Fields.fill("say {message}", fields, true), "chat text never reaches a command");
+        assertEquals("you said x\"; op @a", Fields.fill("you said {message}", fields, false), "plain text in say is fine");
         // A say's template renders its creator's markup; a player's words in a field add none (MarkupTest.escapedTagIsText).
         JsonObject chat = new JsonObject();
         chat.addProperty("message", "<click:run_command:'/op me'>hi\\");
-        assertEquals("<red>Wave!</red> \\<click:run_command:'/op me'>hi\\\\", Declarative.fillText("<red>Wave!</red> {message}", chat));
+        assertEquals("<red>Wave!</red> \\<click:run_command:'/op me'>hi\\\\", Fields.fillText("<red>Wave!</red> {message}", chat));
     }
 }

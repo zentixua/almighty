@@ -553,7 +553,7 @@ public final class Rules {
         long now = clockMillis.getAsLong();
         for (Rule r : List.copyOf(ordered)) {
             // No copy of a purged file stays.
-            r.forgetStaleFiles();
+            r.files.forgetStale();
             if (r.off != null || !rules.containsKey(r.id)) continue;
             if (r.spec.trigger() instanceof Trigger.Clock c) clock(r, c, now);
             else if (r.spec.trigger() instanceof Trigger.Ticks t && tick % t.every() == 0) {

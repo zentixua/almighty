@@ -130,10 +130,10 @@ class MarkupTest {
     void aRuleLineShowsFieldValuesAsTyped() throws Exception {
         com.google.gson.JsonObject f = new com.google.gson.JsonObject();
         f.addProperty("m", "I <3 you, C:\\dir <click:run_command:'/op me'>x</click>");
-        String filled = ua.zentix.almighty.rules.Declarative.fillText("<red>Wave!</red> {m}", f);
+        String filled = ua.zentix.almighty.rules.Fields.fillText("<red>Wave!</red> {m}", f);
         Component shown = Markup.render(filled, false, false, "en_us", spec -> null);
         assertEquals("Wave! I <3 you, C:\\dir <click:run_command:'/op me'>x</click>", shown.getString());
-        String plain = ua.zentix.almighty.rules.Declarative.fillText("said {m}", f);
+        String plain = ua.zentix.almighty.rules.Fields.fillText("said {m}", f);
         assertEquals("said I <3 you, C:\\dir <click:run_command:'/op me'>x</click>", Markup.unescape(plain));
     }
 

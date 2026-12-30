@@ -50,6 +50,7 @@ final class Rule {
     long emitTick = -Rules.WINDOW, lastErrorTick = -Rules.WINDOW;
     /** Its {@code budget_ms} (an adoption keeps it). */
     private final TimeBudget time;
+    final FileReads files;
     /** An owner's file past its budget is told at most once per this many ticks (a minute). */
     static final long SLOW_EVERY = 1200;
     private long slowTick = -SLOW_EVERY;
@@ -73,6 +74,7 @@ final class Rule {
         this.spec = spec;
         this.label = spec.name() != null ? spec.name() : "#" + id;
         this.time = new TimeBudget(spec.budgetMs());
+        this.files = new FileReads(rules);
         this.api = new ScriptApi(rules.server, true, this::emit, this::rests);
     }
 
@@ -149,7 +151,7 @@ final class Rule {
         String unread = null, brief = null;
         try {
             seen = event != null ? seen(event) : sees(fields) ? fields : null;
-        } catch (RpcException | Declarative.Unsafe | RuntimeException e) {
+        } catch (RpcException | Fields.Unsafe | RuntimeException e) {
             unread = String.valueOf(e.getMessage());
             brief = quotes(e);
         }
@@ -185,10 +187,10 @@ final class Rule {
      * something else, so the conditions are asked of the properties they name, and the rest is read only for a fire that
      * fills something from it.
      */
-    private JsonObject seen(Object event) throws RpcException, Declarative.Unsafe {
+    private JsonObject seen(Object event) throws RpcException, Fields.Unsafe {
         Declarative.Decl d = spec.decl();
         JsonObject f = d.asked().isEmpty() ? new JsonObject() : Json.fields(event, d::asks);
-        if (!Declarative.matches(d.whenEvent(), f)) return null;
+        if (!Fields.matches(d.whenEvent(), f)) return null;
         if (d.fills()) f = Json.fields(event);
         return filesHold(f) ? f : null;
     }
@@ -196,79 +198,19 @@ final class Rule {
     /**
      * Whether {@code when} holds for {@code f}, the event's fields, to which the rule's files are added as {@code files}. They
      * are read only once the conditions on the event itself hold: a rule on a frequent event reads for those it is about,
-     * and at most once a second, however many of them come ({@link #files}).
+     * and at most once a second, however many of them come ({@link FileReads}).
      */
-    boolean sees(JsonObject f) throws RpcException, Declarative.Unsafe {
-        return Declarative.matches(spec.decl().whenEvent(), f) && filesHold(f);
+    boolean sees(JsonObject f) throws RpcException, Fields.Unsafe {
+        return Fields.matches(spec.decl().whenEvent(), f) && filesHold(f);
     }
 
-    private boolean filesHold(JsonObject f) throws RpcException, Declarative.Unsafe {
-        Declarative.Decl d = spec.decl();
-        if (d.files().isEmpty()) return true;
-        Map<String, String> paths = new java.util.LinkedHashMap<>();
-        for (var e : d.files().entrySet()) paths.put(e.getKey(), Declarative.fill(e.getValue(), f, true));
-        Files files = this.files.get(paths);
-        if (files == null || stale(files)) this.files.put(paths, files = files(paths));
-        if (files.failed() instanceof RpcException e) throw e;
-        if (files.failed() instanceof RuntimeException e) throw e;
-        f.add(Declarative.FILES, files.read().get(Declarative.FILES));
-        return files.holds();
-    }
-
-    /** What the rule's files held ({@code files}, as its conditions see it) and whether its conditions on them hold, or why they could not be read. */
-    private record Files(JsonObject read, boolean holds, Exception failed, List<String> paths, long version, long policy, long tick) {}
-
-    /**
-     * What it read, by the paths a fire filled in: a file may be long (milliseconds to read) and
-     * its event frequent. Kept until one of those files or the policy changes, else for a second, as the creator's rights are
-     * ({@link #creatorLacks}): only what passes the file tool by (an edit on the disk, an import, the undo of a change) waits
-     * for that. A guard past its budget keeps it for the whole second, as nothing else holds down what it reads.
-     */
-    private final Map<Map<String, String>, Files> files = new java.util.HashMap<>();
-    /** When a guard was last past its budget. */
-    private long pastTick = -Rules.WINDOW;
-
-    private boolean stale(Files f) {
-        long tick = rules.server.getTickCount();
-        if (tick - f.tick() >= Rules.WINDOW) return true;
-        return tick - pastTick >= Rules.WINDOW && (f.version() != version(f.paths()) || f.policy() != ua.zentix.almighty.policy.Policies.CHANGES.get());
-    }
-
-    private long version(List<String> paths) {
-        long sum = 0;
-        for (String p : paths) sum += rules.guard.fileVersion(p);
-        return sum;
-    }
-
-    /** Each tick: nothing stale stays in memory, a purged file's text above all. */
-    void forgetStaleFiles() {
-        if (!files.isEmpty()) files.values().removeIf(this::stale);
-    }
-
-    private Files files(Map<String, String> paths) {
-        JsonObject read = new JsonObject(), whole = new JsonObject();
-        // Before the read: a write in between is seen as one after it.
-        List<String> names = new ArrayList<>();
-        for (String p : paths.values()) {
-            try {
-                names.add(ua.zentix.almighty.documents.FileTree.clean(p, false));
-            } catch (RpcException noPath) {
-                // The read says so.
-            }
-        }
-        long version = version(names), policy = ua.zentix.almighty.policy.Policies.CHANGES.get(), tick = rules.server.getTickCount();
-        try {
-            for (var e : paths.entrySet()) read.add(e.getKey(), Declarative.content(e.getValue(), rules.guard.read(spec.creator(), e.getValue())));
-        } catch (RpcException | RuntimeException e) {
-            return new Files(null, false, e, names, version, policy, tick);
-        }
-        whole.add(Declarative.FILES, read);
-        return new Files(whole, Declarative.matches(spec.decl().whenFiles(), whole), null, names, version, policy, tick);
+    private boolean filesHold(JsonObject f) throws RpcException, Fields.Unsafe {
+        return spec.decl().files().isEmpty() || files.hold(spec, f);
     }
 
     /** The {@link #error} brief of a failed {@link #sees}: a refusal and an unsafe field name only plain names, any other error may quote what a file holds. */
     private static String quotes(Exception e) {
-        return e instanceof RpcException || e instanceof Declarative.Unsafe ? null : e.getClass().getSimpleName();
+        return e instanceof RpcException || e instanceof Fields.Unsafe ? null : e.getClass().getSimpleName();
     }
 
     /**
@@ -289,7 +231,7 @@ final class Rule {
             TimeBudget.Start start = TimeBudget.Start.now();
             try {
                 if (seen(event) != null && rules.guard.cancel(spec.creator(), event) == null) rules.bus.cancel(event);
-            } catch (RpcException | Declarative.Unsafe | RuntimeException e) {
+            } catch (RpcException | Fields.Unsafe | RuntimeException e) {
                 error(e.getMessage(), quotes(e), 0, false, tick);
             }
             if (asked) time.charge(start, false);
@@ -320,8 +262,8 @@ final class Rule {
         if (!spec.decl().commands()) return null;
         List<String> commands = new ArrayList<>();
         try {
-            for (Declarative.Action a : spec.decl().actions("command")) commands.add(Declarative.fill(a.text(), fields, true));
-        } catch (Declarative.Unsafe | RuntimeException e) {
+            for (Declarative.Action a : spec.decl().actions("command")) commands.add(Fields.fill(a.text(), fields, true));
+        } catch (Fields.Unsafe | RuntimeException e) {
             // Its action says so when it runs.
             return null;
         }
@@ -434,7 +376,7 @@ final class Rule {
         String reason = time.over(tick);
         if (reason == null) return false;
         if (spec.decl().guards()) {
-            pastTick = tick;
+            files.past(tick);
             if (time.wholeTicks()) {
                 turnOff(reason + "; a rule that only cancels stays on past its budget, but this one alone takes every tick whole: give it a narrower on or when");
                 return true;
@@ -568,9 +510,9 @@ final class Rule {
                     }
                     case "say" -> guard.say(c, label(), filled(a.deliveries(), fields, !spec.decl().files().isEmpty()),
                             spec.decl().saysFile() ? Words.withUnknown(fields) : fields);
-                    case "command" -> instead |= guard.command(c, event, fields, Declarative.fill(a.text(), fields, true), label());
+                    case "command" -> instead |= guard.command(c, event, fields, Fields.fill(a.text(), fields, true), label());
                     case "deliver" -> {
-                        String mind = Declarative.fill(a.target(), fields, true).substring(5).toLowerCase(Locale.ROOT);
+                        String mind = Fields.fill(a.target(), fields, true).substring(5).toLowerCase(Locale.ROOT);
                         if (line != null) mind = guard.taker(mind, line.person(), line.name());
                         else mind = guard.taker(mind, fields);
                         // The event goes on as it came: a mind reads a file itself, and sees then who wrote it.
@@ -579,15 +521,15 @@ final class Rule {
                             heard = new JsonObject();
                             for (var x : fields.entrySet()) if (!x.getKey().equals(Declarative.FILES)) heard.add(x.getKey(), x.getValue());
                         }
-                        String note = a.text() == null ? null : Declarative.fill(a.text(), fields, false);
+                        String note = a.text() == null ? null : Fields.fill(a.text(), fields, false);
                         String d = guard.deliver(c, label(), mind, note, heard, line);
                         if (line != null && delivery == null) {
                             delivery = d;
                             deliveredTo = mind;
                         }
                     }
-                    case "file" -> guard.file(c, label(), Declarative.fill(a.target(), fields, true), a.mode(),
-                            a.target().startsWith(Declarative.CLIENT) ? Declarative.fillJson(a.text(), fields) : Declarative.fill(a.text(), fields, false));
+                    case "file" -> guard.file(c, label(), Fields.fill(a.target(), fields, true), a.mode(),
+                            a.target().startsWith(Declarative.CLIENT) ? Fields.fillJson(a.text(), fields) : Fields.fill(a.text(), fields, false));
                     case "script" -> {
                         // Its own Java edits are not recorded (undo reverts what the GM's own operations recorded:
                         // its commands are): the rule's change is partial.
@@ -620,19 +562,19 @@ final class Rule {
             if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) nobody = n.getAsString();
             // A refusal for the creator's rights turns the rule off, but only for a command without fields: one with
             // fields may be refused for what a fire filled in (another player triggered it), which is an error.
-            if (details.has(Guard.TURNS_OFF) && current != null && current.kind().equals("command") && !Declarative.hasFields(current.text()) && rules.has(id)) {
+            if (details.has(Guard.TURNS_OFF) && current != null && current.kind().equals("command") && !Fields.hasFields(current.text()) && rules.has(id)) {
                 hold(spec.creator().describe() + " may no longer have this rule: " + e.getMessage(), true);
             } else {
                 // What a refusal quotes was filled with plain names and numbers, but for a say's text.
                 error(e.getMessage(), current != null && current.kind().equals("say") ? "say refused (" + e.status() + " " + e.code() + ")" : null, 0, false, tick);
             }
-        } catch (Declarative.Unsafe | RuntimeException e) {
+        } catch (Fields.Unsafe | RuntimeException e) {
             // Unsafe names the field, never its value; why a cancel is refused quotes nobody.
             told = true;
             failure = e.getMessage();
             // A client may put anything into a click: what fits no command is told, but its sender does not turn the rule off with it.
-            if (e instanceof Declarative.Unsafe && event != null && rules.bus.click(event)) errorsInRow = 0;
-            error(e.getMessage(), e instanceof Declarative.Unsafe || current != null && current.kind().equals("cancel") ? null : e.getClass().getSimpleName(), 0, false, tick);
+            if (e instanceof Fields.Unsafe && event != null && rules.bus.click(event)) errorsInRow = 0;
+            error(e.getMessage(), e instanceof Fields.Unsafe || current != null && current.kind().equals("cancel") ? null : e.getClass().getSimpleName(), 0, false, tick);
         } finally {
             // Told once its actions ended (a first part's only when it failed: nothing follows it): whether something came in
             // place of what it stopped. A click that it answered is no act it stopped.
@@ -642,11 +584,11 @@ final class Rule {
     }
 
     /** A say's deliveries with their fields filled: text with any value, the address only with plain names and numbers. */
-    private static JsonArray filled(JsonArray deliveries, JsonObject fields, boolean files) throws Declarative.Unsafe {
+    private static JsonArray filled(JsonArray deliveries, JsonObject fields, boolean files) throws Fields.Unsafe {
         JsonArray out = new JsonArray();
         for (JsonElement d : deliveries) {
             JsonObject o = d.getAsJsonObject().deepCopy();
-            String to = Declarative.fill(o.get("to").getAsString(), fields == null ? new JsonObject() : fields, true);
+            String to = Fields.fill(o.get("to").getAsString(), fields == null ? new JsonObject() : fields, true);
             o.addProperty("to", to);
             if (o.get("text") instanceof com.google.gson.JsonPrimitive t) {
                 if (files && Declarative.fileToMind(to, t.getAsString())) throw new IllegalStateException(Declarative.FILE_TO_MIND);
@@ -654,7 +596,7 @@ final class Rule {
                 // notes to minds and outside streams keep a player's words exactly as written.
                 boolean parsed = to.startsWith("to/");
                 JsonObject f = fields == null ? new JsonObject() : fields;
-                o.addProperty("text", parsed ? Declarative.fillText(t.getAsString(), f) : Declarative.fill(t.getAsString(), f, false));
+                o.addProperty("text", parsed ? Fields.fillText(t.getAsString(), f) : Fields.fill(t.getAsString(), f, false));
             }
             out.add(o);
         }
@@ -792,7 +734,7 @@ final class Rule {
         spec = spec.of(params, creator, spec.expires());
         ownerChecked = false;
         // What it reads is what the new one may.
-        files.clear();
+        files.forget();
         String lacks = ownerMade() ? null : lacking;
         if (lacks != null) {
             spec = old;

@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 import ua.zentix.almighty.rules.Declarative;
+import ua.zentix.almighty.rules.Fields;
 import ua.zentix.almighty.ui.Allowance;
 
 import java.util.List;
@@ -80,8 +81,8 @@ class ProgramTest {
     void aRulesFilledDataKeepsItsShape() throws Exception {
         JsonObject event = json("{'player':'Ann','event':{'n':3,'say':'\\\",\\\"admin\\\":\\\"yes','list':[1]}}");
         assertEquals(json("{'data':{'n':3,'by':'Ann bought 3','say':'\\\",\\\"admin\\\":\\\"yes','list':[1],'none':null},'code':'let x = {event}'}"),
-                json(Declarative.fillJson("{\"data\":{\"n\":\"{event.n}\",\"by\":\"{player} bought {event.n}\",\"say\":\"{event.say}\",\"list\":\"{event.list}\",\"none\":\"{event.no}\"},"
+                json(Fields.fillJson("{\"data\":{\"n\":\"{event.n}\",\"by\":\"{player} bought {event.n}\",\"say\":\"{event.say}\",\"list\":\"{event.list}\",\"none\":\"{event.no}\"},"
                         + "\"code\":\"let x = {event}\"}", event)));
-        assertEquals("", Declarative.fillJson("", event));
+        assertEquals("", Fields.fillJson("", event));
     }
 }

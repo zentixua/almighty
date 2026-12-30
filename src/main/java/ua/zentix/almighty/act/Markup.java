@@ -103,7 +103,7 @@ public final class Markup {
         return new Parser(text, owner, clicks, lang == null ? "en_us" : lang, idFor).parse();
     }
 
-    /** A rule line's escaped field values as written ({@code Declarative.fillText} reversed), for a line not parsed. */
+    /** A rule line's escaped field values as written ({@code Fields.fillText} reversed), for a line not parsed. */
     static String unescape(String text) {
         StringBuilder out = new StringBuilder(text.length());
         for (int i = 0; i < text.length(); i++) {
@@ -169,7 +169,7 @@ public final class Markup {
      * minted for the line's {@code recipients} and the caller that spoke. An agent's own say and a rule's line
      * ({@code rule}) are parsed; any other in-process caller speaks as the owner, so markup there would turn a player's
      * text into the owner's buttons. A rule's line is parsed with its creator's rights because its event fields were
-     * escaped when filled ({@code Declarative.fillText}), so only the creator's template carries markup; an untagged one
+     * escaped when filled ({@code Fields.fillText}), so only the creator's template carries markup; an untagged one
      * is shown unescaped; it mints no actions (a rule's action and coords tags stay literal).
      */
     public static Line line(MinecraftServer server, ua.zentix.almighty.bridge.Caller caller, String text, List<UUID> recipients,

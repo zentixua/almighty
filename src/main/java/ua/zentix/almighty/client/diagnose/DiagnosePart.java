@@ -6,7 +6,7 @@ import ua.zentix.almighty.client.program.BoxPart;
 import ua.zentix.almighty.diagnose.Profile;
 
 import java.util.List;
-import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
@@ -17,8 +17,8 @@ import java.util.concurrent.CompletionStage;
  */
 public final class DiagnosePart implements BoxPart {
     private static final double SECONDS = 10;
-    /** The recording under way, or null: one at a time for a program. */
-    private volatile Thread recording;
+    /** What works on the answer under way, or null. */
+    private volatile Thread worker;
 
     @Override
     public String name() {
@@ -33,46 +33,51 @@ public final class DiagnosePart implements BoxPart {
     @Override
     public Object call(String op, List<Object> args) {
         return switch (op) {
-            case "profile" -> profile(args.isEmpty() ? SECONDS : args.getFirst() instanceof Number n ? n.doubleValue() : Double.NaN);
-            case "system" -> system(Minecraft.getInstance());
+            case "profile" -> {
+                double seconds = args.isEmpty() ? SECONDS : args.getFirst() instanceof Number n ? n.doubleValue() : Double.NaN;
+                Profile.checkSeconds(seconds);
+                yield later(() -> Profile.record(Profile.CLIENT, seconds));
+            }
+            case "system" -> later(() -> system(Minecraft.getInstance()));
             default -> throw new IllegalArgumentException("diagnose has profile(seconds) and system(), no " + op);
         };
     }
 
-    /** Starting and reading the recorder each take up to a second: a thread of its own. */
-    private CompletionStage<Map<String, Object>> profile(double seconds) {
-        Profile.checkSeconds(seconds);
-        if (recording != null) throw new IllegalStateException("this program records already: await the first profile");
-        CompletableFuture<Map<String, Object>> answer = new CompletableFuture<>();
+    /**
+     * Both answers take up to a second of work besides the time asked for: a thread of the part's own, and one question at a
+     * time, or a program that never waits would pile them up.
+     */
+    private <T> CompletionStage<T> later(Callable<T> work) {
+        if (worker != null) throw new IllegalStateException("diagnose answers one question at a time: await the first");
+        CompletableFuture<T> answer = new CompletableFuture<>();
         Thread t = new Thread(() -> {
-            Map<String, Object> seen = null;
+            T value = null;
             Throwable failed = null;
             try {
-                seen = Profile.record(Profile.CLIENT, seconds);
+                value = work.call();
             } catch (Throwable e) {
                 failed = e;
             }
-            // First: the program may ask for the next one as soon as it has this answer.
-            recording = null;
-            if (failed == null) answer.complete(seen);
+            // First: the program may ask again as soon as it has this answer.
+            worker = null;
+            if (failed == null) answer.complete(value);
             else answer.completeExceptionally(failed);
-        }, "Almighty profile");
+        }, "almighty-diagnose");
         t.setDaemon(true);
-        recording = t;
+        worker = t;
         t.start();
         return answer;
     }
 
     /**
      * The system section of the game's own crash report: Java, its memory and flags, processor, graphics cards and the one in
-     * use, settings of the picture. The hardware is asked off the client thread (it takes up to a second), the game on it.
+     * use, settings of the picture. The hardware is asked here (it takes up to a second), the game on its own thread.
      */
-    private static CompletionStage<String> system(Minecraft game) {
-        return CompletableFuture.supplyAsync(() -> new CrashReport("Almighty: what the game runs on", new Throwable()))
-                .thenApplyAsync(report -> {
-                    Minecraft.fillReport(game, game.getLanguageManager(), game.getLaunchedVersion(), game.options, report);
-                    return withoutHome(report.getSystemReport().toLineSeparatedString(), System.getProperty("user.home", ""));
-                }, game);
+    private static String system(Minecraft game) throws Exception {
+        CrashReport report = new CrashReport("Almighty: what the game runs on", new Throwable());
+        if (Thread.interrupted()) throw new InterruptedException();
+        CompletableFuture.runAsync(() -> Minecraft.fillReport(game, game.getLanguageManager(), game.getLaunchedVersion(), game.options, report), game).get();
+        return withoutHome(report.getSystemReport().toLineSeparatedString(), System.getProperty("user.home", ""));
     }
 
     /** A launch flag may hold a path, and the home folder's name is often the person's own. */
@@ -82,7 +87,7 @@ public final class DiagnosePart implements BoxPart {
 
     @Override
     public void close() {
-        Thread t = recording;
+        Thread t = worker;
         if (t != null) t.interrupt();
     }
 }

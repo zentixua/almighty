@@ -23,8 +23,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 record Blame(String mod, String chain, String method) {
     static final String GAME = "minecraft";
-    /** Class, method and descriptor to the mod; empty: the game, the loader or a library. Classes never change their mod. */
-    private static final Map<String, Optional<String>> OWNERS = new ConcurrentHashMap<>();
+    /** To the mod, by class, method and descriptor, and by class; empty: the game, the loader or a library. A class never changes its mod. */
+    private static final Map<String, Optional<String>> OWNERS = new ConcurrentHashMap<>(), CLASSES = new ConcurrentHashMap<>();
 
     static Blame of(RecordedStackTrace stack) {
         String mod = null, method = null, game = null;
@@ -49,7 +49,7 @@ record Blame(String mod, String chain, String method) {
     private static Optional<String> owner(String cls, String method, String descriptor) {
         if (cls.startsWith("java.") || cls.startsWith("jdk.") || cls.startsWith("sun.")) return Optional.empty();
         String mixin = mixin(cls, method, descriptor);
-        return Optional.ofNullable(Platform.get().modOf(mixin == null ? cls : mixin));
+        return CLASSES.computeIfAbsent(mixin == null ? cls : mixin, c -> Optional.ofNullable(Platform.get().modOf(c)));
     }
 
     /** The mixin that put this method into the class (Mixin marks what it merges), or null. */

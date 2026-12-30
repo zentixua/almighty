@@ -36,18 +36,19 @@ final class DiagnoseInBoxTest {
         until(box, () -> FlightRecorder.getFlightRecorder().getRecordings().isEmpty());
     }
 
-    /** One at a time, the next one after the answer; a wrong length is an error the program can catch. */
+    /** One question at a time, of either kind, the next one after the answer; a wrong length is an error the program can catch. */
     @Test
     void aProgramWaitsForItsProfile() {
         Box box = program("""
                 const said = []
                 const first = diagnose.profile(1)
-                for (const s of [5, 0, 'x', 121]) try { await diagnose.profile(s) } catch (e) { said.push(e.message.slice(0, 7)) }
+                for (const s of [5, 0, 'x', 121]) try { await diagnose.profile(s) } catch (e) { said.push(e.message.slice(0, 8)) }
+                try { diagnose.system() } catch (e) { said.push(e.message.slice(0, 8)) }
                 const a = await first, b = await diagnose.profile(0.1)
                 return [said, Object.keys(a), b.laps.count]""");
         until(box, () -> box.result() != null || box.ended() != null);
         assertEquals(JsonParser.parseString("""
-                [["this pr", "seconds", "seconds", "seconds"],
+                [["diagnose", "seconds:", "seconds:", "seconds:", "diagnose"],
                  ["seconds", "laps", "samples", "time", "slow", "garbage_mb_s", "garbage", "memory", "cpu"], 0]"""), box.result());
         noRecording(box);
     }

@@ -47,7 +47,7 @@ public final class ReceiptSender {
 
     /** Whether change {@code id} holds anything to undo, or a call under it did what the journal does not record. */
     private boolean acted(long id) {
-        return gm.journal().describe(id) != null || gm.effectDecisions().decided().acted(id);
+        return gm.journal().has(id) || gm.effectDecisions().decided().acted(id);
     }
 
     private Receipts.JobState jobState(long id) {

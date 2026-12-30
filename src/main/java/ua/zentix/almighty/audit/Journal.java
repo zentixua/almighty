@@ -967,6 +967,16 @@ public final class Journal {
         written();
     }
 
+    /** Whether change {@code id} is listed. */
+    public synchronized boolean has(long id) {
+        return index.containsKey(id);
+    }
+
+    /** Hands every index entry to {@code reader}, newest first: to read, not to change or keep. */
+    public synchronized void each(java.util.function.Consumer<JsonObject> reader) {
+        index.descendingMap().values().forEach(reader);
+    }
+
     /** Whether change {@code id} still records. */
     public synchronized boolean running(long id) {
         return index.get(id) instanceof JsonObject e && e.has("open");

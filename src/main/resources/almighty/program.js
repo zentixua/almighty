@@ -1,0 +1,159 @@
+// The box's own words. What is not defined here, by a part or by JavaScript itself does not exist for a program.
+// Java answers one question at a time (Box.java): ask({...}) -> {v} | {err} | {ev}, or first {cb} to call a function.
+(() => {
+  const invoke = java_invoke, { parse, stringify } = JSON;
+  for (const n of ['java_invoke', 'quickjs4j_engine', 'Javy', 'plugin', 'console']) delete globalThis[n];
+
+  // Functions Java holds, and Java's objects the program holds. Java says when either is let go.
+  const functions = new Map(), objects = new Map(), ids = new WeakMap();
+  let nextId = 1, busy = 0;
+
+  const enc = (v, part, deep = 0) => {
+    if (v === undefined || v === null || typeof v === 'symbol') return null;
+    if (typeof v === 'string' || typeof v === 'boolean') return v;
+    if (typeof v === 'number') return Number.isFinite(v) ? v : { n: String(v) };
+    if (typeof v === 'bigint') return { i: String(v) };
+    if (ids.has(v)) return { h: ids.get(v) };
+    if (typeof v === 'function') {
+      let id = part.functions.get(v);
+      if (!id) { part.functions.set(v, id = nextId++); functions.set(id, { fn: v, part }); }
+      return { f: id };
+    }
+    if (deep > 60) throw new TypeError('nested too deep');
+    if (Array.isArray(v)) return Array.from(v, (x) => enc(x, part, deep + 1));
+    if (typeof v.toJSON === 'function') return enc(v.toJSON(), part, deep + 1);
+    return { o: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x, part, deep + 1)])) };
+  };
+  const dec = (v, part) => {
+    if (v === null || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.map((x) => dec(x, part));
+    if (v.o) return Object.fromEntries(Object.entries(v.o).map(([k, x]) => [k, dec(x, part)]));
+    if (v.n) return Number(v.n);
+    if (v.i) return BigInt(v.i);
+    if (v.f) return functions.get(v.f)?.fn;
+    if (v.p) return new Promise((ok, no) => promises.set(v.p, { ok, no, part }));
+    let o = objects.get(v.h);
+    if (!o) {
+      const token = Object.freeze(Object.create(null));
+      ids.set(token, v.h);
+      o = part.call.wrap ? part.call.wrap(token) : token;
+      ids.set(o, v.h);
+      objects.set(v.h, o);
+    }
+    return o;
+  };
+  // An error for whoever wrote the program: its text and its own lines, without this file's (one engine, one file name).
+  const ours = /^\s*at (ask|raw|enc|dec|emit|log|on|timer|event|due|run|part|p?\.?call|native|anonymous)\b|\(native\)|\(function\.mjs:1:48\)$/;
+  const text = (e) => e instanceof Error ? [`${e.name}: ${e.message}`,
+    ...String(e.stack ?? '').split('\n').filter((l) => l.trim() && !ours.test(l)).slice(0, 8)].join('\n').replaceAll('function.mjs:', 'line ') : String(e);
+  // A value on its way to the server: JSON, an object of the game as its text.
+  const plain = (v) => stringify(v, (k, x) => {
+    if (x !== null && (typeof x === 'object' || typeof x === 'function') && ids.has(x)) { try { return String(x); } catch { return '[object]'; } }
+    if (typeof x === 'bigint') return Number(x);
+    if (x instanceof Error) return text(x);
+    return x instanceof Map ? Object.fromEntries(x) : x instanceof Set ? [...x] : x;
+  }) ?? 'null';
+
+  const raw = (m) => {
+    const r = parse(invoke('box', 'ask', stringify(m)));
+    r.free?.forEach((id) => { const f = functions.get(id); if (f) { functions.delete(id); f.part.functions.delete(f.fn); } });
+    r.drop?.forEach((id) => objects.delete(id));
+    return r;
+  };
+  const ask = (m) => {
+    let r = raw(m);
+    while (r.cb) {
+      let answer;
+      try {
+        const { fn, part } = functions.get(r.cb);
+        const v = fn(...r.a.map((x) => dec(x, part)));
+        answer = { ret: enc(watch(v) ? null : v, part) };
+      } catch (e) { answer = { err: text(e) }; }
+      r = raw(answer);
+    }
+    if (r.err !== undefined) throw new Error(r.err);
+    return r;
+  };
+  const end = (e) => ask({ end: text(e) });
+  // An async function's run: its error ends the program like any other's.
+  const watch = (v) => { if (!(v instanceof Promise)) return false; busy++; v.then(() => busy--, end); return true; };
+
+  const handlers = new Map(), promises = new Map(), timers = new Map();
+  const merge = (t, p) => {
+    if (p === null || typeof p !== 'object' || Array.isArray(p)) return p;
+    if (t === null || typeof t !== 'object' || Array.isArray(t)) t = {};
+    for (const [k, v] of Object.entries(p)) if (v === null) delete t[k]; else t[k] = merge(t[k], v);
+    return t;
+  };
+  globalThis.on = (event, fn) => {
+    if (typeof fn !== 'function') throw new TypeError('on(event, fn): fn is not a function');
+    event = String(event);
+    if (!handlers.has(event)) { ask({ on: event }); handlers.set(event, []); }
+    handlers.get(event).push(fn);
+  };
+  globalThis.emit = (v) => ask({ emit: plain(v) }).v;
+  const log = (...a) => { ask({ log: a.map((x) => typeof x === 'string' ? x : plain(x)).join(' ') }); };
+  globalThis.console = { log, info: log, warn: log, error: log, debug: log };
+  const timer = (fn, ms, args, every) => {
+    ms = Math.max(0, Number(ms) || 0);
+    timers.set(nextId, { fn, args, at: Date.now() + ms, every: every ? Math.max(1, ms) : 0 });
+    return nextId++;
+  };
+  globalThis.setTimeout = (fn, ms, ...args) => timer(fn, ms, args, false);
+  globalThis.setInterval = (fn, ms, ...args) => timer(fn, ms, args, true);
+  globalThis.clearTimeout = globalThis.clearInterval = (id) => { timers.delete(id); };
+
+  const event = ([name, ...args]) => {
+    if (name === 'promise') {
+      const [id, v, err] = args, p = promises.get(id);
+      promises.delete(id);
+      if (err === null) p.ok(dec(v, p.part)); else p.no(new Error(err));
+    } else if (name === 'call') {
+      const f = functions.get(args[0]);
+      if (f) watch(f.fn(...args[1].map((x) => dec(x, f.part))));
+    } else {
+      if (name === 'data') args = [globalThis.data = merge(globalThis.data, parse(args[0]))];
+      else args = args.map((x) => dec(x, host));
+      for (const fn of handlers.get(name) ?? []) watch(fn(...args));
+    }
+  };
+  const due = () => {
+    const now = Date.now();
+    for (const [id, t] of [...timers]) if (t.at <= now && timers.has(id)) {
+      if (t.every) t.at = now + t.every; else timers.delete(id);
+      watch(t.fn(...t.args));
+    }
+  };
+
+  const part = (name) => {
+    const p = { functions: new Map() };
+    p.call = (op, ...args) => dec(ask({ part: name, op: String(op), a: args.map((x) => enc(x, p)) }).v, p);
+    return p;
+  };
+  const host = part('');
+  const start = {
+    part(name, js) {
+      const p = part(name), made = js(p.call);
+      globalThis[name] = made !== undefined ? made
+        : new Proxy({}, { get: (t, op) => typeof op === 'string' && op !== 'then' ? (...a) => p.call(op, ...a) : undefined });
+    },
+    // One run for the program's whole life, which asks for its turns: a run of its own for each turn leaves about 1.8 KB
+    // behind in the box's memory, and 16 MiB fill within minutes.
+    async run(data, main) {
+      globalThis.data = data;
+      busy++;
+      main().then((v) => { busy--; ask({ done: plain(v) }); }).catch(end);
+      for (;;) {
+        // Promises of the program run between its turns; how many are waiting cannot be asked. An async function that waits
+        // for nothing we know of is probably under way: it gets more steps, and the next turn soon.
+        const under = busy > 0 && !timers.size && !promises.size;
+        for (let i = under ? 1000 : 32; i > 0; i--) await null;
+        let wake = under ? 50 : -1;
+        if (timers.size) wake = Math.max(0, Math.min(...[...timers.values()].map((t) => t.at)) - Date.now());
+        const { ev } = ask({ next: wake });
+        try { ev.forEach(event); due(); } catch (e) { end(e); }
+      }
+    },
+  };
+  globalThis.__box = start;
+})();

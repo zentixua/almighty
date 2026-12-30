@@ -12,6 +12,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.documents.DocumentStore;
 import ua.zentix.almighty.feed.FeedListeners;
 import ua.zentix.almighty.feed.Inbox;
+import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.platform.PlainText;
 import ua.zentix.almighty.policy.Logins;
@@ -47,7 +48,7 @@ import java.util.function.Predicate;
  * server has running there, in a bounded size and number ({@link EventRate}), and its words are the player's
  * ({@code untrusted}). All of it on the server thread.
  */
-public final class Clients {
+public final class Clients implements UiChannel.Programs {
     private static final Logger LOG = LoggerFactory.getLogger("almighty");
     /** Programs in all, and for one player's client. */
     static final int MAX_PROGRAMS = 256, MAX_PER_CLIENT = 32;
@@ -230,17 +231,12 @@ public final class Clients {
 
     // ---- the clients ---------------------------------------------------------------------------------------------------
 
-    /** A client said hello: whether it runs programs. It runs none yet. */
-    public void hello(ServerPlayer p, boolean programs) {
+    /** A client that runs programs is here, and it runs none yet. */
+    @Override
+    public void ready(ServerPlayer p) {
         forget(p.getUUID(), "its client started anew");
-        if (!programs) return;
         clients.put(p.getUUID(), new HashMap<>());
-        arrived(p);
-    }
-
-    /** The player is here (a client may say hello before the login is done). */
-    public void arrived(ServerPlayer p) {
-        if (Logins.here(p)) sync(p);
+        sync(p);
     }
 
     public void left(ServerPlayer p) {
@@ -255,10 +251,11 @@ public final class Clients {
     }
 
     /** A client's message about a program. Anything the server did not ask of this client is dropped. */
+    @Override
     public void receive(ServerPlayer p, UiProtocol.Message m) {
         Map<String, Sent> sent = clients.get(p.getUUID());
-        if (sent == null || !Logins.here(p)) return;
-        if (m.type().equals(Wire.RESULT)) {
+        if (sent == null) return;
+        if (m.type().equals(UiProtocol.PROGRAM_RESULT)) {
             Run r = runs.get((long) m.number("id", -1));
             if (r == null || !r.player().equals(p.getUUID())) return;
             r.answer().complete(answer(m));
@@ -268,21 +265,22 @@ public final class Clients {
         Sent s = name == null ? null : sent.get(name);
         Live l = s == null ? null : wanted(name, p.getUUID());
         if (l == null || s.state == State.ENDED) return;
-        if (m.type().equals(Wire.STATE)) {
+        if (m.type().equals(UiProtocol.PROGRAM_STATE)) {
             if (m.number("rev", -1) != s.rev) return;
-            boolean ended = "ended".equals(m.string("state"));
-            if (!ended && (!"running".equals(m.string("state")) || s.state == State.RUNNING)) return;
+            boolean ended = UiProtocol.STATE_ENDED.equals(m.string("state"));
+            if (!ended && (!UiProtocol.STATE_RUNNING.equals(m.string("state")) || s.state == State.RUNNING)) return;
             s.state = ended ? State.ENDED : State.RUNNING;
             s.reason = ended && m.string("reason") != null ? PlainText.clip(m.string("reason"), MAX_REASON) : null;
             JsonObject e = new JsonObject();
             if (s.reason != null) e.addProperty("reason", s.reason);
             append(p, l, ended ? "ended" : "running", e, "reason");
             started();
-        } else if (m.type().equals(Wire.EVENT)) {
+        } else if (m.type().equals(UiProtocol.PROGRAM_EVENT)) {
             EventRate rate = rates.computeIfAbsent(p.getUUID(), k -> new EventRate(System::nanoTime));
-            String log = m.string("log");
-            JsonElement value = log != null ? new com.google.gson.JsonPrimitive(log) : m.body().get("event");
+            JsonElement value = m.body().get("event");
             if (value == null) return;
+            String log = value instanceof JsonObject o && o.size() == 1 ? JsonFields.string(o, "log") : null;
+            if (log != null) value = new com.google.gson.JsonPrimitive(log);
             if (Program.deeper(value, Program.MAX_DEPTH) || value.toString().length() > MAX_EVENT) {
                 rate.drop();
                 return;
@@ -340,7 +338,11 @@ public final class Clients {
 
     private static JsonObject answer(UiProtocol.Message m) {
         JsonObject out = new JsonObject();
-        if (m.body().has("error")) return error(PlainText.clip(String.valueOf(m.string("error")), MAX_REASON));
+        // What console.log said, beside either.
+        String log = String.join("\n", JsonFields.strings(m.body().get("log")));
+        if (m.body().has("error")) out = error(PlainText.clip(String.valueOf(m.string("error")), MAX_REASON));
+        if (!log.isEmpty()) out.addProperty("log", PlainText.clip(log, MAX_EVENT));
+        if (out.has("error")) return out;
         JsonElement value = m.body().has("value") ? m.body().get("value") : com.google.gson.JsonNull.INSTANCE;
         if (Program.deeper(value, Program.MAX_DEPTH)) return error("the value is nested deeper than " + Program.MAX_DEPTH + " levels");
         if (value.toString().length() > MAX_EVENT) return error("the value is longer than " + MAX_EVENT + " characters: return less of it");
@@ -380,6 +382,7 @@ public final class Clients {
         // Data alone leaves the program its maker's; new code or new players make it the writer's.
         Program next = new Program(name, to, code != null ? code : was.code(), now, was != null && code == null && !all && players == null ? was.maker() : me);
         allowed(who, next);
+        if (Wire.put(next, Long.MAX_VALUE).length() > UiProtocol.MAX_TO_CLIENT) throw RpcException.badRequest("code and data together are too long for a client's message: say less of them");
         if (was == null || !java.util.Objects.equals(was.players(), to)) room(next);
         again = code != null ? name : null;
         try {

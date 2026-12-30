@@ -592,6 +592,7 @@ public final class GmServer {
         this.historyUndo = new ua.zentix.almighty.audit.HistoryUndo(this);
         this.undo = new ua.zentix.almighty.audit.Undo(this, server, journal, jobs, areas, gate, documents, ruleUndo, rules);
         this.clients = new ua.zentix.almighty.clients.Clients(this, worldAlmighty);
+        ua.zentix.almighty.ui.UiChannel.programs(clients);
         // A mind's drop: file:<path> hides that file or folder from it (WP5's hook), beyond the file's own readers.
         fileTree.hide((who, path) -> who.mind() != null && minds.hidden(who.mind(), path));
     }
@@ -1180,6 +1181,7 @@ public final class GmServer {
         rules.stop();
         jobs.cancelAll();
         searches.stop();
+        ua.zentix.almighty.ui.UiChannel.programs(null);
         clients.stop();
         scriptWorkers.stopAll();
         status.stop();

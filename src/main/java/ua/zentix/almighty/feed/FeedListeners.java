@@ -59,7 +59,6 @@ public final class FeedListeners {
             gm.lanGuest(p, host == null ? null : Mc.id(host), Mc.server(p).isPublished());
         }
         ua.zentix.almighty.ui.UiChannel.arrived(p);
-        if (gm != null) gm.clients().arrived(p);
         waited.forEach(Runnable::run);
     }
 

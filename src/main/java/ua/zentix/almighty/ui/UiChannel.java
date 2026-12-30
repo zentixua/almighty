@@ -4,7 +4,6 @@ import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.GmServer;
-import ua.zentix.almighty.clients.Wire;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.voice.AskBridge;
@@ -64,10 +63,37 @@ public final class UiChannel {
     /** Players whose client's hello offered the long-text box ({@link UiProtocol#FEATURE_COMPOSE}). */
     private static final java.util.Set<java.util.UUID> COMPOSES = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
+    /** Players whose client's hello offered programs ({@link UiProtocol#FEATURE_PROGRAM}). */
+    private static final java.util.Set<java.util.UUID> RUNS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Each player's message in pieces (server thread). */
+    private static final java.util.Map<java.util.UUID, UiProtocol.Pieces> PIECES = new java.util.HashMap<>();
+
+    /** The server's end of client programs, set once by its owner. Server thread. */
+    public interface Programs {
+        /** This player's client runs programs, and their login is done: send what should run there. */
+        void ready(ServerPlayer player);
+
+        /** A {@code program.*} message from that client: only what a player's hand could have sent, never proof. */
+        void receive(ServerPlayer player, UiProtocol.Message message);
+    }
+
+    private static volatile Programs programs;
+
+    public static void programs(Programs p) {
+        programs = p;
+    }
+
+    /** Whether this player's client runs programs. */
+    public static boolean runsPrograms(ServerPlayer player) {
+        return RUNS.contains(player.getUUID()) && reaches(player);
+    }
+
     /** The player left: forget their hello. */
     public static void left(ServerPlayer player) {
         GREETED.remove(player.getUUID());
         COMPOSES.remove(player.getUUID());
+        RUNS.remove(player.getUUID());
+        PIECES.remove(player.getUUID());
     }
 
     /** Opens the client part's long-text box for this player (at most {@code max} characters); false when their client has none. */
@@ -77,7 +103,13 @@ public final class UiChannel {
 
     /** The player's login is done: a hello that came before it is answered now. */
     public static void arrived(ServerPlayer player) {
-        if (GREETED.contains(player.getUUID())) send(player, welcome(player, Voice.of(Mc.server(player))));
+        if (GREETED.contains(player.getUUID())) greet(player, Voice.of(Mc.server(player)));
+    }
+
+    private static void greet(ServerPlayer player, Voice voice) {
+        send(player, welcome(player, voice));
+        Programs p = programs;
+        if (p != null && runsPrograms(player)) p.ready(player);
     }
 
     static String welcome(ServerPlayer player, Voice voice) {
@@ -94,10 +126,10 @@ public final class UiChannel {
         }
     }
 
-    /** Send a message to a player whose client has the channel; false (nothing sent) otherwise. */
+    /** Send a message to a player whose client has the channel, a long one in pieces; false (nothing sent) otherwise. */
     public static boolean send(ServerPlayer player, String message) {
         if (!reaches(player)) return false;
-        transport.send(player, new UiPayload(message));
+        for (String piece : UiProtocol.pieces(message)) transport.send(player, new UiPayload(piece));
         return true;
     }
 
@@ -105,25 +137,24 @@ public final class UiChannel {
     public static void receive(ServerPlayer player, String text) {
         UiProtocol.Message m;
         try {
-            m = UiProtocol.parse(text);
+            m = PIECES.computeIfAbsent(player.getUUID(), id -> new UiProtocol.Pieces(UiProtocol.MAX_TO_SERVER)).add(text);
         } catch (UiProtocol.Malformed e) {
             LOG.debug("Almighty: dropped a malformed ui message from {}: {}", Mc.name(player.getGameProfile()), e.getMessage());
             return;
         }
+        if (m == null) return;
         GmServer gm = GmServer.of(Mc.server(player));
         if (gm != null && gm.bots().of(player) != null) return;
         Voice voice = Voice.of(Mc.server(player));
         switch (m.type()) {
-            case Wire.EVENT, Wire.STATE, Wire.RESULT -> {
-                if (gm != null) gm.clients().receive(player, m);
-            }
             case UiProtocol.HELLO -> {
                 GREETED.add(player.getUUID());
                 if (UiProtocol.features(m).contains(UiProtocol.FEATURE_COMPOSE)) COMPOSES.add(player.getUUID());
                 else COMPOSES.remove(player.getUUID());
+                if (UiProtocol.features(m).contains(UiProtocol.FEATURE_PROGRAM)) RUNS.add(player.getUUID());
+                else RUNS.remove(player.getUUID());
                 // A client says hello once, as it joins: before the login is done it is answered by arrived.
-                if (Logins.here(player)) send(player, welcome(player, voice));
-                if (gm != null) gm.clients().hello(player, UiProtocol.features(m).contains(Wire.FEATURE));
+                if (Logins.here(player)) greet(player, voice);
             }
             case UiProtocol.ASK -> {
                 // Written in the long-text box: line breaks kept, refused whole past the cap; else spoken (voice).
@@ -141,6 +172,10 @@ public final class UiChannel {
             case UiProtocol.VOICE_USED -> {
                 if (voice != null && Logins.here(player)) voice.used(player, UiProtocol.utterance(m), m.number("seconds", Double.NaN),
                         m.number("first_partial_ms", -1), m.string("outcome"), m.number("text_length", 0));
+            }
+            case UiProtocol.PROGRAM_EVENT, UiProtocol.PROGRAM_STATE, UiProtocol.PROGRAM_RESULT -> {
+                Programs p = programs;
+                if (p != null && RUNS.contains(player.getUUID()) && Logins.here(player)) p.receive(player, m);
             }
             default -> {
                 // A newer client's message: ignored (its hello told it what this server understands).

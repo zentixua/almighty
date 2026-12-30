@@ -280,7 +280,7 @@ public final class GmClientGameTests {
             done(asked);
             after = gm.streams().last();
             w.says(ann, "program.event", "{'name':'quiz','event':{'answer':4},'player':'cf-bob','by':'agent:x'}");
-            w.says(ann, "program.event", "{'name':'quiz','log':'hi'}");
+            w.says(ann, "program.event", "{'name':'quiz','event':{'log':'hi'}}");
             List<JsonObject> told = stream(gm, "quiz", after);
             JsonObject e = told.get(0);
             check(told.size() == 2 && e.get("player").getAsString().equals("cf-ann") && e.get("uuid").getAsString().equals(ann.getUUID().toString())
@@ -290,7 +290,7 @@ public final class GmClientGameTests {
 
             // Too deep, then a flood: the rest is dropped, and the next one says how many.
             after = gm.streams().last();
-            w.says(ann, "program.event", "{'name':'quiz','event':" + "[".repeat(100) + "]".repeat(100) + "}");
+            w.says(ann, "program.event", "{'name':'quiz','event':" + "[".repeat(80) + "]".repeat(80) + "}");
             for (int i = 0; i < 1000; i++) w.says(ann, "program.event", "{'name':'quiz','event':" + i + "}");
             int kept = stream(gm, "quiz", after).size();
             check(kept > 20 && kept < 500 && stream(gm, "quiz", after).get(0).get("dropped").getAsInt() == 1, "bounded: " + kept);
@@ -321,8 +321,8 @@ public final class GmClientGameTests {
         try (Wires w = new Wires(h)) {
             ServerPlayer ann = w.client("cr-ann", true), bob = w.client("cr-bob", false);
             var run = tool(gm, GM, "script", "{'on':'cr-ann','code':'throw 1'}");
-            w.says(ann, "program.result", "{'id':" + w.one(ann, "program.run").get("id") + ",'error':'Error: 1'}");
-            check(done(run).equals(json("{'error':'Error: 1'}")), "its error: " + done(run));
+            w.says(ann, "program.result", "{'id':" + w.one(ann, "program.run").get("id") + ",'error':'Error: 1','log':['a','b']}");
+            check(done(run).equals(json("{'error':'Error: 1','log':'a\\nb'}")), "its error: " + done(run));
             check(done(tool(gm, GM, "script", "{'on':'cr-bob','code':'1'}")).get("error").getAsString().contains("client part") && w.news(bob).isEmpty(), "said of a client without programs");
             check(refused(tool(gm, GM, "script", "{'on':'cr-nobody','code':'1'}")) == 404, "nobody of that name");
             run = tool(gm, GM, "script", "{'on':'cr-ann','code':'1'}");

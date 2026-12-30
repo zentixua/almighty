@@ -5,6 +5,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import ua.zentix.almighty.client.program.Programs;
 import ua.zentix.almighty.client.voice.VoiceController;
 import ua.zentix.almighty.client.voice.VoiceSession;
 import ua.zentix.almighty.ui.UiChannel;
@@ -17,7 +18,7 @@ import java.util.List;
  * the long-text box that {@code /gm} alone opens on 1.21.1 ({@link ComposeScreen}). Loaded only by the
  * loader's client entry point, never on a dedicated server. On joining a server whose connection has the
  * {@code almighty:ui} channel it says {@code hello}; a {@code welcome} offering voice enables the "Talk to Almighty"
- * key (unbound by default). Everything here runs on the client thread; server messages are moved onto it.
+ * key (unbound by default). The server's programs are {@link Programs}'. Everything here runs on the client thread; server messages are moved onto it.
  */
 public final class AlmightyClient {
     public static final String SOURCE = "voice";
@@ -38,6 +39,9 @@ public final class AlmightyClient {
     private static boolean wasDown;
     /** When the hello is still owed (the channel list may arrive just after joining); 0: said or given up. */
     private static long helloUntil;
+    /** Whether the last hello offered programs; null: none said. */
+    private static Boolean offered;
+    private static UiProtocol.Pieces pieces = new UiProtocol.Pieces(UiProtocol.MAX_TO_CLIENT);
 
     private AlmightyClient() {}
 
@@ -47,6 +51,9 @@ public final class AlmightyClient {
         voice = new VoiceController(m -> {
             if (hooks.connected()) hooks.send(m);
         }, System::currentTimeMillis);
+        Programs.init(m -> {
+            if (hooks.connected()) UiProtocol.pieces(m).forEach(hooks::send);
+        });
         UiChannel.client = text -> Minecraft.getInstance().execute(() -> receive(text));
     }
 
@@ -56,6 +63,7 @@ public final class AlmightyClient {
         welcomed = null;
         wasDown = false;
         helloUntil = System.currentTimeMillis() + HELLO_WAIT_MS;
+        pieces = new UiProtocol.Pieces(UiProtocol.MAX_TO_CLIENT);
         hello();
     }
 
@@ -66,11 +74,19 @@ public final class AlmightyClient {
         if (helloUntil == 0 || hooks == null) return;
         if (hooks.connected()) {
             helloUntil = 0;
-            hooks.send(UiProtocol.hello(List.of("voice", "status", UiProtocol.FEATURE_COMPOSE)));
+            Programs.warm();
+            offer();
         } else if (System.currentTimeMillis() > helloUntil) {
             // A server without the mod (or without its channel): stay silent.
             helloUntil = 0;
         }
+    }
+
+    private static void offer() {
+        offered = Programs.allowed();
+        List<String> features = new java.util.ArrayList<>(List.of("voice", "status", UiProtocol.FEATURE_COMPOSE));
+        if (offered) features.add(UiProtocol.FEATURE_PROGRAM);
+        hooks.send(UiProtocol.hello(features));
     }
 
     /** The long-text box's message to the game master; false when this connection has no channel. */
@@ -85,6 +101,8 @@ public final class AlmightyClient {
         welcomed = null;
         StatusLine.clear(NOTICE);
         helloUntil = 0;
+        offered = null;
+        Programs.left();
         ComposeScreen.forget();
         if (voice != null) voice.reset();
         StatusLine.clear(SOURCE);
@@ -93,10 +111,11 @@ public final class AlmightyClient {
     static void receive(String text) {
         UiProtocol.Message m;
         try {
-            m = UiProtocol.parse(text);
+            m = pieces.add(text);
         } catch (UiProtocol.Malformed e) {
             return;
         }
+        if (m == null) return;
         switch (m.type()) {
             case UiProtocol.WELCOME -> welcome(m);
             case UiProtocol.VOICE_TOKEN_RESULT -> voice.tokenResult(m);
@@ -105,6 +124,7 @@ public final class AlmightyClient {
                 else voice.askResult(m);
             }
             case UiProtocol.COMPOSE -> ComposeScreen.open((int) Math.max(1, Math.min(UiProtocol.MAX_ASK, m.number("max", UiProtocol.MAX_ASK))));
+            case UiProtocol.PROGRAM_PUT, UiProtocol.PROGRAM_DATA, UiProtocol.PROGRAM_STOP, UiProtocol.PROGRAM_RUN -> Programs.receive(m);
             default -> { }
         }
     }
@@ -131,6 +151,12 @@ public final class AlmightyClient {
     public static void tick() {
         if (voice == null) return;
         hello();
+        // The player changed the setting, here or in the file: the server hears it, and programs end at once.
+        if (offered != null && offered != Programs.allowed() && hooks.connected()) {
+            if (offered) Programs.off();
+            offer();
+        }
+        Programs.tick();
         Minecraft mc = Minecraft.getInstance();
         long now = System.currentTimeMillis();
         VoiceSession s = voice.session();

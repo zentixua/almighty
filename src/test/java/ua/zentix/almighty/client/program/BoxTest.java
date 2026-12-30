@@ -255,4 +255,123 @@ final class BoxTest {
         assertTrue(p[0].closed);
         assertEquals("stopped", stopped.box.ended());
     }
+
+    /** The longest one {@link Box#serve} held the game, ms, while the program ran to its end. */
+    private static double worst(Run r) {
+        // The first serves load classes; the program is hostile from its first line on, and slower than that.
+        long worst = 0, end = System.nanoTime() + 20_000_000_000L;
+        for (int n = 0; r.box.ended() == null; n++) {
+            assertTrue(System.nanoTime() < end, "it never ended");
+            long took = r.box.serve(4_000_000);
+            if (n > 20) worst = Math.max(worst, took);
+            java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);
+        }
+        return worst / 1e6;
+    }
+
+    @Test
+    void endlessComputingEndsAndNeverHoldsTheGame() {
+        for (String code : new String[]{"for (;;);", "/(a+)+$/.test('a'.repeat(40) + 'b')", "on('x', () => 0); setTimeout(() => { for (;;); }, 1)"}) {
+            Run r = new Run(code);
+            double worst = worst(r);
+            assertTrue(r.box.ended().startsWith("timeout: a turn computed for over 2000 ms"), code + ": " + r.box.ended());
+            assertTrue(worst < 100, code + " held the game " + worst + " ms");
+        }
+    }
+
+    @Test
+    void memoryEndsAtItsLimit() {
+        ends("out of memory", "const a = []; for (;;) a.push(new Array(1000).fill(1.5))");
+        ends("out of memory", "'x'.repeat(1 << 24) + 'y'.repeat(1 << 24)");
+    }
+
+    @Test
+    void deepRecursionAndNestingEndThemselvesAlone() {
+        ends("error", "(function f() { f() })()");
+        ends("error", "let a = []; for (let i = 0; i < 1e5; i++) a = [a]; emit(a)");
+        ends("nested too deep", "let a = []; for (let i = 0; i < 200; i++) a = [a]; emit(a)");
+        Probe[] p = probe();
+        ends("nested too deep", "let a = []; for (let i = 0; i < 200; i++) a = [a]; probe.echo(a)", p);
+        ends("nested over", "const f = () => probe.twice(f); f()", p);
+    }
+
+    private static void ends(String why, String code, Probe[] p) {
+        String end = withProbe(code, p).end();
+        assertTrue(end.contains(why), () -> code + " ended with " + end);
+    }
+
+    @Test
+    void aFloodIsHeldToItsShareAndRate() {
+        Run r = new Run("let n = 0, no = 0; on('data', () => 0); setInterval(() => { for (let i = 0; i < 100; i++) emit(i) ? n++ : no++; console.log(n, no) }, 1)");
+        long from = System.nanoTime(), worst = 0;
+        for (int i = 0; System.nanoTime() - from < 1_500_000_000L; i++) {
+            long took = r.box.serve(4_000_000);
+            if (i > 50) worst = Math.max(worst, took);
+        }
+        assertNull(r.box.ended());
+        assertTrue(r.emitted.size() <= 60, "20 a second go out: " + r.emitted.size());
+        assertTrue(worst < 100_000_000, "one frame gave " + worst / 1e6 + " ms");
+        assertEquals("0", r.emitted.get(0));
+        ends("too long", "emit('x'.repeat(40000))");
+        r.box.stop("stopped");
+    }
+
+    @Test
+    void functionsTheGameWaitsForHaveALimit() {
+        Probe[] p = probe();
+        Run r = withProbe("probe.keep(() => { for (;;); })", p);
+        r.until(() -> r.box.running() && !p[0].kept.isEmpty());
+        long at = System.nanoTime();
+        assertNull(((BoxFunction) p[0].kept.get(0)).call());
+        assertTrue(System.nanoTime() - at < 3_000_000_000L);
+        assertTrue(r.box.ended().startsWith("timeout"), r.box.ended());
+        // Each call is short enough, all of them together are not.
+        Run slow = withProbe("probe.keep(() => { const t = Date.now(); while (Date.now() - t < 300); })", p);
+        slow.until(() -> slow.box.running() && !p[0].kept.isEmpty());
+        BoxFunction f = (BoxFunction) p[0].kept.get(0);
+        int calls = 0;
+        while (slow.box.ended() == null) {
+            f.call();
+            assertTrue(++calls < 20);
+        }
+        assertTrue(slow.box.ended().contains("waited too long"), slow.box.ended());
+        assertNull(f.call(), "after its end a function answers nothing");
+    }
+
+    @Test
+    void nothingOfTheComputerHasAName() {
+        String found = new Run("return Object.getOwnPropertyNames(globalThis).filter(n => /java|javy|plugin|quickjs|require|process|fetch|socket|deno|std|^os$|__box/i.test(n))").result();
+        assertEquals("[]", found);
+        ends("error", "await import('fs')");
+    }
+
+    /** Two studies lost programs after 8,700 and 14,388 turns: each left a little behind in 16 MiB. */
+    @Test
+    void turnsLeaveNothingBehind() {
+        Probe[] p = probe();
+        Run r = withProbe("let n = 0; on('frame', async () => { n++; const o = probe.fresh(); probe.touch(o, () => n); await null; if (n % 1000 === 0) console.log(n) })", p);
+        long end = System.nanoTime() + 60_000_000_000L;
+        for (int turns = 0; r.logged.size() < 30; ) {
+            assertNull(r.box.ended(), () -> "after " + r.logged.size() + ",000 turns");
+            assertTrue(System.nanoTime() < end, "too slow");
+            if (r.box.running() && turns < 30_000 && r.box.waits()) {
+                r.box.event("frame");
+                turns++;
+            }
+            r.box.serve(5_000_000);
+        }
+        r.box.stop("stopped");
+    }
+
+    /** The library's update may not add a way out of the engine unnoticed: these are all it asks of Java. */
+    @Test
+    void theEngineAsksJavaForNothingElse() {
+        var imports = io.roastedroot.quickjs4j.core.JavyPluginModule.load().importSection();
+        java.util.Set<String> names = new java.util.TreeSet<>();
+        for (int i = 0; i < imports.importCount(); i++) names.add(imports.getImport(i).module() + "." + imports.getImport(i).name());
+        String w = "wasi_snapshot_preview1.";
+        assertEquals(new java.util.TreeSet<>(List.of("endive.invoke", w + "random_get", w + "environ_get", w + "environ_sizes_get", w + "clock_time_get",
+                w + "fd_close", w + "fd_fdstat_get", w + "fd_prestat_get", w + "fd_prestat_dir_name", w + "fd_read", w + "fd_seek", w + "fd_write",
+                w + "proc_exit")), names);
+    }
 }

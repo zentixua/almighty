@@ -17,7 +17,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Asking whoever can allow what the gate refused (F10, E2.7, ADR-2): an admin for the owner's {@code ask_admin} kinds,
+ * Asking whoever can allow what the gate refused: an admin for the owner's {@code ask_admin} kinds,
  * the owners at once on an {@code ask_owner_now} profile, the inbox when nobody who could allow it is online, and the
  * fields every policy refusal carries saying who can allow it ({@link #explain}, {@link #notYours}). The rights table
  * decides ({@link Gate#check}); this class only asks and tells.
@@ -32,7 +32,7 @@ public final class OwnerAsks {
     /**
      * The owner's {@code [safety] ask_admin}: a request above the requester's rights (or the agent's own call above its
      * floor) of a listed kind waits for an admin who holds {@code node} (202 {@code pending}); for commands the kinds are
-     * the effects' ({@code EffectDecisions.decide}, E1.6), for other methods the method. Limited and merged as admin asks are.
+     * the effects' ({@code EffectDecisions.decide}), for other methods the method. Limited and merged as admin asks are.
      */
     public void askAdmins(Caller caller, String method, JsonObject params, Rights r, Node node,
                           List<Effect> effects) throws RpcException {
@@ -43,7 +43,7 @@ public final class OwnerAsks {
     }
 
     /**
-     * Told when an ask finds nobody online who could allow it (E2.7): the server tells the player in their language
+     * Told when an ask finds nobody online who could allow it: the server tells the player in their language
      * that {@code names} can allow it and are not online, and ends their status line.
      */
     public interface NotOnline {
@@ -56,7 +56,7 @@ public final class OwnerAsks {
         this.notOnline = n;
     }
 
-    /** The owner's {@code [safety] confirm_first}, read from the table's ask column (E2.7): what the requester confirms. */
+    /** The owner's {@code [safety] confirm_first}, read from the table's ask column: what the requester confirms. */
     public Set<String> confirmFirst() {
         return gate.table().askKeys(RightsTable.Ask.ON_ALLOW, RightsCompiler.ASK_REQUESTER);
     }
@@ -72,7 +72,7 @@ public final class OwnerAsks {
     }
 
     /**
-     * F10, the owner's one line: on a profile whose {@code above_rights} is {@code ask_owner_now} (the friends
+     * The owner's one line: on a profile whose {@code above_rights} is {@code ask_owner_now} (the friends
      * templates; never public), a verified player's request beyond their rights is put at once
      * to the owners online (and admins who hold the right and {@code approve}) as one private line: [Allow] runs this
      * call once with the decider's rights (the {@code ask_admin} path), [Tonight] and [Always] also give the right to
@@ -86,7 +86,7 @@ public final class OwnerAsks {
     }
 
     /**
-     * The same ask for effect kinds (F5): the decider needs {@code command} and the role {@code needed};
+     * The same ask for effect kinds: the decider needs {@code command} and the role {@code needed};
      * {@code grantKinds} the kinds [Members, tonight/always] would give, or null for [Allow]/[Deny] only.
      */
     public void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Role needed, String quietKey, String what,
@@ -107,7 +107,7 @@ public final class OwnerAsks {
             return;
         }
         List<String> deciders = Nodes.onlineDeciders(node, needed, r.ticket().player());
-        // ADR-2 (E2.7): nobody who could allow it is online. Not a wait for nobody: the refusal says so, the ask waits in
+        // Nobody who could allow it is online. Not a wait for nobody: the refusal says so, the ask waits in
         // their inbox (/almighty inbox, the digest when they come back), and the player is told and their request closed.
         // Whoever could allow it are the owners (named once seen this run, else "the server owner") and, for rights an
         // admin may give, the admins; someone of them online who cannot decide (no approve) is not "away": the plain
@@ -135,13 +135,13 @@ public final class OwnerAsks {
         }
         if (p.count == 1) {
             // Set once, as the owner's line shows them: a merged repeat (another player's identical call, which may
-            // mean other kinds or another role) never changes what [Members, …] or [Deny] act on (review of #156).
+            // mean other kinds or another role) never changes what [Members, …] or [Deny] act on.
             p.ownerAsk = true;
             p.quietKey = quietKey;
             p.what = what;
             p.needed = needed;
             // A right is given to a role only up to a builder's, and never to guests: on a public or private preset
-            // the guest floor is every stranger and every guest-floor agent (review of #152).
+            // the guest floor is every stranger and every guest-floor agent.
             boolean grantable = node != Node.COMMAND ? needed.compareTo(Role.BUILDER) <= 0 : grantKinds != null;
             if (grantable && r.effective() != Role.GUEST) {
                 p.grantKinds = grantKinds;
@@ -170,7 +170,7 @@ public final class OwnerAsks {
     }
 
     /**
-     * Principle 4 (G18): a policy refusal raised without saying who can allow it (a zone, a content limit, a claim, a
+     * Principle 4: a policy refusal raised without saying who can allow it (a zone, a content limit, a claim, a
      * node) gets {@code who_can_allow} (the owners, {@code owners} as {@link Nodes#deciders} names them: null for one
      * never seen) and {@code plain} (its own message, then who can allow it). What a refusal says itself is kept. Pure.
      */
@@ -210,7 +210,7 @@ public final class OwnerAsks {
     }
 
     /**
-     * Principle 5 with no owner online (E3.9, ADR-2): what undo cannot restore waits for an owner, and none is here. Not a
+     * Principle 5 with no owner online: what undo cannot restore waits for an owner, and none is here. Not a
      * wait for nobody: the refusal names the owners ({@code who_can_allow}) and says they are not online now; a player's
      * request is kept in the owners' inbox (an ask only an owner decides, {@code /almighty inbox}, the digest when they
      * come back), the player is told and their request closed. The agent's own initiative has nobody to tell: the
@@ -252,7 +252,7 @@ public final class OwnerAsks {
     }
 
     /**
-     * F10: what a "not yours" refusal tells the agent to relay. {@code missing}: the right in plain words;
+     * What a "not yours" refusal tells the agent to relay. {@code missing}: the right in plain words;
      * {@code who_can_allow}: who could give it (names of the owners and the admins online on a private or friends
      * server; {@code ["staff"]} on a public one, whose staff are not named to strangers; nobody in single-player);
      * {@code plain}: one sentence to pass on. Never a command that grants it (a result is the agent's to read, and
@@ -263,7 +263,7 @@ public final class OwnerAsks {
     }
 
     /**
-     * The same fields for a right by effect (F5): {@code what} in plain words, {@code needed} the lowest role that holds
+     * The same fields for a right by effect: {@code what} in plain words, {@code needed} the lowest role that holds
      * it in the world's profile.
      */
     public void notYours(RpcException e, Rights r, String what, Role needed) {
@@ -274,7 +274,7 @@ public final class OwnerAsks {
     private void notYours(RpcException e, Rights r, String what, Role needed, boolean ceiling) {
         e.detail("missing", what);
         // Somebody who asked in this work holds it: they are the one who can allow it, and the refusal says how.
-        Gate.Narrowed own = ceiling ? null : gate.narrowed(r, needed);
+        Authority.Narrowed own = ceiling ? null : gate.authority().narrowed(r, needed);
         if (own != null) {
             JsonArray who = new JsonArray();
             who.add(own.name());
@@ -309,7 +309,7 @@ public final class OwnerAsks {
         JsonArray who = new JsonArray();
         String names;
         if (!Nodes.dedicated()) {
-            // Single-player or LAN: the host decides (F16), unless it is the host who asks.
+            // Single-player or LAN: the host decides, unless it is the host who asks.
             String host = Nodes.hostName();
             names = host == null || (r.ticket() != null && r.ticket().player().equals(Nodes.host())) ? null : host;
             if (names != null) who.add(names);

@@ -15,7 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * One rights table (vision layer 2, ADR-1; {@link LiveTable} is the server's): the gate, the allowance by effect and the
+ * One rights table ({@link LiveTable} is the server's): the gate, the allowance by effect and the
  * quotas decide with it. A row grants or refuses one kind to someone, somewhere, or puts a question or an amount:
  * {@code who × agent × kind × where × how_much × grant × ask × source × until}. {@link #holds} is the one precedence:
  * <ol>
@@ -54,7 +54,7 @@ public final class RightsTable {
     private final Live live;
 
     /**
-     * A source of rows read when a verified player's subject is evaluated, never compiled (E2.2): a permission plugin's
+     * A source of rows read when a verified player's subject is evaluated, never compiled: a permission plugin's
      * answer for that player (LuckPerms, the loader's permission API), which may change at any time and exists for
      * every player the server knows. Each value stands for a row of that player:
      * {@code value} a grant or refusal of the kind everywhere, {@code valueIn} a grant wholly inside a zone (the dynamic
@@ -128,7 +128,7 @@ public final class RightsTable {
     }
 
     /**
-     * Requests through one mind of an agent, from {@code role} up (06.12 P1: {@code [agents.<agent>.minds.<mind>]}):
+     * Requests through one mind of an agent, from {@code role} up ({@code [agents.<agent>.minds.<mind>]}):
      * every mind runs under the host's agent, so this is how a row names one.
      */
     public record ForMind(String agent, String mind, Role role) implements Who {
@@ -148,7 +148,7 @@ public final class RightsTable {
     }
 
     /**
-     * Every place, above any zone (E2.11): an agent's own {@code deny} holds wherever a zone grants the kind (an
+     * Every place, above any zone: an agent's own {@code deny} holds wherever a zone grants the kind (an
      * {@code agent_may} arena, a plugin's zone grant), so a GM the owner restricted stays restricted in them.
      */
     public record Always() implements Where {
@@ -183,7 +183,7 @@ public final class RightsTable {
             return used + amount <= n;
         }
 
-        /** An hourly quota (the policy's, a plugin's), not an owner's limit over a shorter window (F9). */
+        /** An hourly quota (the policy's, a plugin's), not an owner's limit over a shorter window. */
         public boolean hourly() {
             return windowMs == RightsCompiler.HOUR;
         }
@@ -296,7 +296,7 @@ public final class RightsTable {
     }
 
     /**
-     * The content kinds (E2.6, {@code ContentLimits}): what the content limits refuse below the owner, each liftable by a
+     * The content kinds ({@code ContentLimits}): what the content limits refuse below the owner, each liftable by a
      * row that names it (a profile role's kinds; zones take none); no default row grants one and {@code *}
      * never reaches one.
      */
@@ -320,7 +320,7 @@ public final class RightsTable {
         return s.player() != null && s.verified() && live != Live.NONE && live.valueIn(s.player(), kind, z.name());
     }
 
-    /** The kind of an unclassified mod command (design 2.5). */
+    /** The kind of an unclassified mod command. */
     public static final String MODS = "mods";
 
     /**
@@ -331,7 +331,7 @@ public final class RightsTable {
         return !s.drop().contains(kind) && allows(deciding(s, kind, p, now)) && withinCeiling(s, kind, now);
     }
 
-    /** As {@link #holds}, but an unclassified mod command is never refused by kind (design 2.5): a hard rule, not a row; its level is. */
+    /** As {@link #holds}, but an unclassified mod command is never refused by kind: a hard rule, not a row; its level is. */
     public boolean allows(Subject s, String kind, Place p, long now) {
         return kind.equals(MODS) || holds(s, kind, p, now);
     }
@@ -356,7 +356,7 @@ public final class RightsTable {
 
     /**
      * The row that refuses {@code kind} to the subject at {@code p} by an explicit refusal (a deny: an agent's, a zone's,
-     * the owner's), or null when it is allowed or refused only for want of a grant. A person's consent (WP8) never
+     * the owner's), or null when it is allowed or refused only for want of a grant. A person's consent never
      * reaches past such a row.
      */
     public Row deniedBy(Subject s, String kind, Place p, long now) {
@@ -366,7 +366,7 @@ public final class RightsTable {
 
     /**
      * Every compiled row that applies to {@code s} now (its who matches, not expired), for {@code kind} and {@code *}
-     * when given, wherever it applies (E2.13, {@link RightsView}). In the table's order.
+     * when given, wherever it applies ({@link RightsView}). In the table's order.
      */
     public List<Row> applying(Subject s, String kind, long now) {
         List<Row> out = new ArrayList<>();
@@ -380,7 +380,7 @@ public final class RightsTable {
     }
 
     /**
-     * The keys of every ask row with this {@code when} and {@code whom}, whoever they are for (E2.7: the owner's
+     * The keys of every ask row with this {@code when} and {@code whom}, whoever they are for (the owner's
      * {@code confirm_first} and {@code ask_admin} lists, read back from the column; {@code *} for every kind).
      */
     public Set<String> askKeys(String when, String whom) {
@@ -402,7 +402,7 @@ public final class RightsTable {
 
     /** The subject the ceiling caps with: the ceiling's role, unasked, no place (a role's rights, not a player's). */
     static Subject cap(Subject s) {
-        // The agent and the mind stay (E2.11, 06.12 P1): their own rows bound what its ceiling's role may do through them.
+        // The agent and the mind stay: their own rows bound what its ceiling's role may do through them.
         return new Subject(s.ceiling(), null, true, s.agent(), s.ceiling(), 0, Set.of(), List.of(), s.mind());
     }
 

@@ -32,10 +32,10 @@ import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
 /**
- * Human confirmation, done by the server (plan 4.8). Two kinds:
+ * Human confirmation, done by the server. Two kinds:
  * <ul>
  * <li><b>Requester</b>: a player's request of a kind the owner listed in {@code confirm_first} waits until that
- * same player confirms the exact call (ADR-4, E1.5: nothing else asks the requester; a map reset asks an owner);</li>
+ * same player confirms the exact call (nothing else asks the requester; a map reset asks an owner);</li>
  * <li><b>Admin</b>: a request above the player's rights, of a kind the owner listed in {@code ask_admin}, waits for
  * an admin who holds the right. Rate-limited per player (1 per 10 minutes) and overall (20 per hour), merged with an
  * identical waiting request, and announced in one quiet digest line, never one ping per request.</li>
@@ -59,7 +59,7 @@ public final class Confirmations {
 
     static final int PER_REQUESTER = 3;
 
-    /** A 429 {@code ask_limit} of a stability cap (memory, a player's attention): no owner default raises it (G56). */
+    /** A 429 {@code ask_limit} of a stability cap (memory, a player's attention): no owner default raises it. */
     private static RpcException cap(String message) {
         return new RpcException(429, "ask_limit", message).detail("hard", new JsonPrimitive(true));
     }
@@ -98,19 +98,19 @@ public final class Confirmations {
         /** Digest of the parameters as decided on (without the ticket), for merging identical admin requests. */
         final String same;
         /**
-         * F10: an owner's ask for a right beyond the requester's ({@code above_rights = "ask_owner_now"}): the role the
+         * An owner's ask for a right beyond the requester's ({@code above_rights = "ask_owner_now"}): the role the
          * owner may give that right to ([Tonight], [Always]); null when no grant is offered (above a builder's rights).
          */
         public volatile Role grantRole;
-        /** F10: set by the gate when this ask went to the owner (not an {@code ask_admin} kind). */
+        /** Set by the gate when this ask went to the owner (not an {@code ask_admin} kind). */
         public volatile boolean ownerAsk;
-        /** F10: what [Deny] quiets for the evening (a node id, or {@code effect:<kinds>}). */
+        /** What [Deny] quiets for the evening (a node id, or {@code effect:<kinds>}). */
         public volatile String quietKey;
-        /** F10: the right asked for, in plain words (a node's description, or the effect kinds'). */
+        /** The right asked for, in plain words (a node's description, or the effect kinds'). */
         public volatile String what;
-        /** F10: the lowest role that holds the right asked for; a deciding admin must be at least that. */
+        /** The lowest role that holds the right asked for; a deciding admin must be at least that. */
         public volatile Role needed;
-        /** F10: effect kinds [Members, tonight/always] give (F5), or null: the node is given. */
+        /** Effect kinds [Members, tonight/always] give, or null: the node is given. */
         public volatile List<String> grantKinds;
         /** Admin kind: who allowed it; the call then runs with their rights, as the requester (one call). */
         public volatile UUID decider;
@@ -170,6 +170,18 @@ public final class Confirmations {
             whole = null;
         }
 
+        /**
+         * Admin kind: why {@code decider} may not decide it, or null. It runs with their rights, so they are verified, hold
+         * the call's node and almighty.approve (the node alone would let any member decide "admin" requests), and are at
+         * least the lowest role that holds a right by effect.
+         */
+        String notFor(UUID decider, Predicate<Node> holds) {
+            if (!Identity.verified(decider) || !holds.test(node) || node != Node.POLICY_APPROVE && !holds.test(Node.APPROVE)) {
+                return "you do not hold " + (holds.test(node) ? Node.APPROVE.key() : node.key());
+            }
+            return needed != null && !Nodes.role(decider).atLeast(needed) ? "this needs " + needed.id() + " or above" : null;
+        }
+
         /** How many identical requests this one stands for (admin kind). */
         public int count() {
             return count;
@@ -206,7 +218,7 @@ public final class Confirmations {
     private final Deque<Long> asks = new ArrayDeque<>();
 
     /**
-     * GameTest: the hourly cap on admin asks is server-wide and every test shares one server; since E2.7 an ask with
+     * GameTest: the hourly cap on admin asks is server-wide and every test shares one server; an ask with
      * nobody online also counts (it waits in the inbox), so every test starts its hour, and each asker's last ask,
      * from none.
      */
@@ -232,16 +244,12 @@ public final class Confirmations {
         return HexFormat.of().formatHex(b);
     }
 
-    /** Do {@code work} as part of the confirmed call {@code p} (null: of none), whichever thread it goes on. */
+    /** As {@link #within(Pending, Dispatch.ThrowingSupplier)} for work with no answer. */
     public static void within(Pending p, Runnable work) {
-        Pending outer = RUNNING.get();
-        RUNNING.set(p);
-        try {
+        within(p, () -> {
             work.run();
-        } finally {
-            if (outer == null) RUNNING.remove();
-            else RUNNING.set(outer);
-        }
+            return null;
+        });
     }
 
     /** The confirmed call running on this thread, if any. */
@@ -268,7 +276,7 @@ public final class Confirmations {
     public enum Undo {
         /** Only block writes the change journal records and the requester's [Undo] reverts: "You can undo it." */
         REVERTIBLE,
-        /** Nothing is claimed: what undo covers is not known for it here (E3.8 makes it data per effect kind). */
+        /** Nothing is claimed: what undo covers is not known for it here. */
         UNSTATED
     }
 
@@ -343,7 +351,7 @@ public final class Confirmations {
         this.reader = r;
     }
 
-    /** F10: [No] to an owner's ask quiets that right from that requester until {@code until} (the evening). */
+    /** [No] to an owner's ask quiets that right from that requester until {@code until} (the evening). */
     private final Map<String, Long> quiet = new HashMap<>();
 
     public synchronized void quiet(UUID requester, String key, long until) {
@@ -429,8 +437,8 @@ public final class Confirmations {
                 if (p.state != State.WAITING) continue;
                 if (p.kind == Kind.REQUESTER && Objects.equals(p.requester, requester)) mine++;
             }
-            // A stability cap, not an owner default (G56): a player reads a few questions at once. Marked hard, so the
-            // refusal says no right raises it. No cap per agent (G81): many players may each wait on their own question;
+            // A stability cap, not an owner default: a player reads a few questions at once. Marked hard, so the
+            // refusal says no right raises it. No cap per agent: many players may each wait on their own question;
             // the server-wide MAX guards memory.
             if (mine >= PER_REQUESTER) throw cap(requesterName + " already has " + mine + " questions waiting");
         }
@@ -444,7 +452,7 @@ public final class Confirmations {
             }
             // The agent's own ask (no requester) is limited per agent, as a player's per player.
             Long last = lastAsk.get(asker(caller, requester));
-            // E2.8: the owner's defaults (policy.toml [defaults] admin_ask_minutes, admin_asks_per_hour).
+            // The owner's defaults (policy.toml [defaults] admin_ask_minutes, admin_asks_per_hour).
             Policy.Defaults limits = Policy.Defaults.live();
             if (last != null && now - last < limits.adminAskMs()) {
                 throw new RpcException(429, "ask_limit", (requester != null ? "This player" : "This agent")
@@ -521,7 +529,7 @@ public final class Confirmations {
 
     /**
      * A decision: {@code byUuid} null for the console. Returns null if accepted, else why not. The first valid answer
-     * decides (plan 4.8); the caller then runs the call ({@link #run}).
+     * decides; the caller then runs the call ({@link #run}).
      */
     public synchronized String decide(Pending p, UUID byUuid, String byName, boolean allow, Predicate<Node> holds) {
         if (p.state != State.WAITING) return "already " + p.state.name().toLowerCase(Locale.ROOT);
@@ -533,13 +541,8 @@ public final class Confirmations {
         // A requester question is that player's alone (it runs as them); the console may answer admin requests.
         if (p.kind == Kind.REQUESTER && (byUuid == null || !byUuid.equals(p.confirmer))) return p.confirmer != null && !p.confirmer.equals(p.requester) ? "only the player it concerns can answer this" : "only " + p.requesterName + " can answer this";
         if (byUuid != null) {
-            // An admin decision runs with the decider's rights: they hold the call's node, and almighty.approve
-            // (final audit m2: holding the call's node alone let any member decide "admin" requests).
-            if (p.kind == Kind.ADMIN && !(Identity.verified(byUuid) && holds.test(p.node) && (p.node == Node.POLICY_APPROVE || holds.test(Node.APPROVE)))) {
-                return "you do not hold " + (holds.test(p.node) ? Node.APPROVE.key() : p.node.key());
-            }
-            // F10: a right by effect whose lowest holder here is above the decider's role.
-            if (p.kind == Kind.ADMIN && p.needed != null && !Nodes.role(byUuid).atLeast(p.needed)) return "this needs " + p.needed.id() + " or above";
+            String why = p.kind == Kind.ADMIN ? p.notFor(byUuid, holds) : null;
+            if (why != null) return why;
         }
         p.decidedBy = byName;
         if (p.kind == Kind.ADMIN) {
@@ -590,7 +593,7 @@ public final class Confirmations {
 
     /**
      * The allowed run's end: done with its result, asked again (another check put a new question: its id and text, so
-     * the note never reads "failed by" the person who allowed it, 06.12 session B11), or failed with the run's error.
+     * the note never reads "failed by" the person who allowed it), or failed with the run's error.
      */
     static void ended(Pending p, JsonElement value, Throwable error) {
         Throwable cause = error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;

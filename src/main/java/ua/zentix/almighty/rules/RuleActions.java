@@ -398,7 +398,7 @@ public final class RuleActions implements Guard {
             net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, pos, d.as());
             gm.effectDecisions().ruleZones(c, role, source, command);
             gm.effectDecisions().liveCaps(c.player(), c.agent(), d.effects(), source);
-            gm.gate().charge(c.agent(), c.player(), d.takes(), d.explosions(), d.size());
+            gm.charges().charge(c.agent(), c.player(), d.takes(), d.explosions(), d.size());
             final ua.zentix.almighty.act.CommandRunner.As decided = d.as();
             return Journal.with(gm.ruleChange(c, rule), () -> ua.zentix.almighty.policy.Decisions.ranAny(
                     ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), decided)));

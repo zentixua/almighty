@@ -2,6 +2,10 @@
 
 Who may do what: the gate, origins and confirmations, presets, zones, roles, quotas, claims, the owner's answer, grants, the rights table and consent grants.
 
+- Who does what: `Gate` says whether a call may do what it asks; `Authority` on whose authority it runs (tickets, a mind's
+  work, an admin's yes) and so its `Gate.Rights`; `Charges` how much it may take and the 429 over that; `OwnerAsks` who can
+  allow what was refused. All of them read one table (`rights/RightsTable`), whose answer for one kind is `holds`.
+
 - `policy/` gate (step 5): `config/almighty/policy.toml` (`Policy`, `Policies`: written with comments on first start,
   `/almighty reload`, a bad file keeps the last good policy with the exact error; at startup, with no last good one,
   `Policy.lockdown()`: public, no owners): `preset` (private | friends |
@@ -21,7 +25,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   checked is the subject's, `floorSet(r.agent())`; hard-limits proposal; an explicit `floor = "owner"` keeps them,
   `GmDecideGameTests.theOwnersKindsActOnlyOnAPersonsRequest`); `for: <ticket>` → that player's rights, capped
   by the ceiling (a ticket only narrows); a mind's call → the person who asked for it, never above the
-  mind's owner (`Gate.asking`, `Gate.bounded`, `RightsTable.Subject.also`; P1,
+  mind's owner (`Authority.asking`, `Authority.bounded`, `RightsTable.Subject.also`; P1,
   [minds.md](minds.md#rights)). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
   player alone; `entities` needs `observe.players` unless it asks for a non-player type; `undo`/`cancel` of another
   agent's job need `undo.any` (`Gate.require`); `Gate.requireOwn` is the one

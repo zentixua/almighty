@@ -29,7 +29,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 
 /**
- * The owner's policy, {@code config/almighty/policy.toml} (plan 4.5): the single source of truth for who the owners
+ * The owner's policy, {@code config/almighty/policy.toml}: the single source of truth for who the owners
  * are, which preset applies and how far each agent may go. Parsed strictly: every mistake is reported with its key,
  * and a bad file never replaces a good policy ({@link Policies}).
  */
@@ -37,7 +37,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                      Map<String, Zone> zones, Limits limits, ZoneId timezone, Defaults numbers) {
 
     /**
-     * {@code [defaults]}, the component {@code numbers} (E2.8, principle 2: "every number in the mod is either an owner's default or protection of the
+     * {@code [defaults]}, the component {@code numbers} (principle 2: "every number in the mod is either an owner's default or protection of the
      * server from crashing"): the product numbers the owner may change, each with today's value. Stability caps that
      * protect the server (the hard script deadline, chunk and command caps, rules' self-disable) are not here; they are
      * listed in docs/reference/policy.md. The live values are read where they act ({@link #live}).
@@ -83,7 +83,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                     || conversationSeconds > old.conversationSeconds || adminAsksPerHour > old.adminAsksPerHour
                     || adminAskMinutes < old.adminAskMinutes || directAsksPerAdmin > old.directAsksPerAdmin
                     || ownerAsksPerHour > old.ownerAsksPerHour || digestMinutes < old.digestMinutes
-                    // Longer norms and more files: more of the agent's context and the world's disk (G56).
+                    // Longer norms and more files: more of the agent's context and the world's disk.
                     || normsMaxChars > old.normsMaxChars || maxFiles > old.maxFiles;
         }
 
@@ -101,7 +101,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
     }
 
     /**
-     * {@code [zones.<name>]} (plan 4.7): a box in a dimension where some nodes are denied below owner ({@code deny}),
+     * {@code [zones.<name>]}: a box in a dimension where some nodes are denied below owner ({@code deny}),
      * or where the agent may use some nodes on its own initiative even above its floor ({@code agent_may}, its arena).
      */
     public record Zone(String name, String dim, int[] from, int[] to, Set<String> deny, Set<String> agentMay) {
@@ -130,7 +130,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             return false;
         }
 
-        /** The effect kinds this zone denies (E2.4: "no explosives at spawn"). */
+        /** The effect kinds this zone denies ("no explosives at spawn"). */
         public Set<String> deniedKinds() {
             Set<String> out = new LinkedHashSet<>();
             for (String d : deny) if (Profiles.KINDS.contains(d)) out.add(d);
@@ -165,11 +165,10 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
     }
 
     /**
-     * {@code [quotas]}: what one player's requests may take per hour below owner (plan 4.3), and per agent (plan S6,
-     * F2, F12, F14): {@code callsPerMinute} bridge calls of each worker of an agent (0: no limit; VISION V21: one token
+     * {@code [quotas]}: what one player's requests may take per hour below owner, and per agent: {@code callsPerMinute} bridge calls of each worker of an agent (0: no limit; VISION V21: one token
      * may carry many workers), {@code agentCallsPerMinute} of all its workers together (absent: {@value #AGENT_FACTOR}×
      * the worker's; 0: no limit), {@code botMinutes} minutes its bots may be online per hour when spawned below owner.
-     * {@code summons}: entities one player's requests may summon per hour below owner (feedback F2), on every path
+     * {@code summons}: entities one player's requests may summon per hour below owner, on every path
      * ({@code summon}, {@code execute summon}).
      */
     public record Limits(long buildBlocks, long giveItems, long callsPerMinute, long botMinutes, long summons, long agentCallsPerMinute) {
@@ -194,15 +193,15 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
 
     /**
      * {@code [safety]}: {@code ask_admin}, the only kinds of request that may reach an admin when the requester lacks the
-     * right (plan 4.8; empty: none); {@code confirm_first}, what the requesting player must still confirm though allowed
-     * (the only requester question, E1.5): an effect kind ({@code others.move}, {@code world.rules}), a method
+     * right (empty: none); {@code confirm_first}, what the requesting player must still confirm though allowed
+     * (the only requester question): an effect kind ({@code others.move}, {@code world.rules}), a method
      * ({@code build}) or, as written before kinds, a command name ({@code tp}; warned).
      */
     public record Safety(Set<String> askAdmin, Set<String> confirmFirst, boolean privacyNotice) {
         public static final Safety NONE = new Safety(Set.of(), Set.of(), true);
     }
 
-    /** How much other players' text reaches the agents, which fixes their trust floor (plan 4.2). */
+    /** How much other players' text reaches the agents, which fixes their trust floor. */
     public enum Preset {
         /** Only owners address the agents: the floor is the ceiling (the behaviour before policies existed). */
         PRIVATE,
@@ -226,14 +225,14 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      * ({@code profile} full or compact, {@code images}); null: unset (the URL's {@code ?profile=}, {@code ?images=} or
      * the defaults decide).
      */
-    /** {@code allowFrom}: addresses the agent's token is accepted from; empty: any (plan 9.1, F1). */
+    /** {@code allowFrom}: addresses the agent's token is accepted from; empty: any. */
     /**
-     * E2.11 (layer 4: several GMs, each with its own rights): {@code deny} kinds or nodes refused through this agent for
+     * Several GMs, each with its own rights: {@code deny} kinds or nodes refused through this agent for
      * every role below the owner; {@code grant} kinds given through it to a role and up; {@code denyIn} kinds refused
      * through it where a named zone meets the call. Rows of the rights table with the agent as {@code who}.
      */
     /*
-     * E7.3 (layer 4: several GMs, each with its own name): {@code names} the words that address this agent in public
+     * Several GMs, each with its own name: {@code names} the words that address this agent in public
      * chat, {@code typoNames} the longer ones also heard with one typo, {@code displayName} its name in its own lines;
      * empty/null: the default agent's built-in names ({@code GmConfig.addressBook}), others only by {@code /gm @name}.
      */
@@ -266,7 +265,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
     }
 
     /**
-     * {@code [agents.<agent>.minds.<mind>]} (06.12 P1): rows that hold only for calls through that one mind of the agent
+     * {@code [agents.<agent>.minds.<mind>]}: rows that hold only for calls through that one mind of the agent
      * (all minds run under the host's agent, so an agent's rows cannot single one out): {@code deny}, {@code grant} and
      * {@code deny_in} as an agent's own, and {@code until} (epoch milliseconds; 0: no end) after which they are gone.
      * "Players may ask the event's mind for explosives until 23:00" is one such section.
@@ -280,7 +279,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
 
     /**
      * Whether any zone guards places (a command's coordinates are then checked and a moving execute refused): a zone's
-     * own deny or agent_may of kinds or build/command, or an agent's {@code deny_in} naming it (E2.11).
+     * own deny or agent_may of kinds or build/command, or an agent's {@code deny_in} naming it.
      */
     public boolean guardsPlaces() {
         if (Zone.guards(zones.values())) return true;
@@ -464,11 +463,11 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 } else if (from != null) {
                     errors.add("agents." + name + ".allow_from: a list of addresses or ranges such as [\"203.0.113.7\", \"10.0.0.0/8\"]");
                 }
-                // E2.11: the agent's own rows.
+                // The agent's own rows.
                 Set<String> deny = agentKinds(t.get("deny"), "agents." + name + ".deny", errors);
                 Map<Role, Set<String>> grant = grants(t.get("grant"), "agents." + name, errors);
                 Map<String, Set<String>> denyIn = denyIn(t.get("deny_in"), "agents." + name, errors);
-                // 06.12 P1: rows through one of its minds.
+                // Rows through one of its minds.
                 Map<String, MindRules> minds = new LinkedHashMap<>();
                 Object ms = t.get("minds");
                 if (ms instanceof Config mt) {
@@ -492,7 +491,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 } else if (ms != null) {
                     errors.add("agents." + name + ".minds: tables such as [agents." + name + ".minds.event-god]");
                 }
-                // E7.3: what players call this agent in chat, and its name in its own lines.
+                // What players call this agent in chat, and its name in its own lines.
                 List<String> names = words(t.get("names"), "agents." + name + ".names", errors);
                 List<String> typoNames = words(t.get("typo_names"), "agents." + name + ".typo_names", errors);
                 String display = null;
@@ -599,7 +598,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         return new Policy(preset, Set.copyOf(owners), identity, Map.copyOf(agents), safety, Map.copyOf(zones), limits, zone, defaults);
     }
 
-    /** A list of words that address an agent (E7.3): each 2 to 32 characters with a letter; absent: none. */
+    /** A list of words that address an agent: each 2 to 32 characters with a letter; absent: none. */
     private static List<String> words(Object v, String key, List<String> errors) {
         if (v == null) return List.of();
         List<String> out = new ArrayList<>();
@@ -655,7 +654,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         Set<String> out = new LinkedHashSet<>();
         for (Object x : l) {
             String n = String.valueOf(x).strip().toLowerCase(Locale.ROOT).replaceFirst("^almighty\\.", "");
-            // E2.4: an effect kind keys a zone as well as a node (the where column).
+            // An effect kind keys a zone as well as a node (the where column).
             if (Profiles.KINDS.contains(n)) {
                 out.add(n);
                 continue;
@@ -720,7 +719,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         }
     }
 
-    /** An agent's row keys (E2.11): effect kinds, content kinds, or node names. */
+    /** An agent's row keys: effect kinds, content kinds, or node names. */
     private static Set<String> agentKinds(Object v, String key, List<String> errors) {
         if (v == null) return Set.of();
         if (!(v instanceof List<?> l)) {

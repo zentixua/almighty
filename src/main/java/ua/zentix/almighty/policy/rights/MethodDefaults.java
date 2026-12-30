@@ -25,8 +25,8 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * The method kinds' default rows (E2.3; principle 2, "every limit is a default in the rights table, and the owner lifts
- * it"; ADR-1 "methods are their own kinds"): who holds each {@link Node} by default, as data. The mod's own
+ * The method kinds' default rows (principle 2, "every limit is a default in the rights table, and the owner lifts
+ * it"): who holds each {@link Node} by default, as data. The mod's own
  * {@code data/almighty/almighty/rights/methods.json} (read from the class path at start, so a node always has a
  * default), then datapacks' {@code data/<namespace>/almighty/rights/*.json} in id order (a datapack at the mod's own
  * path replaces it), then the owner's {@code config/almighty/rights/*.json} in name order; a later file wins per node.

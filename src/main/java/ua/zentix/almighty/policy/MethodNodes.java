@@ -52,7 +52,7 @@ public final class MethodNodes {
             // Others' rows need observe.players: the method knows whose the rows and the place are (ApiHistory).
             case "history" -> Node.OBSERVE_SELF;
             case "events", "event.types" -> Node.KNOWLEDGE;
-            // gm-sessions C5: the host protocol (the host agent only, checked by the method) moves deliveries, not the world.
+            // The host protocol (the host agent only, checked by the method) moves deliveries, not the world.
             case "host.poll", "host.minds", "host.session", "host.ack", "host.report", "host.stopped", "host.limit", "minds" -> Node.KNOWLEDGE;
             case "mind.open", "mind.set", "mind.close" -> Node.MINDS;
             case "say" -> Node.SPEAK_ALL;
@@ -77,7 +77,7 @@ public final class MethodNodes {
             case "scopes", "scope.open", "scope.use", "scope.pause", "scope.resume", "scope.stop" -> Node.KNOWLEDGE;
             case "scope.undo" -> Node.BUILD;
             case "file" -> {
-                // WP5: the owner's tables keep their own rows and friction (ConfigFiles, under policy); the game masters' files
+                // The owner's tables keep their own rows and friction (ConfigFiles, under policy); the game masters' files
                 // is read with knowledge and changed with files.write, each file's readers and writers deciding the rest.
                 String path;
                 try {
@@ -89,7 +89,7 @@ public final class MethodNodes {
                 yield Set.of("write", "append", "undo", "purge").contains(a.string("action", "list")) ? Node.FILES_WRITE : Node.KNOWLEDGE;
             }
             case "role", "grant" -> Node.POLICY;
-            // E6.6: listing packs is a look (reading one's files is for whoever may write them); a required pack (declining disconnects) is its own, the owner's by default.
+            // Listing packs is a look (reading one's files is for whoever may write them); a required pack (declining disconnects) is its own, the owner's by default.
             case "pack" -> {
                 String action = a.string("action", null);
                 yield "list".equals(action) ? Node.OBSERVE_WORLD : bool(p, "required") ? Node.PACKS_REQUIRED : Node.PACKS;
@@ -107,7 +107,7 @@ public final class MethodNodes {
     }
 
     /**
-     * F3: a look at the ticket's own player ({@code player {name}}, {@code see {name | uuid}} naming them) needs only
+     * A look at the ticket's own player ({@code player {name}}, {@code see {name | uuid}} naming them) needs only
      * {@link Node#OBSERVE_SELF}: a player may always have the GM look at themself (where they stand, what they hold,
      * what they see), and a program on their own client {@link Node#CLIENT_SELF}. Anything naming someone else, or no ticket, keeps {@code node}.
      */

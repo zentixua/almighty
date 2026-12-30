@@ -12,7 +12,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The pure part of {@code role {player, role, duration? | until?}} (plan 4.10, scenario O17 "make Bob a builder
+ * The pure part of {@code role {player, role, duration? | until?}} ("make Bob a builder
  * until 23:00"): when a grant ends, and whether a change grants (needs the owner's approval when the agent acts on
  * its own) or only restricts. The rest is in {@link RoleChanges}.
  */

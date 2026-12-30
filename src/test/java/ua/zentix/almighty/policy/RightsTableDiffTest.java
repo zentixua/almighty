@@ -375,13 +375,13 @@ class RightsTableDiffTest {
     long charges(Policy policy, Gate wired, UUID p, Profiles.Profile profile, Scenario sc) {
         AtomicLong clock = new AtomicLong(2_000_000_000L);
         BeforeQuotas before = new BeforeQuotas(clock::get);
-        wired.usage(new ua.zentix.almighty.policy.rights.Usage(clock::get));
+        Charges now = new Charges(wired, new ua.zentix.almighty.policy.rights.Usage(clock::get));
         long[][] steps = {{100, 30_000, 50, 5}, {20, 30_000, 40, 10}, {20, 50_000, 30, 10}, {0, 10, 300, 0}, {5, 0, 0, 1}, {200, 0, 0, 0}};
         long n = 0;
         for (long[] st : steps) {
             n++;
             ContentLimits.Amounts a = new ContentLimits.Amounts(st[0], st[1], st[2]);
-            String old, neu = charged(wired, p, a, st[3]);
+            String old, neu = charged(now, p, a, st[3]);
             try {
                 BeforeTable.charge(before, policy, profile.limits(), "gm", p, a, st[3], 0);
                 old = "ok";
@@ -394,16 +394,16 @@ class RightsTableDiffTest {
         return n;
     }
 
-    static String charged(Gate g, UUID p, ContentLimits.Amounts a, long explosions) {
+    static String charged(Charges c, UUID p, ContentLimits.Amounts a, long explosions) {
         try {
-            g.charge("gm", p, a, explosions, 0);
+            c.charge("gm", p, a, explosions, 0);
             return "ok";
         } catch (RpcException e) {
             return e.status() + " " + e.code() + " " + e.getMessage();
         }
     }
 
-    /** Six calls charging blocks, items, summons and explosives: accepted or 429, old (Gate.charge) vs table limits. */
+    /** Six calls charging blocks, items, summons and explosives: accepted or 429, old (Charges.charge) vs table limits. */
     long quotas(Policy policy, RightsTable table, RightsTable.Subject s, UUID p, Profiles.Profile profile, Scenario sc) {
         AtomicLong clock = new AtomicLong(2_000_000_000L);
         BeforeQuotas oldQ = new BeforeQuotas(clock::get);

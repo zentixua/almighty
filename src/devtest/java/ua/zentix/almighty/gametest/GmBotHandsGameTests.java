@@ -630,7 +630,7 @@ public final class GmBotHandsGameTests {
                         if (viaCommand[0]) {
                             // The same quota again for the other way.
                             viaCommand[0] = false;
-                            gm.gate().usage(new ua.zentix.almighty.policy.rights.Usage(System::currentTimeMillis));
+                            gm.charges().forget();
                         } else {
                             i[0] = -1;
                             calls.add(gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestPickR\",\"actions\":[{\"pick\":\"block\",\"at\":%s}],\"wait\":50}", ints(h.absolutePos(wall)))));
@@ -651,7 +651,7 @@ public final class GmBotHandsGameTests {
                 .thenExecute(() -> {
                     offWorld.add(calls.getLast());
                     // Of a fresh 100: a middle click on a stack takes 64, so the middle-button drag of another 64 is over.
-                    gm.gate().usage(new ua.zentix.almighty.policy.rights.Usage(System::currentTimeMillis));
+                    gm.charges().forget();
                     bot.player().getInventory().clearContent();
                     bot.player().getInventory().setItem(0, new ItemStack(Items.COMMAND_BLOCK));
                     bot.player().getInventory().setItem(1, new ItemStack(Items.DIRT));

@@ -24,7 +24,7 @@ import java.util.TreeSet;
  * What a call will really do, in plain words, made by the server from the parsed call (never from the agent's own
  * summary): the kind of action (the tool or command in words) and its key target (which player, whose inventory,
  * which blocks). Shown next to the agent's optional summary in every confirmation (the decider never reads the
- * summary alone), on the hover of a receipt that shows the summary (lead's note: "Done for you: <summary> [Undo]";
+ * summary alone), on the hover of a receipt that shows the summary ("Done for you: <summary> [Undo]";
  * a receipt reports what already ran, it decides nothing), and in the receipt line itself when there is no summary;
  * the exact call stays on hover and behind {@code /almighty show}.
  *
@@ -96,7 +96,7 @@ public final class Facts {
 
     /**
      * Effect kinds whose lines may fold into "and N more" in a long call's facts: they touch nobody (reads, chat, time
-     * and weather) or only blocks. Display order only, never a decision (rights are decided by effect, E1.5).
+     * and weather) or only blocks. Display order only, never a decision (rights are decided by effect).
      */
     private static final Set<String> QUIET = Set.of(Effect.READ, "chat.reply", "chat.all", "world.shared", "blocks");
 
@@ -472,7 +472,7 @@ public final class Facts {
         if (w.self()) parts.add(requesterName != null ? word(requesterName) : new Fact("almighty.fact.sel.s"));
         for (int i = 0; i < Math.min(MAX_NAMES, w.players().size()); i++) parts.add(word(w.players().get(i)));
         if (w.players().size() > MAX_NAMES) parts.add(new Fact("almighty.fact.players_more", String.valueOf(w.players().size() - MAX_NAMES)));
-        // Players a selector matched are counted, never named: a requester reads this (others.observe, G122).
+        // Players a selector matched are counted, never named: a requester reads this (others.observe).
         if (w.others() > 0) parts.add(new Fact(OTHERS, String.valueOf(w.others())));
         if (w.entities() > 0) parts.add(new Fact("almighty.fact.entities", String.valueOf(w.entities())));
         if (parts.isEmpty()) return new Fact("almighty.fact.nobody");

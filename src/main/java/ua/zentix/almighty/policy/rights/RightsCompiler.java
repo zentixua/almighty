@@ -44,10 +44,10 @@ import java.util.function.Function;
 public final class RightsCompiler {
     public static final long HOUR = 3_600_000, TEN_MIN = 600_000;
 
-    /** Whom an ask row asks: the requester, an admin who holds the right, the owners (and admins holding it) at once (not principle 5's "owner", E3.9). */
+    /** Whom an ask row asks: the requester, an admin who holds the right, the owners (and admins holding it) at once (not principle 5's "owner"). */
     public static final String ASK_REQUESTER = "requester", ASK_ADMIN = "admin", ASK_OWNER = "owner_now";
 
-    /** The source the owner's own copy of a profile ({@code config/almighty/profiles/}) gives its rows (G35). */
+    /** The source the owner's own copy of a profile ({@code config/almighty/profiles/}) gives its rows. */
     public static final String OWNER_COPY = " (owner's copy)";
 
     /** The counter of the {@code minds.open} rows: live minds one person (or an agent unasked) may have opened. */
@@ -117,14 +117,14 @@ public final class RightsCompiler {
         // Principle 5: below the owner, what undo cannot restore on others or the world asks an owner first; a profile
         // where that is normal play (minigames) lifts it.
         if (p.ownerDecidesUnrestorable()) ask(Effect.UNRESTORABLE, Ask.ON_ALLOW, "owner", source);
-        // Lifted (G35): a grant row in its place, read by nothing that decides (only the ask row is), so the one view
+        // Lifted: a grant row in its place, read by nothing that decides (only the ask row is), so the one view
         // and the players it concerns see the lift with its source. Not on a profile where nobody below the owner acts.
         else if (!p.roles().isEmpty()) allow(BELOW_OWNER, Effect.UNRESTORABLE, source);
         p.limits().forEach((counter, n) -> amount(BELOW_OWNER, counter.startsWith("live_") ? new HowMuch("live", counter, n, 0)
                 : new HowMuch("rate", counter, n, TEN_MIN), "profile limits"));
     }
 
-    /** A profile's rows' source, marked when it is the owner's own copy, so its lifts are told to the players they concern (G35). */
+    /** A profile's rows' source, marked when it is the owner's own copy, so its lifts are told to the players they concern. */
     private static String source(Profiles.Profile p) {
         return "profile " + p.name() + ("config".equals(p.source()) ? OWNER_COPY : "");
     }

@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * The rights table as one view (E2.13, ADR-1 "one view shows it"; principle 6): the compiled rows that apply to a
+ * The rights table as one view (principle 6): the compiled rows that apply to a
  * subject (a player, a role, an agent unasked), optionally for one kind, each with what it does, where, how much, its
  * {@code source} and {@code until}. {@code /almighty rights} prints it; {@code status {rows: true}} returns it in
  * {@code rights.rows}. A permission plugin's per-player values are read at evaluation, not compiled, so they are not
@@ -42,15 +42,15 @@ public final class RightsView {
     }
 
     /**
-     * Lifted defaults that concern every player whatever their source (G35): chat buttons that act as whoever clicks
+     * Lifted defaults that concern every player whatever their source: chat buttons that act as whoever clicks
      * ({@code speak.clicks}) and what undo cannot restore running without the owner's word ({@code undoable.none}).
      */
     static final Set<String> ALWAYS_TOLD = Set.of(ContentLimits.CLICKS,
             Effect.UNRESTORABLE);
 
     /**
-     * Method nodes that protect players (G55, G83): seeing where they are and what they see, reading their lines to the
-     * game master beyond those delivered to the reader (C3), undoing what was made for
+     * Method nodes that protect players: seeing where they are and what they see, reading their lines to the
+     * game master beyond those delivered to the reader, undoing what was made for
      * them, and bots looking like them. Lowered below the mod's own default (the owner's rights files, a click grant, a
      * permission plugin's value: {@code Nodes.pluginLifts} reads this same list), they concern every player.
      */
@@ -58,10 +58,10 @@ public final class RightsView {
             Node.OBSERVE_LINES, Node.UNDO_ANY, Node.BOTS_DISGUISE);
 
     /**
-     * What concerns one player (E10.1, principle 7: a lifted default is seen by the players it affects): every grant of
+     * What concerns one player (principle 7: a lifted default is seen by the players it affects): every grant of
      * a kind others may use on them ({@code others.*}), whoever it is for, the disguise row, {@code speak.clicks} and
-     * {@code undoable.none} lifted below the owner (E10.2: a bot may look like a player; G35), a {@link #PROTECTING} node
-     * granted below its mod default (G55), and every grant lifted for this player's own subject by a click grant
+     * {@code undoable.none} lifted below the owner (a bot may look like a player), a {@link #PROTECTING} node
+     * granted below its mod default, and every grant lifted for this player's own subject by a click grant
      * ({@code grant by …}); each as {class, kind, who, source}. Rows in the table's order. A permission plugin's values
      * are not rows: {@code Nodes.pluginLifts} adds them.
      */
@@ -82,8 +82,8 @@ public final class RightsView {
      * What a joining player is told of (principle 7: "a lifted default can be seen by the players it affects"), of
      * {@link #concerning} and of what a permission plugin gives ({@code Nodes.pluginLifts}): the disguise, {@code
      * speak.clicks} and {@code undoable.none} rows lifted below the owner, {@code observe.players} and {@code undo.any}
-     * lowered below the mod's default (G55: a rights file or a click grant), and grants of {@code others.*} that are not a
-     * shipped profile's own defaults (the owner's copy of a profile, a click grant, a zone's {@code agent_may}; G35); each
+     * lowered below the mod's default (a rights file or a click grant), and grants of {@code others.*} that are not a
+     * shipped profile's own defaults (the owner's copy of a profile, a click grant, a zone's {@code agent_may}); each
      * as {kind, who, source}. Empty when every default holds.
      */
     public static List<String[]> toldAtJoin(List<String[]> concerning) {
@@ -97,7 +97,7 @@ public final class RightsView {
     }
 
     /**
-     * The {@link #PROTECTING} node an allowing row grants below the mod's own default (G55), or null: the row's
+     * The {@link #PROTECTING} node an allowing row grants below the mod's own default, or null: the row's
      * {@code who} reaches a role below the mod's default (a rights file lowering it, a click grant), a single player or
      * an agent. The owner's row is no lift.
      */

@@ -776,7 +776,7 @@ public final class EffectDecisions {
         for (var e : effects) adding += e.liveSummons();
         if (adding <= 0) return;
         Integer perPlayer = null, perArea = null;
-        for (var h : gm.gate().amounts(agent, requester).values()) {
+        for (var h : gm.charges().amounts(agent, requester).values()) {
             if (!h.type().equals("live")) continue;
             int n = (int) Math.min(Integer.MAX_VALUE, h.n());
             if (h.counter().equals("live_mobs")) perPlayer = n;
@@ -897,7 +897,7 @@ public final class EffectDecisions {
         try {
             String id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             var takes = ua.zentix.almighty.policy.ContentLimits.given(server, id, stack).within(gm.gate().contentLifted(subject));
-            gm.gate().charge(agent, requester, takes);
+            gm.charges().charge(agent, requester, takes);
             return null;
         } catch (RpcException e) {
             return e.getMessage();
@@ -1051,7 +1051,7 @@ public final class EffectDecisions {
      * function line, macros filled in) is parsed with the source it will run with and refused if it names a
      * never-built block, block data, a never-given or component item, a never-summoned entity or such NBT
      * ({@link ua.zentix.almighty.policy.ContentLimits#check}); returns what the call takes from the hourly quotas,
-     * charged with {@link Gate#charge} just before it runs. Owners and in-process calls: nothing.
+     * charged with {@link ua.zentix.almighty.policy.Charges#charge} just before it runs. Owners and in-process calls: nothing.
      */
     public ua.zentix.almighty.policy.ContentLimits.Amounts commandContent(ua.zentix.almighty.bridge.Caller caller, Gate.Rights r,
             String method, JsonObject params, ua.zentix.almighty.act.CommandRunner.As as) throws RpcException {

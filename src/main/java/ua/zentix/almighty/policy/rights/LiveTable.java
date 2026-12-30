@@ -10,12 +10,12 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
- * The server's rights table (E2.2, ADR-1): compiled from the sources {@link RightsCompiler} reads (the policy, the
+ * The server's rights table: compiled from the sources {@link RightsCompiler} reads (the policy, the
  * world's profile, the owner's kind grants) and rebuilt when one changes ({@link Policies#CHANGES}, which every policy
  * reload, role and grant bumps, or another profile or policy object); a permission plugin is read per player at
  * evaluation ({@link RightsTable.Live}). Any thread: a rebuild is a few hundred rows, published whole.
- * The gate, the allowance by effect and the quotas decide with it; the paths before it went in E2.3 (a frozen copy is
- * {@code RightsTableDiffTest}'s oracle).
+ * The gate, the allowance by effect and the quotas decide with it (a frozen copy of the
+ * decisions before it is {@code RightsTableDiffTest}'s oracle).
  */
 public final class LiveTable {
     private final Supplier<Policy> policy;

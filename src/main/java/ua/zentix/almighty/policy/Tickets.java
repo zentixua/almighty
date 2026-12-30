@@ -13,9 +13,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 /**
- * Request tickets (plan 4.6): minted by the server only for a message a player addressed to the game master, bound to
+ * Request tickets: minted by the server only for a message a player addressed to the game master, bound to
  * (player UUID, agent, feed event, time); it lives {@value #TTL_MS} ms from its message, never extended. A mind never
- * acts on a ticket (P1: its registry tracks whom its turn acts as); a line's ticket only keys that line's receipts. A ticket says who asked; it never
+ * acts on a ticket (its registry tracks whom its turn acts as); a line's ticket only keys that line's receipts. A ticket says who asked; it never
  * raises rights (the gate evaluates the requester's rights live at each call, so an old ticket never widens anything).
  * Unguessable: 128 random bits. Thread-safe: minted on the server thread, checked on bridge threads.
  */
@@ -40,7 +40,7 @@ public final class Tickets {
     }
 
     /**
-     * Whether a ticket of a message routed by default may move to {@code agent} (lead's N6: the player was told the
+     * Whether a ticket of a message routed by default may move to {@code agent} (the player was told the
      * message is kept; it belongs to whoever players are routed to now, if the agent it went to is away).
      */
     @FunctionalInterface

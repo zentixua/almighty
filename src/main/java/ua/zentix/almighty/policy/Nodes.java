@@ -127,7 +127,7 @@ public final class Nodes {
     }
 
     /**
-     * F10: who online may decide a request for {@code node} at once (any thread, snapshots and the permission handler):
+     * Who online may decide a request for {@code node} at once (any thread, snapshots and the permission handler):
      * the owners online, and the admins online who hold that node and {@code approve}. Never {@code except}.
      */
     public static List<String> onlineDeciders(Node node, UUID except) {
@@ -156,7 +156,7 @@ public final class Nodes {
     }
 
     /**
-     * F10: who could give a player a right whose role is {@code needed} (any thread, from the snapshots): the
+     * Who could give a player a right whose role is {@code needed} (any thread, from the snapshots): the
      * policy's owners (names when seen since start; null for one never seen), and, for rights an admin may grant on
      * the ladder ({@code /almighty role}: only below admin), the admins online. Never {@code except} (the asker).
      */
@@ -186,7 +186,7 @@ public final class Nodes {
     }
 
     /**
-     * G133: whether {@code name} means this player alone: every online player the game matches it to (names match in
+     * Whether {@code name} means this player alone: every online player the game matches it to (names match in
      * any case, and offline-mode servers may hold case twins) is them; with none online, their own name in any case.
      * Any thread (the snapshot).
      */
@@ -201,7 +201,7 @@ public final class Nodes {
         return any || name.equalsIgnoreCase(playerName);
     }
 
-    /** Extra roles (the ladder of step 9: {@code /almighty role}); none yet. */
+    /** The role {@code /almighty role} gave a player ({@link Roles#of}); none until the server sets it. */
     private static volatile Function<UUID, Role> granted = id -> null;
 
     private Nodes() {}
@@ -211,7 +211,7 @@ public final class Nodes {
         return roleHolds(role(id), n);
     }
 
-    /** Rights given to whole roles by the owner's answers (F10, {@code Roles.kindHeld}); none until the server sets it. */
+    /** Rights given to whole roles by the owner's answers ({@code Roles.kindHeld}); none until the server sets it. */
     private static volatile BiPredicate<Node, Role> kindGrants = (n, r) -> false;
 
     public static void kindGrants(BiPredicate<Node, Role> grants) {
@@ -219,7 +219,7 @@ public final class Nodes {
     }
 
     /**
-     * Whether a role holds a node on the ladder: its default role, or a kind grant to that role (F10). Precedence as
+     * Whether a role holds a node on the ladder: its default role, or a kind grant to that role. Precedence as
      * the design: an explicit permission plugin value is asked first ({@link #holds}); this is the default below it.
      */
     public static boolean roleHolds(Role role, Node n) {
@@ -264,7 +264,7 @@ public final class Nodes {
         }
     }
 
-    /** Effect kinds that are permission nodes {@code almighty.kind.<kind>} (F15): every profile kind but {@code mods}. */
+    /** Effect kinds that are permission nodes {@code almighty.kind.<kind>}: every profile kind but {@code mods}. */
     public static final Set<String> KIND_NODES = Collections.unmodifiableSet(new LinkedHashSet<>(
             Profiles.KINDS.stream().filter(k -> !k.equals("mods")).toList()));
 
@@ -298,10 +298,10 @@ public final class Nodes {
         }
     }
 
-    /** The host of a single-player world on the singleplayer profile (F16): the owner of their own game. */
+    /** The host of a single-player world on the singleplayer profile: the owner of their own game. */
     private static volatile UUID host;
 
-    /** The single-player host (F16), or null. */
+    /** The single-player host, or null. */
     public static UUID host() {
         return host;
     }
@@ -322,7 +322,7 @@ public final class Nodes {
     }
 
     /**
-     * G112: the role {@code id} holds without their own {@code roles.json} grant (owner, plugin, preset, op level): a
+     * The role {@code id} holds without their own {@code roles.json} grant (owner, plugin, preset, op level): a
      * time-bound grant bounds what they give only when that grant is what makes their role.
      */
     public static Role roleWithoutGrant(UUID id) {
@@ -334,7 +334,7 @@ public final class Nodes {
         Policy p = policy.get();
         boolean verified = Identity.verified(id);
         if (verified && p.owners().contains(id)) return Role.OWNER;
-        // F15: a permission plugin's option almighty.role (LuckPerms meta) is the role, below owner, for a verified player.
+        // A permission plugin's option almighty.role (LuckPerms meta) is the role, below owner, for a verified player.
         Role explicit = verified ? explicitRole(id) : null;
         if (explicit != null) return Role.min(explicit, Role.ADMIN);
         Role best = verified ? p.preset().playerRole() : Role.GUEST;
@@ -374,7 +374,7 @@ public final class Nodes {
     }
 
     /**
-     * F15: the handler's integer option {@code almighty.max_level} for a verified player below owner, at most 3
+     * The handler's integer option {@code almighty.max_level} for a verified player below owner, at most 3
      * (level 4 is the owner's); null when unset: the profile's role decides.
      */
     public static Integer maxLevel(UUID id) {
@@ -395,7 +395,7 @@ public final class Nodes {
     }
 
     /**
-     * F15: the explicit value of the node {@code almighty.kind.<kind>} for a verified player below owner (a permission
+     * The explicit value of the node {@code almighty.kind.<kind>} for a verified player below owner (a permission
      * plugin's), or null: unset, an owner, an unverified player, or a kind with no node.
      */
     public static Boolean kindValue(UUID id, String kind) {
@@ -411,7 +411,7 @@ public final class Nodes {
     }
 
     /**
-     * G55 (principle 7): what a permission plugin gives the verified players online, below owner, that concerns others:
+     * What a permission plugin gives the verified players online, below owner, that concerns others:
      * an explicit {@code almighty.kind.others.*} the profile would not give their role, and a {@link
      * RightsView#PROTECTING} node the ladder would not give them. A plugin's values are
      * read per player, never compiled into rows, so the honest cheap reading is the players online now (a group's grant
@@ -464,7 +464,7 @@ public final class Nodes {
     }
 
     /**
-     * The permission handler's answers as the rights table's per-player rows (E2.2, ADR-1: LuckPerms stays a source):
+     * The permission handler's answers as the rights table's per-player rows (LuckPerms stays a source):
      * a node is {@code holds} (the handler, the offline query, else the ladder: the same answer the gate read before),
      * an effect kind its node's explicit value, {@code almighty:zone} grants, quotas and {@code max_level}.
      */
@@ -494,7 +494,7 @@ public final class Nodes {
     /**
      * Whether a player holds every right an agent at this trust floor has unasked: each node the floor's role holds,
      * and its command permission level (as {@code EffectDecisions.commandAs}: max of op level and role level). Only such a
-     * player may reach the agent (plan 4.2: the floor is the rights of the least-trusted player whose text can reach
+     * player may reach the agent (the floor is the rights of the least-trusted player whose text can reach
      * it), so acting on a message unasked never gives its author more than they may do themselves. Any thread: the
      * snapshots and the permission handler, as the gate reads them; it never waits for a player who is away.
      */
@@ -512,7 +512,7 @@ public final class Nodes {
 
     /**
      * Whether a verified player holds {@code node} in zone {@code zone} by a grant scoped to it: the permission
-     * handler's answer with the dynamic context {@code almighty:zone=<zone>} (plan 4.3; LuckPerms: {@code /lp user Bob
+     * handler's answer with the dynamic context {@code almighty:zone=<zone>} (LuckPerms: {@code /lp user Bob
      * permission set almighty.build true almighty:zone=arena}). Without a handler there are no scoped grants. Any thread.
      */
     public static boolean holdsIn(UUID id, Node node, String zone) {
@@ -556,7 +556,7 @@ public final class Nodes {
         // guest whatever a plugin says; everyone else is the handler's to decide.
         Role ladder = role(id);
         if (ladder == Role.OWNER) return true;
-        // Kind grants (F10) never reach an unverified name: the owner gave the right to people, not to claims.
+        // Kind grants never reach an unverified name: the owner gave the right to people, not to claims.
         if (!Identity.verified(id)) return Role.GUEST.atLeast(node.defaultRole());
         Handler h = handler;
         Boolean forced = h == null ? null : h.get(id, node);

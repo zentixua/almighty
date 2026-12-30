@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * The live policy: {@code config/almighty/policy.toml}, written with comments on first start, reloaded with
- * {@code /almighty reload}. A file that does not parse keeps the last good policy and reports why (plan 4.5).
+ * {@code /almighty reload}. A file that does not parse keeps the last good policy and reports why.
  * Thread-safe: the bridge reads {@link #current()} without locking.
  */
 public final class Policies {
@@ -23,7 +23,7 @@ public final class Policies {
 
     public Policies(Path file) {
         this.file = file;
-        // Every write through the document store reloads the live policy (E4.1).
+        // Every write through the document store reloads the live policy.
         if (file != null) PolicyFile.declare(file, this::reload);
     }
 

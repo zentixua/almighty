@@ -13,7 +13,7 @@ import java.util.function.Supplier;
 /**
  * What a permission handler says about players who are offline ({@code T}: all of it for one player, {@link
  * PluginValues}), for the server thread: asked in the background and cached. A handler may load an offline user from its
- * storage before answering (LuckPerms does), which on the server thread would stall the tick (stability audit M10):
+ * storage before answering (LuckPerms does), which on the server thread would stall the tick:
  * {@link #get} never waits. An answer older than {@link #FRESH_MS} is still used while a new one is asked. A change of the
  * policy or a role ({@code generation}) makes every answer stale at once ({@link Answer#current}).
  */

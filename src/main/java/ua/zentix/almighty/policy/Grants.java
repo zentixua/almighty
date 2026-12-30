@@ -37,7 +37,7 @@ import java.util.function.LongSupplier;
 import java.util.stream.Stream;
 
 /**
- * Consent as rights (gm-sessions WP8; JUDGMENT X4, X12): a person lets a mind, or every mind of a scope, do to them
+ * Consent as rights: a person lets a mind, or every mind of a scope, do to them
  * what they may do to themselves ({@code self.*} effect kinds), so a game acts on its participants between their
  * lines. A grant is a file of the world's tree, {@code rights/grants/<name>.json}, written by the person granting
  * (their own click on a button, never a mind's reading of their words: {@code FileAccess.Who#own}); deleting it, its
@@ -69,7 +69,7 @@ public final class Grants {
     public static final String LINES = "lines";
     /** Every kind a grant may carry: {@link #KINDS} and {@link #LINES}. */
     public static final Set<String> GRANTABLE;
-    /** A grant's life when the writer gives none: an hour (the join default, PLAN decision 6). */
+    /** A grant's life when the writer gives none: an hour (the join default). */
     public static final long DEFAULT_MINUTES = 60;
     /** A grant's life, at most: 30 days (a season); the person renews it, or leaves earlier. */
     public static final long MAX_MS = 30L * 24 * 3600_000;
@@ -125,7 +125,7 @@ public final class Grants {
     public record Written(String text, String grantor, String grantee) {}
 
     /**
-     * Told when a person leaves a game or a mind ({@code /gm leave}, or their grant's file removed): WP4 drops their claims.
+     * Told when a person leaves a game or a mind ({@code /gm leave}, or their grant's file removed): {@code Rules.left} ends their claims.
      * One leave may tell it more than once (the command for each target, then each removed file for its grantee), so a
      * listener is idempotent.
      */

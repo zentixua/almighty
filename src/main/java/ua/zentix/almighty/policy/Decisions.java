@@ -61,7 +61,7 @@ public final class Decisions {
         this.dispatch = d;
     }
 
-    /** The minds whose calls the server asked about: each hears the outcome as a note (gm-sessions WP7). */
+    /** The minds whose calls the server asked about: each hears the outcome as a note. */
     private volatile Minds minds;
 
     public void minds(Minds minds) {
@@ -89,13 +89,13 @@ public final class Decisions {
         e.addProperty("origin", "note");
         e.addProperty("text", outcomeText(p.id, p.requesterName, outcome, p.text));
         e.add("confirmation", outcome);
-        // The outcome continues the request it answers: the turn reading it acts as whom that call did (P1).
+        // The outcome continues the request it answers: the turn reading it acts as whom that call did.
         m.note(mind, Streams.Source.SERVER, e, p.caller.acts() != null ? p.caller.acts() : List.of(p.requester == null ? Gate.Actor.FLOOR : new Gate.Actor(p.requester, p.requesterName)));
     }
 
     /**
-     * The outcome note's text: who decided, and for a run that did not end done, what it ended in (06.12 session B11:
-     * "failed by ZentixUA" read as a refusal of a run the owner allowed, which had only asked a second question).
+     * The outcome note's text: who decided, and for a run that did not end done, what it ended in (a bare
+     * "failed by <owner>" read as a refusal of a run the owner allowed, which had only asked a second question).
      */
     static String outcomeText(String id, String requester, JsonObject outcome, String call) {
         String state = outcome.has("state") ? outcome.get("state").getAsString() : "done";
@@ -133,7 +133,7 @@ public final class Decisions {
         });
     }
 
-    /** E2.8: the direct questions' limits are the owner's defaults ([defaults] direct_asks_per_admin, admin_ask_minutes). */
+    /** The direct questions' limits are the owner's defaults ([defaults] direct_asks_per_admin, admin_ask_minutes). */
     private final Map<UUID, Deque<Long>> directByAdmin = new HashMap<>();
     private final Map<UUID, Deque<Long>> ownerAsksByDecider = new HashMap<>();
     private final Map<String, Set<UUID>> prompted = new LinkedHashMap<>();
@@ -171,7 +171,7 @@ public final class Decisions {
             }
             Deque<Long> hour = null;
             if (p.ownerAsk) {
-                // F10: an owner's one-line asks, at most owner_asks_per_hour per decider; the rest wait in the inbox.
+                // An owner's one-line asks, at most owner_asks_per_hour per decider; the rest wait in the inbox.
                 hour = ownerAsksByDecider.computeIfAbsent(id, k -> new ArrayDeque<>());
                 while (!hour.isEmpty() && now - hour.peekFirst() >= 3_600_000) hour.pollFirst();
                 if (hour.size() >= limits.ownerAsksPerHour()) {
@@ -182,7 +182,7 @@ public final class Decisions {
             }
             recent.addLast(now);
             told.add(id);
-            // F10: the grant buttons only for an owner (a right given to a whole role is the owner's to give).
+            // The grant buttons only for an owner (a right given to a whole role is the owner's to give).
             player.sendSystemMessage(Prompts.adminQuestion(p, GmMessages.language(player), Identity.bedrock(id),
                     p.grantRole != null && Nodes.role(id) == Role.OWNER));
         }
@@ -192,10 +192,9 @@ public final class Decisions {
         return all;
     }
 
-    /** Whether this player may decide an admin request: verified, holding its node and approve, and its role (G128). */
+    /** Whether this player may decide an admin request: verified, holding its node and approve, and its role. */
     public static boolean mayDecide(UUID id, Confirmations.Pending p) {
-        return Identity.verified(id) && Nodes.holds(id, p.node) && (p.node == Node.POLICY_APPROVE || Nodes.holds(id, Node.APPROVE))
-                && (p.needed == null || Nodes.role(id).atLeast(p.needed));
+        return p.notFor(id, node -> Nodes.holds(id, node)) == null;
     }
 
     /**
@@ -206,8 +205,8 @@ public final class Decisions {
 
     /**
      * {@code /almighty confirm|deny <nonce>}: {@code by} null is the console. Every line is built for the one who
-     * reads it, in their language (lead's P5: never {@code getString()} through the server's English table), and
-     * says plainly what happened, without the server's internal words (P7: no node keys).
+     * reads it, in their language (never {@code getString()} through the server's English table), and
+     * says plainly what happened, without the server's internal words (no node keys).
      */
     public Answer decide(String nonce, ServerPlayer by, boolean allow) {
         UUID id = by == null ? null : by.getUUID();
@@ -233,12 +232,12 @@ public final class Decisions {
                         new Object[]{name, whose}, p, GmMessages.language(owner)));
             }
         }
-        // Lead's F3: whoever decided hears one line in their own language: the requester "Cancelled" or "Allowed",
+        // Whoever decided hears one line in their own language: the requester "Cancelled" or "Allowed",
         // anyone else (a partner, an admin, the console) "Denied" or "Allowed". The requester is told who said no
-        // (P15): the partner by name, an admin as an admin.
+        //: the partner by name, an admin as an admin.
         boolean self = id != null && id.equals(p.requester);
         String log = (allow ? "allowed: " : "denied: ") + Facts.english(p.facts) + " (" + p.text + ")";
-        // F10: [No] to an owner's ask: that right is not asked again for this player tonight.
+        // [No] to an owner's ask: that right is not asked again for this player tonight.
         if (!allow && p.ownerAsk && p.requester != null) confirmations.quiet(p.requester, p.quietKey != null ? p.quietKey : p.node.id(), tonightEnd(System.currentTimeMillis(), zone.get()));
         if (!allow) {
             if (!self && p.kind == Confirmations.Kind.REQUESTER) tell(p.requester, "almighty.outcome.declined_by", name, p);
@@ -253,15 +252,15 @@ public final class Decisions {
                 : CompletableFuture.supplyAsync(() -> Confirmations.run(p, dispatch, p.params(), console), Mc.ioPool()).thenCompose(r -> r);
         run.whenComplete((v, e) -> server.execute(() -> {
             event(p);
-            // Lead's F1 and F3: a command that ran but failed (ok: false) is a failure; a success already got its
+            // A command that ran but failed (ok: false) is a failure; a success already got its
             // receipt ("Done for you", with [Undo]), so no second "Done" line.
             if ((e != null && !waitsAgain(e)) || failed(v)) tell(p.requester, "almighty.outcome.failed", p);
         }));
-        // "Allowed", never "Done": the receipt says done when it is (P21: the click is answered at once).
+        // "Allowed", never "Done": the receipt says done when it is (the click is answered at once).
         return new Answer(Prompts.outcome("almighty.outcome.allowed", p, lang), log, true);
     }
 
-    /** F10: where kind grants are kept, and the policy's time zone (the evening ends at 06:00 there). */
+    /** Where kind grants are kept, and the policy's time zone (the evening ends at 06:00 there). */
     private volatile Roles roles;
     private volatile Supplier<ZoneId> zone = ZoneId::systemDefault;
 
@@ -279,7 +278,7 @@ public final class Decisions {
     }
 
     /**
-     * F10: {@code /almighty grant <nonce> tonight|always}, an owner's answer to an ask: the requester's role gets the
+     * {@code /almighty grant <nonce> tonight|always}, an owner's answer to an ask: the requester's role gets the
      * right (until 06:00 or until cleared, {@code /almighty grants}) and this call runs once now with the owner's
      * rights. Only an owner (or the console) may give a right to a role, and only where the ask offered it.
      */
@@ -292,7 +291,7 @@ public final class Decisions {
         if (p.grantRole == null || roles == null) return refused("almighty.grant.not_offered", lang, "no grant offered for this request");
         if (id != null && !(Identity.verified(id) && Nodes.role(id) == Role.OWNER)) return refused("almighty.grant.owner_only", lang, "only an owner gives a right to a role");
         String name = by == null ? "the console" : Mc.name(by.getGameProfile());
-        // The grant rides on the decision: only an ask still waiting that this owner may decide (review of #152: an
+        // The grant rides on the decision: only an ask still waiting that this owner may decide (an
         // old line clicked after a [Deny] or after expiry gives nothing and says the request is gone).
         Answer run = decide(nonce, by, true);
         if (!run.decided()) return run;
@@ -312,8 +311,8 @@ public final class Decisions {
 
     /**
      * Whether the allowed call's run only opened the next question (202 {@code pending}: the offline-identity second
-     * check of a granting profile, G47). That is no failure: the next question is the outcome, and the line "It did not
-     * work" between the two clicks told the owner otherwise (live proof, 03.12).
+     * check of a granting profile). That is no failure: the next question is the outcome, and the line "It did not
+     * work" between the two clicks told the owner otherwise.
      */
     static boolean waitsAgain(Throwable e) {
         for (Throwable t = e; t != null; t = t.getCause()) {
@@ -327,7 +326,7 @@ public final class Decisions {
         if (result instanceof JsonArray list) {
             for (var r : list) if (r instanceof JsonObject o && o.has("ok") && !o.get("ok").getAsBoolean()) return true;
         }
-        // A function's result is one object with ok (review of #101).
+        // A function's result is one object with ok.
         return result instanceof JsonObject o && o.has("ok") && o.get("ok").isJsonPrimitive() && !o.get("ok").getAsBoolean();
     }
 
@@ -355,7 +354,7 @@ public final class Decisions {
     }
 
     /**
-     * The receipt of a grant applied at once from someone's words (E2.14 {@code grant}; G52: a granting policy write or
+     * The receipt of a grant applied at once from someone's words ({@code grant}: a granting policy write or
      * role on a ticket): the server's own rendering of what it grants ({@code words}, never the agent's summary) and by
      * whom, with [Undo] of the call's journal change (which restores the file), to each of {@code to} online. Any thread:
      * the change is read here, the lines go out on the server thread.

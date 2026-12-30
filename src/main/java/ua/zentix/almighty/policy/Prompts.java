@@ -13,7 +13,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * What players see of confirmations (plan 4.8) and every other line the server itself sends about the game master:
+ * What players see of confirmations and every other line the server itself sends about the game master:
  * rendered by the server from the parsed call ({@link Facts}, beside the agent's optional, cleaned {@link Summary};
  * the exact call on hover, in the dialog and behind {@code /almighty show}, a long one page by page), marked with the reserved {@value #PREFIX}
  * (agent text can never carry it, {@code Forgery.text}), with clickable buttons that type
@@ -62,7 +62,7 @@ public final class Prompts {
 
     /**
      * The question to the player who must decide a requester confirmation, in their language (English or Russian).
-     * On 26.x a request the player made themself also opens a dialog (lead's P14); a teleport partner, whom someone
+     * On 26.x a request the player made themself also opens a dialog; a teleport partner, whom someone
      * else's request concerns, is asked in chat only, never interrupted by a window.
      */
     public static void ask(MinecraftServer server, Confirmations.Pending p) {
@@ -216,7 +216,7 @@ public final class Prompts {
     }
 
     /**
-     * As {@link #adminQuestion(Confirmations.Pending, String, boolean)}; {@code grants}: an owner's ask (F10) also offers
+     * As {@link #adminQuestion(Confirmations.Pending, String, boolean)}; {@code grants}: an owner's ask also offers
      * to give the right to the requester's role ("[Members, tonight] [Members, always]"), typed out without clicks.
      */
     public static Component adminQuestion(Confirmations.Pending p, String lang, boolean noClicks, boolean grants) {
@@ -292,14 +292,14 @@ public final class Prompts {
     }
 
     /**
-     * A receipt with an undo that runs on click (lead's F10): "Done for you: “summary” [Undo]" (or the facts when
+     * A receipt with an undo that runs on click: "Done for you: “summary” [Undo]" (or the facts when
      * there is no summary), in the player's language; facts and the exact call on hover.
      */
     public static Component receipt(String summary, List<Facts.Fact> facts, String exact, Long job, String lang) {
         return receipt(summary, facts, exact, job, false, lang);
     }
 
-    /** The same; {@code partial}: a change of it is not fully undoable (E0.11), said after the button. */
+    /** The same; {@code partial}: a change of it is not fully undoable, said after the button. */
     public static Component receipt(String summary, List<Facts.Fact> facts, String exact, Long job, boolean partial, String lang) {
         MutableComponent c = start().append(t("almighty.receipt.done", lang, done(summary, facts, exact, lang)).withStyle(ChatFormatting.GRAY));
         if (job != null) c.append(button(t("almighty.receipt.undo", lang), "/almighty undo " + job, ChatFormatting.AQUA,

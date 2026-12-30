@@ -10,7 +10,7 @@ import java.util.Locale;
 import java.util.function.Predicate;
 
 /**
- * The agent's connection check (plan 9.1 step 5): what its first {@code status} shows about this server's setup —
+ * The agent's connection check: what its first {@code status} shows about this server's setup —
  * preset, who counts as verified, the permission handler, claim mods, TLS, Bedrock — and anything wrong, each with
  * its plain fix, so the agent can suggest a first setup in words. Pure: the facts come in, unit-tested.
  */
@@ -33,7 +33,7 @@ public final class ConnectionCheck {
                 : f.modLoaded().test("fabric-permissions-api-v0") ? "fabric-permissions-api" : "role ladder (/almighty role)";
         out.addProperty("permissions", handler);
         if (!handler.startsWith("role ladder")) {
-            // F15: with a permission plugin the GM's rights are its groups. Lines for the owner to adapt (group names are
+            // With a permission plugin the GM's rights are its groups. Lines for the owner to adapt (group names are
             // placeholders, so nothing here runs as it stands): the role and level by meta, one effect kind per node.
             JsonArray lines = new JsonArray();
             lines.add("lp group <group> meta set almighty.role member   (guest, member, builder or admin; never owner)");

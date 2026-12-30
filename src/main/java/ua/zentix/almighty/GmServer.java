@@ -94,6 +94,7 @@ public final class GmServer {
     private final ua.zentix.almighty.feed.ReceiptSender receiptSender = new ua.zentix.almighty.feed.ReceiptSender(this);
     private final ua.zentix.almighty.feed.Mutes mutes;
     private final Pause pause;
+    private final ua.zentix.almighty.policy.Charges charges;
     private final ua.zentix.almighty.policy.rights.Usage usage = new ua.zentix.almighty.policy.rights.Usage(System::currentTimeMillis);
     private final ua.zentix.almighty.bridge.CallRate callRate = new ua.zentix.almighty.bridge.CallRate(System::currentTimeMillis);
     private final ua.zentix.almighty.policy.Roles roles;
@@ -276,7 +277,7 @@ public final class GmServer {
         audit.zone(() -> policies.current().timezone());
         // Bot names from a thread-safe set the bots keep (the gate runs on bridge threads).
         this.gate = new Gate(policies, tickets, Nodes::holds, bots::isBotName);
-        gate.usage(usage);
+        this.charges = new ua.zentix.almighty.policy.Charges(gate, usage);
         // F5: every world decides by effect, one path, from its profile.
         // F15: a kind node's default (what a permission plugin falls back to) is the world's profile at the player's role.
         Nodes.kindDefault(effectDecisions::profileHolds);
@@ -1727,6 +1728,11 @@ public final class GmServer {
 
     public Gate gate() {
         return gate;
+    }
+
+    /** How much a request may take, and its 429. */
+    public ua.zentix.almighty.policy.Charges charges() {
+        return charges;
     }
 
     public ua.zentix.almighty.audit.Undo undo() {

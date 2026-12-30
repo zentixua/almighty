@@ -1303,7 +1303,7 @@ test('new powers restart the mind once idle in its new shape; egress is reported
   // What the mind thought outlives it after a change of the world too.
   const kept = fs.readdirSync(path.join(dir, 'transcripts'));
   assert.equal(kept.length, 1);
-  assert.match(kept[0], /^alex-20/);
+  assert.match(kept[0], /^alex\.\w{8}-20/);
   assert.equal(fs.readFileSync(path.join(dir, 'transcripts', kept[0], 'w', 's1.jsonl'), 'utf8'), 'said');
   await stopAll();
 });
@@ -1383,6 +1383,18 @@ test('a closed mind\'s folder waits for its box to end, also when the minds are 
     runner.kill('SIGKILL');
   }
   await waitFor(() => fs.readdirSync(minds).length === 0, 'removed once it ended', 6000);
+  await stopAll();
+});
+
+test('folders left behind by two minds of one name go at the same moment, each with its transcripts kept', async () => {
+  const dir = tempDir('gmhost-');
+  for (const f of ['alex.1', 'alex.2']) {
+    fs.mkdirSync(path.join(dir, 'minds', f, 'claude', 'projects', 'w'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'minds', f, 'claude', 'projects', 'w', f), f);
+  }
+  const { stopAll } = await setup({ dir, now: () => Date.UTC(2026, 11, 30) });
+  await waitFor(() => fs.readdirSync(path.join(dir, 'minds')).length === 0, 'both removed', 1500);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'transcripts')).map(t => t.slice(0, 6)).sort(), ['alex.1', 'alex.2']);
   await stopAll();
 });
 

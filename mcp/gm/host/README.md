@@ -222,7 +222,7 @@ unattended runs.
   is closed to every box, `read_only` or not.
 - **Lifetime:** the workspace lives as long as the mind (park, resume and host restarts keep it) and is deleted when
   the mind closes. It is scratch space, not backed up: what must last goes into the world or the `file` tree.
-  Claude Code's transcripts move to `transcripts/<mind>-<closed at>` in `state_dir` (no box reads it) and are deleted
+  Claude Code's transcripts move to `transcripts/<mind>.<id>-<closed at>` in `state_dir` (no box reads it) and are deleted
   30 days after the mind closed (`cleanupPeriodDays` in `[claude_code]`).
 - **Fail closed:** at start and in `--check` the host probes: Linux, not root, bubblewrap, socat, ripgrep, a user
   namespace made by bubblewrap, a canary box with the very boundary a mind's box gets (it must not read the token file, the config, the

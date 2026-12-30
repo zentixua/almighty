@@ -654,7 +654,7 @@ export class Host implements MindEvents {
       const d = mindDirs(this.store.dir, folder);
       try {
         if (boxProcesses(d.root).length) throw new Error('its box still runs');
-        this.keepTranscripts(folder.split('.')[0], path.join(d.claude, 'projects'));
+        this.keepTranscripts(folder, path.join(d.claude, 'projects'));
         removeTree(d.root);
         this.going.delete(folder);
       } catch (e) {   // what could not be kept is not removed
@@ -670,14 +670,14 @@ export class Host implements MindEvents {
   }
 
   /** A closed mind's transcripts (Claude Code's `projects` folder) outlive its workspace, so a complaint can be looked
-   * into: `transcripts/<mind>-<closed at>`, which no box reads. The box wrote that folder: a link in its place is not
+   * into: `transcripts/<mind>.<id>-<closed at>`, which no box reads. The box wrote that folder: a link in its place is not
    * followed. */
-  private keepTranscripts(name: string, from: string) {
+  private keepTranscripts(folder: string, from: string) {
     if (!fs.lstatSync(from, { throwIfNoEntry: false })?.isDirectory()) return;
     const kept = path.join(this.store.dir, 'transcripts');
     fs.mkdirSync(kept, { recursive: true, mode: 0o700 });
     const now = new Date(this.now());
-    const to = path.join(kept, `${name}-${now.toISOString().replace(/[:.]/g, '-')}`);
+    const to = path.join(kept, `${folder}-${now.toISOString().replace(/[:.]/g, '-')}`);
     fs.chmodSync(from, 0o700);   // a folder without write permission cannot move to another parent
     fs.renameSync(from, to);
     fs.utimesSync(to, now, now);   // its age counts from the close

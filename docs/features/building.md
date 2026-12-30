@@ -63,8 +63,9 @@ files, rules, settings, datapacks, resource packs and programs kept on clients.
 
 Some things are `undoable: none`: explosions, fire and spreading fluids, mobs killed, moved or changed, a player's
 place, effects, experience and game mode, `setblock` and `fill` in `destroy` mode, what a bot mines or builds, and what
-a script changes in its own code or a program run once on a client. Below the owner, such an action that touches other
-players or the world waits for the owner's yes first. The full list is in [Audit, undo and the stop
+a script changes in its own code. Below the owner, such an action that touches other players or the world waits for the
+owner's yes first. What a [program run once on a client](client-programs.md) did is not undone either; it needs the
+right to run programs there, not the owner's yes. The full list is in [Audit, undo and the stop
 button](../admin/audit-and-undo.md).
 
 ### Roll back what others did

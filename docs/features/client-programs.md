@@ -67,11 +67,13 @@ Nobody is asked before a program starts. While a kept one runs, the player's pau
   of it for good, ask the game master to remove it if it was made at your request, otherwise ask an admin.
 - **Programs from servers** ends all of them and lets no server run any, until the player turns it on again. With no
   program running the pause menu has no button, so turn it on in the mod list's settings screen (NeoForge) or in the
-  file; the programs come back at the next join. It is `programs.from_servers` in the player's own
+  file (on Fabric with the game closed: it is read as the game starts); the programs come back at the next join at the
+  latest. It is `programs.from_servers` in the player's own
   [`config/almighty-client.toml`](../reference/configuration.md#configalmighty-clienttoml).
 
-Esc always closes a program's window. [`/gm stop`](../reference/commands.md#gm-stop) ends the programs made at your
-request, on whoever's client they run; one that somebody else asked for stays.
+Esc always closes a program's window. [`/gm stop`](../reference/commands.md#gm-stop) ends the kept programs made at your
+request, on whoever's client they run (one that runs once ends by itself within 30 seconds); one that somebody else
+asked for stays.
 
 ## Who may use it
 
@@ -80,8 +82,8 @@ request, on whoever's client they run; one that somebody else asked for stays.
 | `almighty.client.self` | member | Programs on the client of the player who asks |
 | `almighty.client` | admin | Programs on other players' clients |
 
-When someone loses the right, the programs kept for them stop within a second or two, and go on when they get it back.
-How to change a role: [Permission nodes](../reference/permission-nodes.md).
+When someone loses the right, the programs kept at their request stop within a second or two, and go on when they get it
+back. How to change a role: [Permission nodes](../reference/permission-nodes.md).
 
 ## Settings
 

@@ -29,8 +29,8 @@ can read:
 
 Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) and `/almighty` commands do not reach it from the
 server. Of any other command it reads what the server understood, without free text: `/login <password>` in place of the
-password, `/sethome <name>` in place of the name. A mistyped command does not reach it at all. A password typed in
-public chat does. An agent with owner rights and scripts can still read anything the server holds
+password, `/sethome <name>` in place of the name. The server does not pass on a mistyped command at all. A password
+typed in public chat does. An agent with owner rights and scripts can still read anything the server holds
 ([Safety](safety.md#what-an-agent-can-do)).
 
 ## What goes to the model provider

@@ -118,9 +118,10 @@ and its command level. So acting on what it reads never gives anyone more than t
 - On `friends` verified players (members and up) reach it; unverified players do not.
 - On `public` everyone reaches it.
 
-Below that, `/gm` is answered by the server: "Almighty takes requests here only from trusted players. An admin can
-give you access." Their chat lines, typed commands and whispers to its bots stay out of what that agent reads. A GM
-bot's own chat is always heard.
+Below that, `/gm` is answered by the server: "Almighty takes requests here only from trusted players. An admin can give
+you access." The server keeps their chat lines, typed commands and whispers to its bots out of what that agent reads; a
+[program on a player's client](../features/client-programs.md) can still read what that player's chat shows. A GM bot's
+own chat is always heard.
 
 ## Agents: ceiling and floor
 

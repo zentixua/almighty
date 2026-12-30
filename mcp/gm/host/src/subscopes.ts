@@ -44,9 +44,11 @@ export class Subscopes {
   /** A subagent's name (`Agent {name}`) -> its id: `SendMessage` takes either. */
   private readonly names: Map<string, string>;
 
-  /** `names` are those a host before this one kept with `keepNames`, which gets them all when one is added. */
+  /** `names` are those a host before this one kept with `keepNames`, which gets them all when one is added; `wrote`
+   * hears of each message handed to a subagent, by its id. */
   constructor(private call: MindCall, private log: (ev: string, data: Record<string, unknown>) => void,
-    names: [string, string][] = [], private keepNames: (names: [string, string][]) => void = () => {}) {
+    names: [string, string][] = [], private keepNames: (names: [string, string][]) => void = () => {},
+    private wrote: (id: string) => void = () => {}) {
     this.names = new Map(names);
   }
 
@@ -59,7 +61,10 @@ export class Subscopes {
         { matcher: 'SendMessage', hooks: [async input => this.address(input)], onFailure: 'block' },
         { matcher: 'Agent', hooks: [async input => this.here(input)], onFailure: 'block' },
       ],
-      PostToolUse: [{ matcher: 'Agent', hooks: [async input => { this.named(input); return {}; }] }],
+      PostToolUse: [
+        { matcher: 'Agent', hooks: [async input => { this.named(input); return {}; }] },
+        { matcher: 'SendMessage', hooks: [async input => { this.sent(input); return {}; }] },
+      ],
     };
   }
 
@@ -110,6 +115,13 @@ export class Subscopes {
           'SendMessage reaches only your own subagents: give the agentId its start returned. Other minds are reached with Almighty\'s `mind` tool.' }
         : { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...given, to: id } },
     };
+  }
+
+  /** A message to a subagent is in its queue: the host is told whose. */
+  private sent(input: HookInput) {
+    if (input.hook_event_name !== 'PostToolUse') return;
+    const to = (input.tool_input as { to?: unknown } | undefined)?.to;
+    if (typeof to === 'string') this.wrote(this.names.get(to) ?? to);
   }
 
   /** A subagent runs in its mind's own process, where its bridge calls get their scope: `isolation: "remote"` asks for a

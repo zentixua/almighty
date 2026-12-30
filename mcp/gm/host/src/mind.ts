@@ -270,6 +270,11 @@ export class Mind {
   private readonly running = new Map<string, { name: string; at: number; movable?: boolean }>();
   /** A person's line went into the running turn and no tool boundary has passed since. */
   private lineWaits = false;
+  /** The commands and subagents that the mind's own subagents wait on, by the tool call: whose each is, as Claude Code
+   * announces it (`parent_task_id`). A message to a subagent is read only at its next tool boundary. */
+  private readonly theirs = new Map<string, string>();
+  /** The subagents a message was sent to that they have not read yet (no tool boundary of theirs has passed since). */
+  private readonly written = new Set<string>();
   /** Claude Code is compacting the conversation. */
   private compacting = false;
   /** The mind rests; told once that has lasted `timing.restMs`. */
@@ -285,7 +290,8 @@ export class Mind {
     // stop by the host would read as reaching another mind's tree.
     this.subscopes = new Subscopes((method, params) => new Bridge(this.cfg.url, this.info.token).call(method, params),
       (ev, data) => this.store.ev(ev, { mind: this.name, ...data }), this.store.mind(this.name).names,
-      names => { this.store.mind(this.name).names = names; this.store.save(); });
+      names => { this.store.mind(this.name).names = names; this.store.save(); },
+      id => this.wrote(id));
   }
 
   get name() { return this.info.name; }
@@ -374,6 +380,8 @@ export class Mind {
     this.said.clear();
     this.forgetTurn();
     this.running.clear();
+    this.theirs.clear();
+    this.written.clear();
     this.lineWaits = false;
     this.compacting = false;
     this.shape = shape;
@@ -478,9 +486,26 @@ export class Mind {
     for (const [id, t] of this.running) {
       if (!t.movable) continue;
       t.movable = false;
-      this.query.backgroundTasks(id).catch(e =>
-        this.store.ev('background_error', { mind: this.name, err: String(e).slice(0, 300) }));
+      this.toBackground(id);
     }
+  }
+
+  /** The mind wrote to a subagent of its own: what that one waits on steps aside for it, as the mind's own does for a line. */
+  private wrote(agent: string) {
+    // One at rest is woken by the message and reads it first.
+    if (!this.tasks.some(t => t.id === agent)) return;
+    this.written.add(agent);
+    this.theyStepAside(agent);
+  }
+
+  private theyStepAside(agent: string) {
+    if (!this.written.has(agent)) return;
+    for (const [id, whose] of this.theirs) if (whose === agent) { this.theirs.delete(id); this.toBackground(id); }
+  }
+
+  private toBackground(id: string) {
+    this.query?.backgroundTasks(id).catch(e =>
+      this.store.ev('background_error', { mind: this.name, err: String(e).slice(0, 300) }));
   }
 
   private async read(q: Query, gen: number, resumed: string | undefined) {
@@ -575,6 +600,8 @@ export class Mind {
         } else if (m.subtype === 'task_notification') {
           // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
           if (m.status === 'stopped' && !m.reason) void this.subscopes.stopped(m.task_id);
+          this.written.delete(m.task_id);
+          if (m.tool_use_id) this.theirs.delete(m.tool_use_id);
         } else if (m.subtype === 'status') {
           this.compacting = m.status === 'compacting';
         } else if (m.subtype === 'api_retry') {
@@ -585,6 +612,10 @@ export class Mind {
         } else if (m.subtype === 'task_started') {
           const t = m.tool_use_id && !m.is_backgrounded ? this.running.get(m.tool_use_id) : undefined;
           if (t) { t.movable = true; this.stepAside(); }
+          if (m.tool_use_id && m.parent_task_id && !m.is_backgrounded) {
+            this.theirs.set(m.tool_use_id, m.parent_task_id);
+            this.theyStepAside(m.parent_task_id);
+          }
         } else if (m.subtype === 'compact_boundary') {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
@@ -630,6 +661,8 @@ export class Mind {
         if (m.parent_tool_use_id == null && Array.isArray(m.message.content))
           for (const c of m.message.content) if (c.type === 'tool_result' && this.running.delete(c.tool_use_id) && !this.running.size)
             this.lineWaits = false;
+        if ('agent_id' in m && m.agent_id && Array.isArray(m.message.content))
+          for (const c of m.message.content) if (c.type === 'tool_result') { this.theirs.delete(c.tool_use_id); this.written.delete(m.agent_id); }
         break;
       default:
         break;

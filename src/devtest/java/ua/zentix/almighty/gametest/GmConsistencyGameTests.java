@@ -12,6 +12,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
@@ -74,7 +75,7 @@ public final class GmConsistencyGameTests {
 
     /** Whether a global change this requester's request made is in the lane. */
     private static boolean inLane(GmServer gm, UUID requester) {
-        for (JsonElement e : gm.consistency().lane().describe(64)) {
+        for (JsonElement e : gm.globalChanges().lane().describe(64)) {
             if (e.getAsJsonObject().get("requester") instanceof com.google.gson.JsonPrimitive r && r.getAsString().equals(requester.toString())) return true;
         }
         return false;
@@ -109,9 +110,7 @@ public final class GmConsistencyGameTests {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         ServerPlayer alex = player(h, "cons-alex", UUID.randomUUID()), bob = player(h, "cons-bob", UUID.randomUUID());
-        // Holds for this test's owners only (Consistency.testHolds).
-        String[] held = {ua.zentix.almighty.world.Holds.owner(null, alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(null, bob.getUUID(), "gm")};
-        gm.consistency().testHolds(true, held);
+        GmConfig.HOLD_SECONDS.set(60);
         gm.policies().set(owners(alex.getUUID(), bob.getUUID()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
         String ta = ticket(h, gm, alex, "build me a house here"), tb = ticket(h, gm, bob, "a stone tower right where I stand");
@@ -167,7 +166,6 @@ public final class GmConsistencyGameTests {
                         check(h.getLevel().getBlockState(p).isAir(), "undone cleanly at " + p + ": " + h.getLevel().getBlockState(p));
                     }
                     gm.policies().set(before);
-                    gm.consistency().testHolds(false, held);
                     h.getLevel().getServer().getPlayerList().remove(alex);
                     h.getLevel().getServer().getPlayerList().remove(bob);
                 })
@@ -180,7 +178,7 @@ public final class GmConsistencyGameTests {
      * it; the feed's global event names the change it overrides; Alex's receipt goes with the true end state (told);
      * Bob's own result names no later change. The world border stands in for the time. The settle counts server ticks, so Bob's call,
      * queued before it ends, always lands before it. The test holds both settles until both calls are in the lane
-     * ({@code Consistency.testHoldSettles}): a call's parameters are checked on the server thread before it runs, so on
+     * ({@code GlobalChanges.testUnsettled}): a call's parameters are checked on the server thread before it runs, so on
      * a loaded runner the worker could spend the first's whole settle before the second call ran, and the two never
      * overlapped (#565).
      */
@@ -199,7 +197,7 @@ public final class GmConsistencyGameTests {
         var night = new CompletableFuture<JsonElement>();
         String[] first = {null};
         long[] firstLane = {0};
-        gm.consistency().testHoldSettles(true, alex.getUUID(), bob.getUUID());
+        gm.globalChanges().testUnsettled = true;
         CompletableFuture.runAsync(() -> {
             call(gm, "command", params("{\"commands\":[\"worldborder set 59999000\"],\"for\":\"%s\"}", ta)).whenComplete((v, e) -> {
                 if (e != null) day.completeExceptionally(e);
@@ -214,7 +212,7 @@ public final class GmConsistencyGameTests {
                 // Both ran (in the lane) while their settles wait, or one was refused before it ran.
                 .thenWaitUntil(() -> check(inLane(gm, alex.getUUID()) && inLane(gm, bob.getUUID())
                         || day.isCompletedExceptionally() || night.isCompletedExceptionally(), "both calls reach the lane"))
-                .thenExecute(() -> gm.consistency().testHoldSettles(false, alex.getUUID(), bob.getUUID()))
+                .thenExecute(() -> gm.globalChanges().testUnsettled = false)
                 .thenWaitUntil(() -> check(day.isDone() && night.isDone(), "both answer after the settle"))
                 .thenExecute(() -> {
                     check(!day.isCompletedExceptionally() && !night.isCompletedExceptionally(), "both ran: " + why(day) + " / " + why(night));
@@ -260,7 +258,7 @@ public final class GmConsistencyGameTests {
                 .thenWaitUntil(() -> check(gm.receiptSender().receiptsSent() >= sent + 2, "both receipts go: sent " + (gm.receiptSender().receiptsSent() - sent)
                         + ", waiting " + gm.receipts().waiting(ta) + "/" + gm.receipts().waiting(tb)))
                 .thenExecute(() -> {
-                    GlobalLane.Entry e = gm.consistency().lane().get(firstLane[0]);
+                    GlobalLane.Entry e = gm.globalChanges().lane().get(firstLane[0]);
                     check(e.told && e.overriddenBy != null && !first[0].equals(e.overriddenBy.player), "the first is told what holds now");
                     gm.policies().set(before);
                     h.getLevel().getServer().getCommands().performPrefixedCommand(h.getLevel().getServer().createCommandSourceStack(), "worldborder set 59999968");
@@ -279,8 +277,7 @@ public final class GmConsistencyGameTests {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         ServerPlayer owner = player(h, "cons-owner", UUID.randomUUID());
-        String[] held = {ua.zentix.almighty.world.Holds.owner(null, owner.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(null, null, "gm")};
-        gm.consistency().testHolds(true, held);
+        GmConfig.HOLD_SECONDS.set(60);
         gm.policies().set(owners(owner.getUUID()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
         String to = ticket(h, gm, owner, "a floor here");
@@ -300,7 +297,6 @@ public final class GmConsistencyGameTests {
                 .thenExecute(() -> {
                     check(h.getLevel().getBlockState(abs(h, 3, 2, 3)).is(Blocks.DIRT), "the override wrote");
                     gm.policies().set(before);
-                    gm.consistency().testHolds(false, held);
                     h.getLevel().getServer().getPlayerList().remove(owner);
                 })
                 .thenSucceed();
@@ -317,8 +313,7 @@ public final class GmConsistencyGameTests {
         Policy before = gm.policies().current();
         ServerPlayer alex = player(h, "cons-minds", UUID.randomUUID());
         String[] minds = {"cons-mind-a", "cons-mind-b"};
-        String[] held = {ua.zentix.almighty.world.Holds.owner(minds[0], null, "gm"), ua.zentix.almighty.world.Holds.owner(minds[1], null, "gm")};
-        gm.consistency().testHolds(true, held);
+        GmConfig.HOLD_SECONDS.set(60);
         try {
             gm.policies().set(owners(alex.getUUID()));
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
@@ -377,7 +372,6 @@ public final class GmConsistencyGameTests {
         } finally {
             call(gm, "bot.remove", params("{\"name\":\"GmTestMinds\"}"));
             for (String mind : minds) gm.minds().close(mind, "test");
-            gm.consistency().testHolds(false, held);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);
         }
@@ -394,8 +388,7 @@ public final class GmConsistencyGameTests {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         ServerPlayer alex = player(h, "cons-fx-alex", UUID.randomUUID()), bob = player(h, "cons-fx-bob", UUID.randomUUID());
-        String[] held = {ua.zentix.almighty.world.Holds.owner(null, alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(null, bob.getUUID(), "gm")};
-        gm.consistency().testHolds(true, held);
+        GmConfig.HOLD_SECONDS.set(60);
         try {
             GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID());
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
@@ -425,7 +418,6 @@ public final class GmConsistencyGameTests {
             check(h.getLevel().getBlockState(b1).is(Blocks.STONE), "still nothing of Bob's written");
             h.succeed();
         } finally {
-            gm.consistency().testHolds(false, held);
             for (var stood : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.decoration.ArmorStand.class,
                     new net.minecraft.world.phys.AABB(abs(h, 0, 0, 0)).inflate(16))) stood.discard();
             GmDecideGameTests.restore(h, gm, before);
@@ -446,8 +438,7 @@ public final class GmConsistencyGameTests {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         ServerPlayer alex = player(h, "cons-dk-alex", UUID.randomUUID()), bob = player(h, "cons-dk-bob", UUID.randomUUID());
-        String[] held = {ua.zentix.almighty.world.Holds.owner(null, alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(null, bob.getUUID(), "gm")};
-        gm.consistency().testHolds(true, held);
+        GmConfig.HOLD_SECONDS.set(60);
         var server = h.getLevel().getServer();
         Gt.command(server, net.minecraft.commands.Commands.literal("gmtestseason").then(ua.zentix.almighty.platform.CommandTree
                 .argument("season", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> 1)));
@@ -477,7 +468,7 @@ public final class GmConsistencyGameTests {
             check(overrides, "Bob's season overrides Alex's in the lane");
             // A lane key that is not a game rule is never run to read its state (review: setworldspawn would move the spawn).
             var spawn = ua.zentix.almighty.platform.Mc.spawnPos(h.getLevel().getServer().overworld());
-            check(gm.consistency().state("setworldspawn").isJsonObject() && ua.zentix.almighty.platform.Mc.spawnPos(h.getLevel().getServer().overworld()).equals(spawn),
+            check(gm.globalChanges().state("setworldspawn").isJsonObject() && ua.zentix.almighty.platform.Mc.spawnPos(h.getLevel().getServer().overworld()).equals(spawn),
                     "reading setworldspawn's state leaves the spawn where it was");
             BlockPos spot = abs(h, 3, 2, 3);
             check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "gmtestpaint " + xyz(spot)))), "Alex paints");
@@ -487,7 +478,6 @@ public final class GmConsistencyGameTests {
             check(h.getLevel().getBlockState(spot).is(Blocks.GOLD_BLOCK), "nothing of Bob's written");
             h.succeed();
         } finally {
-            gm.consistency().testHolds(false, held);
             GmDecideGameTests.restore(h, gm, before);
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(bob);
@@ -505,8 +495,7 @@ public final class GmConsistencyGameTests {
         Policy before = gm.policies().current();
         UUID ida = UUID.randomUUID(), idb = UUID.randomUUID();
         ServerPlayer alex = player(h, "cons-q-alex", ida), bob = player(h, "cons-q-bob", idb);
-        String[] held = {ua.zentix.almighty.world.Holds.owner(null, ida, "gm"), ua.zentix.almighty.world.Holds.owner(null, idb, "gm")};
-        gm.consistency().testHolds(true, held);
+        GmConfig.HOLD_SECONDS.set(60);
         try {
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\n[quotas]\nbuild_blocks = 4"));
             gm.roles().set(ida, "cons-q-alex", ua.zentix.almighty.policy.Role.MEMBER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
@@ -528,9 +517,9 @@ public final class GmConsistencyGameTests {
             shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher, source, "weather thunder", gm.effects().table()));
             shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher, source, "weather clear", gm.effects().table()));
             java.util.List<String> lines = java.util.List.of("weather thunder", "weather clear");
-            long laneBefore = gm.consistency().lane().describe(1).isEmpty() ? 0 : gm.consistency().lane().describe(1).get(0).getAsJsonObject().get("lane").getAsLong();
+            long laneBefore = gm.globalChanges().lane().describe(1).isEmpty() ? 0 : gm.globalChanges().lane().describe(1).get(0).getAsJsonObject().get("lane").getAsLong();
             try {
-                gm.consistency().runRecorded(GM, new JsonObject(), shapes, lines, i -> {
+                gm.globalChanges().runRecorded(GM, new JsonObject(), shapes, lines, i -> {
                     if (i == 1) throw new IllegalArgumentException("denied: at run time");
                     return ua.zentix.almighty.act.CommandRunner.run(h.getLevel().getServer(), h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, null,
                             java.util.List.of(lines.get(i)), true);
@@ -539,16 +528,15 @@ public final class GmConsistencyGameTests {
             } catch (IllegalArgumentException expected) {
                 // Looked up among the newest (a rule's fire may add its own change meanwhile).
                 boolean found = false;
-                for (JsonElement el : gm.consistency().lane().describe(50)) {
+                for (JsonElement el : gm.globalChanges().lane().describe(50)) {
                     JsonObject o = el.getAsJsonObject();
                     if (o.get("lane").getAsLong() > laneBefore && o.get("command").getAsString().equals("weather thunder")) found = true;
                 }
-                check(found, "the line that ran is in the lane: " + gm.consistency().lane().describe(5));
+                check(found, "the line that ran is in the lane: " + gm.globalChanges().lane().describe(5));
             }
             h.getLevel().getServer().getCommands().performPrefixedCommand(h.getLevel().getServer().createCommandSourceStack(), "weather clear");
             h.succeed();
         } finally {
-            gm.consistency().testHolds(false, held);
             gm.roles().set(ida, "cons-q-alex", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             gm.roles().set(idb, "cons-q-bob", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             gm.policies().set(before);
@@ -568,11 +556,11 @@ public final class GmConsistencyGameTests {
         var server = h.getLevel().getServer();
         server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "weather clear");
         server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "weather thunder");
-        JsonObject now = gm.consistency().state("weather").getAsJsonObject();
+        JsonObject now = gm.globalChanges().state("weather").getAsJsonObject();
         check(now.get("weather").getAsString().equals("thunder"), "right after weather thunder: " + now);
         check(Mc.weather(server.overworld()).equals("thunder"), "Mc.weather: " + Mc.weather(server.overworld()));
         server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "weather clear");
-        check(gm.consistency().state("weather").getAsJsonObject().get("weather").getAsString().equals("clear"), "after weather clear");
+        check(gm.globalChanges().state("weather").getAsJsonObject().get("weather").getAsString().equals("clear"), "after weather clear");
         java.util.concurrent.CompletableFuture<JsonElement> call = GmGameTests.call(h, "command", GmGameTests.params("{\"commands\":[\"weather thunder\"]}"));
         h.succeedWhen(() -> {
             check(call.isDone(), "the global answer settles");
@@ -592,8 +580,7 @@ public final class GmConsistencyGameTests {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         ServerPlayer alex = player(h, "g13-alex", UUID.randomUUID());
-        String[] held = {ua.zentix.almighty.world.Holds.owner(null, alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(null, null, "gm")};
-        gm.consistency().testHolds(true, held);
+        GmConfig.HOLD_SECONDS.set(60);
         try {
             // The agent below the owner (the owner's own work passes holds, as a build's override does).
             gm.policies().set(Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + alex.getUUID()
@@ -631,7 +618,6 @@ public final class GmConsistencyGameTests {
                     "beside the hold a bot may break");
         } finally {
             call(gm, "bot.remove", params("{\"name\":\"GmTestG13\"}"));
-            gm.consistency().testHolds(false, held);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);
         }

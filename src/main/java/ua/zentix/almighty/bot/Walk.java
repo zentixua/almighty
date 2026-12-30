@@ -35,7 +35,7 @@ import java.util.Set;
  * {@code walk_to} on foot (#740): the way there is found by the vendored core of Baritone ({@code engine/}), which each
  * tick says where to look and which keys to hold; {@link Controls} holds them, so the bot moves as any player does. It
  * breaks and places nothing. Doors and gates it opens with its own use click, decided by its rights like any other
- * ({@link Bots#refusal}); a refused one ends the step at the first click. Someone it walks to or follows may move on:
+ * ({@link BotActs#refusal}); a refused one ends the step at the first click. Someone it walks to or follows may move on:
  * the way is searched again as they do.
  */
 final class Walk implements Steps.Walking {

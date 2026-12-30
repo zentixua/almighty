@@ -64,7 +64,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   `world/Rays.Chunks`, which asks for each chunk and section once a step.
 
 - Idle time (`Ticks.idle`, #823, #789): where the server would sleep until its next tick (`waitForTasks`, reached once its
-  own tasks and chunk work are done; `mixin/MinecraftServerMixin`), waiting world calls, then jobs that have work, take a turn
+  own tasks and chunk work are done; `mixin/MinecraftServerMixin`), waiting world calls, then jobs whose wait is over (`Job.due`) or that have work, take a turn
   of at most 2 ms, and the server looks at its own tasks again; no turn starts within 2 ms of the next tick (one call or
   one portion of a job is not cut short). Nothing to do: the server sleeps. Each turn flushes the journal, since the next tick
   may save the chunks. The tick's share stays as it is: the floor on a server with no idle time. A paused single-player

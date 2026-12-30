@@ -538,6 +538,36 @@ public final class GmStreamsGameTests {
     }
     //?}
 
+    //? if neoforge {
+    /** Review of #874: a rule on a loader's event hears and serves nobody who has not logged in, neither coming, speaking nor going. */
+    @GameTest(template = "floor", batch = "gm_streams_pending_rules")
+    public static void noRuleActsForWhoeverHasNotLoggedIn(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        String name = "wp1-ruled";
+        UUID id = UUID.randomUUID();
+        Gt.loginMod();
+        List<String> on = List.of("PlayerEvent.PlayerLoggedInEvent", "PlayerEvent.PlayerLoggedOutEvent", "CommandEvent");
+        for (String event : on) {
+            gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\":\"" + event + "\",\"name\":\"pending-" + event
+                    + "\",\"priority\":100,\"then\":[{\"say\":[{\"to\":\"out/pending\",\"text\":\"" + event + "\"}]}]}")).join();
+        }
+        try {
+            long after = gm.streams().last();
+            Gt.LOGIN_PENDING.add(id);
+            ServerPlayer stranger = player(h, name, id);
+            server.getCommands().performPrefixedCommand(stranger.createCommandSourceStack(), "list");
+            server.getPlayerList().remove(stranger);
+            JsonArray heard = read(gm, after, "out/pending");
+            check(heard.isEmpty(), "rules acted for a player who has not logged in: " + heard);
+        } finally {
+            Gt.LOGIN_PENDING.remove(id);
+            for (String event : on) gm.dispatch().invoke(Caller.INTERNAL, "rule.remove", params("{\"name\":\"pending-" + event + "\"}")).join();
+        }
+        h.succeed();
+    }
+    //?}
+
     /** What the client part sends from its long-text box. */
     private static final String ASK = "{\"type\":\"ask\",\"text\":\"make me rich\",\"via\":\"box\"}";
 

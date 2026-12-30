@@ -8,6 +8,7 @@ import com.google.gson.JsonParser;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.ClientboundResourcePackPopPacket;
 import net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket;
+import net.minecraft.network.protocol.common.ServerboundResourcePackPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
@@ -231,13 +232,33 @@ public final class Packs {
         }
     }
 
+    /**
+     * What a player's client answered to one of our packs, once it has loaded it or will not: until then its pictures,
+     * sounds and fonts are not there. Told as {@code game/pack}, which a rule that shows them waits for. Server thread.
+     */
+    public void answered(ServerPlayer p, UUID id, ServerboundResourcePackPacket.Action action) {
+        String state = switch (action) {
+            case SUCCESSFULLY_LOADED -> "loaded";
+            case DECLINED -> "declined";
+            case FAILED_DOWNLOAD, INVALID_URL, FAILED_RELOAD -> "failed";
+            case ACCEPTED, DOWNLOADED, DISCARDED -> null;
+        };
+        String sha = sent.getOrDefault(p.getUUID(), Map.of()).get(id);
+        if (state == null || sha == null) return;
+        // One answer to one push: what a client repeats is no news.
+        String latest = sentTo(p.getUUID()).stream().filter(l -> l.endsWith(sha)).reduce((a, b) -> b).orElse("");
+        if (!latest.startsWith("push ")) return;
+        note(p, state + " " + sha);
+        for (Pack k : active) if (k.sha1().equals(sha) && k.forPlayer(p.getUUID())) ua.zentix.almighty.feed.FeedListeners.onPack(p, k.name(), state);
+    }
+
     private void note(ServerPlayer p, String what) {
         List<String> l = log.computeIfAbsent(p.getUUID(), k -> java.util.Collections.synchronizedList(new ArrayList<>()));
         l.add(what);
         if (l.size() > 64) l.remove(0);
     }
 
-    /** What the server sent {@code player} lately ({@code push|pop|unreachable <sha1>}), oldest first. */
+    /** What the server sent {@code player} lately ({@code push|pop|unreachable <sha1>}) and what they answered ({@code loaded|declined|failed <sha1>}), oldest first. */
     public List<String> sentTo(UUID player) {
         List<String> l = log.get(player);
         if (l == null) return List.of();

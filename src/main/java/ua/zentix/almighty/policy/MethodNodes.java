@@ -88,6 +88,14 @@ public final class MethodNodes {
                 String action = a.string("action", null);
                 yield "list".equals(action) ? Node.OBSERVE_WORLD : bool(p, "required") ? Node.PACKS_REQUIRED : Node.PACKS;
             }
+            // Whose client it is: one's own is CLIENT_SELF (selfScoped). A write that names nobody keeps the program's players,
+            // which only the method knows: it asks again (Clients.allowed).
+            case "client" -> switch (a.string("action", "list")) {
+                case "list" -> Node.KNOWLEDGE;
+                case "write" -> a.has("players") ? Node.CLIENT : Node.CLIENT_SELF;
+                default -> Node.CLIENT_SELF;
+            };
+            case "client.run" -> Node.CLIENT;
             default -> null;
         };
     }
@@ -95,11 +103,17 @@ public final class MethodNodes {
     /**
      * F3: a look at the ticket's own player ({@code player {name}}, {@code see {name | uuid}} naming them) needs only
      * {@link Node#OBSERVE_SELF}: a player may always have the GM look at themself (where they stand, what they hold,
-     * what they see). Anything naming someone else, or no ticket, keeps {@code node}.
+     * what they see), and a program on their own client {@link Node#CLIENT_SELF}. Anything naming someone else, or no ticket, keeps {@code node}.
      */
     static Node selfScoped(String method, JsonObject p, Tickets.Ticket t, Node node) throws RpcException {
-        if (t == null || node != Node.OBSERVE_PLAYERS) return node;
+        if (t == null) return node;
         Args a = new Args(p);
+        if (node == Node.CLIENT) {
+            java.util.List<String> whose = method.equals("client.run") ? java.util.List.of(a.string("player", ""))
+                    : p.get("players") instanceof JsonArray ? a.strings("players") : java.util.List.of();
+            return !whose.isEmpty() && whose.stream().allMatch(n -> Nodes.isSelf(t.player(), t.name(), n)) ? Node.CLIENT_SELF : node;
+        }
+        if (node != Node.OBSERVE_PLAYERS) return node;
         boolean self = switch (method) {
             case "player" -> Nodes.isSelf(t.player(), t.name(), a.string("name", null));
             case "see" -> a.has("uuid") ? t.player().toString().equalsIgnoreCase(a.string("uuid", null))

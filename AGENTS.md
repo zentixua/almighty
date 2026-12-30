@@ -134,6 +134,7 @@ and English/Russian twins (`python3 scripts/docs_check.py`).
 | `act/`, `feed/`, `stream/` | commands, chat markup and buttons, the streams and `say` deliveries, `/gm`, status line, addressing, tickets | [feed-and-chat](contributing/architecture/feed-and-chat.md) |
 | `mind/` | minds: registry, tokens, rights minus drop, lines and `for`, the host protocol | [minds](contributing/architecture/minds.md) |
 | `knowledge/`, `policy/Profiles`, `policy/Setup` | base instruction, norms, roles, profiles, setup, notes and catalog | [knowledge](contributing/architecture/knowledge.md) |
+| `diagnose/`, `client/diagnose/` | what makes a client or the server slow, by mod | [clients](contributing/architecture/clients.md) |
 | `packs/`, `act/Reloads`, `work/Restart` | reload, restart, GM datapacks, resource packs | [levers](contributing/architecture/levers.md) |
 | `script/`, `rules/` | Groovy scripts and event rules | [scripts-and-rules](contributing/architecture/scripts-and-rules.md) |
 | `bot/`, `engine/`, `compat/`, `ui/`, `voice/`, `client/` | player bots, their path finding (vendored Baritone), mod compat, client part and voice | [bots-compat-voice](contributing/architecture/bots-compat-voice.md), [Bots and vision](contributing/agent-bots.md) |

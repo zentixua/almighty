@@ -67,6 +67,17 @@ final class FabricPlatform implements Platform {
         return out;
     }
 
+    @Override
+    public String modOf(String className) {
+        String file = className.replace('.', '/') + ".class";
+        for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
+            // Built in: the game and Java.
+            if (mod.getMetadata().getType().equals("builtin") || mod.getMetadata().getId().equals("fabricloader")) continue;
+            if (mod.findPath(file).isPresent()) return mod.getMetadata().getId();
+        }
+        return null;
+    }
+
     /** Fabric has no shared config system: other mods' settings are their own files, not listed; ours are (FabricConfig). */
     @Override
     public List<ConfigValue> modConfigValues() {
@@ -80,6 +91,12 @@ final class FabricPlatform implements Platform {
     @Override
     public GameEvents events() {
         return events;
+    }
+
+    @Override
+    public boolean containerClick(ServerPlayer player, net.minecraft.core.BlockPos pos, net.minecraft.world.inventory.Slot slot, ua.zentix.almighty.platform.Mc.ContainerClick click) {
+        return ContainerClickCallback.EVENT.invoker().onContainerClick(player, pos, click.slot(), click.button(), click.type(),
+                slot == null ? net.minecraft.world.item.ItemStack.EMPTY : slot.getItem(), player.containerMenu.getCarried()) == net.minecraft.world.InteractionResult.FAIL;
     }
 
     @Override

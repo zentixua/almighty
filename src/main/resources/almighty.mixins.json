@@ -7,10 +7,12 @@
   "mixins": [
     "BlockMixin",
     "ChunkGeneratorMixin",
+    "ContainerClickMixin",
     "ContainersMixin",
     "EntitySelectorAccess",
     "FriendlyByteBufMixin",
     "IdDispatchCodecMixin",
+    "ResourcePackMixin",
     "ScoreHolderSelectorAccess",
     "MinecraftServerMixin",
     "NeighborUpdaterMixin",

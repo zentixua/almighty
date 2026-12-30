@@ -26,6 +26,8 @@
     "approve": "admin",
     "policy": "guest",
     "policy.approve": "owner",
+    "client": "admin",
+    "client.self": "member",
     "packs": "admin",
     "packs.required": "owner",
     "packs.write": "owner",

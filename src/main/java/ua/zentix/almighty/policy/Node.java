@@ -51,6 +51,9 @@ public enum Node {
     // E6.6: resource packs on players (what everyone sees and hears); a required one disconnects a player who declines.
     PACKS("packs", "put resource packs on players (optional ones: a player may decline)"),
     PACKS_REQUIRED("packs.required", "put required resource packs on players (declining one disconnects them)"),
+    // The client part's programs: what they may do there is the client's own guard; whose client is the row.
+    CLIENT("client", "run programs on other players' clients (those with the client part): their screens, settings and view"),
+    CLIENT_SELF("client.self", "run programs on the asking player's own client"),
     // E6.3, ADR-8: a datapack's functions run on the server every tick at level 2, so writing one is code-equivalent.
     PACKS_WRITE("packs.write", "write the game master's datapacks (their functions run on the server at level 2)"),
     // E4.5 (principle 6): who may change which of Almighty's files is a row of the same table; all owner by default.

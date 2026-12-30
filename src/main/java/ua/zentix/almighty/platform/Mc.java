@@ -1156,4 +1156,15 @@ public final class Mc {
         *///?}
         return 1;
     }
+
+    /** What a client's click in an open window says: the slot, the button and the kind of click. */
+    public record ContainerClick(int slot, int button, net.minecraft.world.inventory.ClickType type) {}
+
+    public static ContainerClick containerClick(net.minecraft.network.protocol.game.ServerboundContainerClickPacket packet) {
+        //? if >=26.1 {
+        /*return new ContainerClick(packet.slotNum(), packet.buttonNum(), packet.containerInput());
+        *///?} else {
+        return new ContainerClick(packet.getSlotNum(), packet.getButtonNum(), packet.getClickType());
+        //?}
+    }
 }

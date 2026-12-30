@@ -55,6 +55,9 @@ public interface Platform {
     /** The game event bus that rules subscribe to. */
     GameEvents events();
 
+    /** Fires the loader's event for a click in an open window ({@code mixin/ContainerClickMixin}); true when a rule cancelled it. */
+    boolean containerClick(ServerPlayer player, net.minecraft.core.BlockPos pos, net.minecraft.world.inventory.Slot slot, Mc.ContainerClick click);
+
     /**
      * The server's permission handler for a player and node: {@code true}/{@code false}, or null when no handler
      * answers (the node is unregistered or there is no handler); the caller then uses the role ladder. {@code online}

@@ -37,6 +37,7 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * #575: an undo keeps a summoned entity people changed since, whatever they did to it, and still removes one that only
@@ -48,10 +49,6 @@ public final class GmSummonGameTests {
     private GmSummonGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     /** One change that summons each named entity at {@code at}; by name, found by a tag of its own. */
     private static Map<String, Entity> summon(GameTestHelper h, GmServer gm, BlockPos at, Map<String, String> what, long[] change) throws Exception {

@@ -34,8 +34,6 @@ class Layer:
             return
         self.d.rectangle([x0, y0, x1, y1], fill=c)
 
-    def poly(self, pts, c):
-        self.d.polygon(pts, fill=c)
 
     def line(self, x0, y0, x1, y1, c):
         # Bresenham, one pixel wide.
@@ -54,20 +52,7 @@ class Layer:
                 err += dx
                 y0 += sy
 
-    def sprite(self, rows, ox, oy, pal):
-        """Hand-drawn ASCII sprite: each character is a palette key; '.' and ' ' are empty."""
-        for y, row in enumerate(rows):
-            for x, ch in enumerate(row):
-                if ch in '. ':
-                    continue
-                self.px(ox + x, oy + y, pal[ch])
 
-    def recolor(self, src, dst, box=None):
-        x0, y0, x1, y1 = box or (0, 0, self.w - 1, self.h - 1)
-        for y in range(y0, y1 + 1):
-            for x in range(x0, x1 + 1):
-                if self.get(x, y) == src:
-                    self.px(x, y, dst)
 
     def outline(self, c, diag=False):
         """1-px outline around every opaque pixel (4-neighbourhood, or 8 with diag)."""
@@ -114,12 +99,3 @@ class Layer:
 def up(im, k):
     im = im.im if isinstance(im, Layer) else im
     return im.resize((im.width * k, im.height * k), Image.NEAREST)
-
-
-def crop_to_content(layer, pad=0):
-    b = layer.bbox()
-    im = layer.im.crop((b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad))
-    out = Layer(im.width, im.height)
-    out.im = im
-    out.d = ImageDraw.Draw(out.im)
-    return out

@@ -15,8 +15,6 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.platform.Mc;
-import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Policy;
 
 import java.nio.charset.StandardCharsets;
@@ -26,6 +24,8 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
  * The gate on the live server (plan step 5): every method has a node; preset private is today's behaviour; a call
@@ -38,10 +38,6 @@ public final class GmGateGameTests {
     private GmGateGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static RpcException refused(GmServer gm, String method, JsonObject p) {
         java.util.concurrent.CompletableFuture<?> f;
@@ -558,18 +554,6 @@ public final class GmGateGameTests {
             h.getLevel().getServer().getPlayerList().remove(friend);
         }
         h.succeed();
-    }
-
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
-        }
-        throw new GameTestAssertException("no /gm event for " + Mc.name(p.getGameProfile()));
     }
 
     /**

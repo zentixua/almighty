@@ -31,6 +31,7 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * Rules on a real server (gm-sessions WP4, the rule tool's description): a person's line has exactly one taker (the
@@ -46,10 +47,6 @@ public final class GmClaimGameTests {
 
     private static final Agents AGENTS = Agents.of(Map.of("gm", "g".repeat(32)));
     private static final Caller GM = new Caller(AGENTS.get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static JsonElement call(GmServer gm, String method, String json, Object... args) throws RpcException {
         return GmGameTests.now(gm.dispatch().invoke(GM, method, params(json, args)));

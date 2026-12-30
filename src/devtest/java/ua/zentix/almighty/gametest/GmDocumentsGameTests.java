@@ -21,6 +21,7 @@ import java.util.Map;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * Change records point at document history (E4.3, ADR-7): an agent's call that writes a document lists it in its
@@ -36,10 +37,6 @@ public final class GmDocumentsGameTests {
 
     /** Not listed in policy.toml: the default ceiling, admin (undo.any, never owner). */
     private static final Caller HELPER = new Caller(Agents.of(Map.of("e43helper", "h".repeat(32))).get("e43helper"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static JsonElement call(GmServer gm, String method, String json) throws Exception {
         return gm.dispatch().invoke(GM, method, params(json)).join();

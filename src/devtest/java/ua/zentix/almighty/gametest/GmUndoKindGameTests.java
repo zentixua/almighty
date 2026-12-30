@@ -34,6 +34,9 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.newest;
+import static ua.zentix.almighty.gametest.GmGameTests.count;
 
 /**
  * E3.8 (ADR-2): {@code undoable} in the effect tables is tested data. Every kind some entry or default marks
@@ -53,10 +56,6 @@ public final class GmUndoKindGameTests {
     /** The test classes whose methods may carry {@link UndoCase}. */
     private static final List<Class<?>> CLASSES = List.of(GmUndoKindGameTests.class, GmUndoGameTests.class, GmJournalGameTests.class);
 
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
     /** A GM command call, run at once on the server thread: its result and its change id. */
     private static JsonArray command(GmServer gm, String... commands) throws Exception {
         JsonArray a = new JsonArray();
@@ -68,22 +67,10 @@ public final class GmUndoKindGameTests {
         return r;
     }
 
-    private static long newest(GmServer gm) {
-        return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
-    }
-
     private static JsonObject undo(GmServer gm, long id) throws Exception {
         JsonObject r = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
         check(r.has("report"), "the revert says what it restored, kept and missed: " + r);
         return r;
-    }
-
-    private static int count(ServerPlayer p, net.minecraft.world.item.Item item) {
-        int n = 0;
-        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
-            if (p.getInventory().getItem(i).is(item)) n += p.getInventory().getItem(i).getCount();
-        }
-        return n;
     }
 
     private static void leave(GameTestHelper h, ServerPlayer... players) {

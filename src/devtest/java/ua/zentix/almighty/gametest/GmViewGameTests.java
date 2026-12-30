@@ -10,7 +10,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.decoration.ItemFrame;
@@ -44,6 +43,8 @@ import static ua.zentix.almighty.gametest.GmGameTests.inRealTime;
 import static ua.zentix.almighty.gametest.GmGameTests.now;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+
 /**
  * What the eye view shows of vanilla content a player sees (game 07.12): a filled map on an item frame is drawn as its
  * picture, also on an invisible frame (a screen of maps on invisible, fixed frames once looked black); a frame holding
@@ -54,10 +55,6 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 @PrefixGameTestTemplate(false)
 public final class GmViewGameTests {
     private GmViewGameTests() {}
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     /** A map whose every texel is bright red. */
     private static ItemStack redMap(ServerLevel level) {

@@ -459,7 +459,6 @@ public final class GmMarkupGameTests {
                         "every click is answered: " + heard))
                 .thenExecuteAfter(120, () -> {
                     try {
-                        GmGameTests.pace(1);
                         for (String label : List.of("Take it back", "Show my rules", "How is it going", "Stop the build", "Glow", "Score")) {
                             check(heard.stream().filter(l -> l.contains("Done for you: \u201c" + label + "\u201d")).count() == 1, label + ", once: " + heard);
                         }

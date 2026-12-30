@@ -7,6 +7,7 @@ import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.FrameNode;
 import org.objectweb.asm.tree.IincInsnNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
@@ -185,6 +186,7 @@ public final class Rewriter implements Opcodes {
     }
 
     private void atEnd(MethodNode m, AbstractInsnNode... last) {
+        if (m.name.equals("<init>")) keepThis(m);
         for (AbstractInsnNode i : m.instructions.toArray()) {
             if (i.getOpcode() != RETURN) continue;
             InsnList l = new InsnList();
@@ -192,6 +194,30 @@ public final class Rewriter implements Opcodes {
             m.instructions.insertBefore(i, l);
         }
         changed = true;
+    }
+
+    /**
+     * Mojang's shipped classes leave locals out of a frame once they are not used any more, {@code this} too. In a constructor
+     * that stores nothing into its place it is still there after {@code super(...)}: the frames say so again.
+     */
+    private void keepThis(MethodNode m) {
+        int made = 0;
+        boolean ready = false;
+        for (AbstractInsnNode i : m.instructions) {
+            if (i instanceof VarInsnNode v && v.var == 0 && v.getOpcode() >= ISTORE && v.getOpcode() <= ASTORE) return;
+        }
+        for (AbstractInsnNode i : m.instructions) {
+            if (!ready) {
+                if (i instanceof TypeInsnNode t && t.getOpcode() == NEW && (t.desc.equals(node.superName) || t.desc.equals(node.name))) made++;
+                else if (i instanceof MethodInsnNode c && c.getOpcode() == INVOKESPECIAL && c.name.equals("<init>")
+                        && (c.owner.equals(node.superName) || c.owner.equals(node.name)) && made-- == 0) ready = true;
+            } else if (i instanceof FrameNode f) {
+                List<Object> locals = f.local == null ? new ArrayList<>() : new ArrayList<>(f.local);
+                if (locals.isEmpty()) locals.add(node.name);
+                else locals.set(0, node.name);
+                f.local = locals;
+            }
+        }
     }
 
     // ---- calls ----

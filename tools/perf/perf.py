@@ -89,7 +89,7 @@ class Rig:
     def heap_mb(self):
         """What the whole server keeps once a scene is cleared away: the heap in use after a full collection."""
         self.jcmd("GC.run")
-        return int(re.search(r"used (\d+)K", self.jcmd("GC.heap_info")).group(1)) / 1024
+        return int(re.search(r"garbage-first heap.* used (\d+)K", self.jcmd("GC.heap_info")).group(1)) / 1024
 
     def record(self, scene, during):
         """Runs `during` under the flight recorder; the scene's summary."""
@@ -235,14 +235,20 @@ def run(a):
                 result["scenes"][name] = p.record(name, lambda: load(p, time.time() + a.seconds))
                 if p.working() != before:
                     raise RuntimeError(f"{name} is void: rules, scripts and programs {before} at its start, {p.working()} at its end")
+            save(out, result)
             p.clear()
             result["scenes"][name]["heap_mb"] = p.heap_mb()
-            json.dump(result, open(os.path.join(out, "result.json"), "w"), indent=1)
+            save(out, result)
     finally:
         if bots:
             bots.terminate()
         subprocess.run(live + ["stop"], check=True)
     table(argparse.Namespace(runs=[out]))
+
+
+def save(out, result):
+    with open(os.path.join(out, "result.json"), "w") as f:
+        json.dump(result, f, indent=1)
 
 
 def wait_bots(p):
@@ -282,7 +288,7 @@ def table(a):
         print(f"| {n} | {cells([x['mspt'] for x in s], '{:.2f}')} | {cells([sum(x['ms'].values()) for x in s], '{:.3f}')} "
               f"| {cells([sum(x['kb'].values()) for x in s], '{:.1f}')} | {cells([sum(x['others_ms'].values()) for x in s], '{:.3f}')} | "
               + ", ".join(f"{k} {cells([x['ms'].get(k, 0) for x in s], '{:.3f}')}" for k in packages[:6]) + " |")
-    print("\nHeap in use after each scene, MB: " + ", ".join(f"{n} {cells([r[n].get('heap_mb', 0) for r in runs], '{:.0f}')}" for n in names))
+    print("\nHeap in use after each scene, MB: " + ", ".join(f"{n} {cells([r[n]['heap_mb'] for r in runs], '{:.0f}')}" for n in names if all("heap_mb" in r[n] for r in runs)))
     print("\n| Call | Scene | n | p50, ms | p95, ms | Answer, characters |\n|---|---|---|---|---|---|")
     for n in names:
         for label in runs[0][n]["calls"]:

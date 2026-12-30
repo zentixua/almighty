@@ -60,7 +60,7 @@ class ScopesTest {
 
     /** The first scope of {@code path} that is not {@code c}'s, by the rule every method shares ({@code Gate.own}). */
     private static String others(Scopes s, Caller c, String path) throws RpcException {
-        Scopes.Served o = s.others(path, (person, at) -> ua.zentix.almighty.policy.Gate.own(c, c.name(), person, at));
+        Scopes.Served o = s.others(path, c.requester() == null ? c.name() : null, (person, at) -> ua.zentix.almighty.policy.Gate.own(c, c.name(), person, at));
         return o == null ? null : o.path();
     }
 
@@ -84,7 +84,18 @@ class ScopesTest {
         assertNull(others(s, forAnn, his), "and his part alone");
         assertNull(others(s, forBob, his), "which is his too");
         assertEquals("agent:gm/war", others(s, forBob, "agent:gm/war"));
-        assertEquals("agent:gm/war", others(s, GM, "agent:gm"), "the agent unasked does not end them all through its root");
+        assertNull(others(s, GM, "agent:gm/war"), "the agent that opened it ends it when no ticket is left");
+        s.open(GM, "agent:gm/raid/wave", ann, "Ann");
+        assertNull(others(s, forAnn, "agent:gm/raid"), "what her open made on the way is hers");
+        String sub = s.callScope(GM, "task", true);
+        String part = s.acting(forAnn.withScope(sub));
+        assertEquals(part, others(s, GM, "agent:gm"), "nobody ends them all through the root");
+        assertEquals(part, others(s, GM, sub), "nor through a scope a call made");
+        assertEquals(part, others(s, forBob, sub));
+        assertNull(others(s, forAnn, sub), "all in it is hers");
+        s.open(GM, part, null, null);
+        assertEquals(part, others(s, GM, part), "opening her part does not take it over");
+        s.stop(sub, ann, "Ann", false);
         s.stop("agent:gm/war", ann, "Ann", false);
         assertNull(others(s, GM, "agent:gm"), "stopped work is nobody's concern");
         s.open(GM, "agent:gm/duel", ann, "Ann");

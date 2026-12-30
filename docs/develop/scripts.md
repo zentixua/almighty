@@ -181,8 +181,13 @@ a last `{"script"}` action.
 
 The two limits below the owner are `rule_budget_ms_below_owner` and `rule_ttl_days_below_owner` under `[defaults]` in
 `policy.toml`. Every rule joins the creator's current scope, so `scope stop` removes it.
-Its commands run as the player it was made for, an owner too, online or away: `~` is where they stand or left. Fill in the
-event's fields to act at its place. A rule file, or a rule nobody asked for, runs at the event's place.
+
+A `{"command"}` action runs as the player the rule was made for, an owner too, online or away: `~` is where they stand
+or left, in the dimension they are in. To act where the event happened, name its dimension and place from its fields:
+`execute in {level} run setblock {pos.0} {pos.1} {pos.2} …` for a block event, `{entity.dimension}` and
+`{entity.pos.0}` for an event about an entity, `{dimension}` and `{x} {y} {z}` for a player's line. Field names differ
+between loaders and events: read one event first. The commands of a rule file, or of a rule nobody asked for, run at
+the event's place.
 
 ### A rule's script
 

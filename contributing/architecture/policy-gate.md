@@ -25,7 +25,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   [minds.md](minds.md#rights)). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
   player alone; `entities` needs `observe.players` unless it asks for a non-player type; `undo`/`cancel` of another
   agent's job need `undo.any` (`Gate.require`); `Gate.requireOwn` is the one
-  check of "made for someone else" for `cancel`, `undo` and `bot.remove`: the same agent and the same requester or mind (#577);
+  check of "made for someone else" for `cancel`, `undo`, `bot.remove` and a scope's stop, pause, resume and budget ([scopes.md](scopes.md)): the same agent and the same requester or mind (#577);
   driving another agent's bot needs `bots.admin` (`Bots.drivable`), and one agent's requesters share the driving of its bots,
   releasing another agent's prepared area `undo.any`, and a build's or bot's lease is never released by `area.release`.
   Below owner, `say` components keep only `open_url`, `copy_to_clipboard`

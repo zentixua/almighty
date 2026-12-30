@@ -385,13 +385,15 @@ public final class Scopes {
             s.joined.clear();
             s.agent = caller.name();
             Scope parent = tree.get(ScopePaths.parent(p));
-            boolean leaf = p.equals(path);
-            s.serves = leaf && serves != null ? serves : parent.serves;
-            s.servesName = leaf && serves != null ? servesName : parent.servesName;
+            // The missing parents too: "war/battle" opened for Ann makes a war of hers.
+            s.personal = false;
+            s.serves = serves != null ? serves : parent.serves;
+            s.servesName = serves != null ? servesName : parent.servesName;
         }
         if (budgetUsd != null) tree.get(path).budgetUsd = budgetUsd;
         tree.get(path).implicit = false;
-        tree.get(path).personal = false;
+        // Opened by the person it serves it is a scope like any other; anyone else's open does not take their part over.
+        if (java.util.Objects.equals(serves, tree.get(path).serves)) tree.get(path).personal = false;
         // Opening in another principal's tree (an admin's, the owner's) makes the scope, not their current one; a call
         // acting in its own scope (a mind's subagent) makes it without moving its principal's.
         boolean own = root.equals(caller.principal()) && caller.scope() == null;
@@ -461,39 +463,48 @@ public final class Scopes {
 
     /**
      * The first scope a stop or pause of {@code path} would reach that is not the caller's, or null when all of it is
-     * (#755). A scope is whose it serves (its adopters' too), and so is all that lies below it: whoever a game was
-     * opened for ends it with everybody's part in it. A principal's root passes nothing on: under it lies the work of
-     * everyone it serves, each piece judged by itself. What is stopped holds nothing and is nobody's concern. 404 when
-     * there is no such scope and no work of a pruned one. Server thread (the holders are read).
+     * (#755). A scope somebody opened is whose it serves (its adopters' too), or its opener's: {@code opener}, the
+     * calling agent when nobody asks through it, ends the game it opened after its player's ticket ran out. So is all that lies below it:
+     * a game ends with everybody's part in it. What nobody opened passes nothing on: a principal's root, one a call's own
+     * {@code scope} made ({@link #callScope}, judged only while it holds work itself), and a person's {@code for-} part,
+     * which is theirs alone. What is stopped holds nothing. 404 when there is no such scope and no work of a pruned one.
+     * Server thread (the holders are read).
      */
-    public Served others(String path, Whose whose) throws RpcException {
-        if (!exists(path) && !holdsWork(path)) throw RpcException.notFound("No scope " + path);
+    public Served others(String path, String opener, Whose whose) throws RpcException {
+        java.util.Set<String> judged = work(path);
+        if (judged.isEmpty() && !exists(path)) throw RpcException.notFound("No scope " + path);
         synchronized (this) {
-            if (!owned(path, whose)) return served(path);
             for (Scope s : subtree(path)) {
-                if (s.state != Scope.State.STOPPED && !owned(s.path, whose)) return served(s.path);
+                if (s.state != Scope.State.STOPPED && !s.implicit) judged.add(s.path);
+            }
+            for (String p : judged) {
+                Scope nearest = nearest(p);
+                if (nearest != null && serves(nearest, p, whose) || inherited(p, opener, whose)) continue;
+                return new Served(p, nearest == null ? null : nearest.serves);
             }
             return null;
         }
     }
 
-    /** Under the lock. A pruned scope is judged as the nearest one above it, whose person it served. */
-    private boolean owned(String path, Whose whose) {
-        boolean nearest = true;
-        for (String p = path; p != null; p = ScopePaths.parent(p)) {
+    private static boolean serves(Scope s, String path, Whose whose) {
+        return whose.own(s.serves, path) || s.adopters.stream().anyMatch(a -> whose.own(a, path));
+    }
+
+    /** Whether a scope at or above {@code path} that somebody opened is the caller's. Under the lock. */
+    private boolean inherited(String path, String opener, Whose whose) {
+        for (String p = path; !ScopePaths.isRoot(p); p = ScopePaths.parent(p)) {
             Scope s = tree.get(p);
-            if (s == null) continue;
-            if ((nearest || !ScopePaths.isRoot(p))
-                    && (whose.own(s.serves, path) || s.adopters.stream().anyMatch(a -> whose.own(a, path)))) return true;
-            nearest = false;
+            if (s == null || s.implicit || s.personal) continue;
+            if (opener != null && opener.equals(s.agent) || serves(s, path, whose)) return true;
         }
         return false;
     }
 
-    private Served served(String path) {
+    /** {@code path}'s scope; of a pruned one, the nearest above it, whose person it served. Under the lock. */
+    private Scope nearest(String path) {
         Scope s = null;
         for (String p = path; p != null && s == null; p = ScopePaths.parent(p)) s = tree.get(p);
-        return new Served(path, s == null ? null : s.serves);
+        return s;
     }
 
     // ---- stop and lift ----
@@ -508,7 +519,7 @@ public final class Scopes {
         List<String> paths = new ArrayList<>();
         // A scope pruned while its work lives on (an implicit one, idle by its clock) is still that work's stamp: it
         // stops by name, made again for the stop (server thread: the holders are read here).
-        if (!exists(path) && exists(ScopePaths.root(path)) && holdsWork(path)) {
+        if (!exists(path) && exists(ScopePaths.root(path)) && !work(path).isEmpty()) {
             synchronized (this) {
                 for (String p = path; !ScopePaths.isRoot(p) && !tree.containsKey(p); p = ScopePaths.parent(p)) {
                     Scope s = new Scope(p, clock.getAsLong());
@@ -835,16 +846,17 @@ public final class Scopes {
         return true;
     }
 
-    /** Whether a holder has a live artifact stamped in {@code path} or below. Server thread. */
-    private boolean holdsWork(String path) {
+    /** The scopes at or below {@code path} that a holder's live artifacts are stamped with, pruned ones too. Server thread. */
+    private java.util.Set<String> work(String path) {
+        java.util.Set<String> out = new java.util.TreeSet<>();
         for (Holder h : holders.values()) {
             try {
-                for (String p : h.live().values()) if (ScopePaths.within(p, path)) return true;
+                for (String p : h.live().values()) if (ScopePaths.within(p, path)) out.add(p);
             } catch (RuntimeException ignored) {
                 // A holder that cannot list holds nothing we can stop by name.
             }
         }
-        return false;
+        return out;
     }
 
     private boolean hasChild(String path) {

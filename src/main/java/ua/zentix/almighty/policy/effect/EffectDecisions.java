@@ -196,9 +196,10 @@ public final class EffectDecisions {
      * rule off at that fire, as when its creator loses {@code almighty.rules}. The amounts are read at the decided level (E0.6). Server thread.
      */
     public RuleDecision decideRule(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
-                            net.minecraft.server.level.ServerLevel level, net.minecraft.world.phys.Vec3 pos, String command) throws RpcException {
+                            net.minecraft.server.level.ServerLevel level, net.minecraft.world.phys.Vec3 pos, String command,
+                            ua.zentix.almighty.act.CommandRunner.As who) throws RpcException {
         java.util.List<String> cmds = java.util.List.of(command);
-        ua.zentix.almighty.act.CommandRunner.As who = who(c.player(), c.name(), cmds);
+        who = who.at(0);
         net.minecraft.commands.CommandSourceStack probe = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, who);
         var read = new java.util.ArrayList<>(gm.effects().read(probe, cmds, c.player()));
         // G126: a rule's change never records players, so what it does to another player undo cannot bring back.
@@ -277,7 +278,7 @@ public final class EffectDecisions {
             String forged = ua.zentix.almighty.policy.Forgery.refusal(ua.zentix.almighty.platform.CommandTree.of(server), at, t);
             if (forged != null) throw new RpcException(403, "policy", forged);
             if (ua.zentix.almighty.rules.Declarative.hasFields(t)) continue;
-            decideRule(c, role, level, pos, t);
+            decideRule(c, role, level, pos, t, who(c.player(), c.name(), java.util.List.of(t)));
         }
     }
 

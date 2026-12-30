@@ -19,11 +19,11 @@ A rule waits for something and then acts, with no model involved:
 - **Then:** up to 8 actions in order: cancel the event (it does not happen), run a command, run a script, say something
   to players, wake one of the game master's minds with the event, or write a file.
 
-A rule acts with the rights of whoever it was made for, checked again at every event. Its commands run as that player:
-`~` and `@s` are the player, an owner too, and the event's place is written with the event's coordinates. A rule file,
-or a rule nobody asked for, runs its commands at the event's place. A rule made below the owner lives at most 7 days,
-and pauses while its creator lacks a right it needs. A rule is kept across restarts unless it says otherwise, and the
-blocks its commands change are one undoable change.
+A rule acts with the rights of whoever it was made for, checked again at every event. A command it runs is that
+player's, an owner's too: `~` and `@s` are the player, and to act where the event happened the command names the
+event's dimension and coordinates. A rule file, or a rule nobody asked for, runs its commands at the event's place. A
+rule made below the owner lives at most 7 days, and pauses while its creator lacks a right it needs. A rule is kept
+across restarts unless it says otherwise, and the blocks its commands change are one undoable change.
 
 When a rule cancels something a player did, that player is told once a minute at most: "A rule stopped that: \<rule>
 (made by \<player>)." [`/almighty whoami`](../reference/commands.md#almighty-whoami) lists the rules that can stop

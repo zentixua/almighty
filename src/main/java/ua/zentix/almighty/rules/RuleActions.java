@@ -320,7 +320,7 @@ public final class RuleActions implements Guard {
             // E1.2, E1.3 (every world): by effect the filled command is decided as the creator's own request (allowance
             // by kind, the role's level under the ceiling, content limits), its zones and claims checked, its amounts
             // and owner limits charged; it runs at the decided level.
-            ua.zentix.almighty.policy.effect.EffectDecisions.RuleDecision d = gm.effectDecisions().decideRule(c, role, level, pos, command);
+            ua.zentix.almighty.policy.effect.EffectDecisions.RuleDecision d = gm.effectDecisions().decideRule(c, role, level, pos, command, as);
             net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, pos, d.as());
             gm.effectDecisions().ruleZones(c, role, source, command);
             gm.effectDecisions().liveCaps(c.player(), c.agent(), d.effects(), source);

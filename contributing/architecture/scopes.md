@@ -7,7 +7,7 @@ paused, stopped or undone as a whole. Package `scope/`.
 - **The tree** (`scope/Scopes`, nodes `Scope`, paths `ScopePaths`): a root per principal (`Caller.principal()`:
   `mind:<name>` for a mind's token, `agent:<name>` for an agent's own, `agent:internal` in-process), children by path
   (`mind:companion-Alex/war/battle`; names `[A-Za-z0-9_-]{1,32}`, at most 6 levels, a plain-token regex). Each scope
-  keeps: when it opened, the agent whose call opened it, the person it serves (the `for` person at `open`, inherited by
+  keeps: when it opened, the agent whose call opened it, the person it serves (the `for` person at `open`, whose are also the parents it makes, inherited by
   its children; a companion root's is set by `Minds` through `Scopes.serve`: `mind:companion-<p>` serves `<p>`), its state (`live`,
   `paused`, `stopped`), spend (USD, `Scopes.spend` from the host's reports, `mind/Host`) and the tick time its rules and jobs used
   (`Scopes.ticks`, from `Jobs.run` and `Rules.fire`); totals roll up in the list. Each principal's current scope is
@@ -53,9 +53,11 @@ paused, stopped or undone as a whole. Package `scope/`.
   totals, and `changes` from the journal index: count, undone, open, newest), `scope.pause|resume|stop|undo {name}`.
   Names resolve below the caller's root or are absolute; another principal's scope needs `undo.any`.
   Pause, resume, stop and a new budget on an open scope reach running work, so within one's own tree they also ask whose it is, by the rule of
-  `cancel`, `undo` and `bot.remove` (`Gate.own`, #755; `Scopes.others`): a scope is whose it serves (its adopters' too)
-  with everything below it, so whoever a game was opened for ends it with everybody's part; a root passes nothing on, so an agent without minds,
-  whose one tree holds `for-Ann` and `for-Bob`, stops neither for the other nor all at once through its root; a mind's tree is its own.
+  `cancel`, `undo` and `bot.remove` (`Gate.own`, #755; `Scopes.others`). A scope somebody opened is whose it serves (its adopters' too)
+  with everything below it, so whoever a game was opened for ends it with everybody's part. The agent that opened it
+  ends it unasked too: a person's ticket runs out before a game does. What nobody opened passes nothing on, each piece in it is judged by
+  itself: a root, a scope a call's own `scope` made, a `for-` part. So an agent without minds, whose one tree holds `for-Ann` and `for-Bob`,
+  stops neither for the other. A mind's tree is its own.
   `scope.undo` asks it of each change (`Undo.revert`). Nodes:
   `knowledge` for list, open, use, pause, resume and stop; `build` for undo. No receipt for the bookkeeping ones.
 - **Stop** (`Scopes.stop`, server thread, one tick): every scope of the subtree turns `stopped` and fenced, then each

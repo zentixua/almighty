@@ -42,10 +42,12 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - **The owner's rules mean the same while the owner is away.** A rule made at an owner's request runs its commands as
   that owner from where they left, as everyone else's rules do; it used to run them as the game master at the event's
   place or the world spawn. Check your existing rules: one that counted on `~` being the event's place, which was so
-  only while you were offline, now needs the event's own coordinates in the command. One that would act on someone
-  else in your stead (`@p`) waits until you are back; with a permission plugin, your rules' commands wait after a
-  restart until you have joined once. Rule files, and rules nobody asked for, run at the event's place as before
-  ([While the player is away](../features/scripts-and-rules.md#while-the-player-is-away)).
+  only while you were offline, now needs the event's own dimension and coordinates in the command
+  ([how](../develop/scripts.md#rules)). One that would act on someone else in your stead (`@p`) waits until you are
+  back; with a permission plugin, your rules' commands wait after every restart until you have joined once, so keep a
+  nightly restart or an announcement in a rule file. Rule files, and rules nobody asked for, run as the game master at
+  the event's place as before ([While the player is away](../features/scripts-and-rules.md#while-the-player-is-away)).
 - A player can no longer have the game master stop, pause or resume what it runs for somebody else, or change its
   budget, by naming its scope: that needs `almighty.undo.any`, as removing one job, rule or bot does. Whoever a game
-  was opened for still ends all of it ([Who may use it](../features/games.md#who-may-use-it)).
+  was opened for still ends all of it, and so does the agent that opened it ([Who may use
+  it](../features/games.md#who-may-use-it)).

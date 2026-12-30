@@ -34,9 +34,11 @@ public final class ScopeMethods {
                     ? t.name() : null;
             // A game's budget (gm-sessions WP3): set at open, or changed by opening the open scope again with another one.
             Double budget = a.has("budget_usd") ? a.number("budget_usd", 0, 0, 1_000_000) : null;
-            // The budget of a scope that runs already holds back its minds, as a pause does.
-            if (budget != null && scopes.exists(path) && !scopes.isStopped(path)) requireOwn(gm, a, path);
-            return CompletableFuture.completedFuture(scopes.open(a.caller(), path, person, name, budget));
+            return gm.onMain(() -> {
+                // The budget of a scope that runs already holds back its minds, as a pause does.
+                if (budget != null && scopes.exists(path) && !scopes.isStopped(path)) requireOwn(gm, a, path);
+                return scopes.open(a.caller(), path, person, name, budget);
+            });
         });
         m.put("scope.use", a -> {
             String path = ScopePaths.resolve(a.caller().principal(), a.string("name"));
@@ -108,7 +110,7 @@ public final class ScopeMethods {
     private static void requireOwn(GmServer gm, Args a, String path) throws RpcException {
         Caller c = a.caller();
         if (!ScopePaths.root(path).equals(c.principal())) return;
-        Scopes.Served other = gm.scopes().others(path, (person, at) -> Gate.own(c, c.name(), person, at));
+        Scopes.Served other = gm.scopes().others(path, c.requester() == null ? c.name() : null, (person, at) -> Gate.own(c, c.name(), person, at));
         if (other != null) gm.gate().requireOwn(c, a.raw(), c.name(), other.person(), other.path(), "scope " + other.path());
     }
 

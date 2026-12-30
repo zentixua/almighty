@@ -96,7 +96,7 @@ Rules in full: [Scripts and rules](scripts.md#rules).
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
 | `scopes` | `name?` | Your scopes and what runs in them | `scope {action: "list"}` | `knowledge` |
-| `scope.open` | `name`, `budget_usd?` | The scope | `scope {action: "open"}` | `knowledge` |
+| `scope.open` | `name`, `budget_usd?` | The scope | `scope {action: "open"}` | `knowledge` (`undo.any` for the budget of a running scope made for someone else) |
 | `scope.use` | `name` | The scope your calls now act in | `scope {action: "use"}` | `knowledge` |
 | `scope.pause`, `scope.resume`, `scope.stop` | `name` | What was paused, resumed or stopped | `scope {action: …}` | `knowledge` (`undo.any` for work made for someone else) |
 | `scope.undo` | `name`, `select?` | What was reverted | `scope {action: "undo"}` | `build` |

@@ -180,6 +180,7 @@ public final class GmClaimGameTests {
             h.getLevel().setBlockAndUpdate(wall, net.minecraft.world.level.block.Blocks.GOLD_BLOCK.defaultBlockState());
             alex.teleportTo(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5);
             alex.setYRot(0);
+            alex.setYHeadRot(0);
             alex.setXRot(0);
             call(gm, "rule.add", "{\"on\":\"player/pl-alex\",\"name\":\"pl-host\",\"claim\":true,\"priority\":10,\"then\":[{\"deliver\":\"mind/pl-host\"}]}");
             check(gm.inbox().gm(alex, "paint this", "gm", () -> {}), "accepted");

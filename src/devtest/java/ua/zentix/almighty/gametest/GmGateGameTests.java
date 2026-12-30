@@ -458,6 +458,10 @@ public final class GmGateGameTests {
             BlockPos at = h.absolutePos(new BlockPos(1, 2, 1));
             me.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
             near.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 4.5);
+            // At the other player: 26.x spawns players facing any way.
+            me.setYRot(0);
+            me.setYHeadRot(0);
+            me.setXRot(0);
             String t = ticket(h, gm, me, "where am I and what do I hold?");
             JsonObject own = gm.dispatch().invoke(GM, "player", params("{\"name\":\"SELF-me\",\"for\":\"%s\"}", t)).join().getAsJsonObject();
             check(own.has("inventory") && own.has("pos"), "the requester's own details: " + own);

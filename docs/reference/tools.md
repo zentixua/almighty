@@ -134,7 +134,7 @@ Look at the world. kind map: top-down like a vanilla map, north up. look: a box 
 | `below` | integer | map: look under a ceiling from this height (caves, the Nether) |
 | `marks` | array | map: your own markers [{label, x, z}] |
 | `direction` | string | one of `north`, `south`, `east`, `west`, `down`, `up`; look: the side you look from |
-| `properties` | boolean | default `true`; blocks: include block states |
+| `properties` | boolean | default `true`; blocks: include block states (text only, not a count) |
 | `find` | array | blocks: only count these and list where they are, in a box up to 1024 each way: ids, #tags, states ("fire", "#minecraft:logs", "oak_door[open=true]") |
 | `dimension` | string | Dimension id, minecraft:overworld by default (minecraft:the_nether, minecraft:the_end, mod dimensions) |
 | `wait` | integer | default `30`; Seconds to wait before returning the job instead |

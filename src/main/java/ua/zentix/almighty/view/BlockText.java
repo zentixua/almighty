@@ -10,7 +10,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import ua.zentix.almighty.world.Dims;
 import ua.zentix.almighty.world.Rays;
 
-import java.util.Collection;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -45,6 +45,7 @@ public final class BlockText {
         int minX = Math.min(from[0], to[0]), minY = Math.min(from[1], to[1]), minZ = Math.min(from[2], to[2]);
         int sx = Math.abs(from[0] - to[0]) + 1, sy = Math.abs(from[1] - to[1]) + 1, sz = Math.abs(from[2] - to[2]) + 1;
         Map<String, Character> symbols = new LinkedHashMap<>();
+        Signs signs = new Signs();
         Map<BlockState, Character> cache = new HashMap<>();
         Rays.Chunks chunks = new Rays.Chunks(level, 8);
         JsonArray layers = new JsonArray();
@@ -62,7 +63,7 @@ public final class BlockText {
                     Character c = cache.get(state);
                     if (c == null) {
                         String name = properties ? BlockStateParser.serialize(state) : BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-                        c = symbols.computeIfAbsent(name, n -> symbol(n, symbols.values()));
+                        c = symbols.computeIfAbsent(name, signs::next);
                         cache.put(state, c);
                     }
                     row.append(c.charValue());
@@ -98,15 +99,24 @@ public final class BlockText {
         return out;
     }
 
-    /** First letter of the block path (lowercase, then uppercase), if free; otherwise the first free character, past ASCII other letters. */
-    private static char symbol(String name, Collection<Character> taken) {
-        char first = name.charAt(name.indexOf(':') + 1);
-        for (char c : new char[] {Character.toLowerCase(first), Character.toUpperCase(first)}) {
-            if (SYMBOLS.indexOf(c) >= 0 && !taken.contains(c)) return c;
+    /** One sign per name: the first letter of the block's path where it is free (lowercase, then uppercase), else the next free one, past ASCII other letters. */
+    static final class Signs {
+        private final BitSet taken = new BitSet();
+        private int ascii;
+        private char letter = 'À';
+
+        char next(String name) {
+            char first = name.charAt(name.indexOf(':') + 1);
+            for (char c : new char[] {Character.toLowerCase(first), Character.toUpperCase(first)}) if (SYMBOLS.indexOf(c) >= 0 && !taken.get(c)) return take(c);
+            while (ascii < SYMBOLS.length() && taken.get(SYMBOLS.charAt(ascii))) ascii++;
+            if (ascii < SYMBOLS.length()) return take(SYMBOLS.charAt(ascii));
+            while (!Character.isLetter(letter)) letter++;
+            return letter++;
         }
-        for (int i = 0; i < SYMBOLS.length(); i++) if (!taken.contains(SYMBOLS.charAt(i))) return SYMBOLS.charAt(i);
-        char c = 'À';
-        while (!Character.isLetter(c) || taken.contains(c)) c++;
-        return c;
+
+        private char take(char c) {
+            taken.set(c);
+            return c;
+        }
     }
 }

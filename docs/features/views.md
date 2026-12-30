@@ -65,8 +65,8 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
   its model's context. The game master can ask for the text alone (the map's legend, the eyes' description).
 - Map: at most 1,024 blocks per side, drawn at most 512 cells wide (one cell covers several blocks on a larger map).
 - Side view: a face of at most 256 × 256 blocks, at most 256 blocks deep, 4,000,000 blocks in all.
-- Block text: at most 64 blocks along each side, 32,768 blocks in all. Counting and finding blocks: up to 4,096 chunks
-  (1,024 × 1,024 blocks) at full height; the first 64 places of each block are listed.
+- Block text: at most 64 blocks along each side, 32,768 blocks in all. Counting and finding blocks: up to 1,024 × 1,024 blocks
+  at full height; the first 64 places of each block are listed, 1,024 in all.
 - Eyes: a picture of 224 × 126 by default, up to 480 × 270; sight 96 blocks by default, up to 256; creatures listed
   within 48 blocks, up to 128.
 - History: only since the logging mod was installed; about 100 entries in one answer (a whole explosion is a few), then

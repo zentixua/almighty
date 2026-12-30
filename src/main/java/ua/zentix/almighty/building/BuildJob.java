@@ -687,9 +687,7 @@ public final class BuildJob extends Job {
             // items): undoing it later is not "someone filled it since".
             // Recorded in the journal (record type 8), the one undo's container rule (E3.1).
             ua.zentix.almighty.audit.Journal.Change jc = ua.zentix.almighty.audit.Journal.current();
-            if (jc != null && (be != null || level.getBlockState(pos).hasBlockEntity())) {
-                jc.left(dim, pos, level.getBlockEntity(pos) instanceof net.minecraft.world.Container left ? Fingerprints.contents(level.registryAccess(), left) : 0);
-            }
+            if (jc != null) jc.left(dim, pos, level.getBlockEntity(pos) instanceof net.minecraft.world.Container left ? Fingerprints.contents(level.registryAccess(), left) : 0);
             placed++;
         } else {
             unchanged++;

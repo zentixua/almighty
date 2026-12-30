@@ -3,6 +3,7 @@ package ua.zentix.almighty.view;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -20,8 +21,10 @@ import ua.zentix.almighty.world.Dims;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -29,10 +32,10 @@ import java.util.function.Predicate;
  * at a time: its palette, vanilla's list of the states it holds, says at once that a block is not among its 4,096.
  */
 public final class BlockCount extends Job {
-    static final int MAX_CHUNKS = 4096, MAX_PLACES = 64;
+    static final int MAX_EDGE = 1024, MAX_PLACES = 64, MAX_PLACES_IN_ALL = 1024;
 
     /** What was found of one block: how many and, where it was asked for, the box they lie in and the first of them. */
-    private static final class Found {
+    private final class Found {
         private long count;
         private final int[] lo = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE}, hi = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
         private final JsonArray places = new JsonArray();
@@ -42,7 +45,9 @@ public final class BlockCount extends Job {
                 lo[a] = Math.min(lo[a], pos[a]);
                 hi[a] = Math.max(hi[a], pos[a]);
             }
-            if (places.size() < MAX_PLACES) places.add(array(pos));
+            if (places.size() == MAX_PLACES || listed == MAX_PLACES_IN_ALL) return;
+            listed++;
+            places.add(array(pos));
         }
     }
 
@@ -50,7 +55,7 @@ public final class BlockCount extends Job {
     private final int[] lo = new int[3], hi = new int[3];
     private final Predicate<BlockState> wanted;
     private final Map<Block, Found> found = new IdentityHashMap<>();
-    private int cx, cz, sectionY, missing;
+    private int cx, cz, sectionY, missing, listed;
 
     /** {@code wanted}: the blocks to find, with their places; null: every block but air is counted. */
     public BlockCount(ServerLevel level, int[] from, int[] to, Predicate<BlockState> wanted) throws RpcException {
@@ -61,8 +66,7 @@ public final class BlockCount extends Job {
             lo[a] = Math.min(from[a], to[a]);
             hi[a] = Math.max(from[a], to[a]);
         }
-        long chunks = ((long) (hi[0] >> 4) - (lo[0] >> 4) + 1) * ((long) (hi[2] >> 4) - (lo[2] >> 4) + 1);
-        if (chunks > MAX_CHUNKS) throw RpcException.badRequest("Box: " + chunks + " chunks, at most " + MAX_CHUNKS + " (1,024 blocks each way)");
+        if ((long) hi[0] - lo[0] >= MAX_EDGE || (long) hi[2] - lo[2] >= MAX_EDGE) throw RpcException.badRequest("Box: at most " + MAX_EDGE + " blocks each way");
         lo[1] = Math.max(lo[1], Mc.minBuildHeight(level));
         hi[1] = Math.min(hi[1], Mc.maxBuildHeight(level) - 1);
         if (lo[1] > hi[1]) throw RpcException.badRequest("Box is outside the world's height, " + Mc.minBuildHeight(level) + ".." + (Mc.maxBuildHeight(level) - 1));
@@ -73,18 +77,20 @@ public final class BlockCount extends Job {
 
     /** Whether a state is one of {@code blocks}, each as a command's block test names it: an id or {@code #tag}, with states where given. */
     public static Predicate<BlockState> wanted(HolderLookup<Block> registry, List<String> blocks) throws RpcException {
-        Predicate<BlockState> any = s -> false;
-        for (String text : blocks) {
+        if (blocks.isEmpty()) throw RpcException.badRequest("find: at least one block");
+        // The states themselves: one look per block of the box, however many were named.
+        Set<BlockState> any = new ReferenceOpenHashSet<>();
+        for (String text : new LinkedHashSet<>(blocks)) {
             try {
-                any = any.or(BlockStateParser.parseForTesting(registry, text, false).map(
-                        block -> s -> s.is(block.blockState().getBlock())
-                                && block.properties().entrySet().stream().allMatch(p -> s.getValue(p.getKey()).equals(p.getValue())),
-                        tag -> s -> s.is(tag.tag()) && tag.vagueProperties().entrySet().stream().allMatch(p -> has(s, p.getKey(), p.getValue()))));
+                BlockStateParser.parseForTesting(registry, text, false).ifLeft(block -> block.blockState().getBlock().getStateDefinition().getPossibleStates().stream()
+                        .filter(s -> block.properties().entrySet().stream().allMatch(p -> s.getValue(p.getKey()).equals(p.getValue()))).forEach(any::add))
+                .ifRight(tag -> tag.tag().forEach(block -> block.value().getStateDefinition().getPossibleStates().stream()
+                        .filter(s -> tag.vagueProperties().entrySet().stream().allMatch(p -> has(s, p.getKey(), p.getValue()))).forEach(any::add)));
             } catch (CommandSyntaxException e) {
                 throw RpcException.badRequest("find \"" + text + "\": " + e.getMessage());
             }
         }
-        return any;
+        return any::contains;
     }
 
     private static boolean has(BlockState state, String name, String value) {

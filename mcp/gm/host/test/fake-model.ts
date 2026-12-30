@@ -56,7 +56,7 @@ export class FakeModel {
       ...(a.tools ?? []).map((t, i) => ({ type: 'tool_use', id: `toolu_${n}_${i}`, name: t.name, input: t.input }))];
     const ev = (o: { type: string } & Record<string, unknown>) => r.write(`event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`);
     if (a.status) {
-      const type = { 401: 'authentication_error', 404: 'not_found_error', 429: 'rate_limit_error', 529: 'overloaded_error' }[a.status] ?? 'invalid_request_error';
+      const type = { 401: 'authentication_error', 404: 'not_found_error', 429: 'rate_limit_error', 503: 'api_error', 529: 'overloaded_error' }[a.status] ?? 'invalid_request_error';
       r.writeHead(a.status, { 'content-type': 'application/json', ...a.headers }).end(JSON.stringify({ type: 'error', error: { type, message: 'refused' } }));
       return;
     }

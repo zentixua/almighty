@@ -174,7 +174,15 @@ unattended runs.
 - **The door:** a relay per mind on `127.0.0.1` (`relay.ts`; the port is the mind's identity). `/mcp` and `/rpc` go
   to the bridge with the mind's token added; the model API's own paths (`/v1/messages`, `count_tokens`, `/v1/models`)
   go there with the host's credential and the owner's `ANTHROPIC_CUSTOM_HEADERS` added; anything else, an absolute target or a call without the box's key is
-  refused. The box holds neither secret: `ALMIGHTY_TOKEN` and the owner's credential variable (`ANTHROPIC_API_KEY`,
+  refused. With `web` and no
+  `domains` list, model calls stream through, the provider's own tools included (they run there, as WebSearch does, and the
+  egress audit does not see them); only the beta for the provider's MCP servers is taken off. Without `web`, or with a
+  `domains` list, the relay takes each call in whole (64 MiB and two million values at most, 128 MiB for all unfinished calls of a box, a minute
+  each; past that a 503 with `retry-after`; the answer still streams) and fits it to that (`fitCall`). The mind's own tools
+  (`custom`) stay and, with `web`, the provider's web search, whether they are defined in `tools` or in a message; a tool of
+  another type is left out with what names it, and `host.jsonl` says so once per type (`tool_left_out`). A web address
+  for the provider to open passes when the box itself may reach its host (a redirect from there is the provider's to
+  follow), else the call is refused, as one with the provider's files or MCP servers is. The box holds neither secret: `ALMIGHTY_TOKEN` and the owner's credential variable (`ANTHROPIC_API_KEY`,
   `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN`, whichever pays: Claude Code treats each its own way) hold the relay's random key inside,
   which the relay checks (so no other process on the machine can use the relay) and replaces. From the shell
   a mind calls the tools it knows, with the same names and arguments, through `$ALMIGHTY_URL/mcp` (`tools/call`; `/rpc`
@@ -184,7 +192,7 @@ unattended runs.
   only listed destination, and Claude Code's own telemetry, error reports and update checks are off
   (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`). With `web`, any public host (or only `[workspace] domains`); loopback, link-local, cloud
   metadata, private ranges and this machine's own addresses never. Without `web`, nothing else, and WebFetch and
-  WebSearch are denied (WebSearch runs at the provider, so only the tool list can stop it).
+  WebSearch are denied (WebSearch runs at the provider: the tool list and the relay decide it).
 - **Spend:** every model call from a box passes its relay, which reads the response's `usage`: a boxed mind's spend is
   what its relay counted (Claude Code's own calls and any script's), priced at the rates Claude Code's own results
   report per model (no price table in the host). It counts toward `budget_usd_per_hour`; while that is spent the relay

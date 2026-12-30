@@ -117,14 +117,19 @@ final class BeforeTable {
         PolicyNumbers l = policy.numbers();
         String who = requester != null ? requester.toString() : "agent:" + agent;
         List<BeforeQuotas.Charge> charges = new ArrayList<>(List.of(
-                new BeforeQuotas.Charge("give.items", a.items(), Nodes.quota(requester, "give_items", l.get(PolicyNumbers.Key.GIVE_ITEMS))),
-                new BeforeQuotas.Charge("build.blocks", a.blocks(), Nodes.quota(requester, "build_blocks", l.get(PolicyNumbers.Key.BUILD_BLOCKS))),
-                new BeforeQuotas.Charge("summons", a.summons(), Nodes.quota(requester, "summons", l.get(PolicyNumbers.Key.SUMMONS)))));
+                new BeforeQuotas.Charge("give.items", a.items(), quota(requester, "give_items", l.get(PolicyNumbers.Key.GIVE_ITEMS))),
+                new BeforeQuotas.Charge("build.blocks", a.blocks(), quota(requester, "build_blocks", l.get(PolicyNumbers.Key.BUILD_BLOCKS))),
+                new BeforeQuotas.Charge("summons", a.summons(), quota(requester, "summons", l.get(PolicyNumbers.Key.SUMMONS)))));
         limit(charges, ownerLimits, "explosives", explosions);
         limit(charges, ownerLimits, "explosive_size", (long) Math.ceil(size));
         limit(charges, ownerLimits, "blocks", a.blocks());
         limit(charges, ownerLimits, "summons", a.summons());
         quotas.chargeAll(who, charges);
+    }
+
+    private static long quota(UUID requester, String counter, long fallback) {
+        Integer own = Nodes.quotaValue(requester, counter);
+        return own != null ? Math.max(0, own) : fallback;
     }
 
     private static void limit(List<BeforeQuotas.Charge> charges, Map<String, Integer> lim, String key, long amount) {

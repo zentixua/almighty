@@ -66,14 +66,7 @@ public final class GmGameTests {
     static GmServer gm(GameTestHelper h) {
         GmServer gm = GmServer.of(h.getLevel().getServer());
         if (gm == null) throw new GameTestAssertException("game master is not running");
-        startOnProfile(h, gm);
-        // Tests leave builds started with wait 0 and put their policy back; such a build's requester then lacks its
-        // rights and it waits held, as promised, keeping its chunks: each test starts without those leftovers.
-        for (var job : gm.jobs().active()) if (job.heldFor() != null) gm.jobs().cancel(job.id());
-        // Nearly every test calls as agent gm: on a fast machine they make more than its 1200 calls in one minute.
-        gm.callRate().forget("gm");
-        // The admins' hourly cap on asks counts for the whole server: each test starts its own hour.
-        gm.decisions().confirmations().forgetHourForTests();
+        SharedState.own(h.getLevel().getServer(), gm);
         return gm;
     }
 
@@ -83,21 +76,6 @@ public final class GmGameTests {
      */
     static final String DEFAULT_PROFILE = "survival-friends";
 
-    /** The server whose world was put on {@link #DEFAULT_PROFILE} (once per GameTest server, by the first test). */
-    private static GmServer started;
-
-    private static synchronized void startOnProfile(GameTestHelper h, GmServer gm) {
-        if (started == gm) return;
-        started = gm;
-        try {
-            // Norms live in the config folder, which outlasts the test world: none left by a run that was cut off.
-            for (boolean world : new boolean[] {false, true}) java.nio.file.Files.deleteIfExists(gm.norms().file(world));
-        } catch (IOException e) {
-            throw new GameTestAssertException("norms.md: " + e);
-        }
-        restoreProfile(h, gm);
-    }
-
     /** The world back on {@link #DEFAULT_PROFILE} (setup done), read at once. */
     static void restoreProfile(GameTestHelper h, GmServer gm) {
         useProfile(h, gm, DEFAULT_PROFILE);
@@ -105,6 +83,10 @@ public final class GmGameTests {
 
     /** The world on {@code profile} (world.toml, setup done), read at once. */
     static void useProfile(GameTestHelper h, GmServer gm, String profile) {
+        useProfile(gm, profile);
+    }
+
+    static void useProfile(GmServer gm, String profile) {
         try {
             // The tests' profile is the world's own; a test that chose one for the server leaves none behind.
             ua.zentix.almighty.policy.Setup.write(gm.profiles().serverToml(), new ua.zentix.almighty.policy.Setup.World(null, false, false));
@@ -113,7 +95,7 @@ public final class GmGameTests {
             throw new GameTestAssertException("world.toml: " + e);
         }
         gm.profiles().reread();
-        gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), System.currentTimeMillis());
+        gm.profiles().refresh(gm.server().getResourceManager(), System.currentTimeMillis());
         if (!gm.profiles().active().name().equals(profile)) {
             throw new GameTestAssertException("the world is not on " + profile + ": " + gm.profiles().active().name() + " " + gm.profiles().errors());
         }
@@ -215,16 +197,6 @@ public final class GmGameTests {
         }
     }
 
-    /**
-     * End a test's pause of all without ending other tests' pauses of one agent: {@code resume(null)} (the owner's
-     * "resume everything") clears those too, and 26.x runs batches side by side. {@code kept}: the agents paused
-     * before this test paused all ({@code gm.pause().agents()}).
-     */
-    static void endPauseOfAll(GmServer gm, java.util.Set<String> kept) {
-        gm.pause().resume(null);
-        kept.forEach(gm.pause()::pause);
-    }
-
     static void check(boolean ok, String message) {
         if (!ok) throw new GameTestAssertException(message);
     }
@@ -287,23 +259,43 @@ public final class GmGameTests {
     }
 
     /**
-     * The GameTest job clock (1 ms per reading) ends by itself at its hold's end tick: a test that fails before it
-     * releases the hold cannot leave later tests' jobs crawling (26.1.2: three tests after a failed one once failed for
-     * that). And the clock never runs backwards.
+     * What a test leaves of the state every test shares does not reach the next batch ({@link SharedState}): once a failed
+     * test's policy failed 37 others, its clock three, its difficulty two.
      */
-    @GameTest(template = "floor", batch = "gm_test_clock", timeoutTicks = 100)
-    public static void testClockHoldEndsByItself(GameTestHelper h) {
-        Object held = Ticks.testClock(3);
+    @GameTest(template = "floor", batch = "gm_shared_state")
+    public static void whatATestLeavesIsPutBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        var policy = gm.policies().current();
+        loadNow(h, 0, 0, 4, 4);
+        ServerPlayer left = player(h, "left-behind", UUID.randomUUID());
+        now(call(h, "bot.spawn", params("{\"name\":\"GmLeft\",\"pos\":%s}", at(h, 4, 2, 4))));
+        now(call(h, "rule.add", params("{\"on\":\"tick\",\"name\":\"left-rule\",\"then\":[" + Gt.EMIT + "]}")));
+        gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\""));
+        useProfile(h, gm, "public");
+        server.setDifficulty(net.minecraft.world.Difficulty.PEACEFUL, true);
+        Ticks.testClock(true);
         long a = Ticks.jobNanos(), b = Ticks.jobNanos();
-        check(b - a >= 1_000_000L, "held: 1 ms per reading: " + (b - a));
-        h.runAfterDelay(10, () -> {
-            long c = Ticks.jobNanos(), d = Ticks.jobNanos();
-            check(d >= c && c >= b, "never backwards");
-            // Another test may hold the clock now (26.x runs batches side by side): then each reading adds 1 ms.
-            check(d - c < 1_000_000L || Ticks.testClockHeld(), "the hold ended by itself, unreleased: " + (d - c));
-            check(!Ticks.testClockHeldBy(held), "the unreleased hold is gone");
-            h.succeed();
-        });
+        check(b - a >= 1_000_000L, "the tests' clock: 1 ms per reading: " + (b - a));
+        gm.pause().pause(null);
+        call(h, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:stone\"}],\"wait\":0}", at(h, 2, 2, 2)));
+        check(gm.jobs().running() == 1, "a build is left at work: " + gm.jobs().describe());
+
+        // What the runner calls before each batch.
+        SharedState.putBackNow();
+        check(Ticks.jobNanos() >= b, "the clock never runs backwards");
+
+        check(gm.policies().current() == policy && gm.profiles().active().name().equals(DEFAULT_PROFILE), "policy and profile: " + gm.profiles().active().name());
+        check(server.getWorldData().getDifficulty() == SharedState.DIFFICULTY, "difficulty: " + server.getWorldData().getDifficulty());
+        check(!gm.pause().all() && gm.jobs().running() == 0 && !gm.rules().describe().toString().contains("left-rule")
+                && gm.rules().describe().toString().contains("default-route"), "at work: " + gm.jobs().active() + gm.rules().describe());
+        check(server.getPlayerList().getPlayers().isEmpty() && gm.bots().all().isEmpty(), "online: " + server.getPlayerList().getPlayers());
+        // The clock tells real time again: two readings differ by no more than what passed around them.
+        long from = System.nanoTime();
+        a = Ticks.jobNanos();
+        b = Ticks.jobNanos();
+        check(b >= a && b - a <= System.nanoTime() - from, "the clock runs on by itself: " + (b - a));
+        h.succeed();
     }
 
     /**
@@ -313,8 +305,8 @@ public final class GmGameTests {
      */
     @GameTest(template = "floor", batch = "gm_build", timeoutTicks = 400, skyAccess = true)
     public static void buildRunsAcrossTicksAndUndoRestores(GameTestHelper h) {
-        // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
-        Object clock = Ticks.testClock(400);
+        // 1 ms per job clock reading.
+        Ticks.testClock(true);
         BlockPos chest = new BlockPos(20, 2, 20), gold = new BlockPos(21, 2, 20);
         h.setBlock(chest, Blocks.CHEST);
         ChestBlockEntity be = Gt.blockEntity(h, chest, ChestBlockEntity.class);
@@ -372,7 +364,7 @@ public final class GmGameTests {
                     JsonObject r = result(redo.get()).getAsJsonObject("job");
                     check(r.get("state").getAsString().equals("done") && !r.has("conflicts"), "redo: " + r);
                     h.assertBlockPresent(Blocks.STONE, chest);
-                    Ticks.releaseTestClock(clock);
+                    Ticks.testClock(false);
                 })
                 .thenSucceed();
     }
@@ -550,7 +542,7 @@ public final class GmGameTests {
                 .thenExecute(() -> {
                     var dropped = h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
                             new net.minecraft.world.phys.AABB(h.absolutePos(chest)).inflate(4));
-                    // What the chest and its undo could drop; another test beside this one may have left something of its own.
+                    // What the chest and its undo could drop; another test may have left something of its own near by.
                     check(dropped.stream().noneMatch(i -> i.getItem().is(Items.BREAD) || i.getItem().is(Items.CHEST)), "the undo drops no bread, chest at " + h.absolutePos(chest) + ": "
                             + dropped.stream().map(i -> i.getItem() + " at " + i.position() + " age " + i.getAge()).toList());
                 })
@@ -560,8 +552,8 @@ public final class GmGameTests {
     /** Unchanged positions (air over air) count toward a portion too: an empty 16×4×16 box cannot finish as one portion in one tick. */
     @GameTest(template = "floor", batch = "gm_build_air", timeoutTicks = 400, skyAccess = true)
     public static void unchangedPlacesCountTowardUnits(GameTestHelper h) {
-        // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
-        Object clock = Ticks.testClock(400);
+        // 1 ms per job clock reading.
+        Ticks.testClock(true);
         loadNow(h, 16, 16, 31, 31);
         CompletableFuture<JsonElement> build = call(h, "build", params(
                 "{\"ops\":[{\"op\":\"fill\",\"from\":%s,\"to\":%s,\"block\":\"minecraft:air\"}],\"wait\":50}",
@@ -577,7 +569,7 @@ public final class GmGameTests {
                     JsonObject r = result(build);
                     check(r.get("state").getAsString().equals("done") && r.get("unchanged").getAsLong() == 1024 && r.get("changed").getAsLong() == 0,
                             "air build: " + r);
-                    Ticks.releaseTestClock(clock);
+                    Ticks.testClock(false);
                 })
                 .thenSucceed();
     }

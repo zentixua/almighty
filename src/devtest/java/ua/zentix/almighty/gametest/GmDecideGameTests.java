@@ -908,9 +908,7 @@ public final class GmDecideGameTests {
             cleanup.run();
             throw e;
         }
-        // On 26.x tests run side by side: while another test's claim source is active, any execute as is refused
-        // (CommandZones). Never wait for it: this test holds the shared policy, so it finishes in its first tick; the
-        // 100-fork call is then a plain read (1.21.1 runs batches one at a time and always measures the forks).
+        // A node with a claim mod (Common Protection API) refuses any execute as (CommandZones): a plain read is measured there.
         try {
             measure(h, gm, alex, t, gm.claims().active() ? "data get entity @s Pos" : cmd, at);
         } finally {

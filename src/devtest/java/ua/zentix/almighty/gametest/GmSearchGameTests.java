@@ -209,7 +209,7 @@ public final class GmSearchGameTests {
                 throw new GameTestAssertException("searching");
             }
             check(loaded[0] > 0, "the server thread loaded chunks meanwhile");
-            // One place a tick: other tests run beside this one on 26.x.
+            // One place a tick.
             int i = checked[0];
             BlockPos o = origins.get(i);
             found(line(answer.join(), 3 * i), biome(nether, Biomes.WARPED_FOREST, o));

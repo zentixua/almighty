@@ -52,8 +52,8 @@ public final class Ticks {
     private final Pacer pacer = new Pacer();
     /**
      * Whether queued calls are paced: only where vanilla's watchdog runs, a dedicated server (Fabric's GameTest server
-     * reports itself dedicated, so it is named). GameTest and single-player have no watchdog, and on 26.x GameTests run
-     * side by side: the server's own heavy ticks would hold the queue far past a test's timeout (BUG-329's CI run).
+     * reports itself dedicated, so it is named). GameTest and single-player have no watchdog, and in GameTest the server's
+     * own heavy ticks would hold the queue far past a test's timeout (BUG-329's CI run).
      */
     private final boolean paced;
     /** When this tick started (server thread): the server's own work in it ends where ours begins. */
@@ -68,46 +68,20 @@ public final class Ticks {
     // ---- the jobs' clock ----
 
     /**
-     * The jobs' clock: real time plus an offset that only grows, so it never runs backwards. While a GameTest holds
-     * the test clock ({@link #testClock}), each reading also adds 1 ms to the offset: GameTest ticks run without
-     * pauses, so a job slices by readings, a few portions per tick, whatever the machine's speed. A hold ends when its
-     * test releases it or at its end tick, so a failed test (whose cleanup never runs) cannot leave every later
-     * test's jobs crawling, and concurrent tests never restore each other's clock (26.x runs batches side by side).
+     * The jobs' clock: real time plus an offset that only grows, so it never runs backwards. While a GameTest holds it
+     * ({@link #testClock}), each reading also adds 1 ms to the offset: GameTest ticks run without pauses, so a job slices
+     * by readings, a few portions per tick, whatever the machine's speed.
      */
     public static long jobNanos() {
-        long now = System.nanoTime();
-        if (TEST_HOLDS.isEmpty()) return now + TEST_OFFSET.get();
-        int tick = testTick;
-        TEST_HOLDS.values().removeIf(until -> until < tick);
-        return now + (TEST_HOLDS.isEmpty() ? TEST_OFFSET.get() : TEST_OFFSET.addAndGet(1_000_000L));
+        return System.nanoTime() + (testClock ? TEST_OFFSET.addAndGet(1_000_000L) : TEST_OFFSET.get());
     }
 
     private static final java.util.concurrent.atomic.AtomicLong TEST_OFFSET = new java.util.concurrent.atomic.AtomicLong();
-    private static final java.util.Map<Object, Integer> TEST_HOLDS = new java.util.concurrent.ConcurrentHashMap<>();
-    private static volatile int testTick;
+    private static volatile boolean testClock;
 
-    /** GameTest: hold the 1 ms-per-reading job clock for at most {@code ticks} ticks; release it with the token. */
-    public static Object testClock(int ticks) {
-        Object token = new Object();
-        TEST_HOLDS.put(token, testTick + ticks);
-        return token;
-    }
-
-    public static void releaseTestClock(Object token) {
-        TEST_HOLDS.remove(token);
-    }
-
-    /** Whether any test holds the clock now (expired holds dropped). */
-    public static boolean testClockHeld() {
-        int tick = testTick;
-        TEST_HOLDS.values().removeIf(until -> until < tick);
-        return !TEST_HOLDS.isEmpty();
-    }
-
-    /** Whether this hold is still live. */
-    public static boolean testClockHeldBy(Object token) {
-        testClockHeld();
-        return TEST_HOLDS.containsKey(token);
+    /** GameTest: whether the jobs' clock adds 1 ms per reading from now on. Off again before the next batch, whatever a test leaves. */
+    public static void testClock(boolean on) {
+        testClock = on;
     }
 
     // ---- the tick ----
@@ -117,7 +91,6 @@ public final class Ticks {
         ticking = true;
         usedThisTick = 0;
         tickStartNanos = System.nanoTime();
-        testTick = server.getTickCount();
         long now = System.nanoTime();
         rate.started(now);
         if (lastTick != 0) {

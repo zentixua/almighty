@@ -269,7 +269,7 @@ public final class GmStreamsGameTests {
         check(read(gm, after, "game/*").size() >= 2, "game/* reads both");
         // C3, C5: the host's limits are on system, with who reported them.
         long before = gm.streams().last();
-        // One mind's limit (a global one would hold every person's status line in tests beside this one).
+        // One mind's limit (a global one would hold every person's status line).
         GmGameTests.mind(gm, "wp1-limited");
         gm.dispatch().invoke(GM, "host.limit", params("{\"reason\": \"model_limit\", \"mind\": \"wp1-limited\", \"detail\": \"rate limited\"}")).join();
         gm.minds().close("wp1-limited", "test");

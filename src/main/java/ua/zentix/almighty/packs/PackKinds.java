@@ -51,9 +51,10 @@ public final class PackKinds {
     /**
      * Classify a pack's {@code files} (paths to texts, as the document holds them): {@code kinds} (every kind any file
      * has), {@code files} (path → its kinds), {@code runs} ({@code tick}/{@code load}/{@code reward} → functions the pack runs there).
+     * {@code nanos}: the clock its share of the tick is measured by.
      */
-    public static JsonObject classify(MinecraftServer server, Effects effects, JsonObject files) {
-        Budget budget = new Budget(System.nanoTime() + BUDGET_NANOS);
+    public static JsonObject classify(MinecraftServer server, Effects effects, JsonObject files, java.util.function.LongSupplier nanos) {
+        Budget budget = new Budget(nanos);
         Map<String, Set<String>> byFile = new TreeMap<>();
         Map<String, Set<String>> runs = new TreeMap<>();
         CommandSourceStack source = server.createCommandSourceStack().withSuppressedOutput();
@@ -203,16 +204,16 @@ public final class PackKinds {
     static final long BUDGET_NANOS = 50_000_000L;
 
     private static final class Budget {
-        final long deadline;
+        final ua.zentix.almighty.work.Budget time;
         int lines;
         boolean cut;
 
-        Budget(long deadline) {
-            this.deadline = deadline;
+        Budget(java.util.function.LongSupplier nanos) {
+            this.time = new ua.zentix.almighty.work.Budget(nanos, BUDGET_NANOS);
         }
 
         boolean spent() {
-            if (++lines > MAX_LINES || System.nanoTime() > deadline) cut = true;
+            if (++lines > MAX_LINES || !time.left()) cut = true;
             return cut;
         }
     }

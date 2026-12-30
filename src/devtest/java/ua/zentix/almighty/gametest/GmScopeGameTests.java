@@ -34,8 +34,8 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
  * The ownership tree (gm-sessions C2, the scope tool's description): a stop removes the subtree's rule, job, bot and
  * area in one tick and leaves a sibling's; a call already in flight in a stopped scope places nothing; a pause freezes a
  * rule and a job until resume; a scope's undo reverts only its own changes; a person's {@code /gm stop} stops the
- * scopes that serve them and no one else's. Each test acts as its own agent: 26.x runs batches side by side, and an
- * agent's current scope is server-wide.
+ * scopes that serve them and no one else's. Each test acts as its own agent: an agent's current scope is
+ * server-wide.
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -317,7 +317,7 @@ public final class GmScopeGameTests {
      * work stopped, paused or resumed without {@code undo.any}; who a game was opened for stops all of it, others' part
      * included. {@code scope undo} asks it of each change.
      */
-    @GameTest(template = "floor", batch = "gm_scope_whose", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_scope_whose", timeoutTicks = 10000)
     public static void aScopeIsStoppedByWhomItServes(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
@@ -331,7 +331,7 @@ public final class GmScopeGameTests {
             over[0] = true;
         };
         // A wait that times out still cleans up.
-        h.runAtTickTime(395, end);
+        h.runAtTickTime(9990, end);
         String[] tickets = new String[2];
         try {
             GmDecideGameTests.byEffect(h, gm, "creative-friends", UUID.randomUUID(), "[agents.gm]\nceiling = \"admin\"");
@@ -357,7 +357,7 @@ public final class GmScopeGameTests {
                         throw failed;
                     }
                 })
-                .thenWaitUntil(() -> check(undo.get() != null && undo.get().isDone(), "undo answered"))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(undo.get() != null && undo.get().isDone(), "undo answered"))
                 .thenExecute(() -> {
                     JsonObject r = undo.get().join().getAsJsonObject();
                     boolean stays = h.getLevel().getBlockState(block).is(Blocks.GOLD_BLOCK);
@@ -447,7 +447,7 @@ public final class GmScopeGameTests {
      * "What stayed because it changed since is counted in conflicts, and kept says which" (#753): a sword the scope gave and
      * the player has used stays with them, and the scope's undo says so, as an undo of that one change does.
      */
-    @GameTest(template = "floor", batch = "gm_scope_undo_used", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_scope_undo_used", timeoutTicks = 10000)
     public static void undoOfAScopeCountsWhatStayed(GameTestHelper h) {
         GmServer gm = gm(h);
         Caller i = new Caller(AGENTS.get("scope-i"), "test");
@@ -465,7 +465,7 @@ public final class GmScopeGameTests {
         AtomicReference<CompletableFuture<JsonElement>> undo = new AtomicReference<>();
         h.startSequence()
                 .thenExecute(() -> undo.set(as(gm, i, "scope.undo", "{\"name\":\"sword\"}")))
-                .thenWaitUntil(() -> check(undo.get() != null && undo.get().isDone(), "undone"))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(undo.get() != null && undo.get().isDone(), "undone"))
                 .thenExecute(() -> {
                     JsonObject r = undo.get().join().getAsJsonObject();
                     check(p.getInventory().hasAnyMatching(x -> x.is(net.minecraft.world.item.Items.IRON_SWORD)), "the used sword stays: " + r);
@@ -538,7 +538,6 @@ public final class GmScopeGameTests {
             check(!gm.scopes().fenced(alexMind), "the host confirmed: the fence lifts");
         } finally {
             gm.policies().set(before);
-            // Only this test's jobs: other batches act as gm side by side (26.x).
             for (Job j : new Job[] {a, b}) if (j != null) gm.jobs().cancel(j.id());
             gm.minds().close("companion-scope-alex", "test");
             gm.minds().close("companion-scope-bob", "test");

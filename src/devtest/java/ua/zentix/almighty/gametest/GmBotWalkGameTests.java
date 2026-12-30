@@ -13,7 +13,6 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
@@ -38,6 +37,7 @@ import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.engine.Baritone;
 import ua.zentix.almighty.engine.api.pathing.goals.Goal;
+import ua.zentix.almighty.engine.behavior.PathingBehavior;
 import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
 import ua.zentix.almighty.engine.pathing.precompute.Ternary;
 import ua.zentix.almighty.engine.utils.BlockStateInterface;
@@ -95,8 +95,9 @@ public final class GmBotWalkGameTests {
         for (int i = 0; i < 6; i++) box(h, Blocks.DIRT, 22 + i, 2, 6, 34 - i, 2 + i, 14);
     }
 
+    /** A bot whose ways are searched for on a thread of their own: every tick waits for them, as empty ticks would not. */
     private static Bot spawn(GameTestHelper h, String name, double x, double y, double z, String mode) {
-        peaceful(h);
+        h.onEachTick(PathingBehavior::awaitSearches);
         Vec3 v = h.absoluteVec(new Vec3(x, y, z));
         now(call(h, "bot.spawn", params("{\"name\":\"%s\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"%s\"}", name, pos(v), mode)));
         Bot bot = gm(h).bots().find(name);
@@ -104,19 +105,8 @@ public final class GmBotWalkGameTests {
         return bot;
     }
 
-    private static Difficulty before;
-
-    /** Slimes of the flat world hunt bots; {@link #leave} puts the difficulty back for the tests that need mobs. */
-    private static void peaceful(GameTestHelper h) {
-        var server = h.getLevel().getServer();
-        if (before == null) before = server.getWorldData().getDifficulty();
-        server.setDifficulty(Difficulty.PEACEFUL, true);
-    }
-
     private static void leave(GameTestHelper h, String name) {
         now(call(h, "bot.remove", params("{\"name\":\"%s\"}", name)));
-        if (before != null) h.getLevel().getServer().setDifficulty(before, true);
-        before = null;
     }
 
     private static String pos(Vec3 v) {
@@ -194,13 +184,6 @@ public final class GmBotWalkGameTests {
     }
 
     /**
-     * Ticks where a walk's length, or the distance to someone on the move, is measured take this many ms: the way is
-     * searched for on a thread of its own, and a search some milliseconds late would last dozens of empty ticks, in which
-     * whoever is followed walks on.
-     */
-    private static final int PACE = 4;
-
-    /**
      * {@code follow}: after someone round the wall, over the hill and into the house, beside them until {@code max_ticks};
      * and one {@code walk_to} them without it ends once they are reached, though they walked on meanwhile.
      */
@@ -215,7 +198,6 @@ public final class GmBotWalkGameTests {
         double[] most = {0};
         int[] ticks = {0};
         h.onEachTick(() -> {
-            if (friend.online()) GmGameTests.pace(PACE);
             if (ticks[0]++ > 60 && lead.online() && friend.online()) most[0] = Math.max(most[0], lead.player().distanceTo(friend.player()));
         });
         walk(h, "follow", friend, "{\"walk_to\":\"GmWalkLead\",\"follow\":true,\"sprint\":true,\"max_ticks\":700}", r -> {
@@ -248,7 +230,6 @@ public final class GmBotWalkGameTests {
         Vec3[] was = {null};
         h.onEachTick(() -> {
             if (!lead.online() || !friend.online() || way.isDone()) return;
-            GmGameTests.pace(PACE);
             if (met.isDone() && n[3] == 0) n[3] = n[0];
             Vec3 at = friend.player().position();
             if (++n[0] > 200) {
@@ -308,10 +289,10 @@ public final class GmBotWalkGameTests {
      */
     @GameTest(template = "floor", batch = "gm_bot_walk_owner", timeoutTicks = 4000, skyAccess = true)
     public static void followsWhoeverAsks(GameTestHelper h) throws Exception {
+        h.onEachTick(PathingBehavior::awaitSearches);
         var gm = gm(h);
         var before = gm.policies().current();
         var server = h.getLevel().getServer();
-        peaceful(h);
         gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\""));
         ServerPlayer ann = GmGameTests.player(h, "walk-ann", java.util.UUID.randomUUID()), ben = GmGameTests.player(h, "walk-ben", java.util.UUID.randomUUID());
         Vec3 at = h.absoluteVec(new Vec3(30.5, 2, 10.5)), away = h.absoluteVec(new Vec3(5.5, 2, 20.5));
@@ -514,10 +495,9 @@ public final class GmBotWalkGameTests {
         });
     }
 
-    /** A paused scope lifts the keys; the walk goes on once it is resumed. */
+    /** A paused scope lifts the keys; the walk goes on once it is resumed. Its ticks do not wait for the search: the way comes late here. */
     @GameTest(template = "floor", batch = "gm_bot_walk_pause", timeoutTicks = 4000, skyAccess = true)
     public static void walksOnAfterAPause(GameTestHelper h) throws Exception {
-        peaceful(h);
         Caller who = new Caller(Agents.of(Map.of("gm-walk", "p".repeat(32), "gm", "g".repeat(32))).get("gm-walk"), "test");
         invoke(h, who, "scope.open", "{\"name\":\"walk\"}");
         invoke(h, who, "bot.spawn", params("{\"name\":\"GmWalkPause\",\"pos\":%s,\"gamemode\":\"survival\"}", pos(h.absoluteVec(new Vec3(5.5, 2, 10.5)))).toString());
@@ -551,8 +531,8 @@ public final class GmBotWalkGameTests {
      */
     @GameTest(template = "floor", batch = "gm_bot_walk_claimed", timeoutTicks = 4000, skyAccess = true)
     public static void aRefusedDoorEndsTheWalk(GameTestHelper h) throws Exception {
+        h.onEachTick(PathingBehavior::awaitSearches);
         house(h, Blocks.OAK_DOOR, 42, 6);
-        peaceful(h);
         int[] asked = {0};
         BlockPos door = h.absolutePos(new BlockPos(42, 2, 9));
         Claims.Source claim = new Claims.Source() {
@@ -680,7 +660,6 @@ public final class GmBotWalkGameTests {
             h.setBlock(new BlockPos(25, 2, z), z == 10 ? Blocks.STONE_SLAB : Blocks.STONE);
         }
         String steps = to(h, 27, 2, 10, "") + "," + to(h, 17, 2, 10, "") + "," + to(h, 27, 2, 12, "");
-        h.onEachTick(() -> GmGameTests.pace(PACE));
         walk(h, "wet", spawn(h, "GmWalkWet", 15.5, 2, 10.5, "survival"), steps, r -> {
             for (int i = 0; i < 2; i++) check(r.get(i).getAsJsonObject().get("reached").getAsBoolean() && r.get(i).getAsJsonObject().get("ticks").getAsInt() < 100, "over the slabs: " + r);
             ended(r, "no way found");
@@ -809,9 +788,9 @@ public final class GmBotWalkGameTests {
      */
     @GameTest(template = "floor", batch = "gm_bot_walk_nether", timeoutTicks = 6000, skyAccess = true)
     public static void throughTheNether(GameTestHelper h) {
+        h.onEachTick(PathingBehavior::awaitSearches);
         ServerLevel n = h.getLevel().getServer().getLevel(Level.NETHER);
         check(n != null, "the test server has a Nether");
-        peaceful(h);
         for (int cx = -2; cx <= 4; cx++) for (int cz = -2; cz <= 2; cz++) {
             n.getChunk(cx, cz);
             n.setChunkForced(cx, cz, true);

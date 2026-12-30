@@ -368,6 +368,27 @@ final class Gt {
         return (net.minecraft.network.protocol.status.ServerStatus.Players) build.invoke(server);
     }
 
+    /**
+     * The rules 1.21.1's GameTest server starts with, on every version (26.x starts with the ordinary ones): no mob comes
+     * by itself, no weather, no random ticks, no fire spreading. Nothing happens but what a test does.
+     */
+    static void quietWorld(MinecraftServer server) {
+        //? if >=26.1 {
+        /*var rules = server.overworld().getGameRules();
+        rules.set(net.minecraft.world.level.gamerules.GameRules.SPAWN_MOBS, false, server);
+        rules.set(net.minecraft.world.level.gamerules.GameRules.ADVANCE_WEATHER, false, server);
+        rules.set(net.minecraft.world.level.gamerules.GameRules.RANDOM_TICK_SPEED, 0, server);
+        *///?} else {
+        var rules = server.getGameRules();
+        rules.getRule(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING).set(false, server);
+        rules.getRule(net.minecraft.world.level.GameRules.RULE_WEATHER_CYCLE).set(false, server);
+        rules.getRule(net.minecraft.world.level.GameRules.RULE_RANDOMTICKING).set(0, server);
+        //?}
+        // Rain a test left would never end by itself now.
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), "weather clear");
+        fireTick(server.overworld(), false);
+    }
+
     /** Fire ticking (GameTest turns it off): 1.21.1 {@code doFireTick}; 26.x the spread radius, -1 meaning everywhere. */
     static void fireTick(ServerLevel level, boolean on) {
         //? if >=26.1 {

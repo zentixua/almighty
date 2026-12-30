@@ -186,7 +186,7 @@ public final class GmScriptGameTests {
                 def refused = null
                 try { gm.call('no.such.method', [:]) } catch (e) { refused = e.code }
                 [pos: placed.pos, block: placed.block, n: 5, time: gm.command('time query daytime')[0].ok, refused: refused]
-                """, args, null);
+                """, args, "{\"sync_ms\":1000}");
         var npe = script(h, "def x = null\nx.foo()", null, null);
         JsonObject parse = answer(script(h, "def (", null, null));
         check(!parse.get("ok").getAsBoolean() && parse.get("error").getAsString().startsWith("Script failed to compile"), "parse: " + parse);
@@ -290,7 +290,7 @@ public final class GmScriptGameTests {
      * world calls, the server keeps ticking, and the calls' time on the server thread stays within the tick budget
      * ({@code work.ms_per_tick}) in every tick ({@code tick_ms_max}: past the budget run only the call running when it ran out and the one call
      * tick end always runs, {@code call_ms_max} each).
-     * Measured per script: on 26.x other tests' jobs share the same ticks.
+     * Measured per script.
      */
     // GameTest ticks do not wait out 50 ms: the timeout is generous, the check counts ticks while the spin lasts.
     @GameTest(template = "floor", batch = "gm_script_budget", timeoutTicks = 40_000, skyAccess = true)

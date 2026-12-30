@@ -1,17 +1,11 @@
 package ua.zentix.almighty.knowledge;
 
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
+import ua.zentix.almighty.platform.DataFiles;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
-import java.util.stream.Collectors;
 
 /**
  * Notes for the agent that mods and datapacks ship: {@code data/<namespace>/almighty/notes/<name>.md} in the server's
@@ -57,24 +51,18 @@ public final class Notes {
 
     /** Notes in server data: one per path, the top pack wins; an empty file removes the note; mod notes need their mod. */
     public static List<Note> fromData(ResourceManager resources, java.util.function.Predicate<String> modLoaded) {
-        Map<ResourceLocation, Resource> found = new TreeMap<>(resources.listResources(DIR, file -> file.getPath().endsWith(EXT)));
         List<Note> out = new ArrayList<>();
-        found.forEach((file, resource) -> {
-            String path = file.getPath();
-            String name = path.substring(DIR.length() + 1, path.length() - EXT.length());
-            String mod = requiredMod(name);
-            if (mod != null && !modLoaded.test(mod)) return;
-            String id = file.withPath(name).toString();
-            String source = source(resource.sourcePackId());
-            try (BufferedReader reader = resource.openAsReader()) {
-                String text = reader.lines().collect(Collectors.joining("\n"));
-                if (text.isBlank()) return;
-                out.add(new Note(id, source, Frontmatter.parse(text), null));
-            } catch (IOException | RuntimeException e) {
+        for (var f : DataFiles.packs(resources, DIR, EXT, (file, e) -> out.add(new Note(file, "data", null, e.toString())))) {
+            String mod = requiredMod(f.name());
+            if (mod != null && !modLoaded.test(mod) || f.text().isBlank()) continue;
+            String id = f.source().substring(0, f.source().indexOf(':') + 1) + f.name(), source = source(f.pack());
+            try {
+                out.add(new Note(id, source, Frontmatter.parse(f.text()), null));
+            } catch (RuntimeException e) {
                 // One unreadable note must not hide the others.
                 out.add(new Note(id, source, null, e.toString()));
             }
-        });
+        }
         return out;
     }
 

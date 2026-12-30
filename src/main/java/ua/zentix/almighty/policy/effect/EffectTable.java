@@ -3,11 +3,9 @@ package ua.zentix.almighty.policy.effect;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
+import ua.zentix.almighty.platform.DataFiles;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -536,37 +534,10 @@ public final class EffectTable {
      * an owner classifies a mod's commands without a datapack ("Incoming strikes are explosive").
      */
     public static EffectTable fromDataAndOwner(ResourceManager resources, java.nio.file.Path ownerDir, List<String> errors) {
-        Map<String, String> texts = dataTexts(resources, errors);
-        for (java.nio.file.Path f : ownerFiles(ownerDir)) {
-            try {
-                texts.put("config:" + f.getFileName(), java.nio.file.Files.readString(f, java.nio.charset.StandardCharsets.UTF_8));
-            } catch (IOException e) {
-                errors.add("config/almighty/effects/" + f.getFileName() + ": " + e.getMessage());
-            }
-        }
-        return parse(texts, errors);
-    }
-
-    /** The owner's effect files, by name; none when the folder is absent or unreadable. */
-    public static List<java.nio.file.Path> ownerFiles(java.nio.file.Path dir) {
-        if (dir == null || !java.nio.file.Files.isDirectory(dir)) return List.of();
-        try (var s = java.nio.file.Files.list(dir)) {
-            return s.filter(f -> f.getFileName().toString().endsWith(".json") && java.nio.file.Files.isRegularFile(f)).sorted().toList();
-        } catch (IOException e) {
-            return List.of();
-        }
-    }
-
-    private static Map<String, String> dataTexts(ResourceManager resources, List<String> errors) {
-        Map<ResourceLocation, Resource> found = new TreeMap<>(resources.listResources(DIR, f -> f.getPath().endsWith(".json")));
         Map<String, String> texts = new LinkedHashMap<>();
-        found.forEach((id, r) -> {
-            try (BufferedReader reader = r.openAsReader()) {
-                texts.put(id.toString(), reader.lines().collect(java.util.stream.Collectors.joining("\n")));
-            } catch (IOException e) {
-                errors.add(id + ": " + e.getMessage());
-            }
-        });
-        return texts;
+        java.util.function.BiConsumer<String, IOException> failed = (source, e) -> errors.add(source + ": " + e.getMessage());
+        for (var f : DataFiles.packs(resources, DIR, ".json", failed)) texts.put(f.source(), f.text());
+        for (var f : DataFiles.owners(ownerDir, ".json", failed)) texts.put(f.source(), f.text());
+        return parse(texts, errors);
     }
 }

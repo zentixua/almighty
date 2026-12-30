@@ -387,12 +387,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     }
 
     static String sha(String text) {
-        try {
-            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
-            return java.util.HexFormat.of().formatHex(d, 0, 6);
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return ua.zentix.almighty.documents.DocumentStore.sha(text).substring(0, 12);
     }
 
     /** Why a rights, effect or profile table cannot be read (its own reader's words), or null. */
@@ -901,7 +896,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
             String code = Files.readString(p, StandardCharsets.UTF_8);
             String pinned = approvals().has(name) ? approvals().get(name).getAsString() : null;
             if (pinned == null) throw new RpcException(403, "policy", "Script " + name + " is not approved: the owner runs /almighty script approve " + name);
-            if (!pinned.equals(fullSha(code))) throw new RpcException(403, "policy", "Script " + name + " changed since the owner approved it: /almighty script approve " + name + " again");
+            if (!pinned.equals(ua.zentix.almighty.documents.DocumentStore.sha(code))) throw new RpcException(403, "policy", "Script " + name + " changed since the owner approved it: /almighty script approve " + name + " again");
             return code;
         } catch (IOException e) {
             throw new RpcException(500, "io", e.getMessage());
@@ -916,7 +911,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                 JsonObject all = approvals();
                 if (approve) {
                     if (!Files.isRegularFile(p)) return "No script " + name + " in config/almighty/scripts";
-                    all.addProperty(name, fullSha(Files.readString(p, StandardCharsets.UTF_8)));
+                    all.addProperty(name, ua.zentix.almighty.documents.DocumentStore.sha(Files.readString(p, StandardCharsets.UTF_8)));
                 } else if (all.remove(name) == null) {
                     return "Script " + name + " was not approved";
                 }
@@ -935,7 +930,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         JsonObject out = new JsonObject();
         for (var e : approvals().entrySet()) {
             Path p = dir.resolve("scripts").resolve(e.getKey() + ".groovy");
-            out.addProperty(e.getKey(), Files.isRegularFile(p) && e.getValue().getAsString().equals(fullSha(Files.readString(p, StandardCharsets.UTF_8)))
+            out.addProperty(e.getKey(), Files.isRegularFile(p) && e.getValue().getAsString().equals(ua.zentix.almighty.documents.DocumentStore.sha(Files.readString(p, StandardCharsets.UTF_8)))
                     ? "approved" : "changed or missing: approve again");
         }
         return out;
@@ -948,14 +943,6 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
             return com.google.gson.JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8)).getAsJsonObject();
         } catch (RuntimeException e) {
             throw new IOException("scripts/approved.json is not readable: " + e.getMessage());
-        }
-    }
-
-    static String fullSha(String text) {
-        try {
-            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
         }
     }
 

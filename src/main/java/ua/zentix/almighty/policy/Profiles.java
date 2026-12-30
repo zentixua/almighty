@@ -4,13 +4,9 @@ import com.electronwill.nightconfig.core.Config;
 import com.electronwill.nightconfig.toml.TomlParser;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
+import ua.zentix.almighty.platform.DataFiles;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -22,7 +18,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /**
  * Profiles (feedback F11, design 9.2): the rights frame per kind of server, as templates a datapack or modpack may
@@ -240,38 +235,26 @@ public final class Profiles {
     /** Profiles in server data, one per name, the top pack wins; a broken one is reported, not served. */
     public static Map<String, Profile> fromData(ResourceManager resources, List<String> errors) {
         Map<String, Profile> out = new TreeMap<>();
-        Map<ResourceLocation, Resource> found = new TreeMap<>(resources.listResources(DIR, f -> f.getPath().endsWith(EXT)));
-        found.forEach((file, resource) -> {
-            String path = file.getPath();
-            String name = path.substring(DIR.length() + 1, path.length() - EXT.length());
-            try (BufferedReader reader = resource.openAsReader()) {
-                String text = reader.lines().collect(Collectors.joining("\n"));
-                Profile p = parse(name, ua.zentix.almighty.knowledge.Notes.source(resource.sourcePackId()), text);
+        for (var f : DataFiles.packs(resources, DIR, EXT, (source, e) -> errors.add(source + ": " + e.getMessage()))) {
+            try {
                 // Namespaces may each ship a profile of one name: the first namespace in order wins (almighty sorts first).
-                out.putIfAbsent(name, p);
-            } catch (IOException | Invalid | RuntimeException e) {
-                errors.add(file + ": " + e.getMessage());
+                out.putIfAbsent(f.name(), parse(f.name(), ua.zentix.almighty.knowledge.Notes.source(f.pack()), f.text()));
+            } catch (Invalid | RuntimeException e) {
+                errors.add(f.source() + ": " + e.getMessage());
             }
-        });
+        }
         return out;
     }
 
     /** The owner's copies in {@code config/almighty/profiles/} win over data. */
     public static Map<String, Profile> withOwnerCopies(Map<String, Profile> data, Path dir, List<String> errors) {
         Map<String, Profile> out = new TreeMap<>(data);
-        if (dir == null || !Files.isDirectory(dir)) return out;
-        try (var files = Files.list(dir)) {
-            for (Path f : files.filter(p -> p.getFileName().toString().endsWith(EXT)).sorted().toList()) {
-                String file = f.getFileName().toString();
-                String name = file.substring(0, file.length() - EXT.length());
-                try {
-                    out.put(name, parse(name, "config", Files.readString(f, StandardCharsets.UTF_8)));
-                } catch (IOException | Invalid e) {
-                    errors.add("config/almighty/profiles/" + file + ": " + e.getMessage());
-                }
+        for (var f : DataFiles.owners(dir, EXT, (source, e) -> errors.add(source + ": " + e.getMessage()))) {
+            try {
+                out.put(f.name(), parse(f.name(), "config", f.text()));
+            } catch (Invalid e) {
+                errors.add("config/almighty/profiles/" + f.name() + EXT + ": " + e.getMessage());
             }
-        } catch (IOException e) {
-            errors.add("config/almighty/profiles: " + e.getMessage());
         }
         return out;
     }

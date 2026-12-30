@@ -57,6 +57,22 @@ final class PageTreeTest {
         }).getMessage().contains("letters together"));
     }
 
+    @Test
+    void aPageHoldsSoManyElementsAndNoMore() {
+        int room = PageTree.MAX_NODES - 2; // its head and its body
+        StringBuilder many = new StringBuilder("[");
+        for (int i = 0; i < room; i++) many.append(i > 0 ? "," : "").append("[0,\"body\",{\"id\":\"t").append(i).append("\",\"type\":3,\"data\":\"x\"},").append(i).append(']');
+        tree.apply(many.append(']').toString(), true);
+        assertEquals(room, tree.document.body.getChildNodes().size());
+        String more = "[" + insert(0, "more", "div", "") + "]";
+        assertTrue(assertThrows(IllegalStateException.class, () -> tree.apply(more, true)).getMessage().contains("at most " + PageTree.MAX_NODES));
+        assertEquals(room, tree.document.body.getChildNodes().size(), "nothing of it went in");
+        // What leaves the page makes room.
+        tree.apply("[[1,\"body\",0]]", true);
+        tree.apply(more, true);
+        assertEquals(room, tree.document.body.getChildNodes().size());
+    }
+
     private void draw(String steps) {
         tree.apply("[[6,\"c\",[" + steps + "]]]", true);
     }

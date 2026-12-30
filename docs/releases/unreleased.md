@@ -10,6 +10,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - `/gm who` also shows what the game master is doing for you in the background ([/gm who](../reference/commands.md#gm-who)).
 - The GM host acks a line exactly when the game master has read it, and a request ends as soon as the work for it does,
   also after a restart of the host. Long work of a helper stays cheaper, as its conversation is shortened by itself.
+- A boxed mind without the `web` right, or with a `[workspace] domains` list, keeps to that at the model's provider too;
+  only web search is not limited by the list ([GM host settings](../reference/gm-host.md)).
 - The GM host tells people at the first refusal that the model provider is overloaded, limited or refuses the account, and
   Sonnet answers while the game master's own model is overloaded. A new model or effort works at once, and a server
   restart no longer restarts the game master's conversations. With a subscription, boxed minds use its one-hour cache

@@ -49,7 +49,7 @@ unknown key is an error.
 | `stub_claude` | | `0` | Test runs only: every mind is a stub that answers after this many ms, with no model. Never on a server people play on. |
 | `isolation` | | `box` | `box`: a box per mind where one can be built (Linux), elsewhere only the bridge; `none`: no boxes, the full toolset only for minds holding `engine`. |
 | `[workspace] mem_mb`, `disk_mb` | | `1024`, `2048` | One box's memory and folder caps, in MiB (0: none). |
-| `[workspace] domains` | | `[]` (any public host) | With the `web` right: the hosts a box may reach. |
+| `[workspace] domains` | | `[]` (any public host) | With the `web` right: the hosts a box may reach, also through the model's provider (web search is not limited by it). |
 | `[workspace] deny_read`, `read_only` | | `[]` | More paths no box may read; folders outside the system's program folders that a box may read (a box has its own temp folder, so one in the machine's `/tmp` goes here too; `/tmp/claude` always stays closed). |
 | `[claude_code]` | | `fallbackModel = ["sonnet"]` | Claude Code's own settings for every mind ([below](#claude_code)). |
 

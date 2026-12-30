@@ -32,7 +32,8 @@ socket folder (`socketDir`, one per box, placed by `hostTmp`; the sandbox runtim
 a credential path). No resolver folder is re-opened: a box has its own network namespace and every name is resolved by the
 runtime's proxy outside it. The only listed destination is the mind's relay (`relay.ts`, `127.0.0.1:<port>` per mind):
 origin-form targets only, each path with its own methods (`/mcp`, `/rpc` to the bridge with the mind's token;
-`/v1/messages`, `count_tokens`, `/v1/models` to the model API with the host's credential), no body on bodyless
+`/v1/messages`, `count_tokens`, `/v1/models` to the model API with the host's credential), where web is limited (no `web`, or a `domains` list) a model call
+is fitted to it (`fitCall`: tools of unknown types left out, addresses under the list), else it streams through, no body on bodyless
 methods, no upstream connection reuse, and a per-relay random key the box sends in place of every credential (no
 other local process can use the relay), under the name of the owner's own (`ModelAuth.mode`), so that Claude Code knows a subscription
 from a key: its cache time, its limits with their reset. The relay meters every model response's `usage` (JSON or SSE, a cut stream

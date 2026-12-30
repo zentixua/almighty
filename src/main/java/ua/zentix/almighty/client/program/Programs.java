@@ -190,6 +190,7 @@ public final class Programs {
             ended(r, "error: " + MAX + " programs run on this client already");
             return;
         }
+        MediaFiles.joined();
         r.box = new Box(r.id == null ? r.name : "run", code, data, BoxParts.ALL, r);
         ALL.put(r.name, r);
     }

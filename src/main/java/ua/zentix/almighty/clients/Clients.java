@@ -10,6 +10,8 @@ import ua.zentix.almighty.Api;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.documents.DocumentStore;
+import ua.zentix.almighty.documents.FileAccess;
+import ua.zentix.almighty.documents.FileTree;
 import ua.zentix.almighty.feed.FeedListeners;
 import ua.zentix.almighty.feed.Inbox;
 import ua.zentix.almighty.platform.JsonFields;
@@ -92,13 +94,16 @@ public final class Clients implements UiChannel.Programs {
         final long rev;
         /** The program's start that was sent ({@link Live#start}). */
         final long start;
+        /** Whose program it is, for what it may be told ({@link #listeners}). */
+        final Creator maker;
         JsonObject data;
         State state = State.SENT;
         String reason;
 
-        Sent(long rev, long start, JsonObject data) {
+        Sent(long rev, long start, Creator maker, JsonObject data) {
             this.rev = rev;
             this.start = start;
+            this.maker = maker;
             this.data = data;
         }
     }
@@ -116,7 +121,7 @@ public final class Clients implements UiChannel.Programs {
         }
     }
 
-    private record Run(UUID player, CompletableFuture<JsonObject> answer) {}
+    private record Run(UUID player, Creator maker, CompletableFuture<JsonObject> answer) {}
 
     private record Starting(String name, long start, CompletableFuture<Void> done) {}
 
@@ -128,6 +133,7 @@ public final class Clients implements UiChannel.Programs {
     private final Map<UUID, Allowance> rates = new HashMap<>();
     private final Map<Long, Run> runs = new HashMap<>();
     private final List<Starting> starting = new ArrayList<>();
+    private final MediaParts media;
     private long revs, starts, ids;
     /** The program being written: its document need not be read again. */
     private Program writing;
@@ -139,6 +145,7 @@ public final class Clients implements UiChannel.Programs {
     public Clients(GmServer gm, Path worldAlmighty) {
         this.gm = gm;
         this.store = DocumentStore.at(worldAlmighty);
+        this.media = new MediaParts(gm);
         try {
             // Removed ones too: an undo after a restart puts them back through this reloader.
             List<String> docs = new ArrayList<>(store.removed(Program.DIR));
@@ -184,7 +191,7 @@ public final class Clients implements UiChannel.Programs {
                     if (!now.equals(scope)) p = p.by(p.maker().in(now));
                 }
                 if (l == null) live.put(name, l = new Live(p, ++starts));
-                else if (name.equals(again) || !l.program.code().equals(p.code())) l.start = ++starts;
+                else if (name.equals(again) || !l.program.code().equals(p.code()) || !sameMaker(l.program.maker(), p.maker())) l.start = ++starts;
                 l.program = p;
                 l.off = off(l);
             }
@@ -193,6 +200,11 @@ public final class Clients implements UiChannel.Programs {
         }
         sync();
         return null;
+    }
+
+    /** Whose words a program carries: under another maker it is another program, and what the client kept for the first is decided anew ({@link #listeners}). */
+    private static boolean sameMaker(Creator a, Creator b) {
+        return java.util.Objects.equals(a.agent(), b.agent()) && java.util.Objects.equals(a.player(), b.player()) && java.util.Objects.equals(a.mind(), b.mind());
     }
 
     // ---- what a client should run --------------------------------------------------------------------------------------
@@ -216,6 +228,32 @@ public final class Clients implements UiChannel.Programs {
     /** Every tick: what did not fit into the last one goes on. */
     public void tick() {
         if (more) sync();
+        media.tick();
+    }
+
+    /**
+     * The file under {@code media/} is another now (null: any may be); {@code meta}: whom it is for. Every client hears that one is,
+     * also one that runs nothing just now and keeps what it was given; which, only a client that would get it.
+     */
+    public void mediaChanged(String path, FileAccess.Meta meta) {
+        for (ServerPlayer p : Logins.players(gm.server())) {
+            if (clients.containsKey(p.getUUID())) UiChannel.send(p, Wire.mediaChanged(path != null && FileTree.serves(meta, listeners(p)) ? path : null));
+        }
+    }
+
+    /** Whoever a file on this client is told to: its player, and the maker of every program there, which could pass it on. */
+    private List<FileAccess.Who> listeners(ServerPlayer p) {
+        List<FileAccess.Who> out = new ArrayList<>();
+        out.add(new FileAccess.Who(false, null, null, Mc.name(p.getGameProfile()), Nodes.role(p.getUUID()) == ua.zentix.almighty.policy.Role.OWNER, p.getUUID(), false));
+        clients.getOrDefault(p.getUUID(), Map.of()).forEach((name, s) -> {
+            if (s.state != State.ENDED) out.add(who(s.maker));
+        });
+        for (Run r : runs.values()) if (r.player().equals(p.getUUID())) out.add(who(r.maker()));
+        return out;
+    }
+
+    private FileAccess.Who who(Creator maker) {
+        return gm.asker().of(maker, maker.agent() == null || gm.gate().role(maker.agent(), maker.player(), maker.mind()) == ua.zentix.almighty.policy.Role.OWNER);
     }
 
     /** Once a second: a pause, a resume or a changed right takes programs off the clients or puts them on again. */
@@ -264,7 +302,7 @@ public final class Clients implements UiChannel.Programs {
                     continue;
                 }
                 String body = out.bodies.computeIfAbsent(name, k -> Wire.body(l.program));
-                Sent now = new Sent(++revs, l.start, l.program.data());
+                Sent now = new Sent(++revs, l.start, l.program.maker(), l.program.data());
                 if (UiChannel.send(p, Wire.put(body, now.rev))) {
                     out.chars += body.length();
                     sent.put(name, now);
@@ -292,6 +330,7 @@ public final class Clients implements UiChannel.Programs {
     public void left(ServerPlayer p) {
         forget(p.getUUID(), "the player left");
         rates.remove(p.getUUID());
+        media.left(p.getUUID());
         started();
     }
 
@@ -305,6 +344,12 @@ public final class Clients implements UiChannel.Programs {
     public void receive(ServerPlayer p, UiProtocol.Message m) {
         Map<String, Sent> sent = clients.get(p.getUUID());
         if (sent == null) return;
+        if (m.type().equals(UiProtocol.MEDIA_GET)) {
+            // For a program's sake, never for a client that runs none.
+            List<FileAccess.Who> all = listeners(p);
+            if (all.size() > 1) media.ask(p, all, m);
+            return;
+        }
         if (m.type().equals(UiProtocol.PROGRAM_RESULT)) {
             Run r = runs.get((long) m.number("id", -1));
             if (r == null || !r.player().equals(p.getUUID())) return;
@@ -369,7 +414,7 @@ public final class Clients implements UiChannel.Programs {
     // ---- once ----------------------------------------------------------------------------------------------------------
 
     /** Runs {@code code} once on this player's client: {@code {value}} or {@code {error}}, within {@link #RUN_S} seconds. */
-    CompletableFuture<JsonObject> run(ServerPlayer p, String code) throws RpcException {
+    CompletableFuture<JsonObject> run(ServerPlayer p, Creator maker, String code) throws RpcException {
         if (!ua.zentix.almighty.GmConfig.CLIENTS_ENABLED.get()) throw new RpcException(403, "policy", "Not run: " + OFF);
         String name = Mc.name(p.getGameProfile());
         if (!clients.containsKey(p.getUUID())) return CompletableFuture.completedFuture(error(name + " plays without the client part (Almighty is not installed on their client, or is older), so nothing runs there"));
@@ -378,7 +423,7 @@ public final class Clients implements UiChannel.Programs {
         }
         long id = ++ids;
         CompletableFuture<JsonObject> answer = new CompletableFuture<>();
-        runs.put(id, new Run(p.getUUID(), answer));
+        runs.put(id, new Run(p.getUUID(), maker, answer));
         if (!UiChannel.send(p, Wire.run(id, code))) answer.complete(error(name + "'s client cannot be reached"));
         return answer.completeOnTimeout(error("no answer from " + name + "'s client in " + RUN_S + " s"), RUN_S, java.util.concurrent.TimeUnit.SECONDS)
                 .whenComplete((v, e) -> {

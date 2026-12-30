@@ -52,6 +52,7 @@ import ua.zentix.almighty.web.platform.RenderService;
 import ua.zentix.almighty.web.platform.ResourceService;
 import ua.zentix.almighty.web.model.ModelRenderService;
 import ua.zentix.almighty.web.render.Base;
+import ua.zentix.almighty.web.render.Drawer;
 import ua.zentix.almighty.web.render.GuiItemDepths;
 import ua.zentix.almighty.web.render.PageGuard;
 import ua.zentix.almighty.web.resource.async.image.ImageAsyncHandler;
@@ -156,6 +157,23 @@ public final class Pages {
         AbstractAsyncHandler.clearAllAndBumpGeneration();
         CSS.clearCompiledStylesheets();
         Selector.clearCompiledCache();
+    }
+
+    /** A file under {@code media/} is another now: styles name it by its address, which they keep; an {@code <img>} looks by itself. */
+    public static void mediaChanged() {
+        for (Page p : LIVE) {
+            if (p.document() == null) continue;
+            for (Element e : p.document().getElements()) {
+                forget(e);
+                e.getRenderChildren().forEach(Pages::forget);
+            }
+            p.document().markDirty(Drawer.REPAINT);
+        }
+    }
+
+    private static void forget(Element e) {
+        e.getRenderer().background.clear();
+        e.getRenderer().maskLayers.clear();
     }
 
     // ---- places

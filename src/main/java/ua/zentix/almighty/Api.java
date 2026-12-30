@@ -42,6 +42,8 @@ public final class Api {
      * Every tool's {@code wait} in tools.json says this maximum ({@code WaitTest}).
      */
     static final int MAX_WAIT = 50;
+    /** Web addresses one pack's files are read from: each may keep the call waiting 20 s. */
+    static final int MAX_URLS = 16;
     /** The longest a {@code gm.sync} block may hold the server thread, ms (an owner's own; below: script_ms_below_owner). */
     static final int MAX_SYNC_MS = 1_000;
 
@@ -692,9 +694,20 @@ public final class Api {
                         throw RpcException.badRequest("zip_base64: not base64");
                     }
                 } else {
-                    if (!a.raw().get("files").isJsonObject()) throw RpcException.badRequest("files: an object of path → text or {base64}");
+                    if (!a.raw().get("files").isJsonObject()) throw RpcException.badRequest("files: an object of path → text, {url}, {file} or {base64}");
                     boolean keep = a.bool("keep", false);
-                    var entries = ua.zentix.almighty.packs.Packs.entries(a.raw().getAsJsonObject("files"), keep);
+                    int[] urls = {0};
+                    // One picture under many names is read once.
+                    java.util.Map<String, byte[]> read = new java.util.HashMap<>();
+                    var entries = ua.zentix.almighty.packs.Packs.entries(a.raw().getAsJsonObject("files"), keep, (what, o) -> {
+                        if (o.has("url") && ++urls[0] > MAX_URLS) {
+                            throw RpcException.badRequest("files: one call reads at most " + MAX_URLS + " web addresses: write the others under media/ first and name them {file: \"media/<name>\"}");
+                        }
+                        String file = o.size() == 1 ? ua.zentix.almighty.platform.JsonFields.string(o, "file") : null;
+                        if (file == null) return gm.media().given(a, what, o).bytes();
+                        if (!read.containsKey(file)) read.put(file, gm.fileTree().bytes(file, gm.asker().of(a)));
+                        return read.get(file);
+                    });
                     if (keep) into = entries;
                     zip = ua.zentix.almighty.packs.Packs.zip(entries);
                 }

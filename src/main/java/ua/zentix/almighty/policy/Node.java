@@ -23,7 +23,7 @@ public enum Node {
     // #618: powers the GM host enforces, not bridge methods (Gate.powers: computed per mind like every right, sent to
     // the host as the mind's powers). A mind lends them to everyone it serves; drop takes them away.
     WORKSPACE("workspace", "run the full Claude Code toolset (shell, files, subagents) inside a box holding only the mind's own workspace"),
-    WEB("web", "reach the web from the harness (WebSearch, WebFetch, curl) from the server owner's IP: outside actions are audited, not undone"),
+    WEB("web", "reach the web from the harness (WebSearch, WebFetch, curl) or have the server read a web address, from the server owner's IP: outside actions are audited, not undone"),
     SPEAK_REPLY("speak.reply", "answer players privately"),
     SPEAK_ALL("speak.all", "speak to everyone, titles"),
     BUILD("build", "build and undo own builds"),

@@ -23,6 +23,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -125,7 +126,7 @@ class ProfileTest {
             Files.createDirectories(owner);
             Files.writeString(owner.resolve("rp.toml"), template("rp").replaceFirst("description = \"[^\"]*\"", "description = \"Mine\""));
             Files.writeString(owner.resolve("broken.toml"), "version = 2\n");
-            Map<String, Profiles.Profile> all = Profiles.withOwnerCopies(data, owner, errors);
+            Map<String, Profiles.Profile> all = Profiles.withOwnerCopies(data, owner, errors, () -> {});
             assertEquals("Mine", all.get("rp").description());
             assertEquals("config", all.get("rp").source());
             assertFalse(all.containsKey("broken"));
@@ -145,6 +146,40 @@ class ProfileTest {
             loaded.refresh(rm, Profiles.Loaded.REREAD_MS + 1);
             assertEquals("rp", loaded.active().name());
             assertEquals("Mine", loaded.active().description());
+            // Nothing changed: the same object, or the rights table would be made anew at every look.
+            Profiles.Loaded kept = new Profiles.Loaded(owner, server, world);
+            kept.refresh(rm, 10_000);
+            Profiles.Profile same = kept.active();
+            kept.refresh(rm, 20_000);
+            assertSame(same, kept.active());
+            assertTrue(kept.errors().stream().anyMatch(s -> s.contains("broken")), "a broken copy is still told of: " + kept.errors());
+            Files.writeString(owner.resolve("rp.toml"), template("rp").replaceFirst("description = \"[^\"]*\"", "description = \"Edited\""));
+            kept.refresh(rm, 30_000);
+            assertEquals("Edited", kept.active().description(), "a hand edit is read");
+            kept.refresh(rm, 1_000);
+            Files.writeString(owner.resolve("rp.toml"), template("rp").replaceFirst("description = \"[^\"]*\"", "description = \"Mine\""));
+            kept.refresh(rm, 7_000);
+            assertEquals("Mine", kept.active().description(), "also after the clock went back");
+            // A copy that cannot be read (here: no UTF-8) gives nothing of the template's, and is tried again though it does not change.
+            Path copy = owner.resolve("rp.toml");
+            byte[] good = Files.readAllBytes(copy), bad = good.clone();
+            bad[bad.length - 1] = (byte) 0xff;
+            var time = java.nio.file.attribute.FileTime.fromMillis(1_000_000);
+            Files.write(copy, bad);
+            Files.setLastModifiedTime(copy, time);
+            kept.refresh(rm, 20_000);
+            assertEquals("locked", kept.active().name());
+            Files.write(copy, good);
+            Files.setLastModifiedTime(copy, time);
+            kept.refresh(rm, 30_000);
+            assertEquals("Mine", kept.active().description());
+            Files.writeString(copy, "version = 2\n");
+            kept.refresh(rm, 40_000);
+            assertEquals("locked", kept.active().name(), "a broken copy never opens the template under it");
+            Files.delete(copy);
+            kept.refresh(rm, 50_000);
+            assertEquals(data.containsKey("rp") ? "rp" : "locked", kept.active().name(), "without a copy the template holds");
+            Files.write(copy, good);
             Files.writeString(world, "profile = \"nope\"\n");
             loaded.refresh(rm, 3 * Profiles.Loaded.REREAD_MS);
             assertEquals("locked", loaded.active().name(), "an unknown choice locks to the owner");

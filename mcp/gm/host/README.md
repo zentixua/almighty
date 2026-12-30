@@ -84,9 +84,10 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   `host.stopped` retried until the mod accepts it; after a host restart an unread stop is handed over again. When
   Claude Code does not answer the interrupt or `stopTask` within 5 s, the host ends the process (its tasks end with
   it) and the resumed session reads the stop line. A mind that never ran is confirmed at once.
-- **Reports.** `host.report {mind, tasks, spend_usd}` after every change of the live background task set and after
-  every turn (`spend_usd`: what that turn added, from the session's running cost total; spend the mod has not
-  accepted yet is sent again with the next report).
+- **Reports.** `host.report {mind, tasks, spend_usd, busy}` when a mind starts to work and when it rests, after every
+  change of its live background tasks, and after a turn it works on from (`spend_usd`: what was spent since the last
+  report, from the session's running cost total). One report waits at a time; one the mod could not take is sent
+  again, with what is true by then.
 - **Leftovers.** A host that was killed cannot end its minds' processes, and Claude Code finishes what it holds
   after its input closes. Before it resumes anything, a host ends every process still working in one of its minds'
   directories (`state_dir/minds/`, `leftovers.ts`), so a resumed session never acts beside the one it continues. Under

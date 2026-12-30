@@ -655,25 +655,68 @@ public final class Minds {
     }
 
     /**
-     * The person's companion {@code companion-<name>}, opened the first time the owner's default route hands it a line
+     * The name of this person's companion: of the live one the route opened for them, whatever they were called then;
+     * else {@code companion-<name>}, or, while that is somebody else's (a renamed player's, or two names that read alike),
+     * {@code companion-<uuid>}.
+     */
+    public String companionOf(UUID person, String name) {
+        synchronized (lock) {
+            for (Mind m : live.values()) if (ROUTE.equals(m.opener) && person.equals(m.person)) return m.name;
+            String mind = companionName(name);
+            Mind m = live.get(mind);
+            return m == null || !ROUTE.equals(m.opener) ? mind : "companion-" + person;
+        }
+    }
+
+    /**
+     * Which mind of its name a live mind is, or null when none is live: what a file keeps beside the name ({@code
+     * FileAccess.Name}). A person's companion is the same one for as long as they are the same person, on every map; any
+     * other mind ends when it closes, and one opened under its name later is another.
+     */
+    public String identity(String name) {
+        return identity(name, n -> null);
+    }
+
+    /** As above; a companion that is not open is known by its person, whom {@code person} finds by name. */
+    public String identity(String name, java.util.function.Function<String, UUID> person) {
+        if (name == null) return null;
+        synchronized (lock) {
+            Mind m = live.get(name);
+            if (m != null) return ROUTE.equals(m.opener) && m.person != null ? m.person.toString() : name + "@" + m.opened;
+        }
+        UUID whose = name.startsWith("companion-") ? person.apply(name.substring("companion-".length())) : null;
+        return whose == null ? null : whose.toString();
+    }
+
+    /**
+     * The person's companion ({@link #companionOf}), opened the first time the owner's default route hands it a line
      * (a rule's deliver, {@code rules/RuleActions}; its rights: the host agent's floor; its root serves the person, so
      * their {@code /gm stop} stops its work; the owner's per-person budget on that root). Refused (the reason the
      * person is told): the name held by a mind the route did not open, or no room ({@code max_live}). Server thread.
      */
     public String companion(UUID person, String name) throws RpcException {
-        String mind = companionName(name);
+        String mind = companionOf(person, name);
+        String root = "mind:" + mind;
+        boolean open, renamed = false;
         synchronized (lock) {
             // Only the route's own companion takes the person's lines (the name is reserved for it: MindMethods).
             Mind m = live.get(mind);
-            if (m != null) {
-                if (ROUTE.equals(m.opener)) return mind;
-                throw RpcException.conflict(mind + " is not the route's companion");
+            open = m != null;
+            if (open && !ROUTE.equals(m.opener)) throw RpcException.conflict(mind + " is not the route's companion");
+            if (open && !name.equals(m.personName)) {
+                renamed = true;
+                m.personName = name;
             }
         }
+        if (renamed) {
+            // The same person under a new name: their companion learns it.
+            set(mind, new Change(companionBrief(name, role.get()), null, null, null, null, null, null, null));
+            scopes.serve(root, person, name);
+        }
+        if (open) return mind;
         // Its owner is the person it serves: its own turns act as them, never above (P1).
         open(new Opening(mind, ROUTE, person, name, null, List.of(), Set.of(), companionBrief(name, role.get()), null, null, 0, 0,
                 false, 60, null));
-        String root = "mind:" + mind;
         scopes.serve(root, person, name);
         double budget = personBudget.get();
         if (budget > 0) scopes.budget(root, budget);
@@ -946,6 +989,14 @@ public final class Minds {
         synchronized (lock) {
             Mind m = live.containsKey(mind) ? live.get(mind) : closed.get(mind);
             return m == null ? null : m.opener;
+        }
+    }
+
+    /** The person a mind was opened for (its owner), or null: nobody, or no such mind. */
+    public UUID person(String mind) {
+        synchronized (lock) {
+            Mind m = live.containsKey(mind) ? live.get(mind) : closed.get(mind);
+            return m == null ? null : m.person;
         }
     }
 

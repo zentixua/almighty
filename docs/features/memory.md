@@ -35,6 +35,21 @@ agent, `owner` or `all`), another mind included. For anyone else it does not exi
 searches. Only readers who are also its writers change it. An earlier version keeps the readers it had: only they see it
 in the file's history and put it back, also after the file was opened to others.
 
+A name in a file means whoever had it when the file was written, and stays theirs:
+
+- **A player** is known by their account. A renamed player keeps what is about them, and whoever takes the old name
+  neither reads nor erases it. This needs a server that [verifies players](../admin/permissions.md#verified-players).
+  Where nobody is verified, a player's name is all the server has, so the name decides.
+- **A mind** is that one mind until it closes. A mind opened later under its name does not get its private files. A
+  player's companion is tied to the player, so it keeps its files when it closes, and on every map. What must outlive
+  another mind should also name a player or `owner` among its readers.
+- **A name nobody has yet** goes to whoever gets it first; the next write to the file settles who that is.
+
+### Whose words a file holds
+
+Each file records for whom its text was last written, with their role at the time, and the game master is shown it
+whenever it reads the file: a skill saved for a guest still says so when the owner asks to run it.
+
 ### What a player can do about their own
 
 A player may ask the game master what it keeps about them and have it read to them, and may have it erased. Erasing

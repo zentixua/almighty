@@ -66,6 +66,12 @@ public final class RuleActions implements Guard {
                 ua.zentix.almighty.feed.GmMessages.language(p), rule, c.describe()));
     }
 
+    /** {@code mind/companion-<p>} of the person's own name is their own companion, by whom they are ({@code Minds#companionOf}). */
+    @Override
+    public String taker(String mind, UUID person, String name) {
+        return mind.equals(ua.zentix.almighty.mind.Minds.companionName(name)) ? gm.minds().companionOf(person, name) : mind;
+    }
+
     /**
      * C4: a claimed line goes to the mind as the person's own line (origin human, their ticket held while the mind may
      * act for them); the owner's default route opens the person's companion the first time ({@code Minds#companion}).
@@ -78,8 +84,9 @@ public final class RuleActions implements Guard {
             if (!hostPresent()) {
                 throw RpcException.unavailable("No game master host is connected to take the line").detail(NOBODY, new com.google.gson.JsonPrimitive("host"));
             }
-            if (!gm.minds().isLive(mind)) {
-                if (!mind.equals(ua.zentix.almighty.mind.Minds.companionName(line.name()))) throw RpcException.notFound("No live mind " + mind);
+            boolean theirs = mind.equals(gm.minds().companionOf(line.person(), line.name()));
+            if (!theirs && !gm.minds().isLive(mind)) throw RpcException.notFound("No live mind " + mind);
+            if (theirs) {
                 try {
                     gm.minds().companion(line.person(), line.name());
                 } catch (RpcException e) {
@@ -155,9 +162,7 @@ public final class RuleActions implements Guard {
         if (ua.zentix.almighty.documents.FileTree.table(clean) || clean.startsWith("notes/") || clean.startsWith("catalog")) {
             throw new RpcException(403, "policy", "A rule writes the game masters' files, not " + clean + " (the owner's tables, the manual, the catalog)");
         }
-        boolean owner = owner(c);
-        ua.zentix.almighty.documents.FileAccess.Who who = owner && c.agent() == null ? ua.zentix.almighty.documents.FileAccess.Who.SERVER
-                : new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent(), c.name(), owner);
+        ua.zentix.almighty.documents.FileAccess.Who who = gm.who(c, owner(c));
         String full = text;
         String base = null;
         if (mode.equals("append")) {
@@ -211,7 +216,7 @@ public final class RuleActions implements Guard {
             case "file" -> {
                 ua.zentix.almighty.documents.FileAccess.Meta meta = event.get("meta") instanceof JsonObject m
                         ? ua.zentix.almighty.documents.FileAccess.Meta.parse(m.toString()) : null;
-                yield gm.fileTree().mayRead(new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent(), c.name(), false), stream.substring(5), meta);
+                yield gm.fileTree().mayRead(gm.who(c, false), stream.substring(5), meta);
             }
             default -> true;
         };

@@ -42,6 +42,14 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Hardens the game master's files: an earlier version keeps the readers it had, only the person a file is about or the
   owner changes whom it is about, and a mind told to leave a folder alone gets no news of it
   ([Private files](../features/memory.md#private-files)).
+- A name in the game master's files means whoever had it when the file was written: a player who changes their name keeps
+  what is about them, and a mind opened later under another's name does not get its private files. A companion keeps its
+  files for as long as it serves the same player, on every map ([Private files](../features/memory.md#private-files)).
+- The game master sees for whom a skill, a note or any other file was last written, and what role they had
+  ([Whose words a file holds](../features/memory.md#whose-words-a-file-holds)).
+- A companion belongs to one player: two players whose names read alike no longer share one, and a player who changes
+  their name keeps theirs. A helper mind's brief and settings are changed only for the player it works for, or by someone
+  with rights over others' work.
 - "Forget everything about me" also finds files that were removed but not erased. If files of an older version still lie
   in the world's folder, the server log names it at start and the game master says so instead of "no such file"; what to
   do with several maps is in [Before you update](../install/updating.md#before-you-update).

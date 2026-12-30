@@ -4,10 +4,12 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import ua.zentix.almighty.policy.Identity;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 /**
  * Who may read, write and purge one file of the game masters' tree ({@link FileTree}): its metadata and the decision.
@@ -15,12 +17,16 @@ import java.util.Locale;
  * <p>Metadata per file: {@code readers} and {@code writers} (names of people and minds, an agent's name, {@code all},
  * {@code owner}; {@code mind:<name>} and {@code agent:<name>} name one exactly), {@code subject} (the person the file is
  * about), {@code created_by} (the writer's principal, {@code Caller.principal()}), {@code created} and, for a file of
- * the server's, {@code world} (the world its text was last written in, {@link FileTree}). Unset lists are
+ * the server's, {@code world} (the world its text was last written in, {@link FileTree}); {@code written_for} (on whose
+ * request that text was written, with their role then). Unset lists are
  * the default: every game master mind and agent reads and writes, people only through {@code subject}. A set list
  * holds: someone outside {@code readers} cannot read the file, a mind included; its creator keeps both (a mind that
  * hides a secret from others still reads its own). Writing needs reading (a write is compare-and-set against what
  * was read). The subject and the owner may purge. A call made for a person ({@code for}) reads and writes what that
  * person may as well as what the calling mind may: the person's name in a list lets the mind serving them in.
+ *
+ * <p>A name says who is meant only while nobody else can take it, so a name is stored with whom it stood for when it was
+ * written, and that is what is compared ({@link Name}, the one rule for all of the metadata).
  *
  * <p>Why our own: no library decides file access for named game identities; POSIX ACLs are per OS user, not per mind.
  */
@@ -40,45 +46,155 @@ public final class FileAccess {
      * player the call is for (its ticket), null when none; {@code owner}: that person, or the console, is an owner.
      * {@code personId}: that person's UUID (null: none); {@code own}: the call is the person's own act (their click on
      * a button, run as them), not a mind serving their words: only such a call writes the person's consent (a grant,
-     * {@code policy/Grants}; "words never grant rights").
+     * {@code policy/Grants}; "words never grant rights"). {@code mindId}: which mind of its name it is ({@code
+     * Minds#identity}); {@code acting}: whom the call acts for, with their role now, in words ({@code Gate#as}).
      */
-    public record Who(boolean server, String mind, String agent, String person, boolean owner, java.util.UUID personId, boolean own) {
-        public static final Who SERVER = new Who(true, null, null, null, true);
+    public record Who(boolean server, String mind, String agent, String person, boolean owner, UUID personId, boolean own,
+                      String mindId, String acting) {
+        public static final Who SERVER = new Who(true, null, null, null, true, null, false, null, "the server's owner");
 
         public Who(boolean server, String mind, String agent, String person, boolean owner) {
             this(server, mind, agent, person, owner, null, false);
+        }
+
+        public Who(boolean server, String mind, String agent, String person, boolean owner, UUID personId, boolean own) {
+            this(server, mind, agent, person, owner, personId, own, null, null);
         }
 
         /** {@code mind:<name>}, {@code agent:<name>}, or {@code server}: who a file records as its creator. */
         public String principal() {
             return server ? "server" : mind != null ? "mind:" + mind : "agent:" + agent;
         }
+    }
 
-        boolean is(String name) {
+    /** Whom the server knows by a name now ({@code GmServer}). */
+    public interface Known {
+        Known NOBODY = new Known() {};
+
+        /** Which mind has the name ({@code Minds#identity}), or null when none has. */
+        default String mind(String name) {
+            return null;
+        }
+
+        /** The player last seen under the name, or null for a name the server has not met. */
+        default UUID person(String name) {
+            return null;
+        }
+    }
+
+    /**
+     * One name in a file's metadata and whom it stood for when it was written: {@code mind} (which mind of that name,
+     * {@code Minds#identity}), {@code person} (a player's UUID). Those are compared; the name is for reading, so a later
+     * mind or player of the name is somebody else, and a renamed player is still themself. Bound to neither, the name
+     * itself is compared: an agent (the owner names those), a mind or player still to come, and a player whose UUID proves
+     * nothing ({@link #proven}).
+     */
+    public record Name(String name, String mind, UUID person) {
+        Name(String name) {
+            this(name, null, null);
+        }
+
+        /** {@code name} as {@code known} knows it now; {@code asked}: who writes it, who knows themself best. */
+        static Name of(String name, Known known, Who asked) {
+            if (name.equals(ALL) || name.equals(OWNER) || name.startsWith("agent:")) return new Name(name);
+            boolean mindOnly = name.startsWith("mind:");
+            String mind = known.mind(mindOnly ? name.substring(5) : name);
+            return mindOnly ? new Name(name, mind, null) : new Name(name, mind, personOf(name, known, asked));
+        }
+
+        /** The same for a name that can only be a player's (a subject). */
+        static Name person(String name, Known known, Who asked) {
+            return new Name(name, null, personOf(name, known, asked));
+        }
+
+        private static UUID personOf(String name, Known known, Who asked) {
+            return proven(name.equalsIgnoreCase(asked.person) ? asked.personId : known.person(name));
+        }
+
+        /**
+         * A player's UUID where it says more than their name: null on a server that verifies nobody and for a UUID made
+         * from the name (version 3). There a name is all there is, and "forget me" must go on working by it.
+         */
+        private static UUID proven(UUID id) {
+            return id != null && id.version() != 3 && Identity.verified(id) ? id : null;
+        }
+
+        private boolean bound() {
+            return mind != null || person != null;
+        }
+
+        /** Bound to whom {@code known} knows by it now, unless it is bound already. */
+        Name bind(Known known, Who asked) {
+            return bound() ? this : of(name, known, asked);
+        }
+
+        boolean is(Who who) {
             if (name.equals(ALL)) return true;
-            if (name.equals(OWNER)) return owner;
-            if (name.startsWith("mind:")) return mind != null && mind.equalsIgnoreCase(name.substring(5));
-            if (name.startsWith("agent:")) return mind == null && agent != null && agent.equalsIgnoreCase(name.substring(6));
-            return mind != null && mind.equalsIgnoreCase(name) || mind == null && agent != null && agent.equalsIgnoreCase(name)
-                    || person != null && person.equalsIgnoreCase(name);
+            if (name.equals(OWNER)) return who.owner;
+            if (name.startsWith("mind:")) return isMind(who, name.substring(5));
+            if (name.startsWith("agent:")) return isAgent(who, name.substring(6));
+            return isMind(who, name) || isAgent(who, name) || isPerson(who);
+        }
+
+        private boolean isMind(Who who, String named) {
+            return who.mind != null && (bound() ? mind != null && mind.equals(who.mindId) : who.mind.equalsIgnoreCase(named));
+        }
+
+        private static boolean isAgent(Who who, String named) {
+            return who.mind == null && who.agent != null && who.agent.equalsIgnoreCase(named);
+        }
+
+        boolean isPerson(Who who) {
+            return who.person != null && (bound() ? person != null && person.equals(proven(who.personId)) : who.person.equalsIgnoreCase(name));
+        }
+
+        /** Whether both name one player: by whom they are bound to, by name while either is bound to nobody. Null: nobody. */
+        static boolean samePerson(Name a, Name b) {
+            if (a == null || b == null) return a == b;
+            return a.person != null && b.person != null ? a.person.equals(b.person) : a.name.equalsIgnoreCase(b.name);
+        }
+
+        JsonObject id() {
+            JsonObject o = new JsonObject();
+            if (mind != null) o.addProperty("mind", mind);
+            if (person != null) o.addProperty("person", person.toString());
+            return o;
+        }
+
+        static Name parse(String name, JsonElement id) {
+            JsonObject o = id instanceof JsonObject x ? x : new JsonObject();
+            return new Name(name, str(o, "mind"), o.has("person") ? UUID.fromString(str(o, "person")) : null);
         }
     }
 
     /** One file's metadata; {@code readers} or {@code writers} null: the default (every mind and agent). */
-    public record Meta(List<String> readers, List<String> writers, String subject, String createdBy, String created, String world) {
+    public record Meta(List<Name> readers, List<Name> writers, Name subject, Name createdBy, String created, String world, String writtenFor) {
         public Meta {
             readers = readers == null ? null : List.copyOf(readers);
             writers = writers == null ? null : List.copyOf(writers);
         }
 
+        /** As stored: the names as they read, and under {@code ids} whom each stood for. */
         public JsonObject json() {
+            JsonObject o = shown(), ids = new JsonObject();
+            ids(ids, "readers", readers);
+            ids(ids, "writers", writers);
+            if (subject != null && subject.bound()) ids.add("subject", subject.id());
+            if (createdBy != null && createdBy.bound()) ids.add("created_by", createdBy.id());
+            if (!ids.isEmpty()) o.add("ids", ids);
+            return o;
+        }
+
+        /** As a reader is told: names only. */
+        JsonObject shown() {
             JsonObject o = new JsonObject();
             if (readers != null) o.add("readers", array(readers));
             if (writers != null) o.add("writers", array(writers));
-            if (subject != null) o.addProperty("subject", subject);
-            if (createdBy != null) o.addProperty("created_by", createdBy);
+            if (subject != null) o.addProperty("subject", subject.name());
+            if (createdBy != null) o.addProperty("created_by", createdBy.name());
             if (created != null) o.addProperty("created", created);
             if (world != null) o.addProperty("world", world);
+            if (writtenFor != null) o.addProperty("written_for", writtenFor);
             return o;
         }
 
@@ -86,21 +202,32 @@ public final class FileAccess {
             if (text == null || text.isBlank()) return null;
             try {
                 JsonObject o = JsonParser.parseString(text).getAsJsonObject();
-                return new Meta(names(o.get("readers")), names(o.get("writers")), str(o, "subject"), str(o, "created_by"), str(o, "created"), str(o, "world"));
+                JsonObject ids = o.get("ids") instanceof JsonObject i ? i : new JsonObject();
+                return new Meta(names(o, "readers", ids), names(o, "writers", ids), one(o, "subject", ids), one(o, "created_by", ids),
+                        str(o, "created"), str(o, "world"), str(o, "written_for"));
             } catch (RuntimeException e) {
                 // A damaged metadata file hides the file from everyone but the server, never opens it.
-                return new Meta(List.of(), List.of(), null, null, null, null);
+                return new Meta(List.of(), List.of(), null, null, null, null, null);
             }
         }
 
-        public Meta with(List<String> readers, List<String> writers, String subject) {
-            return new Meta(readers != null ? readers : this.readers, writers != null ? writers : this.writers,
-                    subject != null ? (subject.isEmpty() ? null : subject) : this.subject, createdBy, created, world);
+        Meta with(List<Name> readers, List<Name> writers, Name subject) {
+            return new Meta(readers, writers, subject, createdBy, created, world, writtenFor);
         }
 
-        /** The same with the text's world ({@code null}: not known). */
-        public Meta in(String world) {
-            return new Meta(readers, writers, subject, createdBy, created, world);
+        /** The same with what is said of the text itself: the world it was written in and for whom (null: not known). */
+        Meta of(String world, String writtenFor) {
+            return new Meta(readers, writers, subject, createdBy, created, world, writtenFor);
+        }
+
+        /** Each name still bound to nobody bound to whom the server knows by it now; the creator is who it was. */
+        Meta bind(Known known, Who asked) {
+            return with(bound(readers, known, asked), bound(writers, known, asked),
+                    subject == null || subject.bound() ? subject : Name.person(subject.name(), known, asked));
+        }
+
+        private static List<Name> bound(List<Name> names, Known known, Who asked) {
+            return names == null ? null : names.stream().map(n -> n.bind(known, asked)).toList();
         }
 
         /** Whether the file is private: a readers list is set. */
@@ -108,22 +235,33 @@ public final class FileAccess {
             return readers != null;
         }
 
-        private static JsonArray array(List<String> l) {
+        private static JsonArray array(List<Name> l) {
             JsonArray a = new JsonArray();
-            l.forEach(a::add);
+            l.forEach(n -> a.add(n.name()));
             return a;
         }
 
-        private static List<String> names(JsonElement e) {
-            if (e == null || !e.isJsonArray()) return null;
-            List<String> out = new ArrayList<>();
-            e.getAsJsonArray().forEach(x -> out.add(x.getAsString()));
+        private static void ids(JsonObject ids, String field, List<Name> names) {
+            JsonObject o = new JsonObject();
+            if (names != null) for (Name n : names) if (n.bound()) o.add(n.name(), n.id());
+            if (!o.isEmpty()) ids.add(field, o);
+        }
+
+        private static List<Name> names(JsonObject o, String field, JsonObject ids) {
+            if (!(o.get(field) instanceof JsonArray a)) return null;
+            JsonObject of = ids.get(field) instanceof JsonObject i ? i : new JsonObject();
+            List<Name> out = new ArrayList<>();
+            a.forEach(x -> out.add(Name.parse(x.getAsString(), of.get(x.getAsString()))));
             return out;
         }
 
-        private static String str(JsonObject o, String k) {
-            return o.has(k) && o.get(k).isJsonPrimitive() ? o.get(k).getAsString() : null;
+        private static Name one(JsonObject o, String field, JsonObject ids) {
+            return str(o, field) == null ? null : Name.parse(str(o, field), ids.get(field));
         }
+    }
+
+    private static String str(JsonObject o, String k) {
+        return o.has(k) && o.get(k).isJsonPrimitive() ? o.get(k).getAsString() : null;
     }
 
     /**
@@ -162,12 +300,13 @@ public final class FileAccess {
      * Whether {@code who} may write, undo or remove a grant's file ({@code rights/grants/}, {@code policy/Grants}) whose
      * metadata is {@code meta} (null: a new file): the console, an owner, or the grantor themself by their own act
      * ({@link Who#own}); never a mind or agent on its own, nor one serving the grantor's words. A grant's subject is its
-     * grantor.
+     * grantor. By name also: the folder is the name's, and a later holder of it only ends the consent they write over
+     * (what may be read or put back of it is asked of whom it was).
      */
     public static boolean mayWriteGrant(Who who, Meta meta) {
         if (who.server || who.owner) return true;
         if (!who.own || who.person == null) return false;
-        return meta == null || meta.subject == null || meta.subject.equalsIgnoreCase(who.person);
+        return meta == null || meta.subject == null || subject(who, meta) || meta.subject.name().equalsIgnoreCase(who.person);
     }
 
     /** Whether {@code who} may purge it: its subject (the person the call is for) or the owner. */
@@ -180,16 +319,18 @@ public final class FileAccess {
         return mayPurge(who, meta) || meta != null && meta.subject == null && creator(who, meta);
     }
 
-    private static boolean subject(Who who, Meta meta) {
-        return meta != null && meta.subject != null && who.person != null && who.person.equalsIgnoreCase(meta.subject);
+    /** Whether the file is about the person the call is for. */
+    static boolean subject(Who who, Meta meta) {
+        return meta != null && meta.subject != null && meta.subject.isPerson(who);
     }
 
+    /** The creator is a principal ({@link Who#principal}), never a bare name. */
     private static boolean creator(Who who, Meta meta) {
-        return meta.createdBy != null && meta.createdBy.equalsIgnoreCase(who.principal());
+        return meta.createdBy != null && meta.createdBy.name().contains(":") && meta.createdBy.is(who);
     }
 
-    private static boolean any(Who who, List<String> names) {
-        for (String n : names) if (who.is(n)) return true;
+    private static boolean any(Who who, List<Name> names) {
+        for (Name n : names) if (n.is(who)) return true;
         return false;
     }
 }

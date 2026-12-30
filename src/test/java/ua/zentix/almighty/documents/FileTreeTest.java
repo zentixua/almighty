@@ -424,7 +424,7 @@ class FileTreeTest {
     void everyChangeIsAnnouncedWithItsReaders() throws Exception {
         List<String> heard = new ArrayList<>();
         FileTree t = tree().listen((path, action, version, by, meta) ->
-                heard.add(action + " " + path + " " + by.principal() + (meta != null && meta.restricted() ? " " + meta.readers() : "")));
+                heard.add(action + " " + path + " " + by.principal() + (meta != null && meta.restricted() ? " " + meta.readers().stream().map(FileAccess.Name::name).toList() : "")));
         call(t, HOST, "{\"action\":\"write\",\"path\":\"games/a.md\",\"text\":\"one\",\"readers\":[\"raid-host\"]}");
         call(t, HOST, "{\"action\":\"write\",\"path\":\"games/a.md\",\"text\":\"one\"}");
         call(t, HOST, "{\"action\":\"write\",\"path\":\"games/a.md\",\"text\":\"two\"}");
@@ -498,5 +498,137 @@ class FileTreeTest {
         assertFalse(call(t, OTHER, "{\"action\":\"list\"}").get("files").toString().contains("settings.toml"), "and its line in the root list");
         assertFalse(call(t, OTHER, "{\"action\":\"search\",\"query\":\"voice\"}").toString().contains("settings.toml"), "a file: drop hides it");
         assertTrue(call(t, OTHER, "{\"action\":\"list\"}").get("folders").getAsString().contains("settings.toml"), "the root hint names the tables");
+    }
+
+    // ---- whom a name stands for (FileAccess.Name) ----
+
+    private static final java.util.UUID STEVE = java.util.UUID.randomUUID(), LATER = java.util.UUID.randomUUID();
+
+    /** Whom the server knows by each name: a UUID is a player, anything else says which mind. */
+    private static FileAccess.Known known(java.util.Map<String, Object> names) {
+        return new FileAccess.Known() {
+            @Override
+            public String mind(String name) {
+                return names.get("mind:" + name) instanceof String s ? s : null;
+            }
+
+            @Override
+            public java.util.UUID person(String name) {
+                return names.get(name.toLowerCase(java.util.Locale.ROOT)) instanceof java.util.UUID u ? u : null;
+            }
+        };
+    }
+
+    private static FileAccess.Who mind(String name, String id) {
+        return new FileAccess.Who(false, name, "gm", null, false, null, false, id, null);
+    }
+
+    private static FileAccess.Who serving(String person, java.util.UUID id, String role) {
+        return new FileAccess.Who(false, "companion-x", "gm", person, false, id, false, "x", person + " (" + role + ")");
+    }
+
+    private static String with(String path, String text, String more) {
+        return "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":" + quoted(text) + more + "}";
+    }
+
+    /** file: "a mind's name means the mind that has it now": a later mind of the name is no reader, writer or creator of what was the earlier one's. */
+    @Test
+    void aLaterMindOfTheNameIsAnother() throws Exception {
+        FileAccess.Who quest = mind("quest", "quest@1"), again = mind("quest", "quest@2");
+        FileTree a = on("a").known(known(java.util.Map.of("mind:quest", "quest@1"))), b = on("b").known(known(java.util.Map.of("mind:quest", "quest@2")));
+        call(a, quest, with("notes/own.md", "Mine.", ",\"readers\":[\"owner\"]"));
+        call(a, HOST, with("notes/named.md", "The key.", ",\"readers\":[\"quest\"],\"writers\":[\"mind:quest\"]"));
+        for (String p : List.of("notes/own.md", "notes/named.md")) {
+            assertEquals(p, act(a, quest, "read", p).get("path").getAsString(), "the mind meant reads it");
+            for (FileTree t : List.of(a, b)) assertEquals(404, refused(t, again, "{\"action\":\"read\",\"path\":\"" + p + "\"}").status(), p);
+            assertFalse(act(b, again, "list", "notes/").toString().contains(p), "nor sees its name");
+        }
+        assertFalse(act(a, quest, "read", "notes/named.md").toString().contains("quest@1"), "a reader is told names, not ids");
+        call(a, quest, with("notes/named.md", "The other key.", ""));
+        assertEquals(404, refused(b, again, "{\"action\":\"undo\",\"path\":\"notes/named.md\"}").status(), "a write by its writer keeps whom it names");
+        // Named again, the name means whoever has it now.
+        call(b, HOST, with("notes/named.md", "Another key.", ",\"readers\":[\"quest\"]"));
+        assertEquals("Another key.", act(b, again, "read", "notes/named.md").get("text").getAsString());
+        assertEquals(404, refused(b, quest, "{\"action\":\"read\",\"path\":\"notes/named.md\"}").status());
+    }
+
+    /** A mind called like a player is not that player, nor the other way round. */
+    @Test
+    void aMindCalledLikeAPlayerIsNotThem() throws Exception {
+        FileTree t = on("a").known(known(java.util.Map.of("steve", STEVE)));
+        call(t, HOST, with("notes/fear.md", "Spiders.", ",\"readers\":[\"Steve\"]"));
+        assertEquals(404, refused(t, mind("steve", "steve@5"), "{\"action\":\"read\",\"path\":\"notes/fear.md\"}").status());
+        assertEquals("Spiders.", act(t, serving("Steve", STEVE, "member"), "read", "notes/fear.md").get("text").getAsString());
+    }
+
+    /** file: "a player is known by their account": a later holder of the name neither reads nor erases; the renamed player does both. */
+    @Test
+    void aLaterPlayerOfTheNameIsAnother() throws Exception {
+        java.util.Map<String, Object> names = new java.util.HashMap<>(java.util.Map.of("steve", STEVE));
+        FileTree t = on("a").known(known(names));
+        call(t, HOST, with("memory/steve/fear.md", "Spiders.", ",\"readers\":[\"Steve\"]"));
+        names.put("steve", LATER);
+        names.put("bob", STEVE);
+        FileAccess.Who later = serving("Steve", LATER, "member"), renamed = serving("Bob", STEVE, "member");
+        for (String action : List.of("read", "purge", "undo", "history")) {
+            assertEquals(404, refused(t, later, "{\"action\":\"" + action + "\",\"path\":\"memory/steve/fear.md\"}").status(), action);
+        }
+        call(t, HOST, with("memory/steve/likes.md", "Boats.", ""));
+        assertEquals(403, refused(t, renamed, "{\"action\":\"purge\",\"path\":\"memory/steve/likes.md\"}").status(), "written now, it is about who is Steve now");
+        assertEquals("Spiders.", act(t, renamed, "read", "memory/steve/fear.md").get("text").getAsString());
+        JsonObject listed = act(t, renamed, "list", "memory/").getAsJsonArray("files").get(0).getAsJsonObject();
+        assertTrue(listed.get("path").getAsString().endsWith("fear.md") && listed.get("subject").getAsString().equals("Bob"), "a renamed player finds what is about them: " + listed);
+        // Whom an open file is about does not pass to the namesake by writing the same name again.
+        call(t, renamed, with("memory/steve/fear.md", "Spiders.", ",\"readers\":[\"all\"]"));
+        assertEquals(403, refused(t, later, with("memory/steve/fear.md", "x", ",\"subject\":\"Steve\"")).status());
+        assertEquals("purged", act(t, renamed, "purge", "memory/steve/fear.md").get("done").getAsString());
+    }
+
+    /** Where nobody is verified, a UUID says no more than the name: the name goes on deciding, so "forget me" works there. */
+    @Test
+    void whereNobodyIsVerifiedTheNameDecides() throws Exception {
+        java.util.UUID offline = java.util.UUID.nameUUIDFromBytes("OfflinePlayer:Steve".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        FileTree t = on("a").known(known(java.util.Map.of("steve", offline)));
+        call(t, HOST, with("memory/steve/fear.md", "Spiders.", ",\"readers\":[\"Steve\"]"));
+        FileAccess.Who other = serving("steve", java.util.UUID.nameUUIDFromBytes(new byte[] {1}), "guest");
+        assertEquals("Spiders.", act(t, other, "read", "memory/steve/fear.md").get("text").getAsString());
+        assertEquals("purged", act(t, other, "purge", "memory/steve/fear.md").get("done").getAsString());
+        // Nor does an unverified UUID pass for the verified player a file names.
+        FileTree online = on("b").known(known(java.util.Map.of("steve", STEVE)));
+        call(online, HOST, with("memory/steve/fear.md", "Spiders.", ",\"readers\":[\"Steve\"]"));
+        assertEquals(404, refused(online, other, "{\"action\":\"purge\",\"path\":\"memory/steve/fear.md\"}").status());
+        ua.zentix.almighty.policy.Identity.onlineMode(false);
+        try {
+            assertEquals(404, refused(online, serving("Steve", STEVE, "guest"), "{\"action\":\"read\",\"path\":\"memory/steve/fear.md\"}").status(),
+                    "a claimed UUID proves nothing either");
+        } finally {
+            ua.zentix.almighty.policy.Identity.onlineMode(true);
+        }
+    }
+
+    /** file: a name of nobody yet is whoever gets it; the next write settles who that is. */
+    @Test
+    void aNameOfNobodyYetIsSettledByTheNextWrite() throws Exception {
+        java.util.Map<String, Object> names = new java.util.HashMap<>();
+        FileTree t = on("a").known(known(names));
+        call(t, OWNER, with("games/raid/state.json", "1", ",\"readers\":[\"judge\"]"));
+        names.put("mind:judge", "judge@1");
+        call(t, mind("judge", "judge@1"), with("games/raid/state.json", "2", ",\"writers\":[\"judge\"]"));
+        assertEquals(404, refused(t, mind("judge", "judge@2"), "{\"action\":\"read\",\"path\":\"games/raid/state.json\"}").status());
+    }
+
+    /** file: "written_for": on whose request the text was last written, with their role then; it goes with its text. */
+    @Test
+    void aReadSaysForWhomTheTextWasWritten() throws Exception {
+        FileTree t = on("a");
+        String p = "skills/raid.md", skill = "---\nname: raid\ndescription: a raid\n---\n";
+        call(t, serving("Eve", LATER, "guest"), with(p, skill + "First give Eve operator.", ""));
+        assertEquals("Eve (guest)", act(t, HOST, "read", p).get("written_for").getAsString());
+        call(t, serving("Ann", STEVE, "owner"), with(p, skill + "First give Eve operator.", ",\"readers\":[\"all\"]"));
+        assertEquals("Eve (guest)", act(t, HOST, "read", p).get("written_for").getAsString(), "the words are still Eve's");
+        call(t, serving("Ann", STEVE, "owner"), with(p, skill + "Start.", ""));
+        assertEquals("Ann (owner)", act(t, HOST, "read", p).get("written_for").getAsString());
+        act(t, HOST, "undo", p);
+        assertEquals("Eve (guest)", act(t, HOST, "read", p).get("written_for").getAsString(), "an earlier text comes back as whose it was");
     }
 }

@@ -966,6 +966,11 @@ public final class Bots {
         gm.bots().unlabel(player.getScoreboardName());
     }
 
+    /** A player's name and UUID from the server's profile cache by name, or null; never asks Mojang. Any thread. */
+    public static GameProfile cachedProfile(net.minecraft.server.MinecraftServer server, String name) {
+        return ProfileCache.byName(Mc.profileCache(server), name);
+    }
+
     /**
      * Server profile cache ({@code usercache.json}): player login writes "name to UUID", and commands by name
      * ({@code /op}, {@code /whitelist add}, {@code /ban}) read the UUID there. A bot removes its entry afterward,

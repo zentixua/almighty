@@ -525,7 +525,20 @@ public final class GmServer {
                 .manual(() -> onMain(() -> ua.zentix.almighty.knowledge.Knowledge.fromData(server))
                         .thenApply(data -> ua.zentix.almighty.knowledge.Knowledge.manual(data, ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), "gm"))))
                 .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this))
-                .minds(minds::openedAt);
+                .minds(minds::openedAt)
+                .known(new ua.zentix.almighty.documents.FileAccess.Known() {
+                    @Override
+                    public String mind(String name) {
+                        return minds.identity(name.toLowerCase(java.util.Locale.ROOT), this::person);
+                    }
+
+                    @Override
+                    public java.util.UUID person(String name) {
+                        com.mojang.authlib.GameProfile p = joined(name, null);
+                        if (p == null) p = ua.zentix.almighty.bot.Bots.cachedProfile(server, name);
+                        return p == null ? null : Mc.id(p);
+                    }
+                });
         if (fileTree.unmoved() != null) LOG.warn("Almighty: {}. This world's folder: {}", fileTree.unmoved(), worldAlmighty);
         this.grants = new ua.zentix.almighty.policy.Grants(fileTree.dir(), System::currentTimeMillis);
         grants.reload();
@@ -676,7 +689,14 @@ public final class GmServer {
             }
         }
         return new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent() == null ? null : c.agent().name(), person, owner,
-                personId, own);
+                personId, own, minds.identity(c.mind()), gate.as(c, a.raw()));
+    }
+
+    /** The same for a rule's creator: its mind or agent, and the person it was made for. */
+    public ua.zentix.almighty.documents.FileAccess.Who who(ua.zentix.almighty.rules.Declarative.Creator c, boolean owner) {
+        if (c.agent() == null) return ua.zentix.almighty.documents.FileAccess.Who.SERVER;
+        return new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent(), c.name(), owner, c.player(), false,
+                minds.identity(c.mind()), c.describe() + " (" + gate.role(c.agent(), c.player(), c.mind()).id() + ")");
     }
 
     /**
@@ -726,6 +746,19 @@ public final class GmServer {
      * answers every name. Null for someone never seen.
      */
     public com.mojang.authlib.GameProfile knownPlayer(String name, java.util.UUID id) {
+        com.mojang.authlib.GameProfile joined = joined(name, id);
+        if (joined != null) return joined;
+        com.mojang.authlib.GameProfile cached = null;
+        if (name != null) cached = Mc.cachedProfile(server, name);
+        else {
+            String n = Mc.cachedName(server, id);
+            if (n != null) cached = new com.mojang.authlib.GameProfile(id, n);
+        }
+        return cached != null && hasPlayerData(Mc.id(cached)) ? cached : null;
+    }
+
+    /** The newest kept {@code game/join} of a player by name or by id (the other null), or null. Any thread. */
+    private com.mojang.authlib.GameProfile joined(String name, java.util.UUID id) {
         List<JsonObject> joins = streams.stream("game/join", 0);
         for (int i = joins.size() - 1; i >= 0; i--) {
             JsonObject j = joins.get(i);
@@ -734,13 +767,7 @@ public final class GmServer {
             if (n == null || u == null) continue;
             if (name != null ? n.equalsIgnoreCase(name) : u.equals(id.toString())) return new com.mojang.authlib.GameProfile(java.util.UUID.fromString(u), n);
         }
-        com.mojang.authlib.GameProfile cached = null;
-        if (name != null) cached = Mc.cachedProfile(server, name);
-        else {
-            String n = Mc.cachedName(server, id);
-            if (n != null) cached = new com.mojang.authlib.GameProfile(id, n);
-        }
-        return cached != null && hasPlayerData(Mc.id(cached)) ? cached : null;
+        return null;
     }
 
     /** Whether this world keeps data for the player (vanilla writes it at every leave and save). */

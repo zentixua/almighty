@@ -1,0 +1,136 @@
+/*
+ * This file is part of ApricityUI (https://github.com/Tower-of-Sighs/AUI), copyright Tower of Sighs, LGPL-2.1.
+ *
+ * Modified for Almighty, 2026-12-30: relocated, cut and changed by scripts/sync_apricity.py from upstream commit
+ * dc84ad0f444d7b9cde682037f4bdef70d56b260b.
+ */
+package ua.zentix.almighty.web.behavior;
+
+import ua.zentix.almighty.web.behavior.richtext.RichTextSelection;
+import ua.zentix.almighty.web.element.AbstractText;
+
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+
+import ua.zentix.almighty.web.event.Event;
+import ua.zentix.almighty.web.init.Document;
+import ua.zentix.almighty.web.init.Element;
+import ua.zentix.almighty.web.behavior.DocumentSelection;
+import ua.zentix.almighty.web.behavior.SelectionUnits;
+
+public final class FocusRing {
+    private final Document owner;
+    private Element previousCursorElement = null;
+    private Element activeElement = null;
+    private Element focusedElement = null;
+
+    public FocusRing(Document owner) {
+        this.owner = owner;
+    }
+
+    private static void dispatchFocusEvent(Element element, String type) {
+        if (element == null || type == null || type.isBlank()) return;
+        Event event = new Event(element, type, null, false);
+        event.bubbles = false;
+        Event.markTrustedFromCurrentDispatch(event);
+        Event.triggerSingle(event);
+    }
+
+    public Element getPreviousCursorElement() {
+        return previousCursorElement;
+    }
+
+    public void setPreviousCursorElement(Element element) {
+        previousCursorElement = element;
+    }
+
+    public Element getPressedElement() {
+        return activeElement;
+    }
+
+    public void setPressedElement(Element element) {
+        if (activeElement == element) return;
+
+        List<Element> oldChain = activeElement != null ? activeElement.getRoute() : Collections.emptyList();
+        List<Element> newChain = element != null ? element.getRoute() : Collections.emptyList();
+
+        Set<Element> oldSet = Collections.newSetFromMap(new IdentityHashMap<>());
+        oldSet.addAll(oldChain);
+
+        Set<Element> newSet = Collections.newSetFromMap(new IdentityHashMap<>());
+        newSet.addAll(newChain);
+
+        for (Element e : oldChain) {
+            if (!newSet.contains(e)) {
+                e.setActive(false);
+            }
+        }
+
+        for (Element e : newChain) {
+            if (!oldSet.contains(e)) {
+                e.setActive(true);
+            }
+        }
+
+        activeElement = element;
+    }
+
+    public Element getFocusedElement() {
+        return focusedElement;
+    }
+
+    public void setFocusedElement(Element element) {
+        if (focusedElement != null && focusedElement != element) {
+            Element previous = focusedElement;
+
+            previous.setFocus(false);
+            dispatchFocusEvent(previous, "blur");
+        }
+
+        focusedElement = element;
+
+        if (element != null) {
+            element.setFocus(true);
+            dispatchFocusEvent(element, "focus");
+        }
+    }
+
+    public boolean hasAnyTextSelection() {
+        if (owner.getDocumentSelection().isActive()) return true;
+        for (Element element : owner.getElements()) {
+            if (element instanceof AbstractText textElement && textElement.hasSelection()) return true;
+        }
+        return false;
+    }
+
+    public void clearAllTextSelections() {
+        clearAllTextSelectionsExcept(null);
+    }
+
+    public void clearAllTextSelectionsExcept(Element keep) {
+        DocumentSelection selection = owner.getDocumentSelection();
+        Element keepUnit = keep == null ? null : SelectionUnits.resolveUnit(keep);
+
+        if (keepUnit == null
+                || selection.getAnchorUnit() != keepUnit
+                || selection.getEndUnit() != keepUnit) {
+            selection.clear();
+        }
+        RichTextSelection rich = owner.getRichTextSelection();
+        if (!rich.isActive() || keepUnit == null || !rich.coversUnit(keepUnit)) {
+            rich.clear();
+        }
+        for (Element element : owner.getElements()) {
+            if (element == keep) continue;
+            if (element instanceof AbstractText textElement && textElement.hasSelection()) {
+                textElement.clearSelection();
+            }
+        }
+    }
+
+    public void clearFocus() {
+        setFocusedElement(null);
+    }
+}

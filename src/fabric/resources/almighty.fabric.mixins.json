@@ -8,6 +8,9 @@
     "CustomClickMixin",
     "PlayerAdvancementsMixin"
   ],
+  "client": [
+    "MinecraftMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

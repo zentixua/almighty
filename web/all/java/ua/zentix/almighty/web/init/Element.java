@@ -1,0 +1,3396 @@
+/*
+ * This file is part of ApricityUI (https://github.com/Tower-of-Sighs/AUI), copyright Tower of Sighs, LGPL-2.1.
+ *
+ * Modified for Almighty, 2026-12-30: relocated, cut and changed by scripts/sync_apricity.py from upstream commit
+ * dc84ad0f444d7b9cde682037f4bdef70d56b260b.
+ */
+package ua.zentix.almighty.web.init;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import ua.zentix.almighty.web.element.AbstractText;
+import ua.zentix.almighty.web.element.ContentEditable;
+import ua.zentix.almighty.web.element.RichText;
+import ua.zentix.almighty.web.element.Svg;
+import ua.zentix.almighty.web.event.MouseEvent;
+import ua.zentix.almighty.web.layout.Box;
+import ua.zentix.almighty.web.layout.Layout;
+import ua.zentix.almighty.web.layout.NormalFlow;
+import ua.zentix.almighty.web.layout.Position;
+import ua.zentix.almighty.web.layout.ScrollLayout;
+import ua.zentix.almighty.web.layout.Size;
+import ua.zentix.almighty.web.layout.TextFlowGeometry;
+import ua.zentix.almighty.web.render.Base;
+import ua.zentix.almighty.web.render.CommittedGeometry;
+import ua.zentix.almighty.web.render.FontDrawer;
+import ua.zentix.almighty.web.render.Graph;
+import ua.zentix.almighty.web.render.PoseMatrices;
+import ua.zentix.almighty.web.render.Rect;
+import ua.zentix.almighty.web.render.GeometryQueryScope;
+import ua.zentix.almighty.web.spi.AuiServices;
+import ua.zentix.almighty.web.style.*;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
+import java.time.temporal.IsoFields;
+import java.util.*;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+import ua.zentix.almighty.web.style.ScrollbarStyle;
+import ua.zentix.almighty.web.util.HtmlSerializer;
+import ua.zentix.almighty.web.event.Event;
+import ua.zentix.almighty.web.style.ConstraintText;
+import ua.zentix.almighty.web.parser.CssString;
+import ua.zentix.almighty.web.parser.Selector;
+import ua.zentix.almighty.web.style.Style;
+import ua.zentix.almighty.web.style.StyleFrameCache;
+import ua.zentix.almighty.web.render.DirtyFlags;
+import ua.zentix.almighty.web.render.Drawer;
+import ua.zentix.almighty.web.form.ConstraintValidator;
+import ua.zentix.almighty.web.form.FormData;
+import ua.zentix.almighty.web.form.FormDataEntry;
+import ua.zentix.almighty.web.form.ValidityState;
+import ua.zentix.almighty.web.behavior.ScrollModel;
+import ua.zentix.almighty.web.behavior.SelectModel;
+import ua.zentix.almighty.web.behavior.SelectionUnits;
+import ua.zentix.almighty.web.behavior.TextSelection;
+import ua.zentix.almighty.web.dom.DocumentFragment;
+import ua.zentix.almighty.web.dom.ElementTree;
+import ua.zentix.almighty.web.dom.InnerText;
+import ua.zentix.almighty.web.dom.NodeTree;
+import ua.zentix.almighty.web.dom.RenderElement;
+import ua.zentix.almighty.web.layout.LayoutState;
+import ua.zentix.almighty.web.layout.LayoutInvalidation;
+import ua.zentix.almighty.web.dom.TextNode;
+import ua.zentix.almighty.web.util.TextMetrics;
+import ua.zentix.almighty.web.parser.Color;
+import ua.zentix.almighty.web.style.Animation;
+import ua.zentix.almighty.web.style.Background;
+import ua.zentix.almighty.web.style.Interaction;
+import ua.zentix.almighty.web.style.Text;
+import ua.zentix.almighty.web.style.Transition;
+import ua.zentix.almighty.web.parser.CSS;
+import ua.zentix.almighty.web.parser.HTML;
+
+public class Element extends Node {
+    private static final HashMap<String, CSS.Declaration> EMPTY_DECLARATIONS = new HashMap<>();
+
+    private static final Map<String, BiFunction<Document, String, ? extends Element>> REGISTRY = new HashMap<>();
+    private static final String[] PSEUDO_BOX_PROPS = {
+            "flex-grow", "flex-shrink", "flex-basis",
+            "min-width", "min-height", "max-width", "max-height", "aspect-ratio"
+    };
+    /**
+     * Per-element runtime cache used by DevTools and the loader element base.
+     */
+    private final Map<String, Object> runtimeCaches = new HashMap<>();
+    private final ArrayList<String> fileList = new ArrayList<>();
+    private final DirtyFlags dirty = new DirtyFlags();
+    private final NodeTree node = new NodeTree(this);
+    private final ScrollModel scroll = new ScrollModel(this);
+    private final TextSelection textSelection = new TextSelection(this);
+    private final DOMTokenList classList = new DOMTokenList(this);
+    private final DOMStringMap dataset = new DOMStringMap(this);
+    private Style inlineStyle;
+    public String tagName;
+    public String innerText = "";
+
+    public HashMap<String, CSS.Declaration> cssCache = new HashMap<>();
+    public Element parentElement = null;
+    public ArrayList<Element> children = new ArrayList<>();
+    public boolean isPointerEnabled = true;
+    public boolean isVisible = true;
+    public String id = null;
+    public String value = null;
+    public Boolean selectedState = null;
+    public boolean isHover = false;
+    public boolean isActive = false;
+    public boolean isFocus = false;
+    public double scrollWidth = 0;
+    public double scrollHeight = 0;
+    public double scrollLeft = 0;
+    public double scrollTop = 0;
+    public double targetScrollLeft = 0;
+    public double targetScrollTop = 0;
+    public Set<String> classNames = Collections.emptySet();
+    private HashMap<String, String> attributes = new HashMap<>();
+    private String lastInnerText = "";
+
+    private boolean cssCacheMatched = false;
+    private Element beforePseudoElement = null;
+    private Element afterPseudoElement = null;
+    private List<Node> renderChildNodesCache = null;
+    private TextNode legacyRenderTextNode = null;
+    private HashMap<String, CSS.Declaration> beforePseudoStyles = null;
+    private HashMap<String, CSS.Declaration> afterPseudoStyles = null;
+    private boolean beforePseudoResolved = false;
+    private boolean afterPseudoResolved = false;
+
+    private Map<String, HashMap<String, CSS.Declaration>> scrollbarPseudoStyles = null;
+    private boolean pseudoElement = false;
+    private Selector.PseudoElement pseudoElementKind = null;
+    private Element pseudoElementHost = null;
+    private Style pseudoElementPreviousStyle = null;
+
+    private HashMap<String, CSS.Declaration> lastSyncedPseudoStyles = null;
+    private boolean valueDirty = false;
+    private Boolean checkedState = null;
+    private boolean checkedDirty = false;
+    private boolean selectedDirty = false;
+    private String customValidityMessage = "";
+    private final LayoutState layoutState = new LayoutState(this);
+    private final RenderElement renderElement = new RenderElement(this);
+    private boolean domInitHookInvoked = false;
+    private boolean inlineEventHandlersInstalled = false;
+    private boolean topLayer = false;
+    private Style inlineStyleSnapshot;
+    private List<InlineStyleDeclaration.Entry> inlineDeclarations = new ArrayList<>();
+
+    private boolean inlineStyleInitialized = false;
+    private boolean mutableInlineStyleExposed = false;
+    private boolean syncingInlineStyle = false;
+
+    private boolean updatingInlineStyle = false;
+    private String inlineStyleAttributeSnapshot = null;
+
+    public Element(Document document, String tagName) {
+        super(document);
+        this.tagName = tagName.toUpperCase();
+        textSelection.addEventListeners();
+    }
+
+    protected static Set<String> parseClassNames(String value) {
+        return CssString.parseClassNames(value);
+    }
+
+    public static boolean isElementFocusing(Element element) {
+        if (element == null || element.document == null) return false;
+        Element currentFocus = element.document.getFocusedElement();
+        return currentFocus != null && element.uuid.equals(currentFocus.uuid);
+    }
+
+    private static Element findElementById(Element root, String id) {
+        if (root == null || id == null) return null;
+        if (id.equals(root.id) || id.equals(root.getAttribute("id"))) return root;
+        for (Element child : root.children) {
+            Element match = findElementById(child, id);
+            if (match != null) return match;
+        }
+        return null;
+    }
+
+    public static void register(String tagName, BiFunction<Document, String, ? extends Element> creator) {
+        if (tagName == null || creator == null) return;
+        REGISTRY.put(tagName.toUpperCase(Locale.ROOT), creator);
+    }
+
+    public static Element init(Element origin) {
+        if (!origin.getClass().equals(Element.class)) {
+            origin.runInitFromDomOnce(origin);
+            return origin;
+        }
+
+        BiFunction<Document, String, ? extends Element> creator = REGISTRY.get(origin.tagName);
+        if (hasContentEditableAttribute(origin)) {
+
+            creator = isPlainTextOnly(origin) ? ContentEditable::new : RichText::new;
+        }
+        if (creator != null) {
+            Element element = creator.apply(origin.document, origin.tagName);
+            element.id = origin.id;
+            element.uuid = origin.uuid;
+            element.innerText = origin.innerText;
+            element.attributes = origin.attributes;
+            element.parentNode = origin.parentNode;
+            element.parentElement = origin.parentElement;
+            element.value = origin.value;
+            element.classNames = origin.classNames;
+            origin.childNodes.forEach(node -> {
+                node.parentNode = element;
+                if (node instanceof Element childElement) {
+                    childElement.parentElement = element;
+                }
+            });
+            element.childNodes.addAll(origin.childNodes);
+            element.children = new ArrayList<>(origin.children);
+            element.updateInlineStyle();
+            for (Event.ListenerRecord eventListener : origin.EventListener) {
+
+                if (!eventListener.internal()) {
+                    element.EventListener.add(eventListener);
+                }
+            }
+            origin.document.getTree().updateInitializedElement(origin, element);
+
+            element.runInitFromDomOnce(origin);
+
+            return element;
+        }
+
+        origin.runInitFromDomOnce(origin);
+        return origin;
+    }
+
+    private static boolean hasContentEditableAttribute(Element origin) {
+        return origin.attributes != null && origin.attributes.containsKey("contenteditable");
+    }
+
+    private static boolean isPlainTextOnly(Element origin) {
+        String value = origin.attributes == null ? null : origin.attributes.get("contenteditable");
+        return value != null && "plaintext-only".equalsIgnoreCase(value.trim());
+    }
+
+    private static boolean pseudoBoxChanged(Style origin, Style current, int pseudoMask,
+                                            boolean deferredOutOfFlowMotion) {
+        if (deferredOutOfFlowMotion) return false;
+        int layoutMask = Drawer.RELAYOUT | Drawer.REORDER;
+        if ((pseudoMask & layoutMask) != 0) return true;
+        if (!Objects.equals(origin.content, current.content)) return true;
+        for (String property : PSEUDO_BOX_PROPS) {
+            if (!Objects.equals(origin.get(property), current.get(property))) return true;
+        }
+        return false;
+    }
+
+    private static boolean samePseudoStyles(HashMap<String, CSS.Declaration> current,
+                                            HashMap<String, CSS.Declaration> next) {
+        if (current == null || current.isEmpty()) {
+            return next == null || next.isEmpty();
+        }
+        return current.equals(next);
+    }
+
+    private static void appendFormDataEntries(List<FormDataEntry> entries, Element control, Element submitter) {
+        if (control == null || !control.hasAttribute("name") || control.isDisabled()) return;
+        String name = control.getAttribute("name");
+        String tag = control.tagName == null ? "" : control.tagName.toUpperCase(Locale.ROOT);
+        if ("OUTPUT".equals(tag) || "FIELDSET".equals(tag)) return;
+        if ("SELECT".equals(tag)) {
+            for (Element option : control.getSelectedOptions()) {
+                if (!option.isOptionEffectivelyDisabled()) {
+                    entries.add(new FormDataEntry(name, option.getOptionValue()));
+                }
+            }
+            return;
+        }
+        if ("INPUT".equals(tag)) {
+            String type = ConstraintText.normalizedInputType(control);
+            if ("checkbox".equals(type) || "radio".equals(type)) {
+                if (!control.isChecked()) return;
+                entries.add(new FormDataEntry(name,
+                        control.hasAttribute("value") ? control.getValue() : "on"));
+                return;
+            }
+            if ("submit".equals(type) || "image".equals(type)) {
+                if (control != submitter) return;
+                if ("image".equals(type)) {
+                    entries.add(new FormDataEntry(name + ".x", "0"));
+                    entries.add(new FormDataEntry(name + ".y", "0"));
+                    return;
+                }
+            }
+            if ("button".equals(type) || "reset".equals(type)) return;
+            if ("file".equals(type)) {
+                List<String> files = control.getFileList();
+                if (files.isEmpty()) entries.add(new FormDataEntry(name, "", ""));
+                else
+                    for (String file : files) entries.add(new FormDataEntry(name, file, ConstraintText.fileName(file)));
+                return;
+            }
+        } else if ("BUTTON".equals(tag)) {
+            String type = control.getAttribute("type");
+            if (type == null || type.isBlank()) type = "submit";
+            if (!"submit".equalsIgnoreCase(type) && !"image".equalsIgnoreCase(type)) return;
+            if (control != submitter) return;
+        }
+        entries.add(new FormDataEntry(name, control.getValue()));
+    }
+
+    /**
+     * Per-run paint anchor decision for normal-flow text. Baseline anchoring is
+     * only needed when one painted line mixes the two font backends (MC default
+     * font vs rasterized custom font): same-backend runs already share the
+     * legacy anchor (custom fonts are ink-centered in the line box, MC glyphs
+     * paint from the line-box top), and baseline anchoring would trust font
+     * ascent metrics that substituted/fallback fonts routinely inflate, pushing
+     * single-font text off its visually centered position.
+     * Fragments are grouped by their painted baseline ({@code run.y + i*lineHeight
+     * + renderedBaselineOffset}), which the layout equalizes across each line.
+     */
+    public static boolean[] resolveRunBaselineAnchors(List<NormalFlow.TextRunLayout> runs) {
+        boolean[] flags = new boolean[runs.size()];
+        Map<Long, Integer> backendMasks = new HashMap<>();
+        Map<Long, List<Integer>> lineMembers = new HashMap<>();
+        for (int r = 0; r < runs.size(); r++) {
+            NormalFlow.TextRunLayout run = runs.get(r);
+            if (run == null || run.text() == null || run.lines() == null) continue;
+            int backend = usesDefaultFontBackend(run.text()) ? 1 : 2;
+            double baselineOffset = Text.renderedBaselineOffset(run.text());
+            for (int i = 0; i < run.lines().size(); i++) {
+                String line = run.lines().get(i);
+                if (line == null || line.isBlank()) continue;
+                long lineKey = Math.round((run.y() + i * run.text().lineHeight + baselineOffset) * 1000.0d);
+                backendMasks.merge(lineKey, backend, (a, b) -> a | b);
+                lineMembers.computeIfAbsent(lineKey, key -> new ArrayList<>()).add(r);
+            }
+        }
+        for (Map.Entry<Long, List<Integer>> entry : lineMembers.entrySet()) {
+            if (backendMasks.get(entry.getKey()) != 3) continue;
+            for (int r : entry.getValue()) flags[r] = true;
+        }
+        return flags;
+    }
+
+    private static boolean usesDefaultFontBackend(Text text) {
+        return text.fontFamily == null || text.fontFamily.equals("unset");
+    }
+
+    private static Text cloneTextForCurrentColor(Text base, String content, int currentColor) {
+        Text copy = TextMetrics.cloneTextForSegment(base, content, Color.BLACK);
+        if (copy.color == null || copy.color.getValue() != currentColor) {
+            copy.color = new Color(currentColor);
+        }
+        return copy;
+    }
+
+    public final Object getRuntimeCache(String key) {
+        if (key == null || key.isBlank()) return null;
+        return runtimeCaches.get(key);
+    }
+
+    public final void putRuntimeCache(String key, Object value) {
+        if (key == null || key.isBlank()) return;
+        if (value == null) {
+            runtimeCaches.remove(key);
+            return;
+        }
+        runtimeCaches.put(key, value);
+    }
+
+    public final Object computeRuntimeCacheIfAbsent(String key, Supplier<Object> factory) {
+        if (key == null || key.isBlank() || factory == null) return null;
+        return runtimeCaches.computeIfAbsent(key, ignored -> factory.get());
+    }
+
+    public final void removeRuntimeCache(String key) {
+        if (key == null || key.isBlank()) return;
+        runtimeCaches.remove(key);
+    }
+
+    public final void clearRuntimeCaches() {
+        runtimeCaches.clear();
+    }
+
+    protected final void invalidateStyleCaches() {
+        renderElement.computedStyle.clear();
+        clearPseudoElementCaches();
+
+        StyleFrameCache.invalidate(this);
+
+        if (document != null) document.bumpSelectionCache();
+    }
+
+    public final void invalidateStyle() {
+        invalidateStyleCaches();
+        if (isConnected()) {
+            requestStyleRecalc();
+        }
+    }
+
+    private void invalidateInlineStyle(Style previousStyle) {
+        invalidateStyleCaches();
+        if (isConnected() && document != null) {
+            document.requestInlineStyleRecalc(this, previousStyle);
+        }
+    }
+
+    public ArrayList<Element> getRoute() {
+        return node.getRoute();
+    }
+
+    public Element[] getRouteArray() {
+        return node.getRouteArray();
+    }
+
+    public void forEachRoute(Consumer<Element> consumer) {
+        node.forEachRoute(consumer);
+    }
+
+    private Style inlineStyle() {
+        Style style = inlineStyle;
+        if (style == null) {
+            style = Style.createInlineDeclarationStyle(this);
+            inlineStyle = style;
+        }
+        return style;
+    }
+
+    public Style getStyle() {
+        ensureInlineStyleInitialized();
+        Style style = inlineStyle();
+        if (inlineStyleSnapshot == null) inlineStyleSnapshot = style.clone();
+        mutableInlineStyleExposed = true;
+        if (document != null) document.trackMutableInlineStyle(this);
+        return style;
+    }
+
+    void commitPendingInlineStyleMutations() {
+        syncLegacyInlineStyleMutations();
+    }
+
+    public void setInlineStyleProperty(String name, String value) {
+        setInlineStyleProperty(name, value, "");
+    }
+
+    public void setInlineStyleProperty(String name, String value, String priority) {
+        syncLegacyInlineStyleMutations();
+        String property = InlineStyleDeclaration.normalizeProperty(name);
+        if (property.isBlank()) return;
+        String normalizedValue = value == null ? "" : value.trim();
+        String normalizedPriority = priority == null ? "" : priority.trim().toLowerCase(Locale.ROOT);
+        if (!normalizedPriority.isEmpty() && !"important".equals(normalizedPriority)) return;
+
+        InlineStyleDeclaration.removeAll(inlineDeclarations, property);
+        if (!normalizedValue.isEmpty()) {
+            inlineDeclarations.add(new InlineStyleDeclaration.Entry(property, normalizedValue
+                    + ("important".equals(normalizedPriority) ? " !important" : "")));
+        }
+        commitInlineDeclarations();
+    }
+
+    public String removeInlineStyleProperty(String name) {
+        syncLegacyInlineStyleMutations();
+        String property = InlineStyleDeclaration.normalizeProperty(name);
+        String previous = InlineStyleDeclaration.lastValue(inlineDeclarations, property);
+        if (previous != null) {
+            InlineStyleDeclaration.removeAll(inlineDeclarations, property);
+            commitInlineDeclarations();
+        }
+        return InlineStyleDeclaration.valueWithoutPriority(previous);
+    }
+
+    public String getInlineStylePropertyValue(String name) {
+        syncLegacyInlineStyleMutations();
+        String property = InlineStyleDeclaration.normalizeProperty(name);
+        String value = InlineStyleDeclaration.lastValue(inlineDeclarations, property);
+        if (value != null) return InlineStyleDeclaration.valueWithoutPriority(value);
+        Style style = inlineStyle;
+        String expanded = style == null ? null : style.get(property);
+        return expanded == null || "unset".equalsIgnoreCase(expanded) ? "" : expanded;
+    }
+
+    public String getInlineStylePropertyPriority(String name) {
+        syncLegacyInlineStyleMutations();
+        return InlineStyleDeclaration.priorityOf(
+                InlineStyleDeclaration.lastValue(inlineDeclarations, InlineStyleDeclaration.normalizeProperty(name)));
+    }
+
+    public String getInlineStyleCssText() {
+        syncLegacyInlineStyleMutations();
+        return InlineStyleDeclaration.serialize(inlineDeclarations);
+    }
+
+    public void setInlineStyleCssText(String value) {
+        syncLegacyInlineStyleMutations();
+        setAttribute("style", value == null ? "" : value);
+    }
+
+    public String[] getInlineStylePropertyNames() {
+        syncLegacyInlineStyleMutations();
+        String[] names = new String[inlineDeclarations.size()];
+        for (int index = 0; index < names.length; index++) {
+            names[index] = inlineDeclarations.get(index).property();
+        }
+        return names;
+    }
+
+    public String[] getSupportedInlineStylePropertyNames() {
+        return Style.getSupportedPropertyNames();
+    }
+
+    public String getCustomProperty(String name) {
+        return getRawComputedStyle().getCustomProperty(name);
+    }
+
+    public String getRawCustomProperty(String name) {
+        Style cached = renderElement.computedStyle.get();
+        if (cached != null) {
+            return cached.getCustomProperty(name);
+        }
+
+        // Variable lookup may reach an ancestor before that ancestor is rendered.
+        // Build its selector cache here so inheritance is independent of render order.
+        ensureCssCacheReady();
+        Style rawStyle = new Style();
+        rawStyle.mergeCascade(cssCache, getAttribute("style"));
+        return rawStyle.getCustomProperty(name);
+    }
+
+    public String getCustomPropertyInherit(String name) {
+        Element current = this;
+        while (current != null) {
+            String value = current.getCustomProperty(name);
+            if (value != null && !value.isBlank()) return value;
+            current = current.parentElement;
+        }
+        return null;
+    }
+
+    public HashMap<String, String> getAttributes() {
+        return attributes;
+    }
+
+    public String getAttribute(String name) {
+        if (name == null) return null;
+        if ("style".equals(name)) syncLegacyInlineStyleMutations();
+
+        if ("id".equals(name)) {
+            String attrId = attributes.get("id");
+            if (id == null) {
+                id = attrId;
+            } else if (!id.equals(attrId)) {
+                attributes.put("id", id);
+                requestStyleRecalc();
+            }
+            return attributes.get("id");
+        }
+
+        return attributes.get(name);
+    }
+
+    public void setAttribute(String name, String value) {
+        String oldValue = attributes.get(name);
+        if (attributes.containsKey(name) && Objects.equals(oldValue, value)
+                && !"value".equals(name) && !"id".equals(name)
+                && !"checked".equals(name) && !"selected".equals(name)
+                && !"multiple".equals(name) && !"size".equals(name)) {
+            // Keep legacy mutable style writes visible before deciding this is a no-op.
+            if ("style".equals(name)) syncLegacyInlineStyleMutations();
+            if (Objects.equals(attributes.get(name), value)) return;
+            oldValue = attributes.get(name);
+        }
+        Style previousComputedStyle = "style".equals(name) ? renderElement.computedStyle.get() : null;
+        String oldId = "id".equals(name) ? id : null;
+        attributes.put(name, value);
+        if (name.equals("style")) {
+            updateInlineStyle();
+        }
+        if (name.equals("value")) {
+            if (!valueDirty || this.value == null) {
+                this.value = value;
+            }
+            getRenderer().text.clear();
+            getRenderer().wrappedText.clear();
+        }
+        if (name.equals("id")) {
+            if (oldId != null && !oldId.isBlank() && document != null && !oldId.equals(value)) {
+                document.removeID(oldId, this);
+            }
+            id = value;
+            if (document != null) {
+                document.recordID(this);
+            }
+        }
+        if (name.equals("class")) {
+            classNames = parseClassNames(value);
+        }
+
+        syncAttributeState(name);
+        if ("style".equals(name)) invalidateInlineStyle(previousComputedStyle);
+        else invalidateStyle();
+        if (document != null && name != null && !Objects.equals(oldValue, value)) {
+            invalidateTableSpan(name);
+            Svg.presentationAttributeChanged(this, name);
+            document.queueMutation(Document.MutationRecord.attributes(this, name, oldValue));
+        }
+    }
+
+    public void removeAttribute(String name) {
+        String oldValue = attributes.get(name);
+        Style previousComputedStyle = "style".equals(name) ? renderElement.computedStyle.get() : null;
+        String oldId = "id".equals(name) ? id : null;
+        attributes.remove(name);
+        if (name.equals("style")) {
+            updateInlineStyle();
+        }
+        if (name.equals("value")) {
+            if (!valueDirty) {
+                this.value = null;
+            }
+            getRenderer().text.clear();
+            getRenderer().wrappedText.clear();
+        }
+        if (name.equals("id")) {
+            if (oldId != null && !oldId.isBlank() && document != null) {
+                document.removeID(oldId, this);
+            }
+            id = null;
+        }
+        if (name.equals("class")) {
+            classNames = Collections.emptySet();
+        }
+        syncAttributeState(name);
+        if ("style".equals(name)) invalidateInlineStyle(previousComputedStyle);
+        else invalidateStyle();
+        if (document != null && name != null && oldValue != null) {
+            invalidateTableSpan(name);
+            Svg.presentationAttributeChanged(this, name);
+            document.queueMutation(Document.MutationRecord.attributes(this, name, oldValue));
+        }
+    }
+
+    private void invalidateTableSpan(String name) {
+        if ((!"colspan".equals(name) && !"rowspan".equals(name))
+                || (!"TD".equalsIgnoreCase(tagName) && !"TH".equalsIgnoreCase(tagName))) return;
+        getLayout().invalidateLayoutAncestors();
+        document.markDirty(this, Drawer.RELAYOUT | Drawer.REPAINT | Drawer.HITTEST);
+    }
+
+    public boolean hasAttribute(String name) {
+        return attributes.containsKey(name);
+    }
+
+    public boolean toggleAttribute(String name) {
+        return toggleAttribute(name, null);
+    }
+
+    public boolean toggleAttribute(String name, Boolean force) {
+        if (name == null || name.isBlank()) return false;
+        String normalized = name.trim();
+        boolean present = hasAttribute(normalized);
+        boolean shouldContain = force == null ? !present : force;
+        if (shouldContain) {
+            if (!present) {
+                setAttribute(normalized, "");
+            }
+        } else if (present) {
+            removeAttribute(normalized);
+        }
+        return shouldContain;
+    }
+
+    public Set<String> getClassNames() {
+        return classNames == null ? Collections.emptySet() : classNames;
+    }
+
+    protected final void requestStyleRecalc() {
+        if (document != null) {
+            document.requestStyleRecalc(this);
+        }
+    }
+
+    public boolean isTopLayer() {
+        return topLayer;
+    }
+
+    /**
+     * Marks this element as a root in the document top layer. Top-layer roots
+     * keep their DOM parent for events and lifecycle, but paint after the
+     * document tree and do not inherit ancestor overflow clips.
+     */
+    public void setTopLayer(boolean topLayer) {
+        if (this.topLayer == topLayer) return;
+        this.topLayer = topLayer;
+        if (document != null && isConnected()) {
+            Element root = document.documentElement != null ? document.documentElement : document.body;
+            if (root != null) document.markDirty(root, Drawer.REPAINT | Drawer.REORDER | Drawer.HITTEST);
+        }
+    }
+
+    protected final void requestPseudoStyleRecalc(String pseudoName) {
+        if (document != null) {
+            document.requestPseudoStyleRecalc(this, pseudoName);
+        }
+    }
+
+    private Style lastInheritedStyle;
+    private boolean styleCommitted;
+
+    @Deprecated
+    public boolean recomputeStyleSelf() {
+        return recomputeStyleSelf(null);
+    }
+
+    public boolean recomputeStyleSelf(Style previousInlineStyle) {
+        Style cachedStyle = renderElement.computedStyle.get();
+        Style inheritedStyle = parentElement == null ? null : parentElement.getRawComputedStyle();
+        var matched = pseudoElement
+                ? Selector.matchPseudoElementCSS(pseudoElementHost, pseudoElementKind)
+                : Selector.matchCSS(this);
+        boolean inheritedChanged = inheritedStyle == null ? lastInheritedStyle != null
+                : lastInheritedStyle == null || inheritedStyle.affectsDescendantComputedStyleComparedTo(lastInheritedStyle);
+        if (previousInlineStyle == null && styleCommitted && cachedStyle != null && !inheritedChanged && cssCache.equals(matched)) {
+            beforePseudoResolved = false;
+            afterPseudoResolved = false;
+            beforePseudoStyles = null;
+            afterPseudoStyles = null;
+            scrollbarPseudoStyles = null;
+            syncGeneratedPseudoElementsForStyleRecalc();
+            return false;
+        }
+        Style originStyle = previousInlineStyle == null ? getComputedStyle() : previousInlineStyle;
+        cssCache = matched;
+        cssCacheMatched = true;
+        invalidateStyleCaches();
+
+        Style currentStyle = getRawComputedStyle();
+        if (document != null) {
+            document.setHasAnimationSpec(this, Animation.hasAnimationSpec(currentStyle));
+        }
+
+        RenderElement.observeStyle(this, originStyle, currentStyle);
+        Transition.create(this, originStyle, currentStyle);
+        syncGeneratedPseudoElementsForStyleRecalc();
+        lastInheritedStyle = inheritedStyle;
+        styleCommitted = true;
+        return currentStyle.affectsDescendantComputedStyleComparedTo(originStyle);
+    }
+
+    /**
+     * Refreshes inherited motion values without invalidating text layout.
+     */
+    public void refreshInheritedStyleForMotion() {
+        Style previous = renderElement.computedStyle.get();
+        renderElement.computedStyle.clear();
+        StyleFrameCache.invalidate(this);
+        Style current = getRawComputedStyle();
+        if (previous != null) Svg.invalidatePaintIfChanged(this, previous, current);
+    }
+
+    public Style getComputedStyle() {
+        syncLegacyInlineStyleMutations();
+        Style cached = StyleFrameCache.get(this);
+        if (cached != null) return cached;
+
+        Style computedStyle = getRawComputedStyle();
+        if (StyleFrameCache.isActive()) {
+            StyleFrameCache.put(this, computedStyle);
+        }
+        return computedStyle;
+    }
+
+    public Style getRawComputedStyle() {
+        syncLegacyInlineStyleMutations();
+        Style computedStyle;
+        Style cache = renderElement.computedStyle.get();
+        if (cache != null) {
+            computedStyle = cache;
+        } else {
+            ensureCssCacheReady();
+            computedStyle = new Style();
+            computedStyle.applyUserAgentDefaults(this);
+            Svg.applyPresentationAttributes(this, computedStyle);
+            computedStyle.mergeCascade(cssCache, getAttribute("style"));
+
+            renderElement.computedStyle.set(computedStyle);
+            computedStyle.resolveVarReferences(this);
+            computedStyle.finalizeComputedValues(this);
+            isPointerEnabled = computedStyle.pointerEvents.equals("auto");
+            isVisible = Interaction.isVisible(this);
+        }
+        return computedStyle;
+    }
+
+    private void ensureCssCacheReady() {
+        if (pseudoElement) {
+            cssCache = Selector.matchPseudoElementCSS(pseudoElementHost, pseudoElementKind);
+            return;
+        }
+        if (document == null || cssCacheMatched) return;
+
+        cssCache = Selector.matchCSS(this);
+        cssCacheMatched = true;
+    }
+
+    public void updateInlineStyle() {
+
+        if (updatingInlineStyle) return;
+        updatingInlineStyle = true;
+        try {
+            String rawAttributeValue = attributes.get("style");
+            if (!inlineStyleInitialized && (rawAttributeValue == null || rawAttributeValue.isEmpty())) {
+                // inlineStyle already has empty declaration defaults. Defer the snapshot until CSSOM
+                // exposes mutable fields or the attribute actually changes.
+                inlineStyleAttributeSnapshot = rawAttributeValue;
+                inlineStyleInitialized = true;
+                return;
+            }
+            String attributeValue = rawAttributeValue == null ? "" : rawAttributeValue;
+            inlineDeclarations = InlineStyleDeclaration.parseEntries(attributeValue);
+            Style style = inlineStyle();
+            Style previousStyle = inlineStyleSnapshot;
+            if (inlineStyleInitialized && previousStyle == null) previousStyle = style.clone();
+            style.resetInlineDeclaration();
+
+            for (InlineStyleDeclaration.Entry entry : inlineDeclarations) {
+                style.update(entry.property(), InlineStyleDeclaration.valueWithoutPriority(entry.value()));
+            }
+            if (inlineStyleInitialized && isConnected()) {
+                RenderElement.observeStyle(this, previousStyle, style);
+            }
+            inlineStyleSnapshot = style.clone();
+            inlineStyleAttributeSnapshot = rawAttributeValue;
+            inlineStyleInitialized = true;
+        } finally {
+            updatingInlineStyle = false;
+        }
+    }
+
+    private void ensureInlineStyleInitialized() {
+        if (!inlineStyleInitialized) updateInlineStyle();
+    }
+
+    private void syncLegacyInlineStyleMutations() {
+
+        if (syncingInlineStyle || updatingInlineStyle) return;
+        ensureInlineStyleInitialized();
+        String attributeValue = attributes.get("style");
+        if (!Objects.equals(attributeValue, inlineStyleAttributeSnapshot)) {
+            String oldValue = inlineStyleAttributeSnapshot;
+            Style previousStyle = renderElement.computedStyle.get();
+            updateInlineStyle();
+            invalidateInlineStyle(previousStyle);
+            if (document != null) {
+                document.queueMutation(Document.MutationRecord.attributes(this, "style", oldValue));
+            }
+        }
+        if (!mutableInlineStyleExposed) return;
+        Map<String, String> changes = inlineStyle.changesComparedTo(inlineStyleSnapshot);
+        if (changes.isEmpty()) return;
+        changes.forEach((property, value) -> {
+            InlineStyleDeclaration.removeAll(inlineDeclarations, property);
+            if (value != null && !value.isBlank() && !"unset".equalsIgnoreCase(value.trim())) {
+                inlineDeclarations.add(new InlineStyleDeclaration.Entry(property, value.trim()));
+            }
+        });
+        commitInlineDeclarations();
+    }
+
+    private void commitInlineDeclarations() {
+        String serialized = InlineStyleDeclaration.serialize(inlineDeclarations);
+        String oldValue = attributes.get("style");
+        Style previousStyle = renderElement.computedStyle.get();
+        syncingInlineStyle = true;
+        try {
+            attributes.put("style", serialized);
+            updateInlineStyle();
+            if (!Objects.equals(oldValue, serialized)) invalidateInlineStyle(previousStyle);
+            if (document != null && !Objects.equals(oldValue, serialized)) {
+                document.queueMutation(Document.MutationRecord.attributes(this, "style", oldValue));
+            }
+        } finally {
+            syncingInlineStyle = false;
+        }
+    }
+
+    public void setHover(boolean hover) {
+        if (isHover == hover) return;
+        isHover = hover;
+        requestPseudoStyleRecalc("hover");
+    }
+
+    public void setActive(boolean active) {
+        if (isActive == active) return;
+        isActive = active;
+        requestPseudoStyleRecalc("active");
+    }
+
+    public void setFocus(boolean value) {
+        if (isFocus == value) return;
+        isFocus = value;
+        requestPseudoStyleRecalc("focus");
+        Element ancestor = parentElement;
+        while (ancestor != null) {
+            ancestor.requestPseudoStyleRecalc("focus-within");
+            ancestor = ancestor.parentElement;
+        }
+    }
+
+    public boolean canFocus() {
+        return canSelectInnerText();
+    }
+
+    public double getScrollLeft() {
+        return scroll.getScrollLeft();
+    }
+
+    public void setScrollLeft(double value) {
+        if (document != null && isConnected()) document.ensureGeometryForInput();
+        double before = getTargetScrollLeft();
+        scroll.setScrollLeft(value);
+        if (document != null && Double.compare(before, getTargetScrollLeft()) != 0) {
+            document.registerActiveScroll(this);
+        }
+    }
+
+    public double getScrollTop() {
+        return scroll.getScrollTop();
+    }
+
+    public void setScrollTop(double value) {
+        if (document != null && isConnected()) document.ensureGeometryForInput();
+        double before = getTargetScrollTop();
+        scroll.setScrollTop(value);
+        if (document != null && Double.compare(before, getTargetScrollTop()) != 0) {
+            document.registerActiveScroll(this);
+        }
+    }
+
+    public double getTargetScrollLeft() {
+        return scroll.getTargetScrollLeft();
+    }
+
+    public double getTargetScrollTop() {
+        return scroll.getTargetScrollTop();
+    }
+
+    public boolean canScroll() {
+        return scroll.canScroll();
+    }
+
+    public boolean canScrollVertically() {
+        return scroll.canScrollVertically();
+    }
+
+    public boolean canScrollHorizontally() {
+        return scroll.canScrollHorizontally();
+    }
+
+    public boolean hasVerticalScrollRange() {
+        if (document != null && isConnected()) document.ensureGeometryForInput();
+        return scroll.hasVerticalScrollRange();
+    }
+
+    public boolean hasHorizontalScrollRange() {
+        if (document != null && isConnected()) document.ensureGeometryForInput();
+        return scroll.hasHorizontalScrollRange();
+    }
+
+    @Deprecated
+    public void commitScrollMetricsFromLayout() {
+        if (document != null && isConnected()) document.ensureGeometryForInput();
+        ScrollLayout.commitLegacyMetrics(this);
+    }
+
+    public double getVerticalScrollbarGutter() {
+        return ScrollLayout.gutter(this, false);
+    }
+
+    public double getHorizontalScrollbarGutter() {
+        return ScrollLayout.gutter(this, true);
+    }
+
+    public boolean hasStableScrollbarGutter() {
+        return ScrollbarStyle.stable(this);
+    }
+
+    public HashMap<String, CSS.Declaration> getScrollbarPseudoStyles(Selector.PseudoElement kind) {
+        if (kind == null || !kind.isScrollbar()) return EMPTY_DECLARATIONS;
+        if (scrollbarPseudoStyles == null) scrollbarPseudoStyles = new HashMap<>();
+        String key = kind.name();
+
+        HashMap<String, CSS.Declaration> cached = scrollbarPseudoStyles.get(key);
+        if (cached != null) return cached;
+        HashMap<String, CSS.Declaration> matched = Selector.matchScrollbarPseudoCSS(this, kind);
+        if (matched == null) return matched;
+        scrollbarPseudoStyles.put(key, matched);
+        return matched;
+    }
+
+    public String getDefaultValue() {
+        return attributes.getOrDefault("value", "");
+    }
+
+    public void setDefaultValue(String value) {
+        String normalized = value == null ? "" : value;
+        attributes.put("value", normalized);
+        if (!valueDirty || this.value == null) {
+            this.value = normalized;
+            getRenderer().text.clear();
+            getRenderer().wrappedText.clear();
+        }
+        invalidateStyle();
+    }
+
+    public String getValue() {
+        if ("SELECT".equalsIgnoreCase(tagName)) {
+            for (Element option : getOptionChildren()) {
+                if (option.currentSelectedness()) return option.getOptionValue();
+            }
+            return "";
+        }
+        if ("OPTION".equalsIgnoreCase(tagName)) return getOptionValue();
+        return value == null ? getDefaultValue() : value;
+    }
+
+    public void setValue(String value) {
+        String normalized = value == null ? "" : value;
+        if ("SELECT".equalsIgnoreCase(tagName)) {
+            boolean matched = false;
+            for (Element option : getOptionChildren()) {
+                boolean selected = !matched && Objects.equals(normalized, option.getOptionValue());
+                option.selectedState = selected;
+                option.selectedDirty = true;
+                matched |= selected;
+            }
+            this.value = normalized;
+            valueDirty = true;
+            getRenderer().text.clear();
+            getRenderer().wrappedText.clear();
+            invalidateStyle();
+            return;
+        }
+        this.value = normalized;
+        valueDirty = true;
+        getRenderer().text.clear();
+        getRenderer().wrappedText.clear();
+        invalidateStyle();
+    }
+
+    public String getPlaceholder() {
+        String placeholder = getAttribute("placeholder");
+        return placeholder == null ? "" : placeholder;
+    }
+
+    public void setPlaceholder(String value) {
+        setAttribute("placeholder", value == null ? "" : value);
+    }
+
+    public String getName() {
+        String name = getAttribute("name");
+        return name == null ? "" : name;
+    }
+
+    public void setName(String value) {
+        setAttribute("name", value == null ? "" : value);
+    }
+
+    public String getType() {
+        if ("SELECT".equalsIgnoreCase(tagName)) return isMultiple() ? "select-multiple" : "select-one";
+        String type = getAttribute("type");
+        if (type == null || type.isBlank()) {
+            if ("INPUT".equalsIgnoreCase(tagName)) return "text";
+            if ("BUTTON".equalsIgnoreCase(tagName)) return "submit";
+        }
+        if ("INPUT".equalsIgnoreCase(tagName)) {
+            String normalized = type.toLowerCase(Locale.ROOT);
+            return switch (normalized) {
+                case "button", "checkbox", "color", "date", "datetime-local", "email", "file",
+                     "hidden", "image", "month", "number", "password", "radio", "range",
+                     "reset", "search", "submit", "tel", "text", "time", "url", "week" -> normalized;
+                default -> "text";
+            };
+        }
+        return type;
+    }
+
+    public void setType(String value) {
+        setAttribute("type", value == null ? "" : value);
+    }
+
+    public boolean isMultiple() {
+        return hasBooleanAttribute("multiple");
+    }
+
+    public void setMultiple(boolean multiple) {
+        setBooleanAttribute("multiple", multiple);
+    }
+
+    public boolean isDisabled() {
+        if (hasBooleanAttribute("disabled")) return true;
+        if (!isFormControl() && !"OPTION".equalsIgnoreCase(tagName)
+                && !"OPTGROUP".equalsIgnoreCase(tagName)) return false;
+
+        // A disabled FIELDSET disables its form controls, except descendants
+        // of the first LEGEND child. This is intentionally evaluated from the
+        // live tree so moving a control updates its behavior immediately.
+        for (Element ancestor = parentElement; ancestor != null; ancestor = ancestor.parentElement) {
+            if (!"FIELDSET".equalsIgnoreCase(ancestor.tagName)) continue;
+            if (!ancestor.hasBooleanAttribute("disabled")) continue;
+            if (!isInsideFirstLegend(ancestor)) return true;
+        }
+        return "OPTION".equalsIgnoreCase(tagName) && parentElement != null
+                && "OPTGROUP".equalsIgnoreCase(parentElement.tagName)
+                && parentElement.isDisabled();
+    }
+
+    public void setDisabled(boolean disabled) {
+        setBooleanAttribute("disabled", disabled);
+    }
+
+    /**
+     * Returns the owning FORM, honoring an explicit form=id association.
+     */
+    public Element getFormOwner() {
+        if ("FORM".equalsIgnoreCase(tagName)) return null;
+        if (!isFormControl()) return null;
+        if (hasAttribute("form")) {
+            String id = getAttribute("form");
+            if (id == null || id.isBlank() || document == null) return null;
+            Element candidate = document.getElementById(id.trim());
+            if (candidate == null) {
+                Element root = document.documentElement != null ? document.documentElement : document.body;
+                candidate = findElementById(root, id.trim());
+            }
+            return candidate != null && "FORM".equalsIgnoreCase(candidate.tagName) ? candidate : null;
+        }
+        for (Element current = parentElement; current != null; current = current.parentElement) {
+            if ("FORM".equalsIgnoreCase(current.tagName)) return current;
+        }
+        return null;
+    }
+
+    /**
+     * Browser-style form property name used by the JavaScript bridge.
+     */
+    public Element getForm() {
+        return getFormOwner();
+    }
+
+    public boolean isFormAssociated() {
+        return isFormControl();
+    }
+
+    public List<Element> getFormControls() {
+        if (!"FORM".equalsIgnoreCase(tagName)) return List.of();
+        ArrayList<Element> result = new ArrayList<>();
+        ArrayList<Element> candidates = new ArrayList<>();
+        if (document != null) candidates.addAll(document.getElements());
+        // A form can be queried before it is attached to a document. Include
+        // its local subtree in addition to the document tree, de-duplicating
+        // nodes that are already registered by ElementTree.
+        ArrayList<Element> local = new ArrayList<>();
+        ConstraintValidator.collectElements(this, local);
+        for (Element candidate : local) {
+            if (!candidates.contains(candidate)) candidates.add(candidate);
+        }
+        for (Element candidate : candidates) {
+            if (candidate != null && candidate != this && candidate.isFormControl()
+                    && candidate.getFormOwner() == this) {
+                result.add(candidate);
+            }
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    private boolean isInsideFirstLegend(Element fieldset) {
+        Element firstLegend = null;
+        for (Element child : fieldset.children) {
+            if ("LEGEND".equalsIgnoreCase(child.tagName)) {
+                firstLegend = child;
+                break;
+            }
+        }
+        return firstLegend != null && firstLegend.contains(this);
+    }
+
+    private boolean isFormControl() {
+        if (tagName == null) return false;
+        return switch (tagName.toUpperCase(Locale.ROOT)) {
+            case "INPUT", "SELECT", "TEXTAREA", "BUTTON", "OUTPUT", "FIELDSET" -> true;
+            default -> false;
+        };
+    }
+
+    private boolean isLabelableControl() {
+        if (!isFormControl()) return false;
+        return !"FIELDSET".equalsIgnoreCase(tagName);
+    }
+
+    public boolean isChecked() {
+        return checkedState != null ? checkedState : hasRawBooleanAttribute("checked");
+    }
+
+    public void setChecked(boolean checked) {
+        boolean changed = isChecked() != checked;
+        checkedState = checked;
+        checkedDirty = true;
+        if ("INPUT".equalsIgnoreCase(tagName) && checked && "radio".equalsIgnoreCase(getAttribute("type")) && document != null) {
+            enforceRadioGroupChecked();
+        }
+        invalidateStyle();
+        if (changed && document != null && document.documentElement != null) {
+            requestCheckedScopeRecalc();
+        }
+    }
+
+    private void requestCheckedScopeRecalc() {
+        if (document == null) return;
+        Element scope = parentElement != null ? parentElement : document.documentElement;
+        if (scope != null) document.requestStyleRecalc(scope);
+    }
+
+    public boolean isDefaultChecked() {
+        return hasRawBooleanAttribute("checked");
+    }
+
+    public void setDefaultChecked(boolean checked) {
+        setRawBooleanAttribute("checked", checked);
+        if (!checkedDirty) {
+            checkedState = checked;
+        }
+        if ("INPUT".equalsIgnoreCase(tagName) && checked && "radio".equalsIgnoreCase(getAttribute("type")) && document != null) {
+            enforceRadioGroupChecked();
+        }
+        invalidateStyle();
+    }
+
+    public boolean isSelected() {
+        return currentSelectedness();
+    }
+
+    public void setSelected(boolean selected) {
+        selectedState = selected;
+        selectedDirty = true;
+        Element select = getOwnerSelect();
+        if (select != null) {
+            if (selected && !select.isMultiple()) {
+                for (Element option : select.getOptionChildren()) {
+                    if (option != this) option.selectedState = false;
+                }
+            }
+            select.invalidateSelectPresentation();
+        }
+        invalidateStyle();
+    }
+
+    public boolean isDefaultSelected() {
+        return hasRawBooleanAttribute("selected");
+    }
+
+    public void setDefaultSelected(boolean selected) {
+        setRawBooleanAttribute("selected", selected);
+        if (!selectedDirty) {
+            selectedState = selected;
+        }
+        Element select = getOwnerSelect();
+        if (select != null && !selectedDirty) {
+            select.normalizeSelectSelection(false);
+            select.invalidateSelectPresentation();
+        }
+        invalidateStyle();
+    }
+
+    public int getSelectedIndex() {
+        if (!"SELECT".equalsIgnoreCase(tagName)) return -1;
+        List<Element> options = getOptionChildren();
+        for (int i = 0; i < options.size(); i++) {
+            if (options.get(i).currentSelectedness()) return i;
+        }
+        return -1;
+    }
+
+    public void setSelectedIndex(int index) {
+        if (!"SELECT".equalsIgnoreCase(tagName)) return;
+        List<Element> options = getOptionChildren();
+        for (int i = 0; i < options.size(); i++) {
+            Element option = options.get(i);
+            option.selectedState = i == index && index >= 0 && index < options.size();
+            option.selectedDirty = true;
+        }
+        invalidateSelectPresentation();
+    }
+
+    public void drawPhase(PoseStack poseStack, Base.RenderPhase phase) {
+        if (NormalFlow.isInlineTextPaintedByAncestor(this)) return;
+        Rect rectRenderer = Rect.of(this);
+        switch (phase) {
+            case SHADOW -> rectRenderer.drawShadow(poseStack);
+            case BODY -> {
+                rectRenderer.drawBody(poseStack);
+                drawChildTextRuns(poseStack, rectRenderer);
+
+                textSelection.drawInnerTextSelection(poseStack, rectRenderer);
+                textSelection.drawInnerText(poseStack, rectRenderer);
+            }
+            case BORDER -> {
+                rectRenderer.drawBorder(poseStack);
+            }
+        }
+    }
+
+    public void drawBackgroundOnly(PoseStack poseStack) {
+        if (NormalFlow.isInlineTextPaintedByAncestor(this)) return;
+        Rect.of(this).drawBody(poseStack);
+    }
+
+    public void drawContentOnly(PoseStack poseStack) {
+        if (NormalFlow.isInlineTextPaintedByAncestor(this)) return;
+        Rect rectRenderer = Rect.of(this);
+        drawChildTextRuns(poseStack, rectRenderer);
+
+        textSelection.drawInnerTextSelection(poseStack, rectRenderer);
+        textSelection.drawInnerText(poseStack, rectRenderer);
+    }
+
+    public void drawOutlineOnly(PoseStack poseStack) {
+        Rect.of(this).drawOutline(poseStack);
+    }
+
+    /**
+     * Draw this element's native scrollbars after its content clip has been popped.
+     */
+    public void drawScrollbar(PoseStack poseStack, Rect rectRenderer) {
+        scroll.drawScrollbar(poseStack, rectRenderer);
+    }
+
+    public boolean mayRenderScrollbar() {
+        return ScrollbarStyle.mayPaint(this);
+    }
+
+    public boolean handleScrollbarMouseDown(MouseEvent event) {
+        return scroll.handleMouseDown(event);
+    }
+
+    public boolean handleScrollbarMouseMove(MouseEvent event) {
+        return scroll.handleMouseMove(event);
+    }
+
+    public boolean handleScrollbarMouseUp(MouseEvent event) {
+        return scroll.handleMouseUp(event);
+    }
+
+    public boolean isScrollbarInteractionActive() {
+        return scroll.isScrollbarInteractionActive();
+    }
+
+    protected void onInitFromDom(Element origin) {
+    }
+
+    public final void runInitFromDomOnce(Element origin) {
+        if (domInitHookInvoked) return;
+        domInitHookInvoked = true;
+
+        String attrId = attributes.getOrDefault("id", null);
+        if ((id == null || id.isEmpty()) && attrId != null && !attrId.isEmpty()) {
+            id = attrId;
+        }
+        if (document != null && id != null && !id.isBlank()) {
+            document.recordID(this);
+        }
+
+        String attrValue = attributes.getOrDefault("value", null);
+        if (value == null && attrValue != null) {
+            value = attrValue;
+        }
+
+        String attrClass = attributes.getOrDefault("class", null);
+        if ((classNames == null || classNames.isEmpty()) && attrClass != null && !attrClass.isEmpty()) {
+            classNames = parseClassNames(attrClass);
+        }
+
+        onInitFromDom(origin);
+        applyDomStateFromAttributes();
+        installInlineEventHandlers();
+    }
+
+    private void installInlineEventHandlers() {
+        if (inlineEventHandlersInstalled || attributes == null || attributes.isEmpty()) return;
+        inlineEventHandlersInstalled = true;
+        for (Map.Entry<String, String> entry : new ArrayList<>(attributes.entrySet())) {
+            String name = entry.getKey();
+            String code = entry.getValue();
+            if (name == null || code == null || code.isBlank()) continue;
+            if (name.length() <= 2 || !name.startsWith("on")) continue;
+            String type = name.substring(2).trim().toLowerCase(Locale.ROOT);
+            if (type.isEmpty()) continue;
+            String source = document == null
+                    ? "<inline-event>"
+                    : document.getPath() + "#" + type + "@" + tagName;
+            addEventListener(type, event -> AuiServices.script().eval(code, event, source));
+        }
+    }
+
+    public List<Element> querySelectorAll(String selector) {
+        return node.querySelectorAll(selector);
+    }
+
+    public Element querySelector(String selector) {
+        return node.querySelector(selector);
+    }
+
+    public void prepend(Element element) {
+        node.prepend(element);
+    }
+
+    public void append(Element element) {
+        node.append(element);
+    }
+
+    public Element appendChild(Element element) {
+        return node.appendChild(element);
+    }
+
+    public void replaceChildren(Node... children) {
+        clearChildren();
+        if (children != null) {
+            for (Node child : children) {
+                if (child != null) appendChild(child);
+            }
+        }
+    }
+
+    public Element removeChild(Element element) {
+        return node.removeChild(element);
+    }
+
+    public Element insertBefore(Element newElement, Element referenceElement) {
+        return node.insertBefore(newElement, referenceElement);
+    }
+
+    public Element replaceChild(Element newElement, Element oldElement) {
+        return node.replaceChild(newElement, oldElement);
+    }
+
+    public Element getFirstElementChild() {
+        return children.isEmpty() ? null : children.get(0);
+    }
+
+    public Element getLastElementChild() {
+        return children.isEmpty() ? null : children.get(children.size() - 1);
+    }
+
+    public int getChildElementCount() {
+        return children.size();
+    }
+
+    @Override
+    public boolean hasChildNodes() {
+        return !childNodes.isEmpty();
+    }
+
+    public List<Element> getChildren() {
+        return Collections.unmodifiableList(children);
+    }
+
+    public List<Element> getRenderChildren() {
+        // SELECT is a replaced control. Its OPTION/OPTGROUP descendants belong to
+        // the control's data model and must never enter the document paint tree.
+        if ("SELECT".equalsIgnoreCase(tagName)) return List.of();
+        if (children.isEmpty()
+                && !hasGeneratedPseudoElement(Selector.PseudoElement.BEFORE)
+                && !hasGeneratedPseudoElement(Selector.PseudoElement.AFTER)) {
+            return children;
+        }
+        ArrayList<Element> result = new ArrayList<>(children.size() + 2);
+        Element before = getGeneratedPseudoElement(Selector.PseudoElement.BEFORE);
+        if (before != null) result.add(before);
+        result.addAll(children);
+        Element after = getGeneratedPseudoElement(Selector.PseudoElement.AFTER);
+        if (after != null) result.add(after);
+        return result;
+    }
+
+    public List<Element> getExistingLayoutChildren() {
+        if (beforePseudoElement == null && afterPseudoElement == null) return children;
+        ArrayList<Element> result = new ArrayList<>(children.size() + 2);
+        if (beforePseudoElement != null) result.add(beforePseudoElement);
+        result.addAll(children);
+        if (afterPseudoElement != null) result.add(afterPseudoElement);
+        return result;
+    }
+
+    public List<Node> getRenderChildNodes() {
+        if ("SELECT".equalsIgnoreCase(tagName)) return List.of();
+        Element before = getGeneratedPseudoElement(Selector.PseudoElement.BEFORE);
+        Element after = getGeneratedPseudoElement(Selector.PseudoElement.AFTER);
+        if (childNodes.isEmpty() && before == null && after == null) {
+            renderChildNodesCache = null;
+            return childNodes;
+        }
+        boolean includeLegacyText = childNodes.isEmpty() && innerText != null && !innerText.isEmpty();
+        TextNode legacyText = includeLegacyText ? getLegacyRenderTextNode() : null;
+        if (matchesRenderChildNodesCache(before, legacyText, after)) {
+            return renderChildNodesCache;
+        }
+        ArrayList<Node> result = new ArrayList<>(childNodes.size() + (includeLegacyText ? 3 : 2));
+        if (before != null) result.add(before);
+        if (legacyText != null) result.add(legacyText);
+        result.addAll(childNodes);
+        if (after != null) result.add(after);
+        renderChildNodesCache = Collections.unmodifiableList(result);
+        return renderChildNodesCache;
+    }
+
+    private boolean matchesRenderChildNodesCache(Element before, TextNode legacyText, Element after) {
+        if (renderChildNodesCache == null) return false;
+        int expectedSize = childNodes.size() + (before == null ? 0 : 1)
+                + (legacyText == null ? 0 : 1) + (after == null ? 0 : 1);
+        if (renderChildNodesCache.size() != expectedSize) return false;
+        int index = 0;
+        if (before != null && renderChildNodesCache.get(index++) != before) return false;
+        if (legacyText != null && renderChildNodesCache.get(index++) != legacyText) return false;
+        for (Node child : childNodes) {
+            if (renderChildNodesCache.get(index++) != child) return false;
+        }
+        return after == null || renderChildNodesCache.get(index) == after;
+    }
+
+    private TextNode getLegacyRenderTextNode() {
+        if (legacyRenderTextNode == null
+                || legacyRenderTextNode.document != document
+                || !Objects.equals(legacyRenderTextNode.getTextContent(), innerText)) {
+            legacyRenderTextNode = new TextNode(document, innerText);
+        }
+        legacyRenderTextNode.parentNode = this;
+        legacyRenderTextNode.depth = depth + 1;
+        return legacyRenderTextNode;
+    }
+
+    public boolean isPseudoElement() {
+        return pseudoElement;
+    }
+
+    public Element getPseudoElementHost() {
+        return pseudoElementHost;
+    }
+
+    private boolean hasGeneratedPseudoElement(Selector.PseudoElement kind) {
+        return getGeneratedPseudoElement(kind) != null;
+    }
+
+    /**
+     * Generated pseudo-elements participate in the host's style update. Keeping
+     * this out of the lazy paint-tree path would delay selectors such as
+     * .button:hover::before until a later frame or client tick.
+     */
+    private void syncGeneratedPseudoElementsForStyleRecalc() {
+        if (pseudoElement) return;
+
+        boolean hadBefore = beforePseudoElement != null && beforePseudoElement.wasPseudoContentGenerated();
+        boolean hadAfter = afterPseudoElement != null && afterPseudoElement.wasPseudoContentGenerated();
+        boolean hasBefore = getGeneratedPseudoElement(Selector.PseudoElement.BEFORE) != null;
+        boolean hasAfter = getGeneratedPseudoElement(Selector.PseudoElement.AFTER) != null;
+
+        if ((hadBefore != hasBefore || hadAfter != hasAfter) && document != null) {
+            invalidatePseudoElementHostLayout();
+        }
+    }
+
+    private Element getGeneratedPseudoElement(Selector.PseudoElement kind) {
+        if (kind == null || pseudoElement) return null;
+        HashMap<String, CSS.Declaration> styles = resolvePseudoElementStyles(kind);
+        CSS.Declaration content = styles == null ? null : styles.get("content");
+        if (!CssString.isGeneratedPseudoContent(content == null ? null : content.value())) return null;
+        Element pseudo = kind == Selector.PseudoElement.BEFORE ? beforePseudoElement : afterPseudoElement;
+        if (pseudo == null) {
+            pseudo = createPseudoElement(kind);
+            if (kind == Selector.PseudoElement.BEFORE) beforePseudoElement = pseudo;
+            else afterPseudoElement = pseudo;
+        }
+        pseudo.syncPseudoElement(styles);
+        return pseudo.isPseudoContentGenerated() ? pseudo : null;
+    }
+
+    private Element createPseudoElement(Selector.PseudoElement kind) {
+        Element pseudo = new Element(document, kind == Selector.PseudoElement.BEFORE ? "::before" : "::after");
+        pseudo.pseudoElement = true;
+        pseudo.pseudoElementKind = kind;
+        pseudo.pseudoElementHost = this;
+        pseudo.parentNode = this;
+        pseudo.parentElement = this;
+        pseudo.depth = depth + 1;
+        pseudo.isPointerEnabled = false;
+        return pseudo;
+    }
+
+    private void syncPseudoElement(HashMap<String, CSS.Declaration> styles) {
+        if (!pseudoElement || pseudoElementHost == null) return;
+        document = pseudoElementHost.document;
+        parentNode = pseudoElementHost;
+        parentElement = pseudoElementHost;
+        depth = pseudoElementHost.depth + 1;
+
+        if (styles == lastSyncedPseudoStyles && renderElement.computedStyle.get() != null) {
+            isPointerEnabled = false;
+            return;
+        }
+        if (samePseudoStyles(cssCache, styles) && renderElement.computedStyle.get() != null) {
+            lastSyncedPseudoStyles = styles;
+            isPointerEnabled = false;
+            return;
+        }
+
+        Style originStyle = pseudoElementPreviousStyle;
+        if (originStyle == null) {
+            Style cached = renderElement.computedStyle.get();
+            originStyle = cached == null ? getRawComputedStyle() : cached;
+        }
+        cssCache = styles == null ? new HashMap<>() : new HashMap<>(styles);
+        getRenderer().computedStyle.clear();
+        Style style = getRawComputedStyle();
+        if (document != null) {
+            document.setHasAnimationSpec(this, Animation.hasAnimationSpec(style));
+        }
+        Transition.create(this, originStyle, style);
+        boolean originOutOfFlow = "absolute".equals(originStyle.position) || "fixed".equals(originStyle.position);
+        boolean currentOutOfFlow = "absolute".equals(style.position) || "fixed".equals(style.position);
+        boolean deferOutOfFlowMotion = originOutOfFlow && currentOutOfFlow
+                && Objects.equals(originStyle.display, style.display)
+                && (Transition.isActive(this) || Animation.hasAnimationSpec(style));
+        int pseudoMask = RenderElement.observeStyleMask(this, originStyle, style, deferOutOfFlowMotion);
+        pseudoElementPreviousStyle = style.clone();
+        innerText = CssString.parsePseudoContentText(style.content);
+
+        if (document != null) document.bumpSelectionCache();
+        isPointerEnabled = false;
+        lastSyncedPseudoStyles = styles;
+
+        if (pseudoBoxChanged(originStyle, style, pseudoMask, deferOutOfFlowMotion)) {
+            invalidatePseudoElementHostLayout();
+        }
+    }
+
+    /**
+     * Generated boxes are layout children even though they are not present in
+     * {@link #children}. A flex layout cached before a pseudo box is created
+     * otherwise falls back to cross-start when the box is later painted.
+     */
+    private void invalidatePseudoElementHostLayout() {
+        Element host = pseudoElement ? pseudoElementHost : this;
+        if (host == null) return;
+        host.getLayout().invalidateLayoutSubtree();
+        if (host.document != null) {
+            host.document.markDirty(host, Drawer.RELAYOUT | Drawer.REPAINT | Drawer.REORDER);
+        }
+    }
+
+    private boolean isPseudoContentGenerated() {
+        if (!pseudoElement) return false;
+        Style style = getRawComputedStyle();
+        return CssString.isGeneratedPseudoContent(style.content);
+    }
+
+    private boolean wasPseudoContentGenerated() {
+        if (!pseudoElement) return false;
+        Style previous = pseudoElementPreviousStyle;
+        return previous != null && CssString.isGeneratedPseudoContent(previous.content);
+    }
+
+    private HashMap<String, CSS.Declaration> resolvePseudoElementStyles(Selector.PseudoElement kind) {
+        if (kind == Selector.PseudoElement.BEFORE) {
+            if (!beforePseudoResolved) {
+                beforePseudoStyles = Selector.matchPseudoElementCSS(this, kind);
+                beforePseudoResolved = true;
+            }
+            return beforePseudoStyles;
+        }
+        if (!afterPseudoResolved) {
+            afterPseudoStyles = Selector.matchPseudoElementCSS(this, kind);
+            afterPseudoResolved = true;
+        }
+        return afterPseudoStyles;
+    }
+
+    private void clearPseudoElementCaches() {
+        beforePseudoResolved = false;
+        afterPseudoResolved = false;
+        beforePseudoStyles = null;
+        afterPseudoStyles = null;
+        scrollbarPseudoStyles = null;
+        if (beforePseudoElement != null) beforePseudoElement.clearPseudoElementSelfCaches();
+        if (afterPseudoElement != null) afterPseudoElement.clearPseudoElementSelfCaches();
+    }
+
+    private void clearPseudoElementSelfCaches() {
+        Style cachedStyle = renderElement.computedStyle.get();
+        if (cachedStyle != null) pseudoElementPreviousStyle = cachedStyle.clone();
+        cssCache.clear();
+        lastSyncedPseudoStyles = null;
+        renderElement.computedStyle.clear();
+        renderElement.text.clear();
+        renderElement.wrappedText.clear();
+        layoutState.size.clear();
+        layoutState.box.clear();
+        layoutState.position.clear();
+        StyleFrameCache.invalidate(this);
+
+        if (document != null) document.bumpSelectionCache();
+    }
+
+    @Override
+    public List<Node> getChildNodes() {
+        return super.getChildNodes();
+    }
+
+    public List<Element> getOptions() {
+        if (!"SELECT".equalsIgnoreCase(tagName)) return List.of();
+        return Collections.unmodifiableList(getOptionChildren());
+    }
+
+    public List<Element> getSelectedOptions() {
+        if (!"SELECT".equalsIgnoreCase(tagName)) return List.of();
+        ArrayList<Element> selected = new ArrayList<>();
+        for (Element option : getOptions()) {
+            if (option != null && option.isSelected()) {
+                selected.add(option);
+            }
+        }
+        return Collections.unmodifiableList(selected);
+    }
+
+    public Element getNextElementSibling() {
+        if (parentElement == null) return null;
+        int index = parentElement.children.indexOf(this);
+        if (index < 0 || index + 1 >= parentElement.children.size()) return null;
+        return parentElement.children.get(index + 1);
+    }
+
+    public Element getPreviousElementSibling() {
+        if (parentElement == null) return null;
+        int index = parentElement.children.indexOf(this);
+        if (index <= 0) return null;
+        return parentElement.children.get(index - 1);
+    }
+
+    public Node getParentNode() {
+        return parentNode;
+    }
+
+    @Override
+    public short getNodeType() {
+        return ELEMENT_NODE;
+    }
+
+    @Override
+    public String getNodeName() {
+        return tagName;
+    }
+
+    @Override
+    public String getTextContent() {
+        if (childNodes.isEmpty()) return innerText;
+        StringBuilder builder = new StringBuilder();
+        for (Node child : childNodes) {
+            if (child == null) continue;
+
+            if (child instanceof TextNode || child instanceof Element) {
+                String text = child.getTextContent();
+                if (text != null) builder.append(text);
+            }
+        }
+        return builder.toString();
+    }
+
+    @Override
+    public void setTextContent(String value) {
+        String oldValue = getTextContent();
+        String normalized = value == null ? "" : ConstraintText.normalizeNumericText(value);
+        boolean hadChildNodes = !childNodes.isEmpty();
+        if (hadChildNodes) {
+            ArrayList<Node> snapshot = new ArrayList<>(childNodes);
+            for (Node child : snapshot) {
+                removeChild(child);
+            }
+        }
+        innerText = normalized;
+        if (document != null) document.bumpSelectionCache();
+        legacyRenderTextNode = null;
+        LayoutInvalidation.textCachesChanged(this);
+        if (document != null && !Objects.equals(oldValue, normalized)) {
+            // Text contributes intrinsic size. Its ancestors and following siblings
+            // therefore need the same layout invalidation as a normal-flow resize.
+            LayoutInvalidation.textContentChanged(this);
+
+            int dirtyMask = Drawer.RELAYOUT | Drawer.REPAINT | Drawer.HITTEST;
+            if (hadChildNodes) dirtyMask |= Drawer.REORDER;
+            document.markDirty(this, dirtyMask);
+            document.queueMutation(Document.MutationRecord.characterData(this, oldValue));
+        }
+    }
+
+    /**
+     * Returns the rendered text represented by this element.
+     */
+    public String getInnerText() {
+        return InnerText.get(this);
+    }
+
+    /**
+     * Replaces this element's children, converting line breaks to BR elements.
+     */
+    public void setInnerText(String value) {
+        InnerText.set(this, value);
+    }
+
+    @Override
+    public Element cloneNode(boolean deep) {
+        syncLegacyInlineStyleMutations();
+        Element cloned = Element.init(new Element(document, tagName));
+        cloned.innerText = innerText;
+        cloned.id = id;
+        cloned.value = value;
+        cloned.checkedState = checkedState;
+        cloned.checkedDirty = checkedDirty;
+        cloned.selectedState = selectedState;
+        cloned.selectedDirty = selectedDirty;
+        cloned.valueDirty = valueDirty;
+        cloned.attributes.putAll(attributes);
+        cloned.updateInlineStyle();
+        cloned.classNames = classNames == null ? Collections.emptySet() : classNames;
+        if (deep) {
+            for (Node child : childNodes) {
+                Node copy = child.cloneNode(true);
+                if (copy != null) cloned.appendChild(copy);
+            }
+        }
+        return cloned;
+    }
+
+    public String getInnerHTML() {
+        if (childNodes.isEmpty()) {
+            return HtmlSerializer.escapeHtml(innerText);
+        }
+        StringBuilder builder = new StringBuilder();
+        for (Node child : childNodes) {
+            if (child != null) {
+                builder.append(HtmlSerializer.serializeNode(child));
+            }
+        }
+        return builder.toString();
+    }
+
+    public void setInnerHTML(String html) {
+        // Fragment validation runs before any sibling is attached. Only an expander
+        // that explicitly guarantees equivalent validate/restore semantics may opt in.
+        boolean batch = document != null && isConnected()
+                && !"SLOT".equalsIgnoreCase(tagName) && !"INGREDIENT".equalsIgnoreCase(tagName)
+                && AuiServices.expander().supportsInnerHtmlBatch(document, this);
+        if (batch) {
+            clearChildren();
+        } else {
+            ArrayList<Node> snapshot = new ArrayList<>(childNodes);
+            for (Node child : snapshot) removeChild(child);
+        }
+        innerText = "";
+        if (document != null) document.bumpSelectionCache();
+        // Preserve the legacy clear-before-parse boundary, including parse failure.
+        if (document == null || html == null || html.isEmpty()) return;
+
+        Element wrapper = document.createHTML("<div>" + html + "</div>");
+        if (wrapper == null) return;
+        ArrayList<Node> newChildren = new ArrayList<>(wrapper.childNodes);
+        if (batch) {
+            DocumentFragment fragment = document.createDocumentFragment();
+            // Detached append performs Element.init before the connected fragment
+            // fast path (which does not prepare individual roots for insertion).
+            for (Node child : newChildren) fragment.appendChild(child);
+            if (!fragment.childNodes.isEmpty()) appendChild(fragment);
+        } else {
+            for (Node child : newChildren) appendChild(child);
+        }
+    }
+
+    public String getOuterHTML() {
+        return HtmlSerializer.serializeNode(this);
+    }
+
+    public void setOuterHTML(String html) {
+        if (document == null) return;
+        if (parentElement == null) {
+            setInnerHTML(html);
+            return;
+        }
+
+        Element wrapper = document.createHTML("<div>" + (html == null ? "" : html) + "</div>");
+        if (wrapper == null) {
+            remove();
+            return;
+        }
+
+        ArrayList<Node> replacements = new ArrayList<>(wrapper.childNodes);
+        Element insertionParent = parentElement;
+        Element anchor = this;
+        for (Node replacement : replacements) {
+            insertionParent.insertBefore(replacement, anchor);
+        }
+        remove();
+    }
+
+    public String getClassName() {
+        String className = getAttribute("class");
+        return className == null ? "" : className;
+    }
+
+    public void setClassName(String value) {
+        setAttribute("class", value == null ? "" : value);
+    }
+
+    public String getRel() {
+        String value = getAttribute("rel");
+        return value == null ? "" : value;
+    }
+
+    public void setRel(String value) {
+        setAttribute("rel", value == null ? "" : value);
+    }
+
+    public String getHref() {
+        String value = getAttribute("href");
+        return value == null ? "" : value;
+    }
+
+    public void setHref(String value) {
+        setAttribute("href", value == null ? "" : value);
+    }
+
+    public DOMTokenList getClassList() {
+        return classList;
+    }
+
+    public DOMStringMap getDataset() {
+        return dataset;
+    }
+
+    public boolean matches(String selector) {
+        return Selector.matches(this, selector);
+    }
+
+    public Element closest(String selector) {
+        Element current = this;
+        while (current != null) {
+            if (current.matches(selector)) return current;
+            current = current.parentElement;
+        }
+        return null;
+    }
+
+    public boolean contains(Element element) {
+        Element current = element;
+        while (current != null) {
+            if (current == this) return true;
+            current = current.parentElement;
+        }
+        return false;
+    }
+
+    public List<Element> getElementsByClassName(String className) {
+        String normalized = className == null ? "" : className.trim();
+        if (normalized.isEmpty()) return List.of();
+        String selector = "." + String.join(".", normalized.split("\\s+"));
+        return querySelectorAll(selector);
+    }
+
+    public List<Element> getElementsByTagName(String tagName) {
+        String normalized = tagName == null ? "" : tagName.trim();
+        if (normalized.isEmpty()) return List.of();
+        return querySelectorAll(normalized);
+    }
+
+    public List<Element> getElementsByName(String name) {
+        String normalized = name == null ? "" : name.trim();
+        if (normalized.isEmpty()) return List.of();
+        return querySelectorAll("[name=\"" + normalized + "\"]");
+    }
+
+    public void focus() {
+        if (document == null || isDisabled()) return;
+        // Keep programmatic focus compatible with existing AUI documents that
+        // focus ordinary elements, while hidden inputs remain non-focusable.
+        if ("INPUT".equalsIgnoreCase(tagName) && !canFocus()) return;
+        document.setFocusedElement(this);
+    }
+
+    public void blur() {
+        if (document == null) return;
+        if (document.getFocusedElement() == this) {
+            document.clearFocus();
+        }
+    }
+
+    /**
+     * Programmatic submission, matching the legacy AUI behavior.
+     */
+    public boolean submit() {
+        if (!"FORM".equalsIgnoreCase(tagName)) return false;
+        return dispatchSubmitEvent(null);
+    }
+
+    /**
+     * Interactive submission with constraint validation and an optional submitter.
+     */
+    public boolean requestSubmit() {
+        return requestSubmit(null);
+    }
+
+    public boolean requestSubmit(Element submitter) {
+        if (!"FORM".equalsIgnoreCase(tagName)) return false;
+        if (submitter != null && (!ConstraintText.isSubmitButton(submitter) || submitter.getFormOwner() != this
+                || submitter.isDisabled())) return false;
+        boolean skipValidation = hasAttribute("novalidate")
+                || (submitter != null && submitter.hasAttribute("formnovalidate"));
+        if (!skipValidation && !checkValidity()) return false;
+        return dispatchSubmitEvent(submitter);
+    }
+
+    private boolean dispatchSubmitEvent(Element submitter) {
+        Event event = new Event(this, "submit", null, false);
+        event.bubbles = true;
+        event.cancelable = true;
+        event.submitter = submitter;
+        Event.tiggerEvent(event);
+        if (event.defaultPrevented) return false;
+
+        Event formDataEvent = new Event(this, "formdata", false);
+        formDataEvent.formData = getFormData(submitter);
+        Event.tiggerEvent(formDataEvent);
+        return true;
+    }
+
+    public boolean reset() {
+        if (!"FORM".equalsIgnoreCase(tagName)) return false;
+        Event event = new Event(this, "reset", null, false);
+        event.bubbles = true;
+        event.cancelable = true;
+        Event.tiggerEvent(event);
+        if (event.defaultPrevented) return false;
+        List<Element> controls = getFormControls();
+        for (Element control : controls) control.resetFormControl();
+        for (Element control : controls) {
+            if ("INPUT".equalsIgnoreCase(control.tagName)
+                    && "radio".equals(ConstraintText.normalizedInputType(control)) && control.isChecked()) {
+                control.enforceRadioGroupChecked();
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Returns successful controls in document order for FormData and submission.
+     */
+    public List<FormDataEntry> getFormDataEntries() {
+        return getFormDataEntries(null);
+    }
+
+    public List<FormDataEntry> getFormDataEntries(Element submitter) {
+        if (!"FORM".equalsIgnoreCase(tagName)) return List.of();
+        ArrayList<FormDataEntry> entries = new ArrayList<>();
+        for (Element control : getFormControls()) {
+            appendFormDataEntries(entries, control, submitter);
+        }
+        if (submitter != null && submitter.getFormOwner() == this
+                && !getFormControls().contains(submitter)) {
+            appendFormDataEntries(entries, submitter, submitter);
+        }
+        return Collections.unmodifiableList(entries);
+    }
+
+    public FormData getFormData() {
+        return new FormData(getFormDataEntries());
+    }
+
+    public FormData getFormData(Element submitter) {
+        return new FormData(getFormDataEntries(submitter));
+    }
+
+    public boolean isWillValidate() {
+        if (!isFormControl() || isDisabled()) return false;
+        if ("OUTPUT".equalsIgnoreCase(tagName) || "FIELDSET".equalsIgnoreCase(tagName)) return false;
+        if ("INPUT".equalsIgnoreCase(tagName)) {
+            String type = ConstraintText.normalizedInputType(this);
+            if ("hidden".equals(type) || "button".equals(type) || "reset".equals(type)
+                    || "submit".equals(type) || "image".equals(type)) return false;
+        }
+        if ("BUTTON".equalsIgnoreCase(tagName)) {
+            return false;
+        }
+        if (("INPUT".equalsIgnoreCase(tagName) || "TEXTAREA".equalsIgnoreCase(tagName))
+                && hasAttribute("readonly")) return false;
+        return true;
+    }
+
+    public ValidityState getValidity() {
+        ConstraintValidator.ValidationResult result;
+        if ("FORM".equalsIgnoreCase(tagName)) {
+            result = new ConstraintValidator.ValidationResult();
+            for (Element control : getFormControls()) {
+                result.merge(ConstraintValidator.state(control, control.customValidityMessage));
+            }
+        } else {
+            result = ConstraintValidator.state(this, customValidityMessage);
+        }
+        return result.toState();
+    }
+
+    public boolean isValid() {
+        return getValidity().valid;
+    }
+
+    public boolean checkValidity() {
+        if ("FORM".equalsIgnoreCase(tagName)) {
+            boolean valid = true;
+            for (Element control : getFormControls()) {
+                if (!control.checkValidity()) valid = false;
+            }
+            return valid;
+        }
+        if (!isWillValidate()) return true;
+        if (!isValid()) {
+            Event invalid = new Event(this, "invalid", false);
+            invalid.cancelable = true;
+            Event.tiggerEvent(invalid);
+            return false;
+        }
+        return true;
+    }
+
+    public boolean reportValidity() {
+        return checkValidity();
+    }
+
+    public void setCustomValidity(String message) {
+        customValidityMessage = message == null ? "" : message;
+        invalidateStyle();
+    }
+
+    public String getValidationMessage() {
+        if (!isWillValidate() || isValid()) return "";
+        if (!customValidityMessage.isBlank()) return customValidityMessage;
+        ValidityState state = getValidity();
+        if (state.valueMissing) return "Please fill out this field.";
+        if (state.typeMismatch) return "Please enter a valid value.";
+        if (state.badInput) return "Please enter a number.";
+        if (state.rangeUnderflow) return "Value is too small.";
+        if (state.rangeOverflow) return "Value is too large.";
+        if (state.stepMismatch) return "Please enter a valid value.";
+        if (state.patternMismatch) return "Please match the requested format.";
+        if (state.tooShort) return "Value is too short.";
+        if (state.tooLong) return "Value is too long.";
+        return "Please enter a valid value.";
+    }
+
+    public double getValueAsNumber() {
+        Double parsed = ConstraintText.parseConstraintNumber(ConstraintText.normalizedInputType(this), getValue());
+        if (parsed == null) return Double.NaN;
+        return switch (ConstraintText.normalizedInputType(this)) {
+            case "date" -> parsed * 86_400_000d;
+            case "datetime-local" -> parsed * 1_000d;
+            case "time" -> parsed * 1_000d;
+            case "week" -> parsed * 86_400_000d;
+            case "month" -> {
+                long monthIndex = Math.round(parsed);
+                int year = (int) Math.floorDiv(monthIndex, 12);
+                int month = (int) Math.floorMod(monthIndex, 12) + 1;
+                yield YearMonth.of(year, month).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli();
+            }
+            default -> parsed;
+        };
+    }
+
+    public void setValueAsNumber(double number) {
+        if (!Double.isFinite(number)) {
+            setValue("");
+            return;
+        }
+        String type = ConstraintText.normalizedInputType(this);
+        double internal = switch (type) {
+            case "date", "week" -> number / 86_400_000d;
+            case "datetime-local" -> number / 1_000d;
+            case "time" -> number / 1_000d;
+            default -> number;
+        };
+        if ("date".equals(type)) setValue(LocalDate.ofEpochDay(Math.round(internal)).toString());
+        else if ("time".equals(type)) setValue(ConstraintText.formatTime(internal));
+        else if ("datetime-local".equals(type)) {
+            setValue(Instant.ofEpochMilli(Math.round(number))
+                    .atZone(ZoneOffset.UTC).toLocalDateTime().toString());
+        } else if ("month".equals(type)) {
+            Instant instant = Instant.ofEpochMilli(Math.round(number));
+            setValue(YearMonth.from(instant.atZone(ZoneOffset.UTC)).toString());
+        } else if ("week".equals(type)) {
+            LocalDate date = LocalDate.ofEpochDay(Math.round(internal));
+            setValue(String.format(Locale.ROOT, "%04d-W%02d",
+                    date.get(IsoFields.WEEK_BASED_YEAR), date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)));
+        } else setValue(ConstraintText.serializeNumberValue(number));
+    }
+
+    public void stepUp() {
+        stepBy(1);
+    }
+
+    public void stepUp(int count) {
+        stepBy(Math.max(0, count));
+    }
+
+    public void stepDown() {
+        stepBy(-1);
+    }
+
+    public void stepDown(int count) {
+        stepBy(-Math.max(0, count));
+    }
+
+    private void stepBy(int count) {
+        String type = ConstraintText.normalizedInputType(this);
+        if (!ConstraintText.isNumericType(type)) return;
+        Double currentValue = ConstraintText.parseConstraintNumber(type, getValue());
+        Double minimum = ConstraintText.parseConstraintNumber(type, getAttribute("min"));
+        double current = currentValue == null ? (minimum == null ? 0d : minimum) : currentValue;
+        double step = ConstraintText.parseConstraintNumber("number", getAttribute("step")) == null
+                ? ("time".equals(type) || "datetime-local".equals(type) ? 60d : "week".equals(type) ? 7d : 1d)
+                : ConstraintText.parseConstraintNumber("number", getAttribute("step"));
+        if (step <= 0 || !Double.isFinite(step)) return;
+        double next = current + count * step;
+        double exposed = switch (type) {
+            case "date", "week" -> next * 86_400_000d;
+            case "datetime-local" -> next * 1_000d;
+            case "time" -> next * 1_000d;
+            case "month" -> {
+                int year = (int) Math.floorDiv(Math.round(next), 12);
+                int month = (int) Math.floorMod(Math.round(next), 12) + 1;
+                yield YearMonth.of(year, month).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli();
+            }
+            default -> next;
+        };
+        setValueAsNumber(exposed);
+    }
+
+    private void resetFormControl() {
+        if ("INPUT".equalsIgnoreCase(tagName) || "TEXTAREA".equalsIgnoreCase(tagName)) {
+            restoreFormValue(getDefaultValue());
+        }
+        if ("INPUT".equalsIgnoreCase(tagName) && "file".equals(ConstraintText.normalizedInputType(this))) {
+            fileList.clear();
+            value = "";
+            valueDirty = false;
+        }
+        if ("INPUT".equalsIgnoreCase(tagName)
+                && ("checkbox".equals(ConstraintText.normalizedInputType(this)) || "radio".equals(ConstraintText.normalizedInputType(this)))) {
+            checkedState = isDefaultChecked();
+            checkedDirty = false;
+            invalidateStyle();
+        }
+        if ("OPTION".equalsIgnoreCase(tagName)) {
+            selectedState = isDefaultSelected();
+            selectedDirty = false;
+            invalidateStyle();
+        }
+        if ("SELECT".equalsIgnoreCase(tagName)) {
+            for (Element option : getOptionChildren()) {
+                option.selectedState = option.isDefaultSelected();
+                option.selectedDirty = false;
+            }
+            normalizeSelectSelection(true);
+            invalidateSelectPresentation();
+        }
+    }
+
+    protected void restoreFormValue(String restored) {
+        value = restored == null ? "" : restored;
+        valueDirty = false;
+        getRenderer().text.clear();
+        getRenderer().wrappedText.clear();
+        invalidateStyle();
+    }
+
+    public List<String> getFileList() {
+        return Collections.unmodifiableList(fileList);
+    }
+
+    public void setFileList(List<String> files) {
+        fileList.clear();
+        if (files != null) {
+            for (String file : files) {
+                if (file != null && !file.isBlank()) fileList.add(file);
+            }
+        }
+        if (!isMultiple() && fileList.size() > 1) {
+            fileList.subList(1, fileList.size()).clear();
+        }
+        if ("INPUT".equalsIgnoreCase(tagName) && "file".equals(ConstraintText.normalizedInputType(this))) {
+            value = fileList.isEmpty() ? "" : fileList.get(0);
+            valueDirty = true;
+            getRenderer().text.clear();
+        }
+    }
+
+    public int getFileCount() {
+        return fileList.size();
+    }
+
+    public String getFile(int index) {
+        return index >= 0 && index < fileList.size() ? fileList.get(index) : "";
+    }
+
+    public void scrollTo(double x, double y) {
+        double beforeLeft = getTargetScrollLeft();
+        double beforeTop = getTargetScrollTop();
+        setScrollLeft(x);
+        setScrollTop(y);
+        dispatchScrollEventIfChanged(beforeLeft, beforeTop);
+    }
+
+    public void scrollBy(double x, double y) {
+        double beforeLeft = getTargetScrollLeft();
+        double beforeTop = getTargetScrollTop();
+        setScrollLeft(getTargetScrollLeft() + x);
+        setScrollTop(getTargetScrollTop() + y);
+        dispatchScrollEventIfChanged(beforeLeft, beforeTop);
+    }
+
+    public double getClientWidth() {
+        Rect rect = synchronizeGeometryQuery();
+        if (rect != null) return CommittedGeometry.clientSize(this, rect).width();
+        try (GeometryQueryScope geometryScope = GeometryQueryScope.open()) {
+            Box box = Box.of(this);
+            return Math.max(0, box.innerSize().width() + box.getPaddingHorizontal());
+        }
+    }
+
+    public double getClientHeight() {
+        Rect rect = synchronizeGeometryQuery();
+        if (rect != null) return CommittedGeometry.clientSize(this, rect).height();
+        try (GeometryQueryScope geometryScope = GeometryQueryScope.open()) {
+            Box box = Box.of(this);
+            return Math.max(0, box.innerSize().height() + box.getPaddingVertical());
+        }
+    }
+
+    public double getOffsetWidth() {
+        Rect rect = synchronizeGeometryQuery();
+        if (rect != null) return Math.max(0, rect.getElementSize().width());
+        try (GeometryQueryScope geometryScope = GeometryQueryScope.open()) {
+            return Math.max(0, Box.of(this).elementSize().width());
+        }
+    }
+
+    public double getOffsetHeight() {
+        Rect rect = synchronizeGeometryQuery();
+        if (rect != null) return Math.max(0, rect.getElementSize().height());
+        try (GeometryQueryScope geometryScope = GeometryQueryScope.open()) {
+            return Math.max(0, Box.of(this).elementSize().height());
+        }
+    }
+
+    private Rect synchronizeGeometryQuery() {
+        if (document != null && isConnected() && !document.getPaintList().isEmpty()) {
+            document.ensureGeometryForInput();
+        }
+        return CommittedGeometry.committedRect(this);
+    }
+
+    public DOMRect getBoundingClientRect() {
+        if (synchronizeGeometryQuery() != null && getLayout().getCommittedWorldTransformIfValid() != null) {
+            var committed = CommittedGeometry.borderBox(this);
+            if (committed != null) return new DOMRect(committed.x(), committed.y(), committed.width(), committed.height());
+        }
+        try (GeometryQueryScope geometryScope = GeometryQueryScope.open()) {
+            Rect rect = Rect.of(this);
+            if (!rect.isDisplayed()) return new DOMRect(0, 0, 0, 0);
+            Box box = rect.box;
+            double x = rect.position.x + box.getMarginLeft();
+            double y = rect.position.y + box.getMarginTop();
+            Size elementSize = rect.getElementSize();
+            double width = elementSize.width();
+            double height = elementSize.height();
+
+            double[] visual = Base.visualBounds(this, x, y, width, height);
+            if (visual != null) return new DOMRect(visual[0], visual[1], visual[2], visual[3]);
+            return new DOMRect(x, y, width, height);
+        }
+    }
+
+    public void before(Element element) {
+        if (parentElement == null || element == null) return;
+        parentElement.insertBefore(element, this);
+    }
+
+    public void after(Element element) {
+        if (parentElement == null || element == null) return;
+        Element nextSibling = getNextElementSibling();
+        parentElement.insertBefore(element, nextSibling);
+    }
+
+    public void replaceWith(Element element) {
+        if (parentElement == null || element == null) return;
+        parentElement.replaceChild(element, this);
+    }
+
+    public boolean dispatchEvent(Object event) {
+        if (!(event instanceof Event targetEvent)) return false;
+        if (targetEvent.target == null) targetEvent.target = this;
+        if (targetEvent.currentTarget == null) targetEvent.currentTarget = this;
+        Event.tiggerEvent(targetEvent);
+        return !targetEvent.defaultPrevented;
+    }
+
+    public void click() {
+        if (isDisabled()) return;
+        Event clickEvent = new Event(this, "click", null, false);
+        clickEvent.cancelable = true;
+        Event.tiggerEvent(clickEvent);
+        if (!clickEvent.defaultPrevented) {
+            Element activationTarget = resolveClickActivationTarget();
+            if (activationTarget != null && !activationTarget.isDisabled()) {
+                activationTarget.handleClickDefault();
+            }
+        }
+    }
+
+    /**
+     * HTML activation behavior belongs to the nearest inclusive ancestor that
+     * defines it. This is why clicking text or another inline descendant of a
+     * LABEL/BUTTON still activates the associated control in a browser.
+     */
+    public Element resolveClickActivationTarget() {
+        for (Element current = this; current != null; current = current.parentElement) {
+            if (current.hasClickActivationBehavior()) return current;
+        }
+        return null;
+    }
+
+    protected boolean hasClickActivationBehavior() {
+        if (tagName == null) return false;
+        return switch (tagName.trim().toUpperCase()) {
+            case "LABEL", "INPUT", "SELECT", "BUTTON" -> true;
+            default -> false;
+        };
+    }
+
+    public void handleClickDefault() {
+        if (document == null) return;
+        if ("BUTTON".equalsIgnoreCase(tagName)) {
+            String type = getAttribute("type");
+            if (type == null || type.isBlank() || "submit".equalsIgnoreCase(type)) {
+                Element form = getFormOwner();
+                if (form != null) form.requestSubmit(this);
+            } else if ("reset".equalsIgnoreCase(type)) {
+                Element form = getFormOwner();
+                if (form != null) form.reset();
+            }
+            return;
+        }
+        if (!"LABEL".equalsIgnoreCase(tagName)) return;
+        Element control = getLabeledControl();
+        if (control != null && control != this && !control.isDisabled()) {
+            control.click();
+        }
+    }
+
+    public Element getLabeledControl() {
+        if (!"LABEL".equalsIgnoreCase(tagName)) return null;
+        String forId = getAttribute("for");
+        if (hasAttribute("for")) {
+            if (forId == null || forId.isBlank()) return null;
+            Element candidate = document == null ? null : document.getElementById(forId.trim());
+            if (candidate == null) {
+                Element root = this;
+                while (root.parentElement != null) root = root.parentElement;
+                candidate = findElementById(root, forId.trim());
+            }
+            return candidate != null && candidate.isLabelableControl() ? candidate : null;
+        }
+        return querySelector("input, select, textarea, button, output");
+    }
+
+    public List<Element> getLabels() {
+        if (!isLabelableControl()) return List.of();
+        ArrayList<Element> labels = new ArrayList<>();
+        ArrayList<Element> candidates = new ArrayList<>();
+        if (document != null) candidates.addAll(document.getElements());
+        Element root = this;
+        while (root.parentElement != null) root = root.parentElement;
+        ArrayList<Element> local = new ArrayList<>();
+        ConstraintValidator.collectElements(root, local);
+        for (Element candidate : local) {
+            if (!candidates.contains(candidate)) candidates.add(candidate);
+        }
+        for (Element candidate : candidates) {
+            if (!"LABEL".equalsIgnoreCase(candidate.tagName)) continue;
+            // A label with an explicit `for` only labels that referenced
+            // control; it does not also label arbitrary descendants.
+            if (candidate.getLabeledControl() == this
+                    || (!candidate.hasAttribute("for") && candidate.contains(this))) labels.add(candidate);
+        }
+        return Collections.unmodifiableList(labels);
+    }
+
+    public Element findEnclosingForm() {
+        Element owner = getFormOwner();
+        if (owner != null) return owner;
+        Element current = this;
+        while (current != null) {
+            if ("FORM".equalsIgnoreCase(current.tagName)) return current;
+            current = current.parentElement;
+        }
+        return null;
+    }
+
+    public boolean submitEnclosingForm() {
+        Element form = findEnclosingForm();
+        return form != null && form.requestSubmit(ConstraintText.isSubmitButton(this) ? this : null);
+    }
+
+    public boolean dispatchScrollEventIfChanged(double previousLeft, double previousTop) {
+        if (Double.compare(previousLeft, getTargetScrollLeft()) == 0 && Double.compare(previousTop, getTargetScrollTop()) == 0) {
+            return false;
+        }
+        Event event = new Event(this, "scroll", null, false);
+        event.bubbles = false;
+        Event.markTrustedFromCurrentDispatch(event);
+        return Event.tiggerEvent(event);
+    }
+
+    public void addDirtyFlags(int mask) {
+        dirty.add(mask);
+    }
+
+    public boolean hasDirtyFlag(int mask) {
+        return dirty.has(mask);
+    }
+
+    public void clearDirtyFlags() {
+        dirty.clear();
+    }
+
+    public int getDepth() {
+        return node.getDepth();
+    }
+
+    public Element getParentStackContext() {
+        return node.getParentStackContext();
+    }
+
+    public boolean isStackContext() {
+        return node.isStackContext();
+    }
+
+    public void tick() {
+        if (!innerText.equals(lastInnerText)) {
+            LayoutInvalidation.textCachesChanged(this);
+            lastInnerText = innerText;
+            if (document != null) {
+                document.bumpSelectionCache();
+                document.markDirty(this, Drawer.RELAYOUT | Drawer.REPAINT);
+                if (parentElement != null) {
+                    parentElement.getLayout().size.clear();
+                    document.markDirty(parentElement, Drawer.RELAYOUT | Drawer.REPAINT);
+                }
+            }
+        }
+    }
+
+    boolean stepScrollRender() {
+        return scroll.stepRender();
+    }
+
+    double getScrollRenderStepDeltaLeft() {
+        return scroll.getLastRenderStepDeltaLeft();
+    }
+
+    double getScrollRenderStepDeltaTop() {
+        return scroll.getLastRenderStepDeltaTop();
+    }
+
+    boolean needsScrollRenderStep() {
+        return scroll.needsRenderStep();
+    }
+
+    @Override
+    public void addEventListener(String type, Consumer<Event> listener) {
+        super.addEventListener(type, listener);
+    }
+
+    @Override
+    public void addEventListener(String type, Consumer<Event> listener, boolean useCapture) {
+        super.addEventListener(type, listener, useCapture);
+    }
+
+    public void addEventListener(String type, Consumer<Event> listener, boolean useCapture, boolean once) {
+        super.addEventListener(type, listener, useCapture, once);
+    }
+
+    public void addInternalEventListener(String type, Consumer<Event> listener) {
+        super.addInternalEventListener(type, listener);
+    }
+
+    public void addInternalEventListener(String type, Consumer<Event> listener, boolean useCapture) {
+        super.addInternalEventListener(type, listener, useCapture);
+    }
+
+    @Override
+    public void removeEventListener(String type, Consumer<Event> listener, boolean useCapture) {
+        super.removeEventListener(type, listener, useCapture);
+    }
+
+    @Override
+    public void triggerEvent(Consumer<Event.ListenerRecord> handler) {
+        super.triggerEvent(handler);
+    }
+
+    @Override
+    public void setEventListeners(CopyOnWriteArrayList<Event.ListenerRecord> listeners) {
+        super.setEventListeners(listeners);
+    }
+
+    public LayoutState getLayout() {
+        return layoutState;
+    }
+
+    public RenderElement getRenderer() {
+        return renderElement;
+    }
+
+    public void remove() {
+        document.removeElement(this);
+    }
+
+    public boolean hasInnerTextSelection() {
+        return textSelection.hasInnerTextSelection();
+    }
+
+    public String getSelectedInnerText() {
+        return textSelection.getSelectedInnerText();
+    }
+
+    public void selectAllInnerText() {
+        textSelection.selectAllInnerText();
+    }
+
+    public void clearTextSelection() {
+        textSelection.clearTextSelection();
+    }
+
+    public boolean canSelectInnerText() {
+        return textSelection.canSelectInnerText();
+    }
+
+    protected final boolean hasBooleanAttribute(String name) {
+        return hasAttribute(name);
+    }
+
+    protected final void setBooleanAttribute(String name, boolean enabled) {
+        if (enabled) setAttribute(name, "");
+        else removeAttribute(name);
+    }
+
+    public final boolean hasRawBooleanAttribute(String name) {
+        return attributes.containsKey(name);
+    }
+
+    protected final void setRawBooleanAttribute(String name, boolean enabled) {
+        if (enabled) attributes.put(name, "");
+        else attributes.remove(name);
+    }
+
+    private List<Element> getOptionChildren() {
+        return SelectModel.getOptionChildren(this);
+    }
+
+    public String getOptionValue() {
+        return SelectModel.getOptionValue(this);
+    }
+
+    public String getOptionLabel() {
+        return SelectModel.getOptionLabel(this);
+    }
+
+    public void setOptionLabel(String label) {
+        SelectModel.setOptionLabel(this, label);
+    }
+
+    public String getOptionText() {
+        return SelectModel.getOptionText(this);
+    }
+
+    public void setOptionText(String text) {
+        SelectModel.setOptionText(this, text);
+    }
+
+    public int getOptionIndex() {
+        return SelectModel.getOptionIndex(this);
+    }
+
+    public int getSelectLength() {
+        return SelectModel.getSelectLength(this);
+    }
+
+    public int getFormLength() {
+        return "FORM".equalsIgnoreCase(tagName) ? getFormControls().size() : 0;
+    }
+
+    public int getSelectSize() {
+        return SelectModel.getSelectSize(this);
+    }
+
+    public void setSelectSize(int size) {
+        SelectModel.setSelectSize(this, size);
+    }
+
+    public Element getOwnerSelect() {
+        return SelectModel.getOwnerSelect(this);
+    }
+
+    public boolean isOptionEffectivelyDisabled() {
+        return SelectModel.isOptionEffectivelyDisabled(this);
+    }
+
+    private boolean currentSelectedness() {
+        return SelectModel.currentSelectedness(this);
+    }
+
+    private void normalizeSelectSelection(boolean allowDefaultSelection) {
+        SelectModel.normalizeSelectSelection(this, allowDefaultSelection);
+    }
+
+    private int getSelectDisplaySize() {
+        return SelectModel.getSelectDisplaySize(this);
+    }
+
+    private void invalidateSelectPresentation() {
+        SelectModel.invalidateSelectPresentation(this);
+    }
+
+    private void syncAttributeState(String name) {
+        if (name == null || name.isBlank()) return;
+
+        if ("value".equals(name) && "SELECT".equalsIgnoreCase(tagName)) return;
+
+        if (("multiple".equals(name) || "size".equals(name)) && "SELECT".equalsIgnoreCase(tagName)) {
+            normalizeSelectSelection(true);
+            invalidateSelectPresentation();
+            return;
+        }
+
+        if ("value".equals(name)) {
+            if (!valueDirty || value == null) {
+                value = getDefaultValue();
+            }
+            return;
+        }
+
+        if ("checked".equals(name)) {
+            if (!checkedDirty) {
+                checkedState = hasRawBooleanAttribute("checked");
+            }
+            if ("INPUT".equalsIgnoreCase(tagName) && "radio".equalsIgnoreCase(getAttribute("type")) && isChecked()) {
+                enforceRadioGroupChecked();
+            }
+            return;
+        }
+
+        if ("selected".equals(name) && "OPTION".equalsIgnoreCase(tagName)) {
+            if (!selectedDirty) {
+                selectedState = hasRawBooleanAttribute("selected");
+            }
+            Element select = getOwnerSelect();
+            if (select != null && !selectedDirty) {
+                select.normalizeSelectSelection(false);
+                select.invalidateSelectPresentation();
+            }
+            return;
+        }
+
+        if ("selected".equals(name)) {
+            if (!selectedDirty) {
+                selectedState = hasRawBooleanAttribute("selected");
+            }
+        }
+    }
+
+    private void applyDomStateFromAttributes() {
+        if ("SELECT".equalsIgnoreCase(tagName)) {
+            normalizeSelectSelection(true);
+            return;
+        }
+
+        if ("OPTION".equalsIgnoreCase(tagName)) {
+            if (!selectedDirty) selectedState = hasRawBooleanAttribute("selected");
+            Element select = getOwnerSelect();
+            if (select != null) {
+                select.normalizeSelectSelection(true);
+                select.invalidateSelectPresentation();
+            }
+            return;
+        }
+
+        if (value == null) {
+            value = getDefaultValue();
+        }
+        if (!checkedDirty) {
+            checkedState = hasRawBooleanAttribute("checked");
+        }
+        if (!selectedDirty) {
+            selectedState = hasRawBooleanAttribute("selected");
+        }
+        if ("INPUT".equalsIgnoreCase(tagName) && "radio".equalsIgnoreCase(getAttribute("type")) && isChecked()) {
+            enforceRadioGroupChecked();
+        }
+    }
+
+    public void syncDomStateAfterAttach() {
+        applyDomStateFromAttributes();
+        for (Element child : children) {
+            if (child != null) {
+                child.syncDomStateAfterAttach();
+            }
+        }
+        if ("SELECT".equalsIgnoreCase(tagName)) normalizeSelectSelection(true);
+    }
+
+    public void syncSelectStateAfterChildrenChanged() {
+        if ("SELECT".equalsIgnoreCase(tagName)) {
+            normalizeSelectSelection(true);
+            invalidateSelectPresentation();
+            return;
+        }
+        if ("OPTGROUP".equalsIgnoreCase(tagName) && parentElement != null
+                && "SELECT".equalsIgnoreCase(parentElement.tagName)) {
+            parentElement.normalizeSelectSelection(true);
+            parentElement.invalidateSelectPresentation();
+        }
+    }
+
+    public void onDisconnectedFromDocument() {
+    }
+
+    public void invalidateSubtreeAfterAttach() {
+        invalidateStyleCaches();
+        renderElement.route.clear();
+        renderElement.transform.clear();
+        renderElement.opacity.clear();
+        renderElement.text.clear();
+        renderElement.wrappedText.clear();
+        layoutState.size.clear();
+        layoutState.box.clear();
+        layoutState.position.clear();
+        renderElement.background.clear();
+        renderElement.cursor.clear();
+        renderElement.filter.clear();
+        renderElement.backdropFilter.clear();
+
+        for (Element child : children) {
+            if (child != null) {
+                child.invalidateSubtreeAfterAttach();
+            }
+        }
+    }
+
+    void refreshElementChildrenFromChildNodes() {
+        ArrayList<Element> elementChildren = new ArrayList<>();
+        for (Node child : childNodes) {
+            if (child instanceof Element childElement) {
+                childElement.parentElement = this;
+                elementChildren.add(childElement);
+            }
+        }
+        children = elementChildren;
+    }
+
+    private void enforceRadioGroupChecked() {
+        String group = getAttribute("name");
+        if (group == null || group.isBlank()) return;
+        Element owner = getFormOwner();
+        List<Element> candidates;
+        if (owner != null) {
+            candidates = owner.getFormControls();
+        } else if (document != null) {
+            candidates = document.getElements();
+        } else {
+            Element root = this;
+            while (root.parentElement != null) root = root.parentElement;
+            ArrayList<Element> local = new ArrayList<>();
+            ConstraintValidator.collectElements(root, local);
+            candidates = local;
+        }
+        for (Element element : candidates) {
+            if (element == this) continue;
+            if (element.getFormOwner() != owner) continue;
+            if (!"INPUT".equalsIgnoreCase(element.tagName)) continue;
+            if (!"radio".equalsIgnoreCase(ConstraintText.normalizedInputType(element))) continue;
+            if (!group.equals(element.getAttribute("name"))) continue;
+            element.checkedState = false;
+            element.checkedDirty = true;
+            element.invalidateStyle();
+
+            element.requestCheckedScopeRecalc();
+        }
+    }
+
+    protected void drawStaticText(PoseStack poseStack, Rect rectRenderer, Text text) {
+        if (text == null || text.content == null || text.content.isEmpty()) return;
+
+        Position contentPos = rectRenderer.getContentPosition();
+        double contentWidth = Box.of(this).innerSize().width();
+        double contentHeight = Box.of(this).innerSize().height();
+        List<String> renderLines = resolveRenderedLines(text, contentWidth, contentHeight);
+        if (renderLines.isEmpty()) return;
+
+        double textHeight = Math.max(text.lineHeight, renderLines.size() * text.lineHeight);
+        double drawY = contentPos.y + TextMetrics.computeVerticalOffset(text, contentHeight, textHeight);
+        int currentColor = Text.getFontColor(this);
+
+        for (int i = 0; i < renderLines.size(); i++) {
+            String line = renderLines.get(i);
+            double lineTop = i * text.lineHeight;
+            if (lineTop >= contentHeight) break;
+            double lineWidth = Text.measureLine(text, line);
+            double drawX = contentPos.x + TextMetrics.computeAlignedX(text, contentWidth, lineWidth, i == 0);
+            Text lineText = cloneTextForCurrentColor(text, line, currentColor);
+            FontDrawer.drawFont(poseStack, lineText, new Position(drawX - scrollLeft, drawY + lineTop));
+        }
+    }
+
+    public Position getFlexTextOffset() {
+        Text text = Text.of(this);
+        String content = text == null ? "" : text.content;
+        if (content == null || content.isEmpty()) return Position.ZERO;
+        List<String> lines = Text.splitLines(content);
+        String firstLine = lines.isEmpty() ? "" : lines.get(0);
+        double contentWidth = Box.of(this).innerSize().width();
+        double contentHeight = Box.of(this).innerSize().height();
+        double lineWidth = Text.measureLine(text, firstLine);
+        double x = Layout.computeFlexTextAlignedX(this, text, contentWidth, lineWidth);
+        double y = Layout.computeFlexTextAlignedY(this, text, contentHeight);
+        return new Position(x, y);
+    }
+
+    private void drawChildTextRuns(PoseStack poseStack, Rect rectRenderer) {
+        if (this instanceof AbstractText) return;
+        if (getComputedStyle().isFlexDisplay() || getComputedStyle().isGridDisplay()) {
+            drawDirectLayoutTextRuns(poseStack);
+            return;
+        }
+        var geometry = TextFlowGeometry.of(this);
+        if (geometry.lines().isEmpty()) return;
+        Position contentPos = rectRenderer.getContentPosition();
+        boolean[] baselineAnchors = resolveRunBaselineAnchors(geometry.runs());
+        int[] selection = document != null && document.hasAnyActiveSelection()
+                && SelectionUnits.isSelectionUnit(this) ? document.resolveUnitSelectionRange(this) : null;
+        Position drawPos = new Position(0, 0);
+        for (var row : geometry.lines()) {
+            var run = row.run();
+            drawPos.x = contentPos.x + row.x() - scrollLeft;
+            drawPos.y = contentPos.y + row.y();
+            drawInlineFragmentBackground(poseStack, run.owner(), drawPos, row.width(), row.height());
+            if (selection != null) {
+                int start = SelectionUnits.baseOffsetOfDescendant(this, row.source()) + row.start();
+                int lo = Math.max(selection[0], start);
+                int hi = Math.min(selection[1], start + row.content().length());
+                if (lo < hi) {
+                    double x0 = drawPos.x + row.advances().xAt(lo - start);
+                    double x1 = drawPos.x + row.advances().xAt(hi - start);
+                    Graph.drawFillRect(PoseMatrices.of(poseStack), (float) x0, (float) drawPos.y,
+                            (float) x1, (float) (drawPos.y + row.height()), Text.getSelectionColor(this));
+                }
+            }
+            int color = Text.getFontColor(run.owner() == null ? this : run.owner());
+            Text lineText = cloneTextForCurrentColor(run.text(), row.content(), color);
+            if (baselineAnchors[row.runIndex()]) {
+                FontDrawer.drawFontOnBaseline(poseStack, lineText, drawPos, Text.renderedBaselineOffset(lineText));
+            } else {
+                FontDrawer.drawFont(poseStack, lineText, drawPos);
+            }
+        }
+    }
+
+    private void drawInlineFragmentBackground(PoseStack poseStack, Element owner, Position drawPos, double width, double height) {
+        if (owner == null || owner == this || width <= 0 || height <= 0) return;
+        Style style = owner.getComputedStyle();
+        if (!"inline".equalsIgnoreCase(style.display)) return;
+        Background background = Background.of(owner);
+        if (background == null || background.color == null || "unset".equals(background.color)) return;
+        int color = new Color(background.color).getValue();
+        if ((color >>> 24) == 0) return;
+        Graph.drawFillRect(
+                PoseMatrices.of(poseStack),
+                (float) drawPos.x,
+                (float) drawPos.y,
+                (float) (drawPos.x + width),
+                (float) (drawPos.y + height),
+                color
+        );
+    }
+
+    private void drawDirectLayoutTextRuns(PoseStack poseStack) {
+        int[] selectionRange = (document != null && document.getDocumentSelection().isActive()
+                && SelectionUnits.isSelectionUnit(this))
+                ? document.getDocumentSelection().localRangeForUnit(this)
+                : null;
+        List<String> fragments = selectionRange == null ? null : SelectionUnits.flexTextFragments(this);
+        int fragmentIndex = 0;
+        int accumulatedBase = 0;
+        var flow = TextFlowGeometry.of(this);
+        int directLineIndex = 0;
+        for (Layout.DirectTextLayout layout : flow.direct()) {
+            if (layout == null || layout.text() == null || layout.position() == null) continue;
+            Text text = layout.text();
+            int layoutLineBase = directLineIndex;
+            if (text.content != null) directLineIndex += layout.lines().size();
+            if (text.content == null || text.content.isEmpty()) continue;
+            int currentColor = Text.getFontColor(this);
+            Position paintPos = getDirectLayoutTextPaintPosition(layout);
+            List<String> lines = layout.lines();
+            int[] starts = layout.lineStarts();
+            if (selectionRange == null || fragments == null) {
+                for (int i = 0; i < lines.size(); i++) {
+                    FontDrawer.drawFont(
+                            poseStack,
+                            cloneTextForCurrentColor(text, lines.get(i), currentColor),
+                            new Position(paintPos.x, paintPos.y + i * text.lineHeight)
+                    );
+                }
+                continue;
+            }
+            int base = accumulatedBase;
+            if (fragmentIndex < fragments.size() && fragments.get(fragmentIndex).equals(text.content)) {
+                accumulatedBase += text.content.length();
+                fragmentIndex++;
+            } else {
+                fragmentIndex = fragments.size();
+            }
+            int segStart = Math.max(selectionRange[0], base);
+            int segEnd = Math.min(selectionRange[1], base + text.content.length());
+
+            for (int i = 0; i < lines.size(); i++) {
+                String line = lines.get(i);
+                var lineGeometry = flow.directLines().get(layoutLineBase + i);
+                int lineStart = base + starts[i];
+                int lineEnd = lineStart + line.length();
+                double lineY = paintPos.y + i * text.lineHeight;
+                int highlightStart = Math.max(segStart, lineStart);
+                int highlightEnd = Math.min(segEnd, lineEnd);
+                if (highlightStart < highlightEnd) {
+                    double x0 = paintPos.x + lineGeometry.advances().xAt(highlightStart - lineStart);
+                    double x1 = paintPos.x + lineGeometry.advances().xAt(highlightEnd - lineStart);
+                    Graph.drawFillRect(PoseMatrices.of(poseStack), (float) x0, (float) lineY,
+                            (float) x1, (float) (lineY + text.lineHeight), Text.getSelectionColor(this));
+                }
+                FontDrawer.drawFont(poseStack, cloneTextForCurrentColor(text, line, currentColor),
+                        new Position(paintPos.x, lineY));
+            }
+        }
+    }
+
+    Position getDirectLayoutTextPaintPosition(Layout.DirectTextLayout layout) {
+
+        Position origin = Position.forRender(this);
+        Box box = Box.of(this);
+        double originX = origin.x + box.getMarginLeft();
+        double originY = origin.y + box.getMarginTop();
+        if (layout == null || layout.position() == null) return new Position(originX, originY);
+        return new Position(
+                originX + layout.position().x - scrollLeft,
+                originY + layout.position().y - scrollTop
+        );
+    }
+
+    private boolean hasMixedDirectTextAndElementChildren() {
+        if (getRenderChildren().isEmpty() || getRenderChildNodes().isEmpty()) return false;
+        for (Node child : getRenderChildNodes()) {
+            if (child instanceof TextNode textNode && !textNode.getTextContent().isBlank()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public List<String> resolveRenderedLines(Text text, double contentWidth, double contentHeight) {
+        Text.WrappedText wrapped = Text.wrap(this, text);
+        List<String> lines = new ArrayList<>(wrapped.lines());
+        if (lines.isEmpty()) return lines;
+
+        int heightLineCount = Math.max(1, (int) Math.floor(contentHeight / Math.max(1.0, text.lineHeight)));
+        int lineClamp = Text.resolveLineClamp(this);
+        int visibleLineCount = lineClamp > 0 ? Math.min(heightLineCount, lineClamp) : heightLineCount;
+        boolean truncated = visibleLineCount < lines.size();
+        if (visibleLineCount < lines.size()) {
+            lines = new ArrayList<>(lines.subList(0, visibleLineCount));
+        }
+
+        if (shouldApplyClampedEllipsis(contentWidth, lineClamp, truncated)) {
+            int last = lines.size() - 1;
+            lines.set(last, TextMetrics.ellipsize(text, lines.get(last), contentWidth, true));
+        } else if (shouldApplyEllipsis(text, contentWidth)) {
+            String line = lines.get(0);
+            lines.set(0, TextMetrics.ellipsize(text, line, Math.max(0, contentWidth - Math.abs(text.textIndent)), false));
+            if (lines.size() > 1) {
+                lines = new ArrayList<>(lines.subList(0, 1));
+            }
+        }
+        return lines;
+    }
+
+    private boolean shouldApplyEllipsis(Text text, double contentWidth) {
+        if (contentWidth <= 0) return false;
+        String overflow = getComputedStyle().overflow;
+        String textOverflow = getComputedStyle().textOverflow;
+        if (!Interaction.clipsOverflow(overflow)) return false;
+        if (!"ellipsis".equalsIgnoreCase(textOverflow)) return false;
+        if (Text.allowsSoftWrap(text.whiteSpace)) return false;
+        return true;
+    }
+
+    private boolean shouldApplyClampedEllipsis(double contentWidth, int lineClamp, boolean truncated) {
+        if (contentWidth <= 0 || lineClamp <= 0 || !truncated) return false;
+        Style style = getComputedStyle();
+        return Interaction.clipsOverflow(style.overflow)
+                && "ellipsis".equalsIgnoreCase(style.textOverflow);
+    }
+
+    @Override
+    public String toString() {
+        return "<" + tagName + ">";
+    }
+
+    public static final class DOMTokenList {
+        private final Element owner;
+
+        DOMTokenList(Element owner) {
+            this.owner = owner;
+        }
+
+        public int getLength() {
+            return owner.getClassNames().size();
+        }
+
+        public boolean contains(String token) {
+            if (token == null || token.isBlank()) return false;
+            return owner.getClassNames().contains(token.trim());
+        }
+
+        public void add(String... tokens) {
+            updateTokens(true, tokens);
+        }
+
+        public void remove(String... tokens) {
+            updateTokens(false, tokens);
+        }
+
+        public boolean toggle(String token) {
+            return toggle(token, null);
+        }
+
+        public boolean toggle(String token, Boolean force) {
+            if (token == null || token.isBlank()) return false;
+            String normalized = token.trim();
+            LinkedHashSet<String> values = new LinkedHashSet<>(owner.getClassNames());
+            boolean present = values.contains(normalized);
+            boolean shouldContain = force == null ? !present : force;
+            if (shouldContain) values.add(normalized);
+            else values.remove(normalized);
+            owner.setClassName(String.join(" ", values));
+            return shouldContain;
+        }
+
+        public String item(int index) {
+            if (index < 0 || index >= owner.getClassNames().size()) return null;
+            return new ArrayList<>(owner.getClassNames()).get(index);
+        }
+
+        @Override
+        public String toString() {
+            return owner.getClassName();
+        }
+
+        private void updateTokens(boolean add, String... tokens) {
+            if (tokens == null || tokens.length == 0) return;
+            LinkedHashSet<String> values = new LinkedHashSet<>(owner.getClassNames());
+            boolean changed = false;
+            for (String token : tokens) {
+                if (token == null || token.isBlank()) continue;
+                String normalized = token.trim();
+                changed |= add ? values.add(normalized) : values.remove(normalized);
+            }
+            if (changed) {
+                owner.setClassName(String.join(" ", values));
+            }
+        }
+    }
+
+    public static final class DOMStringMap implements Map {
+        private final Element owner;
+
+        DOMStringMap(Element owner) {
+            this.owner = owner;
+        }
+
+        private static String jsValueToString(Object value) {
+            if (value == null) return null;
+            if (value instanceof Double) {
+                double d = (Double) value;
+                if (!Double.isInfinite(d) && !Double.isNaN(d) && d == Math.rint(d)
+                        && d >= Long.MIN_VALUE && d <= Long.MAX_VALUE) {
+                    return String.valueOf((long) d);
+                }
+            }
+            return String.valueOf(value);
+        }
+
+        private static String toDataAttributeName(String key) {
+            String trimmed = key.trim();
+            StringBuilder result = new StringBuilder("data-");
+            for (int i = 0; i < trimmed.length(); i++) {
+                char c = trimmed.charAt(i);
+                if (Character.isUpperCase(c)) {
+                    result.append('-').append(Character.toLowerCase(c));
+                } else if (c == '_') {
+                    result.append('-');
+                } else {
+                    result.append(Character.toLowerCase(c));
+                }
+            }
+            return result.toString();
+        }
+
+        private static String fromDataAttributeName(String attrName) {
+            String raw = attrName.substring(5);
+            StringBuilder result = new StringBuilder();
+            boolean upperNext = false;
+            for (int i = 0; i < raw.length(); i++) {
+                char c = raw.charAt(i);
+                if (c == '-') {
+                    upperNext = true;
+                    continue;
+                }
+                result.append(upperNext ? Character.toUpperCase(c) : c);
+                upperNext = false;
+            }
+            return result.toString();
+        }
+
+        @Override
+        public String get(Object key) {
+            if (key == null) return "";
+            String name = String.valueOf(key);
+            if (name.isBlank()) return "";
+            return owner.getAttribute(toDataAttributeName(name));
+        }
+
+        public void set(String key, String value) {
+            if (key == null || key.isBlank()) return;
+            owner.setAttribute(toDataAttributeName(key), value == null ? "" : value);
+        }
+
+        public boolean has(String key) {
+            if (key == null || key.isBlank()) return false;
+            return owner.hasAttribute(toDataAttributeName(key));
+        }
+
+        public void delete(String key) {
+            if (key == null || key.isBlank()) return;
+            owner.removeAttribute(toDataAttributeName(key));
+        }
+
+        public Set<String> keys() {
+            LinkedHashSet<String> keys = new LinkedHashSet<>();
+            for (String attrName : owner.getAttributes().keySet()) {
+                if (!attrName.startsWith("data-") || attrName.length() <= 5) continue;
+                keys.add(fromDataAttributeName(attrName));
+            }
+            return Collections.unmodifiableSet(keys);
+        }
+
+        @Override
+        public int size() {
+            return keys().size();
+        }
+
+        @Override
+        public boolean isEmpty() {
+            return keys().isEmpty();
+        }
+
+        @Override
+        public boolean containsKey(Object key) {
+            return key != null && has(String.valueOf(key));
+        }
+
+        @Override
+        public boolean containsValue(Object value) {
+            for (String key : keys()) {
+                if (Objects.equals(get(key), value)) return true;
+            }
+            return false;
+        }
+
+        @Override
+        public String put(Object key, Object value) {
+            if (key == null) return null;
+            String name = String.valueOf(key);
+            String old = get(name);
+            set(name, jsValueToString(value));
+            return old;
+        }
+
+        @Override
+        public String remove(Object key) {
+            if (key == null) return null;
+            String name = String.valueOf(key);
+            String old = get(name);
+            delete(name);
+            return old;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public void putAll(Map m) {
+            if (m == null) return;
+            for (Object eo : m.entrySet()) {
+                Map.Entry<String, String> e = (Map.Entry<String, String>) eo;
+                set(e.getKey(), e.getValue());
+            }
+        }
+
+        @Override
+        public void clear() {
+            for (String key : new ArrayList<>(keys())) delete(key);
+        }
+
+        @Override
+        public Set<String> keySet() {
+            return keys();
+        }
+
+        @Override
+        public Collection<String> values() {
+            ArrayList<String> values = new ArrayList<>();
+            for (String key : keys()) values.add(get(key));
+            return Collections.unmodifiableList(values);
+        }
+
+        @Override
+        public Set<Entry<String, String>> entrySet() {
+            LinkedHashSet<Entry<String, String>> entries = new LinkedHashSet<>();
+            for (String key : keys()) {
+                entries.add(new AbstractMap.SimpleEntry<>(key, get(key)));
+            }
+            return Collections.unmodifiableSet(entries);
+        }
+
+        @Override
+        public String toString() {
+            return keys().toString();
+        }
+    }
+
+    public static final class DOMRect {
+        public final double x;
+        public final double y;
+        public final double width;
+        public final double height;
+        public final double left;
+        public final double top;
+        public final double right;
+        public final double bottom;
+
+        public DOMRect(double x, double y, double width, double height) {
+            this.x = x;
+            this.y = y;
+            this.width = width;
+            this.height = height;
+            this.left = x;
+            this.top = y;
+            this.right = x + width;
+            this.bottom = y + height;
+        }
+    }
+}

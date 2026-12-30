@@ -33,6 +33,14 @@ public interface BoxPart extends AutoCloseable {
      */
     String js();
 
+    /**
+     * Large JavaScript this program needs of the part, as names of resources: run before {@link #js}, and compiled once a
+     * session, not for every program. {@code code} is the program's, so that one without the part pays nothing.
+     */
+    default List<String> scripts(String code) {
+        return List.of();
+    }
+
     /** What the program asked: see the class comment for the thread and the values. */
     Object call(String op, List<Object> args) throws Exception;
 

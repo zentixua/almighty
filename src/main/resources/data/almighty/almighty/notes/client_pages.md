@@ -1,0 +1,33 @@
+---
+name: client_pages
+description: Interfaces on players' own clients in Almighty as web pages - the part page of a client program, HTML and CSS with Preact, htm and Chart.js as a window, in the HUD or standing in the world, with item slots, drag and drop and live data.
+---
+
+# Interfaces as web pages
+
+A client program (skill `client_programs`) draws with `page`: ordinary HTML and CSS, Preact and its hooks, `html` from htm.
+All of it is there as globals; there is nothing to import.
+
+    file {action: "write", path: "client/shop", text: {players: "all", data: {gold: 120, goods: [{id: "minecraft:bread", price: 4}]}, code: `
+    page.style('.shop { width: 300px; margin: 60px auto; padding: 12px; background: #1d2129; color: #eee } .row { display: flex; align-items: center; gap: 8px }');
+    function Shop() {
+      const { gold, goods } = useData();
+      return html\`<div class="shop"><b>\${gold} gold</b>\${goods.map((g) => html\`<div class="row"><\${Slot} item=\${g.id} />
+        <button disabled=\${gold < g.price} onClick=\${() => emit({ buy: g.id })}>\${g.price} g</button></div>\`)}</div>\`;
+    }
+    render(html\`<\${Shop} />\`, document.body);
+    on('key:B', () => page.window());`}}
+
+- **Where:** `page.window()` takes the mouse and the keys; Esc closes it (`on('close', fn)`). `page.hud()` lies over the game.
+  `page.world({at: [x, y, z], yaw, width: 320, height: 200, scale: 0.01})` stands in the world, before anything is rendered:
+  `yaw` 0 faces south, `scale` is blocks a pixel, a click with the crosshair works. `page.hide()` takes the page away. One page a program.
+- **Live data:** `useData()` gives `data` and draws again when you write new `data`. No code is sent again.
+- **Items:** `<item count="3">minecraft:diamond</item>`, written as for `/give`. `Slot` is the game's slot with its tooltip:
+  `item`, `count`, `drag` (what it carries: any value) and `onDrop` (gets it), so moving goods needs no more than these two.
+- **Mobs:** `<model type="bakedmodel" yaw="30">minecraft:zombie</model>`. **Charts:** `new (page.chart())(canvas, {...})`, with
+  `responsive: false` and a `width` and `height` on the canvas.
+- **Pictures** come from resource packs (`minecraft:textures/item/apple.png`, a pack of yours) or `data:` addresses. There is no
+  network. Give every `<img>` a width and a height: without them it has none.
+- **Size:** the page covers the screen and is at least 640 by 480 pixels, more on most.
+- **Cost:** `opacity` and CSS filters draw the whole screen once more: use a paler colour. Nest flex boxes at most about ten deep. A
+  page holds 5000 elements; one that holds the game over a second ends, with the reason in `ended`.

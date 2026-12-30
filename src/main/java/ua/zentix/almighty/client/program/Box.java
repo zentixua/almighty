@@ -80,6 +80,7 @@ public final class Box {
     private final LinkedBlockingQueue<Ask> asks = new LinkedBlockingQueue<>();
     private final LinkedBlockingQueue<JsonObject> answers = new LinkedBlockingQueue<>();
     private volatile String ended;
+    private static Box active;
 
     // The program's clock: computed this turn, and since when it computes now (0: it waits).
     private volatile long computed, since;
@@ -102,29 +103,31 @@ public final class Box {
     Box(String name, String code, JsonElement data, List<Function<Box, BoxPart>> with, Out out) {
         this.name = name;
         this.out = out;
-        List<String> js = new ArrayList<>();
+        List<String> js = new ArrayList<>(), scripts = new ArrayList<>();
         try {
             for (Function<Box, BoxPart> f : with) {
                 BoxPart p = f.apply(this);
                 parts.put(p.name(), p);
+                scripts.addAll(p.scripts(code));
                 js.add("__box.part(" + new JsonPrimitive(p.name()) + ", (call) => {" + p.js() + "\n});\n");
             }
         } catch (RuntimeException e) {
             stop("error: " + e);
         }
-        String prelude = PRELUDE + String.join("", js);
+        String prelude = String.join("", js);
         // On the program's first line, so that its errors name its own lines.
         String program = "const __b = __box; delete globalThis.__box; __b.run(" + data + ", async () => {" + code + "\n});";
-        thread = new Thread(() -> run(prelude, program), "almighty-program-" + name);
+        thread = new Thread(() -> run(scripts, prelude, program), "almighty-program-" + name);
         thread.setDaemon(true);
         if (ended == null) thread.start();
     }
 
-    /** Loads the engine's classes and lets them warm up, on a thread of its own: the first program starts at once then. */
-    static void warm() {
+    /** Loads the engine's classes, lets them warm up and compiles these scripts, on a thread of its own: the first program starts at once then. */
+    static void warm(List<String> scripts) {
         Thread t = new Thread(() -> {
             try (Engine e = engine(a -> new JsonObject())) {
-                e.exec(e.compileRaw((PRELUDE + "delete globalThis.__box;").getBytes(StandardCharsets.UTF_8)));
+                script(e, PRELUDE);
+                for (String s : scripts) script(e, s);
             } catch (Throwable x) {
                 LOG.warn("Almighty: the engine of client programs did not start", x);
             }
@@ -141,6 +144,23 @@ public final class Box {
     /** Why it ended, or null while it runs. */
     public String ended() {
         return ended;
+    }
+
+    /** The program whose call the game answers right now, or null. On the client thread. */
+    static Box active() {
+        return active;
+    }
+
+    /** Does what the program asked for later (a task it left in the game's queue) as its call: a window that opens is the program's. */
+    public void as(Runnable work) {
+        if (ended != null) return;
+        Box before = active;
+        active = this;
+        try {
+            work.run();
+        } finally {
+            active = before;
+        }
     }
 
     /** Its first lines have run: it waits for events, or ended without an error ({@link #result}). */
@@ -174,9 +194,14 @@ public final class Box {
         if (ended == null) queue.add(new Object[]{"data", patch});
     }
 
-    /** Whether it waits for an event now, its rest over: it rests as long as its last turn took, so it never holds more than half a core. */
-    boolean idle() {
-        return ended == null && waiting != null && waiting.what == What.NEXT && queue.isEmpty() && System.nanoTime() >= rested;
+    /** Whether it waits for an event and none is on its way. */
+    boolean waits() {
+        return ended == null && waiting != null && waiting.what == What.NEXT && queue.isEmpty();
+    }
+
+    /** Whether to raise what comes with every frame: it waits, and has rested as long as its last turn took, so it never holds more than half a core. */
+    boolean rested() {
+        return waits() && System.nanoTime() >= rested;
     }
 
     /** Ends the program and puts back what it changed. On the client thread. */
@@ -299,7 +324,13 @@ public final class Box {
                     if (p == null) throw new IllegalArgumentException("no part " + a.text);
                     List<Object> args = new ArrayList<>(a.args.size());
                     for (JsonElement x : a.args) args.add(decode(x));
-                    o.add("v", encode(p.call(a.op, args), 0));
+                    Box before = active;
+                    active = this;
+                    try {
+                        o.add("v", encode(p.call(a.op, args), 0));
+                    } finally {
+                        active = before;
+                    }
                 }
                 default -> throw new IllegalArgumentException("unexpected " + a.what);
             }
@@ -562,11 +593,28 @@ public final class Box {
         }
     }
 
-    private void run(String prelude, String program) {
+    /** Resources with JavaScript, compiled: QuickJS's bytecode, the same for every engine. Filled as they are first run. */
+    private static final Map<String, byte[]> COMPILED = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static void script(Engine e, String resource) {
+        byte[] code = COMPILED.get(resource);
+        if (code == null) {
+            int at = e.compileRaw(source(resource).getBytes(StandardCharsets.UTF_8));
+            COMPILED.put(resource, e.readCompiled(at));
+            e.exec(at);
+        } else {
+            e.exec(e.writeCompiled(code));
+        }
+    }
+
+    private void run(List<String> scripts, String prelude, String program) {
         String why;
         try (Engine e = engine(this::ask)) {
-            e.exec(e.compileRaw(prelude.getBytes(StandardCharsets.UTF_8)));
+            script(e, PRELUDE);
+            for (String s : scripts) script(e, s);
+            // From here on it may ask: a part's side does as it starts.
             since = System.nanoTime();
+            e.exec(e.compileRaw(prelude.getBytes(StandardCharsets.UTF_8)));
             e.exec(e.compileRaw(program.getBytes(StandardCharsets.UTF_8)));
             why = "ended";
         } catch (Throwable t) {
@@ -670,10 +718,10 @@ public final class Box {
         }
     }
 
-    private static final String PRELUDE = read();
+    private static final String PRELUDE = "/almighty/program.js";
 
-    private static String read() {
-        try (InputStream in = Box.class.getResourceAsStream("/almighty/program.js")) {
+    private static String source(String resource) {
+        try (InputStream in = Box.class.getResourceAsStream(resource)) {
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new IllegalStateException(e);

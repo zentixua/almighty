@@ -62,7 +62,7 @@ public final class CallReceipts implements Dispatch.Listener {
         // call that starts a receipt is not taken for an answered request.
         String answers = looked || joined ? null : ticket(caller, params);
         if (answers != null) server.execute(() -> {
-            if (!gm.receipts().waiting(answers)) gm.consistency().answered(answers);
+            if (!gm.receipts().waiting(answers)) gm.globalChanges().answered(answers);
         });
     }
 

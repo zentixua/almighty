@@ -3,7 +3,7 @@ package ua.zentix.almighty.world;
 import java.util.List;
 
 /**
- * Regions a compatibility module declares unsafe to load or build in (E2.9: the core knows no mod's coordinates). A
+ * Regions a compatibility module declares unsafe to load or build in (the core knows no mod's coordinates). A
  * region is every place whose x or z is at least {@code from} from the origin (a mod's far storage band, such as Sable's
  * ship plots), with what to say for each kind of call refused there. The deny list ({@code policy/DenyList}) checks
  * the parsed coordinates of far commands, builds, area preparation and bot spawns against them; with no such mod installed there

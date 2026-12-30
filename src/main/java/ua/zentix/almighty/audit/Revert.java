@@ -19,6 +19,7 @@ import org.slf4j.Logger;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.building.BuildJob;
+import ua.zentix.almighty.building.RevertPlan;
 import ua.zentix.almighty.documents.DocumentChanges;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.rules.RuleUndo;
@@ -64,7 +65,7 @@ final class Revert {
     private boolean whole;
 
     /** One piece, ready to run: its dimension, its blocks and how many positions they are. */
-    private record Piece(String dim, BuildJob.Snapshot blocks, int positions) {}
+    private record Piece(String dim, RevertPlan blocks, int positions) {}
 
     Revert(GmServer gm, DocumentChanges documents, long id, JsonObject meta, Journal.Part only) {
         this.gm = gm;
@@ -137,7 +138,7 @@ final class Revert {
             tags[k] = rec.tag()[i];
         }
         String dim = dim(at.getInt(0));
-        return new Piece(dim, BuildJob.Snapshot.of(pos, before, after, tags, n, rec.contents().get(dim)), n);
+        return new Piece(dim, new RevertPlan(pos, before, after, tags, n, rec.contents().get(dim)), n);
     }
 
     /** Queues the pieces and puts the rest back; the answer, without its report. Server thread. */

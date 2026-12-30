@@ -634,7 +634,12 @@ public final class FileTree {
     /** Runs {@code change}, a text and its metadata one after the other, so that nobody reads one without the other. */
     public <T, X extends Exception> T whole(Change<T, X> change) throws IOException, X {
         synchronized (lock) {
-            return change.run();
+            try {
+                return change.run();
+            } finally {
+                // An import or a journal's undo brings files this tree did not write.
+                counted.set(-1);
+            }
         }
     }
 
@@ -822,7 +827,7 @@ public final class FileTree {
                 throw RpcException.conflict(e.getMessage()).detail("version", version(store.read(doc(path))));
             }
             removed = text.isEmpty();
-            if (!exists && !removed) counted.incrementAndGet();
+            if (!exists && !removed) counted.updateAndGet(n -> n < 0 ? n : n + 1);
             version = removed ? NEW : r.after().substring(0, VERSION_CHARS);
         }
         JsonObject out = new JsonObject();
@@ -923,6 +928,7 @@ public final class FileTree {
                 }
                 FileAccess.Meta then = FileAccess.Meta.parse(beside);
                 r = store.undo(doc(path));
+                counted.set(-1);
                 // The earlier text comes back with its own world and for whom it was written; its readers and writers stay
                 // as they are now.
                 next = meta == null ? null : meta.of(then == null ? null : then.world(), then == null ? null : then.writtenFor());
@@ -971,15 +977,13 @@ public final class FileTree {
     }
 
     private JsonElement history(String path, FileAccess.Who who) throws IOException, RpcException {
-        return this.<JsonElement, RpcException>whole(() -> readableHistory(path, who));
-    }
-
-    private JsonElement readableHistory(String path, FileAccess.Who who) throws IOException, RpcException {
-        FileAccess.Meta meta = standing(path);
-        if (!mayRead(who, path, meta)) throw RpcException.notFound("No " + path + " (or not yours to read)");
-        List<Path> readable = new ArrayList<>();
-        for (Path e : store(path).history(doc(path))) if (couldRead(who, path, store(path).beside(doc(path), e))) readable.add(e);
-        return history(store(path), doc(path), path, readable);
+        synchronized (lock) {
+            FileAccess.Meta meta = standing(path);
+            if (!mayRead(who, path, meta)) throw RpcException.notFound("No " + path + " (or not yours to read)");
+            List<Path> readable = new ArrayList<>();
+            for (Path e : store(path).history(doc(path))) if (couldRead(who, path, store(path).beside(doc(path), e))) readable.add(e);
+            return history(store(path), doc(path), path, readable);
+        }
     }
 
     public static JsonElement history(DocumentStore st, String doc, String path, List<Path> h) throws IOException, RpcException {
@@ -1026,7 +1030,7 @@ public final class FileTree {
 
     /**
      * Whether the tree holds as many files as it may. Counted by a walk once, then the files written since are added, not on
-     * the tick of every rule that makes one (14 ms beside 2,000 files); a refusal rests on a new count, since some have gone.
+     * the tick of every rule that makes one (14 ms beside 2,000 files), and again after an undo or an import; a refusal rests on a new count, since some have gone.
      */
     private boolean full() throws IOException {
         int max = maxFiles.getAsInt();

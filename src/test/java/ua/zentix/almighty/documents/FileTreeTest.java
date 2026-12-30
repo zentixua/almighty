@@ -444,6 +444,9 @@ class FileTreeTest {
         call(t, HOST, "{\"action\":\"write\",\"path\":\"b.md\",\"text\":\"\"}");
         call(t, HOST, "{\"action\":\"write\",\"path\":\"c.md\",\"text\":\"c\"}");
         assertEquals(429, refused(t, HOST, "{\"action\":\"write\",\"path\":\"d.md\",\"text\":\"d\"}").status(), "a removed file made room for one");
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"c.md\",\"text\":\"\"}");
+        call(t, HOST, "{\"action\":\"undo\",\"path\":\"b.md\"}");
+        assertEquals(429, refused(t, HOST, "{\"action\":\"write\",\"path\":\"d.md\",\"text\":\"d\"}").status(), "a file an undo brought back counts");
     }
 
     /**

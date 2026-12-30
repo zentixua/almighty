@@ -203,8 +203,8 @@ public final class GlyphCache {
         }
         long startNs = System.nanoTime();
         try {
-            int width = entry.inkW + entry.pad * 2;
-            int height = entry.inkH + entry.pad * 2;
+            int width = ua.zentix.almighty.web.resource.Pictures.side(entry.inkW + entry.pad * 2);
+            int height = ua.zentix.almighty.web.resource.Pictures.side(entry.inkH + entry.pad * 2);
             BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
             Graphics2D g = image.createGraphics();
             try {

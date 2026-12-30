@@ -77,7 +77,7 @@ public final class CanvasImageSupport {
                     warnOnce("canvas-missing:" + resolvedPath, "[AUI Canvas] image resource is missing path={}", resolvedPath);
                     return null;
                 }
-                BufferedImage result = ImageIO.read(stream);
+                BufferedImage result = readImageBytes(stream.readAllBytes());
                 if (result == null) {
                     warnOnce("canvas-decode:" + resolvedPath, "[AUI Canvas] ImageIO could not decode path={}", resolvedPath);
                 }
@@ -134,7 +134,7 @@ public final class CanvasImageSupport {
                 warnOnce("canvas-missing:" + trimmed, "[AUI Canvas] image resource is missing path={}", trimmed);
                 return null;
             }
-            BufferedImage result = ImageIO.read(stream);
+            BufferedImage result = readImageBytes(stream.readAllBytes());
             if (result == null) {
                 warnOnce("canvas-decode:" + trimmed, "[AUI Canvas] ImageIO could not decode path={}", trimmed);
             }
@@ -147,6 +147,7 @@ public final class CanvasImageSupport {
 
     private static BufferedImage readImageBytes(byte[] bytes) {
         if (bytes == null || bytes.length == 0) return null;
+        if (!ua.zentix.almighty.web.resource.Pictures.fits(bytes)) return null;
         try (ByteArrayInputStream stream = new ByteArrayInputStream(bytes)) {
             return ImageIO.read(stream);
         } catch (IOException exception) {

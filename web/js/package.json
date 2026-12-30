@@ -5,7 +5,7 @@
   "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
-    "build": "esbuild page.js chart.js --bundle --minify --format=iife --global-name=almightyPage --target=es2022 --legal-comments=none --outdir=../../src/main/resources/almighty/page --log-level=warning"
+    "build": "esbuild page.js chart.js --bundle --minify --format=iife --target=es2022 --legal-comments=none --outdir=../../src/main/resources/almighty/page --log-level=warning"
   },
   "devDependencies": {
     "@remote-dom/core": "1.12.1",

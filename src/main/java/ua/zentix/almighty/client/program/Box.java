@@ -102,29 +102,31 @@ public final class Box {
     Box(String name, String code, JsonElement data, List<Function<Box, BoxPart>> with, Out out) {
         this.name = name;
         this.out = out;
-        List<String> js = new ArrayList<>();
+        List<String> js = new ArrayList<>(), scripts = new ArrayList<>();
         try {
             for (Function<Box, BoxPart> f : with) {
                 BoxPart p = f.apply(this);
                 parts.put(p.name(), p);
+                scripts.addAll(p.scripts(code));
                 js.add("__box.part(" + new JsonPrimitive(p.name()) + ", (call) => {" + p.js() + "\n});\n");
             }
         } catch (RuntimeException e) {
             stop("error: " + e);
         }
-        String prelude = PRELUDE + String.join("", js);
+        String prelude = String.join("", js);
         // On the program's first line, so that its errors name its own lines.
         String program = "const __b = __box; delete globalThis.__box; __b.run(" + data + ", async () => {" + code + "\n});";
-        thread = new Thread(() -> run(prelude, program), "almighty-program-" + name);
+        thread = new Thread(() -> run(scripts, prelude, program), "almighty-program-" + name);
         thread.setDaemon(true);
         if (ended == null) thread.start();
     }
 
-    /** Loads the engine's classes and lets them warm up, on a thread of its own: the first program starts at once then. */
-    static void warm() {
+    /** Loads the engine's classes, lets them warm up and compiles these scripts, on a thread of its own: the first program starts at once then. */
+    static void warm(List<String> scripts) {
         Thread t = new Thread(() -> {
             try (Engine e = engine(a -> new JsonObject())) {
-                e.exec(e.compileRaw((PRELUDE + "delete globalThis.__box;").getBytes(StandardCharsets.UTF_8)));
+                script(e, PRELUDE);
+                for (String s : scripts) script(e, s);
             } catch (Throwable x) {
                 LOG.warn("Almighty: the engine of client programs did not start", x);
             }
@@ -562,9 +564,25 @@ public final class Box {
         }
     }
 
-    private void run(String prelude, String program) {
+    /** Resources with JavaScript, compiled: QuickJS's bytecode, the same for every engine. Filled as they are first run. */
+    private static final Map<String, byte[]> COMPILED = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static void script(Engine e, String resource) {
+        byte[] code = COMPILED.get(resource);
+        if (code == null) {
+            int at = e.compileRaw(source(resource).getBytes(StandardCharsets.UTF_8));
+            COMPILED.put(resource, e.readCompiled(at));
+            e.exec(at);
+        } else {
+            e.exec(e.writeCompiled(code));
+        }
+    }
+
+    private void run(List<String> scripts, String prelude, String program) {
         String why;
         try (Engine e = engine(this::ask)) {
+            script(e, PRELUDE);
+            for (String s : scripts) script(e, s);
             e.exec(e.compileRaw(prelude.getBytes(StandardCharsets.UTF_8)));
             since = System.nanoTime();
             e.exec(e.compileRaw(program.getBytes(StandardCharsets.UTF_8)));
@@ -670,10 +688,10 @@ public final class Box {
         }
     }
 
-    private static final String PRELUDE = read();
+    private static final String PRELUDE = "/almighty/program.js";
 
-    private static String read() {
-        try (InputStream in = Box.class.getResourceAsStream("/almighty/program.js")) {
+    private static String source(String resource) {
+        try (InputStream in = Box.class.getResourceAsStream(resource)) {
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new IllegalStateException(e);

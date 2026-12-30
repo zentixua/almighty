@@ -24,6 +24,9 @@
     "StructureTemplateAccess",
     "StructureTemplateMixin"
   ],
+  "client": [
+    "client.PageMouseMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

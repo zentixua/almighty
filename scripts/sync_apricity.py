@@ -100,6 +100,20 @@ DROP: dict[str, list[str]] = {
     "render/Operation.java": ["private static boolean handleFrameworkShortcut("],
 }
 FILES: dict[str, list[tuple[str, str, int]]] = {
+    # How large a program's canvas, letter and picture may get (resource/Pictures).
+    "element/Canvas.java": [("    private void applyRasterSurface(int newBitmapWidth, int newBitmapHeight,\n                                    double width, double height, double scale, boolean preserveContent) {\n",
+                             """    private void applyRasterSurface(int newBitmapWidth, int newBitmapHeight,
+                                    double width, double height, double scale, boolean preserveContent) {
+        newBitmapWidth = com.sighs.apricityui.resource.Pictures.side(newBitmapWidth);
+        newBitmapHeight = com.sighs.apricityui.resource.Pictures.side(newBitmapHeight);
+""", 1)],
+    "render/GlyphCache.java": [("int width = entry.inkW + entry.pad * 2;", "int width = com.sighs.apricityui.resource.Pictures.side(entry.inkW + entry.pad * 2);", 1),
+                               ("int height = entry.inkH + entry.pad * 2;", "int height = com.sighs.apricityui.resource.Pictures.side(entry.inkH + entry.pad * 2);", 1)],
+    "resource/Image.java": [("""        String fileName = cacheKey == null ? "" :""", """        if (!Pictures.fits(data)) {
+            ApricityUI.LOGGER.warn("[AUI Image] over {} pixels, or broken: {}", Pictures.MOST, com.sighs.apricityui.util.AuiLog.source(cacheKey));
+            return null;
+        }
+        String fileName = cacheKey == null ? "" :""", 1)],
     # Layout runs on the render thread, and nested flex boxes cost it twice as much a level: here every size is worked out.
     "layout/Size.java": [("    private static Size computeSize(Element element, boolean allowFlexAdjustments, boolean naturalCacheMiss) {\n", """    private static Size computeSize(Element element, boolean allowFlexAdjustments, boolean naturalCacheMiss) {
         if (!LayoutClock.enter(element.document)) return ZERO;
@@ -115,7 +129,8 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     "canvas/CanvasImageSupport.java": [("""        if (image instanceof Window.FetchResponse response) {
             return readImageBytes(response.bytes());
         }
-""", "", 1)],
+""", "", 1), ("BufferedImage result = ImageIO.read(stream);", "BufferedImage result = readImageBytes(stream.readAllBytes());", 2),
+                                       ("        try (ByteArrayInputStream stream = new ByteArrayInputStream(bytes)) {", "        if (!com.sighs.apricityui.resource.Pictures.fits(bytes)) return null;\n        try (ByteArrayInputStream stream = new ByteArrayInputStream(bytes)) {", 1)],
     "spi/DeveloperTools.java": [("TOOLS = load()", "TOOLS = new DeveloperTools()", 1)],
     # A page's words are never code of the engine: scripts of a page, and what they would have been run by, are not here.
     "parser/HTML.java": [
@@ -173,7 +188,9 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
             }
             return stream.readAllBytes();
         }
-""", "        return Loader.bytes(path);\n", 1)],
+""", "        return Loader.bytes(path);\n", 1),
+        # A font is parsed by native code: the packs' only, as the game's own.
+        ("Font.decodeBaseFont(fetchBytes(source.path))", "Font.decodeBaseFont(Loader.pack(source.path))", 1)],
 }
 ITEM_FONT = """        if (!stack.isEmpty()) {
             Font customFont = IClientItemExtensions.of(stack).getFont(stack, FontContext.ITEM_COUNT);
@@ -241,7 +258,9 @@ WHERE_FOUND: dict[str, list[tuple[str, str]]] = {
 MET: set[tuple[str, str]] = set()
 # 26.x: one picture of the pages that are asked for, not of every page there is (client/page/Pages).
 PICTURE = [(re.compile(r"for \(Document document : flatLayers\.orderedDocuments\(\)\)"), "for (Document document : renderState.documents())"),
-           (re.compile(r"flatLayers\.baseZOf\(document\)"), "flatLayers.baseZOf(document) + renderState.documents().indexOf(document) * com.sighs.apricityui.render.GuiItemDepths.FLAT_DOCUMENT_LAYER_STEP"),
+           (re.compile(r"Base\.drawOverlayDocument\(guiPose, document, flatLayers\.baseZOf\(document\)\);"),
+            "com.sighs.apricityui.render.PageGuard.run(document, () -> Base.drawOverlayDocument(guiPose, document,\n                        "
+            "flatLayers.baseZOf(document) + renderState.documents().indexOf(document) * com.sighs.apricityui.render.GuiItemDepths.FLAT_DOCUMENT_LAYER_STEP));"),
            (re.compile(r"Base\.getFlatOverlayZ\(\) \+"), "Base.getFlatOverlayZ() + (DOCUMENTS) * com.sighs.apricityui.render.GuiItemDepths.FLAT_DOCUMENT_LAYER_STEP +"),
            (re.compile(r"^ +guiPose\.pushPose\(\);\n +guiPose\.translate\(0\.0F, 0\.0F, flatLayers\.overlayZ\(\)\);\n.*?guiPose\.popPose\(\);\n +\}\n", re.M | re.S), ""),
            (re.compile(r" else if \(renderState\.mode\(\) == ApricityUiPipRenderState\.Mode\.CURSOR\) \{.*?drawPseudoCursor\(guiPose\);\n +\}", re.S), ""),

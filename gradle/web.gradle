@@ -1,0 +1,24 @@
+// The web engine of client programs (web/, written by scripts/sync_apricity.py): plain folders, one per set of game versions
+// that share a file, compiled beside src/ and shipped in the mod's jar. Not Stonecutter's: the files are upstream's own per
+// version, and 90 000 lines need no second reading at every switch.
+def loader = project.name.substring(project.name.lastIndexOf('-') + 1)
+// 26.1.2 -> 26.1, 1.21.1 as it is: a folder of web/ names minor versions of the yearly numbering.
+def version = minecraft_version.startsWith('1.') ? minecraft_version : minecraft_version.split('\\.')[0..1].join('.')
+def folders = rootProject.file('web').listFiles().findAll { d ->
+    d.name.split('\\+').any { it == 'all' || it == version || it == "${version}-${loader}".toString() }
+}
+sourceSets {
+    web {
+        java.srcDirs = folders.collect { new File(it, 'java') }
+        resources.srcDirs = []
+        // The game and its libraries, as main has them.
+        compileClasspath = configurations.compileClasspath
+    }
+}
+sourceSets.main.resources.srcDirs(folders.collect { new File(it, 'resources') }.findAll { it.exists() })
+tasks.named('compileWebJava', JavaCompile) {
+    options.compilerArgs = ['-nowarn', '-Xlint:none', '-proc:none']
+}
+sourceSets.main.output.dir(tasks.named('compileWebJava').map { it.destinationDirectory }, builtBy: 'compileWebJava')
+// Not a dependency: web itself compiles with main's.
+sourceSets.main.compileClasspath += files(tasks.named('compileWebJava').map { it.destinationDirectory }).builtBy('compileWebJava')

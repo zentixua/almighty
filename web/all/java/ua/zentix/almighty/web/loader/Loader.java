@@ -38,6 +38,12 @@ public final class Loader {
         }
     }
 
+    /** The same of a resource pack only. */
+    public static byte[] pack(String path) throws IOException {
+        if (path == null || isData(path)) throw new IOException("a font comes from a resource pack");
+        return bytes(path);
+    }
+
     /** Whether an address is whole ({@code namespace:path}, {@code data:…}), not one inside the page's own folder. */
     public static boolean isRemotePath(String path) {
         return path != null && path.indexOf(':') >= 0;

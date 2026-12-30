@@ -592,7 +592,7 @@ public final class StyleAsyncHandler extends AbstractAsyncHandler<StyleAsyncHand
             if (claim.owner()) {
                 submitWorker(() -> {
                     try {
-                        claim.future().complete(Font.decodeBaseFont(fetchBytes(source.path)));
+                        claim.future().complete(Font.decodeBaseFont(Loader.pack(source.path)));
                     } catch (Throwable failure) {
                         claim.future().completeExceptionally(failure);
                     }

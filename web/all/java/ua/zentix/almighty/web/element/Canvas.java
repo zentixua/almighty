@@ -460,6 +460,8 @@ public class Canvas extends Element {
 
     private void applyRasterSurface(int newBitmapWidth, int newBitmapHeight,
                                     double width, double height, double scale, boolean preserveContent) {
+        newBitmapWidth = ua.zentix.almighty.web.resource.Pictures.side(newBitmapWidth);
+        newBitmapHeight = ua.zentix.almighty.web.resource.Pictures.side(newBitmapHeight);
         boolean resized = surface == null
                 || newBitmapWidth != bitmapWidth
                 || newBitmapHeight != bitmapHeight

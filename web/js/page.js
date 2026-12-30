@@ -265,7 +265,8 @@ const Slot = ({ item, count, drag: load, onDrop, class: more, ...rest }) => h('d
 }, item ? h('item', { count }, item) : null);
 Object.assign(G, hooks, { h, render, Fragment, createContext, html, useData, Slot });
 
-export const begin = (ask_) => {
+// Java's side calls it once, before the program (Page.js()).
+G.almightyPage = (ask_) => {
   call = ask_;
   const wire = { mutate: (all) => all.forEach(record), call() {} };
   setRemoteId(doc.body, 'body');

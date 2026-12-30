@@ -196,7 +196,8 @@ public final class ApricityUiPipRenderer extends PictureInPictureRenderer<Aprici
             Base.FlatLayerPlan flatLayers = Base.planFlatLayers();
             for (Document document : renderState.documents()) {
                 OutputTargets.setCurrent(renderTarget);
-                Base.drawOverlayDocument(guiPose, document, flatLayers.baseZOf(document) + renderState.documents().indexOf(document) * ua.zentix.almighty.web.render.GuiItemDepths.FLAT_DOCUMENT_LAYER_STEP);
+                ua.zentix.almighty.web.render.PageGuard.run(document, () -> Base.drawOverlayDocument(guiPose, document,
+                        flatLayers.baseZOf(document) + renderState.documents().indexOf(document) * ua.zentix.almighty.web.render.GuiItemDepths.FLAT_DOCUMENT_LAYER_STEP));
                 // Resource previews are intentionally excluded from the normal
                 // document pass and draw themselves inside the owner's viewport.
                 // Draw them right after the owner so the previewed HTML stays

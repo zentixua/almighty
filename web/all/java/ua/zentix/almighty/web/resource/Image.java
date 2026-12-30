@@ -41,6 +41,10 @@ public class Image {
             ApricityUI.LOGGER.warn("[AUI Image] rejected HTML/JSON payload path={} bytes={}", cacheKey, data.length);
             return null;
         }
+        if (!Pictures.fits(data)) {
+            ApricityUI.LOGGER.warn("[AUI Image] over {} pixels, or broken: {}", Pictures.MOST, ua.zentix.almighty.web.util.AuiLog.source(cacheKey));
+            return null;
+        }
         String fileName = cacheKey == null ? "" : cacheKey.toLowerCase(Locale.ROOT).split("[?#]", 2)[0];
         DecodedImage decoded;
         String format;

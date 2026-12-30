@@ -414,11 +414,14 @@ WHERE_FOUND: dict[str, list[tuple[str, str]]] = {
                 bufferSource.endBatch();
             }
 """, "")],
-    "platform/RenderService.java": [
+    "platform/RenderService.java": [("        polygonOffset = true;\n", "        // Text and pictures have pipelines of their own, which a depth bias does not reach: with it, fills hide them.\n        polygonOffset = false;\n"),
+        
         # The game's own target has no stencil here (a page draws into targets of its own, which have): each target is asked.
         ("            if (depth != null) return depth.getFormat().hasStencilAspect();\n", ""),
         ("            if (texture instanceof SampledDynamicTexture dynamic) dynamic.dump(identifier, directory);\n", "")],
-    "model/ModelRenderService.java": [('case "bakedmodel", "gecko" -> {\n                    if (spec.type().equals("gecko") && !ModList.get().isLoaded("geckolib"))\n'
+    # 26.4 draws no entity that has no number.
+    "model/ModelRenderService.java": [("entity = entityType.create(level, EntitySpawnReason.COMMAND);\n", "entity = entityType.create(level, EntitySpawnReason.COMMAND);\n                    if (entity != null) entity.setId(1);\n"),
+                                      ('case "bakedmodel", "gecko" -> {\n                    if (spec.type().equals("gecko") && !ModList.get().isLoaded("geckolib"))\n'
                                        '                        throw new IllegalArgumentException("GeckoLib is not loaded");\n', 'case "bakedmodel" -> {\n')],
     "platform/ClientService.java": [("return FMLEnvironment.production;", "return true;")],
     # The shaders themselves are the pipeline's: who registers them is the loader's part.
@@ -545,6 +548,8 @@ def convert(rel: str, s: str) -> str:
                 raise SystemExit(f"{rel}: {n} of {pattern.pattern}")
         s = s.replace("(DOCUMENTS)", "state.documents().size()" if "ApricityUiPipRenderState state," in s else "renderState.documents().size()")
     s = GONE.sub("", s).replace("ClientLoader", "Loader")
+    # Its timings are for who works on it: a player's log has none.
+    s = s.replace("LOGGER.info(", "LOGGER.debug(")
     s = s.replace(OLD, NEW).replace('"apricityui', '"almighty').replace(NEW + ".neoforge", NEW + ".platform").replace(NEW + ".fabric", NEW + ".platform")
     s = comments(s)
     body = re.sub(r"^import [^\n]*\n", "", s, flags=re.M)

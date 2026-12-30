@@ -281,17 +281,26 @@ public final class CommandRunner {
                 results.add(stopping);
                 continue;
             }
+            Capture capture = new Capture();
+            String text = ua.zentix.almighty.policy.CommandWalk.unslash(command);
+            CommandSourceStack source = source(server, level, pos, capture, who).withCallback(capture.callback());
+            if (as != null && as.level() instanceof ServerLevel own) {
+                source = source.withEntity(as).withLevel(own).withPosition(as.position()).withRotation(as.getRotationVector());
+            }
+            CommandSourceStack from = source;
+            // Parsed once: what is asked of the line, the deny list and the journal's recorder read the parse that then runs.
+            var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
+            var parsed = dispatcher.parse(text, from);
             // E6.2: reload and datapack enable|disable run off the server thread (Reloads), never vanilla's blocking way.
-            CommandSourceStack asking = source(server, level, pos, new Capture(), who);
-            Reloads.Change change = Reloads.asked(server, asking, command);
+            Reloads.Change change = Reloads.asked(parsed);
             if (change != null && !(ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer)) {
                 throw new IllegalArgumentException("denied: reload and datapack enable|disable run only through the game master's own reload");
             }
             if (change != null && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
-                LOG.info("GM: /{} (off the tick)", ua.zentix.almighty.policy.CommandWalk.unslash(command));
+                LOG.info("GM: /{} (off the tick)", text);
                 gm.reloads().request(change);
                 JsonObject started = new JsonObject();
-                started.addProperty("command", ua.zentix.almighty.policy.CommandWalk.unslash(command));
+                started.addProperty("command", text);
                 started.addProperty("ok", true);
                 started.addProperty("reload", "started");
                 JsonArray out = new JsonArray();
@@ -301,7 +310,7 @@ public final class CommandRunner {
                 continue;
             }
             // Hard-limits proposal: forceload add loads its chunks in the background first, never vanilla's synchronous way.
-            ua.zentix.almighty.world.ForcedChunks.Box box = ua.zentix.almighty.world.ForcedChunks.asked(ua.zentix.almighty.platform.CommandTree.of(server), asking, command);
+            ua.zentix.almighty.world.ForcedChunks.Box box = ua.zentix.almighty.world.ForcedChunks.asked(parsed);
             if (box != null) {
                 if (!(ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm)) {
                     throw new IllegalArgumentException("denied: forceload add runs only through the game master's own forceload");
@@ -309,16 +318,10 @@ public final class CommandRunner {
                 results.add(gm.forced().add(gm, box, command));
                 continue;
             }
-            Capture capture = new Capture();
-            String text = ua.zentix.almighty.policy.CommandWalk.unslash(command);
-            CommandSourceStack source = source(server, level, pos, capture, who);
-            if (as != null && as.level() instanceof ServerLevel own) {
-                source = source.withEntity(as).withLevel(own).withPosition(as.position()).withRotation(as.getRotationVector());
-            }
             // Scripts and rules reach here without the bridge's per-call check: the deny list applies to every GM command,
             // read on its parse with the source it runs with.
-            boolean search = searches != null && Searches.asked(ua.zentix.almighty.platform.CommandTree.of(server), source, text);
-            String denied = search ? null : DenyList.command(ua.zentix.almighty.platform.CommandTree.of(server), source, command);
+            boolean search = searches != null && Searches.asked(dispatcher, parsed);
+            String denied = search ? null : DenyList.command(dispatcher, parsed, command);
             if (denied != null) {
                 LOG.warn("GM: refused /{}: {}", text, denied);
                 throw new IllegalArgumentException("denied: " + denied);
@@ -327,7 +330,7 @@ public final class CommandRunner {
             // decided from its parse before it writes anything (never a write cut halfway: drops, cleared chests).
             ua.zentix.almighty.audit.Journal.Change guarded = ua.zentix.almighty.audit.Journal.current();
             if (guarded != null && guarded.guarded && holdCheck != null) {
-                String held = holdCheck.apply(guarded, source, text);
+                String held = holdCheck.apply(guarded, from, text);
                 if (held != null) {
                     guarded.heldOff(held);
                     JsonObject busy = new JsonObject();
@@ -338,9 +341,6 @@ public final class CommandRunner {
                     continue;
                 }
             }
-            CommandSourceStack from = source.withCallback(capture.callback());
-            // Parsed once: the journal's recorder reads this parse before it runs (where it writes, whom it gives to).
-            var parsed = ua.zentix.almighty.platform.CommandTree.of(server).parse(text, from);
             // A player name the server would have to ask Mojang for: a call or a rule's command has it by now, a script on the server thread may not.
             java.util.Set<String> names = ProfileNames.unknown(server, parsed);
             if (!names.isEmpty() && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
@@ -366,7 +366,7 @@ public final class CommandRunner {
                 continue;
             }
             if (!laneRecords && guarded != null && globalCheck != null && result.get("ok").getAsBoolean() && !result.has("ran")
-                    && globalCheck.changesGlobal(source, text)) {
+                    && globalCheck.changesGlobal(from, text)) {
                 guarded.unrecorded();
             }
             if (who.away() != null && (!result.get("ok").getAsBoolean() || result.has("ran"))) {
@@ -375,7 +375,7 @@ public final class CommandRunner {
             if (!result.get("ok").getAsBoolean() && who.level() < 4) {
                 // Vanilla hides a command the source may not use ("Unknown or incomplete command"): say that it is a
                 // permission level, not a typo, so the agent asks the right person instead of retrying the syntax.
-                int needs = levelNeeded(server, source, text, who.level());
+                int needs = levelNeeded(server, from, text, who.level());
                 if (needs > 0) {
                     result.addProperty("needs_level", needs);
                     result.addProperty("hint", "This command needs permission level " + needs + "; this call runs at level "

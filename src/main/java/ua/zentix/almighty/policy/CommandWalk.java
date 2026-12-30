@@ -106,12 +106,32 @@ public final class CommandWalk {
     }
 
     /**
-     * Walk {@code command} (with or without {@code /}) parsed with {@code source}; null when it is not a whole command
-     * (vanilla refuses it when it runs). An execute that would fork past {@link #MAX_FORKS} is refused.
+     * {@code command} (with or without {@code /}) parsed with {@code source} raised to level 4: what the checks read. A
+     * line is parsed once for all of them, and once more by whoever runs it, with the source it runs with.
      */
-    public static Walked walk(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Visitor v)
-            throws RpcException {
-        return walkParsed(dispatcher, source, command, v);
+    public static ParseResults<CommandSourceStack> parse(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
+        return dispatcher.parse(unslash(command), full(source));
+    }
+
+    /**
+     * The lowest permission level at which {@code parsed} ({@link #parse}) parses whole, 0 when it does at none (a typo:
+     * it runs and fails as typed). A level at which its source may not use one of the command's nodes is not parsed again.
+     */
+    public static int level(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
+        if (!complete(parsed)) return 0;
+        CommandSourceStack source = parsed.getContext().getSource();
+        for (int level = 0; level < 4; level++) {
+            CommandSourceStack at = Mc.withLevel(source, level);
+            if (usable(parsed, at) && complete(dispatcher.parse(parsed.getReader().getString(), at))) return level;
+        }
+        return 4;
+    }
+
+    private static boolean usable(ParseResults<CommandSourceStack> parsed, CommandSourceStack source) {
+        for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
+            for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) if (!n.getNode().canUse(source)) return false;
+        }
+        return true;
     }
 
     /** The literals of a parse in order: aliases named by the command they redirect to, and where the command that runs starts. */
@@ -252,13 +272,16 @@ public final class CommandWalk {
         return out;
     }
 
-    private static Walked walkParsed(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Visitor v)
+    /**
+     * Walk {@code parsed} ({@link #parse}), each part shown to every one of {@code visitors} in turn; null when it is not a
+     * whole command (vanilla refuses it when it runs). An execute that would fork past {@link #MAX_FORKS} is refused.
+     */
+    public static Walked walk(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed, Visitor... visitors)
             throws RpcException {
-        String text = unslash(command);
-        ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, source);
         if (!complete(parsed)) return null;
+        String text = parsed.getReader().getString();
         Literals lits = new Literals();
-        List<CommandSourceStack> sources = List.of(source);
+        List<CommandSourceStack> sources = List.of(parsed.getContext().getSource());
         CommandContextBuilder<CommandSourceStack> last = null;
         for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
             last = c;
@@ -267,13 +290,14 @@ public final class CommandWalk {
                 if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) {
                     String lit = lits.add(dispatcher, l);
                     if (sub == null && lits.inExecute && !lit.equals("execute")) sub = lit;
-                    v.literal(lit, new Step(lits.inExecute, List.copyOf(lits.list), sources));
+                    Step step = new Step(lits.inExecute, List.copyOf(lits.list), sources);
+                    for (Visitor v : visitors) v.literal(lit, step);
                     continue;
                 }
                 ParsedArgument<CommandSourceStack, ?> a = c.getArguments().get(n.getNode().getName());
                 if (a == null) continue;
                 Step step = new Step(lits.inExecute, List.copyOf(lits.list), sources);
-                v.argument(n.getNode().getName(), a.getResult(), n.getRange(), step);
+                for (Visitor v : visitors) v.argument(n.getNode().getName(), a.getResult(), n.getRange(), step);
             }
             // positioned over <heightmap> reads the world's height there (a chunk load): its sources stay as they are.
             if (sub != null && lits.inExecute && c.getChild() != null && SOURCE_ONLY.contains(sub) && !literalIn(c, "over")) {

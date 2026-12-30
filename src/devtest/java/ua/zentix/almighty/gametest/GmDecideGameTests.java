@@ -605,7 +605,7 @@ public final class GmDecideGameTests {
                     + " to minecraft:overworld " + xyz(to)), alex.getUUID()).get(0);
             check(!elsewhere.spreads(), "clone from the Nether reads the Nether, not the lava here: " + elsewhere.plain());
             // The scan is bounded: a box past the per-call bound is not read and counts as spreading.
-            check(ua.zentix.almighty.policy.ContentLimits.scanSource(h.getLevel(), stone, stone.offset(1000, 100, 1000), null, new boolean[2])
+            check(ua.zentix.almighty.policy.CommandContent.scanSource(h.getLevel(), stone, stone.offset(1000, 100, 1000), null, new boolean[2])
                     == ua.zentix.almighty.policy.ContentLimits.COPIES_SPREADING, "a box past the bound counts as spreading");
             if (!gm.claims().active()) {
                 RpcException asked = refused(gm, "command", commands(ticket(h, gm, alex, "copy the lava moat"), cloneLava));

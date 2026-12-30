@@ -114,10 +114,9 @@ public final class Decide {
         trace.add("profile " + a.profile() + ", role " + a.role() + (a.owner() ? " (owner: every kind)" : ""));
         for (Effect e : effects) {
             if (a.owner()) break;
-            // A content kind the effect names refuses unless the subject holds it (a row lifts it, E2.6); then a hard bound.
-            String why = null;
+            // A hard bound refuses; then a content kind the effect names, unless the subject holds it (a row lifts it, E2.6).
+            String why = e.refusal();
             for (var c : e.content().entrySet()) if (why == null && !a.kinds().contains(c.getKey())) why = c.getValue();
-            if (why == null) why = e.refusal();
             if (why != null) {
                 trace.add(CONTENT + ": refused: " + why);
                 return new Decision(Outcome.REFUSE, CONTENT, why, Set.of(), 0, trace);

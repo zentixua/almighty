@@ -48,14 +48,12 @@ public final class Forgery {
     private Forgery() {}
 
     /**
-     * Why {@code command} may not run below owner, or null; read on vanilla's parse (server thread): {@link #text} on
+     * Why a line ({@link CommandWalk#parse}) may not run below owner, or null; read on vanilla's parse (server thread): {@link #text} on
      * what each argument says as written (messages, components, NBT, items, names), never on literals or resource ids
      * ({@code function almighty_test:god} names no one), and no {@code say}/{@code me} under a name that prints as the
      * marker. A text vanilla does not parse as a whole command never runs, so it is not refused here.
      */
-    public static String refusal(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
-        String text = CommandWalk.unslash(command);
-        ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, CommandWalk.full(source));
+    public static String refusal(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
         if (!CommandWalk.complete(parsed)) return null;
         String input = parsed.getReader().getString();
         String[] why = {null};

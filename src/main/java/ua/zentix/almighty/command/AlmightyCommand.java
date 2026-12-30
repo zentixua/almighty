@@ -265,10 +265,10 @@ public final class AlmightyCommand {
         int runLevel = role == ua.zentix.almighty.policy.Role.OWNER ? 4 : Math.min(Math.max(op, role.commandLevel()), ceiling.commandLevel());
         CommandSourceStack as = Mc.withLevel(player.createCommandSourceStack(), runLevel);
         var effects = gm.effects();
-        List<String> commands = List.of(command);
+        var lines = effects.parse(as, List.of(command));
         // E2.6: content kinds are decided by the allowance (a row lifts them), as the call would be.
-        java.util.List<ua.zentix.almighty.policy.effect.Effect> list = effects.read(as, commands, player.getUUID());
-        int needed = effects.levelNeeded(as, commands);
+        java.util.List<ua.zentix.almighty.policy.effect.Effect> list = effects.read(lines, player.getUUID());
+        int needed = effects.levelNeeded(lines);
         gm.profile();
         var profile = gm.profiles().active();
         var decision = ua.zentix.almighty.policy.effect.Decide.decide(list,

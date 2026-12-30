@@ -41,7 +41,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     /**
      * The blocks a write puts down that whoever is asked about it reads by name, however many ordinary ones stand
      * beside them: {@code blocks} that burn, flow, explode or are never built for others
-     * ({@link EffectReader#unusual}), and {@code filled}, those that come with contents (a chest's items, a command
+     * ({@link Hazards#unusual}), and {@code filled}, those that come with contents (a chest's items, a command
      * block's command, a spawner's mob). Ids without {@code minecraft:}.
      */
     public record Unusual(java.util.SortedSet<String> blocks, java.util.SortedSet<String> filled) {

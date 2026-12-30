@@ -72,10 +72,16 @@ public final class CommandZones {
      */
     public static Shape shape(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command,
                               ua.zentix.almighty.policy.effect.EffectTable table) {
-        String text = CommandWalk.unslash(command);
+        return shape(dispatcher, dispatcher.parse(CommandWalk.unslash(command), source), table);
+    }
+
+    /** As above of a line already parsed, from where its source stands. */
+    public static Shape shape(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed,
+                              ua.zentix.almighty.policy.effect.EffectTable table) {
+        CommandSourceStack source = parsed.getContext().getSource();
+        String text = parsed.getReader().getString();
         Vec3 at = source.getPosition();
         int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
-        ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, source);
         if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return null;
         List<String> literals = new ArrayList<>();
         List<int[]> points = new ArrayList<>();
@@ -150,10 +156,11 @@ public final class CommandZones {
         return new Shape(List.copyOf(literals), moved, Dims.id(source.getLevel()), here, points, lo, hi, global, hold);
     }
 
-    /** Check one command (with or without {@code /}). Unparseable commands pass: vanilla refuses them when they run. */
-    public static void check(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, Check check)
+    /** Check one line ({@link CommandWalk#parse}). One that does not parse passes: vanilla refuses it when it runs. */
+    public static void check(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed, Check check)
             throws RpcException {
-        Shape shape = shape(dispatcher, source, command, ua.zentix.almighty.policy.effect.EffectTable.EMPTY);
+        CommandSourceStack source = parsed.getContext().getSource();
+        Shape shape = shape(dispatcher, parsed, ua.zentix.almighty.policy.effect.EffectTable.EMPTY);
         String dim = Dims.id(source.getLevel());
         Vec3 at = source.getPosition();
         int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};

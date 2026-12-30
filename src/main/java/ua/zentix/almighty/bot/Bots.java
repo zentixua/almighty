@@ -661,10 +661,9 @@ public final class Bots {
             // or vehicle, or a named mob is someone's. Hitting it is what `damage` does to others (others.harm), using it
             // (mounting someone's horse) what `ride` does (others.move); mobs, bots and the requester's own are play.
             // G111: hitting what explodes (an end crystal, #almighty:explosive) is setting it off.
-            case ATTACK, USE_ENTITY -> act == Act.ATTACK && target != null && net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(target.getType()).is(ua.zentix.almighty.policy.effect.EffectReader.EXPLOSIVE)
+            case ATTACK, USE_ENTITY -> act == Act.ATTACK && target != null && net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(target.getType()).is(ua.zentix.almighty.policy.effect.Hazards.EXPLOSIVE)
                     ? "world.explosive"
-                    : target != null && ua.zentix.almighty.policy.effect.EffectReader.whose(target, requester, this::isBotName)
-                    == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS ? othersKind(act == Act.ATTACK ? "damage" : "ride") : null;
+                    : target != null && ua.zentix.almighty.policy.effect.Whose.of(target, requester, this::isBotName).others() ? othersKind(act == Act.ATTACK ? "damage" : "ride") : null;
             // G62: using an item is decided by what it does: lighting TNT (flint and steel, a fire charge on it) is an
             // explosion; pouring, setting fire and the like change blocks; eating, drawing a bow and the rest are play
             // (a projectile's hit on someone is decided where it lands, damageRefusal).
@@ -724,8 +723,8 @@ public final class Bots {
 
     /** G65: the block a bot places (in hand, or already where it lands) is an explosive one. */
     public static boolean explosivePlacement(net.minecraft.world.item.ItemStack held, net.minecraft.world.level.block.state.BlockState at) {
-        return at.is(ua.zentix.almighty.policy.effect.EffectReader.EXPLOSIVE_BLOCK)
-                || held.getItem() instanceof net.minecraft.world.item.BlockItem b && b.getBlock().defaultBlockState().is(ua.zentix.almighty.policy.effect.EffectReader.EXPLOSIVE_BLOCK);
+        return at.is(ua.zentix.almighty.policy.effect.Hazards.EXPLOSIVE_BLOCK)
+                || held.getItem() instanceof net.minecraft.world.item.BlockItem b && b.getBlock().defaultBlockState().is(ua.zentix.almighty.policy.effect.Hazards.EXPLOSIVE_BLOCK);
     }
 
     /** Items that set fire or light TNT (flint and steel, a fire charge; listed, not vanilla's creeper tag, which mods widen for creepers). */
@@ -757,7 +756,7 @@ public final class Bots {
 
     /**
      * Whether a use with {@code held} ({@link #useKind}'s {@code blocks}) sets down what changes the world on later ticks
-     * by itself, as a command placing it does ({@code EffectReader.spreads}): fire from a lighter, a fluid from a full
+     * by itself, as a command placing it does ({@code Hazards.spreads}): fire from a lighter, a fluid from a full
      * bucket (lava, water, a fish's). Undo cannot take back its spread or flow.
      */
     public static boolean useSpreads(net.minecraft.world.item.ItemStack held) {

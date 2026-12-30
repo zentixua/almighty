@@ -1,17 +1,21 @@
 package ua.zentix.almighty.policy.effect;
 
+import com.mojang.brigadier.ParseResults;
 import com.mojang.logging.LogUtils;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
+import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandWalk;
+import ua.zentix.almighty.policy.FunctionLines;
 import ua.zentix.almighty.policy.Profiles;
 import ua.zentix.almighty.policy.Role;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -86,47 +90,37 @@ public final class Effects {
         return errors;
     }
 
-    /** The effects of a {@code command} or {@code function} call's commands, read with the source each will run with. */
-    public List<Effect> read(CommandSourceStack source, List<String> commands, UUID requester) {
-        List<Effect> out = new ArrayList<>();
-        EffectTable t = table();
-        for (String c : commands) {
-            String line = ua.zentix.almighty.policy.FunctionLines.command(c);
-            if (line == null) continue;
-            out.add(EffectReader.read(server, source, line, requester, isBot, t));
-        }
-        return out;
-    }
-
-    /** The lowest permission level at which every command parses whole (0: any), with the source's own entity and place. */
-    public int levelNeeded(CommandSourceStack source, List<String> commands) {
-        int max = 0;
-        for (int l : levelsNeeded(source, commands)) max = Math.max(max, l);
-        return max;
-    }
-
     /**
-     * Each command's lowest permission level at which it parses whole, in the order of {@link #read} (the same lines
-     * skipped), so a refusal can name the command that needs more.
+     * The commands of a {@code command} or {@code function} call as the checks read them ({@link CommandWalk#parse}), with
+     * the source each will run with; blank lines and comments, which run nothing, left out.
      */
-    public List<Integer> levelsNeeded(CommandSourceStack source, List<String> commands) {
-        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
-        List<Integer> out = new ArrayList<>();
-        for (String c : commands) {
-            String line = ua.zentix.almighty.policy.FunctionLines.command(c);
-            if (line == null) continue;
-            String text = ua.zentix.almighty.policy.CommandWalk.unslash(line);
-            // A line that parses at no level (a typo) needs none here: it runs and fails as typed, as before.
-            int needed = 0;
-            for (int l = 0; l <= 4; l++) {
-                if (CommandWalk.complete(dispatcher.parse(text, Mc.withLevel(source, l)))) {
-                    needed = l;
-                    break;
-                }
-            }
-            out.add(needed);
-        }
+    public List<ParseResults<CommandSourceStack>> parse(CommandSourceStack source, List<String> commands) {
+        var dispatcher = CommandTree.of(server);
+        return commands.stream().map(FunctionLines::command).filter(Objects::nonNull).map(line -> CommandWalk.parse(dispatcher, source, line)).toList();
+    }
+
+    /** What each of {@code lines} ({@link #parse}) does for {@code requester}. */
+    public List<Effect> read(List<ParseResults<CommandSourceStack>> lines, UUID requester) {
+        EffectTable t = table();
+        List<Effect> out = new ArrayList<>();
+        for (var line : lines) out.add(EffectReader.read(server, line, requester, isBot, t));
         return out;
+    }
+
+    /** As above for commands nothing else reads. */
+    public List<Effect> read(CommandSourceStack source, List<String> commands, UUID requester) {
+        return read(parse(source, commands), requester);
+    }
+
+    /** Each line's lowest permission level at which it parses whole ({@link CommandWalk#level}), so a refusal can name the one that needs more. */
+    public List<Integer> levelsNeeded(List<ParseResults<CommandSourceStack>> lines) {
+        var dispatcher = CommandTree.of(server);
+        return lines.stream().map(line -> CommandWalk.level(dispatcher, line)).toList();
+    }
+
+    /** The lowest permission level at which every one of {@code lines} parses whole (0: any). */
+    public int levelNeeded(List<ParseResults<CommandSourceStack>> lines) {
+        return levelsNeeded(lines).stream().reduce(0, Math::max);
     }
 
     /**

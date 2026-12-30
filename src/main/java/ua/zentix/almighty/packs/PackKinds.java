@@ -227,9 +227,7 @@ public final class PackKinds {
 
     private static void function(MinecraftServer server, Effects effects, CommandSourceStack source, String text, Set<String> kinds,
                                  Budget budget) {
-        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
         var table = effects.table();
-        List<String> lines = new ArrayList<>();
         for (String raw : ua.zentix.almighty.policy.FunctionLines.of(text)) {
             String line = ua.zentix.almighty.policy.FunctionLines.command(raw);
             if (line == null) continue;
@@ -241,10 +239,10 @@ public final class PackKinds {
                 kinds.add(ContentLimits.UNCHECKED);
                 break;
             }
-            lines.add(line);
-            all(kinds, () -> ContentLimits.check(dispatcher, server, source, line, table));
-        }
-        for (Effect e : effects.read(source, lines, null)) {
+            Effect e = effects.read(source, List.of(line), null).get(0);
+            kinds.addAll(e.content().keySet());
+            // A hard bound stopped the reading (text the server never sends, too many forks): the rest is unchecked.
+            if (e.refusal() != null) kinds.add(ContentLimits.UNCHECKED);
             if (e.kind() != null) kinds.add(e.kind());
             kinds.addAll(e.also());
             // Whom a selector matches depends on who is online when the pack is written (with nobody on, "kill @a" reads
@@ -274,21 +272,17 @@ public final class PackKinds {
      * Every content kind a check finds (one pass, {@link ContentLimits#collect}); a check a hard bound stops (text the
      * server never sends, too many forks) is also unchecked, and keeps the kinds found before it stopped.
      */
-    private static void all(Set<String> kinds, ContentLimits.Body<?> check) {
-        try {
-            var c = ContentLimits.collect(() -> {
-                try {
-                    check.run();
-                    return false;
-                } catch (RpcException e) {
-                    return true;
-                }
-            });
-            kinds.addAll(c.found().keySet());
-            if (c.value()) kinds.add(ContentLimits.UNCHECKED);
-        } catch (RpcException e) {
-            kinds.add(ContentLimits.UNCHECKED);
-        }
+    private static void all(Set<String> kinds, ContentLimits.Body<?, RpcException> check) {
+        var c = ContentLimits.collect(() -> {
+            try {
+                check.run();
+                return false;
+            } catch (RpcException e) {
+                return true;
+            }
+        });
+        kinds.addAll(c.found().keySet());
+        if (c.value()) kinds.add(ContentLimits.UNCHECKED);
     }
 
     private static JsonElement json(String text) {

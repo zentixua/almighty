@@ -48,7 +48,7 @@ final class ApiCommands {
                 if (r != null) {
                     // F5: decided by effect in this task, then run; no question but a map reset's.
                     var decided = gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), cmds, true);
-                    gm.effectDecisions().commandZone(a, decided.as(), false);
+                    gm.effectDecisions().commandZone(a, decided);
                     // Box holds and the global lane (VISION V22), as on the path below: claimed before anything is charged.
                     List<String> lines = a.strings("commands");
                     var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines,
@@ -58,8 +58,7 @@ final class ApiCommands {
                     return undoable(decided.effects(), commandsRecorded(gm, a, decided.as(), shapes, lines, searches));
                 }
                 // In-process (the console, the server, GameTest): level 4, nothing decided or charged.
-                CommandRunner.As as = gm.effectDecisions().commandAs(null);
-                gm.effectDecisions().commandZone(a, as, false);
+                CommandRunner.As as = CommandRunner.As.GM;
                 // Box holds and the global lane (VISION V22): refuse block edits where another request's work is held,
                 // record global settings in the order they ran.
                 List<String> lines = a.strings("commands");
@@ -82,8 +81,7 @@ final class ApiCommands {
             }
             return ProfileNames.known(gm, commands, () -> {
                 // In-process: level 4, the whole function at once.
-                CommandRunner.As as = gm.effectDecisions().commandAs(null);
-                gm.effectDecisions().commandZone(a, as, true);
+                CommandRunner.As as = CommandRunner.As.GM;
                 // Box holds (VISION V22): lines whose edit box is known before they run (no macro, no moving execute).
                 var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), a.strings("lines"), true);
                 // E3.2: the global settings its lines change go into its change.
@@ -206,7 +204,6 @@ final class ApiCommands {
         if (lines.size() > CommandRunner.MAX_LINES) throw RpcException.badRequest("lines: at most " + CommandRunner.MAX_LINES + " lines");
         if (r.owner()) {
             var decided = gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), lines, true);
-            gm.effectDecisions().commandZone(a, decided.as(), true);
             // Box holds (VISION V22): the owner's own work holds its boxes too (it is not refused by them).
             var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines, true);
             gm.effectDecisions().record(decided);
@@ -243,7 +240,7 @@ final class ApiCommands {
                 out.add("stopped", stopped);
                 return out;
             }
-            gm.effectDecisions().commandZone(lineArgs, decided.as(), false);
+            gm.effectDecisions().commandZone(lineArgs, decided);
             // The global lane (VISION V22): this line's setting is recorded once it ran.
             gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
             gm.effectDecisions().record(decided);

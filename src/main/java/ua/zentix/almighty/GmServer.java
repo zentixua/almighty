@@ -280,23 +280,6 @@ public final class GmServer {
         // F5: every world decides by effect, one path, from its profile.
         // F15: a kind node's default (what a permission plugin falls back to) is the world's profile at the player's role.
         Nodes.kindDefault(effectDecisions::profileHolds);
-        // Feedback F2: a request's command beyond the content limits is refused before anyone is asked to allow it.
-        gate.contentCheck((caller, method, params, rights) -> {
-            CompletableFuture<Object> checked = onMain(() -> {
-                effectDecisions.commandContent(caller, rights, method, params, effectDecisions.commandAs(rights));
-                return null;
-            });
-            try {
-                checked.get(10, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (java.util.concurrent.ExecutionException e) {
-                // A refusal is the answer; anything else (the requester went offline) is reported when the call runs.
-                if (e.getCause() instanceof RpcException r && r.status() == 403) throw r;
-            } catch (java.util.concurrent.TimeoutException e) {
-                // The call itself checks again on the server thread before it runs.
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        });
         this.decisions = new Decisions(server, new Confirmations(System::currentTimeMillis), tickets, streams);
         decisions.grants(roles, () -> policies.current().timezone() != null ? policies.current().timezone() : java.time.ZoneId.systemDefault());
         decisions.minds(minds);
@@ -1435,8 +1418,7 @@ public final class GmServer {
         String agent = meta.get("agent").getAsString();
         if (ua.zentix.almighty.bridge.Agents.RESERVED.equals(agent)) return null;
         java.util.UUID requester = meta.has("requester") ? java.util.UUID.fromString(meta.get("requester").getAsString()) : null;
-        if (ua.zentix.almighty.policy.effect.EffectReader.whose(victim, requester, bots::isBotName)
-                != ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS) return null;
+        if (!ua.zentix.almighty.policy.effect.Whose.of(victim, requester, bots::isBotName).others()) return null;
         String dim = ua.zentix.almighty.world.Dims.id((net.minecraft.server.level.ServerLevel) victim.level());
         net.minecraft.core.BlockPos p = victim.blockPosition();
         String why = gate.actorRefusal(agent, requester, "others.harm", ua.zentix.almighty.policy.Node.COMMAND, dim, new int[]{p.getX(), p.getY(), p.getZ()});

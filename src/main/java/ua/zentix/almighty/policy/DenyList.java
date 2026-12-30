@@ -180,18 +180,19 @@ public final class DenyList {
                 for (String c : cs) {
                     // E6.2: a reload or datapack enable|disable line runs off the tick (act/Reloads), read on the same
                     // parse the wrapper reads; any other shape is checked here and runs as vanilla would.
-                    if (ua.zentix.almighty.act.Reloads.asked(dispatcher, CommandWalk.full(source), c) != null) continue;
+                    var parsed = CommandWalk.parse(dispatcher, source, c);
+                    if (ua.zentix.almighty.act.Reloads.asked(parsed) != null) continue;
                     // A forceload add line loads its box in the background first (world/ForcedChunks).
-                    if (ua.zentix.almighty.world.ForcedChunks.asked(dispatcher, CommandWalk.full(source), c) != null) continue;
+                    if (ua.zentix.almighty.world.ForcedChunks.asked(parsed) != null) continue;
                     // A search line leaves the tick (act/Searches).
-                    if (ua.zentix.almighty.act.Searches.asked(dispatcher, CommandWalk.full(source), c)) continue;
-                    String why = command(dispatcher, source, c, false);
+                    if (ua.zentix.almighty.act.Searches.asked(dispatcher, parsed)) continue;
+                    String why = command(dispatcher, source, c, parsed, false);
                     if (why != null) return why;
                 }
             }
             case "function" -> {
                 for (String line : Confirmations.commands("function", p)) {
-                    String why = command(dispatcher, source, line, false);
+                    String why = command(dispatcher, source, line);
                     if (why != null) return why;
                 }
             }
@@ -201,7 +202,7 @@ public final class DenyList {
                         if (a instanceof JsonObject o && o.get("chat") instanceof com.google.gson.JsonPrimitive chat && chat.getAsString().startsWith("/")) {
                             // A bot's command runs vanilla's way (its own player): a reload would hold the tick (E6.2). A
                             // bot's own /gm is its own message (rehearsals), not a player's: allowed.
-                            String why = command(dispatcher, source, chat.getAsString(), true);
+                            String why = botCommand(dispatcher, source, chat.getAsString());
                             if (why != null) return why;
                         }
                     }
@@ -215,15 +216,22 @@ public final class DenyList {
 
     /** The reason a GM command (with or without {@code /}, {@code execute … run} chains included) is refused, or null (server thread). */
     public static String command(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
-        return command(dispatcher, source, command, false);
+        return command(dispatcher, source, command, null, false);
+    }
+
+    /** As above with what its caller read of the line: {@code known}, the parse of it that runs. */
+    public static String command(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> known, String command) {
+        return command(dispatcher, known.getContext().getSource(), command, known, false);
     }
 
     /** As {@link #command} for a bot's own typed command: its {@code /gm} is its own message (rehearsals), allowed. */
     public static String botCommand(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
-        return command(dispatcher, source, command, true);
+        return command(dispatcher, source, command, null, true);
     }
 
-    private static String command(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, boolean botGm) {
+    /** {@code known}: the line's parse where its caller has one, so that reading is not parsed again; null: none. */
+    private static String command(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command,
+                                  ParseResults<CommandSourceStack> known, boolean botGm) {
         if (command == null) return null;
         // As vanilla reads it: a command line loses one slash, a function line is trimmed (String.trim: control
         // characters too, so "\u0001stop" runs stop). Every reading is checked.
@@ -237,7 +245,8 @@ public final class DenyList {
         String bare = Forgery.trim(command).replaceFirst("^/+", "");
         if (bare.equalsIgnoreCase("stop")) return "\"" + clip(command) + "\": " + DENIED.get(List.of("stop"));
         for (String text : readings) {
-            String why = parsed(dispatcher, source, text, botGm);
+            boolean read = known != null && known.getReader().getString().equals(text) && CommandWalk.complete(known);
+            String why = parsed(dispatcher, read ? known : dispatcher.parse(text, CommandWalk.full(source)), botGm);
             if (why != null) return why;
         }
         return null;
@@ -249,10 +258,10 @@ public final class DenyList {
     }
 
     /** One reading on the parse; a text vanilla does not parse as a whole command never runs, so it is not refused. */
-    private static String parsed(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String text, boolean botGm) {
-        ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, CommandWalk.full(source));
+    private static String parsed(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed, boolean botGm) {
         if (!CommandWalk.complete(parsed)) return null;
-        Reading r = new Reading(source, text);
+        String text = parsed.getReader().getString();
+        Reading r = new Reading(parsed.getContext().getSource(), text);
         CommandWalk.read(dispatcher, parsed, r);
         String shown = "\"" + clip(text) + "\": ";
         if (r.tooLong) return shown + TEXT_WHY;

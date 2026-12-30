@@ -15,7 +15,11 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -24,9 +28,10 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * The streams on disk: {@code <world>/almighty/streams/<first seq>.jsonl}, one JSON event per line, a new segment
- * every {@value #SEGMENT} events. Written by its own thread (never the server thread), as the audit is; a segment
- * whose every event the retention dropped is deleted, but never the newest one, so the last {@code seq} is always on
- * disk and numbering continues after a restart. {@code seq} keeps it too, for when every segment is gone: written only
+ * every {@value #SEGMENT} events. Written by its own thread (never the server thread), as the audit is. At each new
+ * segment the older ones follow the retention ({@link #compact}): one that lost events is written again with the kept
+ * ones, one with none left is deleted. The newest is never touched, so the last {@code seq} is always on disk and
+ * numbering continues after a restart. {@code seq} keeps it too, for when every segment is gone: written only
  * after the lines up to it are flushed (at each new segment and at stop), never past what was written. A torn last
  * line (a crash mid-write) is cut off before the segment is appended to again; a line that does not parse is skipped
  * and the events around it are kept (the index allows gaps in seq).
@@ -40,22 +45,34 @@ final class StreamFiles {
     /** Events per segment file. */
     static final int SEGMENT = 4096;
     /** Queued after the last line at stop: the writer finishes and exits without being interrupted. */
-    private static final Line END = new Line(0, null, 0);
+    private static final Line END = new Line(0, null);
 
-    private record Line(long seq, String json, long keptFrom) {}
+    private record Line(long seq, String json) {}
 
     /** What was on disk: the kept events in seq order and the newest seq seen. */
     record Loaded(List<JsonObject> events, long last) {}
 
+    /** The events the streams still keep, from a seq up to, not including, another. */
+    @FunctionalInterface
+    interface Kept {
+        List<JsonObject> between(long from, long to);
+    }
+
     private final Path dir;
+    private final Kept kept;
+    /** How many events each older segment holds on disk, by its first seq. The writer's, after {@link #load}. */
+    private final Map<Long, Integer> held = new HashMap<>();
+    /** Segments {@link #load} could not read to the end: memory does not know all they hold, so they are never written to. */
+    private final Set<Long> unread = new HashSet<>();
     private final BlockingQueue<Line> pending = new ArrayBlockingQueue<>(65_536);
     private final AtomicLong lost = new AtomicLong();
     /** The seq of the newest line flushed to disk (0: none this run); what {@code seq} may say at most. */
     private final AtomicLong flushed = new AtomicLong();
     private final Thread writer;
 
-    StreamFiles(Path dir) {
+    StreamFiles(Path dir, Kept kept) {
         this.dir = dir;
+        this.kept = kept;
         this.writer = new Thread(this::run, "almighty streams");
         writer.setDaemon(true);
     }
@@ -65,8 +82,11 @@ final class StreamFiles {
         long last = readSeq();
         List<JsonObject> events = new ArrayList<>();
         boolean warned = false;
-        for (Path f : segments().values()) {
-            try (BufferedReader in = Files.newBufferedReader(f, StandardCharsets.UTF_8)) {
+        for (var segment : segments().entrySet()) {
+            Path f = segment.getValue();
+            int before = events.size();
+            // Not Files.newBufferedReader: it throws at a damaged byte, and the rest of the segment would go with it.
+            try (BufferedReader in = new BufferedReader(new java.io.InputStreamReader(Files.newInputStream(f), StandardCharsets.UTF_8))) {
                 for (String line; (line = in.readLine()) != null; ) {
                     if (line.isBlank()) continue;
                     try {
@@ -79,7 +99,9 @@ final class StreamFiles {
                         warned = true;
                     }
                 }
+                held.put(segment.getKey(), events.size() - before);
             } catch (IOException e) {
+                unread.add(segment.getKey());
                 LOG.error("Almighty streams: cannot read {}: {}", f, e.toString());
             }
         }
@@ -92,14 +114,14 @@ final class StreamFiles {
         return new Loaded(unique, last);
     }
 
-    /** Queue one event for the disk; {@code keptFrom}: the oldest seq still kept in memory (older segments may go). */
-    void write(JsonObject event, long keptFrom) {
+    /** Queue one event for the disk. */
+    void write(JsonObject event) {
         if (writer.getState() == Thread.State.NEW) {
             synchronized (writer) {
                 if (writer.getState() == Thread.State.NEW) writer.start();
             }
         }
-        if (!pending.offer(new Line(event.get("seq").getAsLong(), GSON.toJson(event), keptFrom))) {
+        if (!pending.offer(new Line(event.get("seq").getAsLong(), GSON.toJson(event)))) {
             if (lost.incrementAndGet() == 1) LOG.error("Almighty streams: the disk writer is behind; events are kept in memory only");
         }
     }
@@ -118,7 +140,7 @@ final class StreamFiles {
     private void run() {
         Writer out = null;
         int lines = 0;
-        long written = 0;
+        long segment = 0, written = 0;
         boolean warned = false;
         while (true) {
             Line line;
@@ -140,24 +162,26 @@ final class StreamFiles {
                     boolean opening = out == null;
                     if (out != null) {
                         out.close();
+                        held.put(segment, lines);
                         flushed.set(written);
                         writeSeq(written);
                     }
                     Files.createDirectories(dir);
                     // After a restart the newest segment continues while it has room; else a new one named by its first seq.
                     var newest = segments().lastEntry();
-                    long segmentFirst = line.seq();
+                    segment = line.seq();
                     lines = 0;
-                    if (opening && newest != null) {
+                    if (opening && newest != null && !unread.contains(newest.getKey())) {
                         int had = repair(newest.getValue());
+                        held.put(newest.getKey(), had);
                         if (had < SEGMENT) {
-                            segmentFirst = newest.getKey();
+                            segment = newest.getKey();
                             lines = had;
                         }
                     }
                     out = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
-                            new java.io.FileOutputStream(file(segmentFirst).toFile(), true), StandardCharsets.UTF_8));
-                    prune(line.keptFrom());
+                            new java.io.FileOutputStream(file(segment).toFile(), true), StandardCharsets.UTF_8));
+                    compact();
                 }
                 out.write(line.json());
                 out.write('\n');
@@ -190,19 +214,48 @@ final class StreamFiles {
         }
     }
 
-    /** Delete segments whose every event is older than {@code keptFrom}; never the newest. */
-    private void prune(long keptFrom) {
+    /**
+     * Make every segment but the newest hold what the streams keep and no more, so neither the disk nor the next start
+     * grows past the retention when old events outlive newer ones. A stream loses its oldest first, so only the few
+     * segments with the noisiest streams' oldest events change each time. One that could not be read is left alone until
+     * nothing that old is kept.
+     */
+    private void compact() {
         Long next = null;
         for (var e : segments().descendingMap().entrySet()) {
-            if (next != null && next - 1 < keptFrom) {
+            long from = e.getKey();
+            if (next != null) {
+                boolean known = !unread.contains(from);
+                List<JsonObject> left = kept.between(known ? from : 0, next);
                 try {
-                    Files.deleteIfExists(e.getValue());
+                    if (left.isEmpty()) {
+                        Files.deleteIfExists(e.getValue());
+                        held.remove(from);
+                    } else if (known && held.getOrDefault(from, -1) != left.size()) {
+                        replace(e.getValue(), left);
+                        held.put(from, left.size());
+                    }
                 } catch (IOException ex) {
-                    LOG.warn("Almighty streams: cannot delete {}: {}", e.getValue(), ex.toString());
+                    LOG.warn("Almighty streams: cannot clean up {}: {}", e.getValue(), ex.toString());
                 }
             }
-            next = e.getKey();
+            next = from;
         }
+    }
+
+    /** Write a segment again, whole or not at all: forced to disk before it takes the old one's place, so a crash or a power loss leaves one of them. */
+    private static void replace(Path f, List<JsonObject> events) throws IOException {
+        Path tmp = f.resolveSibling("segment.tmp");
+        try (java.io.FileOutputStream file = new java.io.FileOutputStream(tmp.toFile());
+             Writer out = new java.io.BufferedWriter(new java.io.OutputStreamWriter(file, StandardCharsets.UTF_8))) {
+            for (JsonObject e : events) {
+                out.write(GSON.toJson(e));
+                out.write('\n');
+            }
+            out.flush();
+            file.getFD().sync();
+        }
+        Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
     }
 
     /**

@@ -23,11 +23,6 @@ record Patterns(List<String> globs, Set<String> exact) {
         return new Patterns(List.copyOf(globs), Set.copyOf(exact));
     }
 
-    /** Names only, no {@code *}: a read can use the streams' indexes instead of scanning every event. */
-    boolean indexed() {
-        return globs.isEmpty();
-    }
-
     /** Whether a stream name (lowercase) matches any pattern. */
     boolean test(String stream) {
         if (exact.contains(stream)) return true;

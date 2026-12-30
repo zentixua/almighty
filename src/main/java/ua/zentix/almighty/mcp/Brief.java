@@ -96,7 +96,7 @@ final class Brief {
             if (addressed > 0) out.append("; ").append(addressed).append(" addressed to the game master (on player/<p> each names its agent, its mind when a mind took it, and its ticket unless a bot spoke; chat copies carry neither)");
         }
         out.append("; next after = ").append(num(page, "next"));
-        if (page.has("dropped") && page.get("dropped").getAsLong() > 0) out.append("; ").append(num(page, "dropped")).append(" older events were dropped");
+        if (page.has("dropped") && page.get("dropped").getAsLong() > 0) out.append("; ").append(num(page, "dropped")).append(" events of any stream were dropped before this read");
         JsonObject norms = object(page, "norms");
         if (norms != null) out.append(norms.has("set") && norms.get("set").getAsBoolean() ? "; house norms beside them (norms)" : "; no house norms yet");
         if (page.has("setup")) out.append("; SETUP NOT DONE: ").append(string(object(page, "setup"), "hint", "?"));

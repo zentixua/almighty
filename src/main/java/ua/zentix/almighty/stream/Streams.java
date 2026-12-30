@@ -8,10 +8,13 @@ import org.slf4j.Logger;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -26,11 +29,11 @@ import java.util.function.LongSupplier;
  * {@code time}, {@code stream} and {@code source {kind, name}}: the mod stamps the source from the authenticated
  * caller or the game, never from parameters ({@link Source}).
  *
- * <p>Kept in memory for reads: the newest {@code streams.max_events} events no older than {@code streams.days} (the
- * owner's retention, {@link Retention}), each also in its stream's own index, so reading one stream never scans the
- * others. Readers long-poll ({@link #read}): a lock and condition rather than {@code synchronized}/{@code wait}, so a
- * parked poll never pins a carrier thread if the bridge moves to virtual threads (JEP 491). In GameTest the log lives
- * in memory only.
+ * <p>Kept in memory for reads: at most {@code streams.max_events} events no older than {@code streams.days} (the
+ * owner's retention, {@link Retention}). Past the count the stream with the most events loses its oldest, so one noisy
+ * stream never pushes out the others: seq has gaps wherever an event went. Readers long-poll ({@link #read}): a lock
+ * and condition rather than {@code synchronized}/{@code wait}, so a parked poll never pins a carrier thread if the
+ * bridge moves to virtual threads (JEP 491). In GameTest the log lives in memory only.
  */
 public final class Streams {
     private static final Logger LOG = LogUtils.getLogger();
@@ -100,13 +103,13 @@ public final class Streams {
 
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition added = lock.newCondition();
-    /**
-     * Every kept event in seq order. Seq may have gaps (a line lost on disk): every lookup is a binary search by seq,
-     * never index arithmetic, so one missing line never drops the history around it.
-     */
-    private final Ring all = new Ring();
-    /** Each stream's events in seq order, by the stream's lowercase name. */
-    private final Map<String, Ring> byStream = new HashMap<>();
+    /** Every kept event by its seq. Seq has gaps (the retention, a line lost on disk): never index arithmetic. */
+    private final TreeMap<Long, JsonObject> all = new TreeMap<>();
+    /** Each stream's kept events by seq, by the stream's lowercase name; never an empty one. */
+    private final Map<String, TreeMap<Long, JsonObject>> byStream = new HashMap<>();
+    /** The same streams, the one with the most events last (of equals, the one with the oldest event). */
+    private final TreeSet<TreeMap<Long, JsonObject>> bySize = new TreeSet<>(
+            Comparator.<TreeMap<Long, JsonObject>>comparingInt(TreeMap::size).thenComparing(TreeMap::firstKey, Comparator.reverseOrder()));
     private final StreamFiles files;
     /** Told every appended event after the append (rules: {@code Rules#appended}); must not wait on the server thread. */
     private final java.util.List<java.util.function.Consumer<JsonObject>> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -114,19 +117,16 @@ public final class Streams {
     private final LongSupplier clock;
     /** The newest event's seq; 0 before the first. Written under the lock, read without it by {@link #caughtUp}. */
     private volatile long last;
-    /** The seq of the oldest kept event ({@code last + 1} when none is kept). */
-    private long first = 1;
 
     /** {@code dir} null: memory only (GameTest, unit tests). */
     public Streams(Path dir, java.util.function.Supplier<Retention> retention, LongSupplier clock) {
         this.retention = retention;
         this.clock = clock;
-        this.files = dir == null ? null : new StreamFiles(dir);
+        this.files = dir == null ? null : new StreamFiles(dir, this::between);
         if (files != null) {
             StreamFiles.Loaded loaded = files.load();
             for (JsonObject e : loaded.events()) keep(e);
-            last = Math.max(loaded.last(), all.isEmpty() ? 0 : all.peekLast().get("seq").getAsLong());
-            first = all.isEmpty() ? last + 1 : all.peekFirst().get("seq").getAsLong();
+            last = Math.max(loaded.last(), all.isEmpty() ? 0 : all.lastKey());
             prune();
             if (last > 0) LOG.info("Almighty: streams continue at seq {} ({} events kept)", last + 1, all.size());
         }
@@ -170,7 +170,7 @@ public final class Streams {
             keep(e);
             last = seq;
             prune();
-            if (files != null) files.write(e, first);
+            if (files != null) files.write(e);
             added.signalAll();
             appended = e;
         } finally {
@@ -196,24 +196,41 @@ public final class Streams {
     }
 
     private void keep(JsonObject e) {
-        all.addLast(e);
-        byStream.computeIfAbsent(key(e.get("stream").getAsString()), k -> new Ring()).addLast(e);
+        long seq = e.get("seq").getAsLong();
+        all.put(seq, e);
+        TreeMap<Long, JsonObject> s = byStream.computeIfAbsent(key(e.get("stream").getAsString()), k -> new TreeMap<>());
+        if (!s.isEmpty()) bySize.remove(s);
+        s.put(seq, e);
+        bySize.add(s);
     }
 
-    /** Drop events beyond the owner's count and age (the oldest first). Under the lock. */
+    private void drop(JsonObject e) {
+        long seq = e.get("seq").getAsLong();
+        all.remove(seq);
+        String k = key(e.get("stream").getAsString());
+        TreeMap<Long, JsonObject> s = byStream.get(k);
+        bySize.remove(s);
+        s.remove(seq);
+        if (s.isEmpty()) byStream.remove(k);
+        else bySize.add(s);
+    }
+
+    /** Drop events past the owner's age, then past the count: each time the oldest of the stream that has the most. Under the lock. */
     private void prune() {
         Retention r = retention.get();
         long oldest = clock.getAsLong() - r.maxAgeMs();
-        while (!all.isEmpty() && (all.size() > r.maxEvents() || all.peekFirst().get("time").getAsLong() < oldest)) {
-            JsonObject gone = all.removeFirst();
-            String k = key(gone.get("stream").getAsString());
-            Ring s = byStream.get(k);
-            if (s != null) {
-                s.removeFirst();
-                if (s.isEmpty()) byStream.remove(k);
-            }
+        while (!all.isEmpty() && all.firstEntry().getValue().get("time").getAsLong() < oldest) drop(all.firstEntry().getValue());
+        while (all.size() > r.maxEvents()) drop(bySize.last().firstEntry().getValue());
+    }
+
+    /** The kept events from {@code from} up to, not including, {@code to} (what a segment on disk still has to hold). */
+    private List<JsonObject> between(long from, long to) {
+        lock.lock();
+        try {
+            return new ArrayList<>(all.subMap(from, to).values());
+        } finally {
+            lock.unlock();
         }
-        first = all.isEmpty() ? last + 1 : all.peekFirst().get("seq").getAsLong();
     }
 
     private static String key(String stream) {
@@ -234,7 +251,7 @@ public final class Streams {
     public long lastTime() {
         lock.lock();
         try {
-            return all.isEmpty() ? 0 : all.peekLast().get("time").getAsLong();
+            return all.isEmpty() ? 0 : all.lastEntry().getValue().get("time").getAsLong();
         } finally {
             lock.unlock();
         }
@@ -257,39 +274,40 @@ public final class Streams {
      * Events after {@code after} on streams matching {@code patterns} ({@code *} matches any run of characters:
      * {@code game/*}, {@code player/*}, {@code *}), as {@code reader} may see them, at most {@code limit}; when none
      * is there yet, wait up to {@code waitMillis} for one. The page: {@code next} (the cursor for the next read; it
-     * covers skipped and unreadable events too), {@code dropped} (seq numbers after the cursor the retention removed)
-     * and {@code events}. A cursor beyond the newest event (another world's) reads from the start.
+     * covers skipped and unreadable events too), {@code dropped} (the events between the cursor and {@code next},
+     * of any stream, that are no longer kept: over a run of pages each is counted once) and {@code events}. A cursor
+     * beyond the newest event (another world's) reads from the start.
      *
      * <p>The lock is held only to copy references, at most {@link #HOLD} events at a time; the reader's view (rights,
      * redaction) runs outside it, so an append on the server thread never waits on a reader's work.
+     * It examines every kept event after the cursor, which makes {@code dropped} exact: a few ms from the start of 50,000
+     * events, next to nothing for a reader that keeps up.
      */
     public JsonObject read(List<String> patterns, long after, int limit, long waitMillis, Reader reader) throws InterruptedException {
         Patterns match = Patterns.of(patterns);
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMillis);
-        long dropped;
-        lock.lock();
-        try {
-            if (after > last) after = 0;
-            dropped = Math.max(0, first - after - 1);
-        } finally {
-            lock.unlock();
-        }
-        long cursor = after;
+        long cursor = after > last ? 0 : after;
+        long dropped = 0;
         JsonArray events = new JsonArray();
         while (true) {
             Batch batch;
             lock.lock();
             try {
-                batch = collect(match, cursor);
+                batch = collect(cursor);
             } finally {
                 lock.unlock();
             }
             for (JsonObject e : batch.events()) {
+                long seq = e.get("seq").getAsLong();
+                dropped += seq - cursor - 1;
+                cursor = seq;
+                if (!match.test(key(e.get("stream").getAsString()))) continue;
                 JsonObject seen = reader.view(e);
                 if (seen == null) continue;
                 events.add(seen);
-                if (events.size() >= limit) return page(e.get("seq").getAsLong(), dropped, events);
+                if (events.size() >= limit) return page(cursor, dropped, events);
             }
+            dropped += batch.upTo() - cursor;
             cursor = batch.upTo();
             if (!batch.caughtUp()) continue;
             if (!events.isEmpty()) break;
@@ -309,7 +327,7 @@ public final class Streams {
     /** Events examined per hold of the lock by a read. */
     static final int HOLD = 1024;
 
-    /** Matching events after a cursor ({@code upTo}: the seq examined up to; {@code caughtUp}: nothing newer is kept). */
+    /** Kept events after a cursor ({@code upTo}: the seq examined up to; {@code caughtUp}: nothing newer is kept). */
     private record Batch(List<JsonObject> events, long upTo, boolean caughtUp) {}
 
     private static JsonObject page(long next, long dropped, JsonArray events) {
@@ -320,58 +338,22 @@ public final class Streams {
         return page;
     }
 
-    /**
-     * Under the lock: references to the matching events after {@code after}, examining at most {@link #HOLD}. Names
-     * only read their streams' indexes (merged by seq); a pattern with {@code *} walks every kept event.
-     */
-    private Batch collect(Patterns match, long after) {
+    /** Under the lock: references to the next kept events after {@code after}, at most {@link #HOLD}. */
+    private Batch collect(long after) {
         List<JsonObject> out = new ArrayList<>();
-        if (!match.indexed()) {
-            int i = all.firstAfter(after), end = Math.min(all.size(), i + HOLD);
-            for (; i < end; i++) {
-                JsonObject e = all.get(i);
-                if (match.test(key(e.get("stream").getAsString()))) out.add(e);
-            }
-            if (end == all.size()) return new Batch(out, last, true);
-            return new Batch(out, all.get(end - 1).get("seq").getAsLong(), false);
+        for (JsonObject e : all.tailMap(after, false).values()) {
+            if (out.size() == HOLD) return new Batch(out, out.getLast().get("seq").getAsLong(), false);
+            out.add(e);
         }
-        List<Ring> rings = new ArrayList<>();
-        List<Integer> at = new ArrayList<>();
-        for (String name : match.exact()) {
-            Ring r = byStream.get(name);
-            if (r == null) continue;
-            rings.add(r);
-            at.add(r.firstAfter(after));
-        }
-        long upTo = after;
-        for (int taken = 0; taken < HOLD; taken++) {
-            int best = -1;
-            long bestSeq = Long.MAX_VALUE;
-            for (int i = 0; i < rings.size(); i++) {
-                if (at.get(i) >= rings.get(i).size()) continue;
-                long seq = rings.get(i).get(at.get(i)).get("seq").getAsLong();
-                if (seq < bestSeq) {
-                    bestSeq = seq;
-                    best = i;
-                }
-            }
-            if (best < 0) return new Batch(out, last, true);
-            out.add(rings.get(best).get(at.get(best)));
-            at.set(best, at.get(best) + 1);
-            upTo = bestSeq;
-        }
-        return new Batch(out, upTo, false);
+        return new Batch(out, last, true);
     }
 
     /** One stream's kept events after {@code after}, oldest first, without waiting (the server's own reads). */
     public List<JsonObject> stream(String name, long after) {
         lock.lock();
         try {
-            Ring r = byStream.get(key(name));
-            if (r == null) return List.of();
-            List<JsonObject> out = new ArrayList<>();
-            for (int i = r.firstAfter(after); i < r.size(); i++) out.add(r.get(i));
-            return out;
+            TreeMap<Long, JsonObject> s = byStream.get(key(name));
+            return s == null ? List.of() : new ArrayList<>(s.tailMap(after, false).values());
         } finally {
             lock.unlock();
         }
@@ -381,8 +363,7 @@ public final class Streams {
     public JsonObject get(long seq) {
         lock.lock();
         try {
-            int i = all.firstAfter(seq - 1);
-            return i < all.size() && all.get(i).get("seq").getAsLong() == seq ? all.get(i) : null;
+            return all.get(seq);
         } finally {
             lock.unlock();
         }
@@ -391,62 +372,5 @@ public final class Streams {
     /** Write out what is queued and stop the writer (server stop). */
     public void stop() {
         if (files != null) files.stop();
-    }
-
-    /** A growable ring of events in seq order. */
-    static final class Ring {
-        private JsonObject[] items = new JsonObject[16];
-        private int head;
-        private int size;
-
-        int size() {
-            return size;
-        }
-
-        boolean isEmpty() {
-            return size == 0;
-        }
-
-        JsonObject get(int i) {
-            return items[(head + i) & (items.length - 1)];
-        }
-
-        JsonObject peekFirst() {
-            return get(0);
-        }
-
-        JsonObject peekLast() {
-            return get(size - 1);
-        }
-
-        void addLast(JsonObject e) {
-            if (size == items.length) {
-                JsonObject[] grown = new JsonObject[items.length * 2];
-                for (int i = 0; i < size; i++) grown[i] = get(i);
-                items = grown;
-                head = 0;
-            }
-            items[(head + size) & (items.length - 1)] = e;
-            size++;
-        }
-
-        JsonObject removeFirst() {
-            JsonObject e = items[head];
-            items[head] = null;
-            head = (head + 1) & (items.length - 1);
-            size--;
-            return e;
-        }
-
-        /** The index of the first event whose seq is above {@code seq} ({@link #size} when none). */
-        int firstAfter(long seq) {
-            int lo = 0, hi = size;
-            while (lo < hi) {
-                int mid = (lo + hi) >>> 1;
-                if (get(mid).get("seq").getAsLong() <= seq) lo = mid + 1;
-                else hi = mid;
-            }
-            return lo;
-        }
     }
 }

@@ -222,7 +222,7 @@ jobs:
 
       # GameTest runs another way (its own mods beside ours, no client), so it sees neither a development server that cannot
       # start nor a client that cannot. The runner has Xvfb and GLX; the client's window from 26.3 on needs EGL too.
-      - name: The development server and client start, and hostile programs are held
+      - name: Clients start, hostile programs are held, the door and its guard pass their tests
         run: |
           sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libegl1 libgl1-mesa-dri
           scripts/check_dev_runs.sh ${{ matrix.node }}
@@ -243,6 +243,9 @@ jobs:
             run/${{ matrix.node }}/gametest/logs/
             run/${{ matrix.node }}/client/logs/
             run/${{ matrix.node }}/client/crash-reports/
+            run/${{ matrix.node }}/check/
+            run/${{ matrix.node }}/clienttest/logs/
+            run/${{ matrix.node }}/clienttest/crash-reports/
           if-no-files-found: ignore
 
   # One required check for branch protection, whatever the node list: the plan, the toolkit, the host on Windows and

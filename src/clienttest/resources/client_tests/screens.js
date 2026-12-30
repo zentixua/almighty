@@ -1,0 +1,33 @@
+// Any screen: read it, press it, type into it; the text a screen draws itself; a key in the world; a mod's command.
+const wait = (ms) => new Promise((yes) => setTimeout(yes, ms));
+const until = async (f) => { for (let i = 0; i < 60; i++) { if (attempt(f)) return true; await wait(50); } return false; };
+const T = game('net.minecraft.network.chat.Component'), S = 'net.minecraft.client.gui.screens.';
+const O = attempt(() => game(S + 'options.OptionsScreen'));
+game.show(attempt(() => new O(null, mc.options)) ?? new O(null, mc.options, true));
+check('it is open', await until(() => game.widgets().length > 5));
+const music = game.widgets().find((w) => /Music|Sound/.test(w.text));
+check('a button is read', !!music, game.widgets().map((w) => w.text));
+const drawn = await game.words();
+check('the drawn text is read', drawn.some((w) => /Options/.test(w.text)), drawn.map((w) => w.text).slice(0, 12));
+game.click(music.text);
+check('a click opens the next screen', await until(() => game.widgets().some((w) => /Master/.test(w.text))), game.widgets().map((w) => w.text).slice(0, 8));
+game.press('escape');
+game.show(null);
+const Edit = attempt(() => game(S + 'EditServerScreen')) ?? attempt(() => game(S + 'ManageServerScreen'));
+if (Edit) works('typing into a field', () => {
+  const D = game('net.minecraft.client.multiplayer.ServerData'), e = attempt(() => new Edit(null, () => {}, new D('x', '', 'OTHER'))) ?? new Edit(null, T.literal('x'), () => {}, new D('x', '', 'OTHER'));
+  game.show(e);
+  const box = game.widgets().find((w) => w.value !== undefined);
+  game.click(box.x + 5, box.y + 5);
+  const was = game.widgets().find((w) => w.value !== undefined).value;
+  game.type('hi');
+  check('typed', game.widgets().some((w) => String(w.value).includes('hi')), game.widgets().map((w) => w.value ?? ''));
+  game.show(null);
+});
+works('a key in the world', () => { game.press('key.sneak', true); });
+check('it is held', await until(() => mc.options.keyShift.isDown()));
+game.press('key.sneak', false);
+works('the inventory by its key', () => game.press('key.inventory'));
+check('it opened', await until(() => /Inventory/.test(String(game.screen))), String(game.screen));
+game.show(null);
+works('a client command', () => game.command('no_such_client_command'));

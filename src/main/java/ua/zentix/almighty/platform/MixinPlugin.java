@@ -25,8 +25,13 @@ public final class MixinPlugin implements IMixinConfigPlugin {
         return all;
     }
 
+    /** Runs before the first class of the game is loaded: the only moment to put the client's guard in ({@code client/door}). */
     @Override
-    public void onLoad(String mixinPackage) {}
+    public void onLoad(String mixinPackage) {
+        // On 26.x the guard stands too, but its tests on a client are not all green yet: until they are, the door stays shut there.
+        //? if <26.1
+        ua.zentix.almighty.neoforge.NeoForgeGuard.install();
+    }
 
     @Override
     public String getRefMapperConfig() {

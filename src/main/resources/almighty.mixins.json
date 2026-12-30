@@ -27,7 +27,11 @@
     "StructureTemplateMixin"
   ],
   "client": [
-    "client.PageMouseMixin"
+    "client.DrawnTextMixin",
+    "client.IndexedAssetSourceMixin",
+    "client.OptionsMixin",
+    "client.PageMouseMixin",
+    "client.ScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

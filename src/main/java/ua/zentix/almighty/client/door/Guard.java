@@ -1,0 +1,322 @@
+package ua.zentix.almighty.client.door;
+
+import com.google.gson.JsonElement;
+import com.google.gson.stream.JsonWriter;
+
+import java.io.File;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Member;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.lang.reflect.Type;
+import java.nio.file.FileSystems;
+import java.nio.file.OpenOption;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+
+/**
+ * Keeps the player's computer out of a program's reach. {@link Rewriter} puts calls to this class into the game and its
+ * mods as the loader loads them. A thread is <i>held</i> while it runs what a program asked for ({@link Door}); a held
+ * thread is refused at every call that leads out of the loader's classes, except into what {@link Exits} knows to be
+ * inert. A function or a task made while held is held whenever and wherever it runs. Plain Java, no agent, and nothing
+ * of the JDK is changed.
+ */
+public final class Guard {
+    /** Of the thread: how many holds, and at how many it was let through again. A hold after that counts anew. */
+    private static final ThreadLocal<int[]> HELD = ThreadLocal.withInitial(() -> new int[2]);
+    /** Holds on all threads: while it is 0, which is nearly always, a check is one read. */
+    private static final AtomicInteger ACTIVE = new AtomicInteger();
+    /** Tasks and windows a program made, which run held. */
+    private static final Set<Ref> MARKED = ConcurrentHashMap.newKeySet();
+    private static final ReferenceQueue<Object> GONE = new ReferenceQueue<>();
+
+    /** Folders a held thread may read: the game's own files. */
+    static volatile List<Path> readable = List.of();
+    /** What a held thread may reach by reflection: the door's own rule. */
+    static volatile Predicate<Member> open = m -> false;
+    /** The window on the screen, for {@link #screen}. */
+    static volatile Supplier<Object> window = () -> null;
+    private static volatile long refusals;
+    private static volatile String lastRefusal = "";
+
+    private Guard() {}
+
+    private static final class Ref extends WeakReference<Object> {
+        private final int hash;
+
+        Ref(Object o, ReferenceQueue<Object> queue) {
+            super(o, queue);
+            hash = System.identityHashCode(o);
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return this == o || o instanceof Ref r && get() != null && r.get() == get();
+        }
+    }
+
+    static boolean held() {
+        if (ACTIVE.getPlain() == 0) return false;
+        int[] held = HELD.get();
+        return held[0] > held[1];
+    }
+
+    static void hold() {
+        HELD.get()[0]++;
+        ACTIVE.incrementAndGet();
+    }
+
+    static void release() {
+        ACTIVE.decrementAndGet();
+        HELD.get()[0]--;
+    }
+
+    /** Runs the box's own work, which is no doing of the program's, on a thread that may be held. */
+    static <T> T free(Supplier<T> work) {
+        int[] held = HELD.get();
+        int was = held[1];
+        held[1] = held[0];
+        try {
+            return work.get();
+        } finally {
+            held[1] = was;
+        }
+    }
+
+    static long refusals() {
+        return refusals;
+    }
+
+    static String lastRefusal() {
+        return lastRefusal;
+    }
+
+    // ---- work left for later: called by rewritten code ----
+
+    /** After every lambda and method reference: one made while held stays held. */
+    public static Object carry(Object made) {
+        if (ACTIVE.getPlain() == 0 || made == null || !held() || starting()) return made;
+        return carried(made, made.getClass().getInterfaces());
+    }
+
+    /** An argument on its way to an executor of the JDK's or a library's. */
+    public static Object task(Object task, Class<?> as) {
+        if (task == null || !held() || Proxy.isProxyClass(task.getClass()) || marked(task)) return task;
+        if (!as.isInterface()) refuse("thread", "a task made earlier: " + task.getClass().getName());
+        return carried(task, new Class<?>[]{as});
+    }
+
+    private static Object carried(Object to, Class<?>[] as) {
+        return Proxy.newProxyInstance(as[0].getClassLoader(), as, new Carried(to));
+    }
+
+    private record Carried(Object to) implements InvocationHandler {
+        @Override
+        public Object invoke(Object self, Method m, Object[] args) throws Throwable {
+            if (m.getDeclaringClass() == Object.class) {
+                return switch (m.getName()) {
+                    case "equals" -> self == args[0];
+                    case "hashCode" -> System.identityHashCode(self);
+                    default -> to.toString();
+                };
+            }
+            if (!m.trySetAccessible()) throw new IllegalAccessException(m.toString());
+            hold();
+            try {
+                return m.invoke(to, args);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            } finally {
+                release();
+            }
+        }
+    }
+
+    /** At the end of a constructor of a class that is a task by itself, and for a window a program opened. */
+    public static void mark(Object o) {
+        if (o == null || !held() || starting()) return;
+        for (Object gone; (gone = GONE.poll()) != null; ) MARKED.remove(gone);
+        MARKED.add(new Ref(o, GONE));
+    }
+
+    private static boolean marked(Object o) {
+        return !MARKED.isEmpty() && o != null && MARKED.contains(new Ref(o, null));
+    }
+
+    /** Around the body of a task; {@link #leave} ends it. */
+    public static int enter(Object task) {
+        if (!marked(task)) return 0;
+        hold();
+        return 1;
+    }
+
+    /** Around the player's keys and clicks: in a window a program opened they do what the program may. */
+    public static int screen(Object ignored) {
+        return MARKED.isEmpty() ? 0 : enter(window.get());
+    }
+
+    public static void leave(int entered) {
+        if (entered > 0) release();
+    }
+
+    // ---- ways out: called by rewritten code ----
+
+    /** Before a call that is a way out whatever its arguments are. */
+    public static void out(String kind, String what) {
+        if (held()) refuse(kind, what);
+    }
+
+    /** Before a call into a class that may have been loaded before the guard came, and so asks nothing itself. */
+    public static void unseen(String owner) {
+        if (held() && !Rewriter.seen(owner)) refuse("closed", owner);
+    }
+
+    /** Before a call where the arguments decide. */
+    public static void out(String kind, String what, Object[] args) {
+        if (!held()) {
+            Words.check(kind, what, args);
+            return;
+        }
+        switch (kind) {
+            case "read" -> read(what, args);
+            case "reflect" -> {
+                boolean mine = args[0] instanceof Class<?> c ? open.test(constructor(c)) : args[0] instanceof Member m && open.test(m);
+                if (!mine) refuse("reflection", String.valueOf(args[0]));
+            }
+            // start() and defineClass() of a class of the game's: whose they are shows only by the object.
+            case "start" -> {
+                if (args[0] instanceof Thread && !marked(args[0])) refuse("thread", args[0].getClass().getName());
+            }
+            case "define" -> {
+                if (args[0] instanceof ClassLoader) refuse("code", what);
+            }
+            // Gson writes out the private fields of any object; a JSON tree has none.
+            case "serialize" -> {
+                for (int i = 1; i < args.length; i++) if (!plain(args[i])) refuse("reflection", what + " " + args[i].getClass().getName());
+            }
+            default -> refuse(kind, what + " " + shown(args));
+        }
+    }
+
+    static final Pattern SPEECH = Pattern.compile("net\\.minecraft\\.network\\.protocol\\..*\\.Serverbound"
+            + "(Chat|SignedChat|UnsignedChat|ChatCommand|CustomPayload|SetCommand|SetStructure|SetJigsaw|JigsawGenerate|CustomClickAction|EditBook|SignUpdate).*");
+
+    /**
+     * Around the sending of a packet. What the client says to the server in the player's name and with the player's rights
+     * is the player's own; any other packet is written by the game as ever: a refusal inside its encoder would only drop
+     * the connection. {@link #sent} ends it.
+     */
+    public static int packet(Object packet) {
+        if (!held()) return -1;
+        if (packet != null && SPEECH.matcher(packet.getClass().getName()).matches()) refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
+        return own(packet);
+    }
+
+    /**
+     * Around work that is the game's own whoever asks for it, and takes nothing of the program's: loading the packs anew, as F3+T
+     * does, on many threads and with every mod in it; the sound engine's thread. Refused in the middle, it would leave the
+     * game without its textures or its sound. {@link #sent} ends it.
+     */
+    public static int own(Object ignored) {
+        if (!held()) return -1;
+        int[] held = HELD.get();
+        int was = held[1];
+        held[1] = held[0];
+        return was;
+    }
+
+    public static void sent(int was) {
+        if (was >= 0) HELD.get()[1] = was;
+    }
+
+    /** The account token, which {@code User} hands to a held thread as nothing. */
+    public static String token(String token) {
+        return held() ? "" : token;
+    }
+
+    private static boolean plain(Object o) {
+        return o == null || o instanceof JsonElement || o instanceof JsonWriter || o instanceof Appendable || o instanceof Type
+                || o instanceof String || o instanceof Number || o instanceof Boolean;
+    }
+
+    private static Member constructor(Class<?> c) {
+        try {
+            return c.getDeclaredConstructor();
+        } catch (NoSuchMethodException e) {
+            return null;
+        }
+    }
+
+    private static final Pattern READING = Pattern.compile("READ|SPARSE|SYNC|DSYNC|NOFOLLOW_LINKS");
+
+    private static void read(String what, Object[] args) {
+        Path path = null;
+        for (int i = 0; i < args.length; i++) {
+            Object o = args[i];
+            if (o instanceof Path p) path = p;
+            else if (o instanceof File f) path = f.toPath();
+            else if (o instanceof String s && i == 0) path = Path.of(s);
+            else if (o instanceof Object[] options) for (Object option : options) reading(what, path, option);
+            else if (o instanceof Collection<?> options) for (Object option : options) reading(what, path, option);
+        }
+        if (path == null) refuse("read", what);
+        if (path.getFileSystem() != FileSystems.getDefault()) return; // inside an opened jar
+        Path real = path.toAbsolutePath().normalize();
+        if (readable.stream().noneMatch(real::startsWith)) refuse("read", what + " " + real);
+    }
+
+    private static void reading(String what, Path path, Object option) {
+        if (option instanceof OpenOption && !READING.matcher(option.toString()).matches()) refuse("write", what + " " + path);
+    }
+
+    private static String shown(Object[] args) {
+        String s = Arrays.deepToString(args);
+        return s.length() > 160 ? s.substring(0, 160) : s;
+    }
+
+    /**
+     * Is a class being loaded or starting for the first time under the program's call? That is the game's doing: it
+     * gets nothing of the program's, and a refusal there would break the class for good.
+     */
+    private static boolean starting() {
+        String door = Door.class.getName(), carried = Carried.class.getName();
+        return StackWalker.getInstance().walk(frames -> frames
+                .takeWhile(f -> !f.getClassName().equals(door) && !f.getClassName().equals(carried))
+                .anyMatch(f -> f.getMethodName().equals("<clinit>")
+                        || f.getMethodName().equals("loadClass") && !Rewriter.seen(f.getClassName().replace('.', '/'))));
+    }
+
+    static void refuse(String kind, String what) {
+        if (held() && starting()) return;
+        refusals++;
+        lastRefusal = kind + ": " + what;
+        String m = "refused to a program: " + kind + " (" + what + ")";
+        // As the disk or the network would refuse, so that the game's own handling of a failure works.
+        Guard.<RuntimeException>raise(switch (kind) {
+            case "read", "write", "process" -> new java.io.FileNotFoundException(m);
+            case "network" -> new java.net.ConnectException(m);
+            default -> new SecurityException(m);
+        });
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> void raise(Throwable t) throws T {
+        throw (T) t;
+    }
+}

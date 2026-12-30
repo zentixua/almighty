@@ -1,0 +1,378 @@
+package ua.zentix.almighty.client.door;
+
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.IincInsnNode;
+import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TypeInsnNode;
+import org.objectweb.asm.tree.VarInsnNode;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Predicate;
+import java.util.regex.Pattern;
+
+/**
+ * Puts {@link Guard}'s questions into one class on its way from the loader into the JVM, after Mixin: the loaders' parts
+ * ({@code neoforge/}, {@code fabric/}) call it for every class of the game and the mods. Only calls are added: stack
+ * frames stay right, and the sizes are raised here, so the loader has nothing to compute again.
+ */
+public final class Rewriter implements Opcodes {
+    private static final String GUARD = "ua/zentix/almighty/client/door/Guard", OBJECT = "java/lang/Object", STRING = "java/lang/String";
+    private static final String OURS = GUARD.substring(0, GUARD.lastIndexOf('/') + 1);
+
+    /** Every class that came this way. The door opens no other. */
+    private static final Set<String> SEEN = ConcurrentHashMap.newKeySet();
+    private static final LongAdder NANOS = new LongAdder(), CHANGED = new LongAdder();
+    /** Packages with a class that was loaded before the guard came: another mod's Mixin plugin and what it uses. */
+    private static volatile Set<String> early = Set.of();
+
+    /** Almighty's script engine has the whole computer: nothing held enters it. */
+    private static final String SCRIPTS = "ua/zentix/almighty/script/";
+    /** The JDK's shapes of a task. A class that is one carries its hold itself. */
+    private static final Pattern TASK = Pattern.compile("java/lang/Runnable|java/util/concurrent/Callable|java/util/function/.*|kotlin/jvm/functions/.*"),
+            TASK_CLASS = Pattern.compile("java/lang/Thread|java/util/TimerTask|java/util/concurrent/(ForkJoinTask|Recursive.*|FutureTask|CountedCompleter)|kotlin/jvm/internal/Lambda"),
+            TASK_RUNS = Pattern.compile("run|call|get(As.*)?|accept|apply(As.*)?|test|invoke|compute|exec");
+    private static final Pattern INPUT = Pattern.compile("net/minecraft/client/(MouseHandler\\.(onPress|onButton|onScroll|onMove|handleAccumulatedMovement)"
+            + "|KeyboardHandler\\.(keyPress|charTyped)|Minecraft\\.resizeDisplay)");
+    /** Whole works of the game that a program may start and that start threads or read files of their own ({@link Guard#own}). */
+    private static final Pattern OWN = Pattern.compile("net/minecraft/client/(Minecraft\\.reloadResourcePacks|sounds/SoundEngine\\.(stopAll|reload))");
+    /** What a question to the guard needs on the stack at most: its two texts, the array, that again with a number and a value. */
+    private static final int DEEPER = 6;
+    private static final Set<String> WITH_ARGS = Set.of("read", "network", "process", "reflect", "start", "define", "serialize");
+
+    private final ClassNode node;
+    private int bridges;
+    private boolean changed;
+
+    private Rewriter(ClassNode node) {
+        this.node = node;
+    }
+
+    static boolean seen(String name) {
+        return SEEN.contains(name);
+    }
+
+    static int seen() {
+        return SEEN.size();
+    }
+
+    static String cost() {
+        return SEEN.size() + " classes seen, " + CHANGED + " changed, " + NANOS.sum() / 1_000_000 + " ms in all";
+    }
+
+    /**
+     * Called once by the loader's part, in the game's own class loader, before the first class of the game.
+     *
+     * @param library is this class (internal name) one the loader does not hand to {@link #rewrite}?
+     */
+    public static void begin(Predicate<String> library) throws ClassNotFoundException {
+        ClassLoader loader = Rewriter.class.getClassLoader();
+        // The rewriter must not wait for its own classes while it works on the first one.
+        for (String own : List.of("Exits", "Exits$Out", "Addresses", "Guard")) Class.forName(Rewriter.class.getPackageName() + "." + own, true, loader);
+        Set<String> packages = new HashSet<>();
+        for (Package p : loader.getDefinedPackages()) packages.add(p.getName().replace('.', '/'));
+        early = Set.copyOf(packages);
+        Exits.library = library;
+    }
+
+    /** Did the guard come in time? It stands when the game's own first class came through it. */
+    static boolean stands() {
+        return SEEN.contains("net/minecraft/client/Minecraft");
+    }
+
+    /** @return whether the class changed; it is noted as seen either way */
+    public static boolean rewrite(ClassNode node) {
+        // The door asks before it acts, and is no door to itself. A library one loader hands over and another does not is
+        // judged by Exits on both.
+        return !node.name.startsWith(OURS) && !Exits.library.test(node.name) && rewriteAny(node);
+    }
+
+    static boolean rewriteAny(ClassNode node) {
+        long start = System.nanoTime();
+        Addresses.note(node);
+        boolean changed = new Rewriter(node).all();
+        SEEN.add(node.name);
+        NANOS.add(System.nanoTime() - start);
+        if (changed) CHANGED.increment();
+        return changed;
+    }
+
+    private boolean all() {
+        for (MethodNode m : List.copyOf(node.methods)) references(m);
+        boolean task = (node.access & ACC_INTERFACE) == 0
+                && (TASK_CLASS.matcher(node.superName).matches() || node.interfaces.stream().anyMatch(i -> TASK.matcher(i).matches()));
+        for (MethodNode m : List.copyOf(node.methods)) {
+            if (m.instructions.size() == 0) continue;
+            calls(m);
+            vanilla(m);
+            m.maxStack += DEEPER;
+            boolean constructor = m.name.equals("<init>"), isStatic = (m.access & ACC_STATIC) != 0;
+            if (node.name.startsWith(SCRIPTS) && !m.name.startsWith("<")) atStart(m, new LdcInsnNode("closed"), new LdcInsnNode(node.name), ask("out", STRING, STRING));
+            // Made while held, it is the program that speaks, whoever sends it and when.
+            if (constructor && Guard.SPEECH.matcher(node.name.replace('/', '.')).matches()) {
+                atStart(m, new LdcInsnNode("speech"), new LdcInsnNode(node.name), ask("out", STRING, STRING));
+            }
+            if (task && constructor) {
+                for (AbstractInsnNode i : m.instructions.toArray()) {
+                    if (i.getOpcode() == RETURN) m.instructions.insertBefore(i, list(new VarInsnNode(ALOAD, 0), ask("mark", OBJECT)));
+                }
+                changed = true;
+            }
+            if (task && !constructor && !isStatic && TASK_RUNS.matcher(m.name).matches()) around(m, "enter", "leave", 0);
+            if (!isStatic && OWN.matcher(node.name + "." + m.name).matches()) around(m, "own", "sent", 0);
+            if (!isStatic && INPUT.matcher(node.name + "." + m.name).matches()) around(m, "screen", "leave", 0);
+        }
+        return changed;
+    }
+
+    /** The few places of the game itself where a program's doing takes on the player's name or outlives the call. */
+    private void vanilla(MethodNode m) {
+        switch (node.name) {
+            case "net/minecraft/network/Connection" -> {
+                if (m.name.equals("send") && m.desc.startsWith("(Lnet/minecraft/network/protocol/Packet;")) around(m, "packet", "sent", 1);
+            }
+            case "net/minecraft/client/Minecraft", "net/minecraft/client/gui/Gui" -> { // the latter from 26.3 on
+                if (m.name.equals("setScreen") || m.name.equals("setScreenAndShow")) atStart(m, new VarInsnNode(ALOAD, 1), ask("mark", OBJECT));
+            }
+            case "net/minecraft/client/User" -> {
+                for (AbstractInsnNode i : m.instructions.toArray()) {
+                    if (i instanceof FieldInsnNode f && f.getOpcode() == GETFIELD && f.name.equals("accessToken")) {
+                        m.instructions.insert(i, new MethodInsnNode(INVOKESTATIC, GUARD, "token", "(L" + STRING + ";)L" + STRING + ";", false));
+                        changed = true;
+                    }
+                }
+            }
+            default -> { }
+        }
+    }
+
+    private static String packageOf(String name) {
+        int slash = name.lastIndexOf('/');
+        return slash < 0 ? "" : name.substring(0, slash);
+    }
+
+    private void atStart(MethodNode m, AbstractInsnNode... first) {
+        m.instructions.insert(list(first));
+        changed = true;
+    }
+
+    // ---- calls ----
+
+    private void calls(MethodNode m) {
+        int free = -1;
+        for (AbstractInsnNode i : m.instructions.toArray()) {
+            if (i instanceof InvokeDynamicInsnNode made) {
+                // In a class' own start the lambdas are the game's constants.
+                if (made.bsm.getOwner().equals("java/lang/invoke/LambdaMetafactory") && !m.name.equals("<clinit>")) {
+                    m.instructions.insert(i, list(new MethodInsnNode(INVOKESTATIC, GUARD, "carry", "(L" + OBJECT + ";)L" + OBJECT + ";", false),
+                            new TypeInsnNode(CHECKCAST, Type.getReturnType(made.desc).getInternalName())));
+                    changed = true;
+                }
+                continue;
+            }
+            if (!(i instanceof MethodInsnNode call) || call.owner.startsWith("[") || call.owner.startsWith(OURS)) continue;
+            boolean isStatic = call.getOpcode() == INVOKESTATIC, constructor = call.name.equals("<init>");
+            String kind;
+            if (Exits.library.test(call.owner)) {
+                kind = Exits.kind(call.owner, call.name, call.desc);
+            } else {
+                if (early.contains(packageOf(call.owner)) && !call.owner.equals(node.name)) {
+                    m.instructions.insertBefore(i, list(new LdcInsnNode(call.owner), ask("unseen", STRING)));
+                    changed = true;
+                }
+                // Inherited from the JDK, perhaps: that shows by the object, not by the name.
+                kind = isStatic ? null : call.name.equals("start") && call.desc.equals("()V") ? "start" : call.name.equals("defineClass") ? "define" : null;
+            }
+            Type[] args = Type.getArgumentTypes(call.desc);
+            boolean hands = kind == null && (Exits.hands(call.owner) && !constructor || call.owner.equals("java/lang/Thread") && constructor)
+                    && Arrays.stream(args).anyMatch(Rewriter::task);
+            if (kind == null && !hands) continue;
+            changed = true;
+            String what = call.owner + "." + call.name;
+            if (!hands && !WITH_ARGS.contains(kind)) {
+                m.instructions.insertBefore(i, list(new LdcInsnNode(kind), new LdcInsnNode(what), ask("out", STRING, STRING)));
+                continue;
+            }
+            if (free < 0) free = firstFree(m);
+            m.instructions.insertBefore(i, shown(m, call, args, free, hands ? null : kind, what));
+        }
+    }
+
+    /** The arguments go into fresh locals, are shown to the guard (or, on the way to another thread, wrapped by it), and come back. */
+    private InsnList shown(MethodNode m, MethodInsnNode call, Type[] args, int free, String kind, String what) {
+        boolean constructor = call.name.equals("<init>"), self = call.getOpcode() != INVOKESTATIC && !constructor;
+        List<Type> on = new ArrayList<>();
+        if (self) on.add(Type.getObjectType(call.owner));
+        on.addAll(List.of(args));
+        int[] at = new int[on.size()];
+        int next = free;
+        for (int k = 0; k < at.length; k++) {
+            at[k] = next;
+            next += on.get(k).getSize();
+        }
+        m.maxLocals = Math.max(m.maxLocals, next);
+        InsnList l = new InsnList();
+        for (int k = at.length - 1; k >= 0; k--) l.add(new VarInsnNode(on.get(k).getOpcode(ISTORE), at[k]));
+        if (kind != null) {
+            l.add(new LdcInsnNode(kind));
+            l.add(new LdcInsnNode(what));
+            l.add(new LdcInsnNode(at.length));
+            l.add(new TypeInsnNode(ANEWARRAY, OBJECT));
+            for (int k = 0; k < at.length; k++) {
+                if (on.get(k).getSort() < Type.ARRAY) continue;
+                l.add(new InsnNode(DUP));
+                l.add(new LdcInsnNode(k));
+                l.add(new VarInsnNode(ALOAD, at[k]));
+                l.add(new InsnNode(AASTORE));
+            }
+            l.add(new MethodInsnNode(INVOKESTATIC, GUARD, "out", "(L" + STRING + ";L" + STRING + ";[L" + OBJECT + ";)V", false));
+        }
+        for (int k = 0; k < at.length; k++) {
+            l.add(new VarInsnNode(on.get(k).getOpcode(ILOAD), at[k]));
+            if (kind == null && task(on.get(k)) && (k > 0 || !self)) {
+                l.add(new LdcInsnNode(on.get(k)));
+                l.add(new MethodInsnNode(INVOKESTATIC, GUARD, "task", "(L" + OBJECT + ";Ljava/lang/Class;)L" + OBJECT + ";", false));
+                l.add(new TypeInsnNode(CHECKCAST, on.get(k).getInternalName()));
+            }
+        }
+        return l;
+    }
+
+    private static boolean task(Type t) {
+        return t.getSort() == Type.OBJECT && !t.getInternalName().equals("java/lang/Thread") && (TASK.matcher(t.getInternalName()).matches() || TASK_CLASS.matcher(t.getInternalName()).matches());
+    }
+
+    /** A reference straight to a way out (Files::delete) becomes a small method of the class, whose call is then guarded like any. */
+    private void references(MethodNode m) {
+        for (AbstractInsnNode i : m.instructions) {
+            if (!(i instanceof InvokeDynamicInsnNode made)) continue;
+            for (int k = 0; k < made.bsmArgs.length; k++) {
+                if (!(made.bsmArgs[k] instanceof Handle to) || to.getTag() < H_INVOKEVIRTUAL || !Exits.library.test(to.getOwner())) continue;
+                if (Exits.kind(to.getOwner(), to.getName(), to.getDesc()) == null && !Exits.hands(to.getOwner())) continue;
+                MethodNode bridge = bridge(to, Type.getArgumentTypes(made.desc));
+                node.methods.add(bridge);
+                changed = true;
+                made.bsmArgs[k] = new Handle(H_INVOKESTATIC, node.name, bridge.name, bridge.desc, (node.access & ACC_INTERFACE) != 0);
+            }
+        }
+    }
+
+    /** @param captured the values the reference holds already: a static method must name their very types, a subclass of the owner's, say */
+    private MethodNode bridge(Handle to, Type[] captured) {
+        boolean isStatic = to.getTag() == H_INVOKESTATIC, constructor = to.getTag() == H_NEWINVOKESPECIAL;
+        Type owner = Type.getObjectType(to.getOwner()), returns = constructor ? owner : Type.getReturnType(to.getDesc());
+        List<Type> args = new ArrayList<>();
+        if (!isStatic && !constructor) args.add(owner);
+        args.addAll(List.of(Type.getArgumentTypes(to.getDesc())));
+        for (int i = 0; i < captured.length && i < args.size(); i++) args.set(i, captured[i]);
+        MethodNode b = new MethodNode(ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC, "almighty$guarded$" + bridges++, Type.getMethodDescriptor(returns, args.toArray(Type[]::new)), null, null);
+        if (constructor) {
+            b.visitTypeInsn(NEW, to.getOwner());
+            b.visitInsn(DUP);
+        }
+        int at = 0;
+        for (Type t : args) {
+            b.visitVarInsn(t.getOpcode(ILOAD), at);
+            at += t.getSize();
+        }
+        b.visitMethodInsn(isStatic ? INVOKESTATIC : constructor ? INVOKESPECIAL : to.isInterface() ? INVOKEINTERFACE : INVOKEVIRTUAL,
+                to.getOwner(), to.getName(), to.getDesc(), to.isInterface());
+        b.visitInsn(returns.getOpcode(IRETURN));
+        b.visitMaxs(at + 2, at);
+        return b;
+    }
+
+    /** The method moves aside, and a small one in its place asks the guard before it, about one of its values, and tells it after. */
+    private void around(MethodNode m, String before, String after, int about) {
+        MethodNode outer = new MethodNode(m.access & ~ACC_SYNCHRONIZED, m.name, m.desc, m.signature, m.exceptions.toArray(String[]::new));
+        outer.visibleAnnotations = m.visibleAnnotations;
+        m.visibleAnnotations = null;
+        m.name += "$almighty$held";
+        m.access = m.access & ~(ACC_PUBLIC | ACC_PROTECTED | ACC_BRIDGE | ACC_FINAL) | ACC_PRIVATE | ACC_SYNTHETIC;
+        m.signature = null;
+        Type[] args = Type.getArgumentTypes(m.desc);
+        Type returns = Type.getReturnType(m.desc);
+        int entered = 1;
+        for (Type t : args) entered += t.getSize();
+        Label from = new Label(), to = new Label(), thrown = new Label();
+        outer.visitCode();
+        outer.visitTryCatchBlock(from, to, thrown, null);
+        outer.visitVarInsn(ALOAD, about);
+        outer.visitMethodInsn(INVOKESTATIC, GUARD, before, "(L" + OBJECT + ";)I", false);
+        outer.visitVarInsn(ISTORE, entered);
+        outer.visitLabel(from);
+        outer.visitVarInsn(ALOAD, 0);
+        int at = 1;
+        for (Type t : args) {
+            outer.visitVarInsn(t.getOpcode(ILOAD), at);
+            at += t.getSize();
+        }
+        outer.visitMethodInsn(INVOKESPECIAL, node.name, m.name, m.desc, (node.access & ACC_INTERFACE) != 0);
+        outer.visitLabel(to);
+        outer.visitVarInsn(ILOAD, entered);
+        outer.visitMethodInsn(INVOKESTATIC, GUARD, after, "(I)V", false);
+        outer.visitInsn(returns.getOpcode(IRETURN));
+        outer.visitLabel(thrown);
+        List<Object> locals = new ArrayList<>(List.of(node.name));
+        for (Type t : args) locals.add(frame(t));
+        locals.add(INTEGER);
+        outer.visitFrame(F_NEW, locals.size(), locals.toArray(), 1, new Object[]{"java/lang/Throwable"});
+        outer.visitVarInsn(ILOAD, entered);
+        outer.visitMethodInsn(INVOKESTATIC, GUARD, after, "(I)V", false);
+        outer.visitInsn(ATHROW);
+        outer.visitMaxs(entered + 3, entered + 1);
+        outer.visitEnd();
+        node.methods.add(outer);
+        changed = true;
+    }
+
+    private static Object frame(Type t) {
+        return switch (t.getSort()) {
+            case Type.ARRAY, Type.OBJECT -> t.getInternalName();
+            case Type.LONG -> LONG;
+            case Type.DOUBLE -> DOUBLE;
+            case Type.FLOAT -> FLOAT;
+            default -> INTEGER;
+        };
+    }
+
+    private static int firstFree(MethodNode m) {
+        int v = (m.access & ACC_STATIC) != 0 ? 0 : 1;
+        for (Type t : Type.getArgumentTypes(m.desc)) v += t.getSize();
+        v = Math.max(v, m.maxLocals);
+        for (AbstractInsnNode i : m.instructions) {
+            if (i instanceof VarInsnNode x) v = Math.max(v, x.var + 2);
+            else if (i instanceof IincInsnNode x) v = Math.max(v, x.var + 1);
+        }
+        return v;
+    }
+
+    /** A question that answers nothing. */
+    private static MethodInsnNode ask(String name, String... args) {
+        StringBuilder d = new StringBuilder("(");
+        for (String a : args) d.append('L').append(a).append(';');
+        return new MethodInsnNode(INVOKESTATIC, GUARD, name, d.append(")V").toString(), false);
+    }
+
+    private static InsnList list(AbstractInsnNode... of) {
+        InsnList l = new InsnList();
+        for (AbstractInsnNode i : of) l.add(i);
+        return l;
+    }
+}

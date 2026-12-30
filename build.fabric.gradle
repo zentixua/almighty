@@ -31,6 +31,12 @@ sourceSets {
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath + sourceSets.slowmod.output
         resources.srcDir rootProject.file('src/fabric/devtest')
     }
+    // Tests on a real client (a mod of its own): compiled against the mod, run beside its jar.
+    clienttest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        // The game, the loader and Fabric API; what the jar brings itself must not stand beside it.
+        runtimeClasspath += sourceSets.main.runtimeClasspath.filter { !(it.name =~ /^(groovy|quickjs4j|runtime|wasm|wasi|log|core|toml)-/) && !it.path.contains("${project.name}/build".toString()) }
+    }
     // Unit tests bootstrap the game first (src/fabric/test registers ua.zentix.almighty.fabric.GameBootstrap).
     test {
         resources.srcDir rootProject.file('src/fabric/test')
@@ -80,6 +86,15 @@ loom {
                 vmArg "-Dslowmod=${project.slow}"
             }
         }
+        // Programs, the door and its guard on a real client, with the jar players get: scripts/check_dev_runs.sh starts it
+        // into a running server.
+        clientTest {
+            client()
+            source sourceSets.clienttest
+            runDir "../../run/${project.name}/clienttest"
+            programArgs '--accessToken', '<test-token>-e2f7c9a0-almighty-client-test', '--username', 'Tester'
+            if (project.hasProperty('quickPlay')) programArgs '--quickPlayMultiplayer', project.quickPlay
+        }
         // GameTest: Fabric API's headless test server (fabric-api.gametest), only this mod's tests.
         gametest {
             server()
@@ -95,6 +110,9 @@ loom {
         }
         almighty_gametest {
             sourceSet sourceSets.devtest
+        }
+        almighty_clienttest {
+            sourceSet sourceSets.clienttest
         }
         slowmod {
             sourceSet sourceSets.slowmod
@@ -119,6 +137,12 @@ tasks.register('runGameTestServer') {
     description = 'GameTest on a headless Fabric server (same name as the NeoForge nodes, for CI).'
     dependsOn 'runGametest'
 }
+
+def clientTestMods = tasks.register('clientTestMods', Sync) {
+    from tasks.named('jar')
+    into rootProject.file("run/${project.name}/clienttest/mods")
+}
+tasks.matching { it.name == 'runClientTest' }.configureEach { dependsOn clientTestMods }
 
 dependencies {
     minecraft "com.mojang:minecraft:${minecraft_version}"

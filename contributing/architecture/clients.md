@@ -38,8 +38,41 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
   `tools/client/attacks/` on a real client in CI, beside a witness program that measures its frames. An attack of your part is one
   more file there; its first comments say how it must end.
 
-The game master sends small JavaScript programs to the clients of players who have the client part, and hears what they
-report. Package `clients/` is the server's side.
+## The door into the running game, and its guard
+
+The part `game` (`client/door/`): any class, object, field, method, constructor, list and event of the game and its mods, by
+name, as Groovy has them on the server. No list of reachable things exists; what is shut stands in `Reach`, each with its reason.
+
+- **`Door`** does the operations by reflection, on the client thread; **`Values`** carries values. An object goes to the program as
+  a handle to a `Ref`, which only Java makes, so a program cannot pass its own list off as the game's. A function of the
+  program becomes any interface with one method (an object of functions: any interface). It answers on the client thread only; from
+  another thread, and after the program's end, it does nothing.
+- **`game.js`** is JavaScript's side and the helpers for events, settings, commands, screens and keys: a few lines each, through
+  the same door. New needs go there, or into the game master's own program, not into Java.
+- **Put back at the end**: every field and array element a program wrote, unless the game itself has written there since; every
+  setting by its own setter. Meanwhile the player's `options.txt` is written with the player's values (`Kept`, `OptionsMixin`),
+  so a save in the middle or a crash leaves nothing behind. `game.atEnd` adds a call of the program's.
+- **`Guard`** keeps the computer out. A thread is *held* while it runs what a program asked for. `Rewriter` puts a question to the
+  guard before every call of the game and its mods that leads out of the loader's classes: files, network, processes, threads,
+  reflection, class definition, clipboard, microphone, native code. `Exits` lists what is inert; a library or JDK class not on the
+  list is a way out, so an unknown one is closed. A lambda or task made while held is held wherever it runs, and so are the
+  player's clicks in a window a program opened.
+- **Left for later**: the game goes by itself to an address in its server list. `Words` remembers the words programs brought, and a
+  host made of them is refused to the unheld game too.
+- **Memory**: a class that works on raw addresses is closed, and so is a method that passes a `long` on to one (`Addresses`, read from
+  the bytecode): such a number would write past every check in Java.
+- **The player's own**: the account token (hidden in every text and error, `User` gives a held thread nothing), chat and commands in
+  the player's name (refused at `Connection.send`), joining a server.
+- **Its place in the loader**: behind Mixin, put there by our Mixin plugin before the game's first class (`NeoForgeGuard`,
+  `FabricGuard`). It needs no agent, flag or Unsafe, but it does reach into one private list of each loader. Where that fails, no
+  class is seen and the part says it is shut: `Rewriter.stands`. Half a second at start; NeoForge 26.x logs that
+  `almighty:guard` handles all classes, which is so. A check while nothing is held is one read of a counter.
+- **What it is not**: a wall proven complete. It is a list of exits inside one JVM, attacked by hand and by tests, not fuzzed. A mod
+  that starts a fixed program of its own from a planted number, or a fault in a graphics driver, is outside it.
+- **Tests**: `GuardTest` (the rewriting, on a class like a mod's); `src/clienttest`, a mod that runs programs beside the packaged jar
+  with its Groovy, on a real client of every node in CI (`scripts/check_dev_runs.sh <node> tests`): what must work, what must be
+  refused, and from outside the game's folder and a port nobody may knock on. An attack is a line `refused('name', () => ...)`.
+
 
 ## The server's side
 

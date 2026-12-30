@@ -48,8 +48,8 @@ final class ApiViews {
         double[] at = a.has("at") ? numbers(a, "at") : null;
         float yaw = (float) a.number("yaw", 0, -360, 360), pitch = (float) a.number("pitch", 0, -90, 90);
         if ((name != null ? 1 : 0) + (uuid != null ? 1 : 0) + (at != null ? 1 : 0) != 1) throw RpcException.badRequest("see: exactly one of name, uuid or at");
-        // A free camera (at) is no one's eyes: without observe.players it lists no players but bots (rights audit M4).
-        // A player's own eyes (observe.self, F3) see around corners and behind them (the 48-block box): other players
+        // A free camera (at) is no one's eyes: without observe.players it lists no players but bots.
+        // A player's own eyes (observe.self) see around corners and behind them (the 48-block box): other players
         // there are observe.players too. A bot's eyes are the agent's own, as before.
         boolean ownEyes = name != null ? !gm.bots().isBotName(name) : uuid != null;
         boolean hide = (at != null || ownEyes) && !Api.seesPlayers(gm, a, at != null ? "players seen from a free camera" : "players seen through a player's eyes");
@@ -99,7 +99,7 @@ final class ApiViews {
         if (!image) return gm.onMain(() -> (JsonObject) look.run()[3]);
         return view(gm, a, () -> {
             Object[] l = look.run();
-            // The picture hides players as the text does (final audit m3: boxes drew every entity).
+            // The picture hides players as the text does (boxes drew every entity).
             return new EyeView((ServerLevel) l[0], (Eye.Camera) l[1], width, height, distance, (Entity) l[2], (JsonObject) l[3],
                     hide ? e -> !(e instanceof ServerPlayer sp) || gm.bots().of(sp) != null : e -> true);
         });

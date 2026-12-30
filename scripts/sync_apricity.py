@@ -312,13 +312,20 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     private volatile long asked;
     private long held;
 
-    private volatile Document by;
-    private Document holder;
+    private volatile java.lang.ref.WeakReference<Document> by;
+    private volatile long wanted;
+    private java.lang.ref.WeakReference<Document> holder = new java.lang.ref.WeakReference<>(null);
 
-    /** The page that asks first pays for it. */
+    private Document page() {
+        return by == null ? null : by.get();
+    }
+
+    /** The page that asks first pays for it, and if it has no room left, another that asks and has. */
     void asked(long now, Element requester) {
         asked = now;
-        if (by == null && requester != null) by = requester.document;
+        if (requester == null || state == AbstractAsyncHandler.AsyncState.READY) return;
+        Document payer = page();
+        if (payer == null || !Pictures.room(payer, wanted) && Pictures.room(requester.document, wanted)) by = new java.lang.ref.WeakReference<>(requester.document);
     }
 
     long idle(long now) {
@@ -327,15 +334,16 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
 
     /** Counts its pixels among all pages': false when there is no room. */
     synchronized boolean hold(long pixels) {
-        if (!Pictures.hold(by, pixels)) return false;
-        holder = by;
+        Document page = page();
+        wanted = pixels;
+        if (!Pictures.hold(page, pixels)) return false;
+        holder = new java.lang.ref.WeakReference<>(page);
         held = pixels;
         return true;
     }
 
     private void release() {
-        Pictures.release(holder, held);
-        holder = null;
+        Pictures.release(holder.get(), held);
         held = 0;
     }
 
@@ -414,11 +422,14 @@ WHERE_FOUND: dict[str, list[tuple[str, str]]] = {
                 bufferSource.endBatch();
             }
 """, "")],
-    "platform/RenderService.java": [
+    "platform/RenderService.java": [("        polygonOffset = true;\n", "        // Text and pictures have pipelines of their own, which a depth bias does not reach: with it, fills hide them.\n        polygonOffset = false;\n"),
+        
         # The game's own target has no stencil here (a page draws into targets of its own, which have): each target is asked.
         ("            if (depth != null) return depth.getFormat().hasStencilAspect();\n", ""),
         ("            if (texture instanceof SampledDynamicTexture dynamic) dynamic.dump(identifier, directory);\n", "")],
-    "model/ModelRenderService.java": [('case "bakedmodel", "gecko" -> {\n                    if (spec.type().equals("gecko") && !ModList.get().isLoaded("geckolib"))\n'
+    # 26.4 draws no entity that has no number.
+    "model/ModelRenderService.java": [("entity = entityType.create(level, EntitySpawnReason.COMMAND);\n", "entity = entityType.create(level, EntitySpawnReason.COMMAND);\n                    if (entity != null) entity.setId(1);\n"),
+                                      ('case "bakedmodel", "gecko" -> {\n                    if (spec.type().equals("gecko") && !ModList.get().isLoaded("geckolib"))\n'
                                        '                        throw new IllegalArgumentException("GeckoLib is not loaded");\n', 'case "bakedmodel" -> {\n')],
     "platform/ClientService.java": [("return FMLEnvironment.production;", "return true;")],
     # The shaders themselves are the pipeline's: who registers them is the loader's part.
@@ -545,6 +556,8 @@ def convert(rel: str, s: str) -> str:
                 raise SystemExit(f"{rel}: {n} of {pattern.pattern}")
         s = s.replace("(DOCUMENTS)", "state.documents().size()" if "ApricityUiPipRenderState state," in s else "renderState.documents().size()")
     s = GONE.sub("", s).replace("ClientLoader", "Loader")
+    # Its timings are for who works on it: a player's log has none.
+    s = s.replace("LOGGER.info(", "LOGGER.debug(")
     s = s.replace(OLD, NEW).replace('"apricityui', '"almighty').replace(NEW + ".neoforge", NEW + ".platform").replace(NEW + ".fabric", NEW + ".platform")
     s = comments(s)
     body = re.sub(r"^import [^\n]*\n", "", s, flags=re.M)

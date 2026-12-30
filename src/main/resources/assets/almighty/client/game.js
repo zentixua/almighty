@@ -100,7 +100,10 @@ game.command = text => {
 // ---- any screen: what is on it, and a hand for it ----
 const screen = () => maybe(() => MC().gui.screen()) || maybe(() => MC().screen);
 const E = n => has('net.minecraft.client.input.' + n);
-const mouse = (x, y, button) => { const M = E('MouseButtonEvent'); return M ? [new M(x, y, new (E('MouseButtonInfo'))(button, 0))] : [x, y, button]; };
+game.show = (s) => { const gui = maybe(() => MC().gui.setScreen) ? MC().gui : MC(); gui.setScreen(s); };
+const mouse = (x, y, button) => {
+  button = game('com.mojang.blaze3d.platform.InputConstants')['MOUSE_BUTTON_' + button.toUpperCase()];
+  const M = E('MouseButtonEvent'); return M ? [new M(x, y, new (E('MouseButtonInfo'))(button, 0))] : [x, y, button]; };
 const open = () => { const s = screen(); if (!s) throw new Error('no screen is open'); return s; };
 game.widgets = () => {                                      // [{text, value, x, y, width, height, active, widget}]
   const out = [], walk = (parent) => {
@@ -114,7 +117,7 @@ game.widgets = () => {                                      // [{text, value, x,
   walk(open());
   return out;
 };
-game.click = (what, y, button = 0) => {                     // by a widget's text, or at a place on the screen
+game.click = (what, y, button = 'left') => {                     // by a widget's text, or at a place on the screen
   const s = open();
   let x = what;
   if (typeof what === 'string') {

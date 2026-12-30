@@ -49,15 +49,21 @@ public final class NeoForgeGuard {
     /** The processor joins the end of the list, in a copy: the list is being walked for the very class that brought us here. */
     @SuppressWarnings("unchecked")
     private static <T> void append(Object in, String field, T processor) throws ReflectiveOperationException {
-        Field f = null;
-        for (Class<?> c = in.getClass(); f == null; c = c.getSuperclass()) {
-            if (c == null) throw new NoSuchFieldException(in.getClass().getName() + "." + field);
-            for (Field own : c.getDeclaredFields()) if (own.getName().equals(field)) f = own;
-        }
-        f.setAccessible(true);
+        Field f = field(in, field);
         List<T> all = new ArrayList<>((List<T>) f.get(in));
         all.add(processor);
         f.set(in, all);
+    }
+
+    private static Field field(Object in, String name) throws NoSuchFieldException {
+        for (Class<?> c = in.getClass(); c != null; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                if (!f.getName().equals(name)) continue;
+                f.setAccessible(true);
+                return f;
+            }
+        }
+        throw new NoSuchFieldException(in.getClass().getName() + "." + name);
     }
 
     //? if >=26.1 {
@@ -71,13 +77,17 @@ public final class NeoForgeGuard {
 
     private static void join() throws ReflectiveOperationException {
         Object loader = NeoForgeGuard.class.getClassLoader();
-        append(read(read(loader, "classTransformer"), "processors"), "sortedProcessors", new Processor());
+        Object processors = read(read(loader, "classTransformer"), "processors");
+        // Behind Mixin, where a class' frames may have to be computed: the loader lets only named processors stand there.
+        Field allowed = field(processors, "allowedToRecomputeFrames");
+        Set<Object> names = new HashSet<>((Set<?>) allowed.get(processors));
+        names.add(Processor.NAME);
+        allowed.set(processors, names);
+        append(processors, "sortedProcessors", new Processor());
     }
 
     private static Object read(Object in, String field) throws ReflectiveOperationException {
-        Field f = in.getClass().getDeclaredField(field);
-        f.setAccessible(true);
-        return f.get(in);
+        return field(in, field).get(in);
     }
 
     private static final class Processor implements ClassProcessor {
@@ -95,7 +105,7 @@ public final class NeoForgeGuard {
 
         @Override
         public ComputeFlags processClass(TransformationContext context) {
-            return Rewriter.rewrite(context.node()) ? ComputeFlags.COMPUTE_MAXS : ComputeFlags.NO_REWRITE;
+            return Rewriter.rewrite(context.node()) ? ComputeFlags.SIMPLE_REWRITE : ComputeFlags.NO_REWRITE;
         }
     }
     *///?} else {

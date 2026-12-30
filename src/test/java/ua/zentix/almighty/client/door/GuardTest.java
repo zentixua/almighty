@@ -46,7 +46,7 @@ final class GuardTest {
                 new ClassReader(in).accept(node, 0);
                 // The rewriter passes over its own package, where the test stands: as if it stood in a mod's.
                 Rewriter.rewriteAny(node);
-                ClassWriter w = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+                ClassWriter w = new ClassWriter(0);
                 node.accept(w);
                 return defineClass(name, w.toByteArray(), 0, w.toByteArray().length);
             } catch (IOException e) {

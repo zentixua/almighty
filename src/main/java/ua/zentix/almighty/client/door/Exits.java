@@ -86,7 +86,7 @@ final class Exits {
             new Out("java/net/URL\\.(open.*|getContent)|java/net/InetAddress\\.(getByName|getAllByName|getLocalHost|isReachable|getHostName|getCanonicalHostName)"
                     + "|java/net/InetSocketAddress\\.(<init>|getHostName)", "network"),
             new Out("io/netty/(channel|bootstrap)/.*\\.(connect|bind|register|deregister|write|writeAndFlush)", "network"),
-            new Out("io/netty/(util/internal/|channel/unix/|buffer/\\w*Unsafe).*", "native"),
+            new Out("io/netty/(util/internal/(?!ThreadLocalRandom|StringUtil|ObjectUtil|TypeParameterMatcher)|channel/unix/|buffer/\\w*Unsafe).*", "native"),
             // Its second shape takes a raw address.
             new Out("org/joml/.*Address", "native"),
             new Out("org/lwjgl/glfw/GLFW\\.n?glfw[SG]etClipboardString", "clipboard"),

@@ -29,8 +29,8 @@ import java.util.regex.Pattern;
 
 /**
  * Puts {@link Guard}'s questions into one class on its way from the loader into the JVM, after Mixin: the loaders' parts
- * ({@code neoforge/}, {@code fabric/}) call it for every class of the game and the mods. Only calls are added; stack
- * frames stay right, so nothing but the maximum sizes has to be computed again.
+ * ({@code neoforge/}, {@code fabric/}) call it for every class of the game and the mods. Only calls are added: stack
+ * frames stay right, and the sizes are raised here, so the loader has nothing to compute again.
  */
 public final class Rewriter implements Opcodes {
     private static final String GUARD = "ua/zentix/almighty/client/door/Guard", OBJECT = "java/lang/Object", STRING = "java/lang/String";
@@ -52,6 +52,8 @@ public final class Rewriter implements Opcodes {
             + "|KeyboardHandler\\.(keyPress|charTyped)|Minecraft\\.resizeDisplay)");
     /** Whole works of the game that a program may start and that start threads or read files of their own ({@link Guard#own}). */
     private static final Pattern OWN = Pattern.compile("net/minecraft/client/(Minecraft\\.reloadResourcePacks|sounds/SoundEngine\\.(stopAll|reload))");
+    /** What a question to the guard needs on the stack at most: its two texts, the array, that again with a number and a value. */
+    private static final int DEEPER = 6;
     private static final Set<String> WITH_ARGS = Set.of("read", "network", "process", "reflect", "start", "define", "serialize");
 
     private final ClassNode node;
@@ -119,6 +121,7 @@ public final class Rewriter implements Opcodes {
             if (m.instructions.size() == 0) continue;
             calls(m);
             vanilla(m);
+            m.maxStack += DEEPER;
             boolean constructor = m.name.equals("<init>"), isStatic = (m.access & ACC_STATIC) != 0;
             if (node.name.startsWith(SCRIPTS) && !m.name.startsWith("<")) atStart(m, new LdcInsnNode("closed"), new LdcInsnNode(node.name), ask("out", STRING, STRING));
             if (task && constructor) {

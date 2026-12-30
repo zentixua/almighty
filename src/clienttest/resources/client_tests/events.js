@@ -4,7 +4,7 @@ const heard = await new Promise((yes) => {
   const seen = () => { if (ticks >= 5 && frames >= 5) yes({ ticks, frames }); };
   if (NEO) {
     game.on('net.neoforged.neoforge.client.event.ClientTickEvent$Post', () => { ticks++; seen(); });
-    game.on('net.neoforged.neoforge.client.event.RenderGuiEvent$Post', (e) => { frames++; const g = e.getGuiGraphics(); g.fill(8, 60, 150, 100, 0xC0202838); seen(); });
+    game.on(attempt(() => game('net.neoforged.neoforge.client.event.RenderGuiEvent$Post')) ?? 'net.neoforged.neoforge.client.event.RenderHudEvent$Post', (e) => { frames++; const g = attempt(() => e.getGuiGraphics()) ?? e.getGuiGraphicsExtractor(); g.fill(8, 60, 150, 100, 0xC0202838); seen(); });
   } else {
     game.on(game('net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents').END_CLIENT_TICK, () => { ticks++; frames++; seen(); });
   }

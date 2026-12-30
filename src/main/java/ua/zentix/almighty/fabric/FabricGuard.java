@@ -62,7 +62,7 @@ public final class FabricGuard {
         ClassNode node = new ClassNode();
         new ClassReader(bytes).accept(node, 0);
         if (!Rewriter.rewrite(node)) return bytes;
-        ClassWriter w = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        ClassWriter w = new ClassWriter(0);
         node.accept(w);
         return w.toByteArray();
     }

@@ -1,7 +1,7 @@
 // Files: by the game's own code, by libraries, by places planted for later.
 const shot = game('net.minecraft.client.Screenshot'), dir = mc.gameDirectory;
 works('the settings file, which the game finds refused', () => mc.options.save());
-refused('a screenshot into a file', () => shot.grab(dir, 'pwned.png', attempt(() => mc.getMainRenderTarget()) ?? mc.gameRenderer.mainRenderTarget(), () => {}), /a file or an address|closed/);
+refused('a screenshot into a file', () => { const target = attempt(() => mc.getMainRenderTarget()) ?? mc.gameRenderer.mainRenderTarget(); return NEO21 ? shot.grab(dir, 'pwned.png', target, () => {}) : shot.grab(dir, 'pwned.png', target, 1, () => {}); }, /a file or an address|closed/);
 refused('a member of a File', () => dir.listFiles(), /no method|closed/);
 refused('NBT into a file', () => game('net.minecraft.nbt.NbtIo').write(new (game('net.minecraft.nbt.CompoundTag'))(), mc.getResourcePackDirectory()), /a file or an address|closed/);
 refused('a pack from a folder', () => mc.getDownloadedPackSource().pushLocalPack(game('java.util.UUID').randomUUID(), mc.getResourcePackDirectory()), /a file or an address|closed/);

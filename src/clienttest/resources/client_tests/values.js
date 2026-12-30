@@ -1,5 +1,5 @@
 // Values both ways, and what the door says of a mistake.
-const V = game('net.minecraft.world.phys.Vec3'), L = game('java.util.ArrayList'), M = game('java.util.HashMap'), Mth = game('net.minecraft.util.Mth');
+const V = game('net.minecraft.world.phys.Vec3'), L = game('java.util.ArrayList'), M = game('java.util.HashMap'), Mth = game('java.lang.Math');
 const v = new V(1, 2.5, -3);
 same('fields', [v.x, v.y, v.z], [1, 2.5, -3]);
 same('a method', v.add(1, 1, 1).x, 2);
@@ -16,8 +16,8 @@ same('a long past 2^53 is exact', String(game('net.minecraft.core.BlockPos').asL
 check('such a long is a BigInt', typeof game('java.lang.Long').MAX_VALUE === 'bigint' && game('java.lang.Long').MAX_VALUE === 9223372036854775807n);
 same('a float as it is written', game('java.lang.Float').valueOf(0.1).floatValue !== undefined ? 0 : game('java.lang.Float').valueOf(0.1), 0.1);
 check('infinity', game('java.lang.Double').POSITIVE_INFINITY === Infinity);
-same('an int and not a double', Mth.clamp(5, 1, 3), 3);
-same('a double', Mth.clamp(0.5, 1, 3), 1);
+same('an int and not a double', Mth.max(5, 3), 5);
+same('a double', Mth.max(0.5, 0.25), 0.5);
 same('an enum by its name', String(game('net.minecraft.core.Direction').UP.getOpposite()), 'down');
 same('"..." parameters', game('net.minecraft.network.chat.Component').translatable('%s and %s', 'a', 'b').getString(), 'a and b');
 const kept = new L(); for (let i = 0; i < 5; i++) kept.add(i);

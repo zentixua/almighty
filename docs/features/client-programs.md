@@ -21,9 +21,6 @@ the player's `mods/`. This page is for the server owner and for players.
 A program either runs once, for at most 30 seconds, or is kept: a kept one starts again each time the player joins,
 also after a restart of the server, until somebody removes it.
 
-> [!NOTE]
-> On Minecraft 26.1.2 and 26.3 programs cannot yet reach the running game: its settings, mods and windows.
-
 ## What it cannot do
 
 A program reaches the game, never the computer:
@@ -31,7 +28,8 @@ A program reaches the game, never the computer:
 - no files, except reading the game's own mods, resource packs, shader packs and assets;
 - no other programs, no network, no clipboard, no microphone;
 - not the player's account token, and it cannot join another server;
-- no chat and no server commands in the player's name, and nothing with their operator's rights.
+- no chat and no server commands in the player's name, and nothing with their operator's rights. Pressing Enter in a window
+  where a program put the words does not send them either, and a line above the hotbar says so.
 
 The settings and values a program writes itself go back when it ends, and the player's `options.txt` keeps their own
 meanwhile. What it did by clicking in windows or calling the game's functions can stay. To keep

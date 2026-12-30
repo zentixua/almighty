@@ -13,7 +13,9 @@ import org.objectweb.asm.Type;
 import org.objectweb.asm.commons.ClassRemapper;
 import org.objectweb.asm.commons.Remapper;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodNode;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
@@ -23,7 +25,11 @@ import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.concurrent.CompletionException;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -31,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /** The guard in a class like any mod's ({@link Victim}), loaded as a loader does it: what it lets through and what not. */
 final class GuardTest {
@@ -199,8 +206,21 @@ final class GuardTest {
         joins.join();
         Words.add("welcome to play.example.com and box.example.com");
         Words.check("network", "DatagramPacket.<init>", new Object[]{far, 24454});
-        assertThrows(java.net.ConnectException.class, () -> Words.check("network", "DatagramPacket.<init>", new Object[]{near, 24454}));
+        assertThrows(java.net.ConnectException.class, () -> Words.check("network", "java/net/DatagramPacket.<init>", new Object[]{near, 24454}), "at home, and named by a program");
         assertThrows(java.net.ConnectException.class, () -> Words.check("network", "Socket.<init>", new Object[]{"box.example.com", 22}));
+    }
+
+    /** An address written as a number has no name, and a mod may give it to a socket or a letter at once. */
+    @Test
+    void anAddressWithoutANameIsAPlaceToo() throws Exception {
+        Words.add("10 0 0 7 and 93.5.5.5");
+        for (String what : new String[]{"io/netty/bootstrap/Bootstrap.connect", "java/net/Socket.<init>", "java/net/DatagramPacket.<init>"}) {
+            // At home a letter is let through that no program's word names: a voice mod's, say.
+            if (!what.contains("Datagram")) assertThrows(java.net.ConnectException.class, () -> Words.check("network", what, new Object[]{InetAddress.getByAddress(new byte[]{10, 0, 0, 7}), 22}), what);
+            assertThrows(java.net.ConnectException.class, () -> Words.check("network", what, new Object[]{InetAddress.getByAddress(new byte[]{93, 5, 5, 5}), 22}), what);
+            assertThrows(java.net.ConnectException.class, () -> Words.check("network", what, new Object[]{InetAddress.getByAddress("named.example.com", new byte[]{93, 5, 5, 5}), 22}), what);
+            Words.check("network", what, new Object[]{InetAddress.getByAddress(new byte[]{93, 5, 5, 6}), 22});
+        }
     }
 
     /** The game as shipped, unlike a development run's: {@code this} is in no late frame, and its place is used again. */
@@ -243,11 +263,131 @@ final class GuardTest {
         Guard.leave(entered);
     }
 
+    /**
+     * Every class of the game as Mojang ships it still passes the JVM's verifier once rewritten: a development client runs other
+     * bytes. NeoForge 1.21.1's jar lies where moddev left it (build.neoforge.gradle); Fabric's development clients run the shipped classes.
+     */
+    @Test
+    void everyShippedClassStillLoads() throws Exception {
+        List<Path> jars = Arrays.stream(System.getProperty("almighty.shipped", "").split(File.pathSeparator)).filter(s -> !s.isEmpty()).map(Path::of).toList();
+        assumeTrue(!jars.isEmpty(), "no jar of the shipped game here");
+        for (Path path : jars) {
+            try (JarFile jar = new JarFile(path.toFile())) {
+                Shipped loader = new Shipped(jar);
+                List<String> broken = new ArrayList<>();
+                int loaded = 0;
+                for (String name : jar.stream().map(JarEntry::getName).filter(n -> n.endsWith(".class")).toList()) {
+                    try {
+                        Class.forName(name.substring(0, name.length() - 6).replace('/', '.'), true, loader);
+                        loaded++;
+                    } catch (VerifyError e) {
+                        broken.add(name + ": " + e.getMessage().lines().findFirst().orElse(""));
+                    } catch (LinkageError | ClassNotFoundException e) {
+                        // A server's library, say, that is not here.
+                    }
+                }
+                assertEquals(List.of(), broken, path.toString());
+                assertTrue(loaded > 7000, loaded + " classes of " + path);
+            } finally {
+                Rewriter.forget();
+            }
+        }
+    }
+
+    /** Its classes start without doing anything, so that starting one only has it verified. */
+    private static final class Shipped extends ClassLoader {
+        private final JarFile jar;
+
+        Shipped(JarFile jar) {
+            super(GuardTest.class.getClassLoader());
+            this.jar = jar;
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            JarEntry entry = jar.getJarEntry(name.replace('.', '/') + ".class");
+            if (entry == null) return super.loadClass(name, resolve);
+            Class<?> known = findLoadedClass(name);
+            if (known != null) return known;
+            try (InputStream in = jar.getInputStream(entry)) {
+                ClassNode node = new ClassNode();
+                new ClassReader(in).accept(node, 0);
+                Rewriter.rewrite(node);
+                for (MethodNode m : node.methods) {
+                    if (!m.name.equals("<clinit>")) continue;
+                    m.name = "started";
+                    m.access |= Opcodes.ACC_PUBLIC;
+                }
+                ClassWriter w = new ClassWriter(0);
+                node.accept(w);
+                return defineClass(name, w.toByteArray(), 0, w.toByteArray().length);
+            } catch (IOException e) {
+                throw new ClassNotFoundException(name, e);
+            }
+        }
+    }
+
     @Test
     void whatTheGameSaysOfTheChatByItselfIsNoSpeech() {
         String game = "net.minecraft.network.protocol.game.Serverbound";
         for (String own : List.of("ChatAckPacket", "ChatSessionUpdatePacket")) assertFalse(Guard.SPEECH.matcher(game + own).matches(), own);
         for (String speech : List.of("ChatPacket", "ChatCommandPacket", "ChatCommandSignedPacket")) assertTrue(Guard.SPEECH.matcher(game + speech).matches(), speech);
+    }
+
+    /** In a world opened to the home network a voice mod sends to every player's own address, whatever a program has said before. */
+    @Test
+    void aVoiceModStillReachesThePlayersAtHome() throws Throwable {
+        InetAddress player = InetAddress.getByAddress(new byte[]{(byte) 192, (byte) 168, 1, 5}), named = InetAddress.getByAddress(new byte[]{(byte) 192, (byte) 168, 1, 6});
+        Words.add("hello, 192.168.1.6");
+        assertNotNull(call("letter", player, 24454));
+        assertThrows(java.net.ConnectException.class, () -> call("letter", named, 24454), "a place a program names");
+        // It wrote first: a packet as the socket fills it.
+        java.net.DatagramPacket came = new java.net.DatagramPacket(new byte[1], 1);
+        came.setAddress(named);
+        call("from", came);
+        assertNotNull(call("letter", named, 24454));
+        assertThrows(java.net.ConnectException.class, () -> call("connect", named, 22), "for letters alone");
+    }
+
+    /** A window that makes its fields anew keeps whose each text is, and an empty one is nobody's. */
+    @Test
+    void whoseATextIsOutlivesAResize() {
+        Object window = new Object(), a = new Object(), b = new Object(), a2 = new Object(), b2 = new Object();
+        var fields = Guard.fields;
+        var shown = Guard.window;
+        List<Object> now = new ArrayList<>(List.of(a, b));
+        try {
+            Guard.fields = w -> w == window ? List.copyOf(now) : null;
+            Guard.window = () -> window;
+            Guard.hold();
+            Guard.typed(a, "");
+            Guard.release();
+            assertEquals(0, Guard.screen(null), "the empty text marks nothing");
+            Guard.hold();
+            Guard.typed(a, "a program's");
+            int entered = Guard.rebuild(window);
+            now.clear();
+            now.addAll(List.of(a2, b2));
+            Guard.typed(a2, "a program's");
+            Guard.typed(b2, "the player's");
+            Guard.rebuilt(entered);
+            Guard.release();
+            int key = Guard.screen(null);
+            assertEquals(1, key);
+            Guard.leave(key);
+            Guard.typed(a2, "");
+            assertEquals(0, Guard.screen(null), "emptied, and the other is the player's");
+            // A mod's window that has no parts yet and says so by an exception.
+            Guard.fields = w -> {
+                throw new IllegalStateException("not laid out yet");
+            };
+            Guard.hold();
+            Guard.rebuilt(Guard.rebuild(window));
+            Guard.release();
+        } finally {
+            Guard.fields = fields;
+            Guard.window = shown;
+        }
     }
 
     /** A key in a program's window: a refusal ends there, since the game above would end with it; a fault of the game goes on. */

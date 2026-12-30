@@ -67,7 +67,7 @@ public final class Methods {
             String type = a.string("type", null);
             return type == null || type.equals("player") || type.equals("minecraft:player") ? Node.OBSERVE_PLAYERS : Node.OBSERVE_WORLD;
         }, Trait.READS);
-        row("blocks", Node.OBSERVE_WORLD, Trait.READS);
+        row("blocks", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);
         row("map", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);
         row("look", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);
         // A bot's eyes are the agent's own; another player's view is theirs.
@@ -96,8 +96,8 @@ public final class Methods {
         row("say", Node.SPEAK_ALL, Trait.NO_RECEIPT);
         // Commands, scripts and rules.
         row("command", Node.COMMAND, Trait.WAITS);
-        row("function", Node.COMMAND);
-        row("script", (a, isBot) -> a.has("code") || !a.has("name") ? Node.ENGINE : Node.SCRIPTS_RUN);
+        row("function", Node.COMMAND, Trait.WAITS);
+        row("script", (a, isBot) -> a.has("code") || !a.has("name") ? Node.ENGINE : Node.SCRIPTS_RUN, Trait.WAITS);
         row("rules", Node.OBSERVE_WORLD, Trait.READS);
         row("rule.add", (a, isBot) -> a.has("script") ? Node.ENGINE : Node.RULES);
         row("rule.remove", Node.RULES, Trait.CLEANS);

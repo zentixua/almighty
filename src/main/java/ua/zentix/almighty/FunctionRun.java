@@ -32,8 +32,8 @@ import java.util.concurrent.CompletableFuture;
  * function; what is left goes on as a job by the same share, in the same order, and the call answers when it is done.
  */
 final class FunctionRun extends Job {
-    /** How long the call waits for the rest, as the other tools' default wait; then it answers with the job. */
-    private static final int WAIT_SECONDS = 30;
+    /** How long the call waits for the rest, then it answers with the job: with the wait for its names, less than the bridge waits. */
+    private static final int WAIT_SECONDS = 20;
 
     private static final Logger LOG = LogUtils.getLogger();
 
@@ -42,6 +42,8 @@ final class FunctionRun extends Job {
     private final Args a;
     /** Read again each tick: a role or ceiling lowered meanwhile holds for the lines still to come. */
     private Gate.Rights r;
+    /** Whether the caller held the right to commands as it began; a function admitted by effect alone may lack it. */
+    private final boolean held;
     private final List<String> lines;
     /** Each line's result; the call that waited takes them as the run ends. */
     private JsonArray results = new JsonArray();
@@ -61,6 +63,7 @@ final class FunctionRun extends Job {
         this.begun = begun;
         this.a = a;
         this.r = r;
+        this.held = gm.gate().holds(a.caller(), a.raw(), Node.COMMAND);
         this.lines = lines;
     }
 
@@ -157,6 +160,8 @@ final class FunctionRun extends Job {
         running();
         try {
             begun.within(() -> {
+                // Lost halfway, it ends: held for someone to adopt, its lines would still run as the caller.
+                if (held) gm.gate().require(a.caller(), a.raw(), Node.COMMAND, "the function's other lines");
                 r = gm.gate().rights(a.caller(), a.raw());
                 go(budget);
                 return null;
@@ -171,11 +176,6 @@ final class FunctionRun extends Job {
     @Override
     public boolean effects() {
         return true;
-    }
-
-    @Override
-    public Node needs() {
-        return Node.COMMAND;
     }
 
     @Override

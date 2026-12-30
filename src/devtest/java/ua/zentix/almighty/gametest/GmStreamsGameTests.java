@@ -356,6 +356,13 @@ public final class GmStreamsGameTests {
             JsonObject cut = gm.dispatch().invoke(GM, "events", params("{\"streams\": [\"player/*\"], \"limit\": 1}")).join().getAsJsonObject();
             check(cut.has("earlier_lines_after") && cut.get("earlier_lines_after").getAsLong() < mine, "the line is named: " + cut);
             check(GM.agent().readUpTo() < mine, "and not read: " + GM.agent().readUpTo() + ", the line " + mine);
+            // The log is read a part at a time: more events than a part, and the page is still its end.
+            JsonObject tick = new JsonObject();
+            for (int i = 0; i < 2100; i++) gm.streams().append("game/wp1-many", Streams.Source.SERVER, tick);
+            JsonObject end = gm.dispatch().invoke(GM, "events", params("{\"streams\": [\"player/*\", \"game/wp1-many\"], \"limit\": 3}")).join().getAsJsonObject();
+            JsonArray last = end.getAsJsonArray("events");
+            check(last.size() == 3 && last.get(2).getAsJsonObject().get("seq").getAsLong() == gm.streams().last() && end.get("next").getAsLong() == gm.streams().last()
+                    && end.get("earlier").getAsInt() >= 2099 && end.get("earlier_lines_after").getAsLong() < mine, "the end of a long log: " + end);
         } finally {
             gm.policies().set(before);
             Nodes.refresh(server);

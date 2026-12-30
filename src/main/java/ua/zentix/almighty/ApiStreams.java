@@ -36,6 +36,9 @@ final class ApiStreams {
     /** The streams {@code events} reads when none are named. */
     static final List<String> DEFAULT_STREAMS = List.of("player/*", "chat", "game/*");
 
+    /** Events read at a time for a page of the latest ones. */
+    private static final int PART = 1000;
+
     private ApiStreams() {}
 
     static void register(GmServer gm, Map<String, Method> m) {
@@ -51,7 +54,8 @@ final class ApiStreams {
 
     private static CompletableFuture<JsonElement> events(GmServer gm, Args a) throws RpcException {
         // Without a cursor the caller asks what happened lately: the newest events, not the log's first ones.
-        // It walks the whole log (160 ms for a full one of 50,000, on this bridge thread) to say what it leaves out.
+        // It walks the whole log (160 ms for a full one of 50,000, on this bridge thread) to say what it leaves out, a
+        // part at a time: the log parsed whole would be some 270 MB for each such call.
         boolean latest = !a.has("after");
         long after = a.longValue("after", 0, 0, Long.MAX_VALUE);
         int wait = a.integer("wait", 0, 0, Api.MAX_WAIT);
@@ -64,16 +68,25 @@ final class ApiStreams {
         Streams.Reader reader = reader(gm, a);
         JsonObject page;
         try {
-            page = gm.streams().read(streams, after, latest ? Integer.MAX_VALUE : limit, wait * 1000L, reader);
+            page = gm.streams().read(streams, after, latest ? PART : limit, wait * 1000L, reader);
+            if (latest) {
+                page.addProperty("earlier", 0);
+                for (JsonObject part = page; ; ) {
+                    JsonArray kept = page.getAsJsonArray("events");
+                    boolean more = part.getAsJsonArray("events").size() == PART;
+                    if (part != page) kept.addAll(part.getAsJsonArray("events"));
+                    ResultBudget.leaveOutEarlier(page, kept, Math.max(0, kept.size() - limit));
+                    if (!more) break;
+                    part = gm.streams().read(streams, page.get("next").getAsLong(), PART, 0, reader);
+                    page.add("next", part.get("next"));
+                    page.addProperty("dropped", page.get("dropped").getAsLong() + part.get("dropped").getAsLong());
+                }
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw RpcException.unavailable("The bridge is stopping");
         }
         JsonArray events = page.getAsJsonArray("events");
-        if (latest) {
-            page.addProperty("earlier", 0);
-            ResultBudget.leaveOutEarlier(page, events, Math.max(0, events.size() - limit));
-        }
         // The away timer reads how far the agent has read people's lines: only a read that covers them counts.
         // The page's next as read, before an MCP result budget may cut it (mcp/ResultBudget): a cut page counts as read
         // up to here for the away notice; the agent reads on from the kept cursor, or is told where a left-out line is.

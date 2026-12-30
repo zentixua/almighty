@@ -730,7 +730,20 @@ public final class Journal {
         var opened = store.open();
         this.index = opened.index();
         this.next = opened.next();
-        for (var en : index.entrySet()) opened(en.getKey(), en.getValue());
+        for (var it = index.entrySet().iterator(); it.hasNext(); ) {
+            var en = it.next();
+            long bytes = this.bytes, records = this.records;
+            try {
+                opened(en.getKey(), en.getValue());
+            } catch (RuntimeException e) {
+                it.remove();
+                this.bytes = bytes;
+                this.records = records;
+                named.values().removeIf(id -> id.equals(en.getKey()));
+                store.drop(en.getKey());
+                LOG.warn("Almighty: change {} cannot be undone, its entry in the journal's index is not one: {}", en.getKey(), e.toString());
+            }
+        }
         trim(0);
     }
 

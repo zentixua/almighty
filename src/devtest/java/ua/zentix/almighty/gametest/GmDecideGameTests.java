@@ -1421,6 +1421,52 @@ public final class GmDecideGameTests {
         });
     }
 
+    /**
+     * The right to commands itself taken halfway, while each line alone would still be allowed by effect: the function ends
+     * there. It is not held for someone to adopt, since its lines would go on as whoever asked.
+     */
+    @GameTest(template = "floor", timeoutTicks = 100_000, batch = "gm_decide_lost_command")
+    public static void commandsTakenHalfwayEndALongFunction(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex-taken", UUID.randomUUID());
+        UUID owner = UUID.randomUUID();
+        byEffect(h, gm, "survival-friends", owner);
+        Runnable end = () -> {
+            if (gm.policies().current() == before) return;
+            restore(h, gm, before);
+            remove(h, alex);
+        };
+        h.runAtTickTime(99_999, end);
+        BlockPos[] steps = {h.absolutePos(new BlockPos(1, 2, 1)), h.absolutePos(new BlockPos(2, 2, 1))};
+        int all = 9000;
+        JsonArray lines = new JsonArray();
+        for (int i = 0; i < all; i++) lines.add("tp @s " + xyz(steps[i % 2]));
+        JsonObject call = commands(ticket(h, gm, alex, "dance"));
+        call.remove("commands");
+        call.add("lines", lines);
+        var answer = later(gm, call);
+        Policy without = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]\n[agents.gm]\ndeny = [\"command\"]\n");
+        boolean[] taken = {false};
+        h.onEachTick(() -> {
+            if (taken[0] || answer.isDone() || gm.jobs().active().stream().noneMatch(j -> j.kind().equals("function"))) return;
+            taken[0] = true;
+            gm.policies().set(without);
+        });
+        h.succeedWhen(() -> {
+            GmGameTests.inRealTime(answer.isDone(), "running");
+            try {
+                check(taken[0], "it ran over ticks");
+                JsonObject out = answer.join().getAsJsonObject(), stopped = out.getAsJsonObject("stopped");
+                check(!out.get("ok").getAsBoolean() && stopped != null && stopped.get("status").getAsInt() == 403
+                        && stopped.get("node").getAsString().equals(ua.zentix.almighty.policy.Node.COMMAND.key()), "it ends for the right: " + stopped);
+                check(stopped.get("ran_lines").getAsInt() < all && gm.held().in(call.has("scope") ? call.get("scope").getAsString() : "agent:gm").isEmpty(), "nothing is held: " + stopped);
+            } finally {
+                end.run();
+            }
+        });
+    }
+
     /** A function call as the bridge makes it, from a thread of its own. */
     private static java.util.concurrent.CompletableFuture<JsonElement> later(GmServer gm, JsonObject p) {
         return java.util.concurrent.CompletableFuture.supplyAsync(() -> {

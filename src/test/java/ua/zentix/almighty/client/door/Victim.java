@@ -50,6 +50,15 @@ public class Victim {
         new Socket(to, port).close();
     }
 
+    /** A voice mod's letter to a player, and what it learns from one that came. */
+    public static java.net.DatagramPacket letter(InetAddress to, int port) {
+        return new java.net.DatagramPacket(new byte[1], 1, to, port);
+    }
+
+    public static InetAddress from(java.net.DatagramPacket came) {
+        return came.getAddress();
+    }
+
     public static InetAddress lookUp(String host) throws IOException {
         return InetAddress.getByName(host);
     }

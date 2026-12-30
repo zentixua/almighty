@@ -53,8 +53,8 @@ runs without your answer. On 26.x a dialog with the same choice opens too, and `
 
 - **`[Undo]`** in a receipt ("Done for you: … [Undo]") takes back what that request changed. `/gm undo` takes back your
   latest change. What others built over it since stays.
-- **`/gm stop`** stops everything the game master runs for you: its jobs, rules, bots, programs in
-  your game and the minds working for you.
+- **`/gm stop`** stops everything the game master runs for you: its jobs, rules, bots, programs on clients made at your
+  request and the minds working for you.
   Nothing of it acts again until you write to it. Other players' games go on.
 - **`/gm restore`** lists what was done to you in the last 24 hours, at anyone's request: items given to you or taken
   from you, blocks in your claim or your builds, creatures summoned next to you. `[Restore]` puts your part back;

@@ -59,12 +59,13 @@ skipped, never replaced with air.
 Undo reverts what the game master's own operations recorded: blocks from builds and block commands (`fill`,
 `setblock`, `clone`, `place template`, block data and loot), items it gave online players or took from them, the
 creatures it summoned, scores, global settings (time, weather, game rules, difficulty, the world border), and its
-files, rules, settings, datapacks and resource packs.
+files, rules, settings, datapacks, resource packs and programs kept on clients.
 
 Some things are `undoable: none`: explosions, fire and spreading fluids, mobs killed, moved or changed, a player's
 place, effects, experience and game mode, `setblock` and `fill` in `destroy` mode, what a bot mines or builds, and what
-a script changes in its own code. Below the owner, such an action that touches other players or the world waits for the
-owner's yes first. The full list is in [Audit, undo and the stop button](../admin/audit-and-undo.md).
+a script changes in its own code or a program run once on a client. Below the owner, such an action that touches other
+players or the world waits for the owner's yes first. The full list is in [Audit, undo and the stop
+button](../admin/audit-and-undo.md).
 
 ### Roll back what others did
 

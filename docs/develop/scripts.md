@@ -157,6 +157,11 @@ Events on `client/<program>` come from a [program on players' clients](../featur
 `player`. They are that player's word: check prices and scores on the server. To answer, a rule writes the program's
 data: `{"file": {"path": "client/<program>", "set": {"data": {…}}}}`.
 
+Three events serve menus for players without the client part: a click in an open window (`ContainerClickEvent` on
+NeoForge, `ContainerClickCallback` on Fabric; `cancel` keeps the item in place), a dialog's button on 26.x
+(`CustomClickActionEvent`, on Fabric `CustomClickCallback`, with what was filled in under `payload`) and `game/pack`, a
+player's answer to a resource pack (`state`: `loaded`, `declined` or `failed`).
+
 A rule on a stream fires in the tick after the event; it never hears its own output. For clocks, `missed` says what
 to do with times that fell while the server was down: `skip`, `once` or `all` (up to 100); the default is `once` for
 `at` and `skip` otherwise.

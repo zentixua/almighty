@@ -22,18 +22,20 @@ A program either runs once, for at most 30 seconds, or is kept: a kept one start
 also after a restart of the server, until somebody removes it.
 
 > [!NOTE]
-> On Minecraft 26.x programs show interfaces and find lag, but cannot reach the running game yet: its settings, mods,
-> keys and windows. On 1.21.1 they can.
+> On Minecraft 26.x programs show interfaces and find lag, but cannot reach the running game yet: its settings, mods
+> and windows. On 1.21.1 they can. A key that opens a program's window works on both.
 
 ## What it cannot do
 
 A program reaches the game, never the computer:
 
-- no files, no other programs, no network, no clipboard, no microphone;
+- no files, except reading the game's own mods, resource packs, shader packs and assets;
+- no other programs, no network, no clipboard, no microphone;
 - not the player's account token, and it cannot join another server;
 - no chat and no server commands in the player's name.
 
-The settings and values a program wrote go back when it ends, and the player's `options.txt` keeps their own. To keep
+The settings and values a program writes itself go back when it ends, and the player's `options.txt` keeps their own
+meanwhile. What it did by clicking in windows or calling the game's functions can stay. To keep
 a setting, the game master keeps the program that sets it.
 
 A program sees what the player's game holds. That includes the chat window with private messages, and commands typed
@@ -62,14 +64,15 @@ A player can ask for their own game: "my game lags, try a shorter render distanc
 Nobody is asked before a program starts. While a kept one runs, the player's pause menu has the button
 **Programs: \<number>** in the top left corner. It opens the list:
 
-- **Stop: \<name>** ends that program. It comes back when the player joins again, or when the game master starts it
-  anew; to be rid of it, ask the game master to remove it.
-- **Programs from servers** ends all of them and lets no server run any, until the player turns it on again. It is
-  `programs.from_servers` in the player's own
+- **Stop: \<name>** ends that program until the player joins again or it is started anew, also after a pause. To be rid
+  of it for good, ask the game master to remove it if it was made at your request, otherwise ask an admin.
+- **Programs from servers** ends all of them and lets no server run any, until the player turns it on again. With no
+  program running the pause menu has no button, so turn it on in the mod list's settings screen (NeoForge) or in the
+  file; the programs come back at the next join. It is `programs.from_servers` in the player's own
   [`config/almighty-client.toml`](../reference/configuration.md#configalmighty-clienttoml).
 
-Esc always closes a program's window. [`/gm stop`](../reference/commands.md#gm-stop) ends the programs the game master
-keeps for you.
+Esc always closes a program's window. [`/gm stop`](../reference/commands.md#gm-stop) ends the programs made at your
+request, on whoever's client they run; one that somebody else asked for stays.
 
 ## Who may use it
 
@@ -94,7 +97,7 @@ To switch them all off, write this in `config/almighty-common.toml`. No restart 
 enabled = false
 ```
 
-Kept programs end on every client within a second, one that runs once within 30 seconds, and none starts. They stay
+Kept programs end on every client within a few seconds, one that runs once within 30 seconds, and none starts. They stay
 saved and run again when you switch it back on.
 
 ## Limits
@@ -103,6 +106,8 @@ saved and run again when you switch it back on.
 - A program's code and its data are at most 256 KB each, and it has 16 MB of memory of its own.
 - All programs together get at most a fifth of each frame's time, 1 to 10 ms. One that computes for longer than 2
   seconds without a pause is ended.
+- What the game itself waits for counts apart: a program's answer to a game event may hold it for up to 2 seconds at
+  once, a page's layout for 1 second, and each for a quarter of the time in the long run. A program past that is ended.
 - One client sends the server at most 20 program events a second; more are dropped and counted.
 - [Undo](building.md#what-undo-puts-back-and-what-it-cannot) covers kept programs. What a program did that ran once is
   not undone.

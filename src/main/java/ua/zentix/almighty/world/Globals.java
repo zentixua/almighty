@@ -237,8 +237,12 @@ public final class Globals {
         if (!fingerprint(server, g.kind()).equals("absent")) return Found.KEPT;
         boolean score = g.kind().startsWith("score ");
         if (!score || g.restore().getFirst().startsWith("scoreboard players reset ")) return Found.NOTHING;
-        String of = g.kind().substring("score ".length());
-        return server.getScoreboard().getObjective(of.substring(0, of.indexOf(' '))) == null ? Found.MISSED : Found.KEPT;
+        return hasObjective(server, g.kind()) ? Found.KEPT : Found.MISSED;
+    }
+
+    /** Whether the objective of a score's kind is there now. */
+    public static boolean hasObjective(MinecraftServer server, String kind) {
+        return server.getScoreboard().getObjective(kind.split(" ", 3)[1]) != null;
     }
 
     /** Whether a trigger is open to the holder of a score now: vanilla fails to open it twice. */

@@ -237,6 +237,8 @@ public final class Undo {
                 continue;
             }
             Globals.Found last = scores.get(g.kind());
+            // Gone though its objective is there: somebody took it away since, so what it was before the change stays away too.
+            if (last == Globals.Found.NOTHING && Globals.hasObjective(server, g.kind())) scores.put(g.kind(), last = Globals.Found.KEPT);
             if (last != Globals.Found.KEPT && last != Globals.Found.MISSED) scores.put(g.kind(), revertGlobal(g));
         }
         scores.forEach(say);

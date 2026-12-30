@@ -112,13 +112,28 @@ public final class CommandRecord implements CommandRunner.Recorder {
         if (!(level instanceof ServerLevel server)) return false;
         Journal.Change change = Journal.current();
         if (change == null) return false;
-        return recording(server, pos) || change.covers(Mc.id(server.dimension()).toString(), pos);
+        for (var covers : WRITING.get()) if (covers.test(server, pos)) return true;
+        return change.covers(Mc.id(server.dimension()).toString(), pos);
     }
 
-    /** Whether a recorded command now running has copied {@code pos}, or a running revert will still write it. */
+    /** Whether a recorded command now running has copied a block entity at {@code pos}, so an undo brings back what it held. */
     public static boolean recording(ServerLevel level, BlockPos pos) {
-        for (var covers : WRITING.get()) if (covers.test(level, pos)) return true;
+        for (var covers : WRITING.get()) if (covers instanceof Copied c && c.contents(level, pos)) return true;
         return false;
+    }
+
+    /** What a running command's copies hold. */
+    private record Copied(List<Copy> copies) implements java.util.function.BiPredicate<ServerLevel, BlockPos> {
+        @Override
+        public boolean test(ServerLevel level, BlockPos pos) {
+            for (Copy c : copies) if (c.holds(level, pos)) return true;
+            return false;
+        }
+
+        boolean contents(ServerLevel level, BlockPos pos) {
+            for (Copy c : copies) if (c.holds(level, pos) && c.tags.containsKey(c.index(pos.getX(), pos.getY(), pos.getZ()))) return true;
+            return false;
+        }
     }
 
     /**
@@ -142,7 +157,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
         /** Whose scores, by name, and in which objectives. */
         final Map<String, ScoreHolder> holders = new LinkedHashMap<>();
         final Set<String> objectives = new java.util.LinkedHashSet<>();
-        boolean everyObjective;
+        boolean everyObjective, stores;
         boolean allPlayers, unrecorded, unrestorable;
         long positions;
 
@@ -157,6 +172,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
             holders.putAll(p.holders);
             objectives.addAll(p.objectives);
             everyObjective |= p.everyObjective;
+            stores |= p.stores;
             allPlayers |= p.allPlayers;
             unrecorded |= p.unrecorded;
             unrestorable |= p.unrestorable;
@@ -257,6 +273,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
                     if (l.getLiteral().equals("score")) score = true;
                 }
             }
+            plan.stores |= store && score;
             if (store && score) scores(plan, c, b, sources, inFunction, moved);
             else if (store) plan.unrecorded = true;
             for (ParsedArgument<CommandSourceStack, ?> a : b.getArguments().values()) {
@@ -546,10 +563,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
         Collection<ServerPlayer> targets = plan.allPlayers ? server.getPlayerList().getPlayers() : plan.players.values();
         List<PlayerSnapshot.Live> players = PlayerSnapshot.capture(targets);
         Map<ScoreAt, Globals.Score> scores = plan.holders.isEmpty() ? null : scores(server, plan);
-        java.util.function.BiPredicate<ServerLevel, BlockPos> copied = (level, pos) -> {
-            for (Copy c : copies) if (c.holds(level, pos)) return true;
-            return false;
-        };
+        Copied copied = new Copied(copies);
         WRITING.get().push(copied);
         return ran -> {
             WRITING.get().remove(copied);
@@ -566,7 +580,8 @@ public final class CommandRecord implements CommandRunner.Recorder {
                 }
             });
             PlayerSnapshot.record(server, change, players);
-            if (ran && !plan.holders.isEmpty()) record(server, change, plan, scores);
+            // A store writes its score of a command that failed too, and forks before a failing one have written.
+            if (scores != null || !plan.holders.isEmpty() && (ran || plan.stores)) record(server, change, plan, scores);
         };
     }
 

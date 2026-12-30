@@ -613,6 +613,19 @@ public final class GmUndoGameTests {
             check(anew.has("unrecorded"), "the name is lost: " + anew);
             r = undoAs(gm, Caller.INTERNAL, anew.get("id").getAsLong());
             check(!server.getScoreboard().getPlayerScoreInfo(bob, quiz).isLocked() && now.apply("#u576bank").equals("900"), "open again, the score back: " + r);
+            // Set anew by the change and taken away by somebody since: it stays away, and that is said.
+            console.accept("scoreboard players set #u576bank u576 3");
+            long taken = commandAs(gm, Caller.INTERNAL, "scoreboard players reset #u576bank u576", "scoreboard players set #u576bank u576 5");
+            console.accept("scoreboard players reset #u576bank u576");
+            r = undoAs(gm, Caller.INTERNAL, taken);
+            check(now.apply("#u576bank").equals("absent") && r.getAsJsonObject("globals").getAsJsonArray("conflicts").size() == 1, "taken away since: " + r);
+            // A store writes 0 for a command that failed.
+            console.accept("scoreboard players set #u576bank u576 50");
+            long mark2 = mark(gm);
+            gm.dispatch().invoke(Caller.INTERNAL, "command", params("{\"commands\":[\"execute store success score #u576bank u576 if entity @e[tag=u576nobody]\"]}")).join();
+            check(now.apply("#u576bank").equals("0"), "the store wrote");
+            undoAs(gm, Caller.INTERNAL, commandChange(gm, Caller.INTERNAL, mark2));
+            check(now.apply("#u576bank").equals("50"), "and is undone: " + now.apply("#u576bank"));
             // An objective made and taken away again in one change: nobody changed anything, nothing is left to do.
             long brief = commandAs(gm, Caller.INTERNAL, "scoreboard objectives add u576new dummy", "scoreboard players set #x u576new 5", "scoreboard objectives remove u576new");
             r = undoAs(gm, Caller.INTERNAL, brief);
@@ -683,7 +696,19 @@ public final class GmUndoGameTests {
                 check(spilled(level, at, at) == 0, "no loot after the undo: " + c);
             });
         }
-        steps.thenExecute(() -> Mc.templates(level.getServer()).remove(id)).thenSucceed();
+        // What a function puts there itself and then breaks open lies on the ground: no undo gives that back.
+        steps.thenExecute(() -> {
+            level.setBlock(at, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+            try {
+                gm.dispatch().invoke(Caller.INTERNAL, "function", params("{\"lines\":[\"setblock %s minecraft:chest\",\"item replace block %s container.0 with minecraft:emerald\",\"setblock %s minecraft:air destroy\"]}",
+                        xyz, xyz, xyz)).join();
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                throw new GameTestAssertException("function: " + e.getMessage());
+            }
+            check(level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(at).inflate(2)).stream().anyMatch(e -> e.getItem().is(Items.EMERALD)),
+                    "its emerald dropped");
+            Mc.templates(level.getServer()).remove(id);
+        }).thenSucceed();
     }
 
     /** {@code execute store … block} writes after its command, where no record follows it: the change says it is partial. */

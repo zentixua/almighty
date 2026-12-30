@@ -136,6 +136,12 @@ public final class GmGameTests {
         return JsonParser.parseString(String.format(Locale.ROOT, json, args)).getAsJsonObject();
     }
 
+    /** A file under media/, written as the bridge does it, on a thread of its own: never on the server's. */
+    static CompletableFuture<JsonElement> media(GameTestHelper h, String path, byte[] file) {
+        JsonObject p = params("{\"action\":\"write\",\"path\":\"%s\",\"text\":{\"base64\":\"%s\"}}", path, java.util.Base64.getEncoder().encodeToString(file));
+        return CompletableFuture.supplyAsync(() -> call(h, "file", p).join());
+    }
+
     /** A place as calls and answers write it. */
     static String json(BlockPos p) {
         return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";

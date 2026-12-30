@@ -35,6 +35,15 @@ change, so it can be undone.
   under `generated/<namespace>/structures/` (Minecraft 26.x: `generated/<namespace>/structure/`), `minecraft` when the
   name gives no namespace. `/place template` reads them too. Undo does not remove them; delete those you no longer need.
 
+### Hang a picture
+
+"Hang our logo over the gate", "put this photo on my wall": the game master hangs a PNG, JPEG, GIF (its first frame)
+or BMP as maps in item frames. Every player sees it, whatever they have installed, and nothing has to be accepted or
+loaded. The maps belong to the world, so the picture stays across restarts; nobody can take or turn it, and one undo
+takes it down (the maps' small files stay in the world folder). It has 128 pixels a block in the colours vanilla maps
+have, so large words read well and small ones do not. Where a block would hide it, it is not hung and the game master
+is told so.
+
 ### Undo
 
 Every call that changes something opens a change, and the change journal records each block it writes with what was
@@ -147,6 +156,8 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 
 - One build: at most `work.build_max_blocks` positions (2,000,000), in any number of operations. The game master sends a
   whole structure as one build, so one undo takes all of it back.
+- One picture: at most 100 maps (10 by 10 blocks) and 8 million pixels. Its frames count toward the hourly quota of
+  summoned entities below the owner.
 - One saved place: at most `work.build_max_blocks` positions too; a larger one is saved as several. Saving counts toward
   the hourly block quota below the owner, and so does putting back, by the size of the whole place.
 - One command call reaches at most 131,072 positions across its commands; one `fill` or `clone` also keeps vanilla's

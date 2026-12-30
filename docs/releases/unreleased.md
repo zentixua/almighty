@@ -214,6 +214,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   `clients.enabled`, without a restart. By default members ask for their own client (`almighty.client.self`), admins for
   everyone's (`almighty.client`). A window in which nothing can be seen closes by itself and gives the player the game
   back, and the game master is told what a player does not see.
+- A key that a player's game or another mod uses stays the player's when a program names it too, and the game master
+  learns which keys are free. A program that hears every frame no longer ends after some seconds with `error: null`.
 - **Menus, HUDs and cutscenes for players without the mod too.** Rules now hear a click in a chest window on every
   version, a dialog's button on Fabric as on NeoForge, and whether a player's resource pack has loaded.
 - **The game master's calls take less than half of the server time they did**, and a script's answer and a picture come
@@ -249,6 +251,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   burning?") instead of writing a script. A picture from under water no longer paints the air above it blue.
 - A rule's script gets the whole numbers of a stream event and of its files whole (`5`, not `5.0`), and the first
   `gm.sync` after a server start is no longer cut short.
+- The game master hangs pictures on walls: every player sees them with nothing installed, they stay across restarts, and
+  one undo takes them down ([Hang a picture](../features/building.md#hang-a-picture)).
 - For agents: tools describe themselves shorter; `events` without a cursor shows the latest events, not the oldest, at
   most 12,000 characters a page; long job lists show the running and the newest jobs; `view blocks` and `build` write
   repeated layers once, with `times`; `view map` no longer takes `marks`, players and bots are still marked; `status` and
@@ -256,3 +260,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The server's notices about the game master (away, paused, nobody listening, a bot's refused act) are plain gray, no
   longer italic.
 - The GM host's setting `worker` is gone; delete the line if your `host.toml` has it.
+- **A correction reaches a helper that waits.** When the game master passed your words on to a helper of its own that was
+  waiting on a long shell command, the helper read them only when the command had ended, which could take minutes, and went
+  on the old way until then. Now it reads them within seconds.
+- `forceload add` with no room left among the chunks the game master holds fails as any other command does, with the
+  reason, and the commands after it in the same call run. Before, the whole call ended with an internal error.
+- The game master's look at what slows the server down, by mod, no longer misses code of classes that also have a client
+  side, and no longer fills the server's log with their stack traces.
+- A script refused for what it touches is told the line.

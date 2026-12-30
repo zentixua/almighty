@@ -253,7 +253,7 @@ public final class Tools {
             case "script" -> {
                 a.allow("on", "code", "path", "version", "name", "args", "wait", "timeout_s", "sync_ms");
                 if (a.has("on")) {
-                    a.only("script on", "path", "version", "name", "args", "wait", "timeout_s", "sync_ms");
+                    a.only("script on", "path", "version", "name", "args", "timeout_s", "sync_ms");
                     a.need("code");
                     yield call("client.run", "player", a.get("on"), "code", a.get("code"));
                 }
@@ -271,10 +271,10 @@ public final class Tools {
             }
             case "view" -> view(a);
             case "build" -> {
-                a.allow("ops", "undo_change", "undo_history", "override", "dimension", "wait");
-                int given = (a.has("ops") ? 1 : 0) + (a.has("undo_change") ? 1 : 0) + (a.has("undo_history") ? 1 : 0);
+                a.allow("ops", "picture", "undo_change", "undo_history", "override", "dimension", "wait");
+                int given = (a.has("ops") ? 1 : 0) + (a.has("picture") ? 1 : 0) + (a.has("undo_change") ? 1 : 0) + (a.has("undo_history") ? 1 : 0);
                 if (given != 1) {
-                    throw new ToolError("build: exactly one of ops (build), undo_change (change id to revert)"
+                    throw new ToolError("build: exactly one of ops (build), picture (hang one), undo_change (change id to revert)"
                             + " or undo_history (what the server's logging mod recorded)");
                 }
                 if (a.has("undo_change")) {
@@ -295,6 +295,14 @@ public final class Tools {
                     for (String k : List.of("since", "until", "by")) if (h.has(k)) rows.add(k, h.get(k));
                     if (a.has("dimension")) rows.add("dimension", a.get("dimension"));
                     yield call("undo", "history", rows, "wait", a.get("wait"), "override", a.get("override"));
+                }
+                if (a.has("picture")) {
+                    a.only("build picture", "override", "wait");
+                    if (!(a.get("picture") instanceof JsonObject h)) throw new ToolError("build picture: {file, at, facing, wide}");
+                    for (String k : h.keySet()) if (!PICTURE.contains(k)) throw new ToolError("build picture: takes file, at, facing and wide, not " + k);
+                    for (String k : List.of("file", "at", "facing")) if (!h.has(k)) throw new ToolError("build picture: needs file, at and facing");
+                    yield call("picture", "picture", h.get("file"), "at", h.get("at"), "facing", h.get("facing"), "wide", h.get("wide"),
+                            "dimension", a.get("dimension"));
                 }
                 yield call("build", "ops", a.get("ops"), "dimension", a.get("dimension"), "wait", a.get("wait"), "override", a.get("override"));
             }
@@ -520,6 +528,8 @@ public final class Tools {
         if (action.equals("open")) a.need("brief");
         return a.pass("mind." + action, MIND.get(action));
     }
+
+    private static final List<String> PICTURE = List.of("file", "at", "facing", "wide");
 
     /** The {@code file} paths that are levers of their own method, not files of the tree. */
     static final String PACKS = "packs/", ROLES = "rights/roles/", LIFTS = "rights/lifts/", CLIENT = "client/";

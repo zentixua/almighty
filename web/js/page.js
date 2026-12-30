@@ -252,8 +252,6 @@ G.HTMLCanvasElement = class {};
 G.CanvasRenderingContext2D = class {};
 
 // ---- what libraries expect of a browser
-const begun = Date.now();
-G.performance = { now: () => Date.now() - begun };
 G.requestAnimationFrame = (fn) => setTimeout(() => fn(performance.now()), 16);
 G.cancelAnimationFrame = (id) => clearTimeout(id);
 G.queueMicrotask ??= (fn) => { Promise.resolve().then(fn); };

@@ -6,7 +6,7 @@ package slowmod;
  * {@code -Pslow=<how>}.
  */
 public final class SlowMod {
-    public enum How { OFF, OWN_CODE, IN_MIXIN, GARBAGE, FREEZE }
+    public enum How { OFF, OWN_CODE, NAMES_CLIENT, IN_MIXIN, GARBAGE, FREEZE }
 
     public static volatile How how = How.valueOf(System.getProperty("slowmod", "OFF"));
     public static final long NANOS = 12_000_000L;
@@ -20,6 +20,7 @@ public final class SlowMod {
     public static void turn() {
         switch (how) {
             case OWN_CODE -> work(NANOS);
+            case NAMES_CLIENT -> Shown.tick();
             case GARBAGE -> {
                 for (int i = 0; i < 160; i++) kept = new byte[256 << 10];
             }
@@ -28,6 +29,16 @@ public final class SlowMod {
             }
             default -> { }
         }
+    }
+
+    /** Runs on a server too, and one of its methods names a class only a client has: a server cannot list its methods. */
+    private static final class Shown {
+        static void tick() {
+            work(NANOS);
+        }
+
+        @SuppressWarnings("unused")
+        static void draw(net.minecraft.client.Minecraft client) {}
     }
 
     private static void work(long nanos) {

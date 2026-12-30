@@ -1,6 +1,6 @@
 ---
 name: every-client
-description: "What a game master can put on any player's screen with no mod on their client - a HUD, menus with buttons, a text field, a cutscene camera, screen effects, held keys, sounds, animated models, a clickable board - with the exact form for 1.21.1 and 26.x, and what replaces a client program for the players named in \"without\"."
+description: "What a game master can put before any player with no mod on their client - a picture on a wall, a HUD, menus with buttons, a text field, a cutscene camera, screen effects, held keys, sounds, animated models, a clickable board - with the exact form for 1.21.1 and 26.x, and what replaces a client program for the players named in \"without\"."
 ---
 
 <!-- The same text as the file notes/almighty/every_client.md on the server. Generated: scripts/export_skills.py. -->
@@ -18,6 +18,7 @@ A plain client shows all of this by commands, a resource pack (`packs/<name>`, s
 | fly the camera | a display entity as the camera | yes | yes |
 | tint, blur or distort the screen | `/posteffect` | no: `effect` (darkness, nausea, blindness) | from 26.3 |
 | hear keys | movement keys only | while riding | always |
+| show a picture | on a wall, or a map in the hand: "A picture" below | yes | yes |
 | draw in the world | `text_display`, `item_display`, `block_display`, `interaction` | yes | yes |
 | play sounds, stop them | `playsound`, `stopsound`, a pack's `sounds.json` | yes | yes |
 
@@ -25,7 +26,18 @@ Nothing replaces these: a layout of your own, the mouse, other keys, hover, an a
 content changes while it stays open (a dialog is sent again whole and forgets what was typed), and settings, frame rate or mods
 of that player. Say so instead of a poor copy.
 
-## Pictures first
+## A picture
+Give it a name first: `file {action: "write", path: "media/cat.png", text: {"url": "https://..."}}`: the server fetches it, and the answer says what came
+or why not (`{"base64": "..."}` for one you made). Then, for everybody, with nothing to install, accept or load:
+```
+build {picture: {file: "media/cat.png", at: [10, 70, 4], facing: "north", wide: 4}}
+```
+It hangs on that wall as maps, across restarts; the answer shows it as it hangs there. Its `maps` are ids for the hand of somebody far from any wall
+(`item replace entity Alex weapon.offhand with filled_map[map_id=12]`, their item there put back after), its `tag` names the frames
+(`kill @e[tag=picture_12]`), its `change` takes it down. About 128 pixels a block and the maps' own few colours: write words large. One that moves is a page
+(`client_pages`) for those with the client part; on a wall it is one picture a scene. On the screen itself, over the game, only a pack's font (next) or a page does it.
+
+## Pictures of a pack: HUD, menus
 Send the pack, then wait for it: `game/pack` tells `{player, pack, state: loaded|declined|failed}`; a rule on it with
 `{"state": "loaded"}` opens the menu. Without the pack the letters below show as squares: whoever declined gets plain text.
 

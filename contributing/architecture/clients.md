@@ -22,14 +22,19 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
   programs. The one past a limit ends, with the reason in `program.state`; an uncaught error ends a program too, with its own lines.
 - **One run for life.** A run of the engine for each turn leaves about 1.8 KB behind, and 16 MiB were full after 8,700 to
   14,388 turns. So a program is one run that asks for its turns. What crosses between Java and the box is let go as well: an
-  object once 16,384 others were used since, a function once Java's garbage collector took it. The engine has no
-  `FinalizationRegistry`, hence the count.
+  object once 8192 others were used since, a function once Java's garbage collector took it. The engine has neither
+  `FinalizationRegistry` nor `WeakRef`, hence the count: a listener that gets an object with every frame fills it within seconds, so all of them
+  must fit beside the program's own (`BoxTest.theObjectsOfEveryFrameFit`).
+- **Out of memory** the engine has none left for an error either: it throws `null`, or its run just ends. Java sees that the memory is full
+  and says so (`Box.reason`).
 - **The host** (`Programs`): starts, feeds and ends boxes as `program.*` messages say. A `put` replaces what runs under its name,
   whatever its `rev`. All of it ends with the connection, and each part's `close` puts back what it changed. The engine starts at
   joining, off the render thread: cold, it takes up to 2 s.
 - **Windows and keys.** A screen opened during a program's call is that program's (`Box.active`; later work of a call runs in
   `Box.as`). Esc closes it by the key's state, not by the screen's word, and for 2 s the program can open none, unless the
   player presses one of its keys. A program hears only the keys it named, and only while no screen is open.
+  A key that a mapping of the game or a mod has is the player's own (`Keys`, `ClientMc.takes`): the program does not hear it, and its `running` carries a
+  `note` with the mapping and free keys near it, sent again when the player binds keys anew.
 - **The player's say**: `programs.from_servers` in `almighty-client.toml`. Off, the client's `hello` leaves out `program` and
   everything ends. The pause menu lists what runs, each with a Stop (`ProgramsScreen`).
 - **Messages in pieces.** A payload holds 8192 characters; a longer message travels in several (`UiProtocol.pieces`,
@@ -131,7 +136,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   documents or what is held, then runs this step. Every `program.put` has a `rev` of its own, so a late word about an earlier one is not
   taken for this one. A program's message is made once for all its clients, and at most 2M characters of them go out in a tick; the rest
   follow in the next ones (`Clients.tick`). A client gets its programs once in a connection: a repeated `hello` is sent nothing again.
-- **The answer is honest** (`Clients.report`): a write waits up to 8 s for its clients, then says who runs it (`running`), on
+- **The answer is honest** (`Clients.report`): a write waits up to 8 s for its clients, then says who runs it (`running`, with the client's `notes`), on
   whom not and why (`failed`: the client's error, no answer, not online: it starts when they join) and who has no client part
   (`without`), whose player sees nothing of its page and why (`not_shown`: `PageSeen`), whose page is `hidden`, with `held` when it is on no client now. `read` and `list` say the same at any time.
 - **A client is never believed** (`Clients.receive`): an event counts only from a player the program was sent to and while it

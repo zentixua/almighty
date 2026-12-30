@@ -122,7 +122,7 @@ class ToolsTest {
         for (String action : List.of("read", "history", "undo", "purge")) {
             call("file", "{\"action\":\"" + action + "\",\"path\":\"client/shop\"}", "client", "{\"action\":\"" + action + "\",\"name\":\"shop\"}");
         }
-        call("script", "{\"on\":\"Alex\",\"code\":\"return 1\",\"for\":\"Alex\"}", "client.run", "{\"player\":\"Alex\",\"code\":\"return 1\",\"for\":\"Alex\"}");
+        call("script", "{\"on\":\"Alex\",\"code\":\"return 1\",\"wait\":40,\"for\":\"Alex\"}", "client.run", "{\"player\":\"Alex\",\"code\":\"return 1\",\"for\":\"Alex\"}");
         assertTrue(ua.zentix.almighty.policy.Methods.readOnly("client", route("file", "{\"action\":\"read\",\"path\":\"client/shop\"}").params()));
         assertFalse(ua.zentix.almighty.policy.Methods.readOnly("client", route("file", "{\"action\":\"undo\",\"path\":\"client/shop\"}").params()));
         for (String bad : List.of("{\"action\":\"append\",\"path\":\"client/shop\",\"text\":\"x\"}", "{\"action\":\"write\",\"path\":\"client/shop\",\"text\":[1]}",

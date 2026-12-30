@@ -1,5 +1,5 @@
-// The host against a fake bridge and a fake Claude Code: every promise of README.md "How it works" and of contract
-// C5 that code can check (delivery order and ack, the stop sequence, restart redelivery and resume, parking at
+// The host against a fake bridge and a fake Claude Code: every promise of README.md "How it works" and of the host
+// protocol that code can check (delivery order and ack, the stop sequence, restart redelivery and resume, parking at
 // max_live, the hourly budget, the provider's limit, crash recovery, options of a mind's session).
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -142,7 +142,7 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
   assert.deepEqual(o.mcpServers, { almighty: { type: 'http', url: `${bridge.url}/mcp`, headers: { authorization: 'Bearer tok-judge' }, alwaysLoad: true, timeout: 120_000 } },
     'its tools are never looked up again after a compaction');
   assert.deepEqual(o.plugins, [{ type: 'local', path: '/opt/plugin', skipMcpDiscovery: true }]);
-  // No box here: the bridge's toolset only (FINAL §5, fail closed for everyone).
+  // No box here: the bridge's toolset only (fail closed for everyone).
   assert.equal(o.permissionMode, 'dontAsk');
   assert.deepEqual(o.settingSources, []);
   assert.equal(o.strictMcpConfig, true, 'no server but the bridge, the user\'s claude.ai connectors included');
@@ -461,7 +461,7 @@ test('every mind a provider limit holds is told its end, not only the one refuse
   await stopAll();
 });
 
-test('busy (P1): a turn, a live task, and a task just ended keep the mind busy; it is idle only after all have passed', async () => {
+test('busy: a turn, a live task, and a task just ended keep the mind busy; it is idle only after all have passed', async () => {
   const settle = timing.restMs;
   timing.restMs = 150;
   try {
@@ -688,7 +688,7 @@ test('a turn that fails at the provider acks nothing; after a pause a bare retry
   bridge.push(line('alex', 'd1', 'hi'));
   await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
   const q = claude.last('alex');
-  // Game 08.12: Claude Code keeps a refused turn's message in the session; each retry that re-sent it added a copy.
+  // Claude Code keeps a refused turn's message in the session; each retry that re-sent it added a copy.
   for (let i = 1; i <= 3; i++) {
     q.apiError();
     await waitFor(() => q.seen.length === 1 + i, `retry ${i}`, 8000);
@@ -1155,7 +1155,7 @@ test('the control socket replaces only an old socket and refuses a path Linux wo
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-// ---- boxes (FINAL §3, §5) -----------------------------------------------------------------------------------------
+// ---- boxes ----------------------------------------------------------------------------------------------------------
 
 /** A box that is not one: records what the host asked of it (the real one is covered in box.test.ts). */
 function fakeBoxes() {
@@ -1199,7 +1199,7 @@ test('with a box: workspace gives the full toolset inside it, the relay as its d
   for (const t of ['ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'Artifact', 'SendUserFile', 'AskUserQuestion'])
     assert.ok(full.disallowedTools!.includes(t), `${t} denied`);
   assert.equal(typeof full.spawnClaudeCodeProcess, 'function', 'Claude Code starts inside the box');
-  const s = starts.find(b => b.mind === 'full')!;
+  const s = starts.find(b => path.basename(b.dirs.root).startsWith('full.'))!;
   assert.deepEqual(s.web, { open: true, domains: [] });
   assert.deepEqual(full.mcpServers, { almighty: { type: 'http', url: `http://127.0.0.1:${s.relayPort}/mcp`, headers: { authorization: `Bearer ${s.relayKey}` }, alwaysLoad: true, timeout: 120_000 } },
     'the box holds only its relay\'s key, never the mind\'s token');
@@ -1209,11 +1209,11 @@ test('with a box: workspace gives the full toolset inside it, the relay as its d
   assert.match((full.systemPrompt as { append: string }).append, /full toolset in a box of your own/);
   assert.match((full.systemPrompt as { append: string }).append, /authorization: Bearer \$ALMIGHTY_TOKEN/, 'the shell call sends the box\'s stand-in, which the relay requires');
   assert.match((full.systemPrompt as { append: string }).append, /\$ALMIGHTY_URL\/mcp".*"method":"tools\/call"/, 'the shell speaks the tools\' own names and arguments, never raw /rpc methods');
-  assert.ok(full.cwd!.endsWith(path.join('minds', 'full', 'work')));
+  assert.equal(full.cwd, s.dirs.work);
   const quiet = claude.last('quiet').options;
   assert.deepEqual(quiet.tools, { type: 'preset', preset: 'claude_code' });
   assert.ok(quiet.disallowedTools!.includes('WebFetch') && quiet.disallowedTools!.includes('WebSearch'), 'no web without web');
-  assert.deepEqual(starts.find(b => b.mind === 'quiet')!.web, { open: false, domains: [] });
+  assert.deepEqual(starts.find(b => path.basename(b.dirs.root).startsWith('quiet.'))!.web, { open: false, domains: [] });
   // web without workspace: boxed, but the bridge's toolset and web search only.
   const guest = claude.last('guest').options;
   assert.deepEqual(guest.tools, ['Agent', 'TaskStop', 'SendMessage', 'Skill', 'WebSearch']);
@@ -1225,21 +1225,21 @@ test('with a box: workspace gives the full toolset inside it, the relay as its d
 
 test('over the disk cap the box stops once and the mind is told once; only growth stops it again', async () => {
   const { boxes } = fakeBoxes();
-  const { bridge, claude, host, dir, stopAll } = await setup({ boxes, cfg: { workspace: { ...defaults().workspace, disk_mb: 1 } },
+  const { bridge, claude, host, store, stopAll } = await setup({ boxes, cfg: { workspace: { ...defaults().workspace, disk_mb: 1 } },
     minds: [info('full', { powers: ['workspace'] })] });
   const watch = () => (host as unknown as { watchDisk(): void }).watchDisk();
   const notices = () => claude.of('full').flatMap(q => q.seen).filter(s => s.text.includes('over its cap')).length;
   const stops = () => bridge.of('host.limit').filter(l => l.reason === 'workspace' && l.detail).length;
   bridge.push(line('full', 'd1', 'hi'));
   await waitFor(() => bridge.of('host.ack').length === 1, 'first turn');
-  const big = path.join(dir, 'minds', 'full', 'work', 'big');
+  const big = path.join(store.dirs('full').work, 'big');
   fs.writeFileSync(big, Buffer.alloc(2 << 20, 1));
   watch();
   await waitFor(() => notices() === 1 && stops() === 1, 'stopped and told');
   await waitFor(() => claude.last('full') && !claude.last('full').turn, 'the notice turn ended');
   // Claude Code's own transcript grows with every turn: that is not the mind filling its folder.
-  fs.mkdirSync(path.join(dir, 'minds', 'full', 'claude'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'minds', 'full', 'claude', 'transcript.jsonl'), Buffer.alloc(200 << 10, 1));
+  fs.mkdirSync(store.dirs('full').claude, { recursive: true });
+  fs.writeFileSync(path.join(store.dirs('full').claude, 'transcript.jsonl'), Buffer.alloc(200 << 10, 1));
   watch();
   await new Promise(r => setTimeout(r, 100));
   assert.equal(notices(), 1, 'stopping again frees nothing: no second notice, no paid turn per minute');
@@ -1277,7 +1277,7 @@ test('no box: fail closed for everyone, told once; isolation none gives the full
 
 test('new powers restart the mind once idle in its new shape; egress is reported; closing removes the workspace', async () => {
   const { boxes, starts } = fakeBoxes();
-  const { bridge, claude, dir, stopAll } = await setup({ boxes, minds: [info('alex', { powers: ['workspace', 'web'] })] });
+  const { bridge, claude, dir, store, stopAll } = await setup({ boxes, minds: [info('alex', { powers: ['workspace', 'web'] })] });
   bridge.push(line('alex', 'd1', 'hi'));
   await waitFor(() => bridge.of('host.ack').length === 1, 'first turn');
   const eg = (host: string, allowed: boolean): Egress => ({ host, port: 443, allowed });
@@ -1290,7 +1290,7 @@ test('new powers restart the mind once idle in its new shape; egress is reported
   await waitFor(() => bridge.of('host.report').some(r => r.egress), 'egress report');
   assert.deepEqual(bridge.of('host.report').find(r => r.egress).egress,
     [{ host: 'pypi.org', allowed: 2, denied: 0 }, { host: '10.0.0.5', allowed: 0, denied: 1 }]);
-  const root = path.join(dir, 'minds', 'alex');
+  const { root } = store.dirs('alex');
   fs.writeFileSync(path.join(root, 'work', 'x.txt'), 'x');
   fs.mkdirSync(path.join(root, 'claude', 'projects', 'w'), { recursive: true });
   fs.writeFileSync(path.join(root, 'claude', 'projects', 'w', 's1.jsonl'), 'said');
@@ -1300,7 +1300,7 @@ test('new powers restart the mind once idle in its new shape; egress is reported
   fs.chmodSync(path.join(root, 'claude', 'projects'), 0o500);
   bridge.push({ kind: 'close', mind: 'alex' });
   await waitFor(() => fs.readdirSync(path.join(dir, 'minds')).length === 0, 'workspace removed', 6000);
-  // What the mind thought outlives it (game 29.12: the first world's transcripts were gone when they were needed).
+  // What the mind thought outlives it after a change of the world too.
   const kept = fs.readdirSync(path.join(dir, 'transcripts'));
   assert.equal(kept.length, 1);
   assert.match(kept[0], /^alex-20/);
@@ -1309,14 +1309,14 @@ test('new powers restart the mind once idle in its new shape; egress is reported
 });
 
 test('a mind opened under the name of a closed one gets a folder of its own, however the earlier one closed', async () => {
-  const work = (dir: string) => path.join(dir, 'minds', 'alex', 'work');
   const spoke = async (s: Awaited<ReturnType<typeof setup>>, id: string) => {
     s.bridge.push(line('alex', id, 'hi'));
     await waitFor(() => s.bridge.of('host.ack').some(x => x.delivery === id), id);
   };
-  const leave = (dir: string, whose: string) => {
-    fs.writeFileSync(path.join(work(dir), whose), whose);
-    const said = path.join(dir, 'minds', 'alex', 'claude', 'projects', 'w');
+  const leave = (s: Awaited<ReturnType<typeof setup>>, whose: string) => {
+    const { work, claude } = s.store.dirs('alex');
+    fs.writeFileSync(path.join(work, whose), whose);
+    const said = path.join(claude, 'projects', 'w');
     fs.mkdirSync(said, { recursive: true });
     fs.writeFileSync(path.join(said, whose), whose);
   };
@@ -1325,55 +1325,57 @@ test('a mind opened under the name of a closed one gets a folder of its own, how
   const first = await setup({ boxes, minds: [info('alex', { opened: 1, powers })] });
   const { bridge, dir } = first;
   await spoke(first, 'd1');
-  leave(dir, 'one');
+  leave(first, 'one');
+  const box = first.store.dirs('alex').root;   // what a box that is still starting looks for (#898)
 
   // Closed and opened again at once.
   bridge.push({ kind: 'close', mind: 'alex' }, { kind: 'open', ...info('alex', { opened: 2, powers }) });
   await spoke(first, 'd2');
-  assert.deepEqual(fs.readdirSync(work(dir)), []);
-  leave(dir, 'two');
+  assert.deepEqual(fs.readdirSync(first.store.dirs('alex').work), []);
+  leave(first, 'two');
+  assert.notEqual(first.store.dirs('alex').root, box);
 
   // Another world while the host runs: it hears of the new mind from the list, never of a close.
   bridge.minds = [info('alex', { opened: 3, powers })];
   await bridge.gap();
   await spoke(first, 'd3');
-  assert.deepEqual(fs.readdirSync(work(dir)), []);
-  leave(dir, 'three');
+  assert.deepEqual(fs.readdirSync(first.store.dirs('alex').work), []);
+  leave(first, 'three');
 
   // Another world while the host is away.
   bridge.minds = [info('alex', { opened: 4, powers })];
   await first.halt();
   const second = await setup({ boxes, bridge, dir });
   await spoke(second, 'd4');
-  assert.deepEqual(fs.readdirSync(work(dir)), []);
-  leave(dir, 'four');
+  assert.deepEqual(fs.readdirSync(second.store.dirs('alex').work), []);
+  leave(second, 'four');
 
   // The same mind keeps its folder over a restart.
   await second.halt();
   const third = await setup({ boxes, bridge, dir });
   await spoke(third, 'd5');
-  assert.deepEqual(fs.readdirSync(work(dir)), ['four']);
+  assert.deepEqual(fs.readdirSync(third.store.dirs('alex').work), ['four']);
 
-  // The folders set aside go, those a host left behind too, and each mind's transcripts are kept on their own.
-  await waitFor(() => fs.readdirSync(path.join(dir, 'minds')).length === 1, 'set aside and removed', 6000);
+  // The closed minds' folders go, those a host left behind too, and each mind's transcripts are kept on their own.
+  await waitFor(() => fs.readdirSync(path.join(dir, 'minds')).length === 1, 'removed', 6000);
   const kept = fs.readdirSync(path.join(dir, 'transcripts')).map(t => fs.readdirSync(path.join(dir, 'transcripts', t, 'w')).join());
   assert.deepEqual(kept.sort(), ['one', 'three', 'two']);
   await third.stopAll();
 });
 
-test('a folder set aside waits for its box to end, also when the minds are read again meanwhile', { skip: !fs.existsSync('/proc/self') }, async () => {
+test('a closed mind\'s folder waits for its box to end, also when the minds are read again meanwhile', { skip: !fs.existsSync('/proc/self') }, async () => {
   const { boxes } = fakeBoxes();
-  const { bridge, dir, stopAll } = await setup({ boxes, minds: [info('alex', { opened: 1, powers: ['workspace'] })] });
+  const { bridge, dir, store, stopAll } = await setup({ boxes, minds: [info('alex', { opened: 1, powers: ['workspace'] })] });
   bridge.push(line('alex', 'd1', 'hi'));
   await waitFor(() => bridge.of('host.ack').length === 1, 'first turn');
   const minds = path.join(dir, 'minds');
+  const root = fs.realpathSync(store.dirs('alex').root);
   // Told as a box's runner is: by its script and its spec file.
-  const runner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', RUNNER, path.join(fs.realpathSync(minds), 'alex', 'box.json')]);
+  const runner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', RUNNER, path.join(root, 'box.json')]);
   try {
-    await waitFor(() => boxProcesses(path.join(minds, 'alex')).length > 0, 'the box runs');
+    await waitFor(() => boxProcesses(root).length > 0, 'the box runs');
     bridge.minds = [];
     await bridge.gap();   // another world: closed there
-    await waitFor(() => fs.readdirSync(minds)[0]?.startsWith('alex.'), 'set aside', 5000);
     await bridge.gap();   // and the list read once more
     await new Promise(r => setTimeout(r, 1500));
     assert.equal(fs.readdirSync(minds).length, 1, 'its box still runs');
@@ -1434,7 +1436,7 @@ test('a mind without a power is told who can give it (the mod\'s allow), so its 
   await stopAll();
 });
 
-test('each subagent\'s bridge calls act in a scope of its own; stopping the subagent stops that scope (game 07.12)', async () => {
+test('each subagent\'s bridge calls act in a scope of its own; stopping the subagent stops that scope', async () => {
   // The SDK's hooks are driven by hand: the fake Claude Code cannot prove that Claude Code applies updatedInput to an
   // MCP tool call (that needs a real CLI and a model; not run in CI).
   const { bridge, claude, stopAll } = await setup({ minds: [info('judge')] });

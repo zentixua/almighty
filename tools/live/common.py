@@ -426,7 +426,7 @@ def collect(run_dir, state_dir, t_start, bots, rpc):
         json.dump(rpc.call("minds", {}), open(os.path.join(run_dir, "minds.json"), "w"), ensure_ascii=False, indent=1)
     except RuntimeError as e:
         write_jsonl(os.path.join(run_dir, "steps.jsonl"), {"type": "error", "t": now_ms(), "err": str(e)[:300]})
-    # A boxed mind keeps its transcripts in its own config folder (minds/<mind>/claude); an unboxed one in the host
+    # A boxed mind keeps its transcripts in its own config folder (minds/<mind>.<id>/claude); an unboxed one in the host
     # user's, keyed by its working directory.
     minds_dir = os.path.join(os.path.realpath(state_dir), "minds")
     projects = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR", os.path.expanduser("~/.claude")), "projects")

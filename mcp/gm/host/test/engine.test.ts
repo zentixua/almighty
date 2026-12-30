@@ -9,7 +9,7 @@ import { query, type Options, type SpawnedProcess } from '@anthropic-ai/claude-a
 import { Bridge } from '../src/bridge.js';
 import { askClaudeCode, mindSettings, readable } from '../src/claude-code.js';
 import { defaults, type Config } from '../src/config.js';
-import { boxEnv, prepareDirs } from '../src/box.js';
+import { boxEnv } from '../src/box.js';
 import { Host, type Boxes } from '../src/host.js';
 import type { QueryFn } from '../src/mind.js';
 import type { Delivery } from '../src/protocol.js';
@@ -280,7 +280,7 @@ test('a new model, effort and token reach the running session', async () => {
 const unwalled = (env: NodeJS.ProcessEnv) => (model: FakeModel): Boxes => ({
   ok: true, auth: modelAuth({ ...env, ANTHROPIC_BASE_URL: model.url }),
   spawner: b => o => spawn(o.command, o.args, { cwd: o.cwd, signal: o.signal, stdio: ['pipe', 'pipe', 'pipe'],
-    env: boxEnv(prepareDirs(b.cfg.state_dir, b.mind), b.relayPort, b.relayKey, b.credential, o.env) }) as unknown as SpawnedProcess,
+    env: boxEnv(b.dirs, b.relayPort, b.relayKey, b.credential, o.env) }) as unknown as SpawnedProcess,
 });
 
 test('the owner\'s chain of stand-ins is the one used, in its order, boxed or not; the mind\'s own model in it is passed over', async () => {

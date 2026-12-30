@@ -73,7 +73,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   mod then tells the person the mind did not answer). A delivery handed over twice (a redelivery while the mind still
   holds it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit,
   overload) acks nothing: Claude Code keeps what it read, so after a pause one short host note starts the turn again
-  and that note's turn takes the delivery (handing it over again added a copy per retry, game 08.12). A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
+  and that note's turn takes the delivery (handing it over again added a copy per retry). A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
   or comes back from the mod after a restart.
 - **Stop.** A `stop` item comes after the mod has fenced the mind's scopes and turned their work off. The host
   interrupts the running turn, calls `stopTask` for every live background task (a task stopped this way does not
@@ -113,7 +113,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   (`api_retry`). A refused account (sign-in, key, billing) is told at the first refusal too, as `host.limit failed` with
   what the owner checks. The budget's hold is told with its free time the same way.
 - **What a mind may use.** Its shape follows its powers (`powers` in `open` and `set`, computed by the mod like
-  every right) and this machine (FINAL §5):
+  every right) and this machine:
 
   | This machine | Mind holds | Gets |
   |---|---|---|
@@ -169,7 +169,7 @@ network namespace, same user, no root), started through the Agent SDK's `spawnCl
 `box-run.ts`). Every tool, subagent, hook, MCP client and shell command runs inside, as the Claude Code docs ask for
 unattended runs.
 
-- **Inside:** the mind's folder `state_dir/minds/<mind>/` holds `work` (its workspace and working directory), `home`,
+- **Inside:** the mind's folder `state_dir/minds/<mind>.<id>/` holds `work` (its workspace and working directory), `home`,
   `claude` (its own `CLAUDE_CONFIG_DIR`: its transcripts are its own) and `tmp`: the only writable paths. A box reads
   only what it is given: of `/` only the program roots (`/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/nix`,
   `/gnu`; the kernel's `/proc`, `/dev`, `/sys`), read-only; every other top-level folder (`/srv`, `/opt`, `/mnt`, `/media`, `/var`, `/run`, `/home`,
@@ -282,7 +282,7 @@ repository Dependabot proposes the same bumps daily, and the SDK's patch bumps m
 
 ## State
 
-`state_dir/host-state.json`, `state_dir/host.jsonl` and `state_dir/minds/<name>/`:
+`state_dir/host-state.json`, `state_dir/host.jsonl` and `state_dir/minds/<name>.<id>/`:
 [Files](https://github.com/zentixua/almighty/blob/main/docs/reference/files.md#the-gm-host). Keep it on a local disk.
 
 ## Tests

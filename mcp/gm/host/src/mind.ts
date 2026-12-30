@@ -1,11 +1,10 @@
 // A mind: one stock Claude Code session (Agent SDK `query()` with streaming input) per mind the mod opened. The mind
 // knows nothing of routing: the host hands it SDK user messages in the order the mod delivered them, and it reports
 // back what Claude Code says (session id, live background tasks, each turn's result and the messages it consumed).
-import fs from 'node:fs';
 import type {
   McpHttpServerConfig, Options, Query, SDKAssistantMessageError, SDKMessage, SDKResultMessage, SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
-import { mindDirs } from './box-spec.js';
+import { prepareDirs } from './box.js';
 import { mindSettings, ownEnv } from './claude-code.js';
 import { modelOption, type Config } from './config.js';
 import type { Msg } from './envelope.js';
@@ -120,7 +119,7 @@ const TODO_TOOLS = ['TaskCreate', 'TaskGet', 'TaskUpdate', 'TaskList', 'TodoWrit
 /** What a mind without the full toolset must not get, in the session or a subagent. */
 const HOST_TOOLS = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'Monitor', 'PowerShell', 'WebFetch'];
 const WEB_TOOLS = ['WebFetch', 'WebSearch'];
-/** How a mind runs (FINAL §5): in its box or not, with Claude Code's full toolset or the bridge's, with the web or not. */
+/** How a mind runs : in its box or not, with Claude Code's full toolset or the bridge's, with the web or not. */
 export interface Shape {
   boxed: boolean;
   full: boolean;
@@ -275,7 +274,7 @@ export class Mind {
   private resting?: ReturnType<typeof setTimeout>;
   private wasBusy = false;
 
-  /** Each subagent's bridge calls in a scope of its own, stopped with it (game 07.12). */
+  /** Each subagent's bridge calls in a scope of its own, stopped with it. */
   private readonly subscopes: Subscopes;
 
   constructor(public info: MindInfo, private cfg: Config, private store: Store, private queryFn: QueryFn,
@@ -290,7 +289,7 @@ export class Mind {
   get name() { return this.info.name; }
   get tasks(): Task[] { return this.store.mind(this.name).tasks; }
   get sessionId(): string | undefined { return this.info.session_id || this.store.mind(this.name).session_id || undefined; }
-  /** Whether the mind's work goes on (P1: the mod keeps acting for whom the work carries until the host says it is not):
+  /** Whether the mind's work goes on (the mod keeps acting for whom the work carries until the host says it is not):
    * a turn runs or a background task lives, or the rest after them has not lasted yet. */
   get busy() { return this.working || this.resting !== undefined; }
   /** A turn runs, a background task lives, or the session says it works. */
@@ -377,8 +376,7 @@ export class Mind {
     this.compacting = false;
     this.shape = shape;
     this.base = base;
-    const d = mindDirs(this.store.dir, this.name);
-    for (const p of [d.root, d.work, d.home, d.claude, d.tmp]) fs.mkdirSync(p, { recursive: true, mode: 0o700 });
+    const d = prepareDirs(this.store.dirs(this.name));
     const resume = this.sessionId;
     const st = this.store.mind(this.name);
     if (!resume) st.cost_total = 0;
@@ -515,18 +513,22 @@ export class Mind {
     this.ended(this.gen, error);
   }
 
+  /** What Claude Code was given but never answered goes first when the process is back. */
+  private takeBack() {
+    const unanswered = [...this.outstanding.values()];
+    this.outstanding.clear();
+    this.input = [];
+    for (const p of unanswered) { p.sent = false; p.resumedBy = undefined; }
+    this.backlog.unshift(...unanswered);
+  }
+
   private ended(gen: number, error: string | undefined) {
     if (gen !== this.gen) return;
     this.gen++;
     this.state = 'down';
     this.query = undefined;
     this.wake?.();
-    // What Claude Code was given but never answered goes first when the process is back.
-    const unanswered = [...this.outstanding.values()];
-    this.outstanding.clear();
-    this.input = [];
-    for (const p of unanswered) { p.sent = false; p.resumedBy = undefined; }
-    this.backlog.unshift(...unanswered);
+    this.takeBack();
     this.forgetTurn();
     if (!this.closed) this.events.ended(this, error);
     // Its tasks ended with it (the host moved them to the lost list).
@@ -755,11 +757,7 @@ export class Mind {
   kill() {
     if (this.state === 'down') return;
     this.store.ev('mind_kill', { mind: this.name });
-    const unanswered = [...this.outstanding.values()];
-    this.outstanding.clear();
-    this.input = [];
-    for (const p of unanswered) { p.sent = false; p.resumedBy = undefined; }
-    this.backlog.unshift(...unanswered);
+    this.takeBack();
     this.store.mind(this.name).tasks = [];
     this.store.save();
     this.stopProcess();

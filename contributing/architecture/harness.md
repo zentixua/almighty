@@ -15,7 +15,7 @@ line on its own tools appended (not recorded, so a new brief or base applies at 
 auto memory off. **Boxes (issue #618):** each mind's whole Claude Code runs in a box of its own
 (`box.ts`, `box-run.ts`, `box-spec.ts`): Anthropic's sandbox runtime (bubblewrap: own mount, PID and network
 namespace, same uid, no root) as a library in one runner process per mind, started through the SDK's
-`spawnClaudeCodeProcess` in its own process group (ending the mind ends the box). Writable: `minds/<m>/{work,home,
+`spawnClaudeCodeProcess` in its own process group (ending the mind ends the box). Writable: `minds/<m>.<id>/{work,home,
 claude,tmp}` (`work` is the cwd, `claude` its `CLAUDE_CONFIG_DIR`); unreadable (`boxDenyRead`, the same list the
 probe's canary checks): `/` itself (`CLOSED_ROOT`: a box reads only what it is given, VISION Limits; game 07.12b:
 workers listed other servers' uploads under `/srv`. The runtime expands a `/` deny into the root's children at each box

@@ -27,6 +27,8 @@ import net.minecraft.world.level.block.entity.SignBlockEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.client.ClientMc;
+import ua.zentix.almighty.client.page.Pages;
+import ua.zentix.almighty.client.program.MediaFiles;
 import ua.zentix.almighty.client.program.Programs;
 import ua.zentix.almighty.ui.UiProtocol;
 
@@ -76,7 +78,7 @@ public final class ClientTests {
     private static String note;
     private static String waiting;
     private static long since;
-    private static int passed, skipped;
+    private static int passed, skipped, asks;
     /** Waits until the client says that it closed a page's window. */
     private static final String CLOSED = "a window that shows nothing closed";
     private static boolean started, done, closed;
@@ -123,12 +125,17 @@ public final class ClientTests {
         knocks.setDaemon(true);
         knocks.start();
         Programs.init(ClientTests::heard);
+        MediaFiles.init(ClientTests::serve, mc::isSameThread, () -> mc.execute(Pages::mediaChanged));
         mc.options.save(); // whole once, as the game writes it
         files = files(mc.gameDirectory.toPath());
 
         Path settings = mc.gameDirectory.toPath().resolve("options.txt");
         String own = Files.readString(settings);
-        for (String name : List.of("values", "game", "events", "settings", "screens")) STEPS.add(() -> once(name, ""));
+        for (String name : List.of("values", "game", "events", "settings", "screens", "media")) STEPS.add(() -> once(name, ""));
+        STEPS.add(() -> {
+            if (asks == 2) passed++;
+            else fail("media", asks + " questions for two files");
+        });
         // What a program changed is back after it: one looks before, one changes and is stopped, one looks after.
         STEPS.add(() -> once("undo_before", ""));
         STEPS.add(() -> keep("undo", read("undo")));
@@ -415,6 +422,26 @@ public final class ClientTests {
             case UiProtocol.PROGRAM_EVENT -> LOG.info("{}: {}", m.get("name").getAsString(), m.get("event"));
             default -> { }
         }
+    }
+
+    /** The server's files under media/, as these tests have them. */
+    private static void serve(String text) {
+        JsonObject o = JsonParser.parseString(text).getAsJsonObject();
+        String path = o.get("path").getAsString();
+        o.remove("type");
+        String file = switch (path) {
+            case "media/dot.png" -> "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+            case "media/t.json" -> "eyJuIjpbMSwyXX0=";
+            default -> null;
+        };
+        if (file == null) o.addProperty("error", "there is none");
+        else {
+            asks++;
+            o.addProperty("sha", path);
+            o.addProperty("size", java.util.Base64.getDecoder().decode(file).length);
+            o.addProperty("data", file);
+        }
+        Minecraft.getInstance().execute(() -> MediaFiles.receive(new UiProtocol.Message(UiProtocol.MEDIA_PART, o)));
     }
 
     private static void verdict(String name, JsonObject v) {

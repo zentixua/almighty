@@ -98,6 +98,31 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   refused, and from outside the game's folder and a port nobody may knock on. An attack is a line `refused('name', () => ...)`.
 
 
+## Pictures and data by name (`media/`)
+
+- **A file of the tree whose bytes lie apart** (`documents/Media`): the text of `media/<name>` is one line of JSON with the kind, pixels,
+  bytes, address and SHA-256; the bytes are `<world>/almighty/media/<sha256>`, immutable, as a resource pack's are. So listing, readers,
+  history, both undos, `base`, purge and export are `FileTree`'s, and no read brings bytes to a model. Bytes that no text names, a kept
+  version's included, go with a purge and when the 512 MB are used up (`Media.sweep`). They are the world's, as programs and packs are.
+- **`{url}`** is read by the server through `web/Fetch`, up to four redirects, each address checked as the first, for whoever holds
+  `almighty.web`; never on the server thread. `file` and `pack` are served from the pool of waits for it. A name that says picture over
+  bytes that are none is refused: an address often answers with a web page. The kind is read by hand (`Picture`): no graphics library on a server.
+- **On its way** (`clients/MediaParts`, `client/program/MediaFiles`): the client asks for a file part by part (`media.get`, 256 KB each), the next once it has
+  the last, so the server keeps nothing of a transfer and a slow line has one part ahead. Eight parts a tick for all
+  clients (a question for a hash alone carries no bytes and does not count), 16 MB at once and 2 MB a second for one; a client that runs no program gets none.
+- **A file with readers** goes to a client only if the player and the maker of every program and one-time run on it now may each read it
+  (`Clients.listeners`, `FileTree.serves`): any of those programs could tell its maker. The client drops such a file whenever a program starts and asks anew
+  (`MediaFiles.joined`). A page already open goes on showing its picture. Who would not get a file is told only that some file changed.
+- **Never in the tick**: a write or a read of bytes on the server thread (a rule's `then`, `gm.sync`) is refused with the working way named; a rule changes a program's `data`.
+  The client keeps 64 MB by hash, in memory, until the connection ends.
+- **Another version**: after a write, an undo or a purge the server says `media.changed`; the client asks with the hash it has, fetches what is new,
+  then gives the name another address (`Loader.resolve`: `media/a.png#1`), so the engine sees another picture and the old one stays until then.
+  A program that has read one hears nothing: write its `data` too.
+- **Reading**: a page by `src` and `url()`, on the engine's worker, which waits; a canvas gets one only once it is there. A program by the part `media`
+  (`text`, `json`, `bytes`, 2 MB: its memory is 16). A pack by `{file: "media/<name>"}` in its `files`.
+- Tests: `MediaTest`, `MediaFilesTest`, `FetchTest`, `PageLoaderTest`, `BoxTest.readsTheServersFiles`, GameTest
+  `aFileByNameReachesAClientThatRunsAProgram`, `aWebAddressNeedsTheWebRight`, `client_tests/media.js` on a real client.
+
 ## The server's side
 
 - **A program is a document of the world** (`clients/Program`): `<world>/almighty/client/<name>.json` holds whose clients
@@ -207,7 +232,7 @@ newest version when it changes.
   Files that say "Written for Almighty" are ours. After `web/js/`: `npm ci && npm run build` there, and commit the bundle.
 - **`BoxPart.scripts`**: the libraries are compiled to QuickJS bytecode once a session, as the player joins, and run before the
   program: bytecode cannot be run from inside one. A program that names none of a page's words does not load them.
-- **What a page cannot do**: `web/loader/Loader` is its only way to bytes, and knows resource packs and `data:` alone (fonts:
+- **What a page cannot do**: `web/loader/Loader` is its only way to bytes, and knows resource packs, `data:` and the server's `media/` alone (fonts:
   packs alone, as native code reads them). The engine's network, file dialogs, sound, links, frames and scripts are not in the
   copy; the script stops if a file still names one. Only the methods listed in `PageTree` can be called on an element.
 - **What a page may cost**: `LayoutClock` counts its layout, its changes (each step of a canvas by itself) and its questions on the

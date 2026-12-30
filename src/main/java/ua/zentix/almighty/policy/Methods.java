@@ -114,15 +114,15 @@ public final class Methods {
         row("bot.remove", Node.BOTS, Trait.CLEANS);
         // The game masters' files and the owner's tables (those keep their own rows and friction, under policy); each file's
         // readers and writers decide the rest. Files are the game masters' notebook, not an act for the player; a grant
-        // through the owner's tables has its own receipt (Decisions.grantReceipt).
+        // through the owner's tables has its own receipt (Decisions.grantReceipt). It waits for a web address (Media), as a pack's files do.
         row("file", (a, isBot) -> table(a) ? Node.POLICY : FILE_WRITES.contains(a.string("action", "list")) ? Node.FILES_WRITE : Node.KNOWLEDGE,
-                p -> !FILE_WRITES.contains(action(p, "list")), Trait.NO_RECEIPT);
+                p -> !FILE_WRITES.contains(action(p, "list")), Trait.NO_RECEIPT, Trait.WAITS);
         row("role", Node.POLICY);
         row("grant", Node.POLICY);
         // Listing packs is a look (reading one's files is for whoever may write them); a required pack, whose refusal
         // disconnects, is a right of its own, the owner's by default.
         row("pack", (a, isBot) -> "list".equals(a.string("action", null)) ? Node.OBSERVE_WORLD
-                : flag(a.raw(), "required") ? Node.PACKS_REQUIRED : Node.PACKS, p -> Set.of("list", "read").contains(action(p, "")));
+                : flag(a.raw(), "required") ? Node.PACKS_REQUIRED : Node.PACKS, p -> Set.of("list", "read").contains(action(p, "")), Trait.WAITS);
         // Whose client it is: one's own is CLIENT_SELF (MethodNodes.selfScoped). A write that names nobody keeps the program's
         // players, which only the method knows: it asks again (Clients.allowed).
         row("client", (a, isBot) -> switch (a.string("action", "list")) {

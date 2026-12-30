@@ -30,7 +30,7 @@ public final class Allowance {
     }
 
     /** Whether something of a size not known yet may begin: while anything is left, and it may overdraw; else it counts as one dropped. */
-    boolean begin(double amount) {
+    public boolean begin(double amount) {
         refill();
         if (left <= 0) {
             dropped++;
@@ -41,7 +41,7 @@ public final class Allowance {
     }
 
     /** More of what began. */
-    void charge(double amount) {
+    public void charge(double amount) {
         left = Math.max(-burst, left - amount);
     }
 

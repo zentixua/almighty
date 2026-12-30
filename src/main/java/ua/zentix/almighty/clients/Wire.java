@@ -37,6 +37,13 @@ final class Wire {
         return UiProtocol.emit(UiProtocol.PROGRAM_RUN, o);
     }
 
+    /** {@code path} null: any file under {@code media/}. */
+    static String mediaChanged(String path) {
+        JsonObject o = new JsonObject();
+        if (path != null) o.addProperty("path", path);
+        return UiProtocol.emit(UiProtocol.MEDIA_CHANGED, o);
+    }
+
     private static JsonObject named(String name) {
         JsonObject o = new JsonObject();
         o.addProperty("name", name);

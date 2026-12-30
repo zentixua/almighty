@@ -14,6 +14,9 @@ answer lists them in `without`, and you reach them with `say`, dialogs, boss bar
   `without`, and `held` when it is on nobody's client now (its scope is paused, or a right is gone).
 - **Change what it shows:** write `data` alone. It is merged in (`null` takes a field out) and the program hears `on('data', fn)`; nothing
   restarts. Sending `code` starts it anew and keeps the data unless you send that too.
+- **Pictures and large data by name:** `file {action: "write", path: "media/map.png", text: {url: "https://..."}}`: the server reads
+  the address and says what came (`{base64: "..."}` or a text works too; 8 MB). A page shows it as `media/map.png`; a program reads
+  `await media.text("media/level.json")`, `media.json(...)` or `media.bytes(...)` (2 MB). Write it again and pages show the new one, no code sent.
 - **Ask once:** `script {on: "Alex", code: "return ..."}` answers `{value}` or `{error}`. Look before you change something.
 - **End it:** an empty text. What it changed on the client goes back. `scope stop` and the player's `/gm stop` end it too.
 - Your own request's player needs no more than being a member; other players' clients need an admin (`almighty.client`).

@@ -3,7 +3,7 @@ name: compose-a-mode
 description: "Composing any game mode (a build battle, a raid, a vote, a quest, a secret role) from Almighty's six mechanisms - the six questions, and two worked examples with real tool calls - a build battle with a judge mind, and a raid saved as a skill and run again."
 ---
 
-<!-- Generated from src/main/resources/data/almighty/almighty/notes/compose_a_mode.md by scripts/export_skills.py; edit the note, not this file. -->
+<!-- The same text as the file notes/almighty/compose_a_mode.md on the server. Generated: scripts/export_skills.py. -->
 
 # Composing a mode
 

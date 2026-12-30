@@ -3,7 +3,7 @@ name: setup
 description: "Setting up a server by conversation - while status or events say setup is not done, ask the owner once for two sentences, then propose a profile and write the house norms. Also single-player and LAN."
 ---
 
-<!-- Generated from src/main/resources/data/almighty/almighty/notes/setup.md by scripts/export_skills.py; edit the note, not this file. -->
+<!-- The same text as the file notes/almighty/setup.md on the server. Generated: scripts/export_skills.py. -->
 
 # Setup by conversation
 

@@ -276,6 +276,11 @@ public final class NeoForgePlatform implements Platform {
     }
 
     @Override
+    public boolean containerClick(ServerPlayer player, net.minecraft.core.BlockPos pos, net.minecraft.world.inventory.Slot slot, ua.zentix.almighty.platform.Mc.ContainerClick click) {
+        return net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new ContainerClickEvent(player, pos, slot, click)).isCanceled();
+    }
+
+    @Override
     public Boolean permission(UUID player, ServerPlayer online, Node node) {
         PermissionNode<Boolean> pn = nodes.get(node);
         try {

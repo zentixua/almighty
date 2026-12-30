@@ -42,19 +42,16 @@ This takes most of a minute, so it is a kept program: write it with `file {actio
 Measure before, with the change, and after it again; when before and after differ much, the scene changed and says nothing.
 
 ```js
-const mc = game.type('net.minecraft.client.Minecraft').getInstance()
-const distance = mc.options.renderDistance(), was = distance.get(), fps = {}
-try {
-  for (const [name, value] of [['before', was], ['with 8', 8], ['after', was]]) {
-    distance.set(value)
-    await diagnose.profile(5)                  // the world is drawn anew
-    fps[name] = (await diagnose.profile(10)).laps
-  }
-} finally { distance.set(was) }
+const was = game.setting('renderDistance'), fps = {}
+for (const [name, value] of [['before', was], ['with 8', 8], ['after', was]]) {
+  game.setting('renderDistance', value)
+  await diagnose.profile(5)                    // the world is drawn anew
+  fps[name] = (await diagnose.profile(10)).laps
+}
 emit(fps)
 ```
 
-Leave the better value only when the person asked for it.
+The person's own value comes back when the program ends. Leave a better one, as a kept program, only when they asked for it.
 
 ## Launch parameters
 You cannot change them: say in plain words what to set in the launcher, one thing at a time, and measure again.

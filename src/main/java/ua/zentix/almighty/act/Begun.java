@@ -33,13 +33,18 @@ public record Begun(Executor thread, Caller caller, Journal.Change change, Confi
         thread.execute(() -> {
             LANDED.set(landed);
             try {
-                Dispatch.as(caller, () -> Journal.with(change, () -> Confirmations.within(approved, () -> Scopes.within(scope, () -> {
+                within(() -> {
                     again.run();
                     return null;
-                }))));
+                });
             } finally {
                 LANDED.remove();
             }
         });
+    }
+
+    /** Runs {@code work} on this thread as the call itself runs. */
+    public <E extends Exception> void within(Dispatch.ThrowingSupplier<Void, E> work) throws E {
+        Dispatch.as(caller, () -> Journal.with(change, () -> Confirmations.within(approved, () -> Scopes.within(scope, work))));
     }
 }

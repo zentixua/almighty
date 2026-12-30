@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import ua.zentix.almighty.platform.AtomicFiles;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -53,7 +54,7 @@ public final class Mutes {
         JsonArray a = new JsonArray();
         muted.stream().map(UUID::toString).sorted().forEach(a::add);
         try {
-            ua.zentix.almighty.platform.AtomicFiles.write(file, a.toString());
+            AtomicFiles.write(file, a.toString());
         } catch (IOException e) {
             LOG.warn("Almighty: cannot save {} ({})", file, e.toString());
         }

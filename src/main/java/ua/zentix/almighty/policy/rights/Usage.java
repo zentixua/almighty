@@ -2,9 +2,9 @@ package ua.zentix.almighty.policy.rights;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 /**
@@ -25,8 +25,29 @@ public final class Usage {
 
     private record Use(long time, long amount) {}
 
+    /** What was used within one sliding window, with its sum: a call asks for the sum, however many came before it. */
+    private static final class Window {
+        final long ms;
+        final Deque<Use> uses = new ArrayDeque<>();
+        long sum;
+
+        Window(long ms) {
+            this.ms = ms;
+        }
+
+        long used(long now) {
+            while (!uses.isEmpty() && now - uses.peekFirst().time >= ms) sum -= uses.pollFirst().amount;
+            return sum;
+        }
+
+        void add(long now, long amount) {
+            uses.addLast(new Use(now, amount));
+            sum += amount;
+        }
+    }
+
     private final LongSupplier clockMillis;
-    private final Map<String, Deque<Use>> uses = new ConcurrentHashMap<>();
+    private final Map<String, Window> windows = new HashMap<>();
 
     public Usage(LongSupplier clockMillis) {
         this.clockMillis = clockMillis;
@@ -40,7 +61,7 @@ public final class Usage {
         Over over = over(who, needs);
         if (over != null) return over;
         long now = clockMillis.getAsLong();
-        for (Need n : needs) if (n.amount > 0) add(n.key(who), now, n.amount, n.row.windowMs());
+        for (Need n : needs) if (n.amount > 0) windows.computeIfAbsent(n.key(who), k -> new Window(n.row.windowMs())).add(now, n.amount);
         return null;
     }
 
@@ -49,33 +70,20 @@ public final class Usage {
         long now = clockMillis.getAsLong();
         for (Need n : needs) {
             if (n.amount <= 0) continue;
-            long used = 0;
-            Deque<Use> d = uses.get(n.key(who));
-            // Deques change only inside charge, which holds this lock too.
-            if (d != null) for (Use u : d) if (now - u.time < n.row.windowMs()) used += u.amount;
+            Window w = windows.get(n.key(who));
+            long used = w == null ? 0 : w.used(now);
             if (!n.row.fits(used, n.amount)) return new Over(n.row, used, n.amount);
         }
         return null;
     }
 
-    private void add(String key, long now, long amount, long windowMs) {
-        uses.compute(key, (k, d) -> {
-            if (d == null) d = new ArrayDeque<>();
-            while (!d.isEmpty() && now - d.peekFirst().time >= windowMs) d.pollFirst();
-            d.addLast(new Use(now, amount));
-            return d;
-        });
-    }
-
     public synchronized void clear() {
-        uses.clear();
+        windows.clear();
     }
 
-    /** Forget windows with nothing in the last hour. */
-    public void prune() {
+    /** Forget the windows with nothing left in them. */
+    public synchronized void prune() {
         long now = clockMillis.getAsLong();
-        for (String key : uses.keySet()) {
-            uses.computeIfPresent(key, (k, d) -> d.isEmpty() || now - d.peekLast().time >= RightsCompiler.HOUR ? null : d);
-        }
+        windows.values().removeIf(w -> w.used(now) == 0);
     }
 }

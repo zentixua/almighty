@@ -5,10 +5,13 @@ import com.google.gson.JsonParser;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import ua.zentix.almighty.GmConfig;
+import ua.zentix.almighty.platform.PlainText;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Locale;
 
 /** Server-selected fallbacks let unmodified clients read the mod's translations. */
@@ -22,19 +25,19 @@ public final class GmMessages {
         return get("almighty.gm.unavailable", language);
     }
 
-    /** Where a line names the game master: replaced by its display name ({@link ua.zentix.almighty.GmConfig#name()}). */
+    /** Where a line names the game master: replaced by its display name ({@link GmConfig#name()}). */
     public static final String NAME = "{name}";
 
     /**
      * A translated line: the client's own translation if it has the mod, else English or Russian by its language. A
      * line that names the game master is the server's text with the display name filled in, under a key no client
      * translates ({@code <key>#}), so a renamed game master is never shown by its default name. A string argument (a
-     * command, a name, an error) is cut to what a packet can carry ({@link ua.zentix.almighty.platform.PlainText#fit}).
+     * command, a name, an error) is cut to what a packet can carry ({@link PlainText#fit}).
      */
     public static Component get(String key, String language, Object... values) {
-        Object[] args = java.util.Arrays.stream(values).map(v -> v instanceof String s ? ua.zentix.almighty.platform.PlainText.fit(s) : v).toArray();
+        Object[] args = Arrays.stream(values).map(v -> v instanceof String s ? PlainText.fit(s) : v).toArray();
         String text = text(key, language);
-        if (text.contains(NAME)) return Component.translatableWithFallback(key + "#", text.replace(NAME, ua.zentix.almighty.GmConfig.name()), args);
+        if (text.contains(NAME)) return Component.translatableWithFallback(key + "#", text.replace(NAME, GmConfig.name()), args);
         return Component.translatableWithFallback(key, text, args);
     }
 
@@ -55,7 +58,7 @@ public final class GmMessages {
 
     /** The server's own text for a key (English or Russian by {@code language}), the display name filled in, arguments not. */
     public static String raw(String key, String language) {
-        return text(key, language).replace(NAME, ua.zentix.almighty.GmConfig.name());
+        return text(key, language).replace(NAME, GmConfig.name());
     }
 
     /**

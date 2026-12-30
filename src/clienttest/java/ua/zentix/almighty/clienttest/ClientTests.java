@@ -196,6 +196,8 @@ public final class ClientTests {
         STEPS.add(() -> keep("window", "const way = 'scale';\n" + read("window")));
         STEPS.add(() -> stop("other"));
         STEPS.add(() -> stop("window"));
+        STEPS.add(() -> keep("window", "const way = 'colour';\n" + read("window")));
+        STEPS.add(() -> stop("window"));
         STEPS.add(() -> {
             // What stands there now, for whoever reads a failure.
             List<String> texts = new ArrayList<>();

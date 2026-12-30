@@ -73,7 +73,9 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **Lines for later** are refused where they are made: the history of the chat and its file (`Guard.kept`; a program gets a copy of the list), a draft, what Tab offers, a click that acts
   as the player (`Guard.click`). A command a program's line suggests is typed into the chat as the program's (`Guard.clicked`): the game suggests by itself too, so the making goes through.
   A line a program makes has no insertion for a shift-click.
-- **Not held in the chat**: a sign's or a book's text written straight into its arrays and lists (text without rights); a sign a program typed into stays the program's until it is closed.
+- **Not held in the chat**: a sign's or a book's text written straight into its arrays and lists (text without rights); a sign a program typed into stays the program's until it is closed;
+  the line the chat keeps while the arrows walk the history (`ChatScreen.historyBuffer`). On 26.x the player's own unfinished line is no draft any more when a program's window
+  takes the place of the chat.
 - **Its place in the loader**: behind Mixin, put there by our Mixin plugin before the game's first class (`NeoForgeGuard`,
   `FabricGuard`). It needs no agent, flag or Unsafe, but it does reach into one private list of each loader. Where that fails, no
   class is seen and the part says it is shut: `Rewriter.stands`. Half a second at start; NeoForge 26.x logs that

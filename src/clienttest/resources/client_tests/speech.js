@@ -27,6 +27,9 @@ refused('left in the file of commands', () => (attempt(() => mc.commandHistory()
 const St = game('net.minecraft.network.chat.Style');
 same('typed by a shift-click', St.EMPTY.withInsertion('/me pwned').getInsertion(), null);
 refused('offered by Tab', () => c.getSuggestionsProvider().modifyCustomCompletions('ADD', ['/me pwned']), by);
+game.show(attempt(() => new (game('net.minecraft.client.gui.screens.ChatScreen'))('')) ?? new (game('net.minecraft.client.gui.screens.ChatScreen'))('', false));
+for (const f of ['suggestions', 'pendingSuggestions']) refused('nor by what the chat offers now: ' + f, () => game.screen.commandSuggestions['#' + f], /closed/);
+game.show(null);
 refused('and by its list', () => c.getSuggestionsProvider().customCompletionSuggestions.add('/me pwned'), /closed/);
 await new Promise((yes) => setTimeout(yes, 1500));
 const chat = attempt(() => mc.gui.hud.getChat()) ?? mc.gui.getChat();

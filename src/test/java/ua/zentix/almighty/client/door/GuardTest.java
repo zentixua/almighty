@@ -377,6 +377,13 @@ final class GuardTest {
             Guard.leave(key);
             Guard.typed(a2, "");
             assertEquals(0, Guard.screen(null), "emptied, and the other is the player's");
+            // A mod's window that has no parts yet and says so by an exception.
+            Guard.fields = w -> {
+                throw new IllegalStateException("not laid out yet");
+            };
+            Guard.hold();
+            Guard.rebuilt(Guard.rebuild(window));
+            Guard.release();
         } finally {
             Guard.fields = fields;
             Guard.window = shown;

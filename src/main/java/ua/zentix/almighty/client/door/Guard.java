@@ -2,6 +2,7 @@ package ua.zentix.almighty.client.door;
 
 import com.google.gson.JsonElement;
 import com.google.gson.stream.JsonWriter;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 
@@ -207,8 +208,8 @@ public final class Guard {
 
     /** Around that work: whose a text is does not change by it, whoever had the window made anew. */
     public static int rebuild(Object window) {
-        if (rebuild != null) return 0;
-        List<Object> had = fields.apply(window);
+        if (rebuild != null || !held() && FIELDS.isEmpty()) return 0;
+        List<Object> had = fieldsOf(window);
         if (had == null) return 0;
         rebuild = new Rebuild(window, Thread.currentThread(), calls, had, had.stream().map(Guard::programsField).toList());
         return 1;
@@ -220,9 +221,21 @@ public final class Guard {
         rebuild = null;
         asked = null;
         if (!was.programs.contains(true)) return;
-        List<Object> has = fields.apply(was.window);
+        List<Object> has = fieldsOf(was.window);
         // Another number of them: which is which is not known, and one was a program's.
-        for (int i = 0; i < has.size(); i++) if (has.size() != was.fields.size() || was.programs.get(i)) FIELDS.add(new Ref(has.get(i), GONE));
+        for (int i = 0; i < has.size(); i++) {
+            boolean empty = has.get(i) instanceof EditBox box && box.getValue().isEmpty();
+            if (!empty && (has.size() != was.fields.size() || was.programs.get(i))) FIELDS.add(new Ref(has.get(i), GONE));
+        }
+    }
+
+    /** A mod's window may not have its parts yet when it is first laid out, and say so by an exception: then it has no fields either. */
+    private static List<Object> fieldsOf(Object window) {
+        try {
+            return fields.apply(window);
+        } catch (RuntimeException e) {
+            return List.of();
+        }
     }
 
     private static boolean programsField(Object field) {
@@ -244,7 +257,7 @@ public final class Guard {
         Asked last = asked;
         long now = System.nanoTime();
         if (last != null && last.window.get() == shown && now - last.at < FRAME) return last.answer;
-        List<Object> has = fields.apply(shown);
+        List<Object> has = fieldsOf(shown);
         boolean answer = has != null && has.stream().anyMatch(Guard::programsField);
         asked = new Asked(new WeakReference<>(shown), now, answer);
         return answer;

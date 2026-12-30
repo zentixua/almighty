@@ -45,7 +45,8 @@ Which files agents may change, friction by origin, the document store with histo
   first owner, the owner app), `norms.md` and `world.toml` of either root (`Setup.write`; its reload rereads the profile), world notes
   (`notes/<name>.md`), the owner's notes and scripts (`file`), `scripts/approved.json` (the SHA pin stays),
   `roles.json` and `kind-grants.json` (their reloads swap the live grants in). `file {action: "undo", path}` walks
-  any of them back, owner only (a step back may grant); `world.toml` changes go through its profile choice. A
+  a path of `file` and the approvals back, owner only (a step back may grant); granted roles and grants to roles go back by
+  `undo {change}`; `world.toml` changes go through its profile choice. A
   document's `<name>.history/` is never served as a note (`DocumentStoreTest`, `DocumentWritersTest`). Change records
   point at document history (E4.3, `documents/DocumentChanges`): every document write the store makes inside a journal
   change is listed in `changes/<id>.files.json` (`root`, `path`, `before`/`after` hashes; the texts once

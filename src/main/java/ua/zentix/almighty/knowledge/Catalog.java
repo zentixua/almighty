@@ -56,9 +56,10 @@ public final class Catalog {
 
     /** One catalog entry: what a query matches on ({@code id} and {@code text}) and how it is shown. */
     record Entry(String kind, String id, String text, Supplier<JsonObject> detail) {
-        JsonObject show() {
+        /** {@code named}: with its kind, which a search of one kind need not repeat on every line. */
+        JsonObject show(boolean named) {
             JsonObject out = new JsonObject();
-            out.addProperty("kind", kind);
+            if (named) out.addProperty("kind", kind);
             out.addProperty("id", id);
             try {
                 detail.get().entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
@@ -139,7 +140,7 @@ public final class Catalog {
         for (String k : kind == null ? KINDS : List.of(kind)) {
             for (Entry e : entries(k)) {
                 if (!e.matches(words)) continue;
-                if (total >= offset && shown.size() < limit) shown.add(e.show());
+                if (total >= offset && shown.size() < limit) shown.add(e.show(kind == null));
                 total++;
             }
         }
@@ -236,7 +237,6 @@ public final class Catalog {
         return p.getName((Comparable) value);
     }
 
-    /** Tags of the main registries with their sizes: taken on the server thread (a reload rebinds them). */
     /** Loot table ids (chests, entities, blocks, archaeology …); server thread, at a reload. */
     private static List<Entry> lootTables(MinecraftServer server) {
         List<Entry> out = new ArrayList<>();
@@ -270,6 +270,7 @@ public final class Catalog {
         return List.copyOf(out);
     }
 
+    /** Tags of the main registries with their sizes: taken on the server thread (a reload rebinds them). */
     private static List<Entry> tags(RegistryAccess access) {
         List<Entry> out = new ArrayList<>();
         for (ResourceKey<? extends Registry<?>> key : List.of(Registries.BLOCK, Registries.ITEM, Registries.ENTITY_TYPE,

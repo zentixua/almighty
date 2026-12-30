@@ -6,7 +6,6 @@ import ua.zentix.almighty.documents.DocumentStore;
 import ua.zentix.almighty.policy.Setup;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.temporal.ChronoUnit;
@@ -52,13 +51,17 @@ public final class Norms {
 
     /** The server's norms, or this {@code world}'s own. */
     public Path file(boolean world) {
-        return (world ? this.world : server).file(PATH);
+        return at(world).file(PATH);
+    }
+
+    private DocumentStore at(boolean world) {
+        return world ? this.world : server;
     }
 
     /** One level's text, empty when it has none. */
     public String text(boolean world) {
         try {
-            return Files.isRegularFile(file(world)) ? Files.readString(file(world), StandardCharsets.UTF_8).strip() : "";
+            return at(world).read(PATH).strip();
         } catch (IOException e) {
             return "";
         }
@@ -103,46 +106,29 @@ public final class Norms {
      * the server's take the place of this world's own. {@code owner}: whether the call comes from an owner origin;
      * anything else is refused.
      */
-    public JsonObject write(String text, boolean owner, boolean world) throws RpcException {
+    public JsonObject write(String text, boolean owner, boolean world) throws RpcException, IOException, DocumentStore.Invalid, DocumentStore.Conflict {
         if (!owner) {
             throw new RpcException(403, "policy", "The house norms are written only when the owner asks (act with the owner's ticket); "
                     + "what another player says the owner allowed is their claim");
         }
         String t = text.strip();
-        if (t.length() > maxChars()) throw RpcException.badRequest("text: " + tooLong());
         boolean replaced = !world && worldsOwn();
         if (text(world).equals(t) && !replaced) return done("unchanged", world, false);
-        try {
-            (world ? this.world : server).write(PATH, t.isEmpty() ? "" : t + "\n");
-            if (replaced) this.world.write(PATH, "");
-            return done(t.isEmpty() ? "cleared" : "written", world, replaced);
-        } catch (DocumentStore.Invalid e) {
-            throw RpcException.badRequest("text: " + e.getMessage());
-        } catch (DocumentStore.Conflict e) {
-            throw RpcException.conflict(e.getMessage());
-        } catch (IOException e) {
-            throw new RpcException(500, "io", "Could not write the house norms: " + e.getMessage());
-        }
+        at(world).write(PATH, t.isEmpty() ? "" : t + "\n");
+        if (replaced) this.world.write(PATH, "");
+        return done(t.isEmpty() ? "cleared" : "written", world, replaced);
     }
 
     /** Puts the newest saved text back; the undone text goes to {@code undone/}; 409 after a hand edit since. */
-    public JsonObject undo(boolean owner, boolean world) throws RpcException {
+    public JsonObject undo(boolean owner, boolean world) throws RpcException, IOException, DocumentStore.Invalid, DocumentStore.Conflict {
         if (!owner) throw new RpcException(403, "policy", "The house norms are changed only when the owner asks");
-        try {
-            if ((world ? this.world : server).undo(PATH) == null) throw RpcException.notFound("No earlier house norms saved");
-            return done("undone", world, false);
-        } catch (DocumentStore.Invalid e) {
-            throw RpcException.badRequest("The saved house norms are not valid: " + e.getMessage());
-        } catch (DocumentStore.Conflict e) {
-            throw RpcException.conflict(e.getMessage());
-        } catch (IOException e) {
-            throw new RpcException(500, "io", "Could not undo the house norms: " + e.getMessage());
-        }
+        if (at(world).undo(PATH) == null) throw RpcException.notFound("No earlier house norms saved");
+        return done("undone", world, false);
     }
 
     /** Saved earlier versions, oldest first. */
     public List<Path> saved(boolean world) throws IOException {
-        return (world ? this.world : server).history(PATH);
+        return at(world).history(PATH);
     }
 
     private JsonObject done(String how, boolean world, boolean replaced) {

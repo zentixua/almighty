@@ -503,7 +503,7 @@ public final class Api {
         boolean named = !a.has("code") && a.has("name");
         String scriptName = named ? a.string("name") : null;
         if (named && !scriptName.matches("[a-z0-9_-]{1,40}")) throw RpcException.badRequest("name: lowercase letters, digits, - and _");
-        String code = named ? gm.files().approvedScript(scriptName) : a.string("code");
+        String code = named ? gm.files().scripts().code(scriptName) : a.string("code");
         if (code.length() > Rules.MAX_SCRIPT) throw RpcException.badRequest("code: at most " + Rules.MAX_SCRIPT / 1024 + " KB");
         int syncMs = a.integer("sync_ms", 50, 1, MAX_SYNC_MS);
         int timeoutS = a.integer("timeout_s", 0, 0, 86_400);

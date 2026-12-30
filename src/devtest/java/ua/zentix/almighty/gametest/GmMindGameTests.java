@@ -153,8 +153,8 @@ public final class GmMindGameTests {
 
     /**
      * A job that ends with no call waiting for it gives the mind that started it exactly one note, handed to its host
-     * with the job named; one a call waited for gives none, a script's crowd of builds gives one, and a mind that was
-     * stopped or closed while its build ran gets none.
+     * with the job named; one a call waited for gives none, a script's crowd of builds gives the script's end and at most
+     * the last build that outlived it, and a mind that was stopped or closed while its build ran gets none.
      */
     @GameTest(template = "floor", batch = "gm_mind_job_end", timeoutTicks = 30_000, skyAccess = true)
     public static void aJobThatEndsUnheardTellsItsMind(GameTestHelper h) throws Exception {
@@ -198,7 +198,9 @@ public final class GmMindGameTests {
                         check(notes.size() == 1 && notes.getFirst().get("text").getAsString().contains("job ")
                                 && notes.getFirst().get("text").getAsString().contains(" done"), "one note, to its host: " + notes);
                         long[] told = java.util.Arrays.stream(names).mapToLong(n -> unaskedNotes(gm, n, from, "job")).toArray();
-                        check(java.util.Arrays.equals(told, new long[] {1, 0, 1, 0, 0}), "notes of " + List.of(names) + ": " + java.util.Arrays.toString(told));
+                        check(gm.streams().stream("mind/" + names[2], from).stream().filter(e -> e.get("event") instanceof JsonObject ev
+                                && ev.get("kind").getAsString().equals("script") && ev.get("state").getAsString().equals("done")).count() == 1, "the script's own end is told");
+                        check(java.util.Arrays.equals(told, new long[] {1, 0, told[2], 0, 0}) && told[2] <= 2, "notes of " + List.of(names) + ": " + java.util.Arrays.toString(told));
                     } finally {
                         cleanup.run();
                     }

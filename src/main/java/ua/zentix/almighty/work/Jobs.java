@@ -160,11 +160,11 @@ public final class Jobs {
         if (mine >= perWorker) {
             throw new ua.zentix.almighty.bridge.RpcException(429, "jobs", "Agent " + agent
                     + (worker == null ? "" : " worker " + worker) + " has " + mine
-                    + " jobs waiting or running: wait for them (job {id, wait}) or cancel some");
+                    + " jobs waiting or running: let some end or cancel some");
         }
         if (own >= perAgent) {
             throw new ua.zentix.almighty.bridge.RpcException(429, "jobs", "Agent " + agent + " has " + own
-                    + " jobs waiting or running across all its workers: wait for them (job {id, wait}) or cancel some");
+                    + " jobs waiting or running across all its workers: let some end or cancel some");
         }
     }
 
@@ -185,10 +185,8 @@ public final class Jobs {
         job.scope = scope.get();
         job.watched = job.needs() != null && lacks.of(job) == null;
         ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
-        if (c != null) {
-            job.call = c.id;
-            job.fired = c.fires;
-        }
+        job.call = c;
+        job.scripted = c != null && c.joinsCalls;
         if (c != null && job.effects()) {
             job.change = c.retain();
             job.changeId = c.id;
@@ -331,19 +329,22 @@ public final class Jobs {
 
     /**
      * Whether a job's end is news to the mind it belongs to ({@code Minds.unasked}): no call was waiting for it, and it
-     * failed or is done (whoever cancels a job knows it). A crowd is told as one: of the jobs one call started (the
-     * pieces of an undo, a script and what it builds beside itself) the last to end speaks for all, and before it only
-     * the first that failed. What a rule's fire started is nobody's call: only the first failure is told.
+     * failed or is done (whoever cancels a job knows it). The job a call answered with is always told. A crowd is told
+     * as one: of several such jobs (the pieces of an undo) the last to end speaks for all, and what a script started
+     * speaks only when it outlives the script and the rest. Before that only the first that failed is told. What a
+     * rule's fire started is nobody's call: only the first failure.
      */
     private boolean news(Job job) {
         if (!job.unwatched() || job.state() == Job.State.CANCELLED) return false;
-        if (job.state() == Job.State.FAILED && (job.change == null || job.change.failureTold.compareAndSet(false, true))) return true;
-        return !job.fired && (job.call == 0 || active.stream().noneMatch(j -> j.call == job.call && !j.ended));
+        if (job.call == null) return true;
+        boolean firstFailure = job.state() == Job.State.FAILED && job.call.failureTold.compareAndSet(false, true);
+        return firstFailure || !job.call.fires
+                && active.stream().noneMatch(j -> j != job && j.call == job.call && (job.scripted || !j.scripted));
     }
 
     private void ended(Job job) {
-        job.ended = true;
         boolean news = news(job);
+        job.call = null;
         if (job.heldFor != null) held.release("job", String.valueOf(job.id()));
         releaseChange(job);
         history.addLast(job);

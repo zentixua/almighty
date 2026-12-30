@@ -44,12 +44,10 @@ public abstract class Job {
     /** The id of that change, kept after the job ends: {@code undo {change}} reverts it (the one undo, E3.1); 0: none. */
     long changeId;
 
-    /** The change of the call or rule fire that started it (0: none, as for a view), whether or not it writes into it. */
-    long call;
-    /** A rule's fire started it, not a call ({@code Journal.Change.fires}). */
-    boolean fired;
-    /** It left the queue ({@link Jobs}). */
-    boolean ended;
+    /** The change of the call or rule fire that started it, whether or not it writes into it, while it is in the queue; null: none. */
+    ua.zentix.almighty.audit.Journal.Change call;
+    /** A running script's call started it: its script asked for it, not the call the change is of. */
+    boolean scripted;
 
     public long changeId() {
         return changeId;

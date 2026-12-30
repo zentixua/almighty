@@ -173,13 +173,13 @@ Hold chunks loaded for you, without ticking them: the way to reach a place no pl
 | `start` | array | prepare: corner [x, z] |
 | `end` | array | prepare: opposite corner [x, z] |
 | `ttl_seconds` | integer | default `300`; prepare: how long to hold the chunks (up to an hour); 0 holds them until you release them, stop their scope or the server restarts, counting against the chunks the server holds for you meanwhile |
-| `wait` | integer | default `0`; prepare: seconds to wait until the chunks are ready |
+| `wait` | integer | default `0`; prepare: seconds to wait until the chunks are ready; past them it goes on as a job. 0 (the default) starts no job, so nothing tells you when they are ready |
 | `id` | integer | release: the area's id |
 | `dimension` | string | Dimension id, minecraft:overworld by default (minecraft:the_nether, minecraft:the_end, mod dimensions) |
 
 ## job
 
-Follow your long work: builds, undos, views, area preparation. Without id: running jobs and the latest finished ones. With id: that job; wait up to that many seconds (keep it short in a conversation, a few seconds, so you can answer people). There is no need to ask by the clock: when a call's work ends, done or failed, and no call was waiting for it, a note tells your main conversation (an agent without notes reads the job event on the stream system); a background worker that needs the end waits here. A view's picture comes back once, on the first answer after it is done. With id and cancel=true: stop it; what is done stays (undo it with build undo_change). An answer is concise: state, progress, change and errors (the list also says whose each job is; a job's value, output, partial-undo note and timings come by id); detail=true adds who made it, its scope and its box. Example: {"id": 12, "wait": 5}.
+Follow your long work: builds, undos, views, area preparation. Without id: running jobs and the latest finished ones. With id: that job; wait up to that many seconds (keep it short in a conversation, a few seconds, so you can answer people). There is no need to ask by the clock: when a call's work ends, done or failed, and no call was waiting for it, a note tells your main conversation (an agent without notes reads the job event on the stream system); a server restart ends every job without one; a background worker that needs the end waits here. A view's picture comes back once, on the first answer after it is done. With id and cancel=true: stop it; what is done stays (undo it with build undo_change). An answer is concise: state, progress, change and errors (the list also says whose each job is; a job's value, output, partial-undo note and timings come by id); detail=true adds who made it, its scope and its box. Example: {"id": 12, "wait": 5}.
 
 | Parameter | Type | Notes |
 |---|---|---|

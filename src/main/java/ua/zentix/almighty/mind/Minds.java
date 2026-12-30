@@ -186,7 +186,8 @@ public final class Minds {
      * What an unasked event says, from its own fields with no per-type table (07.12b C: "rule.off in …" left the mind
      * guessing which rule): the type's head and the subject ({@code name}, else the field named after the head:
      * {@code job}, {@code rule}, {@code bot}; a head with no field of its own and a {@code kind} and {@code id}, as
-     * {@code work.held}: that kind and id), the scope, what happened ({@code state}, else {@code event}, else the
+     * {@code work.held}: that kind and id), the {@code change} it belongs to (what the call that started it answered with),
+     * the scope, what happened ({@code state}, else {@code event}, else the
      * type's tail), then {@code reason} or {@code error} and its {@code line}. "rule chaos-autopilot in …/worker off:
      * 203.8 ms over 20 ticks", "job 38 in …/surprise-nuke failed: NullPointerException … (line 5)".
      */
@@ -210,8 +211,10 @@ public final class Minds {
         String why = text(event, "reason");
         if (why == null) why = text(event, "error");
         String line = text(event, "line");
+        String change = text(event, "change");
         StringBuilder out = new StringBuilder(head);
         if (subject != null) out.append(' ').append(subject);
+        if (change != null) out.append(" of change ").append(change);
         out.append(" in ").append(scope);
         if (what != null) out.append(' ').append(what);
         if (why != null) out.append(": ").append(why);

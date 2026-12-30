@@ -52,10 +52,15 @@ once, as the job leaves the queue:
   with `wait: 0` counts until it has answered).
 - `failed` and `done` are told. `cancelled` is not: whoever cancelled it knows, and a stop cancels a whole tree. A gap:
   a mind hears nothing when someone else cancels its job.
-- One call is told once, however many jobs it started. The journal change they share is the call: the last of them to end
-  speaks for all. A script is a job of its call too, so what it builds beside itself is silent while it runs. Only the
-  first of them that failed is told before that, at once: at most two notes a call.
+- The job a call answered with is always told, so a script's own end is, whatever its builds do.
+- A crowd is told as one. Of several jobs one call answered with (the pieces of an undo) the last to end speaks for all.
+  What a running script starts (`Job.scripted`) is the script's business: it speaks only when it outlives the script and
+  the rest. The journal change they share is the call.
+- The first failure of a call is told at once, whichever job it is. So a call gives at most three notes: the first
+  failure, its own end, and the end of what outlived it.
 - What a rule's fire started (`Journal.Change.fires`) is nobody's call: only its failure is told, once per rule change.
+- The text names the change beside the job: a mind knows it from the call's answer.
+- A gap: a server restart ends every job, and nobody is told (the `job` tool says so).
 - A closed mind is not live, so nothing is routed to it.
 
 Tests: `JobsTest.anEndNobodyWaitedForIsNewsOnce`, GameTest `GmMindGameTests.aJobThatEndsUnheardTellsItsMind`.

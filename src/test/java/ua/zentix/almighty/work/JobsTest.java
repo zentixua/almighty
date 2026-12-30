@@ -189,6 +189,57 @@ class JobsTest {
         fire.release();
     }
 
+    /**
+     * A script is the job its call answered with, what it builds beside itself is not: the script's own end is told
+     * whatever its builds do (one failed before, one still runs, one is cancelled after it), and a build that outlives
+     * it speaks last.
+     */
+    @Test
+    void aScriptsOwnEndIsAlwaysTold(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        for (boolean fails : new boolean[] {true, false}) {
+            for (boolean cancelled : new boolean[] {true, false}) {
+                AtomicLong t = new AtomicLong();
+                var streams = new ua.zentix.almighty.stream.Streams(null, () -> new ua.zentix.almighty.stream.Streams.Retention(1000, Long.MAX_VALUE), t::get);
+                java.util.List<String> news = new java.util.ArrayList<>();
+                streams.listen(e -> {
+                    if (e.has("unasked")) news.add(e.get("job").getAsLong() + " " + e.get("state").getAsString());
+                });
+                Jobs jobs = new Jobs(streams, t::get);
+                ua.zentix.almighty.audit.Journal journal = new ua.zentix.almighty.audit.Journal(dir.resolve(fails + "-" + cancelled));
+                var call = journal.begin("gm", "script", null);
+                boolean[] over = {false};
+                Units script = new Units(t, 1) {
+                    @Override
+                    protected void step(Budget budget) {
+                        if (!over[0]) return;
+                        if (fails) fail("thrown");
+                        else finish();
+                    }
+                };
+                ua.zentix.almighty.audit.Journal.with(call, () -> jobs.submit(script, "gm", null));
+                call.joinsCalls = true;
+                Units[] builds = new Units[2];
+                ua.zentix.almighty.audit.Journal.with(call, () -> {
+                    jobs.submit(new Units(t, 1), "gm", null);
+                    builds[0] = jobs.submit(new Failing(t), "gm", null);
+                    builds[1] = jobs.submit(new Units(t, 1_000), "gm", null);
+                    return null;
+                });
+                jobs.tick(20_000_000L);
+                assertEquals(java.util.List.of(builds[0].id() + " failed"), news, "while it runs, only the first failure");
+                over[0] = true;
+                jobs.tick(20_000_000L);
+                assertTrue(script.state().finished() && !builds[1].state().finished(), "the script ends beside its build");
+                assertEquals(script.id() + (fails ? " failed" : " done"), news.getLast(), "its own end: " + news);
+                assertEquals(2, news.size(), news.toString());
+                if (cancelled) jobs.cancel(builds[1].id());
+                while (jobs.running() > 0) jobs.tick(1_000_000_000L);
+                assertEquals(cancelled ? 2 : 3, news.size(), "what outlived it: " + news);
+                call.release();
+            }
+        }
+    }
+
     /** A job that writes and fails at its first step. */
     private static final class Failing extends Units {
         Failing(AtomicLong clock) {

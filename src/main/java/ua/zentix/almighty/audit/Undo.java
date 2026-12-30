@@ -427,6 +427,8 @@ public final class Undo {
         String partial = partialReason(id);
         // What became of a rollback's rows in the logging mod (nothing to wait for in any other change).
         CompletableFuture<String> marks = new CompletableFuture<>();
+        // Every piece is awaited by this call from the moment it is queued: its end is in this reply, not also a note.
+        CompletableFuture<Void> replied = new CompletableFuture<>();
         CompletableFuture<JsonObject> result = gm.onMain(() -> {
             // A rollback of the logging mod's rows: undoing it marks them again, which waits while saving is off.
             JsonObject history = only == null ? meta.getAsJsonObject("history") : null;
@@ -527,7 +529,10 @@ public final class Undo {
                 }, server);
             }));
             JsonArray jobs = new JsonArray();
-            for (Job j : started) jobs.add(j.id());
+            for (Job j : started) {
+                j.awaited(replied);
+                jobs.add(j.id());
+            }
             JsonObject out = new JsonObject();
             out.addProperty("change", id);
             out.add("jobs", jobs);
@@ -567,22 +572,14 @@ public final class Undo {
                     return (JsonElement) o;
                 });
             }
-            // Every piece is awaited by this call: a piece failing reaches the mind in this reply, not also as a note.
-            CompletableFuture<Void> replied = new CompletableFuture<>();
-            return gm.onMain(() -> {
-                for (JsonElement piece : jobs) {
-                    var j = this.jobs.get(piece.getAsLong());
-                    if (j != null) j.awaited(replied);
-                }
-                return this.jobs.get(jobs.get(jobs.size() - 1).getAsLong());
-            }).thenCompose(j -> gm.await(j, waitSeconds))
+            return gm.onMain(() -> this.jobs.get(jobs.get(jobs.size() - 1).getAsLong())).thenCompose(j -> gm.await(j, waitSeconds))
                     .thenCompose(last -> gm.onMain(() -> jobDescriptions(jobs))).thenApply(ds -> {
                         if (!ds.isEmpty()) o.add("job", ds.get(0));
                         for (JsonObject d : ds) if (d.has("block_entities")) o.add("block_entities", d.get("block_entities"));
                         o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, ds, partial));
                         return (JsonElement) o;
-                    }).whenComplete((v, e) -> replied.complete(null));
-        });
+                    });
+        }).whenComplete((v, e) -> replied.complete(null));
         if (only != null || !meta.has("history") || waitSeconds == 0) return said;
         // The log's side of it, which ends a moment after the last block.
         return said.thenCompose(o -> marks.copy().orTimeout(waitSeconds, java.util.concurrent.TimeUnit.SECONDS).handle((v, e) -> {

@@ -619,6 +619,8 @@ class MindsTest {
         JsonObject job = com.google.gson.JsonParser.parseString("{\"type\": \"job\", \"job\": 38, \"kind\": \"script\", \"agent\": \"gm\","
                 + " \"scope\": \"" + s + "\", \"state\": \"failed\", \"error\": \"NullPointerException: pos is null\", \"line\": 5}").getAsJsonObject();
         assertEquals("job 38 in " + s + " failed: NullPointerException: pos is null (line 5)", Minds.said(job, s));
+        job.addProperty("change", 88);
+        assertEquals("job 38 of change 88 in " + s + " failed: NullPointerException: pos is null (line 5)", Minds.said(job, s), "the change its call answered with");
         JsonObject bot = com.google.gson.JsonParser.parseString("{\"type\": \"bot\", \"bot\": \"Scout\", \"event\": \"left\","
                 + " \"reason\": \"bot minutes spent\", \"scope\": \"" + w + "\"}").getAsJsonObject();
         assertEquals("bot Scout in " + w + " left: bot minutes spent", Minds.said(bot, w));

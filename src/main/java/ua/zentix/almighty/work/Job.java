@@ -9,8 +9,9 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * A GM job (build, undo, snapshot): steps on the server thread within the tick budget and, between ticks, in the time the
- * server would sleep ({@link Jobs}), so it may step many times in one tick; each work unit is bounded (tens of positions). Completion uses {@link #done()}:
- * the bridge waits for it, and the feed receives a {@code job} event (except snapshots: {@link #announce}).
+ * server would sleep ({@link Jobs}), so it may step many times in one tick; each work unit is bounded (tens of positions).
+ * Completion uses {@link #done()}: the bridge waits for it, and the feed receives a {@code job} event (a view or a search
+ * only when no call waited for it: {@link #announce}).
  */
 public abstract class Job {
     private static final Logger LOG = LogUtils.getLogger();
@@ -43,6 +44,11 @@ public abstract class Job {
     ua.zentix.almighty.audit.Journal.Change change;
     /** The id of that change, kept after the job ends: {@code undo {change}} reverts it (the one undo, E3.1); 0: none. */
     long changeId;
+
+    /** The change of the call or rule fire that started it, whether or not it writes into it, while it is in the queue; null: none. */
+    ua.zentix.almighty.audit.Journal.Change call;
+    /** A running script's call started it: its script asked for it, not the call the change is of. */
+    boolean scripted;
 
     public long changeId() {
         return changeId;

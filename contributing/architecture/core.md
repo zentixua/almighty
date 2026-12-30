@@ -36,7 +36,8 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   (`Job.working`) take time: a job that waits (a script for its thread, a build for its chunks) looks once every tick,
   whatever the budget, so a script starts and ends beside a build, and causes no idle work. A wait's limit counts ticks
   (`Job.ticks`), never steps. With several agents' jobs each agent gets an equal share and one slice,
-  the first turn rotating per tick (`JobsTest`). Completion emits a `job` feed event (except snapshots). History:
+  the first turn rotating per tick (`JobsTest`). Completion emits a `job` feed event (a view or a search only when no call waited for it), and
+  an end no call waited for is a note to the mind that started the job ([minds](minds.md#the-servers-own-changes-to-a-minds-work)). History:
   last 50 jobs, views' images totaling at most 4 million pixels; a job keeps nothing for undo (E3.1): its
   answer names the journal change it wrote into (`Job.changeId`), which `undo {change}` reverts.
 
@@ -61,7 +62,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   may save the chunks. The tick's share stays as it is: the floor on a server with no idle time. A paused single-player
   game stays still. Tests: `JobsTest`, `GmIdleGameTests`.
 - An empty 26.x server pauses itself: vanilla then neither ticks, unloads nor saves chunks. While the game master works
-  (`GmServer.awake`: a call changed something, a job goes on, a call waits for ticks) the server does not count as empty,
+  (`GmServer.awake`: a call changed something, a job goes on, a call waits for ticks, chunks are held or still to be let go) the server does not count as empty,
   so it ticks, and pauses again `pause-when-empty-seconds` after the last work, saving the world as it does. A call that
   only reads is answered in the paused server's idle time and wakes nothing.
 

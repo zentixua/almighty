@@ -154,7 +154,7 @@ public final class ForcedChunks {
         out.addProperty("job", job.id());
         out.addProperty("loading", lease.chunks());
         lines.add("Loading " + lease.chunks() + " chunks (the box and its ring of neighbours) in the background first; job #" + job.id()
-                + " forces them once they are loaded (job {id} says when).");
+                + " forces them once they are loaded.");
         out.add("output", lines);
         return out;
     }

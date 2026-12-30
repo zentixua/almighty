@@ -19,7 +19,8 @@ description: "Building in the world with Almighty - build ops (fill, set, layers
   - `{"op": "template", "origin": [x,y,z], "template": "arena"}`: lays a template down, its lowest corner at `origin`,
     writing only the blocks that differ.
 - Blocks are written as in `/setblock` (`minecraft:` optional, states in brackets).
-- The answer holds the job id and its `change`. `build {undo_change: change}` restores its blocks and block entity contents where
+- The answer holds the job id and its `change`. When a build ends and no call of yours was waiting for it, a note tells
+  you, so go on with other things meanwhile. `build {undo_change: change}` restores its blocks and block entity contents where
   nobody changed them since. Writes drop almost no items (a torch on a removed wall just goes; rails and redstone may
   still pop off); undo does not bring back entities.
 - Save a place before it is fought over, blown up or rebuilt; `template` then puts it back in seconds, whatever changed it

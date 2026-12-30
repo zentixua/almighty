@@ -145,6 +145,37 @@ public class GmIdleGameTests {
     }
 
     /**
+     * What keeps an empty 26.x server from pausing ({@code GmServer.awake}) lasts until the work's chunks are let go: they
+     * unload with their blocks saved, and then nothing is left to keep it awake. A call that only reads never does.
+     */
+    @GameTest(template = "floor", batch = "gm_idle_awake", timeoutTicks = 12000)
+    public static void theServerStaysAwakeUntilTheChunksAreGone(GameTestHelper h) {
+        GmServer gm = gm(h);
+        BlockPos far = h.absolutePos(new BlockPos(0, 2, 0)).offset(-6000, 0, 6000);
+        java.util.function.BooleanSupplier loaded = () -> h.getLevel().getChunkSource().getChunkNow(far.getX() >> 4, far.getZ() >> 4) != null;
+        Job[] job = {null};
+        h.startSequence()
+                .thenWaitUntil(() -> inRealTime(!gm.awake(), "earlier work is over"))
+                .thenExecute(() -> {
+                    call(h, "status", params("{}"));
+                    check(!gm.awake(), "a question wakes nothing");
+                    call(h, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[%d,%d,%d],\"block\":\"minecraft:gold_block\"}],\"wait\":0}",
+                            far.getX(), far.getY(), far.getZ()));
+                    job[0] = newest(gm);
+                    check(gm.awake(), "a build does");
+                })
+                .thenWaitUntil(() -> {
+                    pace(2);
+                    boolean let = gm.areas().ticketed() == 0;
+                    check(gm.awake() || job[0].state() == Job.State.DONE && let, "awake while the work or its chunks are there");
+                    check(job[0].state() == Job.State.DONE && let && !loaded.getAsBoolean(), "the chunks unload");
+                })
+                .thenWaitUntil(() -> inRealTime(!gm.awake(), "nothing keeps it awake"))
+                .thenExecute(() -> check(h.getLevel().getChunk(far.getX() >> 4, far.getZ() >> 4).getBlockState(far).is(Blocks.GOLD_BLOCK), "the block was saved"))
+                .thenSucceed();
+    }
+
+    /**
      * A sleeping script and a paused build leave the server to its sleep: asked again and again, there is nothing to do.
      * (Any job with work anywhere makes the answer true, so one false proves it for these two.)
      */

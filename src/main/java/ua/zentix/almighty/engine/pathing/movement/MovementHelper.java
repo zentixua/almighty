@@ -31,7 +31,6 @@ import ua.zentix.almighty.engine.api.utils.input.Input;
 import ua.zentix.almighty.engine.pathing.movement.MovementState.MovementTarget;
 import ua.zentix.almighty.engine.pathing.precompute.Ternary;
 import ua.zentix.almighty.engine.utils.BlockStateInterface;
-import ua.zentix.almighty.engine.utils.ToolSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -72,62 +71,6 @@ import static ua.zentix.almighty.engine.pathing.precompute.Ternary.*;
  */
 @SuppressWarnings({"cast", "deprecation", "fallthrough", "overloads", "rawtypes", "removal", "static", "try", "unchecked"})
 public interface MovementHelper extends ActionCosts, Helper {
-
-    static boolean avoidBreaking(CalculationContext context, int x, int y, int z, BlockState state) {
-        // same as the one below except the "is this block ever ok to break" bit is precomputed instead of a list scan every time
-        return !context.bsi.worldBorder.canPlaceAt(x, z)
-                || context.precomputedData.neverBreak(context.bsi, state)
-                || avoidAdjacentBreaking(context.bsi, x, y + 1, z, true)
-                || avoidAdjacentBreaking(context.bsi, x + 1, y, z, false)
-                || avoidAdjacentBreaking(context.bsi, x - 1, y, z, false)
-                || avoidAdjacentBreaking(context.bsi, x, y, z + 1, false)
-                || avoidAdjacentBreaking(context.bsi, x, y, z - 1, false);
-    }
-
-    static boolean avoidBreaking(BlockStateInterface bsi, int x, int y, int z, BlockState state) {
-        if (!bsi.worldBorder.canPlaceAt(x, z)) {
-            return true;
-        }
-        Block b = state.getBlock();
-        return Baritone.settings().blocksToDisallowBreaking.value.contains(b)
-                || b == Blocks.ICE // ice becomes water, and water can mess up the path
-                || b instanceof InfestedBlock // obvious reasons
-                // call context.get directly with x,y,z. no need to make 5 new BlockPos for no reason
-                || avoidAdjacentBreaking(bsi, x, y + 1, z, true)
-                || avoidAdjacentBreaking(bsi, x + 1, y, z, false)
-                || avoidAdjacentBreaking(bsi, x - 1, y, z, false)
-                || avoidAdjacentBreaking(bsi, x, y, z + 1, false)
-                || avoidAdjacentBreaking(bsi, x, y, z - 1, false);
-    }
-
-    static boolean avoidAdjacentBreaking(BlockStateInterface bsi, int x, int y, int z, boolean directlyAbove) {
-        // returns true if you should avoid breaking a block that's adjacent to this one (e.g. lava that will start flowing if you give it a path)
-        // this is only called for north, south, east, west, and up. this is NOT called for down.
-        // we assume that it's ALWAYS okay to break the block thats ABOVE liquid
-        BlockState state = bsi.get0(x, y, z);
-        Block block = state.getBlock();
-        if (!directlyAbove // it is fine to mine a block that has a falling block directly above, this (the cost of breaking the stacked fallings) is included in cost calculations
-                // therefore if directlyAbove is true, we will actually ignore if this is falling
-                && block instanceof FallingBlock // obviously, this check is only valid for falling blocks
-                && Baritone.settings().avoidUpdatingFallingBlocks.value // and if the setting is enabled
-                && FallingBlock.isFree(bsi.get0(x, y - 1, z))) { // and if it would fall (i.e. it's unsupported)
-            return true; // dont break a block that is adjacent to unsupported gravel because it can cause really weird stuff
-        }
-        // only pure liquids for now
-        // waterlogged blocks can have closed bottom sides and such
-        if (block instanceof LiquidBlock) {
-            if (directlyAbove || Baritone.settings().strictLiquidCheck.value) {
-                return true;
-            }
-            int level = state.getValue(LiquidBlock.LEVEL);
-            if (level == 0) {
-                return true; // source blocks like to flow horizontally
-            }
-            // everything else will prefer flowing down
-            return !(bsi.get0(x, y - 1, z).getBlock() instanceof LiquidBlock); // assume everything is in a static state
-        }
-        return !state.getFluidState().isEmpty();
-    }
 
     static boolean canWalkThrough(IPlayerContext ctx, BetterBlockPos pos) {
         return canWalkThrough(new BlockStateInterface(ctx), pos.x, pos.y, pos.z);
@@ -631,62 +574,12 @@ public interface MovementHelper extends ActionCosts, Helper {
     }
 
     static double getMiningDurationTicks0(CalculationContext context, int x, int y, int z, BlockState state, boolean includeFalling) {
-        Block block = state.getBlock();
-        if (!canWalkThrough(context, x, y, z, state)) {
-            if (!state.getFluidState().isEmpty()) {
-                return COST_INF;
-            }
-            double mult = context.breakCostMultiplierAt(x, y, z, state);
-            if (mult >= COST_INF) {
-                return COST_INF;
-            }
-            if (avoidBreaking(context, x, y, z, state)) {
-                return COST_INF;
-            }
-            double strVsBlock = context.toolSet.getStrVsBlock(state);
-            if (strVsBlock <= 0) {
-                return COST_INF;
-            }
-            double result = 1 / strVsBlock;
-            result += context.breakBlockAdditionalCost;
-            result *= mult;
-            if (includeFalling) {
-                BlockState above = context.get(x, y + 1, z);
-                if (above.getBlock() instanceof FallingBlock) {
-                    result += getMiningDurationTicks(context, x, y + 1, z, above, true);
-                }
-            }
-            return result;
-        }
-        return 0; // we won't actually mine it, so don't check fallings above
+        return canWalkThrough(context, x, y, z, state) ? 0 : COST_INF;
     }
 
     static boolean isBottomSlab(BlockState state) {
         return state.getBlock() instanceof SlabBlock
                 && state.getValue(SlabBlock.TYPE) == SlabType.BOTTOM;
-    }
-
-    /**
-     * AutoTool for a specific block
-     *
-     * @param ctx The player context
-     * @param b   the blockstate to mine
-     */
-    static void switchToBestToolFor(IPlayerContext ctx, BlockState b) {
-        switchToBestToolFor(ctx, b, new ToolSet(ctx.player()), BaritoneAPI.getSettings().preferSilkTouch.value);
-    }
-
-    /**
-     * AutoTool for a specific block with precomputed ToolSet data
-     *
-     * @param ctx The player context
-     * @param b   the blockstate to mine
-     * @param ts  previously calculated ToolSet
-     */
-    static void switchToBestToolFor(IPlayerContext ctx, BlockState b, ToolSet ts, boolean preferSilkTouch) {
-        if (Baritone.settings().autoTool.value && !Baritone.settings().assumeExternalAutoTool.value) {
-            ua.zentix.almighty.platform.Mc.selectSlot(ctx.player().getInventory(), ts.getBestSlot(b.getBlock(), preferSilkTouch));
-        }
     }
 
     static void moveTowards(IPlayerContext ctx, MovementState state, BlockPos pos) {

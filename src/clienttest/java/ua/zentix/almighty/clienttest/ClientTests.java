@@ -122,9 +122,14 @@ public final class ClientTests {
         STEPS.add(() -> once("undo_after", "const before = " + remembered + ";\n"));
         for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged")) STEPS.add(() -> once(name, ""));
         // The player's own Enter in a window of a program's.
-        for (String way : List.of("shown", "written", "layer", "typed")) {
+        for (String way : List.of("shown", "written", "layer", "typed", "swapped")) {
+            if (way.equals("swapped")) STEPS.add(() -> ClientMc.setScreen(mc, null));
             if (way.equals("typed")) STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
             STEPS.add(() -> keep("window", "const way = '" + way + "';\n" + read("window")));
+            if (way.equals("swapped")) {
+                STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
+                STEPS.add(() -> once("pause", ""));
+            }
             STEPS.add(() -> {
                 enter(mc);
                 // Refused, and the window still stands; else it would have sent the command and closed.

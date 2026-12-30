@@ -204,19 +204,25 @@ them is refused or goes to the owner (above). You choose what still waits, in `[
 (`others.move`, `world.rules`, `blocks`; `/almighty check <player> <command>` shows a command's kind) or methods
 (`build`, `script`); a command name there is a mistake the policy names. Owners are never asked. The server asks the
 requester in one sentence: the game master's own short summary in quotes, marked as its words, then what really runs in
-the server's own words (the action and its target, taken from the call itself), with `[Allow]`, `[Deny]` and
+the server's own words (the action and its target, read from the call itself), with `[Allow]`, `[Deny]` and
 `[Details]`:
 
 ```text
 [Almighty] Almighty asks to “clear the arena”. Will run: kill (2 other players or what is theirs). [Allow] [Deny] [Details] (answer within 2 min)
 ```
 
-The summary is optional, at most 80 characters, and can never hide or change the server's part. The question ends
-with "You can undo it." for a `build` or a command whose every effect is block writes the journal reverts (not in
-`destroy` mode, no `execute store`); any other question claims nothing about undo. The exact call is on hover and
-behind `[Details]` or `/almighty show <id>`. Where nobody can click (Bedrock players through Geyser, the console),
-the typed commands and the exact call are written out too. On 26.x a confirmation dialog with the same buttons opens
-too. Only that player can answer, within 2 minutes. At most 3 requests wait per player.
+The summary is optional, at most 80 characters, and can never hide or change the server's part. A request of any
+length can be asked for. The server's part speaks of all of it: a build is told by how many blocks it changes, clears
+and saves and where, further commands by what they do and to whom, and in any request blocks that burn, flow, explode,
+come with contents (a chest's items, a command block's command, a spawner's mob) or are never built for others are
+named, wherever in it they stand. The exact call is shown 1,000 characters at a time; the question says how long it
+is, and `/almighty show <id> <page>` reads the rest. Where the server's part leaves something of a long request out (a
+script, a message's words, a game rule's value, a function past 200 lines), the question tells the player to read all
+of it first. The question ends with "You can undo it." for a `build` or a command whose every effect is block writes
+the journal reverts (not in `destroy` mode, no `execute store`); any other question claims nothing about undo. The
+exact call is on hover and behind `[Details]` or `/almighty show <id>`. Where nobody can click (Bedrock players
+through Geyser, the console), the typed commands and the exact call are written out too. On 26.x a confirmation dialog
+with the same buttons opens too. Only that player can answer, within 2 minutes. At most 3 requests wait per player.
 
 - A function asks only for its first line: a listed kind on a later line is refused (send it as a call of its own).
 - A rule's command of a listed kind is refused: nobody is there to confirm when the rule fires.

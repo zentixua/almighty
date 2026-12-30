@@ -11,6 +11,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The game master builds a whole structure in one go, however many operations it takes: the limit of 10,000 is gone, and
   one undo takes all of it back. `work.build_max_blocks` still bounds its size
   ([Limits](../features/building.md#limits)).
+- A request of any length can wait for a yes: one over 1,000 characters used to be refused. The question tells what all
+  of it does, names what is unusual in it (lava, TNT, a chest with contents) and says how long it is; `/almighty show`
+  reads the exact text page by page ([Confirmations](../admin/permissions.md#confirmations)).
 - The GM host acks a line exactly when the game master has read it, and a request ends as soon as the work for it does,
   also after a restart of the host. Long work of a helper stays cheaper, as its conversation is shortened by itself.
 - A boxed mind without the `web` right, or with a `[workspace] domains` list, keeps to that at the model's provider too;

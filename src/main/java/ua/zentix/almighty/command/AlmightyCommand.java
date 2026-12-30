@@ -59,7 +59,10 @@ public final class AlmightyCommand {
                         .executes(c -> PolicyCommands.clearGrant(c.getSource(), StringArgumentType.getString(c, "right").trim())))));
         // The exact call of a waiting question, written out (Bedrock players see no hover; the console).
         root.then(Commands.literal("show").then(CommandTree.argument("nonce", StringArgumentType.word())
-                .executes(c -> PolicyCommands.show(c.getSource(), StringArgumentType.getString(c, "nonce")))));
+                .executes(c -> PolicyCommands.show(c.getSource(), StringArgumentType.getString(c, "nonce"), 1))
+                .then(CommandTree.argument("page", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                        .executes(c -> PolicyCommands.show(c.getSource(), StringArgumentType.getString(c, "nonce"),
+                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "page"))))));
         // Roles on the ladder (no permission plugin): admins and the console, only below their own role.
         root.then(Commands.literal("role").then(CommandTree.argument("player", StringArgumentType.word())
                 .then(CommandTree.argument("role", StringArgumentType.word())

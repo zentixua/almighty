@@ -27,9 +27,12 @@ import java.util.Set;
  * <p>Commands are described from the {@link Effect}s their decision read from vanilla's parse on the server thread
  * ({@code EffectDecisions.decide}): the command that runs ({@link Effect#path}, aliases resolved), whom its selectors
  * and names matched, the blocks its positions resolve to, and the parse's own span of its other arguments
- * ({@link Effect.Arg}); never the command's text. Without effects (an ask made off the server thread, before any
- * decision) a command call is told by its number of commands, the exact call beside it. Other methods are told from
- * their JSON parameters. Pure: no world, any thread.
+ * ({@link Effect.Arg}); never the command's text. A {@code build} is told from its plan's effect the same way. What is
+ * out of the ordinary in either (blocks that burn, flow, explode, hold something or are never built for others, whom a
+ * command harms) is always named, also where the rest is only counted: a person reads the start of a long call, so
+ * nothing they would want to know may stand only in the rest. Without effects (the server could not read them) a
+ * command call is told by its number of commands. Other methods are told from their JSON parameters. Pure: no world, any
+ * thread.
  */
 public final class Facts {
     /** One fact: a lang key ({@code almighty.fact.*}) and its arguments (strings from the call, or nested facts). */
@@ -55,7 +58,9 @@ public final class Facts {
     static final String COMMANDS = "almighty.fact.commands";
     /** "N other players or what is theirs" (a selector's matches, counted): its key takes a plural ending. */
     static final String OTHERS = "almighty.fact.others";
-    private static final Set<String> PLURAL = Set.of(MORE, COMMANDS, OTHERS);
+    /** "change N blocks" (a build's positions): its key takes a plural ending. */
+    static final String BLOCKS = "almighty.fact.blocks";
+    private static final Set<String> PLURAL = Set.of(MORE, COMMANDS, OTHERS, BLOCKS);
 
     /** Parts shown one after another, joined with ", " (the who and where of an execute chain). */
     public record Join(List<Object> parts) {}
@@ -97,22 +102,18 @@ public final class Facts {
     private Facts() {}
 
     private static boolean quiet(Effect e) {
-        return e.parsed() && e.refusal() == null && e.target() != EffectTable.Target.OTHERS && !e.unrestorable()
+        return e.parsed() && e.refusal() == null && e.target() != EffectTable.Target.OTHERS && !e.unrestorable() && includes(e).isEmpty()
                 && QUIET.containsAll(e.kinds());
     }
 
     /**
      * The facts of a call. {@code requesterName}: whose request it is (their selectors' own matches are named so), may
-     * be null. {@code effects}: what the decision of a {@code command} or {@code function} call read from the parse, in
-     * order (a function asked before its first line: that line's alone, the rest counted); null when none was read.
+     * be null. {@code effects}: what was read from the parse of a {@code command} or {@code function} call, in order
+     * (those not read are counted), or of a {@code build}, one; null when none was read.
      */
     public static List<Fact> of(String method, JsonObject p, String requesterName, List<Effect> effects) {
-        Described d = null;
-        if (effects != null && !effects.isEmpty()) {
-            d = new Described();
-            for (Effect e : effects) d.add(e, requesterName);
-        }
-        return of(method, p, d);
+        if (method.equals("build") && effects != null && !effects.isEmpty()) return new ArrayList<>(List.of(build(effects.get(0))));
+        return of(method, p, effects == null || effects.isEmpty() ? null : described(effects, requesterName));
     }
 
     /** The facts of a call whose commands' effects were described as they were decided ({@code d}; null: none read). */
@@ -139,17 +140,56 @@ public final class Facts {
         return out;
     }
 
-    /** Distinct risky commands one call's facts keep in words, at most (the rest counted in "and N more"). */
+    /**
+     * Whether {@link #of} with {@code effects} tells everything a person would want to know of the call. Where it does
+     * not (code, a rule, a text; commands the server could not read) a question that shows only the call's start says so.
+     */
+    static boolean whole(String method, JsonObject p, String requesterName, List<Effect> effects) {
+        return switch (method) {
+            case "build" -> effects != null && !effects.isEmpty();
+            case "command", "function" -> effects != null && effects.size() >= lines(method, p) && effects.stream().allMatch(Facts::told)
+                    && described(effects, requesterName).named();
+            default -> false;
+        };
+    }
+
+    /** Commands whose facts leave out nothing but ordinary blocks, given {@link #TOLD_ARGS} at most. */
+    private static final Set<String> TOLD = Set.of("setblock", "fill", "clone", "kill", "teleport", "give", "summon", "function");
+    private static final Set<String> TOLD_ARGS = Set.of("item", "count", "entity", "name");
+
+    /** Whether a command's fact says all of it that matters: not a message's text, a rule's value, an entity's data or a condition. */
+    private static boolean told(Effect e) {
+        if (!e.parsed() || e.refusal() != null) return false;
+        if (e.kinds().equals(Set.of(Effect.READ))) return true;
+        if (e.path().isEmpty() || !TOLD.contains(e.path().get(0)) || e.args().containsKey("execute.other")) return false;
+        for (var a : e.args().entrySet()) {
+            String k = a.getKey();
+            if (a.getValue().place() || a.getValue().who() != null || k.startsWith("execute.") || k.equals("block") || k.equals("filter")) continue;
+            if (!TOLD_ARGS.contains(k) || a.getValue().text().length() > MAX_WORD) return false;
+        }
+        return true;
+    }
+
+    private static Described described(List<Effect> effects, String requesterName) {
+        Described d = new Described();
+        for (Effect e : effects) d.add(e, requesterName);
+        return d;
+    }
+
+    /** Distinct risky commands one call's facts keep in words, at most (the rest told by what they do, {@link Group}). */
     static final int MAX_RISKY = 8;
 
     /**
      * A call's commands described one effect at a time, as they are decided (a function's lines at their turn), in
      * bounded memory: the distinct risky ones up to {@link #MAX_RISKY}, the first {@link #MAX_COMMANDS} distinct quiet
-     * ones, and a count of the rest. Anything but a plainly harmless command comes first and is never folded into
-     * "and N more" while there is room (review: a kill behind three harmless lines). Thread-safe.
+     * ones, and a count of the rest with what they do ({@link Group}). Anything but a plainly harmless command comes
+     * first and is never folded into "and N more" while there is room (review: a kill behind three harmless lines).
+     * Thread-safe.
      */
     public static final class Described {
         private final Map<String, Fact> risky = new LinkedHashMap<>(), quiet = new LinkedHashMap<>();
+        /** What the folded commands do, and what the quiet ones kept in words would be folded into. */
+        private final Map<String, Group> groups = new LinkedHashMap<>(), kept = new LinkedHashMap<>();
         private long folded, read;
         private boolean acts;
 
@@ -165,31 +205,140 @@ public final class Facts {
             Map<String, Fact> into = quiet(e) ? quiet : risky;
             String key = english(List.of(f));
             if (into.containsKey(key)) return;
-            if (into.size() >= (into == risky ? MAX_RISKY : MAX_COMMANDS)) folded++;
+            boolean full = into.size() >= (into == risky ? MAX_RISKY : MAX_COMMANDS);
+            if (full) folded++;
             else into.put(key, f);
+            if (!e.parsed() || into == quiet && !e.kinds().contains("blocks")) return;
+            Group g = Group.of(e, requesterName);
+            if (full) groups.merge(g.key(), g, Group::plus);
+            else if (into == quiet) kept.put(key, g);
+        }
+
+        /** Whether everyone and everything the folded commands act on is still named. */
+        synchronized boolean named() {
+            return groups.values().stream().noneMatch(g -> g.names().size() > MAX_GROUP_NAMES);
         }
 
         /** The facts of a call with {@code lines} commands: those described, then "and N more" for the rest. */
         synchronized void facts(long lines, List<Fact> out) {
             out.addAll(risky.values());
-            int shown = 0;
-            for (Fact f : quiet.values()) {
-                if (out.size() >= MAX_COMMANDS) break;
-                out.add(f);
-                shown++;
+            Map<String, Group> rest = new LinkedHashMap<>(groups);
+            int hidden = 0;
+            for (var q : quiet.entrySet()) {
+                if (out.size() < MAX_COMMANDS) {
+                    out.add(q.getValue());
+                    continue;
+                }
+                hidden++;
+                Group g = kept.get(q.getKey());
+                if (g != null) rest.merge(g.key(), g, Group::plus);
             }
-            long more = quiet.size() - shown + folded + Math.max(0, lines - read);
-            if (more > 0) out.add(new Fact(MORE, String.valueOf(more)));
+            long more = hidden + folded + Math.max(0, lines - read);
+            if (more <= 0) return;
+            Fact count = new Fact(MORE, String.valueOf(more));
+            out.add(rest.isEmpty() ? count : new Fact("almighty.fact.doing", count, new Join(List.copyOf(rest.values().stream().<Object>map(Group::fact).toList()))));
         }
     }
 
-    private static void commands(String method, JsonObject p, Described d, List<Fact> out) {
-        // Comments and blank lines run nothing.
+    /** Names one group of folded commands tells, at most (then "…", and the question says to read all of it). */
+    static final int MAX_GROUP_NAMES = 12;
+
+    /**
+     * What folded commands of one verb do together: to whom and with what by name (the requester too), to how many
+     * creatures and objects, whether to other players a selector matched, in which box they write or act, and what is out of the ordinary in them. As many as there are commands in the game at most.
+     */
+    private record Group(Fact verb, boolean others, java.util.SortedSet<String> names, long entities, long[] box, Effect.Unusual unusual, Set<String> includes) {
+        static Group of(Effect e, String requesterName) {
+            long[] box = null;
+            for (int[] p : e.places()) box = hull(box, new long[] {p[0], p[1], p[2], p[0], p[1], p[2]});
+            java.util.SortedSet<String> names = new java.util.TreeSet<>();
+            boolean matched = false, self = false;
+            long entities = 0;
+            for (var a : e.args().entrySet()) {
+                Effect.Who who = a.getValue().who();
+                if (who != null) {
+                    who.players().forEach(n -> names.add(word(n)));
+                    matched |= who.others() > 0;
+                    self |= who.self();
+                    entities += who.entities();
+                } else if (!a.getKey().equals("count") && TOLD_ARGS.contains(a.getKey())) names.add(word(a.getValue().text()));
+            }
+            // Without a target it acts on whoever runs it (kill, clear).
+            self |= names.isEmpty() && !matched && entities == 0 && e.places().isEmpty() && e.target() == EffectTable.Target.SELF;
+            if (self) names.add(requesterName != null ? word(requesterName) : english(List.of(new Fact("almighty.fact.sel.s"))));
+            return new Group(Facts.verb(e, e.path().isEmpty() ? "" : e.path().get(0)),
+                    matched || names.isEmpty() && e.target() == EffectTable.Target.OTHERS && !e.visit(), names, entities, box,
+                    e.unusual(), Set.copyOf(flags(e)));
+        }
+
+        String key() {
+            return english(List.of(verb));
+        }
+
+        Group plus(Group o) {
+            java.util.SortedSet<String> blocks = new java.util.TreeSet<>(unusual.blocks()), filled = new java.util.TreeSet<>(unusual.filled());
+            blocks.addAll(o.unusual.blocks());
+            filled.addAll(o.unusual.filled());
+            Set<String> flags = new java.util.TreeSet<>(includes);
+            flags.addAll(o.includes);
+            java.util.SortedSet<String> all = new java.util.TreeSet<>(names);
+            // One past the bound is kept, to know there are more.
+            for (String n : o.names) if (all.size() <= MAX_GROUP_NAMES) all.add(n);
+            return new Group(verb, others || o.others, all, entities + o.entities, hull(box, o.box), new Effect.Unusual(blocks, filled), flags);
+        }
+
+        Fact fact() {
+            List<Object> whom = new ArrayList<>(names.stream().limit(MAX_GROUP_NAMES).toList());
+            if (names.size() > MAX_GROUP_NAMES) whom.add(ua.zentix.almighty.platform.PlainText.ELLIPSIS);
+            if (entities > 0) whom.add(new Fact("almighty.fact.entities", String.valueOf(entities)));
+            if (others) whom.add(new Fact("almighty.fact.other_players"));
+            Fact f = whom.isEmpty() ? verb : new Fact("almighty.fact.target", verb, new Join(whom));
+            return including(box == null ? f : new Fact("almighty.fact.where", f, boxed(box)), Facts.includes(unusual, includes));
+        }
+    }
+
+    /** What of an effect no block's name tells: that it explodes or spreads, that it holds what only an owner allows. */
+    private static List<String> flags(Effect e) {
+        List<String> out = new ArrayList<>();
+        if ((e.spreads() || e.explosions() > 0) && e.unusual().blocks().isEmpty()) out.add("almighty.fact.spreading");
+        for (String k : e.content().keySet()) {
+            // A block's own content kinds are told by its name.
+            if (k.equals(ContentLimits.BLOCKS_DATA) && !e.unusual().filled().isEmpty() || k.equals(ContentLimits.NEVER_BUILT) && !e.unusual().blocks().isEmpty()) continue;
+            out.add("almighty.fact.owners_only");
+            break;
+        }
+        return out;
+    }
+
+    /** What is out of the ordinary in an effect, by name. */
+    private static List<Object> includes(Effect e) {
+        return includes(e.unusual(), flags(e));
+    }
+
+    private static List<Object> includes(Effect.Unusual unusual, java.util.Collection<String> flags) {
+        List<Object> out = new ArrayList<>();
+        for (String b : unusual.blocks()) if (!unusual.filled().contains(b)) out.add(word(b));
+        for (String b : unusual.filled()) out.add(new Fact("almighty.fact.filled", word(b)));
+        for (String f : flags) out.add(new Fact(f));
+        return out;
+    }
+
+    private static Fact including(Fact what, List<Object> includes) {
+        return includes.isEmpty() ? what : new Fact("almighty.fact.includes", what, new Join(includes));
+    }
+
+    /** How many commands a call runs: comments and blank lines run nothing. */
+    private static int lines(String method, JsonObject p) {
         int lines = 0;
         for (String c : Confirmations.commands(method, p)) {
             String line = c.strip();
             if (!line.isEmpty() && !line.startsWith("#")) lines++;
         }
+        return lines;
+    }
+
+    private static void commands(String method, JsonObject p, Described d, List<Fact> out) {
+        int lines = lines(method, p);
         if (lines == 0) {
             out.add(new Fact("almighty.fact.method", method));
             return;
@@ -219,7 +368,7 @@ public final class Facts {
     /** One command: what runs, and under {@code execute} as and at whom it runs and whether other conditions apply. */
     private static Fact command(Effect e, String requesterName) {
         String root = e.path().isEmpty() ? "" : e.path().get(0);
-        Fact main = root.equals("execute") ? new Fact("almighty.fact.exec_nothing") : plain(e, root, requesterName);
+        Fact main = root.equals("execute") ? new Fact("almighty.fact.exec_nothing") : including(plain(e, root, requesterName), includes(e));
         Map<String, Effect.Arg> a = e.args();
         List<Object> chain = new ArrayList<>();
         if (a.get("execute.as") instanceof Effect.Arg as && as.who() != null) chain.add(new Fact("almighty.fact.exec_as", who(as.who(), requesterName)));
@@ -319,24 +468,46 @@ public final class Facts {
         return parts.size() == 1 ? parts.get(0) : new Join(parts);
     }
 
+    /**
+     * A build's plan as read: how many blocks it puts down, clears and only saves (its arguments {@code clears} and
+     * {@code saves}), where, and what is out of the ordinary among them.
+     */
+    private static Fact build(Effect e) {
+        int[] lo = e.places().get(0), hi = e.places().get(1);
+        List<Object> does = new ArrayList<>();
+        if (e.amounts().blocks() > 0) does.add(new Fact(BLOCKS, String.valueOf(e.amounts().blocks())));
+        if (e.args().get("clears") instanceof Effect.Arg n) does.add(new Fact("almighty.fact.clears", n.text()));
+        if (e.args().get("saves") instanceof Effect.Arg n) does.add(new Fact("almighty.fact.saves", n.text()));
+        return including(new Fact("almighty.fact.where_in", new Join(does), boxed(new long[] {lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]}),
+                word(e.dim())), includes(e));
+    }
+
+    private static long[] hull(long[] a, long[] b) {
+        if (a == null || b == null) return a == null ? b : a;
+        long[] out = new long[6];
+        for (int i = 0; i < 3; i++) {
+            out[i] = Math.min(a[i], b[i]);
+            out[i + 3] = Math.max(a[i + 3], b[i + 3]);
+        }
+        return out;
+    }
+
+    /** A box in words: one position alone as itself. */
+    private static Object boxed(long[] b) {
+        return b[0] == b[3] && b[1] == b[4] && b[2] == b[5] ? xyz(b, 0) : new Fact("almighty.fact.box", xyz(b, 0), xyz(b, 3));
+    }
+
+    /** A build no plan was read of (a receipt's), from its parameters: where. */
     private static Fact build(JsonObject p) {
         long[] b = null;
         if (p.get("ops") instanceof JsonArray ops) {
             for (JsonElement e : ops) {
                 if (!(e instanceof JsonObject op)) continue;
-                long[] o = opBounds(op);
-                if (o == null) continue;
-                if (b == null) b = o;
-                else for (int i = 0; i < 3; i++) {
-                    b[i] = Math.min(b[i], o[i]);
-                    b[i + 3] = Math.max(b[i + 3], o[i + 3]);
-                }
+                b = hull(b, opBounds(op));
             }
         }
         if (b == null) return new Fact("almighty.fact.cmd.blocks");
-        return new Fact("almighty.fact.where", new Fact("almighty.fact.cmd.blocks"),
-                b[0] == b[3] && b[1] == b[4] && b[2] == b[5] ? xyz(b, 0)
-                        : new Fact("almighty.fact.box", xyz(b, 0), xyz(b, 3)));
+        return new Fact("almighty.fact.where", new Fact("almighty.fact.cmd.blocks"), boxed(b));
     }
 
     private static long[] opBounds(JsonObject op) {

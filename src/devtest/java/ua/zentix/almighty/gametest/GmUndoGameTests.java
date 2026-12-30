@@ -689,7 +689,7 @@ public final class GmUndoGameTests {
         var ready = java.util.concurrent.CompletableFuture.supplyAsync(() -> ua.zentix.almighty.building.BuildJob.Snapshot.of(pos, before, after,
                 new net.minecraft.nbt.CompoundTag[n], n, null)).join();
         long made = System.nanoTime();
-        var job = gm.jobs().submit(ua.zentix.almighty.building.BuildJob.revert(h.getLevel(), gm.areas(), 0, ready, 100));
+        var job = gm.jobs().submit(ua.zentix.almighty.building.BuildJob.revert(h.getLevel(), gm.areas(), 0, ready));
         long submitted = System.nanoTime();
         gm.jobs().cancel(job.id());
         LogUtils.getLogger().info("Almighty: {} positions made ready in {} ms off the tick, started in {} ms on it", n, (made - start) / 1_000_000, (submitted - made) / 1_000_000);

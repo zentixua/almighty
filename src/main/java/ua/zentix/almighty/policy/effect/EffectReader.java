@@ -138,6 +138,8 @@ public final class EffectReader {
         double[] distance = {Double.NaN};
         // Its arguments in plain words (Effect.Arg), in order: what questions, receipts and the memory's log say of it.
         Map<String, Effect.Arg> args = new LinkedHashMap<>();
+        // The blocks it writes that whoever is asked about it reads by name.
+        Effect.Unusual unusual = new Effect.Unusual(new java.util.TreeSet<>(), new java.util.TreeSet<>());
         CommandWalk.Walked w;
         try {
             w = CommandWalk.walk(dispatcher, CommandWalk.full(source), text, new CommandWalk.Visitor() {
@@ -224,6 +226,7 @@ public final class EffectReader {
                     if (v instanceof Number n && !at.inExecute() && name.equals("distance")) distance[0] = n.doubleValue();
                     if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b && !at.inExecute()) placed[0] = b.getState();
                     if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b && spreads(b.getState())) spreads[0] = true;
+                    if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b) unusual(b.getState(), blockData(server, range.get(text)), unusual);
                     if (name.equals("filter") && !at.inExecute()) filter[0] = v;
                     if (name.equals("sourceDimension")) cloneFrom[0] = Mc.dimensionId(v);
                     if (v instanceof Number n && !at.inExecute()) numbers.merge(name, Math.max(0, n.doubleValue()) * Math.max(1, at.sources().size()), Double::sum);
@@ -597,7 +600,7 @@ public final class EffectReader {
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
                 Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
                 Math.max(0, live[0]), undo.id(), List.copyOf(targetPlaces), hitsPlayers[0], spreading, content,
-                target == EffectTable.Target.OTHERS && !othersChanged[0], java.util.Collections.unmodifiableMap(args));
+                target == EffectTable.Target.OTHERS && !othersChanged[0], java.util.Collections.unmodifiableMap(args), unusual);
     }
 
     /**
@@ -684,6 +687,38 @@ public final class EffectReader {
      */
     public static boolean spreads(net.minecraft.world.level.block.state.BlockState state) {
         return state.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock || !state.getFluidState().isEmpty();
+    }
+
+    /**
+     * Name a block out of the ordinary in {@code out}: one that spreads ({@link #spreads}; a waterlogged one by its
+     * fluid), explodes, or is in {@code #almighty:never_build}; and one written with contents ({@code data}, null: none).
+     */
+    public static void unusual(net.minecraft.world.level.block.state.BlockState state, net.minecraft.nbt.CompoundTag data, Effect.Unusual out) {
+        if (!state.getFluidState().isEmpty()) out.blocks().add(name(state.getFluidState().createLegacyBlock()));
+        else if (spreads(state) || state.is(EXPLOSIVE_BLOCK)) out.blocks().add(name(state));
+        if (state.is(ContentLimits.NEVER_BUILD)) out.blocks().add(name(state));
+        // A template keeps each block entity's id and its empty lists: those are no contents.
+        if (data != null) for (String k : Mc.keys(data)) {
+            net.minecraft.nbt.Tag v = data.get(k);
+            if (k.equals("id") || v instanceof net.minecraft.nbt.ListTag list && list.isEmpty()
+                    || v instanceof net.minecraft.nbt.CompoundTag c && c.isEmpty()) continue;
+            out.filled().add(name(state));
+            break;
+        }
+    }
+
+    /** The data a block argument carries ({@code chest{Items:[…]}}), which its parsed form keeps to itself; null: none. */
+    private static net.minecraft.nbt.CompoundTag blockData(MinecraftServer server, String block) {
+        try {
+            return net.minecraft.commands.arguments.blocks.BlockStateParser.parseForBlock(server.registryAccess().lookupOrThrow(Registries.BLOCK), block, true).nbt();
+        } catch (CommandSyntaxException e) {
+            return null;
+        }
+    }
+
+    private static String name(net.minecraft.world.level.block.state.BlockState state) {
+        ResourceLocation id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        return id.getNamespace().equals("minecraft") ? id.getPath() : id.toString();
     }
 
     /** {@link #carriedBlocks}: a block that spreads or flows ({@link #spreads}). */

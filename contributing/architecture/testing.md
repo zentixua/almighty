@@ -17,9 +17,9 @@ The unit tests and GameTests behind the promises in the other architecture pages
   pickaxe still given), `bundleOfNeverGiveRefused`, `commandGiveChargesGiveQuota`, `commandFillChargesBlockQuota`,
   `commandSummonChargesSummonQuota`); `LadderTest.chargeAllIsAllOrNothing`.
 - Confirmations: `ConfirmationsTest` (what is irreversible for others, only the requester decides, first answer,
-  expiry, admin merge and limits); GameTest `GmConfirmGameTests` (a request's command runs at the player's level,
+  expiry, admin merge and limits, a call of any length page by page); GameTest `GmConfirmGameTests` (a request's command runs at the player's level,
   unasked at the floor's; an irreversible request waits for its requester; ask_admin only for listed kinds, then
-  with the admin's rights).
+  with the admin's rights; a build of thousands of operations is asked for, told whole and runs).
 - Gate: `PolicyTest` (template = today's behaviour, floors, UUID owners, named mistakes, bad file keeps the last
   good one), `GateTest` (every method has a node, private allows all, no ticket never exceeds the floor, tickets
   narrow to the requester and the ceiling, parameter-dependent nodes); GameTest `GmGateGameTests` (live method

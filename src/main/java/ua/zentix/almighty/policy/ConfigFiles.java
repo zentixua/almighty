@@ -726,7 +726,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         Confirmations.Pending running = Confirmations.running();
         return running != null && running.kind == Confirmations.Kind.REQUESTER && running.method.equals("file")
                 && running.confirmer != null && running.confirmer.equals(running.requester)
-                && path.equals(running.params.has("path") ? running.params.get("path").getAsString() : null);
+                && path.equals(ua.zentix.almighty.platform.JsonFields.string(running.params(), "path", null));
     }
 
     /** This exact call was allowed in game by a holder of almighty.policy.approve (the owner's digest), not any admin ask. */

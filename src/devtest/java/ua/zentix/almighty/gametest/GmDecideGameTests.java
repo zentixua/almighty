@@ -816,6 +816,32 @@ public final class GmDecideGameTests {
         h.succeed();
     }
 
+    /** #856: a plan the quota refuses is refused before anyone it would bury is looked for, a walk of the plan on the tick. */
+    @GameTest(template = "floor", batch = "gm_decide_quota_first")
+    public static void aBuildOverItsQuotaIsRefusedFirst(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-quotafirst", UUID.randomUUID());
+        ServerPlayer bob = player(h, "dc-buried", UUID.randomUUID());
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[quotas]\nbuild_blocks = 2");
+            // On 26.x a side-by-side test's claim source may refuse builds first; then nothing is checked.
+            if (!gm.claims().active()) {
+                BlockPos feet = bob.blockPosition();
+                String fill = "{\"ops\":[{\"op\":\"fill\",\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"block\":\"stone\"}],\"wait\":0,\"for\":\"%s\"}";
+                String t = ticket(h, gm, alex, "a wall");
+                RpcException over = refused(gm, "build", params(fill, feet.getX(), feet.getY(), feet.getZ(), feet.getX(), feet.getY() + 2, feet.getZ(), t));
+                check(over.status() == 429 && over.code().equals("quota"), "three blocks of two: " + over.getMessage());
+                RpcException buried = refused(gm, "build", params(fill, feet.getX(), feet.getY(), feet.getZ(), feet.getX(), feet.getY(), feet.getZ(), t));
+                check(buried.status() == 403 && buried.getMessage().contains("bury"), "within it, whom it buries decides: " + buried.getMessage());
+            }
+        } finally {
+            restore(h, gm, before);
+            remove(h, alex, bob);
+        }
+        h.succeed();
+    }
+
     /** E0.6: the profile's {@code [limits] blocks} (an owner's copy with a small one) is charged by effect too. */
     @GameTest(template = "floor", batch = "gm_decide_limit_blocks")
     public static void memberProfileBlocksLimitChargedByEffect(GameTestHelper h) throws Exception {

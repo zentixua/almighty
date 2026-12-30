@@ -653,17 +653,13 @@ public final class EffectDecisions {
      * {@code #almighty:explosive}) also {@code world.explosive}, charged to the owner's {@code explosives} limit by the
      * caller. Refused: 403 {@code policy} with the layer, the missing kinds and who could allow it. Server thread.
      */
-    public void decideBuild(Gate.Rights r, JsonObject params, net.minecraft.server.level.ServerLevel level, int[] lo, int[] hi, long explosives) throws RpcException {
+    public void decideBuild(Gate.Rights r, JsonObject params, net.minecraft.server.level.ServerLevel level, Effect effect) throws RpcException {
         ua.zentix.almighty.policy.Role role = r.effective();
         if (role == ua.zentix.almighty.policy.Role.OWNER) return;
         java.util.UUID requester = r.ticket() == null ? null : r.ticket().player();
         net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
         int op = requester == null ? 0 : op(requester);
-        String dim = ua.zentix.almighty.world.Dims.id(level);
-        var effect = new ua.zentix.almighty.policy.effect.Effect("build", true, java.util.List.of("build"), "build", "blocks",
-                explosives > 0 ? java.util.Set.of("world.explosive") : java.util.Set.of(), ua.zentix.almighty.policy.effect.EffectTable.Target.NONE,
-                java.util.Map.of(), false, dim, java.util.List.of(lo.clone(), hi.clone()), ua.zentix.almighty.policy.ContentLimits.Amounts.NONE,
-                explosives, 1, null, 0, 0, "journal");
+        int[] lo = effect.places().get(0);
         var list = java.util.List.of(effect);
         var profile = gm.profile();
         var allowance = allowance(profile, role, op, r.ceiling(), 0, requester, r.agent(), r.mind());
@@ -913,6 +909,47 @@ public final class EffectDecisions {
         var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
         var parsed = dispatcher.parse(ua.zentix.almighty.policy.CommandWalk.unslash(command), server.createCommandSourceStack());
         return ua.zentix.almighty.policy.CommandWalk.literals(dispatcher, parsed).contains("store");
+    }
+
+    /** Lines of a function one question reads, on the server thread in one step (measured, 1.21.1: 0.05 ms a line, 0.14 before the JIT). */
+    static final int MAX_READ = 200;
+
+    /**
+     * What a {@code command} or {@code function} call does, for the question about it ({@link Confirmations.Reader}):
+     * {@code known} where that is every command, else each read on the server thread now, as its requester's own source.
+     * A function's later lines are read before its first ran, which may change whom they meet: their selectors are told
+     * as written, never as whom they match now. Past {@link #MAX_READ} lines, or where the server does not answer in time
+     * or the requester cannot be read, the rest is left out and the question says so.
+     */
+    public java.util.List<Effect> effects(ua.zentix.almighty.bridge.Caller caller, String method, JsonObject params,
+                                          java.util.List<Effect> known) {
+        if (!method.equals("command") && !method.equals("function")) return known;
+        java.util.List<String> lines = Confirmations.commands(method, params).stream()
+                .filter(l -> ua.zentix.almighty.policy.FunctionLines.command(l) != null).toList();
+        if (known != null && known.size() >= lines.size()) return known;
+        java.util.List<String> some = lines.subList(0, Math.min(MAX_READ, lines.size()));
+        java.util.concurrent.atomic.AtomicBoolean late = new java.util.concurrent.atomic.AtomicBoolean();
+        CompletableFuture<java.util.List<Effect>> read = gm.onMain(() -> {
+            if (late.get()) return known;
+            var ticket = gm.gate().rights(caller, params).ticket();
+            java.util.UUID requester = ticket == null ? null : ticket.player();
+            var source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, new ua.zentix.almighty.bridge.Args(params, caller),
+                    who(requester, ticket == null ? null : ticket.name(), some));
+            java.util.List<Effect> out = gm.effects().read(source, some, requester);
+            if (method.equals("function")) for (int i = 1; i < out.size(); i++) out.set(i, out.get(i).asWritten());
+            return out;
+        });
+        try {
+            return read.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.ExecutionException e) {
+            return known;
+        } catch (java.util.concurrent.TimeoutException e) {
+            late.set(true);
+            return known;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return known;
+        }
     }
 
     /** Put a question to whoever decides it; one waiting for a player's answer chimes so it is not lost in busy chat (P25). */

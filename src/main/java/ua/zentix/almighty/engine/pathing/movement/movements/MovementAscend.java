@@ -14,7 +14,7 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  *
- * Modified for Almighty, 2026-12-22: relocated and changed by scripts/sync_baritone.py from upstream commit
+ * Modified for Almighty, 2026-12-30: relocated and changed by scripts/sync_baritone.py from upstream commit
  * 5bb372eff0cf0da68f7c29f3917ed8d4828e5288.
  */
 
@@ -71,7 +71,7 @@ public class MovementAscend extends Movement {
     public static double cost(CalculationContext context, int x, int y, int z, int destX, int destZ) {
         BlockState toPlace = context.get(destX, y, destZ);
         double additionalPlacementCost = 0;
-        if (!MovementHelper.canWalkOn(context, destX, y, destZ, toPlace)) {
+        if (!MovementHelper.canWalkOn(context, destX, y, destZ, toPlace) && !BlockStateInterface.holds(toPlace)) {
             additionalPlacementCost = context.costOfPlacingAt(destX, y, destZ, toPlace);
             if (additionalPlacementCost >= COST_INF) {
                 return COST_INF;
@@ -120,21 +120,13 @@ public class MovementAscend extends Movement {
             return COST_INF;
         }
         // we can jump from soul sand, but not from a bottom slab
-        boolean jumpingFromBottomSlab = MovementHelper.isBottomSlab(srcDown);
-        boolean jumpingToBottomSlab = MovementHelper.isBottomSlab(toPlace);
-        if (jumpingFromBottomSlab && !jumpingToBottomSlab) {
-            return COST_INF;// the only thing we can ascend onto from a bottom slab is another bottom slab
+        if (BlockStateInterface.tooHigh(srcDown, toPlace, 1)) {
+            return COST_INF;
         }
         double walk;
-        if (jumpingToBottomSlab) {
-            if (jumpingFromBottomSlab) {
-                walk = Math.max(JUMP_ONE_BLOCK_COST, WALK_ONE_BLOCK_COST); // we hit space immediately on entering this action
-                walk += context.jumpPenalty;
-            } else {
-                walk = WALK_ONE_BLOCK_COST; // we don't hit space we just walk into the slab
-            }
+        if (!BlockStateInterface.needsJump(srcDown, toPlace, 1)) {
+            walk = WALK_ONE_BLOCK_COST; // we don't hit space we just walk into the slab
         } else {
-            // jumpingFromBottomSlab must be false
             if (toPlace.is(Blocks.SOUL_SAND)) {
                 walk = WALK_ONE_OVER_SOUL_SAND_COST;
             } else if (toPlace.is(Blocks.MAGMA_BLOCK)) {
@@ -186,7 +178,7 @@ public class MovementAscend extends Movement {
         }
 
         BlockState jumpingOnto = BlockStateInterface.get(ctx, positionToPlace);
-        if (!MovementHelper.canWalkOn(ctx, positionToPlace, jumpingOnto)) {
+        if (!MovementHelper.canWalkOn(ctx, positionToPlace, jumpingOnto) && !BlockStateInterface.holds(jumpingOnto)) {
             ticksWithoutPlacement++;
             if (MovementHelper.attemptToPlaceABlock(state, baritone, dest.below(), false, true) == PlaceResult.READY_TO_PLACE) {
                 state.setInput(Input.SNEAK, true);
@@ -205,7 +197,7 @@ public class MovementAscend extends Movement {
 
         state.setInput(Input.SNEAK, Baritone.settings().allowWalkOnMagmaBlocks.value && jumpingOnto.is(Blocks.MAGMA_BLOCK) && !MovementHelper.hasFrostWalker(ctx));
 
-        if (MovementHelper.isBottomSlab(jumpingOnto) && !MovementHelper.isBottomSlab(BlockStateInterface.get(ctx, src.below()))) {
+        if (!BlockStateInterface.needsJump(BlockStateInterface.get(ctx, src.below()), jumpingOnto, 1)) {
             return state; // don't jump while walking from a non double slab into a bottom slab
         }
 

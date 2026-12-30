@@ -162,6 +162,37 @@ public final class GmBotLoginGameTests {
                 .thenSucceed();
     }
 
+    /** A mod that never finishes holds the login only for so long; the spawn then says so, and the name stays free. */
+    @GameTest(template = "floor", batch = "gm_bot_pre_login_late", timeoutTicks = 4000)
+    public static void aModThatNeverFinishesEndsTheLogin(GameTestHelper h) {
+        String name = "GmTestLate";
+        Gt.PRE_LOGIN.put(name, (id, refuse) -> new CompletableFuture<>());
+        Gt.listenToLogins();
+        Bots.testLoginWait(1);
+        CompletableFuture<JsonElement> spawn = spawn(h, name);
+        // The login under way keeps the wait it began with.
+        Bots.testLoginWait(0);
+        AtomicReference<CompletableFuture<JsonElement>> again = new AtomicReference<>();
+        h.startSequence()
+                .thenWaitUntil(() -> finished(spawn))
+                .thenExecute(() -> {
+                    RpcException e = refusal(spawn);
+                    check(e.status() == 503 && e.getMessage().contains("held its login for over 1 s"), "late: " + e.getMessage());
+                    check(!listed(h, name), "a bot whose login never ended is on the server");
+                    Gt.PRE_LOGIN.remove(name);
+                    again.set(spawn(h, name));
+                })
+                .thenWaitUntil(() -> finished(again.get()))
+                .thenExecute(() -> {
+                    try {
+                        joined(h, name, again.get());
+                    } finally {
+                        leave(h, name);
+                    }
+                })
+                .thenSucceed();
+    }
+
     /** While a login runs, the same bot is not spawned twice, and a player who joins with its name keeps it. */
     @GameTest(template = "floor", batch = "gm_bot_pre_login_name", timeoutTicks = 2000)
     public static void aNameIsTakenOnceDuringALogin(GameTestHelper h) {

@@ -350,4 +350,32 @@ public final class GmStreamsGameTests {
         }
         h.succeed();
     }
+
+    /** #679: a private line names the game master that speaks, a second agent by its own display name, now and when kept for a join. */
+    @GameTest(template = "floor", batch = "gm_streams_speaker")
+    public static void aPrivateLineNamesItsSpeaker(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        UUID id = UUID.randomUUID();
+        List<Component> heard = new ArrayList<>();
+        Caller chaos = new Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("chaos", "c".repeat(32))).get("chaos"), "test");
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.chaos]\ndisplay_name = \"Chaos\"\n"
+                    + "ceiling = \"owner\"\nfloor = \"owner\"\n"));
+            ServerPlayer p = player(h, "wp1-two", id, heard::add);
+            JsonObject say = params("{\"deliveries\": [{\"to\": \"to/wp1-two\", \"text\": \"boo\"}]}");
+            gm.dispatch().invoke(chaos, "say", say).join();
+            check(heard.stream().anyMatch(c -> GmConfirmGameTests.fallbacks(c).equals("Chaos \u2192 you: boo")), "said by its name: " + heard);
+            server.getPlayerList().remove(p);
+            heard.clear();
+            gm.dispatch().invoke(chaos, "say", say).join();
+            player(h, "wp1-two", id, heard::add);
+            check(heard.stream().anyMatch(c -> GmConfirmGameTests.fallbacks(c).equals("Chaos \u2192 you: boo")), "kept with its name: " + heard);
+        } finally {
+            gm.policies().set(before);
+            if (server.getPlayerList().getPlayer(id) != null) server.getPlayerList().remove(server.getPlayerList().getPlayer(id));
+        }
+        h.succeed();
+    }
 }

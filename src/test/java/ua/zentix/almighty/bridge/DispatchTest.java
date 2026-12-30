@@ -72,6 +72,31 @@ class DispatchTest {
         assertTrue(heard.get(1).contains("sent"), "sent code is heard: " + heard.get(1));
     }
 
+    /** The listeners have heard a call before its caller has the answer, also of a look answered on another thread. */
+    @Test
+    void aCallerIsAnsweredAfterTheListeners() throws Exception {
+        CompletableFuture<JsonElement> later = new CompletableFuture<>();
+        Dispatch d = new Dispatch(Map.of("look", a -> later));
+        var hearing = new java.util.concurrent.CountDownLatch(1);
+        var heard = new java.util.concurrent.CountDownLatch(1);
+        d.listen((caller, method, params, text, result, error, nanos, change) -> {
+            hearing.countDown();
+            try {
+                assertTrue(heard.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        CompletableFuture<JsonElement> answer = d.invoke(gm, "look", json("{}"));
+        Thread other = new Thread(() -> later.complete(new com.google.gson.JsonPrimitive(1)));
+        other.start();
+        assertTrue(hearing.await(10, java.util.concurrent.TimeUnit.SECONDS));
+        assertFalse(answer.isDone(), "the listener is still hearing it");
+        heard.countDown();
+        assertEquals(1, answer.get(10, java.util.concurrent.TimeUnit.SECONDS).getAsInt());
+        other.join();
+    }
+
     @Test
     void retryWithKeyRunsOnce() throws Exception {
         assertEquals(1, dispatch.invoke(gm, "count", json("{\"x\":1}"), "k1").get().getAsInt());
@@ -83,6 +108,45 @@ class DispatchTest {
         assertEquals(409, e.status(), "same key, different call");
         clock.addAndGet(Dispatch.KEY_TTL_MS + 1);
         assertEquals(4, dispatch.invoke(gm, "count", json("{\"x\":1}"), "k1").get().getAsInt(), "expired keys are forgotten");
+    }
+
+    /**
+     * A call that first has to know something starts over once it does, its checks included: what was forbidden meanwhile
+     * is refused, a retry under its key joins it, and a call that still waits then is refused rather than tried for ever.
+     */
+    @Test
+    void aCallThatWaitsStartsOver() throws Exception {
+        CompletableFuture<Void> known = new CompletableFuture<>();
+        AtomicInteger counted = new AtomicInteger();
+        java.util.concurrent.atomic.AtomicBoolean allowed = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Dispatch d = new Dispatch(Map.of(
+                "waits", a -> known.isDone() ? CompletableFuture.completedFuture(new JsonPrimitive(runs.incrementAndGet()))
+                        : CompletableFuture.failedFuture(new Waits(known, Runnable::run)),
+                "never", a -> CompletableFuture.failedFuture(new Waits(known, Runnable::run))),
+                List.of(Dispatch.Check.once((caller, method, params) -> counted.incrementAndGet()), (caller, method, params) -> {
+                    if (!allowed.get() && !params.has("free")) throw new RpcException(423, "paused", "no");
+                }), (m, p) -> false);
+        var free = json("{\"free\":1}");
+        CompletableFuture<JsonElement> first = d.invoke(gm, "waits", free, "k"), retry = d.invoke(gm, "waits", free, "k"),
+                paused = d.invoke(gm, "waits", null), never = d.invoke(gm, "never", free);
+        assertFalse(first.isDone() || retry.isDone() || paused.isDone() || never.isDone());
+        allowed.set(false);
+        known.complete(null);
+        assertEquals(1, first.get().getAsInt());
+        assertEquals(1, retry.get().getAsInt(), "one call, run once");
+        assertEquals(423, status(paused), "checked again");
+        assertEquals(503, status(never));
+        assertEquals(1, runs.get());
+        assertEquals(4, counted.get(), "each call counts once");
+        CompletableFuture<Void> nobody = new CompletableFuture<>();
+        var unknown = new Dispatch(Map.of("waits", a -> CompletableFuture.failedFuture(new Waits(nobody, Runnable::run)))).invoke(gm, "waits", null);
+        nobody.completeExceptionally(RpcException.notFound("nobody"));
+        assertEquals(404, status(unknown), "why it cannot be known is the answer");
+    }
+
+    private static int status(CompletableFuture<?> call) {
+        Throwable e = assertThrows(java.util.concurrent.ExecutionException.class, call::get).getCause();
+        return ((RpcException) e).status();
     }
 
     @Test

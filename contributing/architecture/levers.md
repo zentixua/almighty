@@ -31,6 +31,22 @@ The levers that act on the server as a whole.
   server, so 60 s reach some 18 000 or some 400); a biome search under way runs its few seconds to the end, as
   vanilla's loop has no way out (`GmSearchGameTests`).
 
+- Player names (`act/ProfileNames`): a game profile argument (`whitelist`, `op`, `ban`, `pardon`, a mod's own; read
+  from vanilla's parse by its type) asks the server's name cache as the command runs, and that asks Mojang for a name
+  it does not hold, on the thread that runs it: measured with 1.21.1's authlib, 0.2 s for an answer at once and 16.5 s
+  for none (three tries of 5 s). Whoever begins the work asks for such names before it decides anything, on an IO
+  thread through the same cache, and then starts over: a `command` or `function` call in `Dispatch` (`bridge/Waits`),
+  its checks, rights and approval read again, so a pause, a stop or a right taken away meanwhile reaches it; a rule's
+  fire (`Rule.goOn`), which cancels and runs a loader event's scripts at once, within the event, and does and says
+  everything else then, if the rule still may; a claim that fails then passes the line to the next claimer. Vanilla
+  finds the names in its cache, an offline-mode server's own profiles too. Nothing changes when the names are known. A
+  name nobody has is not cached, so vanilla would ask again: the call is a 404 and nothing of it ran (503 past 30 s),
+  a rule's command is that rule's error. A script's line on the server thread (`gm.command` in a rule's script or
+  `gm.sync`) is in the middle of its work: it answers with a job of kind `command` that runs it once its names are
+  known, unless the rule or the script may no longer act. Our own lookups on the server thread (`Mc.cachedProfile`,
+  `GmServer.knownPlayer`) read the cache's map and never ask. Not covered: a pack's function (level 2 by default, too
+  low for these commands), a bot's or a player's own typed command, which vanilla runs (`GmProfileNamesGameTests`).
+
 - Restart wrapper (E6.1, ADR-8, `work/Restart`): an agent's `command` call whose only line is `stop` is decided as any
   command (kind `server.restart`, in no template: the owner's, liftable by an owner's profile copy; never given by a
   click) and then runs `GmServer.stopServer`, not vanilla's `stop` at once: a translated countdown line to every player

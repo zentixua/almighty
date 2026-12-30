@@ -17,9 +17,9 @@ The unit tests and GameTests behind the promises in the other architecture pages
   pickaxe still given), `bundleOfNeverGiveRefused`, `commandGiveChargesGiveQuota`, `commandFillChargesBlockQuota`,
   `commandSummonChargesSummonQuota`); `LadderTest.chargeAllIsAllOrNothing`.
 - Confirmations: `ConfirmationsTest` (what is irreversible for others, only the requester decides, first answer,
-  expiry, admin merge and limits); GameTest `GmConfirmGameTests` (a request's command runs at the player's level,
+  expiry, admin merge and limits, a call of any length page by page); GameTest `GmConfirmGameTests` (a request's command runs at the player's level,
   unasked at the floor's; an irreversible request waits for its requester; ask_admin only for listed kinds, then
-  with the admin's rights).
+  with the admin's rights; a build of thousands of operations is asked for, told whole and runs).
 - Gate: `PolicyTest` (template = today's behaviour, floors, UUID owners, named mistakes, bad file keeps the last
   good one), `GateTest` (every method has a node, private allows all, no ticket never exceeds the floor, tickets
   narrow to the requester and the ceiling, parameter-dependent nodes); GameTest `GmGateGameTests` (live method
@@ -32,10 +32,10 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Streams and deliveries: `StreamsTest` (one seq and the mod's stamps, patterns, limit and next, long-poll,
   a reader's view, retention by count and age, a noisy stream pushes out only itself, `dropped` with gaps, restart keeps seq and events, old segments cleaned up, a lost tail),
   `DeliveriesTest` (addresses, routed buttons, bounds), `GateTest` (speak.reply only for lines to the requester alone);
-  GameTest `GmStreamsGameTests` (audiences in one tick, an offline line shown at join once, a selector audience, a
+  GameTest `GmStreamsGameTests` (audiences in one tick, an offline line shown at join once, a second agent's private line under its own name, a selector audience, a
   game event on `game/<type>`, the events ACL, a line too long to send refused), `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`.
 - Player status: `ReceiptsTest` (no Done while a job runs, one receipt for a request's calls, an open change holds it,
-  failed work is not done, bookkeeping), `MutesTest`, `InboxPresenceTest`; GameTest `GmStatusGameTests` (the thinking line, a bar for the
+  failed work is not done, bookkeeping, what only looked, a click always answered), `MutesTest`, `InboxPresenceTest`; GameTest `GmStatusGameTests` (the thinking line, a bar for the
   requester alone that goes with the job, one receipt only after the jobs, a thousand calls' receipt written by the packet codec (its text: `ReceiptSenderTest`), `/gm undo` reverting both builds of the request, the echo before the paused notice).
 - Scopes: `ScopesTest`; GameTest `GmScopeGameTests` (a stop in one tick and only the subtree, a call in flight,
   pause and resume, a scope's undo, `/gm stop` of one player's scopes, each call in its own `scope`: builds, rules and
@@ -43,10 +43,15 @@ The unit tests and GameTests behind the promises in the other architecture pages
   `subscopes.test.ts` and its host test (a subagent's calls stamped, its `TaskStop` stops exactly its scope).
 - Deny list: `DenyListTest` (scripts, regions, the plain stop and reload lines), `DispatchTest` (checks first,
   idempotency); GameTest `GmSafetyGameTests` (one case per command entry and near misses on the
-  node's own parse, `deniedAndAllowedCommands`; choke point, a script's run-time `gm.command`, compile guard, queued
+  node's own parse, `deniedAndAllowedCommands`; choke point, a string too long to send refused to the owner too and, once in the
+  world, sent by the real packet encoder and codec, a script's run-time `gm.command`, compile guard, queued
   world calls). `GmGameTests.call` goes through `Dispatch`; `direct` bypasses it for tests of the layers below.
 - Searches off the tick: GameTest `GmSearchGameTests` (a call's searches leave its tick and find what vanilla's do, the job
   and its cancel, where they are refused, a server thread that loads chunks meanwhile, a budget another job takes whole).
+- Player names off the tick: GameTest `GmProfileNamesGameTests` (vanilla's own name cache over a stand-in for Mojang that says on
+  which thread it was asked: a call, a function, a rule and what it says, an offline-mode server, a name nobody has, a line to a stranger; an
+  approval, a pause, a stop, a right taken away and a removed rule while the name is looked up); `DispatchTest` (a call
+  that waits starts over, once).
 - Idle time: unit `JobsTest` (what only waits looks every tick and is no work; waits count ticks), GameTest `GmIdleGameTests`
   (calls and a build between two ticks, every block in the journal's file after each turn, chunks that load late, nothing to
   do, what keeps an empty server awake, a script beside a busy job). The GameTest server never sleeps, so they ask for turns themselves (`Ticks.idle`), nor pauses: that needs a real 26.x server.
@@ -74,13 +79,15 @@ The unit tests and GameTests behind the promises in the other architecture pages
   Remove the bot at test end. Platform: GameTest structure block is below the template; `absolutePos` counts from
   it, so floor stone is at y=1 and standing height at 2.
 - Bot login GameTest: `GmBotLoginGameTests`: a listener on the loader's pre-login step sees the bot and holds its join, a
-  refusal there or at the join fails the spawn with its reason and leaves no ghost, a failing mod, a second spawn, a
-  player taking the name and a scope stop meanwhile, a question to the client does not hold the bot (NeoForge).
+  refusal there or at the join fails the spawn with its reason and leaves no ghost, a failing mod, a mod that never
+  finishes, a second spawn, a player taking the name and a scope stop meanwhile, a question to the client does not hold the bot (NeoForge).
   LuckPerms itself is not in the run: checked on real servers (#762).
 - Bot walk GameTest: `GmBotWalkGameTests` on every node: a course (wall, hill, door; walking and sprinting), a cave
   (stairs, water, ladder), a lake, sealed boxes, a tank 16 deep and a roofed one, a whirlpool, a ledge, following,
   catching someone who never stops, swimmers, making way, a target that leaves, a pause, a claimed door, exact points,
-  real distances for `within`, standing on an edge, the Nether, portals, riding, a cancelled search that never runs,
+  real distances for `within`, standing on an edge, low blocks closing a passage and a whole field of them (#773), slabs with
+  water in them, a way
+  that leaves the small copy, the Nether, portals, riding, a cancelled search that never runs,
   and a goal 2000 blocks off with 1, 4 and 8 bots. Each walk checks that the bot is unhurt and that no chunk was
   loaded inside the engine or a bot's tick (`ChunkLoads`; its positive control is in `farGoalLoadsNothing`).
   `EngineSourceTest`: no engine source reads the level directly or names a client class.
@@ -91,7 +98,9 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Bot flight GameTest: `GmBotFlightGameTests`: `walk_to` in creative flight over measured legs (with and without sprint, up,
   down, steep, `[x, z]`, drifting with held keys, onto the floor by whole numbers) stays within a block of
   the straight line, ends at rest within 0.3 blocks across and 0.25 in height and says so; a wall, a time limit and lost
-  flight say why; a replaced flight lets its keys go, a teleport on the way is not `stuck`. It logs each leg (`Almighty #689 flight`).
+  flight say why; a replaced flight lets its keys go, a teleport on the way is not `stuck`;
+  a scope pause and chunks that do not come are waited out, also by a bot that sets off at the edge of one still being made; along with someone who flies, turns, walks and stops, or moves unevenly as a client does, and
+  to nobody, to someone behind a wall (also one who keeps moving), after someone who leaves. It logs each leg (`Almighty #689 flight`).
 - Script/rule GameTest: `GmScriptGameTests`; remove rules in `finally` (the server shares the bus). GameTest does
   not check the nested Groovy jar: after build changes, use a dedicated NeoForge server from the installer
   (`java -jar neoforge-<version>-installer.jar --installServer`, directory under `run/`), put the node's `versions/<node>/build/libs` jar
@@ -110,8 +119,10 @@ The unit tests and GameTests behind the promises in the other architecture pages
   stopped before and after its first write, overlapping rollbacks, a container in an unloaded chunk) or found in review
   (a chest placed and broken in between, chests emptied or broken before the undo, rows the logger's own command
   turned, a logger that fails at the undo's end, an admin's own undo), `HistoryJournalTest` (cut off by a stop), and the robbery with the real mod in `GmLedgerGameTests`.
-  What an undo has still to write hears no neighbour (#817): `aSecondRollbackAfterAnUndoLeavesNothingOut` with the real mod,
-  `aTorchInALaterPieceWaitsForItsTurn`, `GmJournalGameTests.whatAChangeClearedAndPlacedAgainComesBackWhole`, `GmJournalGameTests.aPlaceTheUndoLeavesHearsWhatChangedBesideIt`.
+  An undo's places hear no neighbour until all are written (#817, #859): `aSecondRollbackAfterAnUndoLeavesNothingOut` with the real mod,
+  `aTorchInALaterPieceWaitsForItsTurn`, `GmJournalGameTests.whatAChangeClearedAndPlacedAgainComesBackWhole`, `GmJournalGameTests.aPlaceTheUndoLeavesHearsWhatChangedBesideIt`,
+  `GmJournalGameTests.whatAnUndoPutBackWaitsForWhatHoldsIt`, `aVineWaitsForItsWallInALaterPiece`. Loot nobody has rolled:
+  `GmTemplateGameTests.anUnopenedChestKeepsItsLootUnrolled`.
 - Sable ship GameTest: `GmSableGameTests`: assemble with `sable assemble area`, a lease on its plot places no
   tickets, building there refuses immediately, releasing the lease leaves the live ship's chunk level unchanged;
   remove the ship with a lease active, then lease nearby again without a generation crash. Autopilot ship:
@@ -130,6 +141,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   response (and its `job` response) is completed off the server thread (`thenApplyAsync`, PNG): GameTest runs
   through the tick timeout before it finishes (CI: 200 ticks in 0.3 s). Await job completion by ticks, the response
   with timed `get`.
+- CI starts every node's development server (`scripts/check_run_server.sh <node>`, #857): it runs the mod without the GameTest
+  classes, which need mods only the GameTest run has.
 - Trial server: `./gradlew :1.21.1-neoforge:runServer` (directory `run/1.21.1-neoforge/server`, `eula.txt`,
   `server.properties` with `server-ip=127.0.0.1`), then
   `ALMIGHTY_TOKEN_FILE=run/1.21.1-neoforge/server/config/almighty/token uv run mcp/almighty.py call status`.

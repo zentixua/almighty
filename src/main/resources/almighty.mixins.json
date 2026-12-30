@@ -7,15 +7,22 @@
   "mixins": [
     "BlockMixin",
     "ChunkGeneratorMixin",
+    "ContainersMixin",
     "EntitySelectorAccess",
+    "FriendlyByteBufMixin",
+    "IdDispatchCodecMixin",
+    "ScoreHolderSelectorAccess",
     "MinecraftServerMixin",
     "NeighborUpdaterMixin",
     "PlayerListMixin",
     "PlayerMixin",
+    "ProfileEntryAccess",
+    "ProfilesAccess",
     "StoredUserEntryAccess",
     "StructureCheckMixin",
     "StructureManagerMixin",
-    "StructureTemplateAccess"
+    "StructureTemplateAccess",
+    "StructureTemplateMixin"
   ],
   "injectors": {
     "defaultRequire": 1

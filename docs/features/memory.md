@@ -32,13 +32,38 @@ journal, so undoing that change puts the file back; a file can also be walked ba
 
 A file with readers is private: only its creator, its subject and the names listed read it (a player, a mind, an
 agent, `owner` or `all`), another mind included. For anyone else it does not exist: it is missing from lists and
-searches. Only readers who are also its writers change it.
+searches. Only readers who are also its writers change it. An earlier version keeps the readers it had: only they see
+it in the file's history and put it back, also after the file was opened to others. A private file that was removed,
+or whose creation was undone, stays private: nobody else can write in its place until the owner, or the player it is
+about, erases it. A text written where someone else's file was removed has no creator: its writer reads it but cannot
+name whom it is about, and it cannot be made private there while the removed file was about another player.
+
+A name in a file means whoever had it when the file was written, and stays theirs:
+
+- **A player** is known by their account. A renamed player keeps what is about them, and whoever takes the old name
+  neither reads nor erases it. This needs a server that [verifies players](../admin/permissions.md#verified-players).
+  Where nobody is verified, a player's name is all the server has, so the name decides; a file already tied to an
+  account is then the owner's to erase. Where players are verified, what is learned of the new holder of a name goes
+  into a file of its own, not into the earlier player's.
+- **A mind** is that one mind until it closes. A mind opened later under its name does not get its private files. A
+  player's companion is tied to the player, so it keeps its files when it closes, and on every map. What must outlive
+  another mind should also name a player or `owner` among its readers.
+- **A name nobody has yet** goes to whoever has it at the time, until the file is written again with that name in it.
+
+### Whose words a file holds
+
+Each file records for whom its text was last written, with their role at the time, and the game master is shown it
+whenever it reads the file: a skill saved for a guest still says so when the owner asks to run it.
+What an [approved script](scripts-and-rules.md) of the owner writes counts as the owner's, whoever had it run.
 
 ### What a player can do about their own
 
 A player may ask the game master what it keeps about them and have it read to them, and may have it erased. Erasing
 (purge) removes the file and its history, and cannot be undone, on this map or any other. A player's subject files are
-theirs to read and erase; the owner may erase any file.
+theirs to read and erase; the owner may erase any file. Only that player or the owner changes whom a file is about;
+while it is about nobody, its creator may name someone. A file about a player that was removed but not erased keeps
+its versions; the player and the owner still find it in the list, marked as removed, so "forget everything about me"
+reaches it.
 
 ### Notes
 

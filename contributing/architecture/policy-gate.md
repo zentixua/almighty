@@ -25,7 +25,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   [minds.md](minds.md#rights)). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
   player alone; `entities` needs `observe.players` unless it asks for a non-player type; `undo`/`cancel` of another
   agent's job need `undo.any` (`Gate.require`); `Gate.requireOwn` is the one
-  check of "made for someone else" for `cancel`, `undo` and `bot.remove`: the same agent and the same requester or mind (#577);
+  check of "made for someone else" for `cancel`, `undo`, `bot.remove` and a scope's stop, pause, resume and budget ([scopes.md](scopes.md)): the same agent and the same requester or mind (#577);
   driving another agent's bot needs `bots.admin` (`Bots.drivable`), and one agent's requesters share the driving of its bots,
   releasing another agent's prepared area `undo.any`, and a build's or bot's lease is never released by `area.release`.
   Below owner, `say` components keep only `open_url`, `copy_to_clipboard`
@@ -65,7 +65,8 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   receipt ("[Almighty] Done for you: … [Undo]") reaches that player once per request (`feed/Receipts` decides when, `feed/ReceiptSender` sends it: when every job
   its calls started has finished and no change of it is still open, after 5 s without a call or at once after the
   agent's reply with that ticket; bookkeeping such as `say`, `area.*`, `file`, `pending`, `events`, `cancel` never
-  makes one; a failed or stopped job's call is left out), with a soft sound; its [Undo] (and `/gm undo`) reverts every
+  makes one; a failed or stopped job's call is left out, and so is a `command`, `function` or inline `script` that only
+  looked: nothing in the journal and no call under its change that did more, `DecidedCalls.acted`, `GmStatusGameTests.aRequestThatOnlyLookedGivesNoReceipt`), with a soft sound; its [Undo] (and `/gm undo`) reverts every
   undoable change of that request, newest first, each after the one before finished (`ReceiptSender.requestChanges`; the group is kept in the journal's index (`group`),
   so [Undo] still reverts the whole request after a restart; the request's own `undo` calls are no members, G85: the newest change holds the list, members name it in
   `group_of`, E3.11); `/almighty undo
@@ -81,14 +82,24 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   labels in either language) in quotes, marked as the agent's words, then always the server's own facts
   (`policy/Facts`: the action in plain words and its target; a command's from the effects its decision read from the
   parse, `Effect.args`: whom it acts on (a player the command names by name, those a selector matched counted, so a
-  requester is never told who stands where), the blocks its places resolve to, an `execute`'s as and at; without effects (an ask made before the call is decided) the number of commands; other methods from
+  requester is never told who stands where), the blocks its places resolve to, an `execute`'s as and at; a build's from its
+  plan's effect, `ApiBuild.plan`, the one it is decided by; an ask made before the call is decided, or at a function's first
+  line, has the rest read first, `Confirmations.Reader`; commands that could not be read are counted; other methods from
   their parameters), `[Allow]`/`[Deny]`/`[Details]` (the line ends there for clients that click; the typed `/almighty confirm|deny|show
   <nonce>`, 8 hex characters, five unknown ones in 10 minutes lock that player's lookups, and the exact call written
   out only without clicks: Bedrock, the console); the exact call on hover and behind `show`; the requester's question
   ends with "You can undo it." for a `build` or a command whose every effect is `blocks` (no `destroy`, no `execute
   store`; set by `EffectDecisions.confirmFirst`), nothing otherwise (`Confirmations.undo`; E3.8 makes it data per kind); on 26.x also a vanilla confirmation dialog with the same
-  buttons and the exact call, `Mc.confirmDialog`, except for Bedrock players; never clipped: a call too long to show
-  is refused). Outcomes name the call the same way; a receipt shows the summary alone ("Done for you: <summary>
+  buttons and the exact call, `Mc.confirmDialog`, except for Bedrock players). A call of any length is asked for: past
+  `MAX_SHOWN` (1,000) characters every form shows its first page and names the command for the next (`Pending.page`,
+  `/almighty show <nonce> <page>`), so nothing the decider would want to know may stand only in the rest: the facts name
+  what is out of the ordinary wherever it stands (`Effect.Unusual`: blocks that burn, flow, explode, are never built for
+  others or come with contents), what is only counted is told by verb, names and box (`Facts.Group`), a build by what it
+  writes, clears and saves (`ApiBuild.question`), and wherever the facts leave something out (code, a message's words, a
+  rule's value) the question says to read all of it (`Facts.whole`, `Facts.told`). A function's later lines are read
+  before its first ran, so their selectors are told as written (`Effect.asWritten`). The limits come before the reading
+  (`Confirmations.waiting`). A waiting question keeps its call as text, not as parsed JSON (`MAX_HELD` for all), and lets
+  go of it when it ends; a long allowed call is parsed and run from the I/O pool, `onMain` carrying the yes along. Outcomes name the call the same way; a receipt shows the summary alone ("Done for you: <summary>
   [Undo]", lead's note) with the facts and exact call on hover, or the facts when there is no summary (`FactsTest`, `SummaryTest`,
   `GmConfirmGameTests.aQuestionShowsTheServersFactsBesideTheSummary`); only that player may answer; at most 3 waiting per player (no cap per agent, G81);
   2 minutes. A request above the player's rights (or the agent's own call above its floor, for methods; limited per agent

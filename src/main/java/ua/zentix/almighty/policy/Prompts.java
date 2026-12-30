@@ -12,7 +12,7 @@ import java.util.List;
 /**
  * What players see of confirmations (plan 4.8) and every other line the server itself sends about the game master:
  * rendered by the server from the parsed call ({@link Facts}, beside the agent's optional, cleaned {@link Summary};
- * the exact call on hover, in the dialog and behind {@code /almighty show}), marked with the reserved {@value #PREFIX}
+ * the exact call on hover, in the dialog and behind {@code /almighty show}, a long one page by page), marked with the reserved {@value #PREFIX}
  * (agent text can never carry it, {@code Forgery.text}), with clickable buttons that type
  * {@code /almighty confirm <nonce>}. Typing the command works too (Bedrock players, the console).
  *
@@ -82,11 +82,24 @@ public final class Prompts {
         return !bedrock && !partner(p);
     }
 
-    /** The dialog's text: what it asks, the exact call in full, whether it can be undone where that is known, and how long Later keeps it. */
+    /**
+     * The exact call: all of it, or a long one's {@code page} with how many there are and the command for the next, which
+     * a click runs where the text takes clicks (chat, a dialog; not a hover).
+     */
+    private static MutableComponent exact(Confirmations.Pending p, int page, String lang) {
+        if (p.pages == 1) return t("almighty.prompt.exact", lang, p.text);
+        String text = p.page(page);
+        MutableComponent c = t("almighty.prompt.exact_page", lang, String.valueOf(page), String.valueOf(p.pages), text != null ? text : p.text);
+        if (page == p.pages) return c;
+        String next = "/almighty show " + p.nonce() + " " + (page + 1);
+        return c.append(" ").append(t("almighty.prompt.next_page", lang, next).withStyle(s -> s.withColor(ChatFormatting.AQUA)
+                .withClickEvent(Mc.runCommand(next))));
+    }
+
+    /** The dialog's text: what it asks, the exact call, whether it can be undone where that is known, and how long Later keeps it. */
     public static Component dialogBody(Confirmations.Pending p, String lang) {
         MutableComponent body = Component.empty().withStyle(ChatFormatting.WHITE).append(t("almighty.prompt.dialog_body", lang));
-        body.append("\n").append(what(p.summary, p.facts, p.text, lang)).append("\n\n")
-                .append(t("almighty.prompt.exact", lang, p.text).withStyle(ChatFormatting.GRAY));
+        body.append("\n").append(what(p, lang)).append("\n\n").append(exact(p, 1, lang).withStyle(ChatFormatting.GRAY));
         String undo = switch (p.undo) {
             case REVERTIBLE -> "almighty.prompt.dialog_undoable";
             case UNSTATED -> null;
@@ -112,17 +125,19 @@ public final class Prompts {
     /**
      * What a call will do, as a player reads it before it runs: the agent's summary in quotes (its own words, said on
      * hover), then ". Will run:" and the server's own facts (always; alone when there is no summary), the exact call
-     * on hover of the facts.
+     * on hover of the facts, and that it is a long one where only its start is shown at once.
      */
-    public static MutableComponent what(String summary, List<Facts.Fact> facts, String exact, String lang) {
+    static MutableComponent what(Confirmations.Pending p, String lang) {
+        String summary = partner(p) ? null : p.summary;
         MutableComponent c = Component.empty();
         if (summary != null) {
             Component hover = t("almighty.prompt.words_hover", lang);
             c.append(quoted(summary, lang).withStyle(s -> s.withItalic(true).withHoverEvent(Mc.showText(hover))));
             c.append(t("almighty.prompt.what_runs", lang));
         }
-        Component hover = t("almighty.prompt.exact", lang, exact);
-        c.append(Facts.component(facts, lang).withStyle(s -> s.withHoverEvent(Mc.showText(hover))));
+        Component hover = exact(p, 1, lang);
+        c.append(Facts.component(p.facts, lang).withStyle(s -> s.withHoverEvent(Mc.showText(hover))));
+        if (p.pages > 1) c.append(t("almighty.prompt.long", lang, String.valueOf(p.length), String.valueOf(p.pages)));
         return c;
     }
 
@@ -153,10 +168,11 @@ public final class Prompts {
         MutableComponent c = start();
         MutableComponent text = Component.empty().withStyle(ChatFormatting.WHITE);
         if (partner(p)) {
-            text.append(t("almighty.prompt.partner", lang, p.requesterName)).append(done(null, p.facts, p.text, lang));
+            text.append(t("almighty.prompt.partner", lang, p.requesterName));
         } else {
-            text.append(t("almighty.prompt.wants", lang)).append(what(p.summary, p.facts, p.text, lang));
+            text.append(t("almighty.prompt.wants", lang));
         }
+        text.append(what(p, lang));
         text.append(t(ending(p.undo), lang));
         c.append(text);
         buttons(c, p, lang);
@@ -170,20 +186,21 @@ public final class Prompts {
         String confirm = "/almighty confirm " + p.nonce(), deny = "/almighty deny " + p.nonce(), show = "/almighty show " + p.nonce();
         c.append(button(t("almighty.prompt.allow", lang), confirm, ChatFormatting.GREEN, Component.literal(confirm))).append(" ")
                 .append(button(t("almighty.prompt.deny", lang), deny, ChatFormatting.RED, Component.literal(deny))).append(" ")
-                .append(button(t("almighty.prompt.details", lang), show, ChatFormatting.AQUA, t("almighty.prompt.exact", lang, p.text)));
+                .append(button(t("almighty.prompt.details", lang), show, ChatFormatting.AQUA, exact(p, 1, lang)));
     }
 
     /** For clients without clicks (Bedrock through Geyser, the console): the typed commands and the exact call written out. */
     private static void typed(MutableComponent c, Confirmations.Pending p, String lang) {
         String confirm = "/almighty confirm " + p.nonce(), deny = "/almighty deny " + p.nonce(), show = "/almighty show " + p.nonce();
         c.append(t("almighty.prompt.typed", lang, confirm, deny, show).withStyle(ChatFormatting.DARK_GRAY))
-                .append(" ").append(t("almighty.prompt.exact", lang, p.text).withStyle(ChatFormatting.GRAY));
+                .append(" ").append(exact(p, 1, lang).withStyle(ChatFormatting.GRAY));
     }
 
-    /** {@code /almighty show <nonce>}: the exact call written out, for clients without hover (Bedrock) and the console. */
-    public static Component show(Confirmations.Pending p, String lang) {
-        return start().append(Component.empty().withStyle(ChatFormatting.WHITE).append(what(p.summary, p.facts, p.text, lang))
-                .append("\n").append(t("almighty.prompt.exact", lang, p.text).withStyle(ChatFormatting.GRAY)));
+    /** {@code /almighty show <nonce> [page]}: the exact call written out, for clients without hover (Bedrock) and the console. */
+    public static Component show(Confirmations.Pending p, int page, String lang) {
+        if (page > 1) return line(exact(p, page, lang));
+        return start().append(Component.empty().withStyle(ChatFormatting.WHITE).append(what(p, lang))
+                .append("\n").append(exact(p, 1, lang).withStyle(ChatFormatting.GRAY)));
     }
 
     /**
@@ -219,7 +236,7 @@ public final class Prompts {
     private static MutableComponent adminText(Confirmations.Pending p, String lang) {
         return Component.empty().withStyle(ChatFormatting.WHITE)
                 .append(p.requester != null ? t("almighty.inbox.player", lang, p.requesterName) : t("almighty.inbox.agent", lang, p.caller.name()))
-                .append(what(p.summary, p.facts, p.text, lang)).append(".");
+                .append(what(p, lang)).append(".");
     }
 
     /** One admin request in {@code /almighty inbox}, in the admin's language ({@code noClicks}: as {@link #adminQuestion}). */

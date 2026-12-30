@@ -44,7 +44,8 @@ Details: [scripts-and-rules.md](../../contributing/architecture/scripts-and-rule
 - Rules attach to the loader's static bus (`NeoForge.EVENT_BUS` through `GameEvents`): remove them in `GmServer.stop` (the bus outlives singleplayer
   worlds). Reentry into the same rule (its script triggers the same event) does not run it again.
 - A person's line is claimed synchronously (`Inbox.deliver` → `GmServer.heard` → `Rules.take`), in the tick it was
-  said: the status line and "nobody is listening" depend on it. Only copies to non-claiming rules go through the
+  said, unless its rule's command waits for a player's name (then `take` answers late, once): the status line and "nobody
+  is listening" hang on its answer. Only copies to non-claiming rules go through the
   stream queue (next tick). Do not move claims onto the queue.
 - Exactly one taker: every path that hands a person's line to a mind goes through `Rules.take`; the default route is
   a rule file (`data/almighty/almighty/rules/default-route.json`), not code. Rule files are the owner's, re-read on

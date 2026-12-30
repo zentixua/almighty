@@ -137,11 +137,12 @@ sign-in.
 
 ### /almighty show
 
-**Usage:** `/almighty show <id>`
+**Usage:** `/almighty show <id> [page]`
 
 **Who:** the player asked, admins who may decide it, the console.
 
-The exact call behind a question you were asked (the same as `[Details]`).
+The exact call behind a question you were asked (the same as `[Details]`). A call longer than 1,000 characters comes page
+by page; the later pages can be read until the question ends.
 
 ### /almighty undo
 
@@ -337,7 +338,8 @@ End a job (a build, an undo, a picture), or every job, now.
 
 Undo every change since a time: a duration (`30m`, `1h30m`, `2d`) or a time of day (`12.30`, or `"12:30"` in quotes),
 newest first: the named agent's changes, or without a name (or with `all`) every agent's, not the owner's own.
-`force` also reverts positions whose new block is gone.
+`force` also reverts positions whose new block is gone. The line at the end counts, by kind, what was left because it
+changed since and what it could not reach or never recorded.
 
 **Example:** `/almighty undo since 1h gm`
 

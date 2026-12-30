@@ -50,9 +50,12 @@ public final class RuleActions implements Guard {
         return canceledTold.containsKey(player + "\u0000" + rule);
     }
 
-    /** G22 (principle 7): the player a rule stopped hears which rule and whose, at most once a minute per rule. */
+    /**
+     * G22 (principle 7): the player a rule stopped hears which rule and whose, at most once a minute per rule; when the
+     * rule did something else in place of their act, that it did ({@code instead}).
+     */
     @Override
-    public void canceled(Declarative.Creator c, Object event, String rule) {
+    public void canceled(Declarative.Creator c, Object event, String rule, boolean instead) {
         if (!ua.zentix.almighty.platform.Platform.present()) return;
         var who = ua.zentix.almighty.platform.Platform.get().events().player(event);
         if (!(who instanceof net.minecraft.server.level.ServerPlayer p) || gm.bots().of(p) != null) return;
@@ -62,8 +65,14 @@ public final class RuleActions implements Guard {
         if (last != null && now - last < 60_000) return;
         canceledTold.put(key, now);
         if (canceledTold.size() > 4096) canceledTold.entrySet().removeIf(e -> now - e.getValue() >= 60_000);
-        p.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get("almighty.rule.canceled",
+        p.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get(instead ? "almighty.rule.instead" : "almighty.rule.canceled",
                 ua.zentix.almighty.feed.GmMessages.language(p), rule, c.describe()));
+    }
+
+    /** {@code mind/companion-<p>} of the person's own name is their own companion, by whom they are ({@code Minds#companionOf}). */
+    @Override
+    public String taker(String mind, UUID person, String name) {
+        return mind.equals(ua.zentix.almighty.mind.Minds.companionName(name)) ? gm.minds().companionOf(person, name) : mind;
     }
 
     /**
@@ -78,8 +87,9 @@ public final class RuleActions implements Guard {
             if (!hostPresent()) {
                 throw RpcException.unavailable("No game master host is connected to take the line").detail(NOBODY, new com.google.gson.JsonPrimitive("host"));
             }
-            if (!gm.minds().isLive(mind)) {
-                if (!mind.equals(ua.zentix.almighty.mind.Minds.companionName(line.name()))) throw RpcException.notFound("No live mind " + mind);
+            boolean theirs = mind.equals(gm.minds().companionOf(line.person(), line.name()));
+            if (!theirs && !gm.minds().isLive(mind)) throw RpcException.notFound("No live mind " + mind);
+            if (theirs) {
                 try {
                     gm.minds().companion(line.person(), line.name());
                 } catch (RpcException e) {
@@ -101,6 +111,11 @@ public final class RuleActions implements Guard {
         e.addProperty("rule", rule);
         e.addProperty("text", note != null ? note : "rule " + rule + " fired");
         if (fields != null) {
+            if (fields.get("meta") instanceof JsonObject meta && meta.has("ids")) {
+                // A file's readers by name, as a read tells them: whom each stands for is the access check's.
+                fields = fields.deepCopy();
+                fields.getAsJsonObject("meta").remove("ids");
+            }
             String all = fields.toString();
             if (all.length() <= MAX_EVENT_CHARS) e.add("event", fields);
             else {
@@ -155,9 +170,7 @@ public final class RuleActions implements Guard {
         if (ua.zentix.almighty.documents.FileTree.table(clean) || clean.startsWith("notes/") || clean.startsWith("catalog")) {
             throw new RpcException(403, "policy", "A rule writes the game masters' files, not " + clean + " (the owner's tables, the manual, the catalog)");
         }
-        boolean owner = owner(c);
-        ua.zentix.almighty.documents.FileAccess.Who who = owner && c.agent() == null ? ua.zentix.almighty.documents.FileAccess.Who.SERVER
-                : new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent(), c.name(), owner);
+        ua.zentix.almighty.documents.FileAccess.Who who = gm.who(c, owner(c));
         String full = text;
         String base = null;
         if (mode.equals("append")) {
@@ -211,7 +224,7 @@ public final class RuleActions implements Guard {
             case "file" -> {
                 ua.zentix.almighty.documents.FileAccess.Meta meta = event.get("meta") instanceof JsonObject m
                         ? ua.zentix.almighty.documents.FileAccess.Meta.parse(m.toString()) : null;
-                yield ua.zentix.almighty.documents.FileAccess.mayRead(new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent(), c.name(), false), meta);
+                yield gm.fileTree().mayRead(gm.who(c, false), stream.substring(5), meta);
             }
             default -> true;
         };
@@ -290,7 +303,18 @@ public final class RuleActions implements Guard {
     }
 
     @Override
-    public void command(Declarative.Creator c, Object e, JsonObject fields, String command, String rule) throws RpcException {
+    public java.util.concurrent.CompletableFuture<?> waits(Declarative.Creator c, java.util.List<String> commands) {
+        var names = ua.zentix.almighty.act.ProfileNames.waits(gm.server(), commands);
+        if (names == null) return null;
+        long since = gm.scopes().seq();
+        return names.thenCompose(v -> gm.onMain(() -> {
+            if (gm.scopes().stoppedSince(c.scope(), since)) throw ua.zentix.almighty.scope.Scopes.refusal(c.scope());
+            return null;
+        }));
+    }
+
+    @Override
+    public boolean command(Declarative.Creator c, Object e, JsonObject fields, String command, String rule) throws RpcException {
         Object[] at = place(e);
         if (at == null && e != null) {
             // A player event's commands run where the player stands (checked there); only a cancel ignores it.
@@ -307,10 +331,10 @@ public final class RuleActions implements Guard {
         net.minecraft.server.level.ServerLevel level = at == null ? gm.server().overworld() : (net.minecraft.server.level.ServerLevel) at[0];
         net.minecraft.world.phys.Vec3 pos = net.minecraft.world.phys.Vec3.atBottomCenterOf(at == null ? Mc.spawnPos(level) : (net.minecraft.core.BlockPos) at[1]);
         Role role = c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
-        // The owner's rule: as the GM, or as the owner's own player at level 4 while they are online. Below the
-        // owner the decision by effect picks the source and level (decideRule).
-        ua.zentix.almighty.act.CommandRunner.As as = c.player() == null || gm.server().getPlayerList().getPlayer(c.player()) == null
-                ? ua.zentix.almighty.act.CommandRunner.As.GM : new ua.zentix.almighty.act.CommandRunner.As(4, gm.server().getPlayerList().getPlayer(c.player()));
+        // A person's rule means the same whether they are here or away (#754, act/Absent): it runs as them, from where they
+        // stand or left. Nobody's (the console's, a rule file, an agent unasked): as the GM, at the event's place. The
+        // owner's at level 4; below the owner the decision by effect picks the level (decideRule).
+        ua.zentix.almighty.act.CommandRunner.As as = gm.effectDecisions().who(c.player(), c.name(), java.util.List.of(command)).at(4);
         if (role == Role.OWNER) gm.effectDecisions().ownersLineOfRule(c, level, pos, command);
         if (role != Role.OWNER) {
             // The filled command, not only the template: plain-name fills could still complete a forged prefix.
@@ -320,25 +344,19 @@ public final class RuleActions implements Guard {
             // E1.2, E1.3 (every world): by effect the filled command is decided as the creator's own request (allowance
             // by kind, the role's level under the ceiling, content limits), its zones and claims checked, its amounts
             // and owner limits charged; it runs at the decided level.
-            ua.zentix.almighty.policy.effect.EffectDecisions.RuleDecision d = gm.effectDecisions().decideRule(c, role, level, pos, command);
+            ua.zentix.almighty.policy.effect.EffectDecisions.RuleDecision d = gm.effectDecisions().decideRule(c, role, level, pos, command, as);
             net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, pos, d.as());
             gm.effectDecisions().ruleZones(c, role, source, command);
             gm.effectDecisions().liveCaps(c.player(), c.agent(), d.effects(), source);
             gm.gate().charge(c.agent(), c.player(), d.takes(), d.explosions(), d.size());
             final ua.zentix.almighty.act.CommandRunner.As decided = d.as();
-            Journal.with(gm.ruleChange(c, rule), () -> {
-                ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), decided);
-                return null;
-            });
-            return;
+            return Journal.with(gm.ruleChange(c, rule), () -> ua.zentix.almighty.policy.Decisions.ranAny(
+                    ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), decided)));
         }
         // Stability M9: the rule's block writes are journaled like a call's, so `changes` lists them and
         // `undo {change}` reverts them. A change collects one rule's writes for up to a minute (a rule may
         // fire every tick; one change per fire would push agents' own changes out of the index).
-        final ua.zentix.almighty.act.CommandRunner.As runAs = as;
-        Journal.with(gm.ruleChange(c, rule), () -> {
-            ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), runAs);
-            return null;
-        });
+        return Journal.with(gm.ruleChange(c, rule), () -> ua.zentix.almighty.policy.Decisions.ranAny(
+                ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), as)));
     }
 }

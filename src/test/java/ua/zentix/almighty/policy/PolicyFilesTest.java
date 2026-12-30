@@ -146,7 +146,7 @@ class PolicyFilesTest {
         Caller console = new Caller(null, "console", null);
         write(f, console, friends("[quotas]\nbuild_blocks = 20"));
         Confirmations.Pending p = new Confirmations.Pending(Confirmations.Kind.ADMIN, gm, "file", asked, "x", null, Node.POLICY_APPROVE, null, "the agent",
-                Long.MAX_VALUE);
+                null, true);
         p.decider = OWNER;
         ua.zentix.almighty.bridge.Dispatch d = new ua.zentix.almighty.bridge.Dispatch(Map.of("file",
                 a -> java.util.concurrent.CompletableFuture.completedFuture(f.call(a))));
@@ -157,7 +157,7 @@ class PolicyFilesTest {
         assertEquals(202, assertThrows(RpcException.class, () -> write(f, gm, friends("[quotas]\nbuild_blocks = 999999"))).status());
         JsonObject fresh = proposal.get();
         Confirmations.Pending q = new Confirmations.Pending(Confirmations.Kind.ADMIN, gm, "file", fresh, "x", null, Node.POLICY_APPROVE, null, "the agent",
-                Long.MAX_VALUE);
+                null, true);
         q.decider = OWNER;
         assertEquals("applied (approved by the owner)", Confirmations.run(q, d, fresh, false).join().getAsJsonObject().get("how").getAsString());
     }

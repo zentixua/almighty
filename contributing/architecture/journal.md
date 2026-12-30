@@ -38,12 +38,17 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   redstone wire popping off) drops nothing where an undo would put
   it back (`CommandRecord.restores`: the open change covers it or a running command's copied box holds it; N9);
   elsewhere vanilla drops it (one thread-local read per `Block.dropResources` with no change open; NeoForge's `BlockDropsEvent` would serve
-  there, Fabric has no such event). `mixin/NeighborUpdaterMixin` (#817): a block a running revert has still to write
-  (`BuildJob.holdsBack`: in this piece or a later one, while the change's block stands there) hears neither shape updates
-  nor neighbour changes from the revert's writes, since between its first write and its last the revert's places stand
-  as they stood at no time: a torch popped off the floor that went first, and a logging mod recorded that as the
-  world's doing (Ledger's `gravity`), so the next rollback took the place for changed since. Its own write ends it as
-  recorded; where that write leaves it (a chest somebody filled), it hears then what it missed (`BuildJob.conflict`).
+  there, Fabric has no such event). `mixin/NeighborUpdaterMixin` (#817, #859): the places of a running revert
+  (`BuildJob.holdsBack`: every piece of it, while the change's block or what the revert put back stands there) hear neither
+  shape updates nor neighbour changes from the revert's writes, since between its first write and its last they stand
+  as they stood at no time. One still to be written popped off the floor that went first, and a logging mod recorded that as the
+  world's doing (Ledger's `gravity`), so the next rollback took the place for changed since; its own write ends it as
+  recorded. One already back came off because what holds it comes later at the same height (a vine beside its wall, a rail
+  on a slope). What a place missed is kept, a byte each, and told once everything is written (`BuildJob.settle`, a last pass of the last
+  piece, in portions like the writes), also to a place the revert left (a chest somebody filled, `BuildJob.conflict`). The pieces
+  before the last keep their places and chunks until then, so a wide undo counts against `work.max_chunks` in full to its end.
+  A revert cut off between its writes tells nothing, and the next one goes on from there; cut off in the last pass, the
+  places not yet told hear with the next change beside them.
   A place the change wrote more than once speaks only at its last write (`BuildJob.between`): the state in between breaks
   nothing already back. Blocks outside the revert hear everything else. It reaches as far as the portion being written:
   what the world does between two ticks of a long revert is the world's. One field read per neighbour update of the game while no revert writes. The journal has no
@@ -55,14 +60,20 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (a `command` call, a below-owner function's lines, a script's `command`/`commandAs`, a rule's commands) runs through
   `CommandRunner.run`, which parses it once and asks `audit/CommandRecord` before running that parse; the effect
   tables say how (`EffectTable.recorded`): `BOX` copies the box the entry names (`"box": [corner, corner,
-  destination?]`: `fill`, `setblock`, `clone` with its destination and, in move mode, its source, `data|item … block`,
+  destination?]`: `fill`, `setblock`, `clone` with its destination and, in move mode, its source, `place template` by the
+  template's size, turned and mirrored as the command says (#563;
+  `mixin/StructureTemplateMixin` empties what it overwrites, as `setblock` does, and
+  `mixin/ContainersMixin` keeps a copied chest from spilling, unrolled loot included, so nothing lies there that the undo gives back; a build takes the unrolled loot off itself, `BuildJob.put`), `data|item … block`,
   `loot insert|replace block`; argument names that differ by game version as `"targetPos|target"`) before it runs,
   states and block entity data from loaded chunks only (`getChunkNow`), and compares after: a changed state is a write
   (types 2/3, and type 8 for a container it left full), an unchanged state with changed block entity data an edit
   (type 10); `AT` (`"at": "pos"`: `summon`) lists the entities within 2 blocks of each spawn place before and tags the
   new ones after (type 7; nothing ticks between); `ITEMS` (`give`, `clear`, `item … entity`, `loot give|replace
   entity`, `enchant`) copies the slots of the online non-bot players its selectors match (all online players for a
-  random selector) before and after (type 5); `SETTINGS` are the lane's (below); `PARTIAL` (the table says none or
+  random selector) before and after (type 5); `SETTINGS` are the lane's (below) and, where a score holder argument names
+  someone, their scores in the objectives it names (#576; also those an `execute store … score` writes), as type 9 records
+  (`Change.score`: a score's first step at once, all after it as one record at the end, so a rule's count stays small; a trigger open to its player opens again, a score's own name or number format is lost and said; an undo puts scores back
+  before the objectives they are in; over 1000 scores (`Journal.SCORES_MAX`) none of the command's are read and the change is partial, since an undo sets each back by a command, in one tick); `PARTIAL` (the table says none or
   partial) and `UNRECORDED` (journal with nothing named to record it, a mod's entry without a box) record nothing and
   mark the change partial. Where it runs is read as vanilla runs it: the parse's `execute` modifiers are applied to the
   source one by one (as brigadier's `ContextChain.runModifier`), a source a condition drops kept (a superset costs a
@@ -99,7 +110,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   finds its support already back; at one height, reverse write order, so a position written twice ends as it was first) (G123: the player who asked hears in one line what stayed and what could not be reached, `RevertReport.left`), conflict-aware: a position goes back only if it still
   holds the block the change put there (any state of it: wire power, a door opened), and a container only while it
   holds what the change's build write left in it (journal record type 8, a contents hash of ids and
-  saved components, the same after a restart); the rest are `conflicts` in the job (`BuildJob.revert`). Every revert result carries `report` (`audit/RevertReport`, E3.8): `restored`,
+  saved components, the same after a restart; of one nobody has opened, of its loot table and seed, since vanilla rolls the
+  loot at any look inside, `Fingerprints.contents`, `GmUndoGameTests.anUnopenedContainerComesBackUnrolled`); the rest are `conflicts` in the job (`BuildJob.revert`). Every revert result carries `report` (`audit/RevertReport`, E3.8): `restored`,
   `kept` (changed since, left), `missed` (unloaded, offline, a gone mod's blocks, what the journal did not record) by
   part, blocks `pending` until the pieces finish (a wait waits for the last piece). Another agent's or
   requester's change needs `undo.any`; reverting an undo (a redo) needs the owner. `changes {limit?}` lists them;
@@ -160,8 +172,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   explosive, or places fire or a fluid, `none`, `Effect.spreads`), so below the owner such a command asks the owner
   (the `undoable.none` row, principle 5); a `build` placing fire, a fluid or an explosive is refused below the owner
   until an owner decides (`gate.unrestorableRefusal`) and its change is marked partial. `clone` and `place` are
-  `partial`: their own writes come back, what flows or burns out of what they copied or generated does not; they do
-  not ask. What the command itself wrote (the TNT or lava block) is recorded as any write; what spreads from it is not.
+  `partial` and do not ask: a clone's own writes come back, what flows or burns out of them does not; `place template`'s come
+  back, the template's entities do not; what the other `place` commands generated is not recorded at all. What the command itself wrote (the TNT or lava block) is recorded as any write; what spreads from it is not.
   A blast inside a GM call (a command damaging an end crystal) is never recorded: no operation records it (`damage` is
   `undoable: none`, so no box is copied), so an undo cannot put a chest back full beside its drops
   (`GmJournalGameTests.aBlastInsideACallIsNotUndoneAndDuplicatesNothing`). A falling block is ordinary building: undoable, and where it lands is kept
@@ -181,7 +193,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   difficulty or the world border records (type 9) the fingerprint it left and the vanilla commands that restore the value
   before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective, a team or a boss bar it
   adds records its removal (G17: `team add` and `bossbar add` are journal in the vanilla table); an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
-  `conflicts`); score edits and other team and boss bar edits make the change's undo partial (`unrecorded`). A command call that ran an
+  `conflicts`); other objective, team and boss bar edits make the change's undo partial (`unrecorded`). A command call that ran an
   effect whose table `undoable` is none or partial (not a read or chat) marks its change partial too (`effects`, G59, `ApiCommands.markUnrestorable`;
   the receipt then says "not fully undoable"; `GmJournalGameTests.anUnrestorableEffectLeavesItsChangePartial`). Rules' commands
   and a `gm.sync` block's are not recorded, and one that changes a lane setting, objective, team or boss bar marks its change `unrecorded` (G51,

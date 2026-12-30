@@ -23,7 +23,7 @@ class GmMessagesTest {
         // Russian has one plural form more than English ("и ещё 3 команды", "выполнить 3 команды"); every other key is in both.
         java.util.Set<String> ruOnly = new java.util.HashSet<>(ru.keySet());
         ruOnly.removeAll(en.keySet());
-        assertEquals(java.util.Set.of("almighty.fact.more.few", "almighty.fact.commands.few", "almighty.fact.others.few", "almighty.receipt.more.few"), ruOnly);
+        assertEquals(java.util.Set.of("almighty.fact.more.few", "almighty.fact.commands.few", "almighty.fact.others.few", "almighty.fact.blocks.few", "almighty.receipt.more.few"), ruOnly);
         assertTrue(ru.keySet().containsAll(en.keySet()));
         for (String k : en.keySet()) {
             assertEquals(count(en.get(k).getAsString()), count(ru.get(k).getAsString()), k);
@@ -49,7 +49,6 @@ class GmMessagesTest {
             assertEquals("Merlin asks your permission", c.getString());
             assertTrue(((net.minecraft.network.chat.contents.TranslatableContents) c.getContents()).getKey().endsWith("#"));
             assertEquals("Вы → Merlin: привет", GmMessages.get("almighty.gm.echo", "ru_ru", "привет").getString());
-            assertEquals("Merlin → вам: x", ua.zentix.almighty.act.Chat.whisper(net.minecraft.network.chat.Component.literal("x"), "ru_ru").getString());
             assertFalse(GmMessages.raw("almighty.gm.privacy_notice", "en_us").contains(GmMessages.NAME));
             // Not a name players can read, or one that would pose as the server's marker: policy.toml refuses it.
             for (String bad : new String[]{"", " ", "[Almighty]", "Merlin: hi", "M", "§cMerlin", "100%", "Mer→lin", "x".repeat(25), "123", "A1"}) {

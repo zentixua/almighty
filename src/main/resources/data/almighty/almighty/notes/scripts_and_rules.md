@@ -78,6 +78,8 @@ rules until the server stops (lasting game state belongs in files); `event` and 
   `{"deliver": "mind/<m>", "note"?: "..."}` (a note with the event's fields wakes that mind),
   `{"file": {"path": "world/...", "set" | "append": "text"}}` (never the owner's tables, the manual or people's
   grants). `{path}` fills text with any value, but addresses and commands only with plain names, ids and numbers.
+  A command that names a player the server does not know yet (`whitelist add`) waits for the lookup, and what comes with
+  it too; only a loader event's cancel and scripts run at once, within the event.
 - `claim: true` with `priority` (on `player/...`): the rule is the one taker of a person's line - it goes only where
   this rule delivers it, as the person's own line (the turn it wakes acts as them). Among claiming rules the highest priority whose
   `when` holds takes it (ties: the newest); a claim that fails passes it on. When no rule claims a line, the owner's
@@ -87,6 +89,13 @@ rules until the server stops (lasting game state belongs in files); `event` and 
 - The rule acts with its creator's rights as they are at each fire (a refusal turns it off); below owner it cancels
   only where its creator may build and expires after `ttl_hours` (at most 7 days). Every rule joins your current
   scope: `scope stop` removes it.
+- A `{"command"}` runs as whoever the rule was made for, the owner too, online or away (from where they left): `~` and
+  `@s` are them. To act at the event, put its dimension and place before the command, from its fields (read one event
+  first): `execute in {level} positioned {pos.0} {pos.1} {pos.2} run setblock ~ ~ ~ ...` on a block event,
+  `{entity.dimension}` and `{entity.pos.0}` ... on an entity's (decimals: only `positioned` takes them), `{dimension}`
+  and `{x} {y} {z}` on a line. Below the owner a rule's `execute in|positioned|at|as` is refused: write
+  `setblock {pos.0} {pos.1} {pos.2} ...`, in the dimension its player is in (limit `level` with `when`). Only a rule
+  nobody asked for runs at the event's place.
 - `every` (ticks between fires), `limit` (fires, then removed), `name` (replaces the rule with that name), `persist`
   (survives restarts, stays with this world; default true), `budget_ms`. `rule {action: "list"}` shows your rules and every claiming rule.
 - A rule turns itself off (`rule.off` on `system`, with the reason) when its average time per tick goes over

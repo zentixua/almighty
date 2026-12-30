@@ -298,8 +298,12 @@ public final class GmServer {
         decisions.grants(roles, () -> policies.current().timezone() != null ? policies.current().timezone() : java.time.ZoneId.systemDefault());
         decisions.minds(minds);
         gate.confirmations(decisions.confirmations(), effectDecisions::prompt);
+        // A question tells what the call does as the server reads it, whoever asks and before it is decided.
+        decisions.confirmations().reader((caller, method, params, known) -> method.equals("build")
+                ? List.of(ApiBuild.question(server, new ua.zentix.almighty.bridge.Args(params, caller)))
+                : effectDecisions.effects(caller, method, params, known));
         this.dispatch = new Dispatch(Api.methods(this), List.of(
-                (caller, method, params) -> {
+                Dispatch.Check.once((caller, method, params) -> {
                     // Per worker (else per scope), under the agent's ceiling. The scope says where, never who: here it
                     // is only a fairness key, and a caller naming many scopes still meets the agent's ceiling. A
                     // standing feed poll (it parks) is not counted; cleaning up (as a pause allows it) counts only
@@ -309,7 +313,7 @@ public final class GmServer {
                         long own = PAUSE_ALLOWS.contains(method) ? 0 : limits.callsPerMinute();
                         callRate.charge(caller.name(), caller.worker(), caller.scope(), own, limits.agentCallsPerMinute());
                     }
-                },
+                }),
                 (caller, method, params) -> {
                     DenyList.check(method, params);
                     if (DenyList.COMMAND_METHODS.contains(method)) effectDecisions.denyCommands(method, params);
@@ -390,7 +394,7 @@ public final class GmServer {
                     if (joined != null) return joined;
                 }
                 // A script may run a while: "on it" goes out before it starts (brief X5).
-                if (method.equals("script") && caller.requester() != null) {
+                if (method.equals("script") && caller.requester() != null && click(caller, params) == null) {
                     java.util.UUID player = caller.requester();
                     server.execute(() -> status.onIt(player));
                 }
@@ -464,12 +468,26 @@ public final class GmServer {
                     }
                 });
             }
-            if (caller.requester() == null) return;
+            boolean looked = Api.readOnly(method, params);
+            boolean bookkeeping = ua.zentix.almighty.feed.Receipts.bookkeeping(method);
+            // A click is the player's own request, apart from any line of theirs that waits for an answer; one on a button the
+            // server or an owner's rule sent runs in-process, for nobody by its caller.
+            String clicked = click(caller, params);
+            ua.zentix.almighty.policy.Tickets.Ticket click = clicked == null ? null : tickets.peek(clicked);
+            java.util.UUID player = caller.requester() != null ? caller.requester() : click == null ? null : click.player();
+            if (player == null) return;
+            // What the call did, by its change (a script's calls: the script's), for its receipt; of a list, any line that ran.
+            if (error == null && !looked && !bookkeeping && !method.equals("script") && ua.zentix.almighty.policy.Decisions.ranAny(result)) {
+                effectDecisions.decided().done(change, method.equals("command") || method.equals("function"));
+            }
+            // A script's own call: part of what the script did, which the script's receipt tells.
+            boolean joined = change > 0 && !method.equals("script") && journal.describe(change) instanceof JsonObject m
+                    && m.get("method").getAsString().equals("script");
             // A request is answered when one of its calls returns with no receipt left waiting (its agent closed it
             // with a reply, or nothing of it makes a receipt): a global setting of it that another request overrode,
             // or overrides later, is told to its player then (VISION V22), after the reply. Queued after the receipt
             // bookkeeping below, so a call that starts a receipt is not taken for an answered request.
-            String answers = Api.readOnly(method, params) ? null : ticket(caller, params);
+            String answers = looked || joined ? null : ticket(caller, params);
             try {
                 if (error instanceof RpcException r && r.status() == 403 && r.code().equals("policy")) {
                     // F3: only refusals of what the GM tried to do for the player count as friction; the GM's own
@@ -479,29 +497,38 @@ public final class GmServer {
                     // Nor a command above the player's vanilla level: refused before it runs, as the game would refuse it.
                     boolean level = r.details().get("layer") instanceof com.google.gson.JsonPrimitive l
                             && l.getAsString().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL);
-                    if (!Api.readOnly(method, params) && !asked && !level) {
-                        inbox.friction().refused(caller.requester());
+                    if (!looked && !asked && !level) {
+                        inbox.friction().refused(player);
                     }
                     return;
                 }
                 // A question put to the player about their own request (F12 friction).
                 if (error instanceof RpcException r && r.status() == 202 && r.details().get("kind") instanceof com.google.gson.JsonPrimitive k
                         && k.getAsString().equals("requester")) {
-                    inbox.friction().question(caller.requester());
+                    inbox.friction().question(player);
                 }
-                if (error != null || Api.readOnly(method, params)) return;
-                java.util.UUID player = caller.requester();
-                if (ua.zentix.almighty.feed.Receipts.bookkeeping(method)) return;
-                // Work for the player: a line still showing says "on it" (brief X5); only their reply or done ends it.
-                server.execute(() -> status.onIt(player));
+                if (error != null || joined) return;
+                if (clicked != null) {
+                    // What they allowed by it was told in the server's own words (granted), never the button's label.
+                    if (method.equals("file") && "write".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))
+                            && ua.zentix.almighty.policy.Grants.isGrant(ua.zentix.almighty.platform.JsonFields.string(params, "path", ""))) return;
+                } else {
+                    if (looked || bookkeeping) return;
+                    // Work for the player: a line still showing says "on it" (brief X5); only their reply or done ends it.
+                    server.execute(() -> status.onIt(player));
+                }
                 // Commands report per command; a receipt only for what actually happened.
                 if (ua.zentix.almighty.policy.Decisions.failed(result)) return;
                 String ticket = ticket(caller, params);
                 if (ticket == null) return;
                 JsonObject kept = params.deepCopy();
-                JsonElement res = result instanceof JsonElement e ? e.deepCopy() : null;
+                // A job that a look or a cancel names is not one the call started: nothing to wait for.
+                JsonElement res = !looked && !bookkeeping && result instanceof JsonElement e ? e.deepCopy() : null;
                 long recorded = change;
-                server.execute(() -> receipts.call(ticket, player, method, kept, res, recorded));
+                server.execute(() -> {
+                    if (clicked != null) receipts.clicked(ticket, player, method, kept, res, recorded);
+                    else receipts.call(ticket, player, method, kept, res, recorded);
+                });
             } finally {
                 if (answers != null) server.execute(() -> {
                     if (!receipts.waiting(answers)) consistency.answered(answers);
@@ -525,7 +552,22 @@ public final class GmServer {
                 .manual(() -> onMain(() -> ua.zentix.almighty.knowledge.Knowledge.fromData(server))
                         .thenApply(data -> ua.zentix.almighty.knowledge.Knowledge.manual(data, ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), "gm"))))
                 .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this))
-                .minds(minds::openedAt);
+                .minds(minds::openedAt)
+                .known(new ua.zentix.almighty.documents.FileAccess.Known() {
+                    @Override
+                    public String mind(String name) {
+                        return minds.identity(name.toLowerCase(java.util.Locale.ROOT), this::person);
+                    }
+
+                    @Override
+                    public java.util.UUID person(String name) {
+                        com.mojang.authlib.GameProfile p = joined(name, null);
+                        // A bot of the game master's that joined under the name is nobody's name.
+                        if (p == null || Mc.id(p).equals(ua.zentix.almighty.bot.Bots.uuid(Mc.name(p)))) p = Mc.cachedProfile(server, name);
+                        return p == null ? null : Mc.id(p);
+                    }
+                });
+        if (fileTree.unmoved() != null) LOG.warn("Almighty: {}. This world's folder: {}", fileTree.unmoved(), worldAlmighty);
         this.grants = new ua.zentix.almighty.policy.Grants(fileTree.dir(), System::currentTimeMillis);
         grants.reload();
         // WP4: leaving a game or mind also ends the claims its rules have on the person's lines (idempotent: it may fire twice).
@@ -660,7 +702,17 @@ public final class GmServer {
      */
     public ua.zentix.almighty.documents.FileAccess.Who who(ua.zentix.almighty.bridge.Args a) throws ua.zentix.almighty.bridge.RpcException {
         ua.zentix.almighty.bridge.Caller c = a.caller();
-        if (c.agent() == null && c.mind() == null) return ua.zentix.almighty.documents.FileAccess.Who.SERVER;
+        // An admin's or the console's yes lends the call their rights; the words stay whoever's who asked.
+        String asker = null;
+        var approved = ua.zentix.almighty.policy.Confirmations.running();
+        if (approved != null && approved.kind == ua.zentix.almighty.policy.Confirmations.Kind.ADMIN) {
+            asker = approved.requester == null ? "nobody (agent " + approved.caller.name() + ", unasked)"
+                    : approved.requesterName + " (" + ua.zentix.almighty.policy.Nodes.role(approved.requester).id() + ")";
+        }
+        if (c.agent() == null && c.mind() == null) {
+            return asker == null ? ua.zentix.almighty.documents.FileAccess.Who.SERVER
+                    : new ua.zentix.almighty.documents.FileAccess.Who(true, null, null, null, true, null, false, null, asker);
+        }
         String person = null;
         java.util.UUID personId = null;
         boolean owner = false, own = false;
@@ -675,30 +727,41 @@ public final class GmServer {
             }
         }
         return new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent() == null ? null : c.agent().name(), person, owner,
-                personId, own);
+                personId, own, minds.identity(c.mind()), asker != null ? asker : gate.as(c, a.raw()));
+    }
+
+    /** The same for a rule's creator: its mind or agent, and the person it was made for. */
+    public ua.zentix.almighty.documents.FileAccess.Who who(ua.zentix.almighty.rules.Declarative.Creator c, boolean owner) {
+        if (c.agent() == null) return ua.zentix.almighty.documents.FileAccess.Who.SERVER;
+        return new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent(), c.name(), owner, c.player(), false,
+                minds.identity(c.mind()), c.describe() + " (" + gate.role(c.agent(), c.player(), c.mind()).id() + ")");
     }
 
     /**
      * A person's line to the GM's host agent (server thread, just appended at {@code lineSeq}): the one rule that claims
      * it takes it ({@code Rules#take}: a claiming rule, else the owner's default route to the person's companion mind,
      * whose turn then acts as them, P1). Nobody: the person is told, in their
-     * language, that nobody is listening and why (never silent). Not for a GM bot's lines.
+     * language, that nobody is listening and why (never silent). Not for a GM bot's lines. {@code then}: told who took it, at
+     * once unless the rule that claims it first waits for a player's name.
      */
-    public ua.zentix.almighty.rules.Rules.Taken heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, long lineSeq, String ticket, String via) {
+    public void heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, long lineSeq, String ticket, String via,
+                      java.util.function.Consumer<ua.zentix.almighty.rules.Rules.Taken> then) {
         String text = d.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : "";
         String name = Mc.name(player.getGameProfile());
         JsonObject event = streams.get(lineSeq);
         ua.zentix.almighty.rules.Rules.Line line = new ua.zentix.almighty.rules.Rules.Line(player.getUUID(), name, lineSeq, ticket, text, via, d);
-        ua.zentix.almighty.rules.Rules.Taken taken = event == null ? new ua.zentix.almighty.rules.Rules.Taken(null, null, null, "error", "the line is gone")
-                : rules.take("player/" + name, event, line);
-        if (taken.rule() == null) {
-            status.end(player.getUUID(), true);
-            inbox.noticeAlways(player, "almighty.gm.nobody." + taken.nobody());
-            LOG.info("Almighty: nobody took {}'s line ({}{})", name, taken.nobody(), taken.error() != null ? ": " + taken.error() : "");
-        } else if (taken.delivery() == null) {
-            status.end(player.getUUID(), true);
-        }
-        return taken;
+        java.util.function.Consumer<ua.zentix.almighty.rules.Rules.Taken> told = taken -> {
+            if (taken.rule() == null) {
+                status.end(player.getUUID(), true);
+                inbox.noticeAlways(player, "almighty.gm.nobody." + taken.nobody());
+                LOG.info("Almighty: nobody took {}'s line ({}{})", name, taken.nobody(), taken.error() != null ? ": " + taken.error() : "");
+            } else if (taken.delivery() == null) {
+                status.end(player.getUUID(), true);
+            }
+            then.accept(taken);
+        };
+        if (event == null) told.accept(new ua.zentix.almighty.rules.Rules.Taken(null, null, null, "error", "the line is gone"));
+        else rules.take("player/" + name, event, line, told);
     }
 
     /** The key of the line counting kept lines left out at a join ({@code args}: how many). */
@@ -725,6 +788,19 @@ public final class GmServer {
      * answers every name. Null for someone never seen.
      */
     public com.mojang.authlib.GameProfile knownPlayer(String name, java.util.UUID id) {
+        com.mojang.authlib.GameProfile joined = joined(name, id);
+        if (joined != null) return joined;
+        com.mojang.authlib.GameProfile cached = null;
+        if (name != null) cached = Mc.cachedProfile(server, name);
+        else {
+            String n = Mc.cachedName(server, id);
+            if (n != null) cached = new com.mojang.authlib.GameProfile(id, n);
+        }
+        return cached != null && hasPlayerData(Mc.id(cached)) ? cached : null;
+    }
+
+    /** The newest kept {@code game/join} of a player by name or by id (the other null), or null. Any thread. */
+    private com.mojang.authlib.GameProfile joined(String name, java.util.UUID id) {
         List<JsonObject> joins = streams.stream("game/join", 0);
         for (int i = joins.size() - 1; i >= 0; i--) {
             JsonObject j = joins.get(i);
@@ -733,13 +809,7 @@ public final class GmServer {
             if (n == null || u == null) continue;
             if (name != null ? n.equalsIgnoreCase(name) : u.equals(id.toString())) return new com.mojang.authlib.GameProfile(java.util.UUID.fromString(u), n);
         }
-        com.mojang.authlib.GameProfile cached = null;
-        if (name != null) cached = Mc.cachedProfile(server, name);
-        else {
-            String n = Mc.cachedName(server, id);
-            if (n != null) cached = new com.mojang.authlib.GameProfile(id, n);
-        }
-        return cached != null && hasPlayerData(Mc.id(cached)) ? cached : null;
+        return null;
     }
 
     /** Whether this world keeps data for the player (vanilla writes it at every leave and save). */
@@ -780,7 +850,8 @@ public final class GmServer {
             if (!line.has("key")) {
                 String as = ua.zentix.almighty.platform.JsonFields.string(line, "as");
                 p.sendSystemMessage(ua.zentix.almighty.act.Chat.whisper(net.minecraft.network.chat.Component.literal(
-                        ua.zentix.almighty.platform.PlainText.fit(ua.zentix.almighty.platform.JsonFields.string(line, "text", ""))), lang, as));
+                        ua.zentix.almighty.platform.PlainText.fit(ua.zentix.almighty.platform.JsonFields.string(line, "text", ""))), lang,
+                        ua.zentix.almighty.platform.JsonFields.string(line, "speaker", GmConfig.name()), as));
                 continue;
             }
             String key = line.get("key").getAsString();
@@ -816,11 +887,19 @@ public final class GmServer {
         return java.util.List.of(a.through(c.name(), null));
     }
 
+    /** The ticket of the button click a call runs for ({@code ChatActions}), or null. */
+    private String click(ua.zentix.almighty.bridge.Caller caller, JsonObject params) {
+        String given = params.get("for") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
+        return tickets.isOwnBy(given, caller.mind()) ? given : null;
+    }
+
     /**
-     * The ticket of the line a call answers: an agent's {@code for}; for a mind, its principal's newest handed line (P1:
-     * a key for receipts and the "on it" line, never the call's rights).
+     * The ticket of the request a call serves: a click's own; else an agent's {@code for}, or for a mind its principal's
+     * newest handed line (P1: a key for receipts and the "on it" line, never the call's rights).
      */
     private String ticket(ua.zentix.almighty.bridge.Caller caller, JsonObject params) {
+        String click = click(caller, params);
+        if (click != null) return click;
         if (caller.mind() != null) return minds.lineTicket(caller.mind(), caller.requester());
         return params.get("for") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
     }
@@ -834,6 +913,10 @@ public final class GmServer {
         if (known != null) return Mc.name(known);
         String cached = Mc.cachedName(server, id);
         return cached != null ? cached : id.toString();
+    }
+
+    public ua.zentix.almighty.bridge.CallRate callRate() {
+        return callRate;
     }
 
     public ua.zentix.almighty.act.Searches searches() {
@@ -1729,7 +1812,9 @@ public final class GmServer {
         ua.zentix.almighty.bridge.Caller caller = Dispatch.current();
         // The change journal travels too: writes this call makes on the server thread belong to its change.
         Journal.Change change = Journal.current();
-        Runnable run = () -> {
+        // And the yes a call runs on: one run off the server thread is asked no second time there.
+        Confirmations.Pending confirmed = Confirmations.running();
+        Runnable run = () -> Confirmations.within(confirmed, () -> {
             if (stopped) {
                 out.completeExceptionally(RpcException.unavailable("The server is stopping"));
                 return;
@@ -1762,7 +1847,7 @@ public final class GmServer {
                 // Never into the tick loop: server.execute used to log such throws; a queued call must not crash the tick.
                 out.completeExceptionally(e);
             }
-        };
+        });
         if (server.isSameThread()) run.run();
         else if (stopped) out.completeExceptionally(RpcException.unavailable("The server is stopping"));
         else {

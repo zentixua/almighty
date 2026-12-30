@@ -23,7 +23,7 @@ server owner.
   [Permissions](permissions.md)); while it is lifted, joining players are told, as with any lifted right that concerns
   them.
 - Almighty itself connects to the internet only to fetch an app's public sign-in description during sign-in (for
-  example Claude Code's or Codex's, over HTTPS) and, when the agent asks for a bot with an account's skin, through the
+  example Claude Code's or Codex's, over HTTPS) and, when the agent names a player the server does not know, through the
   server's own Mojang profile lookup. With voice on, the server also asks ElevenLabs for a one-time token on your
   key for each voice message ([Privacy](privacy.md)). It sends no telemetry.
 

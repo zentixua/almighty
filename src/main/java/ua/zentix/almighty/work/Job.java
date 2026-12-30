@@ -183,6 +183,22 @@ public abstract class Job {
     }
 
     /**
+     * A wait for chunks, which load by the clock while ticks may race (/tick sprint, a test server) or crawl: it has been
+     * long enough only by both. Begins when made.
+     */
+    protected final class ChunkWait {
+        /** Two minutes at the game's own pace. */
+        public static final long TICKS = 2400;
+        private final long tick = ticks, nanos = System.nanoTime();
+
+        public ChunkWait() {}
+
+        public boolean over() {
+            return ticks - tick > TICKS && System.nanoTime() - nanos > TICKS * 50_000_000L;
+        }
+    }
+
+    /**
      * Whether a step now has work to do. False: it can only look whether what it waits for has come (its chunks, a
      * script's end), so it steps once every tick, whatever the budget, and never in between ({@link Jobs}). Asked often:
      * cheap, and without effects.

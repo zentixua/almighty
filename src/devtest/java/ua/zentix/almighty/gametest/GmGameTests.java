@@ -70,6 +70,10 @@ public final class GmGameTests {
         // Tests leave builds started with wait 0 and put their policy back; such a build's requester then lacks its
         // rights and it waits held, as promised, keeping its chunks: each test starts without those leftovers.
         for (var job : gm.jobs().active()) if (job.heldFor() != null) gm.jobs().cancel(job.id());
+        // Nearly every test calls as agent gm: on a fast machine they make more than its 1200 calls in one minute.
+        gm.callRate().forget("gm");
+        // The admins' hourly cap on asks counts for the whole server: each test starts its own hour.
+        gm.decisions().confirmations().forgetHourForTests();
         return gm;
     }
 
@@ -862,7 +866,7 @@ public final class GmGameTests {
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
         gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\""));
         // A GM command as the player is not theirs and stays out of the feed; one typed by the player enters it.
-        new ScriptApi(h.getLevel().getServer(), true, data -> {}).commandAs(player, "list");
+        new ScriptApi(h.getLevel().getServer(), true, data -> {}, () -> null).commandAs(player, "list");
         h.getLevel().getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack(), "list");
         // Private GM channel: its own event, not a command. Keep Unicode text to check delivery.
         h.getLevel().getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack(), "gm привет, ведущий");

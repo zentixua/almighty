@@ -37,6 +37,15 @@ public final class Usage {
      * charged; else the first that does not, and nothing is charged.
      */
     public synchronized Over charge(String who, List<Need> needs) {
+        Over over = over(who, needs);
+        if (over != null) return over;
+        long now = clockMillis.getAsLong();
+        for (Need n : needs) if (n.amount > 0) add(n.key(who), now, n.amount, n.row.windowMs());
+        return null;
+    }
+
+    /** The first need that does not fit now, or null; charges nothing. */
+    public synchronized Over over(String who, List<Need> needs) {
         long now = clockMillis.getAsLong();
         for (Need n : needs) {
             if (n.amount <= 0) continue;
@@ -46,7 +55,6 @@ public final class Usage {
             if (d != null) for (Use u : d) if (now - u.time < n.row.windowMs()) used += u.amount;
             if (!n.row.fits(used, n.amount)) return new Over(n.row, used, n.amount);
         }
-        for (Need n : needs) if (n.amount > 0) add(n.key(who), now, n.amount, n.row.windowMs());
         return null;
     }
 

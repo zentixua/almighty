@@ -16,16 +16,18 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.mixin.StructureTemplateAccess;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.ContentLimits;
+import ua.zentix.almighty.policy.DenyList;
+import ua.zentix.almighty.policy.effect.Effect;
 import ua.zentix.almighty.policy.effect.EffectReader;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 
 /**
@@ -39,8 +41,8 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
     private final boolean limited;
     private final boolean data;
     private final Collection<Cell> all = new ArrayList<>();
-    private final List<TemplateSave> saves = new ArrayList<>();
-    private final Set<ResourceLocation> saving = new HashSet<>();
+    private final Map<ResourceLocation, TemplateSave> saves = new LinkedHashMap<>();
+    private final Effect.Unusual unusual = new Effect.Unusual(new TreeSet<>(), new TreeSet<>());
     private int entities;
 
     /**
@@ -60,8 +62,13 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
     }
 
     /** The templates the build saves. */
-    public List<TemplateSave> saves() {
-        return saves;
+    public Collection<TemplateSave> saves() {
+        return saves.values();
+    }
+
+    /** Its blocks a person asked about the build reads by name. */
+    public Effect.Unusual unusual() {
+        return unusual;
     }
 
     /** Entities in the templates it lays down, which a build does not write. */
@@ -77,6 +84,7 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         Cell c = new Cell(block, state, nbt, dataLeft, null, carried, shown.is(EffectReader.EXPLOSIVE_BLOCK),
                 EffectReader.kills(shown, level, BlockPos.ZERO), EffectReader.spreads(shown));
         all.add(c);
+        EffectReader.unusual(shown, nbt, unusual);
         return c;
     }
 
@@ -92,7 +100,11 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
     public Cell resolve(String s) throws RpcException {
         try {
             BlockStateParser.BlockResult r = BlockStateParser.parseForBlock(blocks, s, true);
-            return cell(new BlockInput(r.blockState(), r.properties().keySet(), r.nbt()), null, r.nbt(), false, s, r.blockState());
+            BlockInput block = new BlockInput(r.blockState(), r.properties().keySet(), r.nbt());
+            // Whoever builds (#806). A template is not text of the caller: what it holds is in the world's files already.
+            String why = DenyList.block(level.registryAccess(), s, block);
+            if (why != null) throw new RpcException(403, "denied", why);
+            return cell(block, null, r.nbt(), false, s, r.blockState());
         } catch (CommandSyntaxException e) {
             throw RpcException.badRequest("block \"" + s + "\": " + e.getMessage());
         }
@@ -151,7 +163,7 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         int most = ua.zentix.almighty.GmConfig.BUILD_MAX_BLOCKS.get();
         if (positions > most) throw RpcException.badRequest("save: larger than " + most + " positions: save the place as several templates");
         // Never over another: nothing would bring that one back, and two names cost nothing.
-        if (Mc.templates(level.getServer()).get(id).isPresent() || saving.contains(id)) {
+        if (Mc.templates(level.getServer()).get(id).isPresent() || saves.containsKey(id)) {
             throw RpcException.conflict("Structure template " + id + " exists: save under another name");
         }
         Path file;
@@ -161,8 +173,7 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
             throw RpcException.badRequest("template: " + e.getMessage());
         }
         TemplateSave save = new TemplateSave(id, file, lo, hi);
-        saves.add(save);
-        saving.add(id);
+        saves.put(id, save);
         return new Cell(null, null, null, false, save, ContentLimits.Amounts.NONE, false, false, false);
     }
 }

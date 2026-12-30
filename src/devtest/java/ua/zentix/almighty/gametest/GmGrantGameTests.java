@@ -84,7 +84,6 @@ public final class GmGrantGameTests {
         check(gm.profile().name().equals(profile), "the world's profile: " + gm.profile().name());
         gm.policies().set(Policy.parse("preset = \"" + preset + "\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]"));
         Nodes.refresh(h.getLevel().getServer());
-        gm.decisions().confirmations().forgetHourForTests();
         return before;
     }
 
@@ -195,7 +194,6 @@ public final class GmGrantGameTests {
             gm.decisions().confirmations().decide(gm.decisions().confirmations().get(asked.details().get("id").getAsString()),
                     ownerId, "words-owner", false, n -> true);
         } finally {
-            gm.decisions().confirmations().forgetHourForTests();
             gm.roles().clearKey("effect:world.explosive");
             tearDown(h, gm, toml, policy, owner);
         }

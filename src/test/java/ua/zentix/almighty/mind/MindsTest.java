@@ -286,6 +286,42 @@ class MindsTest {
         assertThrows(RpcException.class, () -> other.companion(UUID.randomUUID(), "Bob"), "a mind not opened by the route never takes Bob's lines");
     }
 
+    /** #794: a companion is one person's: two names that read alike get one each, and a renamed player keeps theirs. */
+    @Test
+    void aCompanionIsReusedOnlyForItsPerson() throws Exception {
+        Minds m = minds(null);
+        UUID other = UUID.randomUUID();
+        String first = m.companion(alex, "Alex"), second = m.companion(other, "alex");
+        assertNotEquals(first, second);
+        assertEquals("companion-" + other, second);
+        assertTrue(Minds.NAME.matcher(second).matches(), second);
+        assertEquals(second, m.companion(other, "alex"), "reused for its person");
+        assertEquals(first, m.companion(alex, "Bea"), "the same person under a new name");
+        assertEquals("Bea", m.caps(first).owner().name());
+        assertTrue(kind(poll(m, null), "set").toString().contains("You are Bea's companion"), "it learns the name");
+        m.close(first, "test");
+        assertEquals(first, m.companionOf(UUID.randomUUID(), "alex"), "a free name goes to whoever comes next");
+    }
+
+    /** What a file keeps beside a mind's name: another mind each time it opens, a companion the same as long as its person is. */
+    @Test
+    void aMindOfTheNameLaterIsAnotherACompanionIsItsPersons() throws Exception {
+        Minds m = minds(null);
+        m.open(opening("quest", List.of(), 0));
+        String was = m.identity("quest");
+        m.close("quest", "test");
+        assertNull(m.identity("quest"));
+        now.addAndGet(5);
+        m.open(opening("quest", List.of(), 0));
+        assertNotEquals(was, m.identity("quest"));
+        String companion = m.companion(alex, "Alex"), his = m.identity(companion);
+        m.close(companion, "test");
+        now.addAndGet(5);
+        assertEquals(his, m.identity(companion, n -> n.equals("alex") ? alex : null), "closed, it is still known by its person");
+        m.companion(alex, "Alex");
+        assertEquals(his, m.identity(companion));
+    }
+
     /**
      * gm-sessions WP7 (guide "Its role"): the owner's role for the game master reaches each companion the route opens,
      * after the line that says whom it serves; with no role the brief is that line alone.

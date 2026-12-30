@@ -15,7 +15,14 @@ Move a server to a new release of Almighty: the mod, the GM host, the plugin and
   `config/almighty/files.meta/`: the game master's skills, notes and memory are now read only there, and `files.meta/`
   keeps its private files private. Then delete `<world>/almighty/changes/files/`: it holds old copies of those texts,
   which erasing no longer reaches. Changes to files made before the update are then undone file by file
-  ("put back the earlier version"), not by their change.
+  ("put back the earlier version"), not by their change. While old files lie in the open world's folder, the server log
+  names it at each start and the game master is told that they are not read.
+- With several maps, move the files of the map you play most first, then those of each other map. Where both have a file
+  at one path (`memory/alex/likes.md`), do not overwrite: give the second one another name with everything that belongs
+  to it, or delete it if you do not need it. For `likes.md` that is, in `files/`, `likes.md` and the folder
+  `likes.history/`, and in `files.meta/`, `likes.md.json` and the folder `likes.md.history/`: they become
+  `likes-map2.md`, `likes-map2.history/`, `likes-map2.md.json` and `likes-map2.md.history/`. The game master can merge the
+  two later. What you leave in a map's folder is not read, and erasing does not reach it.
 - Update the mod and the GM host together: the host must come from the same release as the mod. Stop the host
   first (step 1 below), update the mod, then finish the host. From 1.0.0-alpha.4 or older, move the host once
   ([below](#move-the-gm-host-from-100-alpha4)).

@@ -226,9 +226,16 @@ public final class Inbox {
         // mind), or the person is told nobody is listening and why (never silent, never double). A rule that took it
         // without a mind answers by itself: no "thinking" line.
         if (toMinds) {
-            ua.zentix.almighty.rules.Rules.Taken taken = gm.heard(player, d, seq, id, viaName);
-            if (taken.rule() == null || taken.delivery() == null) return;
+            gm.heard(player, d, seq, id, viaName, taken -> {
+                if (taken.rule() != null && taken.delivery() != null && !player.hasDisconnected()) handed(player, via, agentName, seq, bot);
+            });
+            return;
         }
+        handed(player, via, agentName, seq, bot);
+    }
+
+    /** What a player is told once their line {@code seq} went to {@code agentName}: it thinks, is away or is paused. */
+    private void handed(ServerPlayer player, Addressing.Via via, String agentName, long seq, boolean bot) {
         Agents known = agents.get();
         // A solo player's every line reaches the GM unasked: no "thinking", away or paused line for chatting. /gm, its
         // name and an open conversation (the player is talking to the GM) are told as one (G37).

@@ -151,8 +151,41 @@ public final class Mc {
         //?}
     }
 
-    /** A player's profile (name and UUID, no properties) from the profile cache by name; null if not there. */
+    /**
+     * The profile (name and UUID, no properties) of the player the profile cache holds under this name, however long ago
+     * they came; null if not there, or if the server keeps no such cache (GameTest). It is only read, never asked to look
+     * further, so any thread may call it.
+     */
     public static GameProfile cachedProfile(MinecraftServer server, String name) {
+        var entry = profileEntry(server, name);
+        if (entry == null) return null;
+        //? if >=26.1 {
+        /*return new GameProfile(entry.almighty$profile().id(), entry.almighty$profile().name());
+        *///?} else {
+        return entry.almighty$profile();
+        //?}
+    }
+
+    /** As {@link #cachedProfile}, asking Mojang for a name that is not there, which takes long: on the server thread it does not ask. */
+    public static GameProfile findProfile(MinecraftServer server, String name) {
+        return server.isSameThread() ? cachedProfile(server, name) : askProfile(server, name);
+    }
+
+    /** Whether vanilla answers who has this name from memory: its cache holds it and the entry has not expired. */
+    public static boolean knowsProfile(MinecraftServer server, String name) {
+        if (profileCache(server) == null) return true;
+        var entry = profileEntry(server, name);
+        return entry != null && System.currentTimeMillis() < entry.almighty$expires().getTime();
+    }
+
+    private static ua.zentix.almighty.mixin.ProfileEntryAccess profileEntry(MinecraftServer server, String name) {
+        var cache = profileCache(server);
+        return cache == null ? null : (ua.zentix.almighty.mixin.ProfileEntryAccess) ((ua.zentix.almighty.mixin.ProfilesAccess) cache)
+                .almighty$byName().get(name.toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /** Vanilla's own answer: from its cache, else from Mojang on this thread (GameTest's resolver on 26.x answers from memory). */
+    private static GameProfile askProfile(MinecraftServer server, String name) {
         //? if >=26.1 {
         /*return server.services().nameToIdCache().get(name).map(n -> new GameProfile(n.id(), n.name())).orElse(null);
         *///?} else {
@@ -1058,6 +1091,24 @@ public final class Mc {
         }
         *///?}
         return effects;
+    }
+
+    /**
+     * Whose scores a parsed argument names for {@code source}: the online player or entity where there is one, else the bare
+     * name ({@code *}: everyone with a score); empty when it is no score holder or matches nobody.
+     */
+    public static java.util.Collection<? extends net.minecraft.world.scores.ScoreHolder> scoreHolders(Object parsed, CommandSourceStack source) {
+        if (!(parsed instanceof net.minecraft.commands.arguments.ScoreHolderArgument.Result r)) return java.util.List.of();
+        try {
+            //? if >=26.4 {
+            /*return r.getNames(source.getServer(), source, net.minecraft.commands.arguments.ScoreHolderArgument.TRACKED_PLAYERS_WILDCARD);
+            *///?} else {
+            return r.getNames(source, source.getServer().getScoreboard()::getTrackedPlayers);
+            //?}
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+            // Matches nobody, or a selector the source may not use: the command fails the same way.
+            return java.util.List.of();
+        }
     }
 
     /**

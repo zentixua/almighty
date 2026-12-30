@@ -37,7 +37,7 @@ public final class MindMethods {
         m.put("mind.open", a -> open(gm, a));
         m.put("mind.set", a -> {
             String name = name(a);
-            mayChange(gm, a, name);
+            mayChange(gm, a, name, false);
             Minds.Change c = new Minds.Change(brief(a, false), model(a), effort(a), a.has("drop") ? drop(a) : null,
                     a.has("budget_usd") ? a.number("budget_usd", 0, 0, 1_000_000) : null,
                     a.has("ttl_hours") ? (long) (a.number("ttl_hours", 0, 0, 720) * 3_600_000L) : null,
@@ -47,7 +47,7 @@ public final class MindMethods {
         m.put("mind.close", a -> {
             String name = name(a);
             Caller c = a.caller();
-            if (!("mind:" + name).equals(c.principal())) mayChange(gm, a, name);
+            if (!("mind:" + name).equals(c.principal())) mayChange(gm, a, name, true);
             String by = c.principal();
             // Its scope's work ends with it: the root stops on the server thread (Scopes: rules, jobs, bots, minds it opened).
             return gm.onMain(() -> {
@@ -392,14 +392,35 @@ public final class MindMethods {
         return CompletableFuture.completedFuture(opened);
     }
 
-    /** Only the mind's opener changes or closes it, or someone who may act on others' work ({@code undo.any}). */
-    private static void mayChange(GmServer gm, Args a, String name) throws RpcException {
+    /**
+     * Only the mind's opener changes or closes it, or someone who may act on others' work ({@code undo.any}). A change
+     * says what the mind does with its owner's rights, so the opener makes it only for that same person ({@code for}, P1),
+     * never on the words of another it serves (#793). A close stops the mind's tree, so it asks whose that is as {@code
+     * scope.stop} does (#755): a mind closes any helper of its own; an agent without one, unasked or for its person.
+     */
+    private static void mayChange(GmServer gm, Args a, String name, boolean close) throws RpcException {
         Caller c = a.caller();
         if (c.agent() == null) return;
         String opener = gm.minds().opener(name);
         if (opener == null) throw RpcException.notFound("No mind " + name);
-        if (opener.equals(c.principal())) return;
-        gm.gate().require(c, a.raw(), Node.UNDO_ANY, "mind " + name + " was opened by " + opener);
+        String why = "mind " + name + " was opened by " + opener;
+        if (opener.equals(c.principal())) {
+            if (close && (c.mind() != null || c.requester() == null || c.requester().equals(gm.minds().person(name)))) return;
+            // Everyone who asked, not whom the call is recorded as (the weakest of them): a stronger one's words are not its owner's.
+            UUID owner = gm.minds().person(name);
+            List<Gate.Actor> asked = c.acts();
+            if (c.mind() != null && (asked == null || asked.isEmpty())) {
+                Minds.Caps own = gm.minds().caps(c.mind());
+                if (own == null) throw new RpcException(403, "mind", "Mind " + c.mind() + " is closed: it acts no more");
+                asked = List.of(own.owner());
+            }
+            var ticket = asked == null ? gm.gate().rights(c, a.raw()).ticket() : null;
+            if (asked == null ? java.util.Objects.equals(ticket == null ? null : ticket.player(), owner)
+                    : asked.stream().allMatch(x -> java.util.Objects.equals(x.person(), owner))) return;
+            why = "mind " + name + " works for someone else, and this call acts as " + gm.gate().as(c, a.raw())
+                    + ": for names the person it was opened for, when they asked";
+        }
+        gm.gate().require(c, a.raw(), Node.UNDO_ANY, why);
     }
 
     private static boolean holds(GmServer gm, Args a, Node node) {

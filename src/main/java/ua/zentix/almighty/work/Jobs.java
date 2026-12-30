@@ -275,10 +275,9 @@ public final class Jobs {
         return !working.isEmpty();
     }
 
-    /** Whether any job goes on; a frozen one stands still until somebody acts. */
+    /** Whether there is any job; a frozen build too, whose chunks are held all the while. */
     public boolean goingOn() {
-        for (Job job : active) if (!frozen(job)) return true;
-        return false;
+        return !active.isEmpty();
     }
 
     private void run(Job job, Budget budget) {

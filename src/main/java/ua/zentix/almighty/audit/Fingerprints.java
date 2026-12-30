@@ -13,14 +13,22 @@ public final class Fingerprints {
 
     /**
      * What a container holds, as record type 8 keeps it ({@link Journal.Change#left}): 0 when empty, else a hash of every
-     * slot's item, components and count (never 0).
+     * slot's item, components and count (never 0); of one nobody has opened, its loot table and seed. Vanilla rolls the loot
+     * at any look into the container ({@code isEmpty} too), so that is asked first: a journal's look must not open it.
      */
     public static int contents(net.minecraft.core.HolderLookup.Provider registries, net.minecraft.world.Container box) {
+        if (box instanceof net.minecraft.world.RandomizableContainer r && r.getLootTable() != null) return unrolled(r.getLootTable(), r.getLootTableSeed());
         if (box.isEmpty()) return 0;
         int h = 1;
         for (int i = 0; i < box.getContainerSize(); i++) {
             h = 31 * h + stack(registries, box.getItem(i));
         }
+        return h == 0 ? 1 : h;
+    }
+
+    /** Loot still to roll, never 0: the same after a restart, so by the table's name. */
+    private static int unrolled(net.minecraft.resources.ResourceKey<net.minecraft.world.level.storage.loot.LootTable> table, long seed) {
+        int h = 31 * Mc.id(table).toString().hashCode() + Long.hashCode(seed);
         return h == 0 ? 1 : h;
     }
 
@@ -59,6 +67,17 @@ public final class Fingerprints {
      * itself. The owner counts too: a horse is tamed by riding it, some time after the player's click ({@link #TOUCHED}).
      */
     public static int held(net.minecraft.world.entity.Entity e) {
+        // A chest minecart or boat nobody has opened: a look into its slots would roll its loot (contents).
+        if (e instanceof net.minecraft.world.entity.vehicle.ContainerEntity box) {
+            //? if >=26.1 {
+            /*var table = box.getContainerLootTable();
+            long seed = box.getContainerLootTableSeed();
+            *///?} else {
+            var table = box.getLootTable();
+            long seed = box.getLootTableSeed();
+            //?}
+            if (table != null) return unrolled(table, seed);
+        }
         int h = 1;
         for (int slot : entitySlots()) {
             net.minecraft.world.entity.SlotAccess a = e.getSlot(slot);

@@ -138,6 +138,8 @@ public final class EffectReader {
         double[] distance = {Double.NaN};
         // Its arguments in plain words (Effect.Arg), in order: what questions, receipts and the memory's log say of it.
         Map<String, Effect.Arg> args = new LinkedHashMap<>();
+        // The blocks it writes that whoever is asked about it reads by name.
+        Effect.Unusual unusual = new Effect.Unusual(new java.util.TreeSet<>(), new java.util.TreeSet<>());
         CommandWalk.Walked w;
         try {
             w = CommandWalk.walk(dispatcher, CommandWalk.full(source), text, new CommandWalk.Visitor() {
@@ -224,6 +226,7 @@ public final class EffectReader {
                     if (v instanceof Number n && !at.inExecute() && name.equals("distance")) distance[0] = n.doubleValue();
                     if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b && !at.inExecute()) placed[0] = b.getState();
                     if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b && spreads(b.getState())) spreads[0] = true;
+                    if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b) unusual(b.getState(), blockData(server, range.get(text)), unusual);
                     if (name.equals("filter") && !at.inExecute()) filter[0] = v;
                     if (name.equals("sourceDimension")) cloneFrom[0] = Mc.dimensionId(v);
                     if (v instanceof Number n && !at.inExecute()) numbers.merge(name, Math.max(0, n.doubleValue()) * Math.max(1, at.sources().size()), Double::sum);
@@ -248,6 +251,7 @@ public final class EffectReader {
                             };
                             EffectTable.Match store = table.lookup(path);
                             if (store != null) stored.add(new Stored(store, EffectTable.Target.NONE));
+                            holders(v, at.sources(), requester, isBot, others, new boolean[seen.length]);
                         }
                         // G107: execute if|unless function <f> runs that function as its condition: read as the
                         // function command it is (mods: never above the player's own level).
@@ -303,6 +307,14 @@ public final class EffectReader {
                     }
                     if (v instanceof EntitySelector || v instanceof GameProfileArgument.Result) targeted[0] = true;
                     if (!(v instanceof EntitySelector || v instanceof GameProfileArgument.Result || v instanceof Coordinates)) args.put(name, Effect.Arg.text(range.get(text)));
+                    // Whose score it is (#576): theirs by name, though the right stays the entry's kind (world.rules).
+                    if (v instanceof net.minecraft.commands.arguments.ScoreHolderArgument.Result) {
+                        targeted[0] = true;
+                        boolean[] theirs = new boolean[seen.length];
+                        holders(v, at.sources(), requester, isBot, others, theirs);
+                        for (int k = 0; k < seen.length; k++) seen[k] |= theirs[k];
+                        if (theirs[EffectTable.Target.OTHERS.ordinal()]) othersChanged[0] = true;
+                    }
                     // A slot outside a player's own inventory, or one this reader cannot resolve (26.3's slot sources).
                     if ((name.equals("slot") || name.equals("slots")) && !(v instanceof Integer sl && snapshotSlot(sl))) oddSlot[0] = true;
                     if (v instanceof EntitySelector s) {
@@ -588,7 +600,7 @@ public final class EffectReader {
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, java.util.Set.copyOf(also), target,
                 Map.copyOf(others), unknown[0], dim, List.copyOf(places), amounts, explosives[0], w.sources().size(), refusal, size,
                 Math.max(0, live[0]), undo.id(), List.copyOf(targetPlaces), hitsPlayers[0], spreading, content,
-                target == EffectTable.Target.OTHERS && !othersChanged[0], java.util.Collections.unmodifiableMap(args));
+                target == EffectTable.Target.OTHERS && !othersChanged[0], java.util.Collections.unmodifiableMap(args), unusual);
     }
 
     /**
@@ -675,6 +687,38 @@ public final class EffectReader {
      */
     public static boolean spreads(net.minecraft.world.level.block.state.BlockState state) {
         return state.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock || !state.getFluidState().isEmpty();
+    }
+
+    /**
+     * Name a block out of the ordinary in {@code out}: one that spreads ({@link #spreads}; a waterlogged one by its
+     * fluid), explodes, or is in {@code #almighty:never_build}; and one written with contents ({@code data}, null: none).
+     */
+    public static void unusual(net.minecraft.world.level.block.state.BlockState state, net.minecraft.nbt.CompoundTag data, Effect.Unusual out) {
+        if (!state.getFluidState().isEmpty()) out.blocks().add(name(state.getFluidState().createLegacyBlock()));
+        else if (spreads(state) || state.is(EXPLOSIVE_BLOCK)) out.blocks().add(name(state));
+        if (state.is(ContentLimits.NEVER_BUILD)) out.blocks().add(name(state));
+        // A template keeps each block entity's id and its empty lists: those are no contents.
+        if (data != null) for (String k : Mc.keys(data)) {
+            net.minecraft.nbt.Tag v = data.get(k);
+            if (k.equals("id") || v instanceof net.minecraft.nbt.ListTag list && list.isEmpty()
+                    || v instanceof net.minecraft.nbt.CompoundTag c && c.isEmpty()) continue;
+            out.filled().add(name(state));
+            break;
+        }
+    }
+
+    /** The data a block argument carries ({@code chest{Items:[…]}}), which its parsed form keeps to itself; null: none. */
+    private static net.minecraft.nbt.CompoundTag blockData(MinecraftServer server, String block) {
+        try {
+            return net.minecraft.commands.arguments.blocks.BlockStateParser.parseForBlock(server.registryAccess().lookupOrThrow(Registries.BLOCK), block, true).nbt();
+        } catch (CommandSyntaxException e) {
+            return null;
+        }
+    }
+
+    private static String name(net.minecraft.world.level.block.state.BlockState state) {
+        ResourceLocation id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        return id.getNamespace().equals("minecraft") ? id.getPath() : id.toString();
     }
 
     /** {@link #carriedBlocks}: a block that spreads or flows ({@link #spreads}). */
@@ -869,6 +913,13 @@ public final class EffectReader {
 
         Effect.Who who() {
             return new Effect.Who(self, List.copyOf(named.values()), others.size(), entities.size());
+        }
+    }
+
+    /** The entities among the score holders an argument names; a bare name ({@code #total}, a player who is offline) is nobody's here. */
+    private static void holders(Object parsed, List<CommandSourceStack> sources, UUID requester, Predicate<String> isBot, Map<UUID, String> others, boolean[] seen) {
+        for (CommandSourceStack src : sources) {
+            for (var holder : Mc.scoreHolders(parsed, src)) if (holder instanceof Entity e) whom(e, requester, isBot, others, seen);
         }
     }
 

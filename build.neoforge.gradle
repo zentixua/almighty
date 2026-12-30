@@ -54,6 +54,17 @@ repositories {
 
 neoForge {
     version = project.neo_version
+    // The mod as it ships, and with the GameTests for their run alone: a development run loads and scans every class of
+    // its mod, and these need mods only that run has.
+    mods {
+        almighty {
+            sourceSet(sourceSets.main)
+        }
+        almightyWithGameTests {
+            sourceSet(sourceSets.main)
+            sourceSet(sourceSets.devtest)
+        }
+    }
     // Parameter names on 1.21.1; the game ships unobfuscated with its own names from 26.1.
     if (project.hasProperty('parchment_mappings_version')) {
         parchment {
@@ -70,19 +81,15 @@ neoForge {
         }
         gameTestServer {
             type = 'gameTestServer'
+            loadedMods = [mods.almightyWithGameTests]
             // Companion mods (IA planes) come from devtestRuntimeOnly.
             sourceSet = sourceSets.devtest
             gameDirectory = rootProject.file("run/${project.name}/gametest")
             systemProperty 'neoforge.enabledGameTestNamespaces', 'almighty'
         }
         configureEach {
+            loadedMods.convention([mods.almighty])
             logLevel = org.slf4j.event.Level.INFO
-        }
-    }
-    mods {
-        almighty {
-            sourceSet(sourceSets.main)
-            sourceSet(sourceSets.devtest)
         }
     }
 }
@@ -93,6 +100,7 @@ if (!minecraft_version.startsWith('1.21.1')) {
     neoForge.unitTest {
         enable()
         testedMod = neoForge.mods.almighty
+        loadedMods = [neoForge.mods.almighty]
     }
 }
 // Bridge and build-plan unit tests keep data in game classes (Gson, BlockPos).

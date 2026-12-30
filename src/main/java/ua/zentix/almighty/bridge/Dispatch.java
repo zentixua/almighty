@@ -212,6 +212,25 @@ public final class Dispatch {
     @FunctionalInterface
     public interface Check {
         void check(Caller caller, String method, JsonObject params) throws RpcException;
+
+        /** Whether it counts the call rather than decides it: not asked again when the call starts over ({@link Waits}). */
+        default boolean once() {
+            return false;
+        }
+
+        static Check once(Check count) {
+            return new Check() {
+                @Override
+                public void check(Caller caller, String method, JsonObject params) throws RpcException {
+                    count.check(caller, method, params);
+                }
+
+                @Override
+                public boolean once() {
+                    return true;
+                }
+            };
+        }
     }
 
     static final long KEY_TTL_MS = 10 * 60_000;
@@ -285,7 +304,8 @@ public final class Dispatch {
     static final int MAX_KEYS = 1024;
     static final int MAX_KEYS_PER_AGENT = 256;
 
-    private static String digest(String text) {
+    /** What stands for a call that is kept only to be recognised: a 16 MB one costs no more than a short one. */
+    public static String digest(String text) {
         try {
             byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             return java.util.HexFormat.of().formatHex(h);
@@ -392,7 +412,9 @@ public final class Dispatch {
             tell(caller, name, shown, text, v, e, start, change);
             return closed;
         });
-        if (token == null) return made;
+        // Answered once the listeners heard it, with effects or without: what the caller does next (a click ends its ticket)
+        // never runs before them.
+        if (token == null) return ended.thenCompose(x -> made);
         // A change that is not fully undoable is said in the result (E0.11): never a silent loss of undo. A copy: a
         // job's description is shared by every waiter.
         return ended.thenCompose(closed -> closed).thenCompose(x -> made).thenApply(v -> {
@@ -430,17 +452,39 @@ public final class Dispatch {
         }
     }
 
+    private void check(Caller caller, String name, JsonObject params, boolean again) throws RpcException {
+        for (Check c : checks) if (!again || !c.once()) c.check(caller, name, params);
+    }
+
+    /** The checked method; one that first has to know something ({@link Waits}) starts over once it does, its checks included. */
+    private CompletableFuture<JsonElement> call(Method method, Caller caller, String name, JsonObject params) throws RpcException {
+        return method.call(new Args(params, caller)).exceptionallyCompose(e -> !(cause(e) instanceof Waits w) ? CompletableFuture.failedFuture(e)
+                : w.until().thenComposeAsync(v -> {
+                    try {
+                        check(caller, name, params, true);
+                        return method.call(new Args(params, caller));
+                    } catch (RpcException | RuntimeException refused) {
+                        return CompletableFuture.failedFuture(refused);
+                    }
+                }, w.on()).exceptionallyCompose(again -> CompletableFuture.failedFuture(
+                        cause(again) instanceof Waits still ? RpcException.unavailable(still.getMessage()) : again)));
+    }
+
+    private static Throwable cause(Throwable e) {
+        return e instanceof java.util.concurrent.CompletionException && e.getCause() != null ? e.getCause() : e;
+    }
+
     private CompletableFuture<JsonElement> run(Caller caller, String name, JsonObject params, String key) throws RpcException {
         Method method = methods.get(name);
         if (method == null) {
             throw RpcException.notFound("No method " + name + "; methods: " + String.join(", ", new TreeSet<>(methods.keySet())));
         }
         JsonObject p = params == null ? new JsonObject() : params;
-        for (Check c : checks) c.check(caller, name, p);
+        check(caller, name, p, false);
         if (key != null && (key.isEmpty() || key.length() > MAX_KEY_LENGTH)) {
             throw RpcException.badRequest("key: 1 to " + MAX_KEY_LENGTH + " characters");
         }
-        if (key == null || readOnly.test(name, p)) return method.call(new Args(p, caller));
+        if (key == null || readOnly.test(name, p)) return call(method, caller, name, p);
         String slot = caller.principal() + "\u0000" + key;
         // A digest, not the call itself (stability audit M1): 1024 remembered 16 MB builds would fill the heap.
         // The agent's summary is words about the call, not the call: a retry may word it differently.
@@ -475,7 +519,7 @@ public final class Dispatch {
             keys.put(slot, new Remembered(call, mine, now + KEY_TTL_MS));
         }
         try {
-            method.call(new Args(p, caller)).whenComplete((v, e) -> {
+            call(method, caller, name, p).whenComplete((v, e) -> {
                 if (e != null) {
                     synchronized (keys) {
                         keys.remove(slot);

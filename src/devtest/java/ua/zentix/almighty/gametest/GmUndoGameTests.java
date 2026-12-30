@@ -61,26 +61,38 @@ public final class GmUndoGameTests {
      * the newest id, so the summons were looked up under the wrong tag).
      */
     private static long commandChange(GmServer gm, long mark) {
+        return commandChange(gm, GM, mark);
+    }
+
+    private static long commandChange(GmServer gm, Caller by, long mark) {
         com.google.gson.JsonArray own = gm.journal().list(Integer.MAX_VALUE, e -> e.get("id").getAsLong() > mark
-                && e.get("method").getAsString().equals("command") && e.get("agent").getAsString().equals(GM.name()));
+                && e.get("method").getAsString().equals("command") && e.get("agent").getAsString().equals(by.name()));
         check(own.size() == 1, "the command opened one change of its own: " + own);
         return own.get(0).getAsJsonObject().get("id").getAsLong();
     }
 
     /** A GM command, run at once (the server thread calls it); its change id. */
     private static long command(GmServer gm, String... commands) throws Exception {
+        return commandAs(gm, GM, commands);
+    }
+
+    private static long commandAs(GmServer gm, Caller by, String... commands) throws Exception {
         com.google.gson.JsonArray a = new com.google.gson.JsonArray();
         for (String c : commands) a.add(c);
         JsonObject p = new JsonObject();
         p.add("commands", a);
         long mark = mark(gm);
-        com.google.gson.JsonArray r = gm.dispatch().invoke(GM, "command", p).join().getAsJsonArray();
+        com.google.gson.JsonArray r = gm.dispatch().invoke(by, "command", p).join().getAsJsonArray();
         for (var e : r) check(e.getAsJsonObject().get("ok").getAsBoolean(), "the command ran: " + r);
-        return commandChange(gm, mark);
+        return commandChange(gm, by, mark);
     }
 
     private static JsonObject undo(GmServer gm, long id) throws Exception {
-        return gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
+        return undoAs(gm, GM, id);
+    }
+
+    private static JsonObject undoAs(GmServer gm, Caller by, long id) throws Exception {
+        return gm.dispatch().invoke(by, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
     }
 
     private static int count(ServerPlayer p, net.minecraft.world.item.Item item) {
@@ -470,6 +482,437 @@ public final class GmUndoGameTests {
             leave(h, a, b);
         }
         h.succeed();
+    }
+
+    /**
+     * {@code place template} (#563): the box of the template, turned and mirrored as the command says, is recorded, so an undo
+     * puts back what stood there, a chest with what it held. The change stays partial: a template's entities are not recorded.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_template", timeoutTicks = 200)
+    public static void aPlacedTemplateIsUndone(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var level = h.getLevel();
+        var id = net.minecraft.resources.ResourceLocation.parse("almighty_test:undo_" + h.absolutePos(BlockPos.ZERO).asLong());
+        var file = Mc.templateFile(level.getServer(), id);
+        java.nio.file.Files.createDirectories(file.getParent());
+        // Longer one way than the other and higher than one: a box turned the wrong way misses some of it.
+        net.minecraft.nbt.NbtIo.writeCompressed(net.minecraft.nbt.NbtUtils.addCurrentDataVersion(Mc.parseCompound(
+                "{size:[3,2,1],entities:[],palette:[{Name:\"minecraft:gold_block\",id:\"minecraft:gold_block\"}],blocks:["
+                        + "{pos:[0,0,0],state:0},{pos:[1,0,0],state:0},{pos:[2,0,0],state:0},{pos:[2,1,0],state:0}]}")), file);
+        BlockPos lo = h.absolutePos(new BlockPos(0, 2, 0)), hi = h.absolutePos(new BlockPos(8, 5, 8)), pos = h.absolutePos(new BlockPos(4, 2, 4));
+        var steps = h.startSequence();
+        Map<BlockPos, String> before = new java.util.HashMap<>();
+        long[] change = {0};
+        for (String turned : List.of("", " clockwise_90", " 180 left_right", " counterclockwise_90 front_back")) {
+            steps = steps.thenExecute(() -> {
+                for (BlockPos p : BlockPos.betweenClosed(pos.offset(-2, 0, -2), pos.offset(2, 0, 2))) {
+                    level.setBlock(p, net.minecraft.world.level.block.Blocks.CHEST.defaultBlockState(), 2);
+                    int own = (p.getX() - pos.getX() + 2) * 5 + p.getZ() - pos.getZ() + 3;
+                    ((net.minecraft.world.Container) level.getBlockEntity(p)).setItem(4, new ItemStack(Items.EMERALD, own));
+                }
+                before.clear();
+                before.putAll(look(level, lo, hi));
+                JsonObject r;
+                try {
+                    change[0] = command(gm, String.format(Locale.ROOT, "place template %s %d %d %d%s", id, pos.getX(), pos.getY(), pos.getZ(), turned));
+                    check(look(level, lo, hi).values().stream().filter(b -> b.contains("gold_block")).count() == 4, "placed" + turned);
+                    check("partial".equals(gm.journal().describe(change[0]).get("undo").getAsString()), "its entities would stay: " + gm.journal().describe(change[0]));
+                    r = undo(gm, change[0]);
+                } catch (Exception e) {
+                    throw new GameTestAssertException("place template" + turned + ": " + e);
+                }
+                check(spilled(level, lo, hi) == 0, "a chest under the template spills nothing the undo gives back" + turned);
+                check(r.get("positions").getAsInt() == 4, "its own writes are recorded" + turned + ": " + r);
+            }).thenWaitUntil(() -> check(look(level, lo, hi).equals(before) && spilled(level, lo, hi) == 0, "as before" + turned));
+        }
+        steps.thenExecute(() -> Mc.templates(level.getServer()).remove(id)).thenSucceed();
+    }
+
+    private static int spilled(net.minecraft.server.level.ServerLevel level, BlockPos lo, BlockPos hi) {
+        return level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(lo.getX(), lo.getY(), lo.getZ(), hi.getX(), hi.getY(), hi.getZ()).inflate(2)).size();
+    }
+
+    /** Every block of a box with its block entity's data. */
+    private static Map<BlockPos, String> look(net.minecraft.server.level.ServerLevel level, BlockPos lo, BlockPos hi) {
+        Map<BlockPos, String> out = new java.util.HashMap<>();
+        for (BlockPos p : BlockPos.betweenClosed(lo, hi)) {
+            var be = level.getBlockEntity(p);
+            out.put(p.immutable(), level.getBlockState(p) + (be == null ? "" : String.valueOf(be.saveWithFullMetadata(level.registryAccess()))));
+        }
+        return out;
+    }
+
+    /**
+     * Scores (#576): what a command does to them comes back, whoever they are of and however it names them, each only while it
+     * is as the change left it; a score counts once, however many steps it took. An objective's removal is not recorded.
+     */
+    @UndoCase(kind = "world.rules", command = "scoreboard players set #u576 u576 0")
+    @GameTest(template = "floor", batch = "gm_undo_scores", timeoutTicks = 100)
+    public static void scoresComeBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        ServerPlayer bob = player(h, "u576bob", UUID.randomUUID());
+        bob.addTag("u576");
+        java.util.function.Consumer<String> console = c -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), c);
+        java.util.function.Function<String, String> now = who -> ua.zentix.almighty.world.Globals.fingerprint(server, "score u576 " + who);
+        console.accept("scoreboard objectives add u576 dummy");
+        try {
+            for (String c : List.of("scoreboard players set u576bob u576 0", "scoreboard players remove @a[tag=u576] u576 20", "scoreboard players reset u576bob",
+                    "scoreboard players reset * u576", "scoreboard players operation u576bob u576 >< #u576bank u576", "scoreboard players add #u576new u576 1",
+                    "execute as u576bob run scoreboard players set @s u576 7", "execute store result score u576bob u576 run time query gametime",
+                    "execute as u576bob store success score @s u576 if entity @s")) {
+                console.accept("scoreboard players set u576bob u576 50");
+                console.accept("scoreboard players set #u576bank u576 900");
+                long id = commandAs(gm, Caller.INTERNAL, c);
+                check(!now.apply("u576bob").equals("50") || !now.apply("#u576new").equals("absent"), "it changed a score: " + c);
+                check(!gm.journal().describe(id).has("undo"), "wholly recorded: " + c + ": " + gm.journal().describe(id));
+                JsonObject r = undoAs(gm, Caller.INTERNAL, id);
+                check(now.apply("u576bob").equals("50") && now.apply("#u576bank").equals("900") && now.apply("#u576new").equals("absent"),
+                        "as before " + c + ": " + now.apply("u576bob") + ", " + now.apply("#u576bank") + ", " + now.apply("#u576new") + ": " + r);
+            }
+            long many = commandAs(gm, Caller.INTERNAL, java.util.Collections.nCopies(40, "scoreboard players add u576bob u576 1").toArray(String[]::new));
+            JsonObject r = undoAs(gm, Caller.INTERNAL, many);
+            check(now.apply("u576bob").equals("50") && r.getAsJsonObject("globals").getAsJsonArray("restored").size() == 1, "forty steps of one score count once: " + r);
+            long since = commandAs(gm, Caller.INTERNAL, "scoreboard players set u576bob u576 0", "scoreboard players set #u576bank u576 0");
+            console.accept("scoreboard players set u576bob u576 3");
+            r = undoAs(gm, Caller.INTERNAL, since);
+            check(now.apply("u576bob").equals("3") && now.apply("#u576bank").equals("900"), "what was earned since stays: " + r);
+            check(r.getAsJsonObject("report").getAsJsonObject("kept").get("globals").getAsInt() == 1, "and is said: " + r);
+            // Steps with somebody else's between: the later step conflicts, so the older one is left too, though it would fit.
+            long steps = commandAs(gm, Caller.INTERNAL, "scoreboard players set u576bob u576 1", "scoreboard players set u576bob u576 2");
+            console.accept("scoreboard players set u576bob u576 1");
+            r = undoAs(gm, Caller.INTERNAL, steps);
+            check(now.apply("u576bob").equals("1") && r.getAsJsonObject("report").getAsJsonObject("kept").get("globals").getAsInt() == 1, "one score, kept: " + r);
+            // An objective and its scores made by one function in one go go together, and nothing is called changed.
+            long mark = mark(gm);
+            gm.dispatch().invoke(Caller.INTERNAL, "function", params("{\"lines\":[\"scoreboard objectives add u576new dummy\",\"scoreboard players set #x u576new 5\"]}")).join();
+            long made = gm.journal().list(Integer.MAX_VALUE, e -> e.get("id").getAsLong() > mark && e.get("method").getAsString().equals("function"))
+                    .get(0).getAsJsonObject().get("id").getAsLong();
+            r = undoAs(gm, Caller.INTERNAL, made);
+            check(server.getScoreboard().getObjective("u576new") == null && !r.getAsJsonObject("globals").has("conflicts"), "both gone, no conflict: " + r);
+            // A trigger open to a player is open again; a score's own name is lost with it, and that is said.
+            console.accept("scoreboard objectives add u576quiz trigger");
+            console.accept("scoreboard players enable u576bob u576quiz");
+            var quiz = server.getScoreboard().getObjective("u576quiz");
+            long reset = commandAs(gm, Caller.INTERNAL, "scoreboard players add u576bob u576quiz 3", "scoreboard players reset u576bob u576quiz");
+            check(!gm.journal().describe(reset).has("undo"), "whole: " + gm.journal().describe(reset));
+            r = undoAs(gm, Caller.INTERNAL, reset);
+            var info = server.getScoreboard().getPlayerScoreInfo(bob, quiz);
+            check(info != null && info.value() == 0 && !info.isLocked() && !r.getAsJsonObject("globals").has("conflicts"), "the trigger is open again: " + r);
+            console.accept("scoreboard players display name u576bob u576 \"Bobby\"");
+            reset = commandAs(gm, Caller.INTERNAL, "scoreboard players reset u576bob");
+            check(gm.journal().describe(reset).has("undo"), "the name does not come back: " + gm.journal().describe(reset));
+            undoAs(gm, Caller.INTERNAL, reset);
+            check(now.apply("u576bob").equals("1"), "the score does");
+            // The same where a function took the score away and set it anew in one go: the lock is seen, the lost name is said.
+            console.accept("scoreboard players display name #u576bank u576 \"Bank\"");
+            long again = mark(gm);
+            gm.dispatch().invoke(Caller.INTERNAL, "function", params("{\"lines\":[\"scoreboard players reset u576bob u576quiz\",\"scoreboard players set u576bob u576quiz 0\","
+                    + "\"scoreboard players reset #u576bank u576\",\"scoreboard players set #u576bank u576 7\"]}")).join();
+            var anew = gm.journal().list(Integer.MAX_VALUE, e -> e.get("id").getAsLong() > again && e.get("method").getAsString().equals("function")).get(0).getAsJsonObject();
+            check(anew.has("unrecorded"), "the name is lost: " + anew);
+            r = undoAs(gm, Caller.INTERNAL, anew.get("id").getAsLong());
+            check(!server.getScoreboard().getPlayerScoreInfo(bob, quiz).isLocked() && now.apply("#u576bank").equals("900"), "open again, the score back: " + r);
+            // Set anew by the change and taken away by somebody since: it stays away, and that is said.
+            console.accept("scoreboard players set #u576bank u576 3");
+            long taken = commandAs(gm, Caller.INTERNAL, "scoreboard players reset #u576bank u576", "scoreboard players set #u576bank u576 5");
+            console.accept("scoreboard players reset #u576bank u576");
+            r = undoAs(gm, Caller.INTERNAL, taken);
+            check(now.apply("#u576bank").equals("absent") && r.getAsJsonObject("globals").getAsJsonArray("conflicts").size() == 1, "taken away since: " + r);
+            // A store writes 0 for a command that failed.
+            console.accept("scoreboard players set #u576bank u576 50");
+            long mark2 = mark(gm);
+            gm.dispatch().invoke(Caller.INTERNAL, "command", params("{\"commands\":[\"execute store success score #u576bank u576 if entity @e[tag=u576nobody]\"]}")).join();
+            check(now.apply("#u576bank").equals("0"), "the store wrote");
+            undoAs(gm, Caller.INTERNAL, commandChange(gm, Caller.INTERNAL, mark2));
+            check(now.apply("#u576bank").equals("50"), "and is undone: " + now.apply("#u576bank"));
+            // One that nothing records is said too, though the command failed; one that never ran wrote nothing.
+            for (String c : List.of("execute as @r[tag=u576] store success score @s u576 if entity @e[tag=u576nobody]", "execute store success score @r[tag=u576] u576 if entity @e[tag=u576nobody]", "execute store success storage almighty_test:u576 x int 1 if entity @e[tag=u576nobody]",
+                    "execute store success storage almighty_test:u576 x int 1 run nosuchcommand",
+                    "execute store success storage almighty_test:u576 x int 1 as @e[tag=u576nobody] run seed",
+                    "execute store success score #u576bank u576 as @r[tag=u576] run scoreboard objectives add u576 dummy")) {
+                long failing = mark(gm);
+                gm.dispatch().invoke(Caller.INTERNAL, "command", params("{\"commands\":[\"scoreboard players set #u576bank u576 8\",\"%s\"]}", c)).join();
+                var said = gm.journal().describe(commandChange(gm, Caller.INTERNAL, failing));
+                check(said.has("unrecorded") == c.contains("if entity"), c + ": " + said);
+                console.accept("scoreboard players set #u576bank u576 50");
+            }
+            // An objective made and taken away again in one change: nobody changed anything, nothing is left to do.
+            long brief = commandAs(gm, Caller.INTERNAL, "scoreboard objectives add u576new dummy", "scoreboard players set #x u576new 5", "scoreboard objectives remove u576new");
+            r = undoAs(gm, Caller.INTERNAL, brief);
+            check(!r.getAsJsonObject("globals").has("conflicts") && !r.getAsJsonObject("globals").has("missing"), "no conflict: " + r);
+            // The bound: more scores than one change records are left alone, and the change says so. The costs are logged.
+            for (int k = 0; k < 990; k++) console.accept("scoreboard players set #u576n" + k + " u576 1");
+            long start = System.nanoTime();
+            long all = commandAs(gm, Caller.INTERNAL, "scoreboard players add * u576 1");
+            double ran = (System.nanoTime() - start) / 1_000_000.0;
+            check(!gm.journal().describe(all).has("undo"), "whole: " + gm.journal().describe(all));
+            start = System.nanoTime();
+            r = undoAs(gm, Caller.INTERNAL, all);
+            com.mojang.logging.LogUtils.getLogger().info("undo of about 1000 scores: {} ms, the command with its record: {} ms", (System.nanoTime() - start) / 1_000_000.0, ran);
+            check(!r.getAsJsonObject("globals").has("conflicts") && now.apply("#u576n0").equals("1"), "all come back");
+            for (int k = 990; k < 1010; k++) console.accept("scoreboard players set #u576n" + k + " u576 1");
+            all = commandAs(gm, Caller.INTERNAL, "scoreboard players add * u576 1", "scoreboard players set u576bob u576 9");
+            check(gm.journal().describe(all).has("unrecorded"), "more than a change records: " + gm.journal().describe(all));
+            long gone = commandAs(gm, Caller.INTERNAL, "scoreboard players set u576bob u576 1", "scoreboard objectives modify u576 displayname \"Money\"");
+            check(gm.journal().describe(gone).has("undo"), "what no record holds is said: " + gm.journal().describe(gone));
+            // Each player's own, read from the parse: named where the command is asked about and in the audit.
+            var read = gm.effects().read(server.createCommandSourceStack(), List.of("scoreboard players set u576bob u576 0"), UUID.randomUUID()).get(0);
+            check(read.kind().equals("world.rules") && "journal".equals(read.undoable()) && read.others().containsKey(bob.getUUID()), "whose it is: " + read.plain());
+            read = gm.effects().read(server.createCommandSourceStack(), List.of("scoreboard players set #u576bank u576 0"), UUID.randomUUID()).get(0);
+            check(read.others().isEmpty(), "nobody's: " + read.plain());
+        } finally {
+            for (String o : List.of("u576", "u576new", "u576quiz")) console.accept("scoreboard objectives remove " + o);
+            leave(h, bob);
+        }
+        h.succeed();
+    }
+
+    /**
+     * A large change is made ready to go back off the server thread ({@code BuildJob.Snapshot.of}): what is left for the tick
+     * that starts the job is the lease of its chunks, not a walk over its positions.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_ready", timeoutTicks = 100)
+    public static void aLargeUndoIsMadeReadyOffTheTick(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos o = h.absolutePos(new BlockPos(0, 2, 0));
+        int n = 128 * 128 * 61, i = 0;
+        long[] pos = new long[n];
+        var before = new net.minecraft.world.level.block.state.BlockState[n];
+        var after = new net.minecraft.world.level.block.state.BlockState[n];
+        for (int y = 0; y < 61; y++) for (int z = 0; z < 128; z++) for (int x = 0; x < 128; x++, i++) {
+            pos[i] = BlockPos.asLong(o.getX() + x, o.getY() + y, o.getZ() + z);
+            before[i] = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+            after[i] = net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
+        }
+        long start = System.nanoTime();
+        var ready = java.util.concurrent.CompletableFuture.supplyAsync(() -> ua.zentix.almighty.building.BuildJob.Snapshot.of(pos, before, after,
+                new net.minecraft.nbt.CompoundTag[n], n, null)).join();
+        long made = System.nanoTime();
+        var job = gm.jobs().submit(ua.zentix.almighty.building.BuildJob.revert(h.getLevel(), gm.areas(), 0, ready));
+        long submitted = System.nanoTime();
+        gm.jobs().cancel(job.id());
+        LogUtils.getLogger().info("Almighty: {} positions made ready in {} ms off the tick, started in {} ms on it", n, (made - start) / 1_000_000, (submitted - made) / 1_000_000);
+        check((submitted - made) * 4 < made - start, "started in " + (submitted - made) / 1000 + " us, made ready in " + (made - start) / 1000 + " us");
+        h.succeed();
+    }
+
+    /** The same for a build, which writes by itself and not through a command. */
+    @GameTest(template = "floor", batch = "gm_undo_loot_build", timeoutTicks = 30_000)
+    public static void aBuildOverAnUnopenedChestSpillsNoLoot(GameTestHelper h) {
+        var level = h.getLevel();
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        level.setBlock(at, net.minecraft.world.level.block.Blocks.CHEST.defaultBlockState(), 2);
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withLevel(level).withSuppressedOutput(),
+                "data merge block " + at.getX() + " " + at.getY() + " " + at.getZ() + " {LootTable:\"minecraft:chests/simple_dungeon\",LootTableSeed:5L}");
+        var build = GmGameTests.call(h, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[%d,%d,%d],\"block\":\"minecraft:stone\"}],\"wait\":50}", at.getX(), at.getY(), at.getZ()));
+        var undo = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>>();
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(build.isDone(), "the build is still running"))
+                .thenExecute(() -> {
+                    JsonObject r = build.join().getAsJsonObject();
+                    check(r.get("state").getAsString().equals("done"), "built: " + r);
+                    check(spilled(level, at, at) == 0, "loot on the ground after the build: " + spilled(level, at, at));
+                    undo.set(GmGameTests.call(h, "undo", params("{\"change\":%d,\"wait\":50}", r.get("change").getAsLong())));
+                })
+                .thenWaitUntil(() -> GmGameTests.inRealTime(undo.get() != null && undo.get().isDone(), "the undo is still running"))
+                .thenExecute(() -> {
+                    check(level.getBlockEntity(at) instanceof net.minecraft.world.Container chest && !chest.isEmpty(), "the chest is back with its loot");
+                    check(spilled(level, at, at) == 0, "loot on the ground after the undo");
+                    level.removeBlockEntity(at);
+                    level.setBlock(at, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+                })
+                .thenSucceed();
+    }
+
+    /** What a container that nobody opened keeps of its loot: the table and the seed as they are saved; "rolled" once it has none. */
+    private static String loot(net.minecraft.server.level.ServerLevel level, BlockPos at) {
+        var be = level.getBlockEntity(at);
+        if (be == null) return "no container";
+        var tag = be.saveWithFullMetadata(level.registryAccess());
+        return tag.contains("LootTable") ? tag.get("LootTable") + " " + tag.get("LootTableSeed") : "rolled";
+    }
+
+    private static void unopened(net.minecraft.server.level.ServerLevel level, BlockPos at, net.minecraft.world.level.block.Block block, long seed) {
+        level.setBlock(at, block.defaultBlockState(), 2);
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withLevel(level).withSuppressedOutput(),
+                "data merge block " + at.getX() + " " + at.getY() + " " + at.getZ() + " {LootTable:\"minecraft:chests/simple_dungeon\"" + (seed == 0 ? "" : ",LootTableSeed:" + seed + "L") + "}");
+    }
+
+    /**
+     * A container nobody opened comes back from an undo as it was, its loot still to roll: rolled by the undo, it would hold what
+     * no player's luck or advancement had a part in. So by every road that writes blocks, and by the undo of an undo.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_unrolled", timeoutTicks = 30_000)
+    public static void anUnopenedContainerComesBackUnrolled(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var level = h.getLevel();
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4)), from = at.east(3);
+        String xyz = at.getX() + " " + at.getY() + " " + at.getZ(), src = from.getX() + " " + from.getY() + " " + from.getZ();
+        String set = String.format(Locale.ROOT, "{\"ops\":[{\"op\":\"set\",\"pos\":[%d,%d,%d],\"block\":\"minecraft:stone\"}],\"wait\":0}", at.getX(), at.getY(), at.getZ());
+        List<String> wrong = new java.util.ArrayList<>();
+        var steps = h.startSequence();
+        for (var block : List.of(net.minecraft.world.level.block.Blocks.CHEST, net.minecraft.world.level.block.Blocks.BARREL,
+                net.minecraft.world.level.block.Blocks.DISPENSER, net.minecraft.world.level.block.Blocks.SHULKER_BOX, net.minecraft.world.level.block.Blocks.DECORATED_POT)) {
+            for (String road : List.of("build", "setblock " + xyz + " minecraft:stone", "fill " + xyz + " " + xyz + " minecraft:stone", "clone " + src + " " + src + " " + xyz)) {
+                long[] change = new long[3];
+                String[] was = {null};
+                String what = block + " " + road.split(" ")[0];
+                steps = steps.thenExecute(() -> {
+                    level.setBlock(from, net.minecraft.world.level.block.Blocks.GOLD_BLOCK.defaultBlockState(), 2);
+                    unopened(level, at, block, road.startsWith("fill") ? 5 : 0);
+                    was[0] = loot(level, at);
+                    check(was[0].contains("simple_dungeon"), "unopened: " + was[0]);
+                    try {
+                        change[0] = road.equals("build") ? gm.dispatch().invoke(GM, "build", params("%s", set)).join().getAsJsonObject().get("change").getAsLong() : command(gm, road);
+                    } catch (Exception e) {
+                        throw new GameTestAssertException(what + ": " + e);
+                    }
+                }).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "written")).thenExecute(() -> {
+                    check(level.getBlockEntity(at) == null, "replaced: " + what);
+                    if (spilled(level, at, at) > 0) wrong.add(what + " spilled");
+                    change[1] = undone(gm, change[0]);
+                }).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "undone")).thenExecute(() -> {
+                    if (!loot(level, at).equals(was[0])) wrong.add(what + ", undone: " + loot(level, at));
+                    change[2] = undone(gm, change[1]);
+                }).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "undone twice")).thenExecute(() -> {
+                    if (level.getBlockEntity(at) != null) wrong.add(what + ", the undo's undo left the container");
+                    undone(gm, change[2]);
+                }).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "undone three times")).thenExecute(() -> {
+                    if (!loot(level, at).equals(was[0])) wrong.add(what + ", undone three times: " + loot(level, at));
+                    if (spilled(level, at, at) > 0) wrong.add(what + " spilled by an undo");
+                    level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(at).inflate(4)).forEach(Entity::discard);
+                    level.removeBlockEntity(at);
+                    level.setBlock(at, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+                });
+            }
+        }
+        steps.thenExecute(() -> check(wrong.isEmpty(), String.join("; ", wrong))).thenSucceed();
+    }
+
+    /** Undoes {@code change} and answers the undo's own change. */
+    private static long undone(GmServer gm, long change) {
+        try {
+            long mark = mark(gm);
+            undoAs(gm, Caller.INTERNAL, change);
+            return gm.journal().entries().stream().mapToLong(e -> e.get("id").getAsLong()).filter(i -> i > mark).max().orElseThrow();
+        } catch (Exception e) {
+            throw new GameTestAssertException("undo of " + change + ": " + e);
+        }
+    }
+
+    /** Loot the game master lays out waits for whoever opens it: recording the change does not roll it. */
+    @GameTest(template = "floor", batch = "gm_undo_loot_laid", timeoutTicks = 30_000)
+    public static void lootLaidOutStaysUnrolled(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var level = h.getLevel();
+        BlockPos at = h.absolutePos(new BlockPos(2, 2, 4)), built = at.east(2), cart = at.east(4);
+        long set = command(gm, "setblock " + at.getX() + " " + at.getY() + " " + at.getZ() + " minecraft:chest{LootTable:\"minecraft:chests/simple_dungeon\"}");
+        long b = gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[%d,%d,%d],\"block\":\"minecraft:chest{LootTable:'minecraft:chests/simple_dungeon'}\"}],\"wait\":0}",
+                built.getX(), built.getY(), built.getZ())).join().getAsJsonObject().get("change").getAsLong();
+        long summoned = command(gm, "summon minecraft:chest_minecart " + cart.getX() + " " + cart.getY() + " " + cart.getZ() + " {LootTable:\"minecraft:chests/simple_dungeon\",NoGravity:1b,Tags:[\"lootcart\"]}");
+        long full = command(gm, "summon minecraft:chest_minecart " + cart.getX() + " " + cart.getY() + " " + cart.getZ() + " {Items:[{Slot:0b,id:\"minecraft:emerald\",count:3}],NoGravity:1b,Tags:[\"fullcart\"]}");
+        List<String> wrong = new java.util.ArrayList<>();
+        h.startSequence().thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "built")).thenExecute(() -> {
+            if (!loot(level, at).contains("simple_dungeon")) wrong.add("setblock: " + loot(level, at));
+            if (!loot(level, built).contains("simple_dungeon")) wrong.add("build: " + loot(level, built));
+            var carts = level.getEntities((Entity) null, new AABB(cart).inflate(3), e -> Mc.tags(e).contains("lootcart"));
+            check(carts.size() == 1, "one cart: " + carts);
+            if (!Mc.savedData(carts.getFirst()).toString().contains("simple_dungeon")) wrong.add("summon: rolled");
+            JsonObject r;
+            try {
+                r = undo(gm, summoned);
+                undo(gm, full);
+                undo(gm, set);
+                undo(gm, b);
+            } catch (Exception e) {
+                throw new GameTestAssertException("undo: " + e);
+            }
+            if (r.getAsJsonObject("entities").get("removed").getAsInt() != 1) wrong.add("the cart stays: " + r);
+        }).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "undone")).thenExecute(() -> {
+            for (BlockPos p : List.of(at, built)) if (!level.getBlockState(p).isAir()) wrong.add("left standing: " + level.getBlockState(p));
+            for (BlockPos p : List.of(at, built, cart)) if (spilled(level, p, p) > 0) wrong.add("loot on the ground at " + p);
+            level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(built).inflate(6)).forEach(Entity::discard);
+            check(wrong.isEmpty(), String.join("; ", wrong));
+        }).thenSucceed();
+    }
+
+    /** Somebody opened the chest an undo brought back, or took from it: the undo of that undo leaves it to them. */
+    @GameTest(template = "floor", batch = "gm_undo_loot_opened", timeoutTicks = 30_000)
+    public static void lootSomebodyRolledSinceIsLeft(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var level = h.getLevel();
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        unopened(level, at, net.minecraft.world.level.block.Blocks.CHEST, 5);
+        long change = command(gm, "setblock " + at.getX() + " " + at.getY() + " " + at.getZ() + " minecraft:stone");
+        long[] back = {0};
+        h.startSequence().thenExecute(() -> back[0] = undone(gm, change)).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "undone")).thenExecute(() -> {
+            var chest = (net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity) level.getBlockEntity(at);
+            chest.unpackLootTable(null);
+            for (int i = 0; i < chest.getContainerSize(); i++) if (!chest.getItem(i).isEmpty()) {
+                chest.removeItemNoUpdate(i);
+                break;
+            }
+            undone(gm, back[0]);
+        }).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "undone twice")).thenExecute(() -> {
+            check(level.getBlockEntity(at) instanceof net.minecraft.world.Container c && !c.isEmpty(), "the chest somebody took from stays");
+            check(spilled(level, at, at) == 0, "nothing on the ground");
+            level.removeBlockEntity(at);
+            level.setBlock(at, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+        }).thenSucceed();
+    }
+
+    /**
+     * A chest nobody opened still has its loot to roll: a command that replaces it, whichever it is, spills none of it, since
+     * the undo brings the chest back with it.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_loot", timeoutTicks = 200)
+    public static void anUnopenedChestSpillsNoLoot(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var level = h.getLevel();
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        String xyz = at.getX() + " " + at.getY() + " " + at.getZ();
+        var id = net.minecraft.resources.ResourceLocation.parse("almighty_test:loot_" + at.asLong());
+        var file = Mc.templateFile(level.getServer(), id);
+        java.nio.file.Files.createDirectories(file.getParent());
+        // One block without data and, beside it, one with: vanilla replaces them in two ways.
+        net.minecraft.nbt.NbtIo.writeCompressed(net.minecraft.nbt.NbtUtils.addCurrentDataVersion(Mc.parseCompound("{size:[2,1,1],entities:[],"
+                + "palette:[{Name:\"minecraft:stone\",id:\"minecraft:stone\"},{Name:\"minecraft:barrel\",id:\"minecraft:barrel\"}],"
+                + "blocks:[{pos:[0,0,0],state:0},{pos:[1,0,0],state:1,nbt:{id:\"minecraft:barrel\"}}]}")), file);
+        var steps = h.startSequence();
+        for (String c : List.of("setblock " + xyz + " minecraft:stone", "fill " + xyz + " " + xyz + " minecraft:stone", "place template " + id + " " + xyz)) {
+            steps = steps.thenExecute(() -> {
+                for (BlockPos p : List.of(at, at.east())) {
+                    level.setBlock(p, net.minecraft.world.level.block.Blocks.CHEST.defaultBlockState(), 2);
+                    level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withLevel(level).withSuppressedOutput(),
+                            "data merge block " + p.getX() + " " + p.getY() + " " + p.getZ() + " {LootTable:\"minecraft:chests/simple_dungeon\",LootTableSeed:5L}");
+                }
+                try {
+                    undo(gm, command(gm, c));
+                } catch (Exception e) {
+                    throw new GameTestAssertException(c + ": " + e);
+                }
+                check(spilled(level, at, at) == 0, "no loot on the ground: " + c);
+            }).thenWaitUntil(() -> {
+                for (BlockPos p : List.of(at, at.east())) {
+                    check(level.getBlockEntity(p) instanceof net.minecraft.world.Container chest && !chest.isEmpty(), "the chest with its loot after " + c);
+                }
+                check(spilled(level, at, at) == 0, "no loot after the undo: " + c);
+            });
+        }
+        // What a function puts there itself and then breaks open lies on the ground: no undo gives that back.
+        steps.thenExecute(() -> {
+            level.setBlock(at, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+            try {
+                gm.dispatch().invoke(Caller.INTERNAL, "function", params("{\"lines\":[\"setblock %s minecraft:chest\",\"item replace block %s container.0 with minecraft:emerald\",\"setblock %s minecraft:air destroy\"]}",
+                        xyz, xyz, xyz)).join();
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                throw new GameTestAssertException("function: " + e.getMessage());
+            }
+            check(level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(at).inflate(2)).stream().anyMatch(e -> e.getItem().is(Items.EMERALD)),
+                    "its emerald dropped");
+            Mc.templates(level.getServer()).remove(id);
+        }).thenSucceed();
     }
 
     /** {@code execute store … block} writes after its command, where no record follows it: the change says it is partial. */

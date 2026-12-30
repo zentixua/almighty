@@ -11,6 +11,7 @@ import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.work.Jobs;
 import ua.zentix.almighty.world.Areas;
+import ua.zentix.almighty.world.Globals;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -46,6 +47,7 @@ public final class Undo {
         this.documents = documents;
         this.ruleUndo = ruleUndo;
         this.rules = rules;
+        this.queuing = gm::onMain;
     }
 
     /** {@code /almighty undo since} reaches every change the journal keeps (G79: never only the newest part of them). */
@@ -124,12 +126,14 @@ public final class Undo {
     /**
      * Revert {@code ids} newest first, each after the one before has finished; a change that cannot be reverted is
      * reported in {@code failed} and the rest go on. Completes on the server thread with {@code summary} plus
-     * {@code reverted}, {@code conflicts} (kept: changed since), {@code missing_mod} and {@code failed}.
+     * {@code reverted}, the sums of the changes' reports ({@link RevertReport}): {@code kept} (changed since) and
+     * {@code missed}, each by part ({@code missed.unrecorded}: the changes the journal held only in part), {@code conflicts}
+     * (all of {@code kept}), and {@code missing_mod} and {@code failed}.
      */
     private CompletableFuture<JsonObject> chain(List<Long> ids, ua.zentix.almighty.bridge.Caller caller, JsonObject params, JsonObject summary) {
         JsonArray reverted = new JsonArray(), failed = new JsonArray();
-        JsonObject missing = new JsonObject();
-        long[] conflicts = {0};
+        JsonObject missing = new JsonObject(), kept = new JsonObject(), missed = new JsonObject();
+        JsonArray unrecorded = new JsonArray();
         CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
         for (long id : ids) {
             chain = chain.thenCompose(v -> CompletableFuture.supplyAsync(() -> {
@@ -163,11 +167,11 @@ public final class Undo {
                     }
                     CompletableFuture.allOf(pieces.stream().map(Job::done).toArray(CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
                         boolean ok = true;
-                        for (Job job : pieces) {
-                            JsonObject d = job.describe();
-                            if (d.has("conflicts")) conflicts[0] += d.get("conflicts").getAsLong();
-                            if (job.state() != Job.State.DONE) ok = false;
-                        }
+                        for (Job job : pieces) if (job.state() != Job.State.DONE) ok = false;
+                        JsonObject report = finished(r, pieces);
+                        RevertReport.sum(kept, report.getAsJsonObject("kept"));
+                        RevertReport.sum(missed, report.getAsJsonObject("missed"));
+                        if (report.getAsJsonObject("missed").has("unrecorded")) unrecorded.add(id);
                         if (ok) reverted.add(id);
                         else {
                             JsonObject f = new JsonObject();
@@ -183,7 +187,10 @@ public final class Undo {
         }
         return chain.thenApply(v -> {
             summary.add("reverted", reverted);
-            summary.addProperty("conflicts", conflicts[0]);
+            summary.addProperty("conflicts", kept.entrySet().stream().mapToLong(e -> e.getValue().getAsLong()).sum());
+            if (!unrecorded.isEmpty()) missed.add("unrecorded", unrecorded);
+            if (!kept.isEmpty()) summary.add("kept", kept);
+            if (!missed.isEmpty()) summary.add("missed", missed);
             if (!missing.isEmpty()) summary.add("missing_mod", missing);
             if (!failed.isEmpty()) summary.add("failed", failed);
             return summary;
@@ -191,24 +198,61 @@ public final class Undo {
     }
 
     /**
+     * The report of a revert answered before its jobs ended ({@code wait: 0}), once they have: what it did, blocks included.
+     * Server thread.
+     */
+    public static JsonObject finished(JsonObject result, List<Job> jobs) {
+        JsonElement partial = result.getAsJsonObject("report").getAsJsonObject("missed").get("unrecorded");
+        report(result, jobs.stream().map(Job::describe).toList(), partial == null ? null : partial.getAsString());
+        return result.getAsJsonObject("report");
+    }
+
+    /** Says in a revert's result what it did, by its jobs' descriptions (a rollback's block entities are a job's work). */
+    private static void report(JsonObject result, List<JsonObject> jobs, String partial) {
+        for (JsonObject d : jobs) if (d.has("block_entities")) result.add("block_entities", d.get("block_entities"));
+        result.add("report", RevertReport.of(result, jobs, partial));
+    }
+
+    /**
      * Put back the global settings a change set (E3.2), newest first: each through vanilla's own commands, only while the
      * setting still holds what the change left; the rest are conflicts. Server thread.
      */
     private JsonObject revertGlobals(List<JournalFiles.Global> globals) {
-        JsonArray restored = new JsonArray(), conflicts = new JsonArray();
+        JsonArray restored = new JsonArray(), conflicts = new JsonArray(), missing = new JsonArray();
+        // A score has a record for each stretch of steps: it counts once, and once it is found changed its older steps are left.
+        Map<String, Globals.Found> scores = new LinkedHashMap<>();
+        List<JournalFiles.Global> others = new ArrayList<>();
+        java.util.function.BiConsumer<String, Globals.Found> say = (kind, found) -> {
+            switch (found) {
+                case RESTORED -> restored.add(kind);
+                case KEPT -> conflicts.add(kind);
+                case MISSED -> missing.add(kind);
+                case NOTHING -> { }
+            }
+        };
+        // Scores before the objectives they are in, which an undo may take away.
         for (int i = globals.size() - 1; i >= 0; i--) {
             JournalFiles.Global g = globals.get(i);
-            var recorded = new ua.zentix.almighty.world.Globals.Recorded(g.kind(), g.after(), g.restore());
-            if (ua.zentix.almighty.world.Globals.holds(server, g.kind(), g.after()) && ua.zentix.almighty.world.Globals.restore(server, recorded)) {
-                restored.add(g.kind());
-            } else {
-                conflicts.add(g.kind());
+            if (!g.kind().startsWith("score ")) {
+                others.add(g);
+                continue;
             }
+            Globals.Found last = scores.get(g.kind());
+            // Gone though its objective is there: somebody took it away since, so what it was before the change stays away too.
+            if (last == Globals.Found.NOTHING && Globals.hasObjective(server, g.kind())) scores.put(g.kind(), last = Globals.Found.KEPT);
+            if (last != Globals.Found.KEPT && last != Globals.Found.MISSED) scores.put(g.kind(), revertGlobal(g));
         }
+        scores.forEach(say);
+        for (JournalFiles.Global g : others) say.accept(g.kind(), revertGlobal(g));
         JsonObject out = new JsonObject();
         out.add("restored", restored);
         if (!conflicts.isEmpty()) out.add("conflicts", conflicts);
+        if (!missing.isEmpty()) out.add("missing", missing);
         return out;
+    }
+
+    private Globals.Found revertGlobal(JournalFiles.Global g) {
+        return Globals.revert(server, new Globals.Recorded(g.kind(), g.after(), g.restore()));
     }
 
     /**
@@ -224,6 +268,21 @@ public final class Undo {
         net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(pos);
         if (be == null || e.after() == null || !be.saveWithFullMetadata(level.registryAccess()).equals(e.after())) return 0;
         return Mc.replaceBlockEntity(level, pos, e.before()) ? 1 : 0;
+    }
+
+    /** One piece of a revert, ready to run: its dimension, its blocks and how many positions they are. */
+    private record Piece(String dim, ua.zentix.almighty.building.BuildJob.Snapshot blocks, int positions) {}
+
+    /** Runs the step that queues a revert's pieces, on the server thread. */
+    public interface Queuing {
+        <T> CompletableFuture<T> run(GmServer.MainCall<T> step);
+    }
+
+    private Queuing queuing;
+
+    /** GameTest: the world goes on between that step and the calling thread's next one, which no test can time (null: back). */
+    public void queuingForTests(Queuing q) {
+        queuing = q == null ? gm::onMain : q;
     }
 
     /** Changes whose revert is running: a second revert of one is refused until the first ends. */
@@ -315,7 +374,7 @@ public final class Undo {
             }
             // The game masters' files (WP5) come back only for a caller who may change each now: an undo never widens a file's
             // readers, nor reverts a private file, for someone outside its writers (a mind included).
-            java.util.Set<String> tree;
+            java.util.Map<String, ua.zentix.almighty.documents.DocumentChanges.Back> tree;
             try {
                 tree = documents.treeFiles(id);
             } catch (java.io.IOException e) {
@@ -341,7 +400,7 @@ public final class Undo {
         // Claimed before the file is read (final audit: parallel undos of one large change each read it whole).
         if (!reverting.add(id)) throw RpcException.conflict("Change " + id + " is being undone already");
         final JournalFiles.Records rec;
-        final List<Object[]> pieces;
+        final List<Piece> pieces;
         // Positions skipped for a block whose mod is gone: the change is then not wholly undone and stays revertible
         // (the owner may force it later, or revert again once the mod is back).
         int missingSkipped;
@@ -392,8 +451,8 @@ public final class Undo {
                 throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
             }
             List<List<Integer>> groups = RevertPieces.of(kept, i -> rec.dim()[i], i -> rec.pos()[i]);
-            // The pieces' arrays too, here (a bridge thread, or a background one for /almighty undo), not on the server
-            // thread: a 2-million-position change is grouped without holding a tick (stability audit M2).
+            // The pieces too, here (a bridge thread, or a background one for /almighty undo), not on the server
+            // thread: a 2-million-position change is made ready without holding a tick (stability audit M2).
             pieces = new ArrayList<>();
             for (List<Integer> idx : groups) {
                 int n = idx.size();
@@ -408,7 +467,8 @@ public final class Undo {
                     after[k] = rec.after()[i];
                     tags[k] = rec.tag()[i];
                 }
-                pieces.add(new Object[] {rec.dims().get(rec.dim()[idx.get(0)]), pos, before, after, tags, n});
+                String dim = rec.dims().get(rec.dim()[idx.get(0)]);
+                pieces.add(new Piece(dim, ua.zentix.almighty.building.BuildJob.Snapshot.of(pos, before, after, tags, n, rec.contents().get(dim)), n));
             }
         } catch (RpcException | RuntimeException | Error e) {
             reverting.remove(id);
@@ -427,9 +487,10 @@ public final class Undo {
         String partial = partialReason(id);
         // What became of a rollback's rows in the logging mod (nothing to wait for in any other change).
         CompletableFuture<String> marks = new CompletableFuture<>();
-        // Every piece is awaited by this call from the moment it is queued: its end is in this reply, not also a note.
+        // With a wait, every piece is awaited by this call from the moment it is queued: its end is in this reply, not also
+        // a note. Without one the reply is made in the step that queues them, so no end falls between the two.
         CompletableFuture<Void> replied = new CompletableFuture<>();
-        CompletableFuture<JsonObject> result = gm.onMain(() -> {
+        CompletableFuture<JsonObject> result = queuing.run(() -> {
             // A rollback of the logging mod's rows: undoing it marks them again, which waits while saving is off.
             JsonObject history = only == null ? meta.getAsJsonObject("history") : null;
             if (history != null) {
@@ -441,15 +502,13 @@ public final class Undo {
             List<Job> started = new ArrayList<>();
             ua.zentix.almighty.building.BuildJob last = null;
             try {
-                for (Object[] part : pieces) {
-                    String dim = (String) part[0];
+                for (Piece part : pieces) {
+                    String dim = part.dim();
                     var key = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
                             net.minecraft.resources.ResourceLocation.parse(dim));
                     net.minecraft.server.level.ServerLevel level = server.getLevel(key);
                     if (level == null) throw RpcException.notFound("Change " + id + " touched dimension " + dim + ", which is not loaded");
-                    ua.zentix.almighty.building.BuildJob job = ua.zentix.almighty.building.BuildJob.revert(level, areas, id, (long[]) part[1],
-                            (net.minecraft.world.level.block.state.BlockState[]) part[2], (net.minecraft.world.level.block.state.BlockState[]) part[3],
-                            (net.minecraft.nbt.CompoundTag[]) part[4], (int) part[5], rec.contents().get(dim), 2400);
+                    ua.zentix.almighty.building.BuildJob job = ua.zentix.almighty.building.BuildJob.revert(level, areas, id, part.blocks());
                     if (history != null) job.strict();
                     if (last != null) job.after(last);
                     started.add(last = jobs.submit(job));
@@ -474,7 +533,7 @@ public final class Undo {
             // Documents it wrote, newest first, each only while it still holds what the change left (E4.3).
             if (only == null) {
                 try {
-                    JsonObject files = documents.revert(id);
+                    JsonObject files = documents.has(id) ? gm.fileTree().whole(() -> documents.revert(id)) : null;
                     if (files != null) others.add("files", files);
                 } catch (java.io.IOException | RuntimeException e) {
                     JsonObject files = new JsonObject();
@@ -531,13 +590,13 @@ public final class Undo {
             }));
             JsonArray jobs = new JsonArray();
             for (Job j : started) {
-                j.awaited(replied);
+                if (waitSeconds > 0) j.awaited(replied);
                 jobs.add(j.id());
             }
             JsonObject out = new JsonObject();
             out.addProperty("change", id);
             out.add("jobs", jobs);
-            out.addProperty("positions", pieces.stream().mapToInt(p -> (int) p[5]).sum());
+            out.addProperty("positions", pieces.stream().mapToInt(Piece::positions).sum());
             if (only != null) out.addProperty("part_of", only.player().toString());
             if (skippedFinal > 0) {
                 // Positions skipped because their block's mod is gone, by block name (hole 8, E0.10); the change stays
@@ -551,6 +610,7 @@ public final class Undo {
             out.addProperty("note", "what changed since is left: positions as conflicts in each job, player slots and effects as conflicts per player; "
                     + "summoned entities in unloaded chunks (entities.missing) or holding what a player gave them (entities.kept) stay"
                     + (whole ? "" : "; players offline (incomplete) are put back by undoing it again once they are online"));
+            if (started.isEmpty() || waitSeconds <= 0) report(out, jobDescriptions(jobs), partial);
             return out;
         });
         // A revert that never started its pieces (refused) is no longer running.
@@ -563,21 +623,11 @@ public final class Undo {
         // (the pieces run one after another, so waiting for the last waits for all), else pending.
         CompletableFuture<JsonElement> said = result.thenCompose(o -> {
             JsonArray jobs = o.getAsJsonArray("jobs");
-            if (jobs.isEmpty() || waitSeconds == 0) {
-                if (jobs.isEmpty()) {
-                    o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, List.of(), partial));
-                    return CompletableFuture.completedFuture((JsonElement) o);
-                }
-                return gm.onMain(() -> jobDescriptions(jobs)).thenApply(ds -> {
-                    o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, ds, partial));
-                    return (JsonElement) o;
-                });
-            }
+            if (o.has("report")) return CompletableFuture.completedFuture((JsonElement) o);
             return gm.onMain(() -> this.jobs.get(jobs.get(jobs.size() - 1).getAsLong())).thenCompose(j -> gm.await(j, waitSeconds))
                     .thenCompose(last -> gm.onMain(() -> jobDescriptions(jobs))).thenApply(ds -> {
                         if (!ds.isEmpty()) o.add("job", ds.get(0));
-                        for (JsonObject d : ds) if (d.has("block_entities")) o.add("block_entities", d.get("block_entities"));
-                        o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, ds, partial));
+                        report(o, ds, partial);
                         return (JsonElement) o;
                     });
         }).whenComplete((v, e) -> replied.complete(null));
@@ -642,7 +692,7 @@ public final class Undo {
                 } else if (Fingerprints.changed(e, s.held())) {
                     kept++;
                 } else {
-                    e.discard();
+                    takeAway(e);
                     removed++;
                 }
             }
@@ -740,6 +790,15 @@ public final class Undo {
     }
 
     /**
+     * Remove a summoned entity that still holds what it was summoned with: that goes with it. Vanilla lets a chest minecart or
+     * boat spill what is in it however it is removed.
+     */
+    private static void takeAway(net.minecraft.world.entity.Entity e) {
+        if (e instanceof net.minecraft.world.entity.vehicle.ContainerEntity box) box.clearContent();
+        e.discard();
+    }
+
+    /**
      * A victim's part of change {@code id} (server thread): the summoned entities near them or in their chunks, their
      * own player delta, and (when the change took items from them) the items it gave others, taken back as one plan.
      * Their part is marked put back at once, so a second restore is refused while the block pieces still run.
@@ -754,7 +813,7 @@ public final class Undo {
                 net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, s.dim());
                 net.minecraft.world.entity.Entity e = level == null ? null : level.getEntity(s.id());
                 if (part.player().equals(s.at()) && e != null && !e.isRemoved() && Mc.tags(e).contains(tag) && !Fingerprints.changed(e, s.held())) {
-                    e.discard();
+                    takeAway(e);
                     removed++;
                 }
             }

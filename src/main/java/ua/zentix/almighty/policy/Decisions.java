@@ -229,9 +229,10 @@ public final class Decisions {
         }
         // The exact parameters that were shown. An admin's approval is carried by the running confirmation itself
         // (Pending.decider), never by a ticket in the parameters that could outlive this one call.
-        JsonObject params = p.params.deepCopy();
-        CompletableFuture<?> run = by == null && p.kind == Confirmations.Kind.ADMIN
-                ? Confirmations.run(p, dispatch, params, true) : Confirmations.run(p, dispatch, params, false);
+        boolean console = by == null && p.kind == Confirmations.Kind.ADMIN;
+        // A long call is parsed off the server thread, as when it first came (a plan of 16 MB takes half a second).
+        CompletableFuture<?> run = p.pages == 1 ? Confirmations.run(p, dispatch, p.params(), console)
+                : CompletableFuture.supplyAsync(() -> Confirmations.run(p, dispatch, p.params(), console), Mc.ioPool()).thenCompose(r -> r);
         run.whenComplete((v, e) -> server.execute(() -> {
             event(p);
             // Lead's F1 and F3: a command that ran but failed (ok: false) is a failure; a success already got its
@@ -310,6 +311,15 @@ public final class Decisions {
         }
         // A function's result is one object with ok (review of #101).
         return result instanceof JsonObject o && o.has("ok") && o.get("ok").isJsonPrimitive() && !o.get("ok").getAsBoolean();
+    }
+
+    /** Whether a call's result reports anything that ran: of a command list or a function's lines any that did ({@link #failed}: one that did not). */
+    public static boolean ranAny(Object result) {
+        if (result instanceof com.google.gson.JsonArray list && !list.isEmpty()) {
+            for (var r : list) if (!failed(r) && !(r instanceof JsonObject o && o.has("ran"))) return true;
+            return false;
+        }
+        return result instanceof JsonObject o && o.get("results") instanceof com.google.gson.JsonArray lines ? ranAny(lines) : !failed(result);
     }
 
     /** The policy's owners (UUIDs), told of every admin decision. */

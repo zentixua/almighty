@@ -53,8 +53,6 @@ public final class ForcedChunks {
     public static final int MAX_PER_COMMAND = 256;
     /** Vanilla's world edge for a column ({@code Level.MAX_LEVEL_SIZE}): beyond it the command is out of the world. */
     private static final int WORLD_EDGE = 30_000_000;
-    /** How long a forceload job waits for its chunks to load (as a build's lease wait). */
-    static final int WAIT_TICKS = 2400;
 
     /** A box of chunks in one level, as {@code forceload add <from> [<to>]} names it. */
     public record Box(ServerLevel level, int minX, int minZ, int maxX, int maxZ, int[] blocks) {
@@ -259,13 +257,14 @@ public final class ForcedChunks {
     /**
      * Waits for a forceload box to load in the background, then forces it in one step ({@link #force}). No {@code needs()}
      * re-check: the right is a kind decided by effect when the call ran (world.rules), not a node a job can re-ask; the
-     * wait is bounded ({@value #WAIT_TICKS} ticks), a pause freezes it ({@code effects}) and a scope stop cancels it.
+     * wait is bounded ({@link ChunkWait}), a pause freezes it ({@code effects}) and a scope stop cancels it.
      */
     static final class ForceloadJob extends Job {
         private final ForcedChunks owner;
         private final Box box;
         private final Areas.Lease lease;
         private final String command;
+        private final ChunkWait wait = new ChunkWait();
         private int newly = -1;
 
         ForceloadJob(ForcedChunks owner, Box box, Areas.Lease lease, String command) {
@@ -298,7 +297,7 @@ public final class ForcedChunks {
                 return;
             }
             if (!lease.isReady()) {
-                if (ticks() > WAIT_TICKS) fail("The chunks did not load within " + WAIT_TICKS + " ticks; nothing was forced");
+                if (wait.over()) fail("The chunks did not load within " + ChunkWait.TICKS + " ticks; nothing was forced");
                 return;
             }
             running();

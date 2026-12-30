@@ -29,11 +29,14 @@ public final class ScriptApi {
     private final MinecraftServer server;
     private final boolean quiet;
     private final Consumer<JsonElement> emit;
+    private final java.util.function.Supplier<String> rests;
 
-    public ScriptApi(MinecraftServer server, boolean quiet, Consumer<JsonElement> emit) {
+    /** {@code rests}: why the script may do no more, or null while it may; asked before a command that had to wait runs. */
+    public ScriptApi(MinecraftServer server, boolean quiet, Consumer<JsonElement> emit, java.util.function.Supplier<String> rests) {
         this.server = server;
         this.quiet = quiet;
         this.emit = emit;
+        this.rests = rests;
     }
 
     /** Commands as the GM at Overworld spawn: output for each, like the {@code command} method. */
@@ -43,7 +46,7 @@ public final class ScriptApi {
 
     public Object command(List<String> commands) {
         ServerLevel level = server.overworld();
-        return Json.toJava(CommandRunner.run(server, level, Vec3.atBottomCenterOf(Mc.spawnPos(level)), null, commands, quiet));
+        return Json.toJava(CommandRunner.run(server, level, Vec3.atBottomCenterOf(Mc.spawnPos(level)), null, commands, quiet, rests));
     }
 
     /** Commands as an entity: {@code @s}, position, rotation and dimension belong to it. */
@@ -54,7 +57,7 @@ public final class ScriptApi {
     public Object commandAs(Entity entity, List<String> commands) {
         if (entity == null) throw new IllegalArgumentException("commandAs: entity is null");
         ServerLevel level = (ServerLevel) entity.level();
-        return Json.toJava(CommandRunner.run(server, level, entity.position(), entity, commands, quiet));
+        return Json.toJava(CommandRunner.run(server, level, entity.position(), entity, commands, quiet, rests));
     }
 
     /** Write an {@code emit} event to the feed with this data (like a script response: position, entity, event...). */

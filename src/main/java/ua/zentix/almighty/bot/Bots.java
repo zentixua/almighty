@@ -183,8 +183,14 @@ public final class Bots {
         if (joining.containsKey(key(spec.name()))) throw RpcException.conflict("Bot " + spec.name() + " is already joining");
     }
 
-    /** How long mods may hold a bot's login, in seconds: as long as vanilla gives a player's (600 ticks). No test waits this long. */
-    static final int LOGIN_WAIT = 30;
+    /** How long mods may hold a bot's login, in seconds: as long as vanilla gives a player's (600 ticks). */
+    private static final int LOGIN_WAIT = 30;
+    private static volatile int loginWait = LOGIN_WAIT;
+
+    /** GameTest: the wait in seconds, so that no test lasts as long; 0 puts the real one back. */
+    public static void testLoginWait(int seconds) {
+        loginWait = seconds == 0 ? LOGIN_WAIT : seconds;
+    }
 
     /**
      * A new bot through the loader's pre-login step ({@code Platform.preLogin}), where mods load a player's data off the
@@ -197,13 +203,14 @@ public final class Bots {
         bot.loginTick = tickNow();
         joining.put(key(spec.name()), bot);
         CompletableFuture<Void> steps = preLogin(bot);
-        return CompletableFuture.anyOf(steps, bot.connection().ended()).orTimeout(LOGIN_WAIT, TimeUnit.SECONDS)
+        int wait = loginWait;
+        return CompletableFuture.anyOf(steps, bot.connection().ended()).orTimeout(wait, TimeUnit.SECONDS)
                 .handle((ok, e) -> gm.onMain(() -> {
                     // Refused or timed out: nothing waits for the mods any longer.
                     steps.cancel(false);
                     try {
                         refused(bot);
-                        if (e != null) throw failure(spec, e);
+                        if (e != null) throw failure(spec, e, wait);
                         return bot;
                     } catch (RpcException refusal) {
                         joining.remove(key(spec.name()), bot);
@@ -222,10 +229,10 @@ public final class Bots {
     }
 
     /** What the agent reads when a mod's part of the login failed or took too long. */
-    private static RpcException failure(Spec spec, Throwable e) {
+    private static RpcException failure(Spec spec, Throwable e, int wait) {
         Throwable why = e instanceof java.util.concurrent.CompletionException && e.getCause() != null ? e.getCause() : e;
         if (why instanceof java.util.concurrent.TimeoutException) {
-            return RpcException.unavailable("Bot " + spec.name() + " did not join: a mod held its login for over " + LOGIN_WAIT + " s");
+            return RpcException.unavailable("Bot " + spec.name() + " did not join: a mod held its login for over " + wait + " s");
         }
         LOG.warn("GM: a mod failed in the login of bot {}", spec.name(), why);
         return RpcException.unavailable("Bot " + spec.name() + " did not join: a mod failed in its login (" + why + ")");
@@ -303,7 +310,7 @@ public final class Bots {
         }
         for (String n : server.getPlayerList().getWhiteListNames()) if (n.equalsIgnoreCase(name)) return true;
         for (String n : server.getPlayerList().getOpNames()) if (n.equalsIgnoreCase(name)) return true;
-        GameProfile cached = ProfileCache.byName(Mc.profileCache(server), name);
+        GameProfile cached = Mc.cachedProfile(server, name);
         return cached != null && !Mc.id(cached).equals(uuid(name));
     }
 
@@ -978,8 +985,10 @@ public final class Bots {
      * and let the bot log in as is.
      */
     static final class ProfileCache {
-        private static Field byNameField, byUuidField, profileField;
-        private static boolean broken;
+        /** Set last, once the others are: read from any thread. */
+        private static volatile Field byNameField;
+        private static Field byUuidField;
+        private static volatile boolean broken;
 
         record Snapshot(GameProfileCache cache, String name, UUID uuid, Object byName, Object byUuid) {
             @SuppressWarnings("unchecked")
@@ -1003,16 +1012,10 @@ public final class Bots {
             if (broken) return false;
             if (byNameField != null) return true;
             try {
-                byNameField = ua.zentix.almighty.platform.Reflect.field(GameProfileCache.class, "profilesByName");
                 byUuidField = ua.zentix.almighty.platform.Reflect.field(GameProfileCache.class, "profilesByUUID");
-                Class<?> info = Class.forName(GameProfileCache.class.getName() + "$GameProfileInfo");
-                //? if >=26.1 {
-                /*profileField = ua.zentix.almighty.platform.Reflect.field(info, "nameAndId");
-                *///?} else {
-                profileField = ua.zentix.almighty.platform.Reflect.field(info, "profile");
-                //?}
+                byNameField = ua.zentix.almighty.platform.Reflect.field(GameProfileCache.class, "profilesByName");
                 return true;
-            } catch (ReflectiveOperationException | RuntimeException e) {
+            } catch (RuntimeException e) {
                 broken = true;
                 byNameField = null;
                 LOG.warn("Profile cache unavailable: bots will stay in usercache.json", e);
@@ -1030,24 +1033,6 @@ public final class Bots {
                 return new Snapshot(cache, key, uuid, n, u);
             } catch (ReflectiveOperationException e) {
                 return new Snapshot(null, name, uuid, null, null);
-            }
-        }
-
-        /** Profile by name from cache, without a Mojang request (unlike some {@code GameProfileCache.get(name)} calls). */
-        @SuppressWarnings("unchecked")
-        static GameProfile byName(GameProfileCache cache, String name) {
-            if (cache == null || !ready()) return null;
-            try {
-                Object info = ((Map<String, Object>) byNameField.get(cache)).get(name.toLowerCase(Locale.ROOT));
-                //? if >=26.1 {
-                /*if (info == null) return null;
-                var known = (net.minecraft.server.players.NameAndId) profileField.get(info);
-                return new GameProfile(known.id(), known.name());
-                *///?} else {
-                return info == null ? null : (GameProfile) profileField.get(info);
-                //?}
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                return null;
             }
         }
     }

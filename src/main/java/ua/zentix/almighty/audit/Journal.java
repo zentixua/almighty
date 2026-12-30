@@ -43,6 +43,9 @@ public final class Journal {
     public static final long MAX_POSITIONS = 4_000_000;
     /** Block entities one change saves before edits at most (E3.3); beyond, its undo is partial. */
     static final int EDITED_MAX = 4096;
+    /** Scores one change records at most ({@link Change#score}): an undo sets them back in one tick, by a few commands
+     * each (GmUndoGameTests logs the time: about 35 ms for a thousand). */
+    static final int SCORES_MAX = 1000;
     /** Written positions a change remembers for {@link Change#covers}; beyond, every position counts as covered. */
     static final int WRITTEN_MAX = 65_536;
     /** The position budget of this journal ({@link #MAX_POSITIONS}; smaller only in tests, on a journal of their own). */
@@ -65,6 +68,11 @@ public final class Journal {
     public void limits(long maxBytes, long maxAgeMs) {
         this.maxBytes = Math.max(1, maxBytes);
         this.maxAgeMs = Math.max(1, maxAgeMs);
+    }
+
+    /** How old a change may grow before it is dropped (ms). */
+    public long maxAge() {
+        return maxAgeMs;
     }
 
     /** Changes open on any thread ({@code status}). */
@@ -214,7 +222,7 @@ public final class Journal {
             unrestorable = true;
         }
 
-        /** It changed what the journal does not record (scores, teams, boss bars, E3.2; what execute store or summon wrote, a write too large to copy; a script's or rule's global setting, G51): its undo is partial. */
+        /** It changed what the journal does not record (objectives, teams, boss bars, E3.2; what execute store or summon wrote, a write too large to copy; a script's or rule's global setting, G51): its undo is partial. */
         public void unrecorded() {
             unrecorded = true;
         }
@@ -229,6 +237,37 @@ public final class Journal {
             } catch (IOException e) {
                 failed(e);
             }
+        }
+
+        /** Scores its commands changed, as they left them; {@code restore}: what the first record does not hold, empty: nothing. */
+        private final Map<String, ua.zentix.almighty.world.Globals.Recorded> scores = new LinkedHashMap<>();
+
+        /**
+         * A command of this change turned one score ({@code before}: its value and what sets it back) into {@code after}
+         * (#576). A rule counts one score over and over: the first step is recorded at once (a crash leaves a score that went on
+         * as a conflict, never unsaid), all that follow it as one record at the end. Past {@link #SCORES_MAX} scores the change
+         * is partial.
+         */
+        public void score(ua.zentix.almighty.world.Globals.Recorded before, String after) {
+            String kind = before.kind();
+            var held = scores.get(kind);
+            if (held != null && held.after().equals(before.after())) {
+                scores.put(kind, new ua.zentix.almighty.world.Globals.Recorded(kind, after, held.restore().isEmpty() ? before.restore() : held.restore()));
+                return;
+            }
+            if (held == null && scores.size() >= SCORES_MAX) {
+                unrecorded();
+                return;
+            }
+            // The first step, or the first since somebody else changed it.
+            rest(held);
+            global(kind, after, before.restore());
+            scores.put(kind, new ua.zentix.almighty.world.Globals.Recorded(kind, after, List.of()));
+        }
+
+        /** The steps of a score after its first, as one record. */
+        private void rest(ua.zentix.almighty.world.Globals.Recorded score) {
+            if (score != null && !score.restore().isEmpty()) global(score.kind(), score.after(), score.restore());
         }
 
         /**
@@ -406,6 +445,7 @@ public final class Journal {
 
         public synchronized void release() {
             if (--refs > 0 || closed) return;
+            scores.values().forEach(this::rest);
             closed = true;
             open.decrementAndGet();
             // What each block entity it edited holds at its end: an undo puts the data before back only while that
@@ -876,7 +916,7 @@ public final class Journal {
     public static String partialWords(String why) {
         return switch (why) {
             case "truncated" -> "it wrote more positions than the journal keeps for one change: undo puts back only the first ones it recorded";
-            case "unrecorded" -> "it changed what the journal does not record (scores, teams, boss bars, what execute store or execute summon wrote, a write too large to copy, or a script's or rule's global setting such as time, weather or a game rule): undo does not put that back";
+            case "unrecorded" -> "it changed what the journal does not record (objectives, teams, boss bars, what execute store or execute summon wrote, a write too large to copy, or a script's or rule's global setting such as time, weather or a game rule): undo does not put that back";
             case "script" -> "a script ran: undo puts back what its commands recorded, not what its own code changed in the world";
             case "effects" -> "some of its commands change what undo does not bring back (an advancement, a spawn point, a recipe, a biome, a placed structure or feature; each command's undoable says which): undo restores the rest";
             default -> "its journal could not be written to disk: undo puts back only what was written before that";
@@ -993,13 +1033,13 @@ public final class Journal {
         long now = System.currentTimeMillis();
         if ((dirty || pending) && now - savedAt >= 5_000) {
             savedAt = now;
-            save(false);
+            save();
         }
     }
 
     /** Write the index now and wait for it (tests; otherwise at most every 5 s at tick end and at stop). */
-    public synchronized void saveIndex() {
-        save(true);
+    public void saveIndex() {
+        written(save());
     }
 
     /** Server stop: close open changes (their files stay undoable). */
@@ -1008,7 +1048,7 @@ public final class Journal {
             c.refs = 1;
             c.release();
         }
-        save(true);
+        written(save());
     }
 
     public synchronized JsonObject describe(long id) {
@@ -1146,7 +1186,7 @@ public final class Journal {
         if (e != null) {
             e.addProperty("undone_by", by);
             touch(id);
-            save(false);
+            save();
         }
     }
 
@@ -1179,9 +1219,15 @@ public final class Journal {
      * after all, and a change kept only for that goes. {@code wait}: until it is on disk (never on the server thread),
      * so that a crash right after finds it.
      */
-    public synchronized void history(long id, JsonObject history, boolean wait) {
+    public void history(long id, JsonObject history, boolean wait) {
+        java.util.concurrent.Future<?> written = history(id, history);
+        // Not under the lock: the server thread takes it every tick, and would wait for the disk too.
+        if (wait && written != null) written(written);
+    }
+
+    private synchronized java.util.concurrent.Future<?> history(long id, JsonObject history) {
         JsonObject e = index.get(id);
-        if (e == null) return;
+        if (e == null) return null;
         if (history != null) {
             e.add("history", history);
         } else {
@@ -1196,7 +1242,7 @@ public final class Journal {
             }
         }
         touch(id);
-        save(wait);
+        return save();
     }
 
     /** Take a change off the list, with its file. */
@@ -1392,8 +1438,8 @@ public final class Journal {
         }
     }
 
-    /** Serialize what changed and hand the index to the writer thread; {@code wait}: until it is on disk (stop, tests). */
-    private void save(boolean wait) {
+    /** Serialize what changed and hand the index to the writer thread; the result is done once it is on disk. */
+    private synchronized java.util.concurrent.Future<?> save() {
         if (dirty) {
             lines.clear();
             for (var en : index.entrySet()) lines.put(en.getKey(), JournalFiles.line(en.getValue()));
@@ -1407,8 +1453,10 @@ public final class Journal {
         dirty = false;
         pending = false;
         touched.clear();
-        var written = WRITER.submit(() -> write(out));
-        if (!wait) return;
+        return WRITER.submit(() -> write(out));
+    }
+
+    private static void written(java.util.concurrent.Future<?> written) {
         try {
             written.get();
         } catch (InterruptedException e) {

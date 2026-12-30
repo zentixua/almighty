@@ -15,7 +15,7 @@ word for each.
 | ceiling | The most an agent may ever do, whoever asks (`ceiling` in `[agents.<name>]`). |
 | change | What one call with effects did, numbered; undo reverts a change. |
 | change journal | `<world>/almighty/changes/`: what the game master's changes wrote and what was there before, kept for undo. |
-| companion | A player's own mind, `companion-<name>`, opened by their first line to the game master; it acts with that player's rights. |
+| companion | A player's own mind, usually `companion-<name>`, opened by their first line to the game master; it acts with that player's rights. |
 | effect kind | What a command does as the server reads it (`self.move`, `others.give`, `world.explosive` …); rights by effect and zones are set in kinds. |
 | floor | What an agent may do unasked; never above its ceiling. |
 | game master | The AI that plays on the server through Almighty: your agent app, or the GM host's minds. |

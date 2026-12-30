@@ -5,7 +5,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -57,11 +56,12 @@ public final class IPlayerContext {
         return RayTraceUtils.rayTraceTowards(player(), playerRotations(), playerController().getBlockReachDistance());
     }
 
-    /** The cell the bot's feet are in as the core counts it: on a bottom slab, the one above. */
+    /** The cell the bot's feet are in as the core counts it: on a slab, a bed or another low block, the one above. */
     public BetterBlockPos playerFeet() {
         Vec3 p = player().position();
-        BetterBlockPos feet = new BetterBlockPos(p.x, p.y + 0.1251, p.z);
-        return BlockStateInterface.ready(world(), feet).getBlock() instanceof SlabBlock ? feet.above() : feet;
+        BetterBlockPos feet = new BetterBlockPos(p.x, p.y + BlockStateInterface.FEET, p.z);
+        // On the floor beside a narrow one (a lantern) the body is in the cell itself.
+        return p.y > feet.y + 0.01 && BlockStateInterface.low(BlockStateInterface.ready(world(), feet)) ? feet.above() : feet;
     }
 
     public Vec3 playerFeetAsVec() {

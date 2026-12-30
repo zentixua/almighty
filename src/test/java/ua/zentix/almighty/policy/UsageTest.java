@@ -38,6 +38,10 @@ class UsageTest {
         assertEquals("limit", e.code(), "the owner's limit, not an hourly quota");
         assertTrue(e.getMessage().startsWith("20 explosives in 10 minutes is this server's limit"), e.getMessage());
         assertEquals(18, e.details().get("used").getAsLong());
+        // Asked beforehand it says the same and takes nothing.
+        assertNotNull(q.over("alex", List.of(three)));
+        assertNull(q.over("alex", List.of(need("explosives", 2, 20, ten))));
+        assertEquals(18, q.over("alex", List.of(three)).used());
         // Another player has their own window; the same counter as an hourly quota is a different window.
         assertNull(q.charge("bea", List.of(three)));
         assertNull(q.charge("alex", List.of(need("explosives", 3, 20, RightsCompiler.HOUR))));

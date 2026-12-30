@@ -21,4 +21,8 @@ import ua.zentix.almighty.policy.ContentLimits;
  */
 public record Cell(BlockInput block, BlockState state, CompoundTag data, boolean dataLeft, TemplateSave save,
                    ContentLimits.Amounts carried, boolean explosive, boolean kills, boolean spreads) {
+    /** Whether it clears the position. */
+    public boolean air() {
+        return save == null && (block != null ? block.getState() : state).isAir();
+    }
 }

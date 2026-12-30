@@ -273,6 +273,17 @@ class StreamsTest {
         third.stop();
     }
 
+    /** As above when {@code seq} stands just before the unreadable segment (a crash): the next event does not take its name. */
+    @Test
+    void numberingGoesOnPastAnUnreadableNewestSegment(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("seq"), "4096");
+        Files.createDirectory(dir.resolve("0000000000004097.jsonl"));
+        Streams s = new Streams(dir, () -> new Streams.Retention(100_000, Long.MAX_VALUE), now::get);
+        assertEquals(4097 + StreamFiles.SEGMENT, s.append("chat", Streams.Source.SERVER, typed("c")));
+        s.stop();
+        assertTrue(Files.isRegularFile(dir.resolve("0000000000008193.jsonl")), "written to a segment of its own");
+    }
+
     /** [streams] max_events and days: the oldest go first; a reader behind them learns how many it missed. */
     @Test
     void retentionByCountAndAge() throws Exception {
@@ -311,16 +322,18 @@ class StreamsTest {
         Streams big = new Streams(dir, () -> new Streams.Retention(10, Long.MAX_VALUE), now::get);
         for (int i = 0; i < StreamFiles.SEGMENT * 2 + 5; i++) big.append("chat", Streams.Source.SERVER, typed("c"));
         big.stop();
+        Streams after = new Streams(dir, () -> new Streams.Retention(10, Long.MAX_VALUE), now::get);
+        long last = 4 + StreamFiles.SEGMENT * 2L + 5;
+        assertEquals(last, after.last());
+        assertEquals(10, after.read(List.of("*"), 0, 100, 0, Streams.ALL).getAsJsonArray("events").size());
+        // Counted after a start's first write: how far ahead of the disk the events were at an earlier clean-up is chance.
+        assertEquals(++last, after.append("chat", Streams.Source.SERVER, typed("c")));
+        after.stop();
         long segments;
         try (var files = Files.list(dir)) {
             segments = files.filter(f -> f.toString().endsWith(".jsonl")).count();
         }
         assertTrue(segments <= 2, "old segments go: " + segments);
-        Streams after = new Streams(dir, () -> new Streams.Retention(10, Long.MAX_VALUE), now::get);
-        long last = 4 + StreamFiles.SEGMENT * 2L + 5;
-        assertEquals(last, after.last());
-        assertEquals(10, after.read(List.of("*"), 0, 100, 0, Streams.ALL).getAsJsonArray("events").size());
-        after.stop();
 
         // Everything but the seq file lost: numbering still continues.
         try (var files = Files.list(dir)) {

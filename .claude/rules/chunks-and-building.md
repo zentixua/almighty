@@ -31,7 +31,8 @@ with `Job.ticks`, say in `Job.working` when a step has nothing to do); world acc
   immediately (`Lease.refusal`, `refused` and `refusal` in `areas`).
 - Block writes read neighbors (neighbor shapes, neighbor updates, Sable up to two blocks): leases require the
   neighbor ring, or a neighboring chunk not fully loaded would load synchronously. Jobs wait until every leased
-  chunk is full (`getChunkNow`), at most 2400 ticks.
+  chunk is full (`getChunkNow`), at most 2400 ticks and two minutes, both
+  (`Job.ChunkWait`: chunks load by the clock, and ticks may race).
 - Release at most 64 chunks per tick (vanilla unloads over 2000 holders at once in a tick). Server shutdown releases
   all at once in `ServerStoppingEvent` at normal priority, before mods waiting for generation at `LOWEST`
   (Incoming's `StopDrain`); otherwise they would also wait on GM tickets. Limit: `work.max_chunks` (1500), including rings.
@@ -47,8 +48,10 @@ with `Job.ticks`, say in `Job.working` when a step has nothing to do); world acc
   a door half or a torch that a write breaks drops no free item; a block broken by a write's knock-on
   shape update (a lantern under a ceiling an undo removed), where vanilla clears that flag, drops nothing only where
   an undo would put it back (not blocks that pop off in `neighborChanged`: rails, redstone wire)
-  (`CommandRecord.restores`: the open change's recorded positions or a running command's `WRITING` boxes; `mixin/BlockMixin`; `aHangingLanternNotInTheChangeDropsOnUndo`). What a
-  revert has still to write hears none of its updates (`BuildJob.holdsBack`, `mixin/NeighborUpdaterMixin`).
+  (`CommandRecord.restores`: the open change's recorded positions or a running command's `WRITING` boxes; `mixin/BlockMixin`; `aHangingLanternNotInTheChangeDropsOnUndo`). A
+  revert's places hear none of its updates until all are written (`BuildJob.holdsBack`, `mixin/NeighborUpdaterMixin`).
+- Asking a container whether it is empty, or for a slot, rolls the loot of a chest nobody has opened. Read it through
+  `Fingerprints.contents`, or its saved data.
 - A completed job's description in its future is shared by all waiters: copy responses (`GmServer.await`), or a
   snapshot would append the image to the shared object, retaining it in history and returning it again.
 - PNG uses our own writer (`Png`, Deflater): a server image may lack AWT and fonts. Encode on the bridge thread,

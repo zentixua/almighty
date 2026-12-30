@@ -758,7 +758,7 @@ public final class GmBotGameTests {
         CompletableFuture<JsonElement> talk = act(h, "GmTestTalker", steps.append("]").toString());
         h.startSequence()
                 .thenWaitUntil(() -> finished(talk))
-                .thenExecute(() -> new ScriptApi(h.getLevel().getServer(), true, d -> {}).command("msg GmTestTalker тайное слово"))
+                .thenExecute(() -> new ScriptApi(h.getLevel().getServer(), true, d -> {}, () -> null).command("msg GmTestTalker тайное слово"))
                 .thenIdle(2)
                 .thenExecute(() -> {
                     check(hasEvent(h, after, "chat", "text", "привет всем"), "bot chat in the feed: " + events(h, after));
@@ -838,7 +838,7 @@ public final class GmBotGameTests {
             return;
         }
         Bot bot = spawn(h, "GmTestTraveler", 10.5, 10.5, ",\"gamemode\":\"creative\"");
-        new ScriptApi(server, true, d -> {}).command("execute in minecraft:the_nether run tp GmTestTraveler 0 120 0");
+        new ScriptApi(server, true, d -> {}, () -> null).command("execute in minecraft:the_nether run tp GmTestTraveler 0 120 0");
         // The bot acknowledges teleport once the destination chunk is ready; background loading cannot keep up with GameTest ticks.
         for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) nether.getChunk(i, j);
         h.startSequence()
@@ -863,7 +863,7 @@ public final class GmBotGameTests {
         String go = "execute in minecraft:the_nether run tp %s " + at.getX() + " " + (roof + 20) + " " + at.getZ();
         Bot next = spawn(h, "GmTestNext", 10.5, 10.5, ",\"gamemode\":\"creative\"");
         spawn(h, "GmTestBrief", 12.5, 10.5, ",\"gamemode\":\"creative\"");
-        ScriptApi console = new ScriptApi(nether.getServer(), true, d -> {});
+        ScriptApi console = new ScriptApi(nether.getServer(), true, d -> {}, () -> null);
         int[] waited = {0};
         h.startSequence().thenWaitUntil(() -> check(next.player().onGround() && next.player().mainSupportingBlockPos.isPresent(), "stands"))
                 .thenExecute(() -> {
@@ -892,23 +892,32 @@ public final class GmBotGameTests {
 
     /** Runs {@code work} on the server thread while every worker thread of the game is held. */
     private static void whileWorkersAreBusy(Runnable work) {
+        CountDownLatch done = new CountDownLatch(1);
+        try {
+            holdWorkers(done);
+            work.run();
+        } finally {
+            done.countDown();
+        }
+    }
+
+    /** Every worker thread of the game is held from now until {@code done}: no chunk is loaded or made. */
+    static void holdWorkers(CountDownLatch done) {
         int workers = Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
-        CountDownLatch held = new CountDownLatch(workers), done = new CountDownLatch(1);
+        CountDownLatch held = new CountDownLatch(workers);
         for (int i = 0; i < workers; i++) CompletableFuture.runAsync(() -> {
             held.countDown();
             try {
-                done.await();
+                // A test that fails meanwhile must not hold up the ones after it for good.
+                done.await(60, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
         }, Gt.workers());
         try {
             check(held.await(10, TimeUnit.SECONDS), "the workers are not free");
-            work.run();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        } finally {
-            done.countDown();
         }
     }
 

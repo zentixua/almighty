@@ -290,7 +290,7 @@ public final class GmConfirmGameTests {
         };
         try {
             GmGameTests.useProfile(h, gm, "creative-friends");
-            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[safety]\nconfirm_first = [\"build\", \"others.harm\"]"));
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[safety]\nconfirm_first = [\"build\", \"others.harm\", \"self.state\"]"));
             StringBuilder ops = new StringBuilder();
             String set = "{\"op\":\"set\",\"pos\":[" + at.getX() + "," + at.getY() + "," + at.getZ() + "],\"block\":\"%s\"}";
             for (int i = 0; i < 3000; i++) ops.append(set.formatted(i % 2 == 0 ? "stone" : "glass")).append(',');
@@ -366,6 +366,17 @@ public final class GmConfirmGameTests {
             boolean claimed = gm.claims().active();
             check(gm.decisions().decide(plain.nonce(), alex, true).decided(), "allowed");
 
+            // A long command call too: it is run off the server thread, and the yes goes with it, so it is asked only once.
+            Confirmations.Pending potion;
+            try {
+                gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"effect give @s minecraft:speed 600\",\"say %s\"],\"for\":\"%s\"}", "a long line ".repeat(100), t)).join();
+                throw new GameTestAssertException("not asked");
+            } catch (java.util.concurrent.CompletionException e) {
+                check(e.getCause() instanceof RpcException q && q.status() == 202, "asked: " + e.getCause());
+                potion = gm.decisions().confirmations().get(((RpcException) e.getCause()).details().get("id").getAsString());
+            }
+            check(potion.pages > 1 && gm.decisions().decide(potion.nonce(), alex, true).decided(), "a long command call, allowed");
+
             // Nobody is asked about a plan that cannot be built.
             try {
                 gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[0,64,0],\"block\":\"no_such_block\"}],\"for\":\"%s\"}", t));
@@ -390,6 +401,8 @@ public final class GmConfirmGameTests {
             h.runAtTickTime(29_999, cleanup);
             h.startSequence()
                     .thenWaitUntil(() -> GmGameTests.inRealTime(claimed || h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "the allowed build runs: " + plain.describe()))
+                    .thenWaitUntil(() -> GmGameTests.inRealTime(!potion.state().equals(Confirmations.State.ALLOWED), "the allowed commands run: " + potion.describe()))
+                    .thenExecute(() -> check(potion.state() == Confirmations.State.DONE, "asked once, then run: " + potion.describe()))
                     .thenExecute(cleanup)
                     .thenSucceed();
         } catch (Exception | AssertionError e) {

@@ -199,7 +199,7 @@ public final class Facts {
             if (full) folded++;
             else into.put(key, f);
             if (!e.parsed() || into == quiet && !e.kinds().contains("blocks")) return;
-            Group g = Group.of(e);
+            Group g = Group.of(e, requesterName);
             if (full) groups.merge(g.key(), g, Group::plus);
             else if (into == quiet) kept.put(key, g);
         }
@@ -234,24 +234,30 @@ public final class Facts {
     static final int MAX_GROUP_NAMES = 12;
 
     /**
-     * What folded commands of one verb do together: to whom and with what by name, whether to other players a selector
-     * matched, in which box they write or act, and what is out of the ordinary in them. As many as there are commands in the game at most.
+     * What folded commands of one verb do together: to whom and with what by name (the requester too), to how many
+     * creatures and objects, whether to other players a selector matched, in which box they write or act, and what is out of the ordinary in them. As many as there are commands in the game at most.
      */
-    private record Group(Fact verb, boolean others, java.util.SortedSet<String> names, long[] box, Effect.Unusual unusual, Set<String> includes) {
-        static Group of(Effect e) {
+    private record Group(Fact verb, boolean others, java.util.SortedSet<String> names, long entities, long[] box, Effect.Unusual unusual, Set<String> includes) {
+        static Group of(Effect e, String requesterName) {
             long[] box = null;
             for (int[] p : e.places()) box = hull(box, new long[] {p[0], p[1], p[2], p[0], p[1], p[2]});
             java.util.SortedSet<String> names = new java.util.TreeSet<>();
-            boolean matched = false;
+            boolean matched = false, self = false;
+            long entities = 0;
             for (var a : e.args().entrySet()) {
                 Effect.Who who = a.getValue().who();
                 if (who != null) {
                     who.players().forEach(n -> names.add(word(n)));
                     matched |= who.others() > 0;
+                    self |= who.self();
+                    entities += who.entities();
                 } else if (!a.getKey().equals("count") && TOLD_ARGS.contains(a.getKey())) names.add(word(a.getValue().text()));
             }
+            // Without a target it acts on whoever runs it (kill, clear).
+            self |= names.isEmpty() && !matched && entities == 0 && e.places().isEmpty() && e.target() == EffectTable.Target.SELF;
+            if (self) names.add(requesterName != null ? word(requesterName) : english(List.of(new Fact("almighty.fact.sel.s"))));
             return new Group(Facts.verb(e, e.path().isEmpty() ? "" : e.path().get(0)),
-                    matched || names.isEmpty() && e.target() == EffectTable.Target.OTHERS && !e.visit(), names, box,
+                    matched || names.isEmpty() && e.target() == EffectTable.Target.OTHERS && !e.visit(), names, entities, box,
                     e.unusual(), Set.copyOf(flags(e)));
         }
 
@@ -268,12 +274,13 @@ public final class Facts {
             java.util.SortedSet<String> all = new java.util.TreeSet<>(names);
             // One past the bound is kept, to know there are more.
             for (String n : o.names) if (all.size() <= MAX_GROUP_NAMES) all.add(n);
-            return new Group(verb, others || o.others, all, hull(box, o.box), new Effect.Unusual(blocks, filled), flags);
+            return new Group(verb, others || o.others, all, entities + o.entities, hull(box, o.box), new Effect.Unusual(blocks, filled), flags);
         }
 
         Fact fact() {
             List<Object> whom = new ArrayList<>(names.stream().limit(MAX_GROUP_NAMES).toList());
             if (names.size() > MAX_GROUP_NAMES) whom.add(ua.zentix.almighty.platform.PlainText.ELLIPSIS);
+            if (entities > 0) whom.add(new Fact("almighty.fact.entities", String.valueOf(entities)));
             if (others) whom.add(new Fact("almighty.fact.other_players"));
             Fact f = whom.isEmpty() ? verb : new Fact("almighty.fact.target", verb, new Join(whom));
             return including(box == null ? f : new Fact("almighty.fact.where", f, boxed(box)), Facts.includes(unusual, includes));

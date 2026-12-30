@@ -157,9 +157,11 @@ class FactsTest {
         for (int i = 0; i < 50; i++) all.add(with(fx("setblock", "blocks", NONE, "pos", at(i, 64, 0)), Set.of(), Set.of()));
         for (int i = 0; i < 10; i++) all.add(fx("kill", "others.harm", OTHERS, "targets", who("P" + i)));
         for (int i = 0; i < 10; i++) all.add(with(fx("setblock", "blocks", NONE, "pos", at(i, 70, 90)), Set.of("lava", "command_block"), Set.of("command_block", "chest")));
+        for (int n : new int[] {3, 4}) all.add(fx("kill", "spawn", EffectTable.Target.ENTITIES, "targets", new Effect.Arg("@e", false, new Effect.Who(false, List.of(), 0, n))));
+        all.add(fx("kill", "self.state", SELF, "targets", self()));
         String said = Facts.english(Facts.of("command", cmd(all.stream().map(Effect::command).toArray(String[]::new)), "Alex", all));
-        assertTrue(said.endsWith("; and 62 more commands: change blocks at 0 64 0 … 49 70 90 (includes lava, chest with contents,"
-                + " command_block with contents), kill (P8, P9)"), said);
+        assertTrue(said.endsWith("; and 65 more commands: change blocks at 0 64 0 … 49 70 90 (includes lava, chest with contents,"
+                + " command_block with contents), kill (Alex, P8, P9, 7 creatures and objects)"), said);
         // Named by itself too, wherever it stands: never among the harmless.
         assertEquals("change blocks at 1 64 1 (includes lava)", en(with(fx("setblock", "blocks", NONE, "pos", at(1, 64, 1)), Set.of("lava"), Set.of())));
     }

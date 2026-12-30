@@ -196,11 +196,17 @@ public final class FileTree {
             if (folder) return "";
             throw RpcException.badRequest("path: a file's path, such as memory/steve/likes.md");
         }
-        // A file inside a datapack has the pack's own, longer paths.
-        boolean pack = p.startsWith(ua.zentix.almighty.packs.DataPacks.DIR);
-        if (p.length() > (pack ? 400 : 200)) throw RpcException.badRequest("path: at most 200 characters");
+        // Past a datapack's name comes a key of its document, by the pack's own rules (longer, deeper): no file has that name.
+        int inside = p.startsWith(ua.zentix.almighty.packs.DataPacks.DIR) ? p.indexOf('/', ua.zentix.almighty.packs.DataPacks.DIR.length()) : -1;
+        if (inside > 0) {
+            if (p.length() > 400) throw RpcException.badRequest("path: at most 400 characters inside a datapack");
+            if (slash && !folder) throw RpcException.badRequest("path: a file, not a folder (" + given + ")");
+            // The same for a folder: the gate reads a path in that form to choose the right it needs (MethodNodes).
+            return clean(p.substring(0, inside), false) + p.substring(inside) + (slash ? "/" : "");
+        }
+        if (p.length() > 200) throw RpcException.badRequest("path: at most 200 characters");
         String[] parts = p.split("/", -1);
-        if (parts.length > 8 && !pack) throw RpcException.badRequest("path: at most 8 folders deep");
+        if (parts.length > 8) throw RpcException.badRequest("path: at most 8 folders deep");
         for (String s : parts) {
             if (!SEGMENT.matcher(s).matches() || s.endsWith(".history") || s.contains("..") || RESERVED.matcher(s).matches()) {
                 throw RpcException.badRequest("path: \"" + given + "\": lowercase letters, digits, _ - . in each part, separated by /"

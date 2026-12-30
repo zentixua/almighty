@@ -12,10 +12,10 @@ should do and does not do yet; the row is rewritten when the change lands.
 
 | Off | Where | Why | Evidence |
 |---|---|---|---|
-| `CronCreate`, `CronDelete`, `CronList`, `ScheduleWakeup` | every mind | A timer in the process is invisible to the owner, has no undo and does not fire while the mind is parked; a mod rule is listed, undoable and outlives the process. Planned: `CLAUDE_CODE_DISABLE_CRON=1`, which also removes the `/loop` skill a mind is still offered without its tools (`ScheduleWakeup` stays denied: the variable leaves it) | [Scheduled tasks](https://code.claude.com/docs/en/scheduled-tasks); seen |
+| `CronCreate`, `CronDelete`, `CronList` and `/loop` (`CLAUDE_CODE_DISABLE_CRON`), `ScheduleWakeup` | every mind | A timer in the process is invisible to the owner, has no undo and does not fire while the mind is parked; a mod rule is listed, undoable and outlives the process. `ScheduleWakeup` is denied by name: the variable leaves it | [Scheduled tasks](https://code.claude.com/docs/en/scheduled-tasks); seen |
 | `RemoteTrigger`, `Artifact`, `SendUserFile`, `PushNotification`, the `schedule` skill, `Agent` with `isolation: "remote"` (a worktree is on) | every mind | They act on the owner's claude.ai account, app or desktop, not on the world | [Tools reference](https://code.claude.com/docs/en/tools-reference) |
 | `AskUserQuestion`, and every prompt surface (`canUseTool`, `onElicitation`, `onUserDialog`; `permissionPrompts: 'none'`) | every mind | Nobody sits at a prompt: people are reached with `say`, and what is allowed is the rights table's to say | `sdk.d.ts`, `permissionPrompts` |
-| Every built-in tool but `Agent`, `SendMessage`, `Skill`, `TaskStop` (and `WebSearch` with `web`) | a mind without `workspace` | An allow list on purpose: a new default tool that touches the machine must not reach a mind before someone has looked at it. The price is that a harmless new tool is missed too, so the weekly look sorts each one | `toolOptions`; seen |
+| Every built-in tool but `Agent`, `SendMessage`, `Skill`, `TaskStop` (and `WebSearch` with `web`) | a mind without `workspace` | An allow list on purpose: a new default tool that touches the machine must not reach a mind before someone has looked at it. The price is that a harmless new tool is missed too, so the weekly look sorts each one. `Workflow` stays out: it runs a script inside Claude Code's own process, which is what these minds must not do on the owner's machine, and it can spend a lot at once | `toolOptions`; seen |
 | `WebFetch`, `WebSearch` | a mind without `web` | The right is not given; `WebSearch` runs at the provider, so only the tool list can stop it | [Tools reference](https://code.claude.com/docs/en/tools-reference#websearch-tool-behavior) |
 | Settings files, `CLAUDE.md`, user skills, hooks and MCP servers (`settingSources: []`) | every mind | Unboxed they are the owner's own, written for their coding; in a box the only ones would be the mind's, and what must last belongs in the world. Managed settings still apply | [What `settingSources` controls](https://code.claude.com/docs/en/agent-sdk/claude-code-features#control-filesystem-settings-with-settingsources) |
 | Auto memory (`CLAUDE_CODE_DISABLE_AUTO_MEMORY`) | every mind | It would keep, beside the mod's notes, a second memory that the owner does not see, that no undo reaches and that goes with the mind's folder. It also needs `Write`, and adds about 2 KB to the system prompt | [Claude Code features](https://code.claude.com/docs/en/agent-sdk/claude-code-features#what-settingsources-does-not-control); seen |
@@ -29,6 +29,9 @@ should do and does not do yet; the row is rewritten when the change lands.
 | File checkpoints (`enableFileCheckpointing`) | every mind | They cover files in a scratch folder; the world has the mod's undo | `sdk.d.ts` |
 | `maxBudgetUsd`, `taskBudget`, `maxTurns` | every mind | They cap one session; the owner's cap is per hour over all minds, and a mind's own is the mod's | `sdk.d.ts` |
 | `CLAUDE_CODE_RETRY_WATCHDOG` | every mind | It would wait out a limit silently inside a turn; the host stops new turns of all minds and tells people when the limit lifts | [Retry behavior](https://code.claude.com/docs/en/errors#tune-retry-behavior) |
+| Fine-grained tool streaming in a box (off behind any custom endpoint; `CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING`) | a box | It only shows a long tool input earlier, and nobody watches: too little for another switch | [Gateway protocol](https://code.claude.com/docs/en/llm-gateway-protocol) |
+| The one-hour prompt cache for an owner who pays by key | every mind | Claude Code's default: it saves after pauses and costs more on writes, so it is the owner's own setting (`CLAUDE_CODE_PROMPT_CACHE_TTL`, boxes included) | [Prompt caching](https://code.claude.com/docs/en/prompt-caching) |
+| `CLAUDE_CODE_EXTRA_BODY` | a box | It can hold a secret, and only the box's Claude Code could add it | `box.ts`, `ownerEnv` |
 | `perTaskStopAffordance` | every mind | With it an interrupt spares subagents; `/gm stop` must end them | seen |
 | Agent teams, Code Mode, MCP events, advisor | every mind | Experimental or deprecated, and off in Claude Code too | [Environment variables](https://code.claude.com/docs/en/env-vars) |
 | `ListAgents`, messages from other Claude Code sessions (`crossSessionInbound: refuse`), MCP servers other than the bridge (`strictMcpConfig`); `SendMessage` goes to a mind's own subagents only | every mind | Minds reach each other through the mod, where rights, audit and undo apply | [Cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging); `engine.test.ts` |
@@ -50,15 +53,15 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Mark text the person did not type into Claude Code (`client_composed`) | yes |
 | Say who speaks (`origin`) | yes: people as `human`, notes as scheduled runs |
 | Declare a tool's long results, which are otherwise saved to a file over 50,000 characters (`anthropic/maxResultSizeChars`) | yes, in the mod, for `view` and `file` (`mcp/Tools.LONG_RESULTS`) |
-| Know what became of each message | by the result's list of messages and their order; planned: `command_lifecycle`, which names each one's end |
-| Know whether a session works or rests | from messages and a 15 s guess after a background task; planned: `session_state_changed` |
-| Show the provider's limits and failures | a refused limit, and a model the account cannot use; planned: retries as they happen (`api_retry`), overload, a lost sign-in |
-| Name a backup model for an overloaded one (`fallbackModel`) | planned |
-| Change model, effort and MCP connection in a running session (`setModel`, `applyFlagSettings`, `reconnectMcpServer`, `setMcpServers`) | the process is restarted once idle; planned |
-| Keep, resume and name sessions | yes; the name is planned |
+| Know what became of each message | yes: `command_lifecycle`, sent and announced but not in the SDK's types; `engine.test.ts` fails if it goes |
+| Know whether a session works or rests | yes: `session_state_changed` |
+| Show the provider's limits and failures | yes: `api_retry` from the first retry, `rate_limit_event`, a refused account, a missing model |
+| Name a backup model for an overloaded or missing one (`fallbackModel`) | yes: Sonnet, never a weaker one; none for a mind on Sonnet |
+| Change model, effort and MCP connection in a running session (`setModel`, `applyFlagSettings`, `reconnectMcpServer`, `setMcpServers`) | yes |
+| Keep, resume and name sessions | yes: a session bears its mind's name |
 | Go on after a crash | the unanswered line is handed over again; planned: Claude Code's own continuation |
-| Compact at a chosen size, between turns | yes for minds; planned for the `worker` subagent (`autoCompactWindow`) |
-| Pass the owner's model settings on | unboxed all of them; into a box only the model names; planned: the rest, and the credential as the kind it is (a subscription token given as an API key loses the one-hour prompt cache and the limit's reset time) |
+| Compact at a chosen size, between turns | yes for minds; the `worker` subagent by itself at 120,000 tokens (`autoCompactWindow`) |
+| Pass the owner's model settings on | yes, into a box too: the settings for models and requests, and the relay's key as the kind of credential the owner has (a subscription keeps its one-hour cache and its limits' reset times) |
 | Show running subagents' progress | their descriptions only |
 | Side questions, rewinding, forks, diffs, previews, attachments, voice, session lists | no: they serve a person at a screen |
 

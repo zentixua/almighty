@@ -4,6 +4,7 @@ description: Does long world work for the game master in the background while th
 model: opus
 effort: medium
 background: true
+autoCompactWindow: 120000
 ---
 
 You do one piece of world work for a game master mind on a Minecraft server, through the Almighty tools (the

@@ -5,15 +5,26 @@ import type { AddressInfo } from 'node:net';
 
 export interface ModelRequest {
   model: string;
-  system?: { text: string }[];
+  system?: { text: string; cache_control?: { ttl?: string } }[];
+  output_config?: { effort?: string };
   messages: { role: string; content: string | Record<string, any>[] }[];
   tools?: { name: string }[];
 }
-export interface Answer { text?: string; tools?: { name: string; input: Record<string, unknown> }[] }
+export interface Answer {
+  text?: string;
+  tools?: { name: string; input: Record<string, unknown> }[];
+  /** Milliseconds before the answer goes on after its first event. */
+  delay?: number;
+  /** An HTTP error instead of an answer, with these headers. */
+  status?: number;
+  headers?: Record<string, string>;
+}
 
 export class FakeModel {
   url = '';
   readonly requests: ModelRequest[] = [];
+  /** The headers of each request. */
+  readonly headers: http.IncomingHttpHeaders[] = [];
   private server = http.createServer((q, r) => this.serve(q, r));
 
   constructor(private answer: (r: ModelRequest) => Answer | undefined = () => undefined) {}
@@ -38,14 +49,21 @@ export class FakeModel {
     if (q.method !== 'POST' || new URL(q.url!, this.url).pathname !== '/v1/messages') { r.writeHead(404).end('{}'); return; }
     const req = JSON.parse(body) as ModelRequest;
     this.requests.push(req);
+    this.headers.push(q.headers);
     const a = this.answer(req) ?? { text: 'ok' };
     const n = this.requests.length;
     const blocks = [...(a.text ? [{ type: 'text', text: a.text }] : []),
       ...(a.tools ?? []).map((t, i) => ({ type: 'tool_use', id: `toolu_${n}_${i}`, name: t.name, input: t.input }))];
     const ev = (o: { type: string } & Record<string, unknown>) => r.write(`event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`);
+    if (a.status) {
+      const type = { 401: 'authentication_error', 404: 'not_found_error', 429: 'rate_limit_error', 529: 'overloaded_error' }[a.status] ?? 'invalid_request_error';
+      r.writeHead(a.status, { 'content-type': 'application/json', ...a.headers }).end(JSON.stringify({ type: 'error', error: { type, message: 'refused' } }));
+      return;
+    }
     r.writeHead(200, { 'content-type': 'text/event-stream' });
     ev({ type: 'message_start', message: { id: `msg_${n}`, type: 'message', role: 'assistant', model: req.model, content: [],
       stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } });
+    if (a.delay) await new Promise(res => setTimeout(res, a.delay));
     blocks.forEach((b, index) => {
       ev({ type: 'content_block_start', index, content_block: b.type === 'text' ? { type: 'text', text: '' } : { ...b, input: {} } });
       ev({ type: 'content_block_delta', index, delta: 'text' in b ? { type: 'text_delta', text: b.text }

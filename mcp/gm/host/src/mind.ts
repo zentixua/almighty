@@ -3,7 +3,7 @@
 // back what Claude Code says (session id, live background tasks, each turn's result and the messages it consumed).
 import fs from 'node:fs';
 import type {
-  Options, Query, SDKMessage, SDKResultMessage, SDKUserMessage,
+  McpHttpServerConfig, Options, Query, SDKAssistantMessageError, SDKMessage, SDKResultMessage, SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import { mindDirs } from './box-spec.js';
 import { modelOption, type Config } from './config.js';
@@ -26,12 +26,8 @@ export interface Pending {
   msg: Msg;
   /** Handed to Claude Code (yielded on the input stream). */
   sent?: boolean;
-  /** Order in which it was yielded to this process. */
-  yieldIdx?: number;
-  /** Echoed by a result that answered nobody (an empty one, a cut or refused turn): the session holds it, no later
-   * result names it again, and the next turn that ends takes it by position. */
-  echoed?: boolean;
-  /** Read by a turn that was cut off: the uuid of the host's note that sends the mind back to it, whose turn takes it. */
+  /** Read by a turn that answered nobody (cut off, or failed at the provider): the uuid of the host's note that sends
+   * the mind back to it, whose turn takes it. */
   resumedBy?: string;
   /** A stop: what was handed over before it and must be read before the stop is confirmed. */
   before?: Set<Pending>;
@@ -41,14 +37,43 @@ export interface Pending {
 export const isNote = (p: Pending) => p.msg.origin?.kind !== 'human';
 /** How long `interrupt()` and `stopTask()` may take before the host ends the process instead. */
 export const CONTROL_TIMEOUT_MS = 5000;
-/** After a background task ends, how long the mind stays busy for the turn Claude Code may start on its result
- * (`settleMs`; tests shorten it). */
-export const timing = { settleMs: 15_000 };
+/** A mind's rest is told only once it has lasted this long: Claude Code wakes a turn on a finished background task a few
+ * milliseconds after saying that the task ended (tests shorten it). */
+export const timing = { restMs: 500 };
+/** Claude Code says what becomes of each message (`command_lifecycle`) when its `init` lists this capability. */
+const MESSAGE_FRAMES = 'msg_lifecycle_v1';
 
 /** A bridge call this young is left to end by itself: most do, and a person's line is read right after it. */
 const SHORT_CALL_MS = 1000;
-/** `user_message_uuids` names at most this many messages (sdk.d.ts). */
-const NAMED_MAX = 64;
+
+/** What Claude Code says that explains a complaint later, for the host's log: a refused call, a notice, a model or hook
+ * that failed. */
+function told(m: SDKMessage): Record<string, unknown> | undefined {
+  if (m.type === 'auth_status') return m.error ? { what: m.type, text: m.error.slice(0, 500) } : undefined;
+  if (m.type !== 'system') return undefined;
+  switch (m.subtype) {
+    case 'permission_denied': return { what: m.subtype, tool: m.tool_name, text: m.message?.slice(0, 500) };
+    case 'informational': return { what: m.subtype, level: m.level, text: m.content?.slice(0, 500) };
+    case 'notification': return { what: m.subtype, key: m.key, text: m.text?.slice(0, 500) };
+    case 'model_refusal_fallback': return { what: m.subtype, from: m.original_model, to: m.fallback_model };
+    case 'model_refusal_no_fallback': return { what: m.subtype, from: m.original_model };
+    case 'hook_response': return m.outcome === 'error' ? { what: m.subtype, hook: m.hook_name, text: (m.stderr || m.output)?.slice(0, 500) } : undefined;
+    case 'session_writes_lost': return { what: m.subtype, error: m.error_code, lost: m.lost };
+    default: return undefined;
+  }
+}
+
+/** The owner's account cannot be used: every retry fails the same way. */
+const ACCOUNT_ERRORS = new Set<string>(['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'verification_required',
+  'billing_error', 'cloud_credential_error'] satisfies SDKAssistantMessageError[]);
+/** The model that answers when the mind's own is overloaded or gone: never a much weaker one, which would act with the
+ * mind's rights. */
+const FALLBACK_MODEL = 'sonnet';
+const onSonnet = (model: string | null | undefined) => /sonnet/i.test(model ?? '');
+/** A retry this far off is a limit with a known end, not a moment's crowding. */
+const LONG_RETRY_MS = 30_000;
+/** A bridge call may take this long; the bridge's own waits end within 50 s, Claude Code's default within 60 s. */
+const BRIDGE_CALL_MS = 120_000;
 
 function within<T>(p: Promise<T>, ms: number): Promise<{ ok: true; value: T } | { ok: false }> {
   return new Promise(res => {
@@ -61,30 +86,33 @@ export interface MindEvents {
   session(mind: Mind, sessionId: string): void;
   tasks(mind: Mind, tasks: Task[]): void;
   result(mind: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage): void;
-  /** A turn that ended on an API error (rate limit, overload, …): what it read was not answered; nothing is acked. */
-  failedTurn(mind: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage): void;
+  /** A turn that ended on an API error (rate limit, overload, …): what it read was not answered; nothing is acked. The
+   * host's note that starts the turn again, when it read anything but a control command. */
+  failedTurn(mind: Mind, read: Pending[], spendUsd: number, r: SDKResultMessage): Pending | undefined;
   /** The provider refused for its rate limit or overload; `until` is epoch ms when it says, else undefined. */
   modelLimit(mind: Mind, until: number | undefined): void;
-  /** Claude Code refused the mind's model (`model_not_found`): `model` is the mod's name for it, undefined for
-   * Claude Code's own default. */
-  modelRefused(mind: Mind, model: string | undefined): void;
+  /** The provider has not the mind's model (`model_not_found`): `model` is the mod's name for it, undefined for
+   * Claude Code's own default; `instead`: the model that answers in its place. */
+  modelRefused(mind: Mind, model: string | undefined, instead?: string): void;
+  /** The provider refused the owner's account (`ACCOUNT_ERRORS`): no turn is answered until the owner acts. */
+  accountRefused(mind: Mind, error: string, said?: string): void;
   /** The process ended without the host asking (a crash, a failed start, a lost credential). */
   ended(mind: Mind, error: string | undefined): void;
   /** A person's line cut the running turn off, unfinished: the host's note that sends the mind back to it. */
   cut(mind: Mind): Pending;
-  /** `busy` changed (a turn runs, a background task lives, or one just ended): the mod keeps whom the work acts for. */
+  /** `busy` changed (a turn runs or a background task lives): the mod keeps whom the work acts for. */
   busy(mind: Mind, busy: boolean): void;
 }
 
-/** Denied in every shape, each for its reason: durable timers belong to the world (mod rules), not to a process that
- * dies on restart (Cron*, ScheduleWakeup); these act on a claude.ai account or a desktop the server does not own
- * (RemoteTrigger, PushNotification, Artifact, SendUserFile); nobody answers a question asked this way, people are
- * reached with `say` (AskUserQuestion); minds reach each other through the mod, where rights, audit and undo apply
- * (ListAgents; `Subscopes.address` keeps SendMessage to the mind's own subagents); a skill for scheduled tasks on a
+/** Denied in every shape, each for its reason: a wakeup dies with the process, durable timers belong to the world (mod
+ * rules; ScheduleWakeup, and `CLAUDE_CODE_DISABLE_CRON` for the rest); these act on a claude.ai account or a desktop the
+ * server does not own (RemoteTrigger, PushNotification, Artifact, SendUserFile); nobody answers a question asked this
+ * way, people are reached with `say` (AskUserQuestion); minds reach each other through the mod, where rights, audit and
+ * undo apply (ListAgents; `Subscopes.address` keeps SendMessage to the mind's own subagents); a skill for scheduled tasks on a
  * claude.ai account (`Skill(schedule)`, Claude Code's permission rule for one skill). */
 export const ALWAYS_DENIED = [
-  'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'Artifact',
-  'SendUserFile', 'AskUserQuestion', 'ListAgents', 'Skill(schedule)',
+  'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'Artifact', 'SendUserFile', 'AskUserQuestion', 'ListAgents',
+  'Skill(schedule)',
 ];
 /** A mind without the full toolset: subagents and their control, skills; with `web`, WebSearch (it runs on the model
  * provider's side, so it reaches no host). */
@@ -183,9 +211,13 @@ export type MindState = 'down' | 'starting' | 'live';
 export class Mind {
   state: MindState = 'down';
   closed = false;
-  /** Options changed (brief, model, effort, token, or the bridge came back): restart the process once idle. */
+  /** Something only a new process takes on (`apply`, another base instruction): restart once idle. */
   needsRestart = false;
   lastUsed = Date.now();
+  /** The base instruction the running (or last) process was started with. */
+  base?: string;
+  /** Another model answers in this turn for the mind's own (`fallbackModel`). */
+  standsIn = false;
   /** The shape of the running (or last) process. */
   shape?: Shape;
   /** Given to the mind, not yet handed to Claude Code (held for room, budget or the provider's limit). */
@@ -201,6 +233,8 @@ export class Mind {
   compactFloor = 0;
   /** No new hand-over before this time (epoch ms) after a failure. */
   retryAt = 0;
+  /** The session's model, as Claude Code resolved it. */
+  private modelId?: string;
   /** What this session was last told of each person's envelope tail (`envelope.onlyChanges`); cleared by a new
    * process or a compaction, when the session may no longer hold it. */
   readonly said = new Map<string, string>();
@@ -209,23 +243,33 @@ export class Mind {
   private input: Pending[] = [];
   private wake?: () => void;
   private gen = 0;
-  /** Messages yielded to the current process, and how many had been yielded when the running turn began. */
-  private yielded = 0;
+  /** Claude Code says the session works (`session_state_changed`): a turn runs or a background subagent lives. */
+  private atWork = false;
+  /** A turn runs: from its first sign (`init`, a message `started`, the main thread's output) to its result. */
   private inTurn = false;
-  private turnMark = 0;
+  /** This Claude Code says what becomes of each message; without it a result's own list says what its turn read. */
+  private frames = true;
+  /** What the running turn took from its queue: still being read, and done with (`command_lifecycle`). */
+  private reading = new Set<Pending>();
+  private done: Pending[] = [];
+  /** The running turn's result, until everything it read is done with. */
+  private turnResult?: SDKResultMessage;
   private interrupted = false;
   /** The main thread's tool calls without a result yet, by id. `movable`: Claude Code announced it as a task the turn
    * waits on (a shell command after about 3 s, a subagent at once), which `backgroundTasks` moves. */
   private readonly running = new Map<string, { name: string; at: number; movable?: boolean }>();
   /** A person's line went into the running turn and no tool boundary has passed since. */
   private lineWaits = false;
-  /** How many messages had been yielded at the running turn's last tool boundary. */
-  private boundary = 0;
   /** Claude Code is compacting the conversation. */
   private compacting = false;
-  /** A background task ended and no turn has run since (Claude Code may wake one on its result), for `timing.settleMs`. */
-  private settling?: ReturnType<typeof setTimeout>;
+  /** The mind rests; told once that has lasted `timing.restMs`. */
+  private resting?: ReturnType<typeof setTimeout>;
   private wasBusy = false;
+  /** Calls to the bridge without a result yet, by id, the subagents' too: since when, and whether the turn made it. */
+  private readonly bridgeCalls = new Map<string, { at: number; main: boolean }>();
+  /** The process was started with a model to stand in for its own. */
+  private standIn = false;
+  private reconnecting?: Promise<boolean>;
 
   /** Each subagent's bridge calls in a scope of its own, stopped with it (game 07.12). */
   private readonly subscopes: Subscopes;
@@ -235,29 +279,31 @@ export class Mind {
     // As the mind (its own token, read at each call: a new token takes effect at once), never as the host agent: a
     // stop by the host would read as reaching another mind's tree.
     this.subscopes = new Subscopes((method, params) => new Bridge(this.cfg.url, this.info.token).call(method, params),
-      (ev, data) => this.store.ev(ev, { mind: this.name, ...data }));
+      (ev, data) => this.store.ev(ev, { mind: this.name, ...data }), this.store.mind(this.name).names,
+      names => { this.store.mind(this.name).names = names; this.store.save(); });
   }
 
   get name() { return this.info.name; }
   get tasks(): Task[] { return this.store.mind(this.name).tasks; }
   get sessionId(): string | undefined { return this.info.session_id || this.store.mind(this.name).session_id || undefined; }
-  /**
-   * Whether the mind's work goes on (P1: the mod keeps acting for whom the work carries until the host says it is not):
-   * a turn runs, a background task lives, or one just ended and its result may still wake a turn (`timing.settleMs`).
-   */
-  get busy() { return this.inTurn || this.tasks.length > 0 || this.settling !== undefined; }
+  /** Whether the mind's work goes on (P1: the mod keeps acting for whom the work carries until the host says it is not):
+   * a turn runs or a background task lives, or the rest after them has not lasted yet. */
+  get busy() { return this.working || this.resting !== undefined; }
+  /** A turn runs, a background task lives, or the session says it works. */
+  get working() { return this.atWork || this.inTurn || this.tasks.length > 0; }
 
   private busyChanged() {
-    const b = this.busy;
-    if (b === this.wasBusy) return;
-    this.wasBusy = b;
-    this.events.busy(this, b);
-  }
-
-  private settle(on: boolean) {
-    if (this.settling) clearTimeout(this.settling);
-    this.settling = on ? setTimeout(() => { this.settling = undefined; this.busyChanged(); }, timing.settleMs) : undefined;
-    this.settling?.unref?.();
+    clearTimeout(this.resting);
+    this.resting = undefined;
+    if (this.working === this.wasBusy) return;
+    const tell = () => {
+      this.resting = undefined;
+      this.wasBusy = this.working;
+      this.events.busy(this, this.wasBusy);
+    };
+    if (this.working) return tell();
+    this.resting = setTimeout(tell, timing.restMs);
+    this.resting.unref();
   }
 
   /** No message waits for a result and none is held. */
@@ -273,17 +319,68 @@ export class Mind {
     this.wake?.();
   }
 
+  private get effort() { return (this.info.effort || this.cfg.effort) as NonNullable<Options['effort']>; }
+
+  /** The bridge as the mind's MCP server. alwaysLoad: a mind uses these tools on every line; deferred, it looked them up
+   * again after each compaction. */
+  private bridgeServer(url: string, token: string): { almighty: McpHttpServerConfig } {
+    return { almighty: { type: 'http', url: `${url}/mcp`, headers: { authorization: `Bearer ${token}` }, alwaysLoad: true, timeout: BRIDGE_CALL_MS } };
+  }
+
+  /** Brings the running session to `info`, where `changed` says it differs, without ending it or its background work.
+   * False when only a new process can. A box needs nothing for a new token: its relay adds it. */
+  async apply(changed: ReadonlySet<keyof MindInfo>): Promise<boolean> {
+    const q = this.query;
+    if (!q) return true;   // the next start reads `info`
+    if (changed.has('brief') || changed.has('powers') || (changed.has('model') && !this.info.model)) return false;
+    // The stand-in is chosen at the start, and a mind on Sonnet has none.
+    if (changed.has('model') && !this.standIn && !onSonnet(this.info.model)) return false;
+    // Asked for together, so that all are on their way before the next message.
+    return this.live('apply', () => Promise.all([
+      changed.has('model') && q.setModel(this.info.model),
+      changed.has('effort') && q.applyFlagSettings({ effortLevel: this.effort }),
+      changed.has('token') && !this.shape?.boxed && q.setMcpServers(this.bridgeServer(this.cfg.url, this.info.token))
+        .then(r => { if (r?.errors?.almighty) throw new Error(r.errors.almighty); }),
+    ]));
+  }
+
+  /** A new connection to the bridge, for the running session. It would cut the calls that run, and a cut call may be
+   * done twice, so it waits for a moment without one. */
+  reconnect(): Promise<boolean> {
+    const q = this.query;
+    if (!q) return Promise.resolve(true);
+    return this.reconnecting ??= (async () => {
+      while (this.query === q && this.calling()) await new Promise(r => setTimeout(r, 50));
+      if (this.query !== q || await this.live('reconnect', () => q.reconnectMcpServer('almighty'))) return true;
+      return this.query !== q;   // its process ended meanwhile: the next one connects by itself
+    })().finally(() => { this.reconnecting = undefined; });
+  }
+
+  /** A call to the bridge runs; one past its time limit has ended, whatever became of its result. */
+  private calling() { return [...this.bridgeCalls.values()].some(c => Date.now() - c.at < BRIDGE_CALL_MS); }
+
+  private async live(what: string, change: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await change();
+      return true;
+    } catch (e) {
+      this.store.ev(`${what}_error`, { mind: this.name, err: String(e).slice(0, 300) });
+      return false;
+    }
+  }
+
   /** Starts Claude Code: in `box` when given (the host built it for this start), else on the host itself. */
   start(base: string, shape: Shape, box?: BoxRun) {
     const gen = ++this.gen;
     this.said.clear();
-    this.yielded = 0;
-    this.inTurn = false;
-    this.interrupted = false;
+    this.forgetTurn();
     this.running.clear();
+    this.bridgeCalls.clear();
     this.lineWaits = false;
     this.compacting = false;
     this.shape = shape;
+    this.base = base;
+    this.standIn = !onSonnet(this.info.model);
     const d = mindDirs(this.store.dir, this.name);
     for (const p of [d.root, d.work, d.home, d.claude, d.tmp]) fs.mkdirSync(p, { recursive: true, mode: 0o700 });
     const resume = this.sessionId;
@@ -297,7 +394,6 @@ export class Mind {
           while (!isNote(p) && self.gen === gen && self.shortCall()) await new Promise(r => setTimeout(r, 50));
           if (self.gen !== gen || self.closed) return;   // it is outstanding: the next process gets it
           p.sent = true;
-          p.yieldIdx = self.yielded++;
           yield self.handOver(p);
           continue;
         }
@@ -305,7 +401,8 @@ export class Mind {
       }
     }
     const sdkEnv = { CLAUDE_CODE_HOST_SCHEDULED_RUN: '1', CLAUDE_AGENT_SDK_CLIENT_APP: 'almighty-gm-host/1.0.0',
-      CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
+      CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_CRON: '1', CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
+      CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' };
     let env: Record<string, string | undefined>;
     if (box) env = sdkEnv;
     else {
@@ -315,8 +412,10 @@ export class Mind {
     const append = [base, this.info.brief, shapeText(shape, d.work)].filter(Boolean).join('\n\n');
     const options: Options = {
       ...modelOption(this.info.model),
-      effort: (this.info.effort || this.cfg.effort) as Options['effort'],
+      ...(this.standIn ? { fallbackModel: FALLBACK_MODEL } : {}),
+      effort: this.effort,
       cwd: d.work,
+      title: this.name,
       resume,
       settingSources: [],
       // A mind's messages come from the mod, and its only MCP server is the bridge.
@@ -327,12 +426,7 @@ export class Mind {
       ...toolOptions(shape),
       permissionPrompts: 'none',
       plugins: [{ type: 'local', path: this.cfg.plugin_dir, skipMcpDiscovery: true }],
-      // alwaysLoad: a mind uses these tools on every line; deferred, it looked them up again after each compaction.
-      mcpServers: {
-        almighty: box
-          ? { type: 'http', url: `http://127.0.0.1:${box.relayPort}/mcp`, headers: { authorization: `Bearer ${box.relayKey}` }, alwaysLoad: true }
-          : { type: 'http', url: `${this.cfg.url}/mcp`, headers: { authorization: `Bearer ${this.info.token}` }, alwaysLoad: true },
-      },
+      mcpServers: box ? this.bridgeServer(`http://127.0.0.1:${box.relayPort}`, box.relayKey) : this.bridgeServer(this.cfg.url, this.info.token),
       env,
       hooks: this.subscopes.hooks(),
       stderr: (d: string) => this.store.ev('stderr', { mind: this.name, d: d.slice(0, 500) }),
@@ -374,10 +468,14 @@ export class Mind {
   private handOver(p: Pending): Msg {
     if (isNote(p)) return p.msg;
     if (this.compacting || this.onBridge()) return { ...p.msg, priority: 'now' };
-    // A turn shows only with the model's first output: what went in before and has no result yet runs, or is about to.
-    this.lineWaits = this.inTurn || [...this.outstanding.values()].some(o => o !== p && o.sent && !o.echoed);
+    this.lineWaits = this.inTurn || this.handed(p);
     queueMicrotask(() => this.stepAside());
     return p.msg;
+  }
+
+  /** A message other than `but` was handed over and no turn has ended with it: its turn runs, or is about to. */
+  private handed(but?: Pending) {
+    return [...this.outstanding.values()].some(o => o !== but && o.sent && !o.resumedBy);
   }
 
   /** Moves the tasks the turn waits on to the background while a person's line waits for them. */
@@ -406,12 +504,16 @@ export class Mind {
     if (gen !== this.gen) return;
     if (!heard && resumed) {
       // A session Claude Code cannot resume (its transcript is gone): the next start is a fresh one.
-      this.store.ev('resume_failed', { mind: this.name, session: resumed, error });
-      this.info.session_id = null;
-      this.store.mind(this.name).session_id = undefined;
-      this.store.save();
+      this.forgetSession(error);
     }
     this.ended(gen, error ?? 'the process ended');
+  }
+
+  private forgetSession(error: string | undefined) {
+    this.store.ev('resume_failed', { mind: this.name, session: this.sessionId ?? null, error });
+    this.info.session_id = null;
+    this.store.mind(this.name).session_id = undefined;
+    this.store.save();
   }
 
   /** A start that could not happen (the host had no base instruction to give it). */
@@ -429,12 +531,12 @@ export class Mind {
     const unanswered = [...this.outstanding.values()];
     this.outstanding.clear();
     this.input = [];
-    for (const p of unanswered) { p.sent = false; p.echoed = false; p.resumedBy = undefined; }
+    for (const p of unanswered) { p.sent = false; p.resumedBy = undefined; }
     this.backlog.unshift(...unanswered);
-    this.inTurn = false;
+    this.forgetTurn();
     if (!this.closed) this.events.ended(this, error);
     // Its tasks ended with it (the host moved them to the lost list).
-    this.turnEnded();
+    this.busyChanged();
   }
 
   private handle(m: SDKMessage) {
@@ -445,15 +547,43 @@ export class Mind {
       this.store.save();
       this.events.session(this, sid);
     }
+    // These two are sent, and announced in the SDK's changelog, but not in its types yet.
+    const frame = m as { type: string; subtype?: string; command_uuid?: string; state?: string; trigger?: string; original_model?: string; fallback_model?: string };
+    if (frame.type === 'command_lifecycle') return this.became(frame.command_uuid, frame.state);
+    if (frame.subtype === 'model_fallback') {
+      this.standsIn = true;
+      this.store.ev('model_fallback', { mind: this.name, from: frame.original_model, to: frame.fallback_model, why: frame.trigger });
+      if (frame.original_model === this.modelId && (frame.trigger === 'model_not_found' || frame.trigger === 'permission_denied'))
+        this.events.modelRefused(this, this.info.model, frame.fallback_model);
+      return;
+    }
     switch (m.type) {
       case 'system':
         if (m.subtype === 'init') {
+          this.modelId = m.model;
+          this.inTurn = true;
+          this.standsIn = false;
           this.store.ev('init', {
             mind: this.name, session: m.session_id, model: m.model, tools: m.tools.length,
             mcp: m.mcp_servers, plugins: m.plugins.map(p => p.name), plugin_errors: m.plugin_errors ?? [],
           });
+          this.frames = m.capabilities?.includes(MESSAGE_FRAMES) ?? false;
+          if (!this.frames) this.store.ev('no_message_frames', { mind: this.name, claude_code: m.claude_code_version,
+            why: 'this Claude Code does not say what becomes of a message: deliveries are acked by the list in each result' });
+        } else if (m.subtype === 'session_state_changed') {
+          this.atWork = m.state !== 'idle';
+          if (!this.atWork) this.inTurn = false;
+          this.busyChanged();
+        } else if (m.subtype === 'task_notification') {
+          // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
+          if (m.status === 'stopped' && !m.reason) void this.subscopes.stopped(m.task_id);
         } else if (m.subtype === 'status') {
           this.compacting = m.status === 'compacting';
+        } else if (m.subtype === 'api_retry') {
+          // Claude Code tries again by itself, for minutes: people hear why at once.
+          const until = m.usage_limit ? m.usage_limit.resets_at * 1000 : m.retry_delay_ms >= LONG_RETRY_MS ? Date.now() + m.retry_delay_ms : undefined;
+          if (m.error === 'rate_limit' || m.error === 'overloaded') this.events.modelLimit(this, until);
+          else if (ACCOUNT_ERRORS.has(m.error)) this.events.accountRefused(this, m.error);
         } else if (m.subtype === 'task_started') {
           const t = m.tool_use_id && !m.is_backgrounded ? this.running.get(m.tool_use_id) : undefined;
           if (t) { t.movable = true; this.stepAside(); }
@@ -466,10 +596,8 @@ export class Mind {
           this.compactAskedAt = 0;
         } else if (m.subtype === 'background_tasks_changed') {
           const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
-          const ended = this.tasks.some(t => !tasks.some(n => n.id === t.id));
           this.store.mind(this.name).tasks = tasks;
           this.store.save();
-          if (ended) this.settle(true);
           this.events.tasks(this, tasks);
           this.busyChanged();
         }
@@ -483,117 +611,100 @@ export class Mind {
           this.events.modelLimit(this, r ? (r < 1e12 ? r * 1000 : r) : undefined);
         }
         break;
-      case 'stream_event':
-        this.turnBegins();
-        break;
       case 'assistant': {
-        this.turnBegins();
         // A subagent's request has its own context; only the session's own requests measure what the next turn re-reads.
         const u = m.parent_tool_use_id == null ? m.message?.usage : undefined;
+        if (m.parent_tool_use_id == null) this.inTurn = true;
+        for (const c of m.message?.content ?? [])
+          if (c.type === 'tool_use' && c.name.startsWith('mcp__almighty__')) this.bridgeCalls.set(c.id, { at: Date.now(), main: m.parent_tool_use_id == null });
         if (m.parent_tool_use_id == null)
           for (const c of m.message?.content ?? []) if (c.type === 'tool_use') this.running.set(c.id, { name: c.name, at: Date.now() });
         if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-        if (m.error === 'rate_limit' || m.error === 'overloaded') this.events.modelLimit(this, undefined);
+        if (m.error === 'rate_limit') this.events.modelLimit(this, undefined);
+        if (m.error && ACCOUNT_ERRORS.has(m.error)) {
+          const c = m.message.content[0];
+          this.events.accountRefused(this, m.error, c?.type === 'text' ? c.text.slice(0, 300) : undefined);
+        }
         // Claude Code refused the model the mod named (no such model, or not on this account): every retry would fail
-        // the same way, so the mod hears it at once; it clears when the mind's model is set again (a restart).
+        // the same way, so the mod hears it at once; it clears when the mind's model is set again.
         if (m.error === 'model_not_found') this.events.modelRefused(this, this.info.model);
         break;
       }
       case 'user':
+        if (Array.isArray(m.message.content)) for (const c of m.message.content) if (c.type === 'tool_result') this.bridgeCalls.delete(c.tool_use_id);
         if (m.parent_tool_use_id == null && Array.isArray(m.message.content))
-          for (const c of m.message.content) if (c.type === 'tool_result' && this.running.delete(c.tool_use_id) && !this.running.size) {
-            this.boundary = this.yielded;
+          for (const c of m.message.content) if (c.type === 'tool_result' && this.running.delete(c.tool_use_id) && !this.running.size)
             this.lineWaits = false;
-          }
         break;
       default:
         break;
     }
+    const said = told(m);
+    if (said) this.store.ev('claude_code', { mind: this.name, ...said });
   }
 
-  private turnBegins() {
-    if (this.inTurn) return;
-    this.inTurn = true;
-    this.turnMark = this.boundary = this.yielded;
-    this.busyChanged();
+  /** What became of a message: `started` (a turn took it, at its start or at a tool boundary), then `completed`, or
+   * `cancelled` with the turn. */
+  private became(uuid: string | undefined, state: string | undefined) {
+    const p = uuid ? this.outstanding.get(uuid) : undefined;
+    if (!p) return;
+    if (state === 'started') { this.inTurn = true; this.reading.add(p); return; }
+    if (state === 'queued' || !this.reading.delete(p)) return;
+    this.done.push(p);
+    this.endTurn();
   }
 
   private onResult(r: SDKResultMessage) {
     this.compacting = false;
-    const uuids = r.user_message_uuids ?? (r.user_message_uuid ? [r.user_message_uuid] : undefined);
-    // A success with no model turn (Claude Code's empty result right after a resume, live check 5) answered nobody and
-    // is not the end of the running turn: the turn state, a pending interrupt and the lines stay. What it echoes is
-    // marked as read by Claude Code, so the next real turn takes it by position (it need not echo the uuid again);
-    // only a control command (`/compact`, which runs no turn) is done by it.
-    if (r.subtype === 'success' && !r.is_error && r.num_turns === 0) {
-      const done: Pending[] = [];
-      for (const u of uuids ?? []) {
-        const p = this.outstanding.get(u);
-        if (!p) continue;
-        if (p.kind === 'control') { done.push(p); this.outstanding.delete(u); } else p.echoed = true;
-      }
-      // `/compact` need not echo its uuid: outside a turn, with nothing else handed over still outstanding (it would
-      // be held behind it), a control command handed over is done by position.
-      if (!this.inTurn && ![...this.outstanding.values()].some(p => p.sent && p.kind !== 'control'))
-        for (const p of [...this.outstanding.values()])
-          if (p.kind === 'control' && p.sent && (p.yieldIdx ?? Infinity) < this.yielded) { done.push(p); this.outstanding.delete(p.msg.uuid); }
-      this.store.ev('result_empty', { mind: this.name, echoed: uuids?.length ?? 0 });
-      if (done.length) {
-        this.interrupted = false;   // an interrupt that reached a `/compact` is spent
-        this.events.result(this, done, 0, r);
-      }
+    this.inTurn = false;
+    const failure = r.subtype === 'success' ? undefined : r.startup_failure_reason;
+    if (failure) {
+      // Nothing was read: what was handed over stays outstanding, and goes first when the process is back.
+      this.store.ev('result_zeroed', { mind: this.name, subtype: r.subtype, reason: failure,
+        why: 'errors' in r ? r.errors.join('; ').slice(0, 500) : null });
+      if (failure === 'resume_target_not_found') this.forgetSession('the transcript is gone');
+      return;
+    }
+    // The list holds at most 64; what is past it stays outstanding.
+    if (!this.frames) this.done = [...new Set([...this.done, ...(r.user_message_uuids ?? []).flatMap(u => this.outstanding.get(u) ?? [])])];
+    // A success with no model turn (Claude Code's empty result right after a resume) answered nobody: what it read waits
+    // for the turn that follows. Only a control command (`/compact`, which runs no turn) is done by it.
+    if (r.subtype === 'success' && !r.is_error && r.num_turns === 0 && ![...this.reading, ...this.done].some(p => p.kind === 'control')) {
+      this.store.ev('result_empty', { mind: this.name });
       return;
     }
     this.running.clear();
+    for (const [id, c] of this.bridgeCalls) if (c.main) this.bridgeCalls.delete(id);
     this.lineWaits = false;
-    // A person's `now` line cut the turn off (`handOver`). Claude Code says success, with half an answer: nobody was
-    // answered. The line has its own turn at once (the mind stays in one, and that result carries the cost); then the
-    // host's note sends the mind back to what the cut turn had read, and the note's turn takes it.
-    if (!this.interrupted && (r.terminal_reason === 'aborted_streaming' || r.terminal_reason === 'aborted_tools')) {
-      const read = (uuids ?? []).map(u => this.outstanding.get(u)).filter(p => p !== undefined);
-      // A second cut before that note was read leaves its messages with it.
-      const left = [...read, ...[...this.outstanding.values()].filter(p => p.resumedBy && read.some(n => n.msg.uuid === p.resumedBy))];
-      this.store.ev('turn_cut', { mind: this.name, reason: r.terminal_reason, read: read.map(p => `${p.kind}:${p.id}`) });
-      // More than the list can name: what went in before the turn's last tool boundary was read too.
-      if ((uuids?.length ?? 0) >= NAMED_MAX)
-        left.push(...[...this.outstanding.values()].filter(p => p.sent && !p.resumedBy && !left.includes(p) && (p.yieldIdx ?? Infinity) < this.boundary));
-      this.turnMark = this.boundary = this.yielded;
-      // Also when it had read nothing by name: a finished background task woke it, and that work is cut short too.
-      const by = this.events.cut(this).msg.uuid;
-      for (const p of left) { p.echoed = true; p.resumedBy = by; }
-      return;
-    }
-    const mark = this.inTurn ? this.turnMark : this.yielded;
-    const boundary = this.boundary;
-    this.inTurn = false;
-    const interrupted = this.interrupted && r.subtype === 'error_during_execution';
+    if (this.turnResult) this.store.ev('result_unfinished', { mind: this.name, reading: [...this.reading].map(p => `${p.kind}:${p.id}`) });
+    this.turnResult = r;
+    this.endTurn();
+  }
+
+  /** The turn is over once its result is here and everything it read is done with. */
+  private endTurn() {
+    const r = this.turnResult;
+    if (!r || this.reading.size) return;
+    this.turnResult = undefined;
+    const read = this.done.splice(0);
+    const interrupted = this.interrupted;
     this.interrupted = false;
-    // A zeroed result (a failed start, a crashed worker) read nothing: what was handed over stays outstanding, and
-    // comes back first when the process does.
-    const failure = r.subtype === 'success' ? undefined : r.startup_failure_reason;
-    const zeroed = !!failure || (r.is_error && r.num_turns === 0 && !interrupted)
-      || (!uuids && r.queued_turn_count === undefined);
-    if (zeroed) {
-      this.store.ev('result_zeroed', { mind: this.name, subtype: r.subtype, reason: failure ?? null });
-      this.busyChanged();
+    // A note that sent the mind back to unanswered messages brings those messages, and has done its part.
+    for (const p of [...read]) {
+      const back = [...this.outstanding.values()].filter(o => o.resumedBy === p.msg.uuid);
+      if (!back.length) continue;
+      read.splice(read.indexOf(p), 1, ...back);
+      this.outstanding.delete(p.msg.uuid);
+    }
+    // A person's `now` line cut the turn off (`handOver`): nobody was answered. The line has its own turn at once (that
+    // result carries the cost); then the host's note sends the mind back to what the cut turn had read. Also when it had
+    // read nothing: a finished background task woke it, and that work is cut short too.
+    if (!interrupted && (r.terminal_reason === 'aborted_streaming' || r.terminal_reason === 'aborted_tools')) {
+      this.store.ev('turn_cut', { mind: this.name, reason: r.terminal_reason, read: read.map(p => `${p.kind}:${p.id}`) });
+      const by = this.events.cut(this).msg.uuid;
+      for (const p of read) p.resumedBy = by;
       return;
     }
-    const consumed: Pending[] = [];
-    const take = (p: Pending) => { consumed.push(p); this.outstanding.delete(p.msg.uuid); };
-    for (const u of uuids ?? []) {
-      const p = this.outstanding.get(u);
-      if (p) take(p);
-    }
-    // A message belongs to the turn whose result names it, notes too: one still queued behind this turn is not read.
-    // By position only what an earlier result already named, or without uuids (handed over before the turn began), and
-    // what did not fit into the list (handed over before the turn's last tool boundary).
-    const full = (uuids?.length ?? 0) >= NAMED_MAX;
-    for (const p of [...this.outstanding.values()]) {
-      const at = p.sent && !p.resumedBy ? p.yieldIdx ?? Infinity : Infinity;
-      if (((!uuids || p.echoed) && at < mark) || (full && at < boundary)) take(p);
-    }
-    const ids = new Set<string>(consumed.map(p => p.msg.uuid));
-    for (const p of [...this.outstanding.values()]) if (p.resumedBy && ids.has(p.resumedBy)) take(p);
     const st = this.store.mind(this.name);
     const total = Number(r.total_cost_usd) || 0;
     // total_cost_usd is the session's running total (a resumed session continues from its transcript's).
@@ -601,21 +712,26 @@ export class Mind {
     st.cost_total = total;
     this.store.save();
     if (r.subtype === 'success' && r.is_error) {
-      // The provider refused or failed (rate limit, overload, server error): nobody was answered.
+      // The provider refused or failed (rate limit, overload, server error): nobody was answered. The session holds what
+      // the turn read; a control command is not tried again.
       this.failures++;
-      this.events.failedTurn(this, consumed, spend, r);
-      this.turnEnded();
+      const by = this.events.failedTurn(this, read, spend, r)?.msg.uuid;
+      for (const p of read) if (by && p.kind !== 'control') p.resumedBy = by; else this.outstanding.delete(p.msg.uuid);
       return;
     }
     this.failures = 0;
-    this.events.result(this, consumed, spend, r);
-    this.turnEnded();
+    for (const p of read) this.outstanding.delete(p.msg.uuid);
+    this.events.result(this, read, spend, r);
   }
 
-  /** A turn ended: whatever a finished task woke has run. */
-  private turnEnded() {
-    this.settle(false);
-    this.busyChanged();
+  /** The process is gone, and the turn it ran with it. */
+  private forgetTurn() {
+    this.atWork = false;
+    this.inTurn = false;
+    this.interrupted = false;
+    this.reading.clear();
+    this.done = [];
+    this.turnResult = undefined;
   }
 
   /** Interrupt the running turn. False when Claude Code did not answer within CONTROL_TIMEOUT_MS. The receipt's
@@ -623,7 +739,7 @@ export class Mind {
   async interrupt(): Promise<boolean> {
     if (this.state !== 'live' || !this.query) return true;
     // With nothing handed over there is no result to come: the flag would make a later cut turn pass for this one.
-    this.interrupted = this.inTurn || [...this.outstanding.values()].some(p => p.sent && !p.echoed);
+    this.interrupted = this.inTurn || this.handed();
     const r = await within(this.query.interrupt().catch(e => {
       this.store.ev('interrupt_error', { mind: this.name, err: String(e).slice(0, 300) });
       return undefined;
@@ -651,13 +767,13 @@ export class Mind {
     const unanswered = [...this.outstanding.values()];
     this.outstanding.clear();
     this.input = [];
-    for (const p of unanswered) { p.sent = false; p.echoed = false; p.resumedBy = undefined; }
+    for (const p of unanswered) { p.sent = false; p.resumedBy = undefined; }
     this.backlog.unshift(...unanswered);
     this.store.mind(this.name).tasks = [];
     this.store.save();
     this.stopProcess();
-    this.inTurn = false;
-    this.turnEnded();
+    this.forgetTurn();
+    this.busyChanged();
   }
 
   /** End the process; the next message resumes the same session. Only for a mind with no turn and no task. */
@@ -665,6 +781,9 @@ export class Mind {
     if (this.state === 'down') return;
     this.store.ev('mind_park', { mind: this.name, session: this.sessionId ?? null });
     this.stopProcess();
+    // Parked by its last turn's result, before Claude Code says the session is idle.
+    this.forgetTurn();
+    this.busyChanged();
   }
 
   close() {

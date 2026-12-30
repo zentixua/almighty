@@ -34,7 +34,8 @@ runtime's proxy outside it. The only listed destination is the mind's relay (`re
 origin-form targets only, each path with its own methods (`/mcp`, `/rpc` to the bridge with the mind's token;
 `/v1/messages`, `count_tokens`, `/v1/models` to the model API with the host's credential), no body on bodyless
 methods, no upstream connection reuse, and a per-relay random key the box sends in place of every credential (no
-other local process can use the relay). The relay meters every model response's `usage` (JSON or SSE, a cut stream
+other local process can use the relay), under the name of the owner's own (`ModelAuth.mode`), so that Claude Code knows a subscription
+from a key: its cache time, its limits with their reset. The relay meters every model response's `usage` (JSON or SSE, a cut stream
 too) at the rates Claude Code's own results report per model (`meter.ts`, no price table); that is a boxed mind's
 spend, and model calls get 429 while `budget_usd_per_hour` is spent. With `web` the runtime's ask callback allows any
 public host or `[workspace] domains` (`*.x` covers `x`; `api.anthropic.com`, WebFetch's preflight, stays allowed in
@@ -44,7 +45,7 @@ each minute (WebSearch runs at the provider and is not seen). Inside, `NO_PROXY`
 `shapeOf`, from `powers` in `open`/`set`): box + `workspace` = the `claude_code` tools preset with
 `bypassPermissions`; box without `workspace`, or no box at all = `Agent`, `TaskStop`, `SendMessage`, `Skill` (+
 `WebSearch` with `web`) under `dontAsk`; `isolation = "none"` = the preset unboxed for `engine` holders only. Always
-denied: `Cron*`, `ScheduleWakeup`, `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile`,
+denied: `ScheduleWakeup` (cron tools and `/loop`: `CLAUDE_CODE_DISABLE_CRON`), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile`,
 `AskUserQuestion`, `ListAgents`, `Skill(schedule)`, `Agent` with `isolation: "remote"` (`Subscopes.here`); `SendMessage` reaches a mind's own subagents only (`Subscopes.address`), other sessions'
 messages are refused (`crossSessionInbound`), and the bridge is the only MCP server (`strictMcpConfig`); without `web` also `WebFetch`, `WebSearch`. The probe (start and `--check`): Linux, not root,
 bwrap, socat, rg, a user namespace made by bwrap, a canary box (no secret file readable, not the machine's `/tmp`, its own `TMPDIR`, no other loopback port, the relay
@@ -75,12 +76,15 @@ result acks nothing, and a host `cut` note after the line sends the mind back to
 acked with that note's turn). Checked live on Claude Code 2.1.352, the main cases on 2.1.358 too (PR #781). Both in the base's envelope (`[player Alex · via chat ·
 10:02:15 · delivery d7] text`). One person's adjacent lines in one poll (the mod's quiet window) go as one message, their envelopes one per line (`gathered` in `host.ts`), acked together (`also`). A person's `in:` part is sent when it changes since that
 person's last line in this session (`speaker lacks`, a warning, on every line that has it) (`envelope.onlyChanges`; a change to nothing reads `nothing now`; said again after a
-new process or a compaction, and on a redelivery). `host.ack` when the result naming the message's uuid arrives, with the turn's last text as `reply` when the turn
-read one person's line alone and succeeded (the mod says it to the person when the turn did nothing for them) (`user_message_uuids`,
-which names notes too, at most 64 messages: the rest
-of a longer turn go by its last tool boundary; a zeroed result acks
+new process or a compaction, and on a redelivery). `host.ack` with the turn that read the message, with the turn's last text as `reply` when the turn
+read one person's line alone and succeeded (the mod says it to the person when the turn did nothing for them). What a turn read
+is Claude Code's own word (`command_lifecycle` per message: `started`, then `completed` or `cancelled`; announced in the SDK's
+changelog, not in its types: `engine.test.ts` fails when it goes); the turn ends when its result is here and nothing it read is
+open (`Mind.endTurn`). A failed start acks
 nothing and the delivery goes in again; a turn that failed at the provider acks nothing, keeps what it read
-outstanding (the session holds it) and after a backoff a short host `retry` note starts the next turn);
+outstanding (the session holds it) and after a backoff a short host `retry` note starts the next turn, which takes it
+(`Pending.resumedBy`). Whether a mind works is `session_state_changed` and its live tasks; its rest is told once it has lasted half a
+second (`timing.restMs`), since Claude Code wakes a turn on a finished task a few milliseconds later. After a host restart every mind's is told;
 `host.session` when a session id is first known; `host.report {tasks, spend_usd}` on `background_tasks_changed` and
 each result (spend as differences of the session's running `total_cost_usd`); stop = `interrupt()` + `stopTask` for
 every live task (5 s each, else the process is ended) + the stop line (human) after earlier deliveries +
@@ -90,8 +94,11 @@ Restart: `host.minds` again (the mod redelivers unacked deliveries with their ef
 note naming the background tasks the restart ended; a dead process is resumed with backoff (`host.limit failed` after
 three); a session Claude Code cannot resume starts fresh. `max_live` parks the least recently used idle mind (no turn,
 no task), else the new one waits (`host.limit limit`); `budget_usd_per_hour` over a sliding hour kept in the state
-file holds new turns and stops background tasks (`host.limit budget`); a provider rate limit holds new turns
-(`host.limit model_limit`). Auth is Claude Code's own (API key, `setup-token`, `claude auth login`); boxes need a
+file holds new turns and stops background tasks (`host.limit budget`); a provider rate limit or overload holds new turns from
+Claude Code's first retry (`api_retry`) until the reset it names, else `model_limit_pause_s` or the next answered turn
+(`host.limit model_limit`); a refused account is `host.limit failed` at once. Sonnet stands in for an overloaded or missing model
+(`fallbackModel`). A new model, effort or token goes into the running session (`Mind.apply`), and after a bridge gap it gets a
+new connection (`Mind.reconnect`); once no call to the bridge runs; only a new brief, base or powers, or a model after Sonnet (the stand-in is chosen at the start), restart it. Auth is Claude Code's own (API key, `setup-token`, `claude auth login`); boxes need a
 credential in the host's environment for the relays to add (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `CLAUDE_CODE_OAUTH_TOKEN` from `setup-token`): a bare `claude auth login` or a cloud provider cannot be relayed, and boxes
 are then off. An optional local

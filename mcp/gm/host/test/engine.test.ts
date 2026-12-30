@@ -2,14 +2,18 @@
 // only the engine itself can show about a mind's options and messages. An SDK that changes any of it fails here.
 import { after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { query } from '@anthropic-ai/claude-agent-sdk';
+import { query, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { Bridge } from '../src/bridge.js';
-import { defaults } from '../src/config.js';
-import { Host } from '../src/host.js';
+import { defaults, type Config } from '../src/config.js';
+import { boxEnv, prepareDirs } from '../src/box.js';
+import { Host, type Boxes } from '../src/host.js';
+import type { QueryFn } from '../src/mind.js';
 import type { Delivery } from '../src/protocol.js';
+import { modelAuth } from '../src/relay.js';
 import { Store } from '../src/state.js';
 import { FakeModel, results, said, type Answer, type ModelRequest } from './fake-model.js';
 import { FakeBridge, waitFor } from './fakes.js';
@@ -29,7 +33,8 @@ after(async () => { for (const f of cleanup.reverse()) await f(); });
 beforeEach(() => { for (const k of Object.keys(process.env)) if (/^(ANTHROPIC|CLAUDE|AWS)/.test(k)) delete process.env[k]; });
 
 /** A host whose one mind, `alex`, runs without a box on the bridge's toolset, with `answer` as its model. */
-async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Record<string, string> = {}) {
+async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Record<string, string> = {},
+  cfg: Partial<Config> = {}, powers: string[] = [], { claude = query, boxes }: { claude?: QueryFn; boxes?: (model: FakeModel) => Boxes } = {}) {
   const model = await new FakeModel(answer).start();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-engine-'));
   const home = path.join(dir, 'home');
@@ -37,19 +42,27 @@ async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Reco
   Object.assign(process.env, { ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'fake', CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...env });
   const bridge = await new FakeBridge().start();
-  bridge.minds = [{ name: 'alex', token: 'tok-alex', brief: 'You are alex.', model: 'opus', effort: 'low' }];
+  bridge.minds = [{ name: 'alex', token: 'tok-alex', brief: 'You are alex.', model: 'opus', effort: 'low', powers }];
   const store = new Store(path.join(dir, 'state'));
-  const host = new Host({ ...defaults(), url: bridge.url, state_dir: store.dir, poll_wait_s: 1, plugin_dir: PLUGIN }, new Bridge(bridge.url, 'host-token'), query, store);
-  const loop = host.run();
+  const start = (store: Store) => {
+    const host = new Host({ ...defaults(), url: bridge.url, state_dir: store.dir, poll_wait_s: 1, plugin_dir: PLUGIN, ...cfg }, new Bridge(bridge.url, 'host-token'), claude, store,
+      Date.now, boxes?.(model));
+    const loop = host.run();
+    return { host, stop: async () => { await host.shutdown(); await loop.catch(() => {}); await store.close(); } };
+  };
+  let running = start(store);
   cleanup.push(async () => {
-    await host.shutdown();
-    await loop.catch(() => {});
-    await store.close();
+    await running.stop();
     await bridge.close();
     await model.close();
   });
   const acked = (d: string) => waitFor(() => bridge.of('host.ack').some(a => a.delivery === d), `ack of ${d}`, SLOW);
-  return { model, bridge, host, dir, acked };
+  /** The host stops and another starts on the same state, as after an update. */
+  const restart = async () => {
+    await running.stop();
+    return (running = start(new Store(store.dir))).host;
+  };
+  return { model, bridge, host: running.host, dir, acked, restart };
 }
 
 test('a mind is offered the plugin\'s skills and its subagents, on the first line and after a compaction', async () => {
@@ -82,6 +95,192 @@ test('what a person writes reaches the model as they wrote it, and nothing else 
   }
 });
 
+const log = (dir: string) => fs.readFileSync(path.join(dir, 'state', 'host.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+
+// The host acks by what Claude Code says of each message (`command_lifecycle`, not in the SDK's types yet) and knows a
+// mind at rest by `session_state_changed`. An SDK that no longer sends them fails the next three tests.
+test('every message of a turn is acked with it, those read at a tool boundary too, however many', async () => {
+  const { bridge, host, acked } = await setup(r => (results(r).length ? { text: 'ok' } : { tools: [{ name: 'mcp__almighty__say', input: { text: 'x' } }] }));
+  bridge.callMs = 1500;
+  bridge.push(line('d1', 'work'));
+  await waitFor(() => bridge.of('tools/call').length === 1, 'the call', SLOW);
+  bridge.push(...Array.from({ length: 70 }, (_, i) => note(`n${i}`, `note ${i}`)));
+  await acked('d1');
+  const mind = host.minds.get('alex')!;
+  await waitFor(() => mind.idle && !mind.busy, 'rest', SLOW);
+  assert.deepEqual(new Set(bridge.of('host.ack').map(a => a.delivery)), new Set(['d1', ...Array.from({ length: 70 }, (_, i) => `n${i}`)]));
+  assert.equal(bridge.of('host.ack').length, 71, 'each once');
+  await waitFor(() => bridge.of('host.report').at(-1)!.busy === false, 'the mod hears of the rest', SLOW);
+});
+
+test('a turn the provider refused acks nothing; the retry\'s turn acks what it had read', async () => {
+  let refuse = true;
+  const { model, bridge, acked } = await setup(() => (refuse ? { status: 400 } : { text: 'here I am' }));
+  bridge.push(line('d1', 'hello'));
+  await waitFor(() => bridge.of('host.report').some(r => r.busy), 'the turn', SLOW);
+  await waitFor(() => bridge.of('host.report').at(-1)!.busy === false, 'its end', SLOW);
+  assert.deepEqual(bridge.of('host.ack'), []);
+  refuse = false;
+  await acked('d1');
+  assert.equal(bridge.of('host.ack')[0].reply, 'here I am');
+  assert.equal(said(model.requests.at(-1)!).split('delivery d1').length, 2, 'the line is in the session once');
+});
+
+test('a turn a person\'s line cut off acks nothing; the line is answered, then the rest', async () => {
+  let writes = true;
+  const { bridge, host, dir, acked } = await setup(r => {
+    if (!said(r).includes('delivery d2') && writes) { writes = false; return { text: 'half', delay: 4000 }; }
+    return { text: said(r).includes('cut your work short') ? 'the rest' : 'at once' };
+  });
+  bridge.push(line('d1', 'write a long story'));
+  await waitFor(() => !writes, 'the model writes', SLOW);
+  const mind = host.minds.get('alex')!;
+  // Nothing to move: as `Mind.handOver` does it for a step of bridge calls.
+  const push = mind.push.bind(mind);
+  mind.push = items => push(items.map(p => ({ ...p, msg: { ...p.msg, priority: p.id === 'd2' ? 'now' as const : p.msg.priority } })));
+  bridge.push(line('d2', 'stop, are you there?'));
+  await acked('d1');
+  assert.deepEqual(bridge.of('host.ack').map(a => [a.delivery, a.reply]), [['d2', 'at once'], ['d1', 'the rest']]);
+  assert.ok(log(dir).some(e => e.kind === 'turn_cut'));
+});
+
+test('a person\'s line cancels the host\'s /compact and is answered; nothing is said to be cut short', async () => {
+  const { bridge, host, dir, acked } = await setup(r => (/summary/i.test(JSON.stringify(r.messages.at(-1))) ? { text: 'a summary', delay: 5000 } : { text: 'ok' }));
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  host.compact('alex');
+  await new Promise(r => setTimeout(r, 1000));
+  bridge.push(line('d2', 'are you there?'));
+  const t0 = Date.now();
+  await acked('d2');
+  assert.ok(Date.now() - t0 < 4000, 'the line did not wait for the summary');
+  const mind = host.minds.get('alex')!;
+  await waitFor(() => mind.idle, 'nothing left over', SLOW);
+  assert.ok(!log(dir).some(e => e.kind === 'turn_cut'));
+});
+
+test('an overloaded model: people hear at once, and Sonnet answers', async () => {
+  const { model, bridge, dir, acked } = await setup(r => (r.model.includes('sonnet') ? undefined : { status: 529 }));
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  assert.ok(bridge.of('host.limit').some(l => l.reason === 'model_limit'));
+  assert.match(model.requests.at(-1)!.model, /sonnet/);
+  assert.ok(log(dir).some(e => e.kind === 'model_fallback' && /sonnet/.test(e.to) && e.why === 'overloaded'));
+});
+
+test('a model the provider has not: Sonnet answers and the mod hears once', async () => {
+  const { bridge, acked } = await setup(r => (r.model.includes('sonnet') ? undefined : { status: 404 }));
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  bridge.push(line('d2', 'and again'));
+  await acked('d2');
+  const told = bridge.of('host.limit').filter(l => l.reason === 'failed');
+  assert.equal(told.length, 1);
+  assert.match(told[0].detail, /refused the model "opus".*until then .*sonnet.* answers/);
+});
+
+test('while Sonnet stands in, the overload is told once, not with every line', async () => {
+  const { bridge, acked } = await setup(r => (r.model.includes('sonnet') ? undefined : { status: 529 }));
+  for (const d of ['d1', 'd2', 'd3']) {
+    bridge.push(line(d, 'hello'));
+    await acked(d);
+  }
+  assert.equal(bridge.of('host.limit').filter(l => l.reason === 'model_limit').length, 1);
+});
+
+test('a mind moved from Sonnet to an overloaded model gets Sonnet as its stand-in', async () => {
+  const { bridge, dir, acked } = await setup(r => (r.model.includes('sonnet') ? undefined : { status: 529 }));
+  bridge.minds[0].model = 'sonnet';
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  bridge.push({ kind: 'set', mind: 'alex', model: 'opus' }, line('d2', 'and now?'));
+  await acked('d2');
+  assert.ok(log(dir).some(e => e.kind === 'model_fallback' && /sonnet/.test(e.to)));
+});
+
+test('a new connection to the bridge waits for the calls that run, a subagent\'s too', async () => {
+  for (const sub of [false, true]) {
+    const say = { tools: [{ name: 'mcp__almighty__say', input: { text: 'x' } }] };
+    const { model, bridge, host, dir, acked } = await setup(r => {
+      if (results(r).length) return { text: 'ok' };
+      return sub && said(r).includes('delivery d1') ? { tools: [{ name: 'Agent', input: { description: 'h', prompt: 'help', subagent_type: 'general-purpose', run_in_background: true } }] } : say;
+    });
+    bridge.callMs = 1500;
+    bridge.push(line('d1', 'work'));
+    await waitFor(() => bridge.of('tools/call').length === 1, 'the call', SLOW);
+    const before = bridge.of('initialize').length;
+    assert.equal(await host.minds.get('alex')!.reconnect(), true);
+    assert.equal(bridge.of('initialize').length, before + 1, 'connected again');
+    await acked('d1');
+    await waitFor(() => host.minds.get('alex')!.idle && !host.minds.get('alex')!.busy, 'rest', SLOW);
+    const all = model.requests.flatMap(results).join(' ');
+    assert.doesNotMatch(all, /connection closed/i, sub ? 'a subagent\'s call' : 'the mind\'s call');
+    assert.equal(bridge.of('tools/call').length, 1);
+    assert.ok(!log(dir).some(e => e.kind === 'reconnect_error'));
+  }
+});
+
+test('a new model, effort and token reach the running session', async () => {
+  const { model, bridge, dir, acked } = await setup(r => (said(r).includes('delivery d2') && !results(r).length ? { tools: [{ name: 'mcp__almighty__say', input: {} }] } : undefined));
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  bridge.minds[0].token = 'tok-2';
+  bridge.push({ kind: 'set', mind: 'alex', model: 'haiku', effort: 'high', token: 'tok-2' }, line('d2', 'use it'));
+  await acked('d2');
+  const r = model.requests.at(-1)!;
+  assert.match(r.model, /haiku/);
+  assert.equal(r.output_config?.effort, 'high');
+  assert.equal(bridge.calls.find(c => c.method === 'tools/call')?.token, 'tok-2');
+  assert.equal(log(dir).filter(e => e.kind === 'mind_start').length, 1, 'one process all along');
+});
+
+/** Boxes without walls (box.test.ts covers those): the box's environment and its relay, with this credential. */
+const unwalled = (env: NodeJS.ProcessEnv) => (model: FakeModel): Boxes => ({
+  ok: true, auth: modelAuth({ ...env, ANTHROPIC_BASE_URL: model.url }),
+  spawner: b => o => spawn(o.command, o.args, { cwd: o.cwd, signal: o.signal, stdio: ['pipe', 'pipe', 'pipe'],
+    env: boxEnv(prepareDirs(b.cfg.state_dir, b.mind), b.relayPort, b.relayKey, b.credential, o.env) }) as unknown as SpawnedProcess,
+});
+
+test('a boxed mind on a subscription: the one-hour cache, and a reached limit is known at once with its reset', async () => {
+  let reached = false;
+  const reset = Math.floor(Date.now() / 1000) + 3600;
+  const { model, bridge, acked } = await setup(() => (reached ? { status: 429, headers: { 'anthropic-ratelimit-unified-status': 'rejected',
+    'anthropic-ratelimit-unified-reset': String(reset), 'anthropic-ratelimit-unified-representative-claim': 'five_hour' } } : undefined), {}, {}, [],
+  { boxes: unwalled({ CLAUDE_CODE_OAUTH_TOKEN: 'owner-secret' }) });
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  assert.equal(model.requests.at(-1)!.system!.at(-1)!.cache_control?.ttl, '1h');
+  assert.equal(model.headers.at(-1)!.authorization, 'Bearer owner-secret', 'the relay adds the owner\'s credential');
+  assert.match(String(model.headers.at(-1)!['anthropic-beta']), /oauth-/, 'Claude Code sends the subscription\'s beta itself');
+  reached = true;
+  const before = model.requests.length;
+  bridge.push(line('d2', 'still there?'));
+  await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'model_limit'), 'the limit', SLOW);
+  assert.equal(bridge.of('host.limit').find(l => l.reason === 'model_limit')!.until, reset * 1000);
+  assert.equal(model.requests.length, before + 1, 'no retries against a limit');
+});
+
+test('a boxed mind on an API key or a gateway token: the relay adds it, under the kind it is', async () => {
+  for (const [env, header, value] of [[{ ANTHROPIC_API_KEY: 'k-1' }, 'x-api-key', 'k-1'], [{ ANTHROPIC_AUTH_TOKEN: 't-1' }, 'authorization', 'Bearer t-1']] as const) {
+    const { model, bridge, acked } = await setup(undefined, {}, {}, [], { boxes: unwalled(env) });
+    bridge.push(line('d1', 'hello'));
+    await acked('d1');
+    assert.equal(model.headers.at(-1)![header], value);
+    assert.equal(model.requests.at(-1)!.system!.at(-1)!.cache_control?.ttl, undefined, 'five minutes, the default for a paid key');
+  }
+});
+
+test('no timer of its own: a mind with the full toolset has no cron tool and no /loop', async t => {
+  if (process.getuid?.() === 0) return t.skip('Claude Code refuses the full toolset to root');
+  const { model, bridge, acked } = await setup(undefined, {}, { isolation: 'none' }, ['engine', 'web']);
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  const r = model.requests.at(-1)!;
+  const tools = [...r.tools!.map(x => x.name), said(r)].join(' ');
+  assert.match(tools, /\bBash\b/);
+  assert.doesNotMatch(tools, /CronCreate|ScheduleWakeup|ListAgents|- loop:/);
+});
+
 test('a note is read as a scheduled run, also when the host was started from a Claude Code shell', async () => {
   const { model, bridge, acked } = await setup(undefined, { CLAUDECODE: '1', CLAUDE_CODE_CHILD_SESSION: '1' });
   bridge.push(note('d1', 'Dusk fell.'));
@@ -104,7 +303,7 @@ test('SendMessage reaches a mind\'s own subagents, by name or id, and no other C
   const owner = await new FakeModel(r => {
     const done = results(r);
     peers = done[0] ?? '';
-    const mind = /\bwork-\w+/.exec(peers)?.[0];
+    const mind = /\balex\b/.exec(peers)?.[0];
     if (!said(r).includes('go on')) return undefined;
     if (!done.length) return { tools: [{ name: 'ListAgents', input: {} }] };
     return done.length === 1 && mind ? { tools: [{ name: 'SendMessage', input: { to: mind, summary: 's', message: 'TO-MIND' } }] } : undefined;
@@ -139,10 +338,43 @@ test('SendMessage reaches a mind\'s own subagents, by name or id, and no other C
 
   next();
   await waitFor(() => turns >= 2, 'the other session\'s turn', SLOW);
-  assert.match(peers, /\bwork-\w+/, 'the mind\'s session is there to be written to');
+  assert.match(peers, /\balex\b/, 'the mind\'s session is there to be written to');
   await new Promise(r => setTimeout(r, 1000));
   assert.deepEqual(owner.holding('TO-OWNER'), []);
   assert.deepEqual(model.holding('TO-MIND'), []);
+});
+
+test('a subagent is reached by its name after a restart of the host', async () => {
+  const { model, bridge, host, acked, restart } = await setup(r => {
+    if (!said(r).includes('delivery d1')) return { text: 'helped' };   // the subagent
+    const done = results(r).length;
+    if (!done) return { tools: [{ name: 'Agent', input: { name: 'helper', description: 'h', prompt: 'help', subagent_type: 'general-purpose', run_in_background: true } }] };
+    return done === 1 && said(r).includes('delivery d2') ? { tools: [{ name: 'SendMessage', input: { to: 'helper', summary: 's', message: 'AFTER-RESTART' } }] } : undefined;
+  });
+  bridge.push(line('d1', 'start a helper'));
+  await acked('d1');
+  await waitFor(() => host.minds.get('alex')!.idle && !host.minds.get('alex')!.busy, 'the helper\'s end', SLOW);
+  await restart();
+  bridge.push(line('d2', 'write to the helper'));
+  await acked('d2');
+  await waitFor(() => model.requests.some(r => !said(r).includes('delivery d1') && said(r).includes('AFTER-RESTART')), 'the helper by name', SLOW);
+});
+
+test('a line and a note read in the middle of a turn say who wrote them, word for word', async () => {
+  const { model, bridge, acked } = await setup(r => (results(r).length ? { text: 'ok' } : { tools: [{ name: 'mcp__almighty__say', input: { text: 'x' } }] }));
+  bridge.callMs = 1500;
+  bridge.push(line('d1', 'work'));
+  await waitFor(() => bridge.of('tools/call').length === 1, 'the call', SLOW);
+  bridge.push(note('n1', 'Dusk fell.'), line('d2', '/compact ultracode a castle'));
+  await acked('d1');
+  await acked('d2');
+  await acked('n1');
+  const read = model.requests.find(r => said(r).includes('Dusk fell.'))!;
+  assert.ok(results(read).length, 'inside the turn');
+  assert.match(said(read), /not typed live by the user.*Dusk fell\./s);
+  const last = said(model.requests.at(-1)!);
+  assert.ok(last.includes('/compact ultracode a castle'));
+  assert.ok(last.includes('delivery d1'), 'nothing was compacted');
 });
 
 test('a mind\'s subagents run here, in a worktree when it asks for one, never in a cloud session', async () => {
@@ -153,4 +385,39 @@ test('a mind\'s subagents run here, in a worktree when it asks for one, never in
   const [remote, worktree] = results(model.requests.find(r => results(r).length === 2)!);
   assert.match(remote, /Subagents run here/);
   assert.doesNotMatch(worktree, /Subagents run here/);
+});
+
+/** The same Claude Code without the frames the SDK's types do not promise. */
+const withoutFrames = ((p: Parameters<typeof query>[0]) => {
+  const q = query(p);
+  const read = async function* () {
+    for await (const m of q) {
+      if ((m as { type: string }).type === 'command_lifecycle') continue;
+      yield m.type === 'system' && m.subtype === 'init' ? { ...m, capabilities: [] } : m;
+    }
+  };
+  return new Proxy(q, { get: (t, k) => (k === Symbol.asyncIterator ? read : typeof t[k as keyof typeof t] === 'function' ? (t[k as keyof typeof t] as Function).bind(t) : t[k as keyof typeof t]) });
+}) as QueryFn;
+
+test('without message frames: a refused turn, a stop and a compaction still end, each line acked once', async () => {
+  let refuse = true;
+  let hold = 0;
+  const { bridge, host, acked } = await setup(() => (refuse ? { status: 400 } : { text: 'ok', delay: hold }), {}, {}, [], { claude: withoutFrames });
+  bridge.push(line('d1', 'hello'));
+  await waitFor(() => bridge.of('host.report').some(r => r.busy), 'the turn', SLOW);
+  await waitFor(() => bridge.of('host.report').at(-1)!.busy === false, 'its end', SLOW);
+  assert.deepEqual(bridge.of('host.ack'), []);
+  refuse = false;
+  await acked('d1');
+  const mind = host.minds.get('alex')!;
+  assert.ok(host.compact('alex'));
+  await waitFor(() => mind.compactFloor > 0 && mind.idle, 'the compaction', SLOW);
+  hold = 3000;
+  bridge.push(line('d2', 'a long story'));
+  await waitFor(() => bridge.of('host.report').at(-1)!.busy, 'the long turn', SLOW);
+  hold = 0;
+  bridge.push({ kind: 'stop', mind: 'alex', stop: 's1', by: 'Alex', time: 0, text: 'Turned off.' });
+  await waitFor(() => bridge.of('host.stopped').length === 1, 'the stop is confirmed', SLOW);
+  await waitFor(() => mind.idle, 'nothing left over', SLOW);
+  assert.deepEqual(bridge.of('host.ack').map(a => a.delivery), ['d1', 'd2']);
 });

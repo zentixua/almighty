@@ -15,28 +15,51 @@ import zlib from 'node:zlib';
 export interface ModelAuth {
   /** Where model calls go: the host's ANTHROPIC_BASE_URL, else the API. */
   upstream: string;
-  /** Headers set on every model call (replacing what the box sent under the same names). */
+  /** The credential, set on every model call over whatever the box sent. */
   headers: Record<string, string>;
-  /** `anthropic-beta` flags appended (a subscription token needs the OAuth flag). */
-  beta?: string;
-  /** How the owner pays, for --check and the log (never the secret). */
-  mode: string;
+  /** The owner's `ANTHROPIC_CUSTOM_HEADERS`, which may hold a secret of their gateway: added to every model call, under
+   * the request's own headers (Claude Code's `anthropic-beta` stays whole). */
+  own: Record<string, string>;
+  /** The variable the owner's credential came in. The box gets the relay's key under the same name, so that Claude Code
+   * knows how the owner pays (a subscription: the one-hour prompt cache, the limits and their reset). Never the secret. */
+  mode: 'ANTHROPIC_AUTH_TOKEN' | 'ANTHROPIC_API_KEY' | 'CLAUDE_CODE_OAUTH_TOKEN';
+}
+
+/** Headers that belong to one connection and its body, never the owner's to set. */
+const HOP = ['host', 'connection', 'keep-alive', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding',
+  'upgrade'];
+
+/** `Name: Value` lines, as Claude Code reads `ANTHROPIC_CUSTOM_HEADERS`; a line that is no header is skipped. */
+function customHeaders(text = ''): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const l of text.split('\n')) {
+    const colon = l.indexOf(':');
+    if (colon < 0) continue;
+    const name = l.slice(0, colon).trim().toLowerCase(), value = l.slice(colon + 1).trim();
+    if (HOP.includes(name) || name === 'content-length') continue;
+    try {
+      http.validateHeaderName(name);
+      http.validateHeaderValue(name, value);
+      out[name] = value;
+    } catch { /* not a header */ }
+  }
+  return out;
 }
 
 /** The credential the host can inject, or undefined when it has none (a cloud provider, or only `claude auth login`). */
 export function modelAuth(env: NodeJS.ProcessEnv = process.env): ModelAuth | undefined {
   const upstream = (env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
   if (env.CLAUDE_CODE_USE_BEDROCK || env.CLAUDE_CODE_USE_VERTEX || env.CLAUDE_CODE_USE_FOUNDRY) return undefined;
-  if (env.ANTHROPIC_AUTH_TOKEN) return { upstream, headers: { authorization: `Bearer ${env.ANTHROPIC_AUTH_TOKEN}` }, mode: 'ANTHROPIC_AUTH_TOKEN' };
-  if (env.ANTHROPIC_API_KEY) return { upstream, headers: { 'x-api-key': env.ANTHROPIC_API_KEY }, mode: 'ANTHROPIC_API_KEY' };
+  const own = customHeaders(env.ANTHROPIC_CUSTOM_HEADERS);
+  if (env.ANTHROPIC_AUTH_TOKEN) return { upstream, own, headers: { authorization: `Bearer ${env.ANTHROPIC_AUTH_TOKEN}` }, mode: 'ANTHROPIC_AUTH_TOKEN' };
+  if (env.ANTHROPIC_API_KEY) return { upstream, own, headers: { 'x-api-key': env.ANTHROPIC_API_KEY }, mode: 'ANTHROPIC_API_KEY' };
   if (env.CLAUDE_CODE_OAUTH_TOKEN)
-    return { upstream, headers: { authorization: `Bearer ${env.CLAUDE_CODE_OAUTH_TOKEN}` }, beta: 'oauth-2025-04-20', mode: 'CLAUDE_CODE_OAUTH_TOKEN' };
+    return { upstream, own, headers: { authorization: `Bearer ${env.CLAUDE_CODE_OAUTH_TOKEN}` }, mode: 'CLAUDE_CODE_OAUTH_TOKEN' };
   return undefined;
 }
 
 /** Request headers never forwarded: hop-by-hop, and every credential the box could have set. */
-const DROP = new Set(['host', 'connection', 'keep-alive', 'proxy-authorization', 'proxy-connection', 'te', 'trailer',
-  'transfer-encoding', 'upgrade', 'authorization', 'x-api-key']);
+const DROP = new Set([...HOP, 'authorization', 'x-api-key']);
 
 /** The paths a box may call and each one's methods: the model API's that Claude Code uses (nothing else of the
  * owner's account is reachable) and the bridge's MCP endpoint and `/rpc`. */
@@ -50,7 +73,14 @@ const httpAgent = new http.Agent({ keepAlive: false });
 const httpsAgent = new https.Agent({ keepAlive: false });
 
 /** Token counts of one model response, as the Messages API reports them. */
-export interface Usage { input: number; output: number; cacheWrite: number; cacheRead: number }
+export interface Usage {
+  input: number;
+  output: number;
+  /** All cache writes, and those among them that live an hour (dearer). */
+  cacheWrite: number;
+  cacheWrite1h?: number;
+  cacheRead: number;
+}
 
 export interface RelayOptions {
   bridgeUrl: string;
@@ -61,8 +91,6 @@ export interface RelayOptions {
   meter?: (model: string, u: Usage) => void;
   /** False while the owner's hourly budget is spent: model calls get 429 until it frees. */
   allowModel?: () => boolean;
-  /** The provider refused a model call with 429: until when (epoch ms) its headers say, if they say. */
-  limited?: (until: number | undefined) => void;
 }
 
 export class Relay {
@@ -90,8 +118,8 @@ export class Relay {
     await new Promise<void>(r => this.server.close(() => r()));
   }
 
-  private refuse(res: http.ServerResponse, code: number, why: string) {
-    res.writeHead(code, { 'content-type': 'text/plain' });
+  private refuse(res: http.ServerResponse, code: number, why: string, headers: http.OutgoingHttpHeaders = {}) {
+    res.writeHead(code, { 'content-type': 'text/plain', ...headers });
     res.end(`relay: ${why}`);
   }
 
@@ -117,30 +145,21 @@ export class Relay {
     if (!methods.includes(method)) return this.refuse(res, 405, `${method} is not allowed on ${pathname}`);
     const body = req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0;
     if (BODYLESS.has(method) && body) return this.refuse(res, 400, `${method} with a body`);
-    if (!bridge && this.o.allowModel && !this.o.allowModel()) return this.refuse(res, 429, "the owner's hourly budget is spent");
+    if (!bridge && this.o.allowModel && !this.o.allowModel()) 
+      return this.refuse(res, 429, "the owner's hourly budget is spent", { 'x-should-retry': 'false' });
     const base = new URL(bridge ? this.o.bridgeUrl : this.o.auth.upstream);
     const target = new URL(base.href.replace(/\/+$/, '') + url);
     if (target.origin !== base.origin) return this.refuse(res, 400, 'target outside the upstream');
-    const headers: http.OutgoingHttpHeaders = {};
+    const headers: http.OutgoingHttpHeaders = bridge ? {} : { ...this.o.auth.own };
     for (const [k, v] of Object.entries(req.headers)) if (!DROP.has(k) && v !== undefined) headers[k] = v;
     if (bridge) headers.authorization = `Bearer ${this.o.token()}`;
-    else {
-      Object.assign(headers, this.o.auth.headers);
-      if (this.o.auth.beta) {
-        const had = String(headers['anthropic-beta'] ?? '').split(',').map(s => s.trim()).filter(Boolean);
-        if (!had.includes(this.o.auth.beta)) had.push(this.o.auth.beta);
-        headers['anthropic-beta'] = had.join(',');
-      }
-    }
+    else Object.assign(headers, this.o.auth.headers);
     const metered = pathname === '/v1/messages' && method === 'POST' && this.o.meter;
     // Only encodings the meter can read.
     if (metered) headers['accept-encoding'] = 'gzip, deflate, br';
     const lib = target.protocol === 'https:' ? https : http;
     const up = lib.request(target, { method, headers, agent: lib === https ? httpsAgent : httpAgent }, r => {
       res.writeHead(r.statusCode ?? 502, r.headers);
-      // A boxed Claude Code reaches the model through this relay as a custom endpoint, so it never reports the
-      // provider's limit with its reset time (no `rate_limit_event`): the relay reads it from the refusal itself.
-      if (!bridge && r.statusCode === 429 && this.o.limited) this.o.limited(resetAt(r.headers, Date.now()));
       if (metered) tapUsage(r, String(r.headers['content-type'] ?? ''), String(r.headers['content-encoding'] ?? ''), this.o.meter!);
       r.pipe(res);
     });
@@ -151,25 +170,6 @@ export class Relay {
     res.on('close', () => up.destroy());
     req.pipe(up);
   }
-}
-
-/**
- * When a provider's 429 says its limit lifts (epoch ms), or undefined. Anthropic's subscription limits send
- * `anthropic-ratelimit-unified-reset` (epoch seconds); any HTTP server may send `retry-after` (seconds or an HTTP
- * date, RFC 9110 §10.2.3). The later of the two wins; a time in the past says nothing.
- */
-export function resetAt(h: http.IncomingHttpHeaders, now: number): number | undefined {
-  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.trim();
-  let at: number | undefined;
-  const unified = Number(one(h['anthropic-ratelimit-unified-reset']));
-  if (Number.isFinite(unified) && unified > 0) at = unified < 1e12 ? unified * 1000 : unified;
-  const retry = one(h['retry-after']);
-  if (retry) {
-    const s = Number(retry);
-    const t = Number.isFinite(s) ? now + s * 1000 : Date.parse(retry);
-    if (Number.isFinite(t) && (at === undefined || t > at)) at = t;
-  }
-  return at !== undefined && at > now ? at : undefined;
 }
 
 /** Reads `usage` from a Messages response as it passes: a JSON body, or the SSE stream's `message_start` and
@@ -189,6 +189,8 @@ export function tapUsage(r: NodeJS.ReadableStream, type: string, encoding: strin
     u.output = n('output_tokens') ?? u.output;
     u.cacheWrite = n('cache_creation_input_tokens') ?? u.cacheWrite;
     u.cacheRead = n('cache_read_input_tokens') ?? u.cacheRead;
+    const hour = (x.cache_creation as { ephemeral_1h_input_tokens?: number } | undefined)?.ephemeral_1h_input_tokens;
+    if (hour) u.cacheWrite1h = hour;
   };
   const sse = type.includes('text/event-stream');
   let buf = '';

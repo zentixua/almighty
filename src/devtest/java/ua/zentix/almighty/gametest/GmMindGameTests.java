@@ -349,7 +349,7 @@ public final class GmMindGameTests {
                     null, null, 0, 0, false, 60, null));
             GmGameTests.now(as(gm, mind, "mind.set", set));
             gm.minds().line(god, artem.getUUID(), "mt-set-artem", 0, null, "tell your helper to work for me", null, null);
-            check(items(gm, god, "line").size() == 1, "the owner's line is handed to the host");
+            check(items(gm, god, "line").stream().anyMatch(l -> l.get("text").getAsString().endsWith("work for me")), "the owner's line is handed to the host");
             check(refused(as(gm, mind, "mind.set", set), "a member's helper on the owner's words").status() == 403, "not on another's words");
         } finally {
             gm.roles().set(newbie.getUUID(), "mt-set-newbie", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");

@@ -1,6 +1,6 @@
 // A stand-in for Claude Code with no model: the Agent SDK's `Query` as far as the host uses it (streaming input, the
-// init message, a turn per batch of messages, results that echo the people's lines they read, background task sets,
-// interrupt, stopTask, crashes). The host's tests drive it by hand (test/host.test.ts); the release load gate
+// init message, a turn per batch of messages, what became of each message, whether the session works, background task
+// sets, interrupt, stopTask, crashes). The host's tests drive it by hand (test/host.test.ts); the release load gate
 // (`stub_claude`, tools/live/gate.py) runs every mind on it, each turn answering the people it read with one `say`.
 //
 // Our own code, not a library: the Agent SDK ships no test double for `query()`, and the gate needs the host's real
@@ -45,9 +45,8 @@ export class StubQuery {
   /** Read by the running turn (what started it, and people's lines folded in at a tool boundary). */
   turnRead: Seen[] = [];
   tasks: { task_id: string; description: string }[] = [];
-  /** Uuids an empty result already counted as delivered: a later result does not echo them (emptyResume). */
-  unechoed = new Set<string>();
   interrupts = 0;
+  turnsEnded = 0;
   stopped: string[] = [];
   /** Calls `backgroundTasks` moved to the background. */
   moved: string[] = [];
@@ -65,7 +64,8 @@ export class StubQuery {
 
   constructor(public options: Options, prompt: AsyncIterable<SDKUserMessage>, public ctl: StubClaude) {
     if (options.resume && lostSessions.has(options.resume)) {
-      queueMicrotask(() => this.fail('No conversation found with session ID'));
+      this.sessionId = options.resume;
+      queueMicrotask(() => this.zeroed('resume_target_not_found'));
       return;
     }
     this.sessionId = options.resume ?? randomUUID();
@@ -74,14 +74,16 @@ export class StubQuery {
       for await (const m of prompt) {
         const content = m.message.content;
         const s: Seen = { text: typeof content === 'string' ? content : JSON.stringify(content), uuid: m.uuid!, priority: m.priority, origin: m.origin };
-        if (!this.seen.length) this.emit({ type: 'system', subtype: 'init', session_id: this.sessionId, model: options.model, tools: [], mcp_servers: [], plugins: [] });
+        if (!this.seen.length) this.emit({ type: 'system', subtype: 'init', session_id: this.sessionId, model: options.model, tools: [], mcp_servers: [], plugins: [],
+          capabilities: this.ctl.frames ? ['msg_lifecycle_v1'] : [] });
         this.seen.push(s);
+        this.became(s, 'queued');
         if (!this.turn) { this.unread.push(s); this.startTurn(); }
         else if (s.priority === 'now' && this.compacting) {             // the `/compact` is cancelled
           this.unread.push(s);
           this.compactingNow(false);
-          this.emptyResume();
-          this.turnRead = [];
+          this.emptyResult();
+          for (const r of this.turnRead.splice(0)) this.became(r, 'cancelled');
           this.turn = false;
           this.startTurn();
         } else if (s.priority === 'now' && !this.movedForNow()) {        // the turn is cut off
@@ -89,12 +91,21 @@ export class StubQuery {
           this.finish('success', false, 'aborted_tools');
           this.lastStep = true;                                         // the line's own turn: a short answer in text
         } else if (s.priority === 'later' || this.lastStep) this.unread.push(s);   // waits for a new turn
-        else this.turnRead.push(s);                                      // read at a tool boundary
+        else { this.turnRead.push(s); this.became(s, 'started'); }       // read at a tool boundary
       }
     })();
   }
 
   private emit(m: any) { if (!this.closed) this.out.put(m); }
+  /** What became of a message (Claude Code's `command_lifecycle`). */
+  private became(s: Seen, state: 'queued' | 'started' | 'completed' | 'cancelled') {
+    if (this.ctl.frames) this.emit({ type: 'command_lifecycle', command_uuid: s.uuid, state, session_id: this.sessionId, uuid: randomUUID() });
+  }
+  private works(on: boolean) {
+    this.emit({ type: 'system', subtype: 'session_state_changed', state: on ? 'running' : 'idle', session_id: this.sessionId, uuid: randomUUID() });
+  }
+  /** Any other message of Claude Code. */
+  says(m: Record<string, unknown>) { this.emit({ session_id: this.sessionId, uuid: randomUUID(), ...m }); }
   private fail(msg: string) { this.out.put({ __error: msg }); this.out.end(); }
 
   private startTurn() {
@@ -105,6 +116,8 @@ export class StubQuery {
     const now = this.unread.filter(s => s.priority === 'now');
     this.turnRead = now.length ? now : this.unread;
     this.unread = now.length ? this.unread.filter(s => s.priority !== 'now') : [];
+    this.works(true);
+    for (const s of this.turnRead) this.became(s, 'started');
     if (!this.ctl.silent) this.emit({ type: 'assistant', session_id: this.sessionId, message: { content: [] }, parent_tool_use_id: null });
     if (this.ctl.manual) return;
     if (this.ctl.turn) { void this.play(no, this.ctl.turn); return; }
@@ -130,22 +143,24 @@ export class StubQuery {
     this.finish();
   }
 
-  /** End the running turn. Claude Code echoes the uuid of everything the turn read, declared scheduled runs included. */
+  /** End the running turn: its result, then what became of everything it read. */
   finish(subtype: 'success' | 'error_during_execution' = 'success', isError = subtype !== 'success', reason = 'completed') {
     if (!this.turn) return;
     const read = this.turnRead.splice(0);
+    this.turnsEnded++;
     this.turn = false;
     this.lastStep = false;
     this.running.clear();
     this.total += this.ctl.costPerTurn;
     savedTotals.set(this.sessionId, this.total);
-    const echoed = read.filter(s => !this.unechoed.has(s.uuid)).map(s => s.uuid).slice(0, 64);
     this.emit({
       type: 'result', subtype, session_id: this.sessionId, total_cost_usd: this.total, num_turns: 1, duration_ms: 1,
       is_error: isError, terminal_reason: reason, queued_turn_count: this.unread.length, result: isError ? 'API Error: 529 overloaded' : 'ok',
-      ...(echoed.length ? { user_message_uuids: echoed, user_message_uuid: echoed[echoed.length - 1] } : {}),
+      user_message_uuids: read.map(s => s.uuid),
     });
+    for (const s of read) this.became(s, isError || reason.startsWith('aborted') ? 'cancelled' : 'completed');
     this.startTurn();
+    if (!this.turn && !this.tasks.length) this.works(false);
   }
 
   /** A model request of the running turn with this much context (input, cache reads and writes), as Claude Code reports it. */
@@ -206,26 +221,26 @@ export class StubQuery {
     this.finish('success', true);
   }
 
-  /** Claude Code's empty success right after a resume: no turn ran, yet it echoes the uuids it was handed. */
-  emptyResume(opts: { consume?: boolean } = {}) {
-    const echoed = this.turnRead.map(s => s.uuid);
-    // consume: Claude Code counts them as delivered and the real turn's result does not echo them again.
-    if (opts.consume) this.unechoed = new Set([...this.unechoed, ...echoed]);
+  /** A success with no model turn: after a cancelled `/compact`, or right after a resume. */
+  emptyResult() {
     this.emit({ type: 'result', subtype: 'success', session_id: this.sessionId, total_cost_usd: this.total, num_turns: 0,
-      duration_ms: 28, is_error: false, queued_turn_count: 0, result: '',
-      ...(echoed.length ? { user_message_uuids: echoed, user_message_uuid: echoed[echoed.length - 1] } : {}) });
+      duration_ms: 28, is_error: false, queued_turn_count: 0, result: '' });
   }
 
   /** A zeroed result (a failed start), then the process exits. */
-  zeroed() {
+  zeroed(reason = 'config_file_invalid') {
     this.emit({ type: 'result', subtype: 'error_during_execution', session_id: this.sessionId, total_cost_usd: 0,
-      num_turns: 0, duration_ms: 0, is_error: true, startup_failure_reason: 'config_file_invalid', errors: ['bad'] });
+      num_turns: 0, duration_ms: 0, is_error: true, startup_failure_reason: reason, errors: ['bad'] });
     this.fail('startup failure');
   }
 
-  setTasks(tasks: { task_id: string; description: string }[]) {
+  setTasks(tasks: { task_id: string; description: string }[], how: 'completed' | 'stopped' = 'completed') {
+    const gone = this.tasks.filter(t => !tasks.some(n => n.task_id === t.task_id));
     this.tasks = tasks;
+    for (const t of gone) this.emit({ type: 'system', subtype: 'task_notification', session_id: this.sessionId, uuid: randomUUID(),
+      task_id: t.task_id, status: how, summary: t.description, output_file: '' });
     this.emit({ type: 'system', subtype: 'background_tasks_changed', session_id: this.sessionId, tasks });
+    if (gone.length && !tasks.length && !this.turn) this.works(false);
   }
 
   rateLimited(resetsAt?: number) {
@@ -251,7 +266,7 @@ export class StubQuery {
   async stopTask(id: string) {
     if (this.ctl.hangControl) return new Promise<never>(() => {});
     this.stopped.push(id);
-    this.setTasks(this.tasks.filter(t => t.task_id !== id));
+    this.setTasks(this.tasks.filter(t => t.task_id !== id), 'stopped');
   }
   close() { this.closed = true; this.out.end(); }
 
@@ -267,6 +282,8 @@ export class StubClaude {
   queries: StubQuery[] = [];
   /** Turns end only when the test says so (`finish()`). */
   manual = false;
+  /** Claude Code says what becomes of each message. */
+  frames = true;
   /** A turn shows nothing until its first tool call or result: the model thinks first. */
   silent = false;
   /** interrupt() and stopTask() never answer. */

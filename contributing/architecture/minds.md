@@ -62,9 +62,9 @@ records who asked; what those people may do is read live at each check, from the
   no person (an agent at its floor opened it): `Gate.Actor.FLOOR`.
 - Its current work holds requests side by side (`Mind.work`, `Gate.Request`: a delivery's authority, and whether it is a
   person's line, a note, or a rule's note), never merged. A delivery handed to the host while the mind is idle starts new work; while it is busy (a turn
-  runs, a background task lives, or one just ended: `host.report busy`) each handed delivery's request joins
+  runs or a background task lives: `host.report busy`) each handed delivery's request joins
   (`Minds.handed`). The host says idle only after its turns and tasks have ended (`Mind.busy` in the host,
-  `timing.settleMs` after a task ends); no clock ends work. A note nobody wrote (the server's) adds nobody: while
+  told after half a second of rest, and for every mind when the host starts); no clock ends work. A note nobody wrote (the server's) adds nobody: while
   nobody asks anything, the work is the owner's own turn.
 - A call that names nobody acts for the people who *spoke* to the mind in this work, for all of them at once when
   several did; when nobody spoke, for whoever's note started the work (`Gate.asking`). A note that arrives meanwhile
@@ -147,7 +147,7 @@ turn's last text) goes to the person as the mind's own `say` `for` them through 
 component cut at `MAX_REPLY`; with no reply, or one the gate refuses, the person reads `almighty.gm.unanswered`. A line
 never ends in silence, whatever path the model took (#618 live: a refusal written as text); `host.report {tasks,
 spend_usd, busy, egress?}` keeps the live tasks and adds spend to the mind, its root and the scope it was opened in (spend rolls up
-the scope tree); `busy` (a turn runs, a task lives or just ended; default: tasks are live) is the host's word on whether the
+the scope tree); `busy` (a turn runs or a task lives; default: tasks are live) is the host's word on whether the
 mind's work goes on (P1, Rights above); `egress: [{host, allowed, denied}]` (`MindMethods.egress`) is what the mind's box reached outside
 since the last report, written after the tasks and spend as one audit entry of the mind (`Audit.egress`: method
 `egress`, destinations summarised in `params`, `undoable: none`). It never sinks a report: at most 64 entries, a host

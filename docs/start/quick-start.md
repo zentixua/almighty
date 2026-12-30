@@ -67,7 +67,8 @@ own, with your rights as the most it may do. The server's reply says so: "\<you>
 > same command in the server console instead, then make yourself the owner with `/almighty owner add <your player
 > name>` in the console, once you have joined. An owner who is not verified still acts as a guest (the command says
 > so), unless a [login mod](../admin/permissions.md#login-mods) checks players: set `identity = "offline"` in
-> `config/almighty/policy.toml` (or `"proxy"` behind Velocity's modern forwarding), then type `/almighty reload`. Details: [Verified players](../admin/permissions.md#verified-players).
+> `config/almighty/policy.toml` (or `"proxy"` behind Velocity's modern forwarding), then type `/almighty reload`.
+> Details: [Verified players](../admin/permissions.md#verified-players).
 
 ## 5. Ask the first questions
 

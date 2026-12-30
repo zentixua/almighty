@@ -10,11 +10,11 @@ server owner.
 - Almighty contains no AI model and calls no AI service. The agent is an app you run yourself (Claude Code, Codex,
   the ChatGPT desktop app, a local model app or your own script), under your own account with its maker and that
   maker's terms. Usage is billed to you by the app's maker, not by Almighty.
-- Whatever the agent reads from the server goes to the model behind that app: for a cloud model, to its provider.
-  That can include the world, player names, UUIDs, positions, health and inventories, public chat, commands players
-  type (without their free text), and `/gm` messages. Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) never reach
-  the agent, though an agent with scripts (owner rights) can read anything the server holds. A local model keeps
-  everything on your machine.
+- Whatever the agent reads from the server goes to the model behind that app: for a cloud model, to its provider. That
+  can include the world, player names, UUIDs, positions, health and inventories, public chat, commands players type
+  (without their free text), and `/gm` messages. Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`)
+  never reach the agent, though an agent with scripts (owner rights) can read anything the server holds. A local model
+  keeps everything on your machine.
 - The server tells each player on their first join: "Almighty, an AI game master, plays on this server. It reads public
   chat and answers what is meant for it: /gm \<text>, its name in chat, your next lines for a few minutes after it talks
   to you, and all your chat while you are the only one online. The server's owners can see what it does."

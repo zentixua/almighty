@@ -68,9 +68,9 @@ it has your rights, …`.
 > На сервере с `online-mode=false` сервер никого не может проверить, поэтому в игре команда не сработает. Наберите ту
 > же команду в консоли сервера, а затем сделайте себя владельцем командой `/almighty owner add <имя вашего игрока>` в
 > консоли, когда хоть раз зайдёте в игру. Непроверенный владелец всё равно действует как гость (команда об этом
-> скажет), если игроков не проверяет [мод входа](../admin/permissions.md#моды-входа): задайте `identity = "offline"` в `config/almighty/policy.toml` (или `"proxy"` за Velocity с modern
-> forwarding), затем наберите `/almighty reload`. Подробнее: [Проверенные
-> игроки](../admin/permissions.md#проверенные-игроки).
+> скажет), если игроков не проверяет [мод входа](../admin/permissions.md#моды-входа): задайте `identity = "offline"` в
+> `config/almighty/policy.toml` (или `"proxy"` за Velocity с modern forwarding), затем наберите `/almighty reload`.
+> Подробнее: [Проверенные игроки](../admin/permissions.md#проверенные-игроки).
 
 ## 5. Задайте первые вопросы
 

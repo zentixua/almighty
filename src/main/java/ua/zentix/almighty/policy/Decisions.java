@@ -13,16 +13,16 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.feed.GmMessages;
 import ua.zentix.almighty.mind.Minds;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.rights.RightsCompiler;
+import ua.zentix.almighty.policy.rights.Usage;
 import ua.zentix.almighty.stream.Streams;
 import ua.zentix.almighty.stream.Words;
 
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
-import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -133,9 +133,6 @@ public final class Decisions {
         });
     }
 
-    /** The direct questions' limits are the owner's defaults ([defaults] direct_asks_per_admin, admin_ask_minutes). */
-    private final Map<UUID, Deque<Long>> directByAdmin = new HashMap<>();
-    private final Map<UUID, Deque<Long>> ownerAsksByDecider = new HashMap<>();
     private final Map<String, Set<UUID>> prompted = new LinkedHashMap<>();
 
     /** The admins a request was put to directly (tests, and the owners' notice). */
@@ -155,31 +152,21 @@ public final class Decisions {
 
     /** True when every admin online who may decide it got the question directly (server thread). */
     private boolean direct(Confirmations.Pending p) {
-        long now = System.currentTimeMillis();
+        // The owner's defaults ([defaults]): direct questions of any kind to one admin, and an owner's one-line asks per decider;
+        // the rest wait in the inbox.
+        List<Usage.Need> needs = new ArrayList<>(List.of(Usage.Need.one("direct", PolicyNumbers.live(PolicyNumbers.Key.DIRECT_ASKS_PER_ADMIN),
+                PolicyNumbers.live(PolicyNumbers.Key.ADMIN_ASK_MINUTES) * 60_000)));
+        if (p.ownerAsk) needs.add(Usage.Need.one("owner_ask", PolicyNumbers.live(PolicyNumbers.Key.OWNER_ASKS_PER_HOUR), RightsCompiler.HOUR));
         // One per requester (or agent) every 10 minutes holds already: Confirmations refuses a second admin ask (429).
         Set<UUID> told = new HashSet<>();
         boolean all = true;
         for (ServerPlayer player : Logins.players(server)) {
             UUID id = player.getUUID();
             if (id.equals(p.requester) || !mayDecide(id, p)) continue;
-            Deque<Long> recent = directByAdmin.computeIfAbsent(id, k -> new ArrayDeque<>());
-            while (!recent.isEmpty() && now - recent.peekFirst() >= PolicyNumbers.live(PolicyNumbers.Key.ADMIN_ASK_MINUTES) * 60_000) recent.pollFirst();
-            if (recent.size() >= PolicyNumbers.live(PolicyNumbers.Key.DIRECT_ASKS_PER_ADMIN)) {
+            if (confirmations.asked().charge(id.toString(), needs) != null) {
                 all = false;
                 continue;
             }
-            Deque<Long> hour = null;
-            if (p.ownerAsk) {
-                // An owner's one-line asks, at most owner_asks_per_hour per decider; the rest wait in the inbox.
-                hour = ownerAsksByDecider.computeIfAbsent(id, k -> new ArrayDeque<>());
-                while (!hour.isEmpty() && now - hour.peekFirst() >= 3_600_000) hour.pollFirst();
-                if (hour.size() >= PolicyNumbers.live(PolicyNumbers.Key.OWNER_ASKS_PER_HOUR)) {
-                    all = false;
-                    continue;
-                }
-                hour.addLast(now);
-            }
-            recent.addLast(now);
             told.add(id);
             // The grant buttons only for an owner (a right given to a whole role is the owner's to give).
             player.sendSystemMessage(Prompts.adminQuestion(p, GmMessages.language(player), Identity.bedrock(id),

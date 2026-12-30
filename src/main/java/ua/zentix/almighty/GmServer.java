@@ -453,7 +453,10 @@ public final class GmServer {
         receiptSender.tick();
         decisions.tick(tick);
         if (tick % 20 == 0) everySecond();
-        if (tick % 72_000 == 0) usage.prune();
+        if (tick % 72_000 == 0) {
+            usage.prune();
+            decisions.confirmations().asked().prune();
+        }
     }
 
     /** What follows files, settings, rights and end times: a second late is soon enough. */

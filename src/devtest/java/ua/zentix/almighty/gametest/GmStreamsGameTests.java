@@ -345,6 +345,12 @@ public final class GmStreamsGameTests {
             check(scoutFiles.equals(List.of("file/games/wp1-secret.md", "file/games/wp1-open.md")), "its reader sees both: " + scoutFiles);
             JsonObject page = gm.dispatch().invoke(SPY, "events", params(ask)).join().getAsJsonObject();
             check(page.get("next").getAsLong() == gm.streams().last(), "the cursor still passes what was hidden: " + page);
+            // Without a cursor: the latest events, the older ones counted; after 0 reads the log from its start.
+            JsonObject latest = gm.dispatch().invoke(GM, "events", params("{\"streams\": [\"file/*\"], \"limit\": 1}")).join().getAsJsonObject();
+            check(latest.getAsJsonArray("events").size() == 1 && latest.get("earlier").getAsInt() >= 1 && latest.get("next").getAsLong() == gm.streams().last()
+                    && latest.getAsJsonArray("events").get(0).getAsJsonObject().get("seq").getAsLong() > beforeFiles, "the latest: " + latest);
+            JsonObject first = gm.dispatch().invoke(GM, "events", params("{\"streams\": [\"file/*\"], \"after\": 0, \"limit\": 1}")).join().getAsJsonObject();
+            check(!first.has("earlier") && first.get("next").getAsLong() < latest.get("next").getAsLong(), "from the start: " + first);
         } finally {
             gm.policies().set(before);
             Nodes.refresh(server);

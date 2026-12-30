@@ -49,6 +49,8 @@ final class ApiStreams {
     }
 
     private static CompletableFuture<JsonElement> events(GmServer gm, Args a) throws RpcException {
+        // Without a cursor the caller asks what happened lately: the newest events, not the log's first ones.
+        boolean latest = !a.has("after");
         long after = a.longValue("after", 0, 0, Long.MAX_VALUE);
         int wait = a.integer("wait", 0, 0, Api.MAX_WAIT);
         int limit = a.integer("limit", 100, 1, 1000);
@@ -61,12 +63,17 @@ final class ApiStreams {
         Streams.Reader reader = reader(gm, a, moved);
         JsonObject page;
         try {
-            page = gm.streams().read(streams, after, limit, wait * 1000L, reader);
+            page = gm.streams().read(streams, after, latest ? Integer.MAX_VALUE : limit, wait * 1000L, reader);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw RpcException.unavailable("The bridge is stopping");
         }
         JsonArray events = page.getAsJsonArray("events");
+        if (latest) {
+            int earlier = Math.max(0, events.size() - limit);
+            page.addProperty("earlier", earlier);
+            events.asList().subList(0, earlier).clear();
+        }
         // A kept message shows the agent it belongs to now (lead's N6); kept_for names the agent it first went to.
         for (int i = 0; i < events.size(); i++) {
             JsonObject e = events.get(i).getAsJsonObject();

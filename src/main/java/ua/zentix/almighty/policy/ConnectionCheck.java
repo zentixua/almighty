@@ -77,11 +77,11 @@ public final class ConnectionCheck {
             problems.add("Preset public with scripts on (scripts.enabled): an owner-level agent can run code in the server. Fix: set"
                     + " scripts.enabled = false in " + ConfigFiles.SETTINGS_WHERE + " unless you need scripts.");
         }
-        if (!f.publicUrl().isBlank() && f.publicUrl().startsWith("http://") && !ua.zentix.almighty.mcp.signin.SignIn.loopback(host(f.publicUrl()))) {
+        if (!f.publicUrl().isBlank() && f.publicUrl().startsWith("http://") && !ua.zentix.almighty.bridge.Bridge.loopback(host(f.publicUrl()))) {
             problems.add("bridge.public_url is plain http: tokens cross the internet readable. Fix: an https address (a reverse proxy or"
                     + " tunnel with a certificate).");
         }
-        if (!f.tls() && f.plainAllowed() && !ua.zentix.almighty.mcp.signin.SignIn.loopback(f.bridgeHost())) {
+        if (!f.tls() && f.plainAllowed() && !ua.zentix.almighty.bridge.Bridge.loopback(f.bridgeHost())) {
             problems.add("The bridge listens on " + f.bridgeHost() + " without TLS (bridge.allow_plain_http_off_loopback). Fix: keep that"
                     + " address reachable only from this machine, or set bridge.tls_cert and bridge.tls_key.");
         }

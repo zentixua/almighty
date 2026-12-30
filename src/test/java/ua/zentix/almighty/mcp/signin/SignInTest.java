@@ -279,8 +279,8 @@ class SignInTest {
         assertEquals("claude-code", SignIn.agentName("Claude Code"));
         assertEquals("visual-studio-code", SignIn.agentName("Visual Studio Code"));
         assertEquals("agent", SignIn.agentName("☃"));
-        assertTrue(SignIn.loopback("127.0.0.1") && SignIn.loopback("[::1]") && SignIn.loopback("localhost"));
-        assertFalse(SignIn.loopback("127.evil.example") || SignIn.loopback("127.0.0.1.nip.io") || SignIn.loopback("127.0.0.999"));
+        assertTrue(ua.zentix.almighty.bridge.Bridge.loopback("127.0.0.1") && ua.zentix.almighty.bridge.Bridge.loopback("[::1]") && ua.zentix.almighty.bridge.Bridge.loopback("localhost"));
+        assertFalse(ua.zentix.almighty.bridge.Bridge.loopback("127.evil.example") || ua.zentix.almighty.bridge.Bridge.loopback("127.0.0.1.nip.io") || ua.zentix.almighty.bridge.Bridge.loopback("127.0.0.999"));
         assertEquals("Evil  name", SignIn.displayName("Evil\n\rname", null), "names reach logs and chat on one line");
         assertFalse(SignIn.agentName("x".repeat(80)).length() > 28);
         assertNotEquals(SignIn.s256("a"), SignIn.s256("b"));

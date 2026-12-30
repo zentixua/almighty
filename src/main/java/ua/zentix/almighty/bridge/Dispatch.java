@@ -259,7 +259,6 @@ public final class Dispatch {
         }
         return out;
     }
-    private static final com.google.gson.Gson GSON = new com.google.gson.GsonBuilder().disableHtmlEscaping().create();
 
     /** JSON text of {@code e}, stopping after {@code max} characters: a 16 MB build costs no more than 4 KB here. */
     public static String clipped(JsonElement e, int max) {
@@ -290,7 +289,7 @@ public final class Dispatch {
             }
         };
         try {
-            GSON.toJson(e, bounded);
+            Bridge.GSON.toJson(e, bounded);
             return out.toString();
         } catch (Full | com.google.gson.JsonIOException full) {
             return out + "…";

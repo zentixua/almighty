@@ -277,7 +277,9 @@ public final class Profiles {
         private final Path serverToml;
         private final Path worldToml;
         private Object seen;
-        private Map<String, Profile> data = Map.of();
+        private DataFiles.Watch watch = new DataFiles.Watch(EXT);
+        /** What is wrong with the profiles as last read. */
+        private List<String> broken = List.of();
         private long readAt = Long.MIN_VALUE;
         private volatile Map<String, Profile> all = Map.of();
         private volatile Profile active = LOCKED;
@@ -344,15 +346,19 @@ public final class Profiles {
 
         /** Re-reads what changed; server thread (the resource manager is replaced by {@code /reload} there). */
         public synchronized void refresh(ResourceManager resources, long now) {
-            List<String> errs = new ArrayList<>();
-            boolean reloaded = resources != seen;
-            if (reloaded) {
-                data = fromData(resources, errs);
-                seen = resources;
-            }
-            if (!reloaded && readAt != Long.MIN_VALUE && now >= readAt && now - readAt < REREAD_MS) return;
+            if (resources == seen && readAt != Long.MIN_VALUE && now >= readAt && now - readAt < REREAD_MS) return;
+            // A clock that went back: the watch would wait until it is where it was.
+            if (now < readAt) watch = new DataFiles.Watch(EXT);
+            seen = resources;
             readAt = now;
-            Map<String, Profile> merged = withOwnerCopies(data, ownerDir, errs);
+            // Parsed only when a file changed: a new object of the active profile makes the whole rights table anew.
+            watch.ifChanged(resources, ownerDir, now, () -> {
+                List<String> bad = new ArrayList<>();
+                all = Map.copyOf(withOwnerCopies(fromData(resources, bad), ownerDir, bad));
+                broken = bad;
+                return all;
+            });
+            List<String> errs = new ArrayList<>(broken);
             String name;
             try {
                 name = read().profile();
@@ -361,12 +367,11 @@ public final class Profiles {
                 errs.add(e.getMessage() + ": only the owner acts until world.toml reads");
                 name = null;
             }
-            Profile p = name == null ? LOCKED : merged.get(name);
+            Profile p = name == null ? LOCKED : all.get(name);
             if (p == null) {
                 errs.add("world.toml names profile " + name + ", which no pack or config provides: only the owner acts until it names one");
                 p = LOCKED;
             }
-            all = Map.copyOf(merged);
             active = p;
             errors = List.copyOf(errs);
         }
@@ -378,6 +383,7 @@ public final class Profiles {
         /** Read the files again at the next refresh (a write just changed world.toml). */
         public synchronized void reread() {
             readAt = Long.MIN_VALUE;
+            watch = new DataFiles.Watch(EXT);
         }
 
         /** What holds in this world now (profile, setup state, LAN question); a broken file reads as locked, done. */

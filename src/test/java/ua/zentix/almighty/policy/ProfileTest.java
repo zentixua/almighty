@@ -23,6 +23,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -145,6 +146,20 @@ class ProfileTest {
             loaded.refresh(rm, Profiles.Loaded.REREAD_MS + 1);
             assertEquals("rp", loaded.active().name());
             assertEquals("Mine", loaded.active().description());
+            // Nothing changed: the same object, or the rights table would be made anew at every look.
+            Profiles.Loaded kept = new Profiles.Loaded(owner, server, world);
+            kept.refresh(rm, 10_000);
+            Profiles.Profile same = kept.active();
+            kept.refresh(rm, 20_000);
+            assertSame(same, kept.active());
+            assertTrue(kept.errors().stream().anyMatch(s -> s.contains("broken")), "a broken copy is still told of: " + kept.errors());
+            Files.writeString(owner.resolve("rp.toml"), template("rp").replaceFirst("description = \"[^\"]*\"", "description = \"Edited\""));
+            kept.refresh(rm, 30_000);
+            assertEquals("Edited", kept.active().description(), "a hand edit is read");
+            kept.refresh(rm, 1_000);
+            Files.writeString(owner.resolve("rp.toml"), template("rp").replaceFirst("description = \"[^\"]*\"", "description = \"Mine\""));
+            kept.refresh(rm, 7_000);
+            assertEquals("Mine", kept.active().description(), "also after the clock went back");
             Files.writeString(world, "profile = \"nope\"\n");
             loaded.refresh(rm, 3 * Profiles.Loaded.REREAD_MS);
             assertEquals("locked", loaded.active().name(), "an unknown choice locks to the owner");

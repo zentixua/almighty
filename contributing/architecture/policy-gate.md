@@ -15,8 +15,8 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   (`Nodes.left`), asked again in the background and cached 30 s (`policy/OfflineAnswers`; a policy or role change makes it stale,
   a known "no" holds until the new answer, unknown → ladder without their op level), never waited for on any thread; default resolver = role
   ladder `Role`: policy owners (verified) → owner, op level ≥ 3 → admin, 2 → builder, verified → member on friends
-  and guest otherwise, unverified → guest whatever a plugin says). `Gate` (a `Dispatch` check after the deny list
-  and pause): every method maps to a node (`Methods`, one row per method with its pool and kind, parameters refine it: `see` a player, `rule.add` with
+  and guest otherwise, unverified → guest whatever a plugin says). `Gate` (the last of the `Dispatch` checks,
+  `CallChecks`: call rate, deny list, pause, a stopped scope's fence, gate): every method maps to a node (`Methods`, one row per method with its pool and kind, parameters refine it: `see` a player, `rule.add` with
   script, creative bots, payloads, `file` writes); none → refused. Rights: no `for` → the agent's trust floor
   (private: = ceiling; friends: member; public: guest; or `floor`; the owner's kinds `world.rules`, `server.admin`,
   `code` never run unasked at a floor the preset gave, `EffectDecisions.ownersLine` for command calls and
@@ -97,7 +97,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   out only without clicks: Bedrock, the console); the exact call on hover and behind `show`; the requester's question
   ends with "You can undo it." for a `build` or a command whose every effect is `blocks` (no `destroy`, no `execute
   store`; set by `EffectDecisions.confirmFirst`), nothing otherwise (`Confirmations.undo`; E3.8 makes it data per kind); on 26.x also a vanilla confirmation dialog with the same
-  buttons and the exact call, `Mc.confirmDialog`, except for Bedrock players). A call of any length is asked for: past
+  buttons and the exact call, `Dialogs.confirm`, except for Bedrock players). A call of any length is asked for: past
   `MAX_SHOWN` (1,000) characters every form shows its first page and names the command for the next (`Pending.page`,
   `/almighty show <nonce> <page>`), so nothing the decider would want to know may stand only in the rest: the facts name
   what is out of the ordinary wherever it stands (`Effect.Unusual`: blocks that burn, flow, explode, are never built for

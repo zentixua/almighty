@@ -50,7 +50,6 @@ import ua.zentix.almighty.platform.Uuids;
 import ua.zentix.almighty.policy.DenyList;
 import ua.zentix.almighty.world.Observe;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.BitSet;
@@ -248,7 +247,7 @@ final class Steps {
         Entity find(ServerPlayer p) {
             Entity target = null;
             UUID id = Uuids.parse(entity);
-            ServerPlayer player = id == null ? Mc.playerByName(Mc.server(p), entity) : Mc.server(p).getPlayerList().getPlayer(id);
+            ServerPlayer player = id == null ? ua.zentix.almighty.policy.Logins.byName(Mc.server(p), entity) : Mc.server(p).getPlayerList().getPlayer(id);
             if (player != null && player.level() != p.level()) throw new Failed(entity + " is in another dimension");
             if (player != null) target = player;
             else if (id == null) throw new Failed("no player \"" + entity + "\" is online");

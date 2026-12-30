@@ -126,11 +126,10 @@ final class Values {
         return new BoxPart.Handle(ref);
     }
 
-    /** The account's token and a password typed into a command never leave, whatever text they stand in. */
+    /** The account's token never leaves, whatever text it stands in. */
     String hide(String s) {
         if (s == null) return null;
         for (String secret : secrets) if (s.contains(secret)) return HIDDEN;
-        for (String typed : Typed.words()) if (s.contains(typed)) return HIDDEN;
         String shown = s.length() > MAX_TEXT ? s.substring(0, MAX_TEXT) : s;
         if (shown.contains("PRIVATE KEY") || shown.contains("private exponent")) return HIDDEN;
         return shown.contains("eyJ") ? TOKEN.matcher(shown).replaceAll(HIDDEN) : shown;
@@ -139,10 +138,7 @@ final class Values {
     // ---- from the program ----
 
     static Object thing(Object handle) {
-        if (handle instanceof Ref r) {
-            Typed.check(r.of);
-            return r.of;
-        }
+        if (handle instanceof Ref r) return r.of;
         throw new IllegalArgumentException("not an object of the game");
     }
 
@@ -152,7 +148,6 @@ final class Values {
             case null -> as.isPrimitive() ? NO : null;
             case Ref(Static(Class<?> c)) -> as.isInstance(c) ? c : NO;
             case Ref(Object o) -> {
-                Typed.check(o);
                 // A place is nothing a program may give, not even the game's own: it could be written to later.
                 if (o instanceof File || o instanceof Path || o instanceof URI || o instanceof URL || o instanceof InetAddress || o instanceof SocketAddress) {
                     throw new SecurityException("a file or an address: " + o.getClass().getSimpleName());
@@ -298,7 +293,6 @@ final class Values {
         Class<?> returns = m.getReturnType();
         // A program that has ended, and one the game asks from another of its threads, has nothing to say.
         if (closed || f == null || !clientThread.getAsBoolean()) return nothing(returns);
-        if (Typed.tells(m, args) && Typed.now()) return nothing(returns);
         Object[] given = new Object[args == null ? 0 : args.length];
         for (int i = 0; i < given.length; i++) given[i] = out(args[i]);
         Object answer = Guard.free(() -> f.call(given));

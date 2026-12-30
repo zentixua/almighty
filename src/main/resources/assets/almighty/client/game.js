@@ -151,7 +151,7 @@ game.press = (key, down) => {                               // 'key.inventory' i
 game.words = () => new Promise((yes, no) => {
   call('words', true);
   let tries = 0;
-  const look = () => { let w; try { w = call('words', false); } catch (e) { return no(e); } if (w) yes(w.map(([text, x, y, width]) => ({ text, x, y, width }))); else if (!screen()) yes([]); else if (++tries > 100) no(new Error('the screen draws nothing')); else setTimeout(look, 50); };
+  const look = () => { const w = call('words', false); if (w) yes(w.map(([text, x, y, width]) => ({ text, x, y, width }))); else if (!screen()) yes([]); else if (++tries > 100) no(new Error('the screen draws nothing')); else setTimeout(look, 50); };
   setTimeout(look, 50); });
 
 Object.defineProperties(game, { mc: { get: MC }, screen: { get: screen } });

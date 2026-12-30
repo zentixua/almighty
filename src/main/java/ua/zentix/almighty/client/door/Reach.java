@@ -73,7 +73,6 @@ final class Reach {
     }
 
     static Class<?> check(Class<?> c) {
-        if (Typed.closed(c)) throw Typed.refusal();
         if (!open(c)) throw new SecurityException(c.getName() + " is not the game's, or is closed to programs");
         return c;
     }
@@ -87,7 +86,7 @@ final class Reach {
         }
         String name = c.getName(), internal = Type.getInternalName(c);
         if (name.startsWith("java") || c.getModule() == Object.class.getModule()) return PLAIN.matcher(name).matches();
-        if (c.isHidden() || SHUT.matcher(name).matches() || Typed.closed(c)) return false; // a hidden class is reached through what it implements
+        if (c.isHidden() || SHUT.matcher(name).matches()) return false; // a hidden class is reached through what it implements
         if (Exits.library.test(internal)) return Exits.inert(internal);
         return Rewriter.seen(internal) && !Addresses.raw(internal);
     }
@@ -95,7 +94,7 @@ final class Reach {
     /** The door's rule for one member. */
     static boolean open(Member m) {
         Class<?> c = m.getDeclaringClass();
-        if (!open(c) || Typed.closed(m)) return false;
+        if (!open(c)) return false;
         String internal = Type.getInternalName(c);
         return switch (m) {
             case Field f -> !SECRET.contains(c.getName() + "." + f.getName());

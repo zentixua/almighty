@@ -67,7 +67,6 @@ public final class GamePart implements BoxPart {
     public Object call(String op, List<Object> args) {
         if (door == null) throw new IllegalStateException(SHUT);
         if (op.equals("keycode")) return keycode(((Number) args.getFirst()).intValue());
-        if (op.equals("words")) Typed.check(ClientMc.screen(Minecraft.getInstance()));
         if (!op.equals("words")) return door.call(op, args);
         if (!(boolean) args.getFirst()) return DrawnText.taken();
         DrawnText.ask();

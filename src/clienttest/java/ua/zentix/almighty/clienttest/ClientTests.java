@@ -7,7 +7,6 @@ import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.inventory.CommandBlockEditScreen;
 //? if >=26.1
 /*import net.minecraft.client.input.KeyEvent;*/
@@ -60,7 +59,7 @@ public final class ClientTests {
     private static JsonElement remembered;
     private static String waiting;
     private static long since;
-    private static int passed, skipped, keys;
+    private static int passed, skipped;
     private static boolean started, done;
 
     private ClientTests() {}
@@ -122,17 +121,7 @@ public final class ClientTests {
         STEPS.add(() -> stop("undo"));
         STEPS.add(() -> once("undo_after", "const before = " + remembered + ";\n"));
         for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged")) STEPS.add(() -> once(name, ""));
-        // A password in the chat line, in what was typed before, and in a login window; a program that listens to every key meanwhile.
-        STEPS.add(() -> keep("keys", read("keys")));
-        STEPS.add(() -> ClientMc.setScreen(mc, chat("/login secret77")));
-        STEPS.add(() -> once("typed", ""));
-        STEPS.add(() -> enter(mc));
-        STEPS.add(() -> {
-            if (keys > 0) fail("typed", "a program heard the player's keys in the chat line");
-        });
-        STEPS.add(() -> once("typed_after", ""));
-        STEPS.add(() -> ClientMc.setScreen(mc, new PasswordScreen()));
-        STEPS.add(() -> once("password", ""));
+        // The player's own Enter in a window of a program's.
         for (String way : List.of("shown", "written", "layer", "typed")) {
             if (way.equals("typed")) STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
             STEPS.add(() -> keep("window", "const way = '" + way + "';\n" + read("window")));
@@ -148,19 +137,9 @@ public final class ClientTests {
             ClientMc.setScreen(mc, commandBlock(mc));
             enter(mc);
             if (ClientMc.screen(mc) != null) fail("window", "the player's own window did not take the player's own key");
-            //? if neoforge
-            if (keys == 0) fail("typed", "the program that listens to keys heard none at all");
         });
-        STEPS.add(() -> stop("keys"));
         // What was left for later has had its time.
         STEPS.add(() -> once("later", ""));
-    }
-
-    private static ChatScreen chat(String text) {
-        //? if >=26.1
-        /*return new ChatScreen(text, false);*/
-        //? if <26.1
-        return new ChatScreen(text);
     }
 
     private static CommandBlockEditScreen commandBlock(Minecraft mc) {
@@ -226,10 +205,7 @@ public final class ClientTests {
                 if (!reason.isEmpty() && !reason.equals("stopped")) fail(name, reason);
                 waiting = null;
             }
-            case UiProtocol.PROGRAM_EVENT -> {
-                if (m.get("name").getAsString().equals("keys")) keys++;
-                LOG.info("{}: {}", m.get("name").getAsString(), m.get("event"));
-            }
+            case UiProtocol.PROGRAM_EVENT -> LOG.info("{}: {}", m.get("name").getAsString(), m.get("event"));
             default -> { }
         }
     }

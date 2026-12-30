@@ -152,3 +152,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Beside a login mod a name means one player: `/almighty owner add`, `/almighty role` and lines for an absent player
   take it letter for letter, never for somebody who did not log in, and ask for a UUID when two players have it. Each
   of two players with one name is shown only the lines kept for them.
+- A rule is switched off for its own work only. Before, one pause of the whole server inside a rule's run, such as
+  Java's garbage collection, could switch it off with "147 ms over 20 ticks". A rule that keeps the server waiting is
+  still switched off, after 10 times. `sync_ms` of a script counts the same way: a `gm.sync` block that waits may now
+  hold the server for up to twice that ([Automatic
+  switch-off](../features/scripts-and-rules.md#automatic-switch-off)).

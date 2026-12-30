@@ -45,7 +45,9 @@ final class Rule {
 
     long lastRun = Long.MIN_VALUE;
     /** Counting-window starts (tick number; one window before zero until the first) and error stream reporting. */
-    long timeTick = -Rules.WINDOW, timeNanos, emitTick = -Rules.WINDOW, lastErrorTick = -Rules.WINDOW;
+    long emitTick = -Rules.WINDOW, lastErrorTick = -Rules.WINDOW;
+    /** Its {@code budget_ms} (an adoption keeps it). */
+    private final TimeBudget time;
     /** An owner's file past its budget is told at most once per this many ticks (a minute). */
     static final long SLOW_EVERY = 1200;
     private long slowTick = -SLOW_EVERY;
@@ -62,6 +64,7 @@ final class Rule {
         this.rules = rules;
         this.id = id;
         this.spec = spec;
+        this.time = new TimeBudget(spec.budgetMs());
         this.api = new ScriptApi(rules.server, true, this::emit, this::rests);
     }
 
@@ -116,9 +119,9 @@ final class Rule {
             ranOut("expired (made for " + creator.describe() + "; ttl_hours)");
             return Fired.SKIPPED;
         }
-        window(tick);
+        time.window(tick);
         // Everything from here counts toward the budget, a non-matching condition too.
-        long start = System.nanoTime();
+        TimeBudget.Start start = TimeBudget.Start.now();
         // Bound to its creator (plan 4.12): the creator's rights, asked again at most once a second.
         if (!ownerMade()) {
             if (!mayStill(tick)) return Fired.SKIPPED;
@@ -135,9 +138,9 @@ final class Rule {
         if (!spec.decl().when().isEmpty()) {
             if (f == null) f = Json.fields(event);
             if (!Declarative.matches(spec.decl().when(), f)) {
-                if (warm) timeNanos += System.nanoTime() - start;
+                if (warm) time.charge(start, false);
                 warm = true;
-                overBudget();
+                overBudget(tick);
                 return Fired.SKIPPED;
             }
         }
@@ -153,7 +156,7 @@ final class Rule {
         else if (ok && heldFor != null) unhold();
         Fired out = later ? new Fired(true, true, false, null, null, null, null) : fired(ok);
         if (off != null) return out;
-        if (!overBudget() && spec.limit() > 0 && fired >= spec.limit()) ranOut("limit = " + spec.limit() + " reached");
+        if (!overBudget(tick) && spec.limit() > 0 && fired >= spec.limit()) ranOut("limit = " + spec.limit() + " reached");
         return out;
     }
 
@@ -191,13 +194,6 @@ final class Rule {
         return a.kind().equals("cancel") || event != null && a.kind().equals("script");
     }
 
-    /** Starts a new window of the time budget when the last is over. */
-    private void window(long tick) {
-        if (tick - timeTick < Rules.WINDOW) return;
-        timeTick = tick;
-        timeNanos = 0;
-    }
-
     /** What this fire has to know before its commands are decided ({@link Guard#waits}); null: nothing. */
     private CompletableFuture<?> waits(JsonObject fields) {
         if (!spec.decl().commands()) return null;
@@ -212,7 +208,7 @@ final class Rule {
     }
 
     /** {@code part} of the fire's actions, recorded into the rule's journal change and timed from {@code start}. */
-    private boolean run(Object event, JsonObject args, Rules.Line line, long tick, Part part, long start) {
+    private boolean run(Object event, JsonObject args, Rules.Line line, long tick, Part part, TimeBudget.Start start) {
         running = true;
         delivery = deliveredTo = nobody = failure = null;
         try {
@@ -220,9 +216,8 @@ final class Rule {
             return rules.guard.recorded(spec.creator(), label(), () -> act(event, args, line, tick, part));
         } finally {
             running = false;
-            long used = System.nanoTime() - start;
-            if (warm) timeNanos += used;
-            if (spec.creator().scope() != null) rules.spent.accept(spec.creator().scope(), used);
+            if (warm) time.charge(start, true);
+            if (spec.creator().scope() != null) rules.spent.accept(spec.creator().scope(), start.held());
         }
     }
 
@@ -231,8 +226,9 @@ final class Rule {
      * what it waited for failed ({@code e}). Then the act it stopped is only stopped.
      */
     private void goOn(Object event, JsonObject args, Rules.Line line, Throwable e, Consumer<Fired> late) {
-        long start = System.nanoTime(), tick = rules.server.getTickCount();
-        window(tick);
+        TimeBudget.Start start = TimeBudget.Start.now();
+        long tick = rules.server.getTickCount();
+        time.window(tick);
         String rests = rests();
         boolean ok = false;
         if (rests == null && e == null) {
@@ -246,7 +242,7 @@ final class Rule {
             if (rests == null || ranOut) error(failure, 0, false, tick);
         }
         Fired out = fired(ok);
-        if (off == null && rules.has(id)) overBudget();
+        if (off == null && rules.has(id)) overBudget(tick);
         if (late != null) late.accept(out);
     }
 
@@ -310,13 +306,12 @@ final class Rule {
      * file stays on and is told once a minute ({@code system} {@code rule.slow}, the log). A file with a script is code
      * that can hold the tick: it turns off as any rule does.
      */
-    private boolean overBudget() {
-        if (timeNanos <= spec.budgetMs() * 1e6 * Rules.WINDOW) return false;
+    private boolean overBudget(long tick) {
+        String reason = time.over(tick);
+        if (reason == null) return false;
         if (spec.file() != null && !spec.scripts()) {
-            if (timeTick - slowTick >= SLOW_EVERY) {
-                slowTick = timeTick;
-                String reason = String.format(Locale.ROOT, "%.1f ms over %d ticks with a budget of %.1f ms per tick (budget_ms)",
-                        timeNanos / 1e6, Rules.WINDOW, spec.budgetMs());
+            if (tick - slowTick >= SLOW_EVERY) {
+                slowTick = tick;
                 LOG.warn("GM rule {} (the owner's file {}) is slow: {}; it stays on (edit or remove the file to change it)", label(), spec.file(), reason);
                 JsonObject d = who();
                 d.addProperty("reason", reason + "; it stays on: edit or remove " + spec.file() + " to change it");
@@ -325,7 +320,7 @@ final class Rule {
             }
             return false;
         }
-        turnOff(String.format(Locale.ROOT, "%.1f ms over %d ticks with a budget of %.1f ms per tick (budget_ms)", timeNanos / 1e6, Rules.WINDOW, spec.budgetMs()));
+        turnOff(reason);
         return true;
     }
 
@@ -530,20 +525,21 @@ final class Rule {
         }
         if (!r.ok()) {
             failure = r.message();
-            error(r.message(), r.line(), r.timedOut(), tick);
+            error(r.message(), r.line(), r.computedTooLong(), tick);
         }
         return r.ok();
     }
 
-    private void error(String message, int line, boolean timedOut, long tick) {
+    private void error(String message, int line, boolean computedTooLong, long tick) {
         errors++;
         errorsInRow++;
         if (errorsInRow >= Rules.ERRORS_OFF) {
             turnOff(Rules.ERRORS_OFF + " errors in a row, last: " + message + (line > 0 ? " (line " + line + ")" : ""));
             return;
         }
-        // The first run may spend its deadline linking Groovy calls: its abort is an error; the second disables the rule.
-        if (timedOut && warm) {
+        // The first run may spend its deadline linking Groovy calls: its abort is an error; the second disables the rule. One
+        // that waited, or that pauses held up, past its deadline is an error too: again and again turns the rule off.
+        if (computedTooLong && warm) {
             turnOff(message + " (budget_ms)");
             return;
         }

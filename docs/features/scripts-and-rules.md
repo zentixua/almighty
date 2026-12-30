@@ -80,15 +80,18 @@ plugin denies them can be read only while they are online; their other work wait
 
 A rule turns itself off, stays in the list as off, and the game master hears why, when it:
 
-- takes longer on average than its time budget per tick over 20 ticks (5 ms by default, at most 2.5 ms for a rule made
-  below the owner);
-- has a script run stopped for taking over 20 times its budget (at least 50 ms, at most 10 s), except on its very first
-  run;
+- computes longer on average than its time budget per tick over 20 ticks (5 ms by default, at most 2.5 ms for a rule
+  made below the owner);
+- has a script run stopped for computing over 20 times its budget (at least 50 ms, at most 10 s), except on its very
+  first run;
+- keeps the server waiting past that budget 10 times, without 10 seconds of normal runs in between;
 - fails 10 times in a row;
 - emits more than 200 events from its script in 20 ticks.
 
-The bots it was driving stop at once, so no key stays held. The owner's own rule files without a script stay on past the
-time budget and only report that they are slow.
+Only its own work counts: a pause of the whole server now and then, such as Java's garbage collection, does not switch
+a rule off. A machine that is short of processor time all the while still can. The bots it was driving stop at once,
+so no key stays held. The owner's own rule files without a script stay on past the time budget and only report that
+they are slow.
 
 ## Who may use it
 

@@ -634,6 +634,66 @@ public final class GmRuleGameTests {
     }
 
     /**
+     * A pause of the whole JVM inside a fire is not the rule's: longer than the rule's budget of the whole window and its
+     * deadline of one run, it neither turns the rule off nor is its error. A collection the script asks for stands in for
+     * one that comes by itself: every thread stands and this one uses no CPU.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_jvm_pause", timeoutTicks = 200)
+    public static void aPauseOfTheJvmIsNotTheRules(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        // The first run links Groovy's calls and is not timed: the third pauses.
+        callOwner(gm, "rule.add", "{\"on\":\"tick:1\",\"name\":\"jvm-pause\",\"persist\":false,\"budget_ms\":2.5,"
+                + "\"script\":\"state.pauseRuns = (state.pauseRuns ?: 0) + 1; long t = System.nanoTime();"
+                + " while (state.pauseRuns == 3 && System.nanoTime() - t < 60_000_000L) System.gc(); if (state.pauseRuns == 3) state.pauseMs = (System.nanoTime() - t) / 1e6\"}");
+        Runnable cleanup = () -> {
+            remove(gm, "jvm-pause");
+            gm.state().remove("pauseRuns");
+            gm.state().remove("pauseMs");
+        };
+        h.runAtTickTime(195, cleanup);
+        h.startSequence()
+                .thenWaitUntil(() -> check(gm.state().get("pauseRuns") instanceof Integer n && n >= 40 || "off".equals(state(gm, "jvm-pause")), "still running"))
+                .thenExecute(() -> {
+                    try {
+                        java.util.List<JsonObject> said = gm.streams().stream("system", after).stream().filter(o -> o.toString().contains("jvm-pause")
+                                && o.get("type").getAsString().matches("rule\\.(off|error|slow)")).toList();
+                        check("on".equals(state(gm, "jvm-pause")) && said.isEmpty(), "charged with a pause of "
+                                + gm.state().get("pauseMs") + " ms: " + said);
+                    } finally {
+                        cleanup.run();
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /** A rule that waits holds the tick without computing: it turns off too, with a reason that says so. */
+    @GameTest(template = "floor", batch = "gm_rules_waits", timeoutTicks = 200)
+    public static void aRuleThatWaitsEachTimeTurnsOff(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        callOwner(gm, "rule.add", "{\"on\":\"tick:1\",\"name\":\"waits\",\"persist\":false,\"budget_ms\":0.5,"
+                + "\"script\":\"java.util.concurrent.locks.LockSupport.parkNanos(15_000_000L)\"}");
+        h.runAtTickTime(195, () -> remove(gm, "waits"));
+        h.startSequence()
+                .thenWaitUntil(() -> check("off".equals(state(gm, "waits")), "still on: " + state(gm, "waits")))
+                .thenExecute(() -> {
+                    remove(gm, "waits");
+                    check(gm.streams().stream("system", after).stream().anyMatch(o -> o.get("type").getAsString().equals("rule.off")
+                            && o.toString().contains("waits") && o.toString().contains("without computing")), "rule.off says why");
+                })
+                .thenSucceed();
+    }
+
+    private static void remove(GmServer gm, String name) {
+        try {
+            call(gm, "rule.remove", "{\"name\":\"" + name + "\"}");
+        } catch (Exception ignored) {
+            // Gone already.
+        }
+    }
+
+    /**
      * An owner's declarative rule file past its budget stays on and is told on system as rule.slow: the default route
      * is one, and a burst of lines must not switch routing off for everyone (found on CI: a flood test turned the default
      * route off). A scripted owner file still turns off (the owner's code can hold the tick; aRulePastItsBudgetTurnsOff).

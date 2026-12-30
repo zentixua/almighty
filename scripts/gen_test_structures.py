@@ -2,7 +2,7 @@
 """GameTest template: a flat platform with a stone floor (structure .nbt, MC 1.21.1).
 GameTest places the template one block above its reference point: template layer y = 0 is y = 1 in test coordinates.
 
-  python3 scripts/gen_test_structures.py   -> src/devtest/resources/data/almighty/structure/floor.nbt
+  python3 scripts/gen_test_structures.py   -> src/devtest/resources/data/almighty/structure/floor.nbt, field.nbt
 """
 import gzip
 import os
@@ -68,5 +68,7 @@ def write(name, data):
     print(path, os.path.getsize(path))
 
 
-# 64×64 platform with a stone floor: building, undo, map and side views.
-write("floor", structure(64, 12, 64, ["minecraft:stone"]))
+# Most tests touch a few blocks: a small platform, since the game clears every block over it, one by one, before each test.
+write("floor", structure(16, 12, 16, ["minecraft:stone"]))
+# The wide one: walks, flights, large builds, map views.
+write("field", structure(64, 12, 64, ["minecraft:stone"]))

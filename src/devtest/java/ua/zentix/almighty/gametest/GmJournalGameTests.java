@@ -493,8 +493,8 @@ public final class GmJournalGameTests {
 
     /**
      * #587, review of #600: an undo that takes a GM build away runs bottom up too, so the floor goes before what stands
-     * on it. A torch, a rail and a door the same change placed on that floor pop off before their own turn and drop
-     * nothing: their own write ends them as air anyway, so an item there would come from nothing.
+     * on it. A torch, a rail and a door the same change placed on that floor stand until their own turn (#817) and drop
+     * nothing: their own write ends them as air, so an item there would come from nothing.
      */
     @GameTest(template = "floor", batch = "gm_journal_pop_off_removal", timeoutTicks = 300)
     public static void undoingAFloorWithThingsOnItDropsNothing(GameTestHelper h) throws Exception {
@@ -526,6 +526,39 @@ public final class GmJournalGameTests {
             java.util.List<String> dropped = h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).stream()
                     .map(i -> i.getItem().toString()).toList();
             check(dropped.isEmpty(), "no item from nothing: " + dropped);
+        });
+    }
+
+    /**
+     * #817: one change that cleared a player's door and lantern and put others there wrote each place twice. Taking it
+     * back passes through the air in between, which must break nothing that is already back.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_twice", timeoutTicks = 300)
+    public static void whatAChangeClearedAndPlacedAgainComesBackWhole(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos door = h.absolutePos(new BlockPos(3, 2, 3)), lantern = h.absolutePos(new BlockPos(6, 3, 3)), ceiling = lantern.above();
+        var lower = Blocks.OAK_DOOR.defaultBlockState();
+        var upper = lower.setValue(net.minecraft.world.level.block.DoorBlock.HALF, net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER);
+        var hanging = Blocks.LANTERN.defaultBlockState().setValue(net.minecraft.world.level.block.LanternBlock.HANGING, true);
+        h.getLevel().setBlock(door, lower, 2);
+        h.getLevel().setBlock(door.above(), upper, 2);
+        h.getLevel().setBlock(ceiling, Blocks.OAK_PLANKS.defaultBlockState(), 2);
+        h.getLevel().setBlock(lantern, hanging, 2);
+        String d = door.getX() + " " + door.getY() + " " + door.getZ(), u = door.getX() + " " + (door.getY() + 1) + " " + door.getZ();
+        String l = lantern.getX() + " " + lantern.getY() + " " + lantern.getZ(), c = ceiling.getX() + " " + ceiling.getY() + " " + ceiling.getZ();
+        gm.dispatch().invoke(GM, "command", params(("{\"commands\":[\"fill " + d + " " + u + " minecraft:air\",\"fill " + l + " " + c + " minecraft:air\","
+                + "\"setblock " + d + " minecraft:iron_door[half=lower]\",\"setblock " + u + " minecraft:iron_door[half=upper]\","
+                + "\"setblock " + c + " minecraft:stone\",\"setblock " + l + " minecraft:soul_lantern[hanging=true]\"]}").replace("%", "%%"))).join();
+        long id = newest(gm);
+        check(h.getLevel().getBlockState(door).is(Blocks.IRON_DOOR) && h.getLevel().getBlockState(door.above()).is(Blocks.IRON_DOOR)
+                && h.getLevel().getBlockState(lantern).is(Blocks.SOUL_LANTERN), "replaced");
+        gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id));
+        h.succeedWhen(() -> {
+            check(gm.journal().describe(id).has("undone_by"), "undone");
+            check(h.getLevel().getBlockState(door) == lower && h.getLevel().getBlockState(door.above()) == upper,
+                    "the whole door: " + h.getLevel().getBlockState(door) + " " + h.getLevel().getBlockState(door.above()));
+            check(h.getLevel().getBlockState(ceiling).is(Blocks.OAK_PLANKS) && h.getLevel().getBlockState(lantern) == hanging,
+                    "the lantern under its ceiling: " + h.getLevel().getBlockState(lantern));
         });
     }
 

@@ -358,8 +358,8 @@ public final class BuildJob extends Job {
      * flow, and whoever logs the world would record that as something that happened there; the block's own write ends it
      * as recorded anyway. If that write leaves it as it is, it hears then what it missed ({@link #conflict}); a revert cut
      * off leaves it standing as the change left it, so the next one takes it back too.
-     * One hash lookup per neighbour update a revert causes (one more for each piece after this one); one field read
-     * for any other update of the game.
+     * One hash lookup per neighbour update a revert causes, in the pieces whose box holds the place; one field read for
+     * any other update of the game.
      */
     public static boolean holdsBack(net.minecraft.world.level.LevelAccessor at, BlockPos pos) {
         BuildJob job = reverting;
@@ -368,12 +368,27 @@ public final class BuildJob extends Job {
 
     /** The piece of this revert, this one or a later one, that has still to write {@code pos}, where the change's block still stands; null: none. */
     private BuildJob due(ServerLevel at, BlockPos pos) {
-        long key = pos.asLong();
         for (BuildJob job = this; job != null; job = job.next) {
-            int i = at == job.level && job.pending != null ? job.pending.get(key) : -1;
+            int i = job.nextWrite(at, pos);
             if (i >= 0) return holds(at.getBlockState(pos), job.restore.expect[i]) ? job : null;
         }
         return null;
+    }
+
+    /** The snapshot index of this piece's next write at {@code pos}; -1: none left. */
+    private int nextWrite(ServerLevel at, BlockPos pos) {
+        int x = pos.getX(), z = pos.getZ();
+        return at != level || pending == null || x < bounds[0] || x > bounds[3] || z < bounds[2] || z > bounds[5] ? -1 : pending.get(pos.asLong());
+    }
+
+    /**
+     * Whether this revert writes {@code pos} again after the write here: the change wrote it more than once, and what
+     * stands there until then stood between two of its writes. Nobody hears of that (the first half of a door already back
+     * would break beside the air the change once made of the other): only the last write speaks.
+     */
+    private boolean between(BlockPos pos) {
+        for (BuildJob job = this; job != null; job = job.next) if (job.nextWrite(level, pos) >= 0) return true;
+        return false;
     }
 
     /**
@@ -437,7 +452,7 @@ public final class BuildJob extends Job {
         return true;
     }
 
-    /** Place a position; true means the block changed (its neighbors need an update). */
+    /** Place a position; true means its neighbors need an update: the block changed, and this is its last write. */
     private boolean put(BlockPos pos) {
         done++;
         if (level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) {
@@ -501,8 +516,9 @@ public final class BuildJob extends Job {
         if (be instanceof Clearable container) container.clearContent();
         boolean changed;
         int flags = FLAGS;
+        boolean between = plan == null && between(pos);
         // A template's blocks are as they were saved: none of them reshapes another that is already back.
-        if (cell != null && cell.state() != null) flags |= Block.UPDATE_KNOWN_SHAPE;
+        if (between || cell != null && cell.state() != null) flags |= Block.UPDATE_KNOWN_SHAPE;
         if (plan != null && cell.state() == null) {
             changed = cell.block().place(level, pos, flags);
             record(pos, old, oldTag);
@@ -535,7 +551,7 @@ public final class BuildJob extends Job {
         } else {
             unchanged++;
         }
-        return changed;
+        return changed && !between;
     }
 
     /**

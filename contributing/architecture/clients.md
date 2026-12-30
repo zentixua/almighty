@@ -32,8 +32,9 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
   player presses one of its keys. A program hears only the keys it named, and only while no screen is open.
 - **The player's say**: `programs.from_servers` in `almighty-client.toml`. Off, the client's `hello` leaves out `program` and
   everything ends. The pause menu lists what runs, each with a Stop (`ProgramsScreen`).
-- **Messages in pieces.** A payload holds 8192 characters; a longer message travels in several (`UiProtocol.pieces`, `Pieces`), up to
-  1 MiB to a client and 256 KiB to the server. `UiProtocol.json` reads both directions strictly and refuses nesting over 100 deep: Gson writes and copies by recursion.
+- **Messages in pieces.** A payload holds 8192 characters; a longer message travels in several (`UiProtocol.pieces`,
+  `Pieces`), up to 1 MiB to a client and 64 KiB to the server. `UiProtocol.json` reads both directions strictly and
+  refuses nesting over 100 deep: Gson writes and copies by recursion.
 - **Tests.** `BoxTest` has every promise of the box, without the game. `tools/client/programs.py` runs the hostile programs of
   `tools/client/attacks/` on a real client in CI, beside a witness program that measures its frames. An attack of your part is one
   more file there; its first comments say how it must end.

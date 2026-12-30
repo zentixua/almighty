@@ -22,8 +22,7 @@ A program either runs once, for at most 30 seconds, or is kept: a kept one start
 also after a restart of the server, until somebody removes it.
 
 > [!NOTE]
-> On Minecraft 26.x programs show interfaces and find lag, but cannot reach the running game yet: its settings, mods
-> and windows. On 1.21.1 they can. A key that opens a program's window works on both.
+> On Minecraft 26.1.2 and 26.3 programs cannot yet reach the running game: its settings, mods and windows.
 
 ## What it cannot do
 
@@ -32,7 +31,7 @@ A program reaches the game, never the computer:
 - no files, except reading the game's own mods, resource packs, shader packs and assets;
 - no other programs, no network, no clipboard, no microphone;
 - not the player's account token, and it cannot join another server;
-- no chat and no server commands in the player's name.
+- no chat and no server commands in the player's name, and nothing with their operator's rights.
 
 The settings and values a program writes itself go back when it ends, and the player's `options.txt` keeps their own
 meanwhile. What it did by clicking in windows or calling the game's functions can stay. To keep

@@ -28,7 +28,6 @@ import ua.zentix.almighty.stream.Streams;
 import ua.zentix.almighty.stream.Words;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -53,7 +52,7 @@ import java.util.regex.Pattern;
  * Every line a person is shown is appended to their {@code to/<p>} stream (what they were shown). Text is MiniMessage
  * through {@link Markup} (one renderer) or a JSON component; {@code as} speaks as a character (never a game master's
  * name or the server's marker, {@link ua.zentix.almighty.policy.Forgery}, nor a player's); {@code buttons} are calls
- * deferred to a click ({@link ChatActions#CALL}). Parsed on the bridge thread ({@link #parse}), delivered on the server
+ * deferred to a click ({@link ChatActions#mintCall}). Parsed on the bridge thread ({@link #parse}), delivered on the server
  * thread ({@link #deliver}): every audience and text is checked before the first line goes out.
  */
 public final class Deliveries {
@@ -491,17 +490,5 @@ public final class Deliveries {
             }
             return new Reached(direct, many, bar && !(direct.isEmpty() && many.isEmpty()));
         }
-    }
-
-    /** The text of each person-delivery of a {@code say} call by its address (the memory's transcript). */
-    public static Map<String, String> texts(JsonObject params) {
-        Map<String, String> out = new LinkedHashMap<>();
-        if (!(params.get("deliveries") instanceof JsonArray list)) return out;
-        for (JsonElement e : list) {
-            if (!(e instanceof JsonObject o) || !(o.get("to") instanceof com.google.gson.JsonPrimitive to)) continue;
-            String text = o.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : o.has("component") ? o.get("component").toString() : "";
-            out.putIfAbsent(to.getAsString(), text);
-        }
-        return out;
     }
 }

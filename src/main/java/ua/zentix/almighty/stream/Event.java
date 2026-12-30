@@ -10,7 +10,7 @@ import java.util.Locale;
 
 /**
  * One kept event: its line as it stands on disk, and what a search asks of it. The line and not the parsed tree, which
- * takes ten times the memory (a {@code JsonObject} spends some 100 bytes on each field): fifty thousand events are kept,
+ * takes eight times the memory (a {@code JsonObject} spends some 100 bytes on each field): fifty thousand events are kept,
  * and few are ever read again. {@code stream} is the stream's name in lowercase, as streams are told apart.
  */
 record Event(long seq, long time, String stream, byte[] line) {

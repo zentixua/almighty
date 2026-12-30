@@ -33,8 +33,8 @@ The levers that act on the server as a whole.
 
 - Player names (`act/ProfileNames`): a game profile argument (`whitelist`, `op`, `ban`, `pardon`, a mod's own; read from
   vanilla's parse by its type) asks the server's name cache as the command runs, and that asks Mojang for a name it does
-  not hold, on the thread that runs it: 0.1 s at best, about 30 s while Mojang does not answer (authlib: three tries of 5 s to
-  connect and 5 s to read). A `command` or `function` call from another thread (the bridge, a script) first asks for such
+  not hold, on the thread that runs it: measured with 1.21.1's authlib, 0.2 s for an answer at once and 16.5 s for none (three
+  tries of 5 s). A `command` or `function` call from another thread (the bridge, a script) first asks for such
   names on an IO thread through the same cache, then runs as ever and finds them there, an offline-mode server's own
   profiles too; nothing changes for a call whose names are known. A name nobody has is not cached, so vanilla would ask
   again: the call is a 404 and nothing of it ran (503 past 30 s). What runs on the server thread cannot wait (a rule,

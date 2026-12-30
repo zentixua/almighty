@@ -40,6 +40,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   earlier version is refused, so export again. Erasing what it remembers about a player now covers every map
   ([Privacy](../admin/privacy.md#deleting-data)).
 - When the game master whitelists, ops, bans or pardons a player the server does not know yet, the server no longer
-  stands still while Mojang is asked who that is (half a minute when Mojang does not answer). A name nobody has is said
+  stands still while Mojang is asked who that is (16 seconds when Mojang does not answer). A name nobody has is said
   before anything of the call runs. A line to a stranger, `/almighty role` and `/almighty owner` no longer ask Mojang at all:
   they take players who have joined, as their messages say.

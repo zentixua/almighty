@@ -30,8 +30,8 @@ import java.util.function.Supplier;
 /**
  * Player names in the GM's commands, looked up before the command runs. A game profile argument ({@code whitelist},
  * {@code op}, {@code ban}, {@code pardon}, a mod's own) only keeps its name when it is parsed; as the command runs vanilla
- * asks the server's name cache, and that asks Mojang for a name it does not hold, on the server thread: a tenth of a second
- * at best, half a minute while Mojang does not answer (three tries of up to ten seconds). The names are read from vanilla's
+ * asks the server's name cache, and that asks Mojang for a name it does not hold, on the server thread: 0.2 s
+ * at best, 16 s while Mojang does not answer (measured: authlib tries three times, 5 s each). The names are read from vanilla's
  * parse by the argument's type; those the cache does not hold are asked for off the thread through the same cache, whose
  * answer (an offline-mode server's own profile too) the command then finds there.
  *

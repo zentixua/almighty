@@ -977,13 +977,13 @@ public final class Journal {
         long now = System.currentTimeMillis();
         if ((dirty || pending) && now - savedAt >= 5_000) {
             savedAt = now;
-            save(false);
+            save();
         }
     }
 
     /** Write the index now and wait for it (tests; otherwise at most every 5 s at tick end and at stop). */
-    public synchronized void saveIndex() {
-        save(true);
+    public void saveIndex() {
+        written(save());
     }
 
     /** Server stop: close open changes (their files stay undoable). */
@@ -992,7 +992,7 @@ public final class Journal {
             c.refs = 1;
             c.release();
         }
-        save(true);
+        written(save());
     }
 
     public synchronized JsonObject describe(long id) {
@@ -1130,7 +1130,7 @@ public final class Journal {
         if (e != null) {
             e.addProperty("undone_by", by);
             touch(id);
-            save(false);
+            save();
         }
     }
 
@@ -1163,9 +1163,15 @@ public final class Journal {
      * after all, and a change kept only for that goes. {@code wait}: until it is on disk (never on the server thread),
      * so that a crash right after finds it.
      */
-    public synchronized void history(long id, JsonObject history, boolean wait) {
+    public void history(long id, JsonObject history, boolean wait) {
+        java.util.concurrent.Future<?> written = history(id, history);
+        // Not under the lock: the server thread takes it every tick, and would wait for the disk too.
+        if (wait && written != null) written(written);
+    }
+
+    private synchronized java.util.concurrent.Future<?> history(long id, JsonObject history) {
         JsonObject e = index.get(id);
-        if (e == null) return;
+        if (e == null) return null;
         if (history != null) {
             e.add("history", history);
         } else {
@@ -1180,7 +1186,7 @@ public final class Journal {
             }
         }
         touch(id);
-        save(wait);
+        return save();
     }
 
     /** Take a change off the list, with its file. */
@@ -1376,8 +1382,8 @@ public final class Journal {
         }
     }
 
-    /** Serialize what changed and hand the index to the writer thread; {@code wait}: until it is on disk (stop, tests). */
-    private void save(boolean wait) {
+    /** Serialize what changed and hand the index to the writer thread; the result is done once it is on disk. */
+    private synchronized java.util.concurrent.Future<?> save() {
         if (dirty) {
             lines.clear();
             for (var en : index.entrySet()) lines.put(en.getKey(), JournalFiles.line(en.getValue()));
@@ -1391,8 +1397,10 @@ public final class Journal {
         dirty = false;
         pending = false;
         touched.clear();
-        var written = WRITER.submit(() -> write(out));
-        if (!wait) return;
+        return WRITER.submit(() -> write(out));
+    }
+
+    private static void written(java.util.concurrent.Future<?> written) {
         try {
             written.get();
         } catch (InterruptedException e) {

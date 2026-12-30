@@ -299,7 +299,7 @@ class RightsTableDiffTest {
                             ? BeforeTable.allowance(profile, effective, op(p), ceiling, 0, roles.effectKinds(effective))
                             : BeforeTable.allowance(profile, effective, op(p), ceiling, 0, roles.effectKinds(effective), p);
                     Decide.Allowance after = Effects.allowance(live.table(profile), profile,
-                            new RightsTable.Subject(effective, p, p == null || Identity.verified(p), "gm", ceiling, op(p)), 0, clock.get());
+                            new RightsTable.Subject(effective, p, p == null || Identity.verified(p), "gm", ceiling, op(p)), Effects.ALL, 0, clock.get());
                     allowanceCases++;
                     if (!before.equals(after)) {
                         diff("allowance differs: profile=" + prof, sc + " who=" + (p == null ? "unasked" : name) + " " + before + " vs " + after);

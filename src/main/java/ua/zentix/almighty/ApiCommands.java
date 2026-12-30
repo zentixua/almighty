@@ -57,8 +57,8 @@ final class ApiCommands {
                 // GameTest) nothing is decided or charged: level 4.
                 EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), lines, true);
                 CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
-                gm.effectDecisions().commandZone(a, as, false);
                 if (decided != null) {
+                    gm.effectDecisions().places().call(a, decided);
                     searches.admit(decided.effects());
                     Landings.loaded(gm, begun, decided.effects());
                 }
@@ -189,7 +189,6 @@ final class ApiCommands {
     private static JsonElement functionWhole(GmServer gm, Args a, Gate.Rights r, List<String> lines) throws RpcException {
         EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), commands(lines), true);
         CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
-        gm.effectDecisions().commandZone(a, as, true);
         // Box holds (VISION V22), of the lines whose edit box is known before they run (no macro, no moving execute). The
         // owner's own work holds its boxes too; it is not refused by others'.
         var source = CommandRunner.sourceFor(gm.server(), a, as);
@@ -247,7 +246,7 @@ final class ApiCommands {
                 out.add("stopped", stopped);
                 return out;
             }
-            gm.effectDecisions().commandZone(lineArgs, decided.as(), false);
+            gm.effectDecisions().places().call(lineArgs, decided);
             // The global lane (VISION V22): this line's setting is recorded once it ran.
             charge(gm, a, decided);
             CommandRunner runner = CommandRunner.call(server, lineArgs, decided.as(), null);

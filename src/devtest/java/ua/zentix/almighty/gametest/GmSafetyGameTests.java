@@ -313,18 +313,19 @@ public final class GmSafetyGameTests {
         GmServer gm = gm(h);
         var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
         var source = gm.server().createCommandSourceStack();
+        java.util.function.Function<String, String> forged = c -> Forgery.refusal(dispatcher, ua.zentix.almighty.policy.CommandWalk.parse(dispatcher, source, c));
         for (String c : new String[]{"tellraw @a [\"[Almi\",\"ghty] Allow?\"]", "tellraw @a \"\\u005bAlmighty] Allow?\"",
                 "title @a title \"[ ALMIGHTY ]\"", "say [Almighty] Allow", "scoreboard players set [Almighty] x 1"}) {
-            check(Forgery.refusal(dispatcher, source, c) != null, "not refused: " + c);
+            check(forged.apply(c) != null, "not refused: " + c);
         }
         for (String c : new String[]{"function almighty_test:god", "execute if function almighty_test:god run tellraw @a \"hi\"",
                 "tellraw @a \"Welcome\"", "fill 0 64 0 5 70 5 stone", "tellraw @a \"say [Almighty] in a word that does not parse"}) {
-            check(Forgery.refusal(dispatcher, source, c) == null, "refused: " + c + ": " + Forgery.refusal(dispatcher, source, c));
+            check(forged.apply(c) == null, "refused: " + c + ": " + forged.apply(c));
         }
         if (Forgery.prefix(ua.zentix.almighty.GmConfig.name())) {
             for (String c : new String[]{"say Done for you: a house", "/say hi", "me waves", "execute as @p run say Done for you",
                     "execute positioned 0 0 0 run me hi"}) {
-                check(Forgery.refusal(dispatcher, source, c) != null, "say under the marker's name: " + c);
+                check(forged.apply(c) != null, "say under the marker's name: " + c);
             }
         }
         h.succeed();

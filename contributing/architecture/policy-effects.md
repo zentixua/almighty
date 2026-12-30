@@ -29,27 +29,28 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   (one decision path): `ContentLimits.collect` runs a check to the end and returns every kind it found with its line
   (block data is read as NBT, so what it holds keeps its own kinds and is charged per placed block). A command's
   effect carries them (`Effect.content`) and `Decide`'s first layer refuses the first one the allowance does not hold
-  (`Effects.allowance` adds the content kinds a row lifts); paths without an effect list (`build`, a call's quota
+  (`Effects.allowance` reads the rows of the kinds the call has, content kinds too); paths without an effect list (`build`, a call's quota
   read) refuse with `Collected.within(Gate.contentLifted(rights))`; a pack's classification takes every kind found. Cost: below the owner a check walks each command to its end (bounded by the call's commands and
-  `MAX_FORKS`), and each allowance evaluates the content kinds' rows once (about 17 row lookups). A redo passes where `blocks.data` and
+  `MAX_FORKS`), and an allowance asks the table only for the kinds the call has. A redo passes where `blocks.data` and
   `blocks.never_build` are both lifted. The `never_*` tags stay the classifier's data (`GmLimitsGameTests.ownerRowLiftsCustomItemsForBuilders`).
   On every path (feedback F2): commands, function lines (macros filled) and rules' commands below owner are parsed by
   vanilla's dispatcher with their own source (raised to level 4 for the parse only) and every argument is read by
-  type (`ContentLimits.check`): `BlockInput` (never_build, block data), `ItemInput` (never_give, spawn eggs, and
+  type (`CommandContent`): `BlockInput` (never_build, block data), `ItemInput` (never_give, spawn eggs, and
   only survival components, `PLAIN_COMPONENTS`: enchantments up to their maximum level, names, fireworks …; bundle,
   container and crossbow contents checked as items), summon types in `#almighty:never_summon` (wither, ender dragon,
   command-block and spawner minecarts), NBT values (passenger and item ids, item components, block-entity and spawner
   data, never-built block states; passengers count as summons, item counts as items); `data merge|modify block`,
-  `execute store … block`, an entity's item data (`Item`, `Items`, `Offers` …; only vanilla's reads pass: `data get`, `execute if|unless data`, a `from` source, `ContentLimits.readsPath`), `place`, `clone` of a source holding a
-  block entity or never-built block, `loot` from any source, `item` with a computed slot source (26.3: it may name another player's slots; `content.unchecked`), an inline value that rolls over `MAX_ROLLS` times (#888: `binomial`, `set_random_dyes`) and `item … from` (G103: a roll or a copy is no item
+  `execute store … block`, an entity's item data (`Item`, `Items`, `Offers` …; only vanilla's reads pass: `data get`, `execute if|unless data`, a `from` source, `CommandContent.readsPath`), `place`, `clone` of a source holding a
+  block entity or never-built block, `loot` from any source, `item` with a computed slot source (26.3: it may name another player's slots; `content.unchecked`), an inline value that rolls over `MAX_ROLLS` times (#888: `binomial`, `set_random_dyes`; a pack's JSON files are counted the same, #890), an `exploration_map` (`PackKinds.searches`: its search holds the tick) and `item … from` (G103: a roll or a copy is no item
   argument to check; G127: a named item modifier too), and `execute on passengers` need the owner; an inline `item modify` function is read as a pack's
   loot is (G104, `PackKinds.lootKinds`). `CommandWalk`
   walks the parse with each `execute` fork's own source (`as|at <selector>` resolved per step, at most 65 536 forks),
-  shared with the effect reader. The gate refuses such a request before any question (`Gate.contentCheck`).
+  shared with the effect reader: a line is parsed once for every check (`CommandWalk.parse`, at level 4) and walked
+  once by both (`EffectReader.read`).
   Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Charges.charge` whatever the path (`build`,
   `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`), times the entities an `execute as|at` runs it for,
-  all or nothing (`Usage.charge`; whether a call fits is the row's, `RightsTable.HowMuch.fits`), and only for a command its own source can run (by effect: the source at the decided level,
-  `EffectDecisions.decide`; `GmDecideGameTests.memberQuotasChargedByEffect`).
+  all or nothing (`Usage.charge`; whether a call fits is the row's, `RightsTable.HowMuch.fits`), once the call is decided to run (`EffectDecisions.decide`:
+  a command above its level refuses the call; `GmDecideGameTests.memberQuotasChargedByEffect`).
 
 - Effects (feedback F4, `policy/effect/`; deciding since F5 on a world with a profile): every command call is read into `Effect`s from
   vanilla's parse (`EffectReader` over `CommandWalk`, with the source it runs with): the literal path of the command
@@ -63,7 +64,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   (`Effect.args`, `policy/Facts`; never a decision; the effects each call was
   decided on are described by its change, `DecidedCalls`: bounded facts, not the effects), places, quota amounts, explosives (`#almighty:explosive` summoned: TNT, crystals, fireballs, wither skulls, lightning (G86); G65: a block in the block tag
   `#almighty:explosive` placed by setblock or fill, and an entity's NBT that explodes: explosive `Passengers`, `ignited`,
-  `ExplosionRadius`/`ExplosionPower` as the size, `EffectReader.explosiveNbt`), a
+  `ExplosionRadius`/`ExplosionPower` as the size, `Hazards.explosiveNbt`), a
   move of another player to a deadly place (G74, G94: below the floor, into lava, fire or a wall, a fall of 20 blocks;
   the teleport's destination only, read through `getChunkNow`) as `others.harm`, the places of the non-player
   entities it targets (`targetPlaces`, G95: the claims they stand in, per dimension), what an `execute store result|success` writes
@@ -93,10 +94,10 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   does not, nor does a visit, where the other player is only named as where it lands, what it faces or rides
   (`Effect.visit`: `EffectReader`'s `othersChanged` leaves out `NOT_CHANGED` arguments;
   `GmUndoGameTests.onlyItemsComeBackAndMovingOthersAsksTheOwner`); and any command that summons or places an explosive, or places fire, a fluid (a source or
-  a waterlogged block), is none whatever its entry says, `EffectReader.spreads` (a falling block is ordinary building:
+  a waterlogged block), is none whatever its entry says, `Hazards.spreads` (a falling block is ordinary building:
   undoable, where it lands is kept; but one whose `BlockState` NBT, or a passenger's, carries fire, a fluid or TNT lands
-  as that block, #562, `EffectReader.carriedBlocks`, also when `data modify entity … BlockState[.Name] set value` writes
-  it; a `clone` whose source box holds one copies it, #574: `ContentLimits.cloneSource` reads every fork's own source
+  as that block, #562, `Hazards.carriedBlocks`, also when `data modify entity … BlockState[.Name] set value` writes
+  it; a `clone` whose source box holds one copies it, #574: `CommandContent.cloneSource` reads every fork's own source
   box in its own dimension (`clone from`) in the same pass that looks for block entities and never-built blocks, honours
   `filtered`, and hands what it found to the reader as `Amounts.copies`; loaded chunks only, as vanilla's clone refuses
   an unloaded source; cost: one block-state read per source position, a box past `CommandVolume.MAX_PER_CALL` is not

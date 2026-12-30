@@ -248,6 +248,7 @@ public final class EffectReader {
                             };
                             EffectTable.Match store = table.lookup(path);
                             if (store != null) stored.add(new Stored(store, EffectTable.Target.NONE));
+                            holders(v, at.sources(), requester, isBot, others, new boolean[seen.length]);
                         }
                         // G107: execute if|unless function <f> runs that function as its condition: read as the
                         // function command it is (mods: never above the player's own level).
@@ -303,6 +304,14 @@ public final class EffectReader {
                     }
                     if (v instanceof EntitySelector || v instanceof GameProfileArgument.Result) targeted[0] = true;
                     if (!(v instanceof EntitySelector || v instanceof GameProfileArgument.Result || v instanceof Coordinates)) args.put(name, Effect.Arg.text(range.get(text)));
+                    // Whose score it is (#576): theirs by name, though the right stays the entry's kind (world.rules).
+                    if (v instanceof net.minecraft.commands.arguments.ScoreHolderArgument.Result) {
+                        targeted[0] = true;
+                        boolean[] theirs = new boolean[seen.length];
+                        holders(v, at.sources(), requester, isBot, others, theirs);
+                        for (int k = 0; k < seen.length; k++) seen[k] |= theirs[k];
+                        if (theirs[EffectTable.Target.OTHERS.ordinal()]) othersChanged[0] = true;
+                    }
                     // A slot outside a player's own inventory, or one this reader cannot resolve (26.3's slot sources).
                     if ((name.equals("slot") || name.equals("slots")) && !(v instanceof Integer sl && snapshotSlot(sl))) oddSlot[0] = true;
                     if (v instanceof EntitySelector s) {
@@ -869,6 +878,13 @@ public final class EffectReader {
 
         Effect.Who who() {
             return new Effect.Who(self, List.copyOf(named.values()), others.size(), entities.size());
+        }
+    }
+
+    /** The entities among the score holders an argument names; a bare name ({@code #total}, a player who is offline) is nobody's here. */
+    private static void holders(Object parsed, List<CommandSourceStack> sources, UUID requester, Predicate<String> isBot, Map<UUID, String> others, boolean[] seen) {
+        for (CommandSourceStack src : sources) {
+            for (var holder : Mc.scoreHolders(parsed, src)) if (holder instanceof Entity e) whom(e, requester, isBot, others, seen);
         }
     }
 

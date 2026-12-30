@@ -18,6 +18,7 @@ import net.minecraft.commands.arguments.selector.EntitySelector;
 import net.minecraft.commands.arguments.selector.EntitySelectorParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -36,6 +37,7 @@ import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandWalk;
 import ua.zentix.almighty.policy.effect.EffectTable;
+import ua.zentix.almighty.world.Globals;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -59,10 +61,13 @@ import java.util.function.Supplier;
  * after it are tagged and recorded (type 7). Nothing ticks between the two, so only the command added them.</li>
  * <li>{@code ITEMS}: the slots of the online players its selectors match (every online player for a random selector)
  * are copied before and after (type 5).</li>
- * <li>{@code SETTINGS}: the global lane records them ({@code world/Consistency}); nothing here.</li>
+ * <li>{@code SETTINGS}: the global lane records them ({@code world/Consistency}); nothing here but scores.</li>
  * <li>{@code PARTIAL}, {@code UNRECORDED}: nothing is recorded and the change says its undo is partial.</li>
  * </ul>
- * Where it runs is read as vanilla runs it: the {@code execute} modifiers of the parse are applied to the source one by
+ * Beside these, the scores of whoever a journaled command's score holder arguments name (and those of an {@code execute store
+ * … score}) are read before and after it (type 9, #576, {@code Journal.Change.score}): each a map lookup.
+ *
+ * <p>Where it runs is read as vanilla runs it: the {@code execute} modifiers of the parse are applied to the source one by
  * one ({@code RedirectModifier}, as brigadier's {@code ContextChain.runModifier}), keeping a source a condition drops
  * (a superset costs a copy, never a missed write); {@code execute summon} and {@code if function} are not run twice,
  * and a random selector in the chain, {@code execute store}, {@code execute summon} or a dimension argument of the
@@ -126,17 +131,20 @@ public final class CommandRecord implements CommandRunner.Recorder {
         final List<Box> boxes = new ArrayList<>();
         final List<At> ats = new ArrayList<>();
         final Map<UUID, ServerPlayer> players = new LinkedHashMap<>();
+        /** Score holders by name. */
+        final Set<String> holders = new java.util.LinkedHashSet<>();
         boolean allPlayers, unrecorded, unrestorable;
         long positions;
 
         boolean empty() {
-            return boxes.isEmpty() && ats.isEmpty() && players.isEmpty() && !allPlayers;
+            return boxes.isEmpty() && ats.isEmpty() && players.isEmpty() && holders.isEmpty() && !allPlayers;
         }
 
         void add(Plan p) {
             boxes.addAll(p.boxes);
             ats.addAll(p.ats);
             players.putAll(p.players);
+            holders.addAll(p.holders);
             allPlayers |= p.allPlayers;
             unrecorded |= p.unrecorded;
             unrestorable |= p.unrestorable;
@@ -227,15 +235,18 @@ public final class CommandRecord implements CommandRunner.Recorder {
         for (CommandContext<CommandSourceStack> c = ctx; c.getChild() != null; c = c.getChild(), b = b.getChild()) {
             last = c.getChild();
             lastBuilt = b.getChild();
-            boolean summon = false;
+            boolean summon = false, store = false, score = false;
             for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
                 if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) {
-                    // execute summon spawns what no record follows; execute store writes a score, block, entity or
-                    // storage after the command, which no record covers either.
+                    // execute summon spawns what no record follows; execute store writes a block, entity, boss bar or
+                    // storage after the command, which no record covers either. A score it writes is read as any other.
                     if (l.getLiteral().equals("summon")) summon = true;
-                    if (l.getLiteral().equals("store")) plan.unrecorded = true;
+                    if (l.getLiteral().equals("store")) store = true;
+                    if (l.getLiteral().equals("score")) score = true;
                 }
             }
+            if (store && score) holders(plan, b, sources, inFunction, moved);
+            else if (store) plan.unrecorded = true;
             for (ParsedArgument<CommandSourceStack, ?> a : b.getArguments().values()) {
                 if (a.getResult() instanceof EntitySelector s && random(s)) plan.unrecorded = true;
             }
@@ -270,7 +281,8 @@ public final class CommandRecord implements CommandRunner.Recorder {
         EffectTable.Match match = t.lookup(CommandWalk.path(dispatcher, parsed));
         EffectTable.Recorded how = t.recorded(match);
         switch (how) {
-            case NOTHING, SETTINGS -> {}
+            case NOTHING -> {}
+            case SETTINGS -> holders(plan, lastBuilt, sources, inFunction, moved);
             case PARTIAL -> plan.unrestorable = true;
             case UNRECORDED -> plan.unrecorded = true;
             case BOX, AT, ITEMS -> {
@@ -285,7 +297,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
                     plan.unrestorable = true;
                 }
                 switch (how) {
-                    case BOX -> boxes(plan, last, sources, e.box());
+                    case BOX -> boxes(plan, last, lastBuilt, sources, e.box());
                     case AT -> ats(plan, last, lastBuilt, sources, e.at());
                     default -> players(plan, lastBuilt, sources, t, match);
                 }
@@ -294,7 +306,8 @@ public final class CommandRecord implements CommandRunner.Recorder {
         return plan;
     }
 
-    private static void boxes(Plan plan, CommandContext<CommandSourceStack> last, List<CommandSourceStack> sources, List<String> box) {
+    private static void boxes(Plan plan, CommandContext<CommandSourceStack> last, com.mojang.brigadier.context.CommandContextBuilder<CommandSourceStack> built,
+                              List<CommandSourceStack> sources, List<String> box) {
         for (ParsedCommandNode<CommandSourceStack> n : last.getNodes()) {
             // A copy into or out of another dimension (clone from|to) names its levels by argument: not recorded.
             if (n.getNode() instanceof ArgumentCommandNode<CommandSourceStack, ?> a && ua.zentix.almighty.platform.CommandTree.type(a) instanceof DimensionArgument) {
@@ -315,6 +328,18 @@ public final class CommandRecord implements CommandRunner.Recorder {
             BlockPos a, b;
             try {
                 a = last.getArgument(args[0], Coordinates.class).getBlockPos(src);
+                if (built.getArguments().get(args[1]).getResult() instanceof ResourceLocation template) {
+                    Box placed = placed(src.getLevel(), template, a, built);
+                    if (placed == null) continue;
+                    plan.boxes.add(placed);
+                    plan.positions += placed.size();
+                    if (plan.positions > MAX_POSITIONS) {
+                        plan.boxes.clear();
+                        plan.unrecorded = true;
+                        return;
+                    }
+                    continue;
+                }
                 b = last.getArgument(args[1], Coordinates.class).getBlockPos(src);
             } catch (RuntimeException e) {
                 plan.unrecorded = true;
@@ -337,6 +362,58 @@ public final class CommandRecord implements CommandRunner.Recorder {
                 plan.unrecorded = true;
                 return;
             }
+        }
+    }
+
+    /**
+     * The box a structure template fills from {@code at}, turned and mirrored as the command's arguments say (#563); null when
+     * there is no such template (the command fails). Read as the command itself reads it: vanilla keeps it loaded for it.
+     */
+    private static Box placed(ServerLevel level, ResourceLocation id, BlockPos at, com.mojang.brigadier.context.CommandContextBuilder<CommandSourceStack> built) {
+        var template = Mc.templates(level.getServer()).get(id).orElse(null);
+        if (template == null) return null;
+        var turned = new net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings();
+        for (ParsedArgument<CommandSourceStack, ?> a : built.getArguments().values()) {
+            if (a.getResult() instanceof net.minecraft.world.level.block.Rotation r) turned.setRotation(r);
+            if (a.getResult() instanceof net.minecraft.world.level.block.Mirror m) turned.setMirror(m);
+        }
+        var b = template.getBoundingBox(turned, at);
+        return new Box(level, b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY(), b.maxZ());
+    }
+
+    /**
+     * Whose scores the arguments of {@code built} name. A selector is not known before the command where it picks at random or
+     * lines before it ({@code inFunction}) may change whom it matches, nor is a source these may have {@code moved}.
+     */
+    private static void holders(Plan plan, com.mojang.brigadier.context.CommandContextBuilder<CommandSourceStack> built, List<CommandSourceStack> sources,
+                                boolean inFunction, boolean moved) {
+        for (ParsedArgument<CommandSourceStack, ?> a : built.getArguments().values()) {
+            if (!(a.getResult() instanceof net.minecraft.commands.arguments.ScoreHolderArgument.Result)) continue;
+            if (a.getResult() instanceof net.minecraft.commands.arguments.ScoreHolderArgument.SelectorResult s
+                    && (inFunction || random(((ua.zentix.almighty.mixin.ScoreHolderSelectorAccess) (Object) s).almighty$selector()))
+                    || inFunction && moved) {
+                plan.unrecorded = true;
+                continue;
+            }
+            for (CommandSourceStack src : sources) for (var holder : Mc.scoreHolders(a.getResult(), src)) plan.holders.add(holder.getScoreboardName());
+        }
+    }
+
+    private static Map<String, Globals.Recorded> scores(MinecraftServer server, Set<String> holders) {
+        Map<String, Globals.Recorded> out = new LinkedHashMap<>();
+        for (String holder : holders) out.putAll(Globals.scores(server, holder));
+        return out;
+    }
+
+    /** The scores that differ from {@code before} go into {@code change}. */
+    private static void record(MinecraftServer server, Journal.Change change, Set<String> holders, Map<String, Globals.Recorded> before) {
+        Map<String, Globals.Recorded> now = scores(server, holders);
+        Set<String> kinds = new java.util.LinkedHashSet<>(before.keySet());
+        kinds.addAll(now.keySet());
+        for (String kind : kinds) {
+            Globals.Recorded was = before.getOrDefault(kind, Globals.noScore(kind));
+            String after = now.containsKey(kind) ? now.get(kind).after() : "absent";
+            if (!was.after().equals(after)) change.score(was, after);
         }
     }
 
@@ -412,6 +489,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
         }
         Collection<ServerPlayer> targets = plan.allPlayers ? server.getPlayerList().getPlayers() : plan.players.values();
         List<PlayerSnapshot.Live> players = PlayerSnapshot.capture(targets);
+        Map<String, Globals.Recorded> scores = scores(server, plan.holders);
         List<Box> boxes = List.copyOf(plan.boxes);
         java.util.function.BiPredicate<ServerLevel, BlockPos> copied = (level, pos) -> {
             for (Box b : boxes) if (b.level() == level && b.contains(pos)) return true;
@@ -433,6 +511,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
                 }
             });
             PlayerSnapshot.record(server, change, players);
+            if (!plan.holders.isEmpty()) record(server, change, plan.holders, scores);
         };
     }
 

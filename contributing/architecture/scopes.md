@@ -96,7 +96,8 @@ paused, stopped or undone as a whole. Package `scope/`.
   the change's method, `rule` for any rule's fires; `since`: epoch ms), not undone and not itself an undo, newest
   first through the chain `/almighty undo since` uses (`Undo.chain`), each with the caller's own right to revert it
   (another requester's change still needs `undo.any`: a scope never widens rights; refused ones are listed in
-  `failed`). The answer: `changes`, `reverted`, `conflicts` (kept: changed since), `failed`, `open`.
+  `failed`). The answer: `changes`, `reverted`, `failed`, `open`, and the changes' reports summed (`RevertReport.sum`,
+  #753): `kept` and `missed` by part (`missed.unrecorded`: the changes recorded only in part), `conflicts` all of `kept`.
 - **`/gm stop`** (`GmCommand.stop`): stops every scope serving that player (`Scopes.serving`: scopes opened `for`
   them, their `for-` children, companion roots), fenced until their next line; feed `gm_stop {scopes, removed}`.
   Others' work and the agent's own go on. **`/almighty stop [agent]`** (`GmServer.stop`): pauses the agent, then the

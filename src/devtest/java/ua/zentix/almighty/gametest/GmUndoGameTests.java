@@ -61,26 +61,38 @@ public final class GmUndoGameTests {
      * the newest id, so the summons were looked up under the wrong tag).
      */
     private static long commandChange(GmServer gm, long mark) {
+        return commandChange(gm, GM, mark);
+    }
+
+    private static long commandChange(GmServer gm, Caller by, long mark) {
         com.google.gson.JsonArray own = gm.journal().list(Integer.MAX_VALUE, e -> e.get("id").getAsLong() > mark
-                && e.get("method").getAsString().equals("command") && e.get("agent").getAsString().equals(GM.name()));
+                && e.get("method").getAsString().equals("command") && e.get("agent").getAsString().equals(by.name()));
         check(own.size() == 1, "the command opened one change of its own: " + own);
         return own.get(0).getAsJsonObject().get("id").getAsLong();
     }
 
     /** A GM command, run at once (the server thread calls it); its change id. */
     private static long command(GmServer gm, String... commands) throws Exception {
+        return commandAs(gm, GM, commands);
+    }
+
+    private static long commandAs(GmServer gm, Caller by, String... commands) throws Exception {
         com.google.gson.JsonArray a = new com.google.gson.JsonArray();
         for (String c : commands) a.add(c);
         JsonObject p = new JsonObject();
         p.add("commands", a);
         long mark = mark(gm);
-        com.google.gson.JsonArray r = gm.dispatch().invoke(GM, "command", p).join().getAsJsonArray();
+        com.google.gson.JsonArray r = gm.dispatch().invoke(by, "command", p).join().getAsJsonArray();
         for (var e : r) check(e.getAsJsonObject().get("ok").getAsBoolean(), "the command ran: " + r);
-        return commandChange(gm, mark);
+        return commandChange(gm, by, mark);
     }
 
     private static JsonObject undo(GmServer gm, long id) throws Exception {
-        return gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
+        return undoAs(gm, GM, id);
+    }
+
+    private static JsonObject undoAs(GmServer gm, Caller by, long id) throws Exception {
+        return gm.dispatch().invoke(by, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
     }
 
     private static int count(ServerPlayer p, net.minecraft.world.item.Item item) {
@@ -468,6 +480,117 @@ public final class GmUndoGameTests {
             check(h.getLevel().getEntities((Entity) null, box, e -> Mc.tags(e).contains("u5pig") && !e.isRemoved()).isEmpty(), "none left");
         } finally {
             leave(h, a, b);
+        }
+        h.succeed();
+    }
+
+    /**
+     * {@code place template} (#563): the box of the template, turned and mirrored as the command says, is recorded, so an undo
+     * puts back what stood there, a chest with what it held. The change stays partial: a template's entities are not recorded.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_template", timeoutTicks = 200)
+    public static void aPlacedTemplateIsUndone(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var level = h.getLevel();
+        var id = net.minecraft.resources.ResourceLocation.parse("almighty_test:undo_" + h.absolutePos(BlockPos.ZERO).asLong());
+        var file = Mc.templateFile(level.getServer(), id);
+        java.nio.file.Files.createDirectories(file.getParent());
+        // Longer one way than the other and higher than one: a box turned the wrong way misses some of it.
+        net.minecraft.nbt.NbtIo.writeCompressed(net.minecraft.nbt.NbtUtils.addCurrentDataVersion(Mc.parseCompound(
+                "{size:[3,2,1],entities:[],palette:[{Name:\"minecraft:gold_block\",id:\"minecraft:gold_block\"}],blocks:["
+                        + "{pos:[0,0,0],state:0},{pos:[1,0,0],state:0},{pos:[2,0,0],state:0},{pos:[2,1,0],state:0}]}")), file);
+        BlockPos lo = h.absolutePos(new BlockPos(0, 2, 0)), hi = h.absolutePos(new BlockPos(8, 5, 8)), pos = h.absolutePos(new BlockPos(4, 2, 4));
+        var steps = h.startSequence();
+        Map<BlockPos, String> before = new java.util.HashMap<>();
+        long[] change = {0};
+        for (String turned : List.of("", " clockwise_90", " 180 left_right", " counterclockwise_90 front_back")) {
+            steps = steps.thenExecute(() -> {
+                for (BlockPos p : BlockPos.betweenClosed(pos.offset(-2, 0, -2), pos.offset(2, 0, 2))) {
+                    level.setBlock(p, net.minecraft.world.level.block.Blocks.CHEST.defaultBlockState(), 2);
+                    int own = (p.getX() - pos.getX() + 2) * 5 + p.getZ() - pos.getZ() + 3;
+                    ((net.minecraft.world.Container) level.getBlockEntity(p)).setItem(4, new ItemStack(Items.EMERALD, own));
+                }
+                before.clear();
+                before.putAll(look(level, lo, hi));
+                JsonObject r;
+                try {
+                    change[0] = command(gm, String.format(Locale.ROOT, "place template %s %d %d %d%s", id, pos.getX(), pos.getY(), pos.getZ(), turned));
+                    check(look(level, lo, hi).values().stream().filter(b -> b.contains("gold_block")).count() == 4, "placed" + turned);
+                    check("partial".equals(gm.journal().describe(change[0]).get("undo").getAsString()), "its entities would stay: " + gm.journal().describe(change[0]));
+                    r = undo(gm, change[0]);
+                } catch (Exception e) {
+                    throw new GameTestAssertException("place template" + turned + ": " + e);
+                }
+                check(r.get("positions").getAsInt() == 4, "its own writes are recorded" + turned + ": " + r);
+            }).thenWaitUntil(() -> check(look(level, lo, hi).equals(before), "as before" + turned));
+        }
+        steps.thenExecute(() -> Mc.templates(level.getServer()).remove(id)).thenSucceed();
+    }
+
+    /** Every block of a box with its block entity's data. */
+    private static Map<BlockPos, String> look(net.minecraft.server.level.ServerLevel level, BlockPos lo, BlockPos hi) {
+        Map<BlockPos, String> out = new java.util.HashMap<>();
+        for (BlockPos p : BlockPos.betweenClosed(lo, hi)) {
+            var be = level.getBlockEntity(p);
+            out.put(p.immutable(), level.getBlockState(p) + (be == null ? "" : String.valueOf(be.saveWithFullMetadata(level.registryAccess()))));
+        }
+        return out;
+    }
+
+    /**
+     * Scores (#576): what a command does to them comes back, whoever they are of and however it names them, each only while it
+     * is as the change left it; a score written many times takes two records. An objective's removal is not recorded.
+     */
+    @UndoCase(kind = "world.rules", command = "scoreboard players set #u576 u576 0")
+    @GameTest(template = "floor", batch = "gm_undo_scores", timeoutTicks = 100)
+    public static void scoresComeBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        ServerPlayer bob = player(h, "u576bob", UUID.randomUUID());
+        bob.addTag("u576");
+        java.util.function.Consumer<String> console = c -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), c);
+        java.util.function.Function<String, String> now = who -> ua.zentix.almighty.world.Globals.fingerprint(server, "score u576 " + who);
+        console.accept("scoreboard objectives add u576 dummy");
+        try {
+            for (String c : List.of("scoreboard players set u576bob u576 0", "scoreboard players remove @a[tag=u576] u576 20", "scoreboard players reset u576bob",
+                    "scoreboard players reset * u576", "scoreboard players operation u576bob u576 >< #u576bank u576", "scoreboard players add #u576new u576 1",
+                    "execute as u576bob run scoreboard players set @s u576 7", "execute store result score u576bob u576 run time query gametime",
+                    "execute as u576bob store success score @s u576 if entity @s")) {
+                console.accept("scoreboard players set u576bob u576 50");
+                console.accept("scoreboard players set #u576bank u576 900");
+                long id = commandAs(gm, Caller.INTERNAL, c);
+                check(!now.apply("u576bob").equals("50") || !now.apply("#u576new").equals("absent"), "it changed a score: " + c);
+                check(!gm.journal().describe(id).has("undo"), "wholly recorded: " + c + ": " + gm.journal().describe(id));
+                JsonObject r = undoAs(gm, Caller.INTERNAL, id);
+                check(now.apply("u576bob").equals("50") && now.apply("#u576bank").equals("900") && now.apply("#u576new").equals("absent"),
+                        "as before " + c + ": " + now.apply("u576bob") + ", " + now.apply("#u576bank") + ", " + now.apply("#u576new") + ": " + r);
+            }
+            long many = commandAs(gm, Caller.INTERNAL, java.util.Collections.nCopies(40, "scoreboard players add u576bob u576 1").toArray(String[]::new));
+            JsonObject r = undoAs(gm, Caller.INTERNAL, many);
+            check(now.apply("u576bob").equals("50") && r.getAsJsonObject("globals").getAsJsonArray("restored").size() == 2, "forty steps are two records: " + r);
+            long since = commandAs(gm, Caller.INTERNAL, "scoreboard players set u576bob u576 0", "scoreboard players set #u576bank u576 0");
+            console.accept("scoreboard players set u576bob u576 3");
+            r = undoAs(gm, Caller.INTERNAL, since);
+            check(now.apply("u576bob").equals("3") && now.apply("#u576bank").equals("900"), "what was earned since stays: " + r);
+            check(r.getAsJsonObject("report").getAsJsonObject("kept").get("globals").getAsInt() == 1, "and is said: " + r);
+            // The bound: a change records the first thousand scores and says it left some out; the undo's cost is logged.
+            for (int k = 0; k < 1001; k++) console.accept("scoreboard players set #u576n" + k + " u576 1");
+            long all = commandAs(gm, Caller.INTERNAL, "scoreboard players add * u576 1");
+            check(gm.journal().describe(all).has("unrecorded"), "more than a change records: " + gm.journal().describe(all));
+            long start = System.nanoTime();
+            r = undoAs(gm, Caller.INTERNAL, all);
+            com.mojang.logging.LogUtils.getLogger().info("undo of 1000 scores: {} ms", (System.nanoTime() - start) / 1_000_000.0);
+            check(r.getAsJsonObject("globals").getAsJsonArray("restored").size() == 1000, "a thousand come back");
+            long gone = commandAs(gm, Caller.INTERNAL, "scoreboard players set u576bob u576 1", "scoreboard objectives modify u576 displayname \"Money\"");
+            check(gm.journal().describe(gone).has("undo"), "what no record holds is said: " + gm.journal().describe(gone));
+            // Each player's own, read from the parse: named where the command is asked about and in the audit.
+            var read = gm.effects().read(server.createCommandSourceStack(), List.of("scoreboard players set u576bob u576 0"), UUID.randomUUID()).get(0);
+            check(read.kind().equals("world.rules") && "journal".equals(read.undoable()) && read.others().containsKey(bob.getUUID()), "whose it is: " + read.plain());
+            read = gm.effects().read(server.createCommandSourceStack(), List.of("scoreboard players set #u576bank u576 0"), UUID.randomUUID()).get(0);
+            check(read.others().isEmpty(), "nobody's: " + read.plain());
+        } finally {
+            console.accept("scoreboard objectives remove u576");
+            leave(h, bob);
         }
         h.succeed();
     }

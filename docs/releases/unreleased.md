@@ -39,3 +39,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   there once ([what to move](../install/updating.md#before-you-update)), or they are not read; an export made by an
   earlier version is refused, so export again. Erasing what it remembers about a player now covers every map
   ([Privacy](../admin/privacy.md#deleting-data)).
+- An undo says exactly what it did. Undoing a whole game or task (and `/almighty undo since`) counts everything that stayed
+  because it changed since, such as a sword someone has used, and names what it could not reach or never recorded; until
+  now it counted blocks only. `[Undo]` in chat tells you too when part of the change was never recorded.
+- Undo puts scores back: what the game master set, added or reset on a scoreboard returns to what it was, unless it
+  changed since. `/almighty check` names the online players whose scores a command changes
+  ([what undo puts back](../features/building.md#what-undo-puts-back-and-what-it-cannot)).
+- Undo takes back what `/place template` built, chests that stood there included. The template's entities stay.

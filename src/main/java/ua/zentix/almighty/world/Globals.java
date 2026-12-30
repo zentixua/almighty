@@ -8,12 +8,14 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.ScoreHolder;
 import ua.zentix.almighty.act.CommandRunner;
 import ua.zentix.almighty.platform.Mc;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -98,6 +100,7 @@ public final class Globals {
                     // G17: a team or boss bar a line added is undone by removing it while it still exists.
                     : kind.startsWith("team ") ? team(server, kind.substring("team ".length()))
                     : kind.startsWith("bossbar ") ? bossbar(server, kind.substring("bossbar ".length()))
+                    : kind.startsWith("score ") ? score(server, kind.substring("score ".length()))
                     // A chunk the GM forced (world/ForcedChunks): undone by unforcing it while it is still forced.
                     : kind.startsWith("forceload ") ? ForcedChunks.fingerprint(server, kind) : "";
         };
@@ -177,9 +180,34 @@ public final class Globals {
         return "absent";
     }
 
+    /** One holder's score as it stands ({@code "<objective> <holder>"}: an objective's name has no space); "absent" when there is none. */
+    private static String score(MinecraftServer server, String of) {
+        int space = of.indexOf(' ');
+        var objective = server.getScoreboard().getObjective(of.substring(0, space));
+        var score = objective == null ? null : server.getScoreboard().getPlayerScoreInfo(ScoreHolder.forNameOnly(of.substring(space + 1)), objective);
+        return score == null ? "absent" : String.valueOf(score.value());
+    }
+
+    /** Every score {@code holder} has now, by kind, each with the command that sets it back (#576). */
+    public static Map<String, Recorded> scores(MinecraftServer server, String holder) {
+        Map<String, Recorded> out = new java.util.HashMap<>();
+        for (var e : server.getScoreboard().listPlayerScores(ScoreHolder.forNameOnly(holder)).object2IntEntrySet()) {
+            String objective = e.getKey().getName(), value = String.valueOf(e.getIntValue());
+            out.put("score " + objective + " " + holder, new Recorded("score " + objective + " " + holder, value,
+                    List.of("scoreboard players set " + holder + " " + objective + " " + value)));
+        }
+        return out;
+    }
+
+    /** A score that was not there: undone by taking it away again. */
+    public static Recorded noScore(String kind) {
+        String[] of = kind.split(" ", 3);
+        return new Recorded(kind, "absent", List.of("scoreboard players reset " + of[2] + " " + of[1]));
+    }
+
     /** What a line may add, by its registry: names now (G17: objectives, teams, boss bars). */
-    public static java.util.Map<String, Set<String>> added(MinecraftServer server) {
-        return java.util.Map.of("objective", objectives(server), "team", teams(server), "bossbar", bossbars(server));
+    public static Map<String, Set<String>> added(MinecraftServer server) {
+        return Map.of("objective", objectives(server), "team", teams(server), "bossbar", bossbars(server));
     }
 
     /** Scoreboard objectives now (a line that adds one is undone by removing it). */

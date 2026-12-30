@@ -43,7 +43,7 @@ public final class GmScopeGameTests {
     private GmScopeGameTests() {}
 
     private static final Agents AGENTS = Agents.of(Map.of("scope-a", "a".repeat(32), "scope-f", "f".repeat(32), "scope-p", "p".repeat(32),
-            "scope-u", "u".repeat(32), "gm", "g".repeat(32)));
+            "scope-u", "u".repeat(32), "scope-i", "i".repeat(32), "gm", "g".repeat(32)));
 
     private static void check(boolean ok, String what) {
         if (!ok) throw new GameTestAssertException(what);
@@ -322,6 +322,41 @@ public final class GmScopeGameTests {
                     check(r.getAsJsonArray("reverted").size() == 1, "one change reverted: " + r);
                     check(h.getLevel().getBlockState(b).is(Blocks.DIAMOND_BLOCK), "scope two's build stays");
                     h.getLevel().setBlockAndUpdate(b, Blocks.AIR.defaultBlockState());
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * "What stayed because it changed since is counted in conflicts, and kept says which" (#753): a sword the scope gave and
+     * the player has used stays with them, and the scope's undo says so, as an undo of that one change does.
+     */
+    @GameTest(template = "floor", batch = "gm_scope_undo_used", timeoutTicks = 400)
+    public static void undoOfAScopeCountsWhatStayed(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Caller i = new Caller(AGENTS.get("scope-i"), "test");
+        ServerPlayer p = player(h, "scope-used", UUID.randomUUID());
+        now(as(gm, i, "scope.open", "{\"name\":\"sword\"}"));
+        as(gm, i, "command", "{\"commands\":[\"give scope-used minecraft:iron_sword\"]}").join();
+        BlockPos pig = h.absolutePos(new BlockPos(4, 2, 4));
+        h.getLevel().getServer().getCommands().performPrefixedCommand(h.getLevel().getServer().createCommandSourceStack().withSuppressedOutput(),
+                "summon minecraft:pig " + pig.getX() + " " + pig.getY() + " " + pig.getZ() + " {NoAI:1b,Tags:[\"scope_used\"]}");
+        as(gm, i, "command", "{\"commands\":[\"give scope-used minecraft:apple 3\",\"kill @e[tag=scope_used]\"]}").join();
+        int slot = -1;
+        for (int k = 0; k < p.getInventory().getContainerSize(); k++) if (p.getInventory().getItem(k).is(net.minecraft.world.item.Items.IRON_SWORD)) slot = k;
+        check(slot >= 0, "the sword is given");
+        p.getInventory().getItem(slot).setDamageValue(1);
+        AtomicReference<CompletableFuture<JsonElement>> undo = new AtomicReference<>();
+        h.startSequence()
+                .thenExecute(() -> undo.set(as(gm, i, "scope.undo", "{\"name\":\"sword\"}")))
+                .thenWaitUntil(() -> check(undo.get() != null && undo.get().isDone(), "undone"))
+                .thenExecute(() -> {
+                    JsonObject r = undo.get().join().getAsJsonObject();
+                    check(p.getInventory().hasAnyMatching(x -> x.is(net.minecraft.world.item.Items.IRON_SWORD)), "the used sword stays: " + r);
+                    check(!p.getInventory().hasAnyMatching(x -> x.is(net.minecraft.world.item.Items.APPLE)), "the apples go: " + r);
+                    check(r.get("conflicts").getAsInt() == 1, "one thing stayed: " + r);
+                    check(r.has("kept") && r.getAsJsonObject("kept").get("player_parts").getAsInt() == 1, "which: " + r);
+                    check(r.has("missed") && r.getAsJsonObject("missed").getAsJsonArray("unrecorded").size() == 1, "the pig does not come back: " + r);
+                    h.getLevel().getServer().getPlayerList().remove(p);
                 })
                 .thenSucceed();
     }

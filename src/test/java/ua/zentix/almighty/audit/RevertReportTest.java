@@ -60,6 +60,17 @@ class RevertReportTest {
         assertTrue(r.getAsJsonObject("missed").isEmpty() && !r.has("pending"));
     }
 
+    /** Files and rules are parts too: one edited or replaced since is kept, one that could not be read is missed. */
+    @Test
+    void filesAndRulesAreCounted() {
+        JsonObject r = RevertReport.of(json("""
+                {"positions": 0, "files": {"restored": ["config:a.md"], "conflicts": ["config:b.md (changed since)"]},
+                 "rules": {"removed": ["night"], "restored": ["day"], "conflicts": ["dusk (replaced since: kept)"]}}"""), List.of(), null);
+        assertEquals(json("{\"files\": 1, \"rules\": 2}"), r.get("restored"));
+        assertEquals(json("{\"files\": 1, \"rules\": 1}"), r.get("kept"));
+        assertEquals(json("{\"files\": 1}"), RevertReport.of(json("{\"files\": {\"error\": \"x\"}}"), List.of(), null).get("missed"));
+    }
+
     /** G123: what a finished revert left, summed for the player's one line; nothing when everything came back. */
     @org.junit.jupiter.api.Test
     void leftSumsKeptAndMissed() {

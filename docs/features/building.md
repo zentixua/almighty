@@ -56,8 +56,8 @@ skipped, never replaced with air.
 ### What undo puts back, and what it cannot
 
 Undo reverts what the game master's own operations recorded: blocks from builds and block commands (`fill`, `setblock`,
-`clone`, block data and loot), items it gave online players or took from them, the creatures it summoned, global
-settings (time, weather, game rules, difficulty, the world border), and its files, rules, settings, datapacks and
+`clone`, `place template`, block data and loot), items it gave online players or took from them, the creatures it
+summoned, scores, global settings (time, weather, game rules, difficulty, the world border), and its files, rules, settings, datapacks and
 resource packs.
 
 Some things are `undoable: none`: explosions, fire and spreading fluids, mobs killed, moved or changed, a player's

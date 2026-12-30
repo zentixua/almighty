@@ -30,7 +30,8 @@ import java.util.TreeMap;
  * "<corner>"]} names the two coordinate arguments of the box the command writes, counted per fork for the tick's volume
  * bound ({@code CommandVolume}) and charged as blocks (with what each placed block carries), and copied by the journal
  * before and after it runs ({@code audit/CommandRecord}); a third element names the destination corner of a copy
- * ({@code clone}); {@code "at": "<coordinate argument>"} names where it spawns entities ({@code summon}), which the
+ * ({@code clone}); a structure template's argument as the second element gives its size from the first ({@code place
+ * template}, for the journal alone); {@code "at": "<coordinate argument>"} names where it spawns entities ({@code summon}), which the
  * journal tags for undo. An argument named differently on another game version is given as alternatives,
  * {@code "target|targetPos"}. Vanilla's
  * table ships as {@code data/minecraft/almighty/effects/vanilla.json}; a mod or datapack adds its own file (Incoming's

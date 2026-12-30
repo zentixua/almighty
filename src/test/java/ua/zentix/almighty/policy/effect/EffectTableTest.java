@@ -309,7 +309,10 @@ class EffectTableTest {
         assertEquals("journal", u(t, none, "gamerule"));
         assertEquals("journal", u(t, none, "time", "set"));
         assertEquals("journal", u(t, none, "scoreboard", "objectives", "add"));
-        assertEquals("partial", u(t, none, "scoreboard", "players", "set"));
+        // #576: a score comes back as it was; an objective removed or renamed does not.
+        for (String verb : List.of("set", "add", "remove", "reset", "operation")) assertEquals("journal", u(t, none, "scoreboard", "players", verb));
+        assertEquals("partial", u(t, none, "scoreboard", "players", "enable"));
+        assertEquals("partial", u(t, none, "scoreboard", "objectives", "remove"));
         assertEquals("none", u(t, none, "say"));
         assertEquals("none", u(t, others, "advancement"));
         assertEquals("partial", t.undoable(Effect.MODS).id());

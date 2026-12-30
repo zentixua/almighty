@@ -1042,6 +1042,24 @@ public final class Mc {
     }
 
     /**
+     * Whose scores a parsed argument names for {@code source}: the online player or entity where there is one, else the bare
+     * name ({@code *}: everyone with a score); empty when it is no score holder or matches nobody.
+     */
+    public static java.util.Collection<? extends net.minecraft.world.scores.ScoreHolder> scoreHolders(Object parsed, CommandSourceStack source) {
+        if (!(parsed instanceof net.minecraft.commands.arguments.ScoreHolderArgument.Result r)) return java.util.List.of();
+        try {
+            //? if >=26.4 {
+            /*return r.getNames(source.getServer(), source, net.minecraft.commands.arguments.ScoreHolderArgument.TRACKED_PLAYERS_WILDCARD);
+            *///?} else {
+            return r.getNames(source, source.getServer().getScoreboard()::getTrackedPlayers);
+            //?}
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+            // Matches nobody, or a selector the source may not use: the command fails the same way.
+            return java.util.List.of();
+        }
+    }
+
+    /**
      * Whether a parsed argument is a value written inline in the command (a loot table, predicate or item modifier as
      * SNBT), not a registered one's id: a {@code Holder} that is no reference, which 26.4 hands out wrapped.
      */

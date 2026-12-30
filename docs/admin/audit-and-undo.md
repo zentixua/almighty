@@ -23,7 +23,9 @@ See what the game master did and for whom, undo it, and stop it at once.
   single-player profiles lift this). The same holds for a `clone` whose source holds fire, a fluid or TNT, and for a
   summoned falling block that carries one: it lands as that block. Any other `clone` is still said to be not fully
   undoable: what flows or burns out of what it copied stays.
-  `place` is not recorded: an undo leaves what it generated (said as "not fully undoable"). What a script changes
+  `place template` comes back except for the template's entities; what the other `place` commands generated stays (each is
+  said to be "not fully undoable"). Scores a command set, added to or reset come back, each while it still is what the
+  change left; removing or changing an objective is not recorded. What a script changes
   through its own code (a `gm.sync` block) rather than the game master's methods, and what a game master's datapack's
   functions do on the tick, are not recorded either: such a change says it is not fully undoable, and below the owner a
   datapack whose functions change anything needs the owner's yes. Sand and gravel are ordinary building: an undo takes
@@ -53,7 +55,7 @@ See what the game master did and for whom, undo it, and stop it at once.
 - `/almighty stop [agent]` pauses, then ends at once everything that agent (or every agent) runs: its minds' work,
   rules, jobs, bots and areas. What it changed stays until undone; `/almighty resume` lifts the pause.
 - `/almighty undo since <time> [agent | all] [force]` undoes every change since a time (`30m`, `1h30m`, or a time of day
-  such as `12.30`), newest first.
+  such as `12.30`), newest first, and says at the end what stayed because it changed since and what it could not reach.
 - `/almighty cancel <job | all>` ends a job, or every job, now.
 - On Minecraft 26.4.1 the game offers `pause`, `resume`, `stop`, `cancel` and `undo since` on Tab to every player. Only
   operators of level 4, the console and verified owners can run them; for anyone else, and inside a datapack function, they

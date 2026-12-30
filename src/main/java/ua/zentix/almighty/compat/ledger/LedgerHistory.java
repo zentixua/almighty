@@ -49,7 +49,10 @@ public final class LedgerHistory implements WorldHistory.Source {
                 new WorldHistory.Page(r.getActions().stream().map(LedgerHistory::row).toList(), r.getPage(), r.getPages()));
     }
 
-    /** The batch the logger took from its queue last may still be on its way into the database. */
+    /**
+     * The batch the logger took from its queue last may still be on its way into the database. No version says when it is there
+     * (#814): the API has no word for it, and the queue has let go of it. It writes one batch at a time.
+     */
     private static final long BATCH_MS = 1000;
     /** What a container spilled when it was broken; such a row names no player. */
     private static final String BROKE = "broke";

@@ -46,14 +46,18 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (a `command` call, a below-owner function's lines, a script's `command`/`commandAs`, a rule's commands) runs through
   `CommandRunner.run`, which parses it once and asks `audit/CommandRecord` before running that parse; the effect
   tables say how (`EffectTable.recorded`): `BOX` copies the box the entry names (`"box": [corner, corner,
-  destination?]`: `fill`, `setblock`, `clone` with its destination and, in move mode, its source, `data|item … block`,
+  destination?]`: `fill`, `setblock`, `clone` with its destination and, in move mode, its source, `place template` by the
+  template's size, turned and mirrored as the command says (#563), `data|item … block`,
   `loot insert|replace block`; argument names that differ by game version as `"targetPos|target"`) before it runs,
   states and block entity data from loaded chunks only (`getChunkNow`), and compares after: a changed state is a write
   (types 2/3, and type 8 for a container it left full), an unchanged state with changed block entity data an edit
   (type 10); `AT` (`"at": "pos"`: `summon`) lists the entities within 2 blocks of each spawn place before and tags the
   new ones after (type 7; nothing ticks between); `ITEMS` (`give`, `clear`, `item … entity`, `loot give|replace
   entity`, `enchant`) copies the slots of the online non-bot players its selectors match (all online players for a
-  random selector) before and after (type 5); `SETTINGS` are the lane's (below); `PARTIAL` (the table says none or
+  random selector) before and after (type 5); `SETTINGS` are the lane's (below) and, where a score holder argument names
+  someone, their scores (#576, a map lookup each; also those an `execute store … score` writes), as type 9 records
+  (`Change.score`: a score's first step at once, all after it as one record at the end, so a rule's count stays small; over
+  1000 scores the change is partial, since an undo sets each back by a command, in one tick); `PARTIAL` (the table says none or
   partial) and `UNRECORDED` (journal with nothing named to record it, a mod's entry without a box) record nothing and
   mark the change partial. Where it runs is read as vanilla runs it: the parse's `execute` modifiers are applied to the
   source one by one (as brigadier's `ContextChain.runModifier`), a source a condition drops kept (a superset costs a
@@ -151,8 +155,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   explosive, or places fire or a fluid, `none`, `Effect.spreads`), so below the owner such a command asks the owner
   (the `undoable.none` row, principle 5); a `build` placing fire, a fluid or an explosive is refused below the owner
   until an owner decides (`gate.unrestorableRefusal`) and its change is marked partial. `clone` and `place` are
-  `partial`: their own writes come back, what flows or burns out of what they copied or generated does not; they do
-  not ask. What the command itself wrote (the TNT or lava block) is recorded as any write; what spreads from it is not.
+  `partial` and do not ask: a clone's own writes come back, what flows or burns out of them does not; `place template`'s come
+  back, the template's entities do not; what the other `place` commands generated is not recorded at all. What the command itself wrote (the TNT or lava block) is recorded as any write; what spreads from it is not.
   A blast inside a GM call (a command damaging an end crystal) is never recorded: no operation records it (`damage` is
   `undoable: none`, so no box is copied), so an undo cannot put a chest back full beside its drops
   (`GmJournalGameTests.aBlastInsideACallIsNotUndoneAndDuplicatesNothing`). A falling block is ordinary building: undoable, and where it lands is kept
@@ -172,7 +176,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   difficulty or the world border records (type 9) the fingerprint it left and the vanilla commands that restore the value
   before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective, a team or a boss bar it
   adds records its removal (G17: `team add` and `bossbar add` are journal in the vanilla table); an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
-  `conflicts`); score edits and other team and boss bar edits make the change's undo partial (`unrecorded`). A command call that ran an
+  `conflicts`); other objective, team and boss bar edits make the change's undo partial (`unrecorded`). A command call that ran an
   effect whose table `undoable` is none or partial (not a read or chat) marks its change partial too (`effects`, G59, `ApiCommands.markUnrestorable`;
   the receipt then says "not fully undoable"; `GmJournalGameTests.anUnrestorableEffectLeavesItsChangePartial`). Rules' commands
   and a `gm.sync` block's are not recorded, and one that changes a lane setting, objective, team or boss bar marks its change `unrecorded` (G51,

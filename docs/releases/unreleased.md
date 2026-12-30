@@ -208,8 +208,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   private messages included, and what the player types ([Programs on players' clients](../features/client-programs.md)).
 - **The game master shows pictures from the web.** It names an address, the server fetches the picture and keeps it
   with the world, and windows, panels and resource packs use it by its name. Windows and panels show photos (JPEG) as
-  well, in their own size unless told another, and the game master learns which picture is not shown. Large data for a program works the same way
-  ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
+  well, in their own size unless told another, and the game master learns which picture is not shown. Large data for a
+  program works the same way ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
 - Players stop such a program from the pause menu or turn "Programs from servers" off; you switch all of them off with
   `clients.enabled`, without a restart. By default members ask for their own client (`almighty.client.self`), admins for
   everyone's (`almighty.client`). A window in which nothing can be seen closes by itself and gives the player the game

@@ -9,7 +9,7 @@
   "additional_categories": [
     "game-mechanics"
   ],
-  "client_side": "unsupported",
+  "client_side": "optional",
   "server_side": "required",
   "license_id": "GPL-3.0-only",
   "source_url": "https://github.com/zentixua/almighty",

@@ -89,7 +89,7 @@ Which files agents may change, friction by origin, the document store with histo
 
 ## The file tree
 
-One method and tool, `file {action: read|write|list|search|history|undo|purge, path, text?, base?, readers?, writers?,
+One method and tool, `file {action: read|write|append|list|search|history|undo|purge, path, text?, base?, readers?, writers?,
 subject?, query?, offset?}` is everything that outlives a conversation: memory about people,
 agreements, game state, saved games and skills, notes, and the owner's tables. `documents/FileTree` routes a path;
 `documents/FileAccess` holds who may read, change and purge.
@@ -143,6 +143,23 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   current text, or past `MAX_CONFLICT_TEXT` the word to read the file again. Empty `text` removes the file (history kept); a
   removed file with a `subject` stays in `list`, `removed: true`, for who may purge it (`DocumentStore.removed`), else
   "forget everything" would miss it. At most `max_files` files in both roots together (policy, 2000; 429 `limit`).
+- **Files that grow.** `append` is a write whose text is the file's with more at its end: the same rights, checks, journal and
+  event (`action: append`). A write in the tree that begins with the text it replaces, by `append` or whole, adds only the
+  rest to the file, and nothing keeps the earlier text again: it is the beginning of the later one. Its history entry
+  (`<name>.history/starts/<stamp>.<ext>`: bytes, characters, hash) and its pointer in the change (`start`: bytes) hold its length,
+  checked by hash when it is put back; additions to one file in a row are one pointer of their change. After a hand edit of
+  that beginning such a version is gone, and an undo to it is 409. An undo of a change's additions is a conflict once
+  others added more, as after any later write. The addition itself is not atomic: a crash in the middle may leave a part of it, a
+  full disk leaves the file as it was. The owner's tables keep every text whole.
+- **How long a file may be** (`FileTree.MAX_CHARS`, 1,000,000 characters). Measured (unit-test JVM, 4 cores), one added
+  line, before and after additions were kept as lengths: 1-2 and 1 ms at 64,000 characters, 15 and 4 ms at a million; 60 lines at a
+  million left 112 MB of copies, now none. What is left is reading and hashing the file, since its version is its hash, and at a million
+  characters a rule that adds a line every tick reaches its budget (5 ms a tick). A rewrite of a file (not an addition) still keeps
+  the old text twice, in the history (50 versions) and for the journal (`journal.max_days`): a large state rewritten often costs that much disk.
+  An answer to a model is no reason for a cap: a text that does not fit one (`PART_CHARS`, `mcp/ResultBudget.WHOLE_FILE`)
+  is read in parts by `offset` (`chars`, `next_offset`), and a part has no version, so it is never written back as the whole.
+  Tests: `FileOwnershipTest` from `aFileGrowsWithoutBeingKeptAgainForEveryLine` on, `FileTreeTest.aFileGrowsToItsLimitAndThenSaysSo`,
+  `ResultBudgetTest.aLongFileIsReadInParts`.
 - **Access** (`FileAccess`). The caller's `Who` comes from the request (`GmServer.who`: its mind, agent, the ticket's
   person and whether they are an owner); the console and in-process calls are the server. With no metadata limits
   every mind and agent reads and writes, a person only as subject. With `readers`, only its creator, its subject and

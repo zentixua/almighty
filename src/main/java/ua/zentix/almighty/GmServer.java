@@ -219,8 +219,8 @@ public final class GmServer {
         // Document writes become file pointers of the change that made them (E4.3): undo {change} restores files too.
         this.documents = new ua.zentix.almighty.documents.DocumentChanges(journal,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"), server::execute, server::isSameThread);
-        ua.zentix.almighty.documents.DocumentStore.listen((store, path, before, after) -> {
-            documents.changed(store, path, before, after);
+        ua.zentix.almighty.documents.DocumentStore.listen((store, path, change) -> {
+            documents.changed(store, path, change);
             // A grant's file put back by a journal undo (not the file tree's own write): read the grants again (WP8).
             if (grants != null && path.contains(ua.zentix.almighty.policy.Grants.DIR)) grants.stale();
         });

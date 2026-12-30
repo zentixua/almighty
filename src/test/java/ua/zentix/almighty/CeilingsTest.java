@@ -109,7 +109,7 @@ class CeilingsTest {
             Map.entry("audit/Undo.UNDO_SINCE_MAX", HEAP + " (the journal's index, as MAX_CHANGES)"),
             Map.entry("knowledge/Catalog.MAX_TEXT", OUTPUT + " (one catalog entry)"),
             Map.entry("documents/FileAccess.MAX_NAMES", INPUT + " (names in one file's readers or writers)"),
-            Map.entry("documents/FileTree.MAX_CHARS", INPUT + " (one file's text)"),
+            Map.entry("documents/FileTree.MAX_CHARS", TICK + " (one file's text: a rule's added line reads and hashes it)"),
             Map.entry("documents/FileTree.MAX_CONFLICT_TEXT", OUTPUT + " (the current text a write conflict carries; a longer one is read again)"),
             Map.entry("documents/FileTree.MAX_FOUND", OUTPUT + " (files one search answers with)"),
             Map.entry("documents/FileTree.MAX_LISTED", OUTPUT + " (files one list answers with)"),

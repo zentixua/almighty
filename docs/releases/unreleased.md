@@ -139,3 +139,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - After a crash that left the newest file of the server's log unreadable, new events no longer go into that file.
 - A rule that fills an event's place into its command works beyond ten million blocks too: `{entity.pos.0}` no longer
   comes out as `1.2E7`, which no command takes.
+- The game master's files hold up to 1,000,000 characters instead of 64,000, and a long one is read in parts. A log grows
+  line by line without being written and kept whole again for each line, by the game master (`file append`) and by its
+  rules ([Memory, notes and files](../features/memory.md#limits)).
+- When a rule fails, for example because its log is full, the mind that made it is told at the first failure. Until now it heard
+  only once the rule had failed ten times in a row and turned off
+  ([When a rule turns itself off](../develop/scripts.md#when-a-rule-turns-itself-off)).

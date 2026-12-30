@@ -152,6 +152,59 @@ public final class GmMindGameTests {
     }
 
     /**
+     * #810: a rule that adds to a log adds to it past 64,000 characters, and when the file is full its mind hears it once,
+     * with the reason, though the rule goes on.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_full_log", timeoutTicks = 200)
+    public static void aRuleWhoseLogIsFullTellsItsMind(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "mt-fulllog", path = "games/mt-fulllog/log.jsonl", line = "came in\n";
+        int room = 3;
+        Caller mind = GM.withMind(name);
+        long from = gm.streams().last();
+        Runnable cleanup = () -> {
+            close(gm, name);
+            fileAsServer(gm, "purge", path, null);
+        };
+        try {
+            gm.minds().open(opening(name, List.of()));
+            fileAsServer(gm, "write", path, "x".repeat(ua.zentix.almighty.documents.FileTree.MAX_CHARS - room * line.length()));
+            GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-fulllog\",\"budget_ms\":2.5,\"every\":5,\"then\":[{\"file\":{\"path\":\"" + path
+                    + "\",\"append\":\"came in\\n\"}}]}"));
+        } catch (Exception | AssertionError e) {
+            cleanup.run();
+            throw e;
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> check(unaskedNotes(gm, name, from, "rule.off") == 1, "ten refusals turn it off: " + gm.streams().stream("mind/" + name, from)))
+                .thenExecute(() -> {
+                    try {
+                        List<String> told = gm.streams().stream("mind/" + name, from).stream().filter(e -> e.get("event") instanceof JsonObject ev
+                                && ev.get("type").getAsString().equals("rule.error")).map(e -> e.get("text").getAsString()).toList();
+                        check(told.size() == 1 && told.getFirst().contains("rule mt-fulllog in ") && told.getFirst().contains(path + " has 1000000 characters")
+                                && told.getFirst().contains("another file"), "told once, at the first refusal, what is full: " + told);
+                        String text = fileAsServer(gm, "read", path, null).get("text").getAsString();
+                        check(text.length() == ua.zentix.almighty.documents.FileTree.MAX_CHARS && text.endsWith("x" + line.repeat(room)), "every line that fits is there");
+                    } finally {
+                        cleanup.run();
+                    }
+                })
+                .thenSucceed();
+    }
+
+    private static JsonObject fileAsServer(GmServer gm, String action, String path, String text) {
+        JsonObject p = new JsonObject();
+        p.addProperty("action", action);
+        p.addProperty("path", path);
+        if (text != null) p.addProperty("text", text);
+        try {
+            return gm.fileTree().call(new ua.zentix.almighty.bridge.Args(p), ua.zentix.almighty.documents.FileAccess.Who.SERVER).join().getAsJsonObject();
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            throw new AssertionError(action + " " + path, e);
+        }
+    }
+
+    /**
      * A job that ends with no call waiting for it gives the mind that started it exactly one note, handed to its host
      * with the job named; one a call waited for gives none, a script's crowd of builds gives the script's end and at most
      * the last build that outlived it, and a mind that was stopped or closed while its build ran gets none.

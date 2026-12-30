@@ -46,7 +46,7 @@ final class Rule {
     long lastRun = Long.MIN_VALUE;
     /** Counting-window starts (tick number; one window before zero until the first) and error stream reporting. */
     long timeTick = -Rules.WINDOW, timeNanos, emitTick = -Rules.WINDOW, lastErrorTick = -Rules.WINDOW;
-    /** An owner's file past its budget is told at most once per this many ticks (a minute). */
+    /** An owner's file past its budget, and a rule's errors to its mind, are told at most once per this many ticks (a minute). */
     static final long SLOW_EVERY = 1200;
     private long slowTick = -SLOW_EVERY;
     int windowEmits;
@@ -514,6 +514,10 @@ final class Rule {
         return r.ok();
     }
 
+    /** The error its owning mind was last told of, and when. */
+    private String toldError;
+    private long toldTick = -SLOW_EVERY;
+
     private void error(String message, int line, boolean timedOut, long tick) {
         errors++;
         errorsInRow++;
@@ -533,6 +537,14 @@ final class Rule {
         d.addProperty("error", message);
         if (line > 0) d.addProperty("line", line);
         d.addProperty("errors", errors);
+        // The rule goes on, but what it was to do is not done, and nobody waits for its answer: its owning mind hears it
+        // (Minds.unasked), once per error and at most once a minute. A run cut short while Groovy linked is no news.
+        String said = String.valueOf(message);
+        if (!timedOut && !said.equals(toldError) && tick - toldTick >= SLOW_EVERY) {
+            toldError = said;
+            toldTick = tick;
+            d.addProperty("unasked", true);
+        }
         post("system", "rule.error", d);
     }
 

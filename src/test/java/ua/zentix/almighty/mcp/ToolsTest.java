@@ -351,9 +351,9 @@ class ToolsTest {
         JsonObject file = new JsonObject();
         file.addProperty("path", "notes/long.md");
         file.addProperty("version", "v1");
-        file.addProperty("text", "\"\n".repeat(ua.zentix.almighty.documents.FileTree.MAX_CHARS / 2));
+        file.addProperty("text", "\"\n".repeat(ua.zentix.almighty.documents.FileTree.PART_CHARS / 2));
         assertTrue(sent("file", file) <= Tools.LONG_RESULTS.get("file"));
-        assertNull(ResultBudget.fit("file", file).note(), "the longest text the tree takes comes whole");
+        assertNull(ResultBudget.fit("file", file).note(), "a text of one part comes whole");
         for (int files : new int[] {3, 512}) {
             JsonObject inside = new JsonObject();
             for (int i = 0; i < files; i++) inside.addProperty("data/arena/function/" + "f".repeat(180) + i + ".mcfunction", "say \"hi\"\n".repeat(200_000 / files));

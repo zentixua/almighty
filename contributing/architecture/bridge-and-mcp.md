@@ -82,7 +82,7 @@ the job then releases it. The 15 MCP tools (`assets/almighty/mcp/tools.json`, ro
 all the way down": nine world tools, `status` (+ player), `entities`, `command` (commands or function lines), `script`,
 `view` (map/look/blocks/eye), `build` (+ undo), `area`, `job` (+ cancel), `bot`
 (spawn/remove/list/state/act), and six mechanisms, `say`, `events`, `rule` (add/remove/list/types), `file`
-(read/write/list/search/history/undo/purge), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
+(read/write/append/list/search/history/undo/purge), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
 paths are levers routed to their own method in `Tools.fileLever`, so the gate checks that method's rights and
 friction (`packs/<name>` → `pack`, `rights/roles/<player>` → `role`, `rights/lifts/<kind>` → `grant`, each written as
 JSON text); `changes`, `audit`, `players`, `ships` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` and
@@ -95,7 +95,7 @@ add a separate tool only if it really prevents errors. `from`/`to` are `start`/`
 Results (06.12 P4, Anthropic's "Writing effective tools for agents"): a plain summary line (`mcp/Brief`), then the
 result as compact JSON (no indentation), within its method's budget (`mcp/ResultBudget`: 20,000 characters by
 default; `blocks` 60,000, `file`, `events` and `rules` 30,000; at most 80,000, under Claude Code's 25,000-token
-cut; a `file` read comes whole, up to `WHOLE_FILE`, since it is needed whole to write back; a longer datapack comes as the list of its files, read one by one). The tools that may answer over 50,000 characters
+cut; a `file` read comes whole, up to `WHOLE_FILE`, since it is needed whole to write back; a longer one comes as its first part without a version, read on by `offset`; a longer datapack comes as the list of its files, read one by one). The tools that may answer over 50,000 characters
 (`view`, `file`) declare it in `tools/list` (`_meta`, `anthropic/maxResultSizeChars`): without that Claude Code saves
 the result to a file and shows its first 2 KB. The declared size also replaces the client's token cut for these two tools, so the
 mod's own bounds are all that protects the context there. Past its budget the result keeps its shape: the largest array keeps its leading items (the largest string is cut where

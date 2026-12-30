@@ -308,4 +308,80 @@ class FileOwnershipTest {
         assertTrue(pool.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS), "deadlock");
         assertTrue(bad.isEmpty(), bad.stream().limit(5).toList().toString());
     }
+
+    /** Bytes of everything kept of the documents and the journal's pointers, but the files themselves. */
+    private long kept() throws Exception {
+        long sum = 0;
+        for (String part : new String[] {"config", "a"}) {
+            if (!Files.isDirectory(root.resolve(part))) continue;
+            try (var s = Files.walk(root.resolve(part))) {
+                for (Path f : s.filter(f -> Files.isRegularFile(f) && (f.toString().contains(".history") || f.toString().contains("changes"))).toList()) sum += Files.size(f);
+            }
+        }
+        return sum;
+    }
+
+    /**
+     * file append: a log grows line by line and only the lines are written, not the whole text again for each; one change's
+     * lines go back in one undo, and earlier ones stay.
+     */
+    @Test
+    void aFileGrowsWithoutBeingKeptAgainForEveryLine() throws Exception {
+        FileTree t = tree();
+        String first = "x".repeat(200_000) + "\n";
+        change(() -> call(t, HOST, "{'action':'write','path':'games/a/log.jsonl','text':'" + first.replace("\n", "\\n") + "'}"));
+        long before = kept();
+        change(() -> { for (int i = 0; i < 40; i++) call(t, HOST, "{'action':'append','path':'games/a/log.jsonl','text':'line é " + i + "\\n'}"); });
+        long id = change(() -> { for (int i = 0; i < 40; i++) call(t, HOST, "{'action':'append','path':'games/a/log.jsonl','text':'more " + i + "\\n'}"); });
+        assertTrue(kept() - before < 100_000, "80 lines keep no copy of the text: " + (kept() - before) + " bytes");
+        assertEquals(1, JsonParser.parseString(Files.readString(root.resolve("a/changes/" + id + ".files.json"))).getAsJsonArray().size(), "one step, not 40");
+        assertEquals(0, undo(t, id, HOST).getAsJsonArray("conflicts").size());
+        String text = call(t, HOST, "{'action':'read','path':'games/a/log.jsonl'}").get("text").getAsString();
+        assertTrue(text.startsWith(first) && text.endsWith("line é 39\n") && !text.contains("more"), text.substring(200_000));
+    }
+
+    /** Lines added since stay: an undo of the earlier ones is a conflict, as after any later write. */
+    @Test
+    void anUndoOfAddedLinesNeverTakesLaterOnes() throws Exception {
+        FileTree t = tree();
+        call(t, HOST, "{'action':'write','path':'notes/log.md','text':'a\\n'}");
+        long mine = change(() -> call(t, HOST, "{'action':'append','path':'notes/log.md','text':'b\\n'}"));
+        long theirs = change(() -> call(t, HOST, "{'action':'append','path':'notes/log.md','text':'c\\n'}"));
+        JsonObject r = undo(t, mine, HOST);
+        assertTrue(r.getAsJsonArray("conflicts").get(0).getAsString().contains("changed since"), r.toString());
+        assertEquals(0, undo(t, theirs, HOST).getAsJsonArray("conflicts").size());
+        assertEquals(0, undo(t, mine, HOST).getAsJsonArray("conflicts").size());
+        assertEquals("a\n", call(t, HOST, "{'action':'read','path':'notes/log.md'}").get("text").getAsString());
+    }
+
+    /** A change that writes and adds, in turns, goes back whole; so does its undo. */
+    @Test
+    void aChangeThatWritesAndAddsGoesBackWhole() throws Exception {
+        FileTree t = tree();
+        call(t, HOST, "{'action':'write','path':'notes/m.md','text':'start'}");
+        long id = change(() -> {
+            call(t, HOST, "{'action':'append','path':'notes/m.md','text':' 1'}");
+            call(t, HOST, "{'action':'append','path':'notes/m.md','text':' 2','readers':['raid-host']}");
+            call(t, HOST, "{'action':'append','path':'notes/m.md','text':' 3'}");
+            call(t, HOST, "{'action':'write','path':'notes/m.md','text':'other'}");
+            call(t, HOST, "{'action':'append','path':'notes/m.md','text':' 4'}");
+        });
+        long[] redo = new long[1];
+        redo[0] = change(() -> assertEquals(0, t.whole(() -> changes.revert(id)).getAsJsonArray("conflicts").size()));
+        assertEquals("start", call(t, OTHER, "{'action':'read','path':'notes/m.md'}").get("text").getAsString(), "and its readers");
+        assertEquals(0, undo(t, redo[0], HOST).getAsJsonArray("conflicts").size());
+        assertEquals("other 4", call(t, HOST, "{'action':'read','path':'notes/m.md'}").get("text").getAsString());
+        assertEquals(404, status(() -> call(t, OTHER, "{'action':'read','path':'notes/m.md'}")), "private again");
+    }
+
+    /** A purge leaves nothing of a file that grew, whole or in part. */
+    @Test
+    void aPurgeOfAGrownFileLeavesNothing() throws Exception {
+        FileTree t = tree();
+        long id = change(() -> { for (String w : new String[] {"one", "two", "three"}) call(t, HOST, "{'action':'append','path':'memory/bob/said.md','text':'" + w + "\\n'}"); });
+        call(t, BOB, "{'action':'purge','path':'memory/bob/said.md'}");
+        assertTrue(!Files.exists(root.resolve("config/files/memory/bob/said.history")) && !Files.exists(root.resolve("config/files/memory/bob/said.md")));
+        assertEquals(0, t.whole(() -> changes.revert(id)).getAsJsonArray("restored").size());
+        assertEquals(404, status(() -> call(t, BOB, "{'action':'read','path':'memory/bob/said.md'}")));
+    }
 }

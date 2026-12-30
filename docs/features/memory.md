@@ -106,6 +106,8 @@ All nodes: [Permission nodes](../reference/permission-nodes.md).
 ## Limits
 
 - At most `max_files` (2000) files, the server's and this world's together.
+- A file holds at most 1,000,000 characters. To a log or a list the game master and its rules add at the end, which
+  stores only what is added; when the file is full, the addition is refused and says so.
 - 50 earlier versions kept per file.
 - A path: lowercase, at most 8 folders deep and 200 characters, each part at most 64 characters, and a file name
   needs an extension.

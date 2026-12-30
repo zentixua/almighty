@@ -65,8 +65,14 @@ public final class FileTree {
     public static final String META = "files.meta";
     /** This world's id, made once: names repeat (a new map is "world" again), a copy of the world keeps it. */
     private static final String WORLD_ID = "world.id";
-    /** A file's text, at most (game state as JSON, a person's memory, a skill). */
-    public static final int MAX_CHARS = 64_000;
+    /**
+     * A file's text, at most. A rule adds a line on the server's tick, and a line costs reading and hashing the whole
+     * file (its version): measured, 1 ms at 64,000 characters and 4 ms at a million, where a rule that adds one every tick
+     * reaches its budget of 5 ms ({@code rules/Rules}).
+     */
+    public static final int MAX_CHARS = 1_000_000;
+    /** The longest part of a text one answer carries ({@code offset} reads on): what a model's client takes whole ({@code mcp/ResultBudget}). */
+    public static final int PART_CHARS = 64_000;
     /** Hex digits of a version: 128 bits, since it also says which text a script call runs ({@code script {path, version}}). */
     public static final int VERSION_CHARS = 32;
     /** The version of a file that does not exist. */
@@ -319,8 +325,8 @@ public final class FileTree {
         // Only the catalog pages a list; a list elsewhere is whole, so an offset there would be ignored silently.
         boolean inCatalog = path.startsWith(CATALOG) || path.equals("catalog");
         if (action.equals("list") && a.has("offset") && !inCatalog) throw RpcException.badRequest("offset: only lists and searches under catalog/ page (next_offset)");
-        if (action.equals("read") && a.has("offset") && !path.startsWith(ua.zentix.almighty.packs.DataPacks.DIR)) {
-            throw RpcException.badRequest("offset: only a file inside a datapack is read in parts (next_offset)");
+        if (action.equals("read") && a.has("offset") && table(path) && !path.startsWith(ua.zentix.almighty.packs.DataPacks.DIR)) {
+            throw RpcException.badRequest("offset: an owner's table is read whole; only a file inside a datapack is read in parts");
         }
         try {
             if (!path.isEmpty() && table(path) && !action.equals("search")) {
@@ -331,8 +337,11 @@ public final class FileTree {
             if (path.startsWith(CATALOG) || path.equals("catalog")) return FileTables.catalog(catalog, a, action);
             if (!folderAction) named(path);
             return switch (action) {
-                case "read" -> manualOr(path, m -> m != null ? manualRead(m) : read(path, who));
-                case "write" -> changing(path, () -> write(a, path, who));
+                case "read" -> manualOr(path, m -> {
+                    JsonObject whole = m != null ? manualRead(m) : read(path, who);
+                    return a.has("offset") ? part(whole, a.integer("offset", 0, 0, Integer.MAX_VALUE)) : whole;
+                });
+                case "write", "append" -> changing(path, () -> write(a, path, who, action.equals("append")));
                 case "list" -> manual.get().thenApply(m -> unchecked(() -> list(path, who, m)));
                 case "search" -> {
                     String query = a.string("query", "").strip();
@@ -348,7 +357,7 @@ public final class FileTree {
                 });
                 case "undo" -> changing(path, () -> undo(path, who));
                 case "purge" -> changing(path, () -> purge(path, who));
-                default -> throw RpcException.badRequest("action: read, write, list, search, history, undo or purge");
+                default -> throw RpcException.badRequest("action: read, write, append, list, search, history, undo or purge");
             };
         } catch (IOException e) {
             throw new RpcException(500, "io", e.getMessage());
@@ -400,7 +409,25 @@ public final class FileTree {
         });
     }
 
-    private static JsonElement manualRead(Manual m) {
+    /**
+     * What a read answered, its text from {@code offset} on, at most {@link #PART_CHARS}: with {@code chars}, the length of
+     * the whole, and {@code next_offset} while there is more. A part has no version: written back with it, it would
+     * replace the whole.
+     */
+    public static JsonObject part(JsonObject read, int offset) throws RpcException {
+        String all = read.get("text").getAsString();
+        if (offset > all.length()) throw RpcException.badRequest("offset: the file has " + all.length() + " characters");
+        int end = Math.min(all.length(), offset + PART_CHARS);
+        // Never between the halves of one character.
+        if (end < all.length() && Character.isHighSurrogate(all.charAt(end - 1))) end--;
+        if (offset > 0 || end < all.length()) read.remove("version");
+        read.addProperty("chars", all.length());
+        if (end < all.length()) read.addProperty("next_offset", end);
+        read.addProperty("text", all.substring(offset, end));
+        return read;
+    }
+
+    private static JsonObject manualRead(Manual m) {
         JsonObject out = new JsonObject();
         out.addProperty("path", m.path());
         out.addProperty("text", m.text());
@@ -576,7 +603,8 @@ public final class FileTree {
     static DocumentStore.Result land(DocumentStore st, String path, String text, String textNow, String meta, String metaNow)
             throws IOException, DocumentStore.Invalid, DocumentStore.Conflict {
         if (text == null && textNow == null) throw new IllegalArgumentException(path + ": metadata without the text it is for");
-        if (textNow != null && !textNow.equals(DocumentStore.sha(st.read(doc(path)))) || metaNow != null && !metaNow.equals(DocumentStore.sha(st.read(metaDoc(path))))) {
+        // A text's own comparison is the store's, made before anything is written.
+        if (text == null && !textNow.equals(DocumentStore.sha(st.read(doc(path)))) || metaNow != null && !metaNow.equals(DocumentStore.sha(st.read(metaDoc(path))))) {
             throw new DocumentStore.Conflict(path + " changed after it was read: not written; read it again");
         }
         DocumentStore.Result r = text == null ? null : st.write(doc(path), text, textNow, null);
@@ -605,7 +633,7 @@ public final class FileTree {
         }
     }
 
-    private JsonElement read(String path, FileAccess.Who who) throws IOException, RpcException {
+    private JsonObject read(String path, FileAccess.Who who) throws IOException, RpcException {
         Held held = held(path);
         FileAccess.Meta meta = held.meta();
         String text = held.text();
@@ -648,8 +676,11 @@ public final class FileTree {
         return RpcException.conflict(what + "read below, merge and write again with base " + have).detail("version", have).detail("text", now);
     }
 
-    /** Writes {@code text} (empty removes the file; its history stays), with the metadata given. */
-    private JsonElement write(Args a, String path, FileAccess.Who who) throws IOException, RpcException {
+    /**
+     * Writes {@code text} (empty removes the file; its history stays), with the metadata given; {@code append}: adds it at
+     * the end of the file's text, as it is, or begins the file with it.
+     */
+    private JsonElement write(Args a, String path, FileAccess.Who who, boolean append) throws IOException, RpcException {
         String text = a.string("text");
         if (text.length() > MAX_CHARS) throw RpcException.badRequest("text: at most " + MAX_CHARS + " characters (split it into files)");
         String base = a.has("base") ? a.string("base").strip().toLowerCase(Locale.ROOT) : null;
@@ -666,8 +697,7 @@ public final class FileTree {
         if (grant && (readers != null || writers != null || subject != null)) {
             throw RpcException.badRequest("A grant's readers and writers are fixed: its grantor, its grantee and the owner");
         }
-        String why = check(path, text);
-        if (why != null) throw RpcException.badRequest(why);
+        if (grant && append) throw RpcException.badRequest("A grant is written whole");
         List<FileAccess.Name> readBy = named(readers, who), writtenBy = named(writers, who);
         FileAccess.Name about = subject == null || subject.isEmpty() ? null : FileAccess.Name.person(subject, known, who);
         FileAccess.Meta meta, next;
@@ -676,7 +706,7 @@ public final class FileTree {
         DocumentStore.Result r;
         DocumentStore store = store(path);
         // Counted before the lock, which the server thread may wait for: the count walks both trees.
-        int files = !text.isEmpty() && store.read(doc(path)).isEmpty() ? count() : 0;
+        int files = !text.isEmpty() && !store.holds(doc(path)) ? count() : 0;
         synchronized (lock) {
             FileAccess.Meta was = standing(path);
             meta = meta(path);
@@ -711,6 +741,15 @@ public final class FileTree {
                     throw mayRead(who, path, was) ? changed(path, base, now) : RpcException.conflict(path + " changed since version " + base + ": not written");
                 }
             }
+            if (append) {
+                if (now.length() + text.length() > MAX_CHARS) {
+                    throw RpcException.badRequest(path + " has " + now.length() + " characters and a file holds at most " + MAX_CHARS
+                            + ": not added; go on in another file, or write this one shorter");
+                }
+                text = now + text;
+            }
+            String why = check(path, text);
+            if (why != null) throw RpcException.badRequest(why);
             if (!exists && !text.isEmpty() && files >= maxFiles.getAsInt()) {
                 int max = maxFiles.getAsInt();
                 throw new RpcException(429, "limit", "The game masters already keep " + max + " files ([defaults] max_files in policy.toml, the owner's): "
@@ -761,18 +800,19 @@ public final class FileTree {
             } catch (DocumentStore.Conflict e) {
                 throw RpcException.conflict(e.getMessage()).detail("version", version(store.read(doc(path))));
             }
-            version = version(text);
             removed = text.isEmpty();
+            version = removed ? NEW : r.after().substring(0, VERSION_CHARS);
         }
         JsonObject out = new JsonObject();
         out.addProperty("path", path);
-        out.addProperty("done", !r.changed() && !metaChanged ? "unchanged" : removed ? "removed" : "written");
+        out.addProperty("done", !r.changed() && !metaChanged ? "unchanged" : removed ? "removed" : append ? "appended" : "written");
+        if (append) out.addProperty("chars", text.length());
         out.addProperty("version", version);
         if (next != null && next.restricted()) out.addProperty("private", true);
         // Its subject reads it, private or not: also one it has from earlier texts.
         if (next != null && next.subject() != null) out.addProperty("subject", next.subject().name());
         out.addProperty("undo", "file {action: \"undo\", path: \"" + path + "\"} goes back one version");
-        if (r.changed() || metaChanged) announce(path, removed ? "remove" : "write", version, who, next);
+        if (r.changed() || metaChanged) announce(path, removed ? "remove" : append ? "append" : "write", version, who, next);
         return out;
     }
 
@@ -922,13 +962,13 @@ public final class FileTree {
         JsonArray versions = new JsonArray();
         for (int i = h.size() - 1; i >= 0; i--) {
             Path e = h.get(i);
-            String text = Files.readString(e, StandardCharsets.UTF_8);
+            DocumentStore.Version then = DocumentStore.version(e);
             JsonObject v = new JsonObject();
-            v.addProperty("version", version(text));
+            v.addProperty("version", then.chars() == 0 ? NEW : then.sha().substring(0, VERSION_CHARS));
             String stamp = e.getFileName().toString();
             stamp = stamp.substring(0, stamp.indexOf('.'));
             if (stamp.matches("\\d{1,15}")) v.addProperty("replaced", Instant.ofEpochMilli(Long.parseLong(stamp)).truncatedTo(ChronoUnit.SECONDS).toString());
-            v.addProperty("chars", text.length());
+            v.addProperty("chars", then.chars());
             versions.add(v);
         }
         JsonObject out = new JsonObject();

@@ -26,7 +26,7 @@ names = [
 
 [[option]]
 verdict = "off"
-why = "One more request with the subagent's whole context every 30 s; `/gm who` shows what a task was started for"
+why = "One more request with the subagent's whole context every 30 s"
 names = [
   "agentProgressSummaries",
 ]

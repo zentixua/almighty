@@ -69,8 +69,7 @@ own click on its join button; then the chat tells you what you let it do and unt
 teleport you until 22:00. /gm leave arena ends it."
 
 - **`/gm who`** lists which rules take your lines to the game master (the server's default one, a game's while you
-  play it). Each but the owner's has `[Take back]`: that rule no longer takes your lines. It also shows what the game
-  master is doing for you in the background.
+  play it). Each but the owner's has `[Take back]`: that rule no longer takes your lines.
 - **`/gm leave <game>`** ends what you let that game do, and its hold on your lines. `/gm leave` alone ends it for
   every game. The game goes on for the others.
 

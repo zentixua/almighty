@@ -76,6 +76,8 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
     const { missing, gone, twice } = compare(sdk, data);
     const print = (title, rows) => { if (rows.length) console.log(`\n${title}\n${rows.map(([kind, n]) => `  ${kind}: ${n}`).join('\n')}`); };
     console.log(`Agent SDK ${version}; verdicts written for ${data.sdk}. ${Object.entries(sdk).map(([k, v]) => `${k} ${new Set(v).size}`).join(', ')}.`);
+    if (version.localeCompare(data.sdk, undefined, { numeric: true }) < 0)
+      console.log('This SDK is older than the verdicts: a name reported as gone may only have come later.');
     print('Without a verdict:', missing);
     print('No longer in the SDK (take the verdict out):', gone);
     print('Judged twice:', twice);

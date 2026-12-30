@@ -35,18 +35,17 @@ import java.util.function.LongSupplier;
  * Server thread only.
  */
 public final class Status {
-    /** Without a worker holding its request, a line lasts this long after its last change. */
+    /**
+     * The longest a line waits with the actionbar alone. Without a worker holding its request it lasts this long after
+     * its last change, then the player is told in chat; a hold the host named that lasts longer is told in chat at once, with how
+     * long (game 08.12: a weekly model limit showed only on the actionbar, then not at all, and the owner asked "are you
+     * there?" three times). No setting (#697): a provider's per-minute limits end within it, and any longer wait needs words.
+     */
     static final long HOLD_MS = 60_000;
     /** Vanilla fades an actionbar line after about 3 s: it is sent again this often while it should stay. */
     static final long REPEAT_MS = 2_000;
     /** The plain "waiting" words go to chat at most this often per player, else to the actionbar. */
     static final long TELL_EVERY_MS = 5 * 60_000;
-    /**
-     * A hold whose end the host named and that has this long or more left is also told in chat, once per hold, with how
-     * long (game 08.12: a weekly model limit showed only on the actionbar, then not at all, and the owner asked "are you
-     * there?" three times). Shorter holds pass on the actionbar alone.
-     */
-    static final long TELL_HELD_MS = 2 * 60_000;
     /** A hold's end that moves by at most this is the same hold, not told again. */
     static final long RETELL_MS = 60_000;
 
@@ -134,8 +133,8 @@ public final class Status {
 
     /**
      * Whether this hold goes to chat now: a host's limit holds the line, and either the host named when it ends, at
-     * least {@value #TELL_HELD_MS} ms ahead, and this end was not told yet (a later end is a new hold), or no end is
-     * named and the hold has lasted {@value #TELL_HELD_MS} ms (told once). Pure but for {@code s}.
+     * more than {@value #HOLD_MS} ms ahead, and this end was not told yet (a later end is a new hold), or no end is
+     * named and the hold has lasted {@value #HOLD_MS} ms (told once). Pure but for {@code s}.
      */
     static boolean tellHeld(Shown s, ua.zentix.almighty.mind.Host.Waiting w, long now) {
         if (w == null || w.limit() == null || !s.line.queued()) {
@@ -145,11 +144,11 @@ public final class Status {
         if (s.heldSince == 0) s.heldSince = now;
         if (w.until() > 0) {
             // A new hold only when its end moves by more than a minute (a quick retry's 429 names an end a moment later).
-            if (w.leftMs() < TELL_HELD_MS || (s.toldUntil > 0 && Math.abs(w.until() - s.toldUntil) <= RETELL_MS)) return false;
+            if (w.leftMs() <= HOLD_MS || (s.toldUntil > 0 && Math.abs(w.until() - s.toldUntil) <= RETELL_MS)) return false;
             s.toldUntil = w.until();
             return true;
         }
-        if (s.toldUntil != 0 || now - s.heldSince < TELL_HELD_MS) return false;
+        if (s.toldUntil != 0 || now - s.heldSince < HOLD_MS) return false;
         s.toldUntil = -1;
         return true;
     }

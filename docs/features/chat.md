@@ -39,9 +39,9 @@ The player's action bar shows "Almighty heard you · thinking…" until the firs
 work for them starts. When the GM host holds the line back, it says why: "Almighty is busy · you are #2 in line", or
 that it has used its budget, waits for its model provider, waits for the server to catch up, or has no room for another
 conversation. When a hold will be long (the model provider's usage limit, the owner's budget) the player also reads it
-once in chat: about how long, and that their message is kept; a hold with no known end is told once it has lasted two
-minutes. A build or undo made for the player shows them alone a boss bar, "Building · 43%". A question that waits for
-the player's answer chimes.
+once in chat: about how long, and that their message is kept. Long is more than a minute; a hold with no known end is
+told once it has lasted one. A build or undo made for the player shows them alone a boss bar, "Building · 43%". A
+question that waits for the player's answer chimes.
 
 ### Its lines: chat, titles and the action bar
 
@@ -55,15 +55,18 @@ is offline is kept and shown at their next join.
 
 A chat line may carry buttons: a teleport (`[Teleport]`), clickable coordinates, `[Undo]`, or any call of the game
 master's tools. A click runs as the clicker's own request, with the clicker's rights, and never more than the game
-master that sent it may do; the server checks the button was sent to that player. Each recipient may click once. A
-refused click says why, for example "This button has expired." or "This button was sent to someone else."
+master that sent it may do; the server checks the button was sent to that player. Each recipient may click once. A click
+that ran gets its own receipt, with the button's label, and a click that allows the game master something is answered
+with what you allowed. A refused click says why, for example "This button has expired." or "This button was sent to
+someone else."
 
 ### Receipts
 
 When a request's work is done, the player hears once: "Done for you: “\<summary>” [Undo]". The summary is the game
-master's own words; the exact call shows on hover (of a long request, the first few and how many more there were; a
-very long call is cut). `[Undo]` reverts the whole request. A request with nothing left to show (only replies, reads
-or files) gives no receipt. A player who left gets theirs at the next join.
+master's own words; the exact call shows on hover (of a long request, the first few and how many more there were; a very
+long call is cut). `[Undo]` reverts the whole request. A request with nothing left to show (only replies, files or
+looks, also through a command or a script) gives no receipt; what an owner's code edits directly in `gm.sync` is not
+recorded, so on its own it gives none either. A player who left gets theirs at the next join.
 
 ### When nobody answers
 

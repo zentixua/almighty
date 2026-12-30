@@ -50,9 +50,12 @@ public final class RuleActions implements Guard {
         return canceledTold.containsKey(player + "\u0000" + rule);
     }
 
-    /** G22 (principle 7): the player a rule stopped hears which rule and whose, at most once a minute per rule. */
+    /**
+     * G22 (principle 7): the player a rule stopped hears which rule and whose, at most once a minute per rule; when the
+     * rule did something else in place of their act, that it did ({@code instead}).
+     */
     @Override
-    public void canceled(Declarative.Creator c, Object event, String rule) {
+    public void canceled(Declarative.Creator c, Object event, String rule, boolean instead) {
         if (!ua.zentix.almighty.platform.Platform.present()) return;
         var who = ua.zentix.almighty.platform.Platform.get().events().player(event);
         if (!(who instanceof net.minecraft.server.level.ServerPlayer p) || gm.bots().of(p) != null) return;
@@ -62,7 +65,7 @@ public final class RuleActions implements Guard {
         if (last != null && now - last < 60_000) return;
         canceledTold.put(key, now);
         if (canceledTold.size() > 4096) canceledTold.entrySet().removeIf(e -> now - e.getValue() >= 60_000);
-        p.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get("almighty.rule.canceled",
+        p.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get(instead ? "almighty.rule.instead" : "almighty.rule.canceled",
                 ua.zentix.almighty.feed.GmMessages.language(p), rule, c.describe()));
     }
 

@@ -7,9 +7,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * What each recent call's commands were decided on, kept by the call's change for its receipt's facts
- * ({@link Facts.Described}), so it never reads command text. Only what the receipt needs is kept, not the effects:
- * the bounded facts. The oldest calls go first
+ * What each recent call did, kept by its change for its receipt: what its commands were decided on
+ * ({@link Facts.Described}, so a receipt never reads command text) and whether it did more than look ({@link #acted}).
+ * Only what the receipt needs is kept, not the effects: the bounded facts. The oldest calls go first
  * past {@link #MAX}. Thread-safe (recorded on the server thread, read by the call's listeners).
  */
 public final class DecidedCalls {
@@ -17,7 +17,9 @@ public final class DecidedCalls {
     static final int MAX = 512;
 
     private static final class Call {
-        final Facts.Described facts = new Facts.Described();
+        /** Null until a command of it was decided by effect. */
+        volatile Facts.Described facts;
+        volatile boolean acted;
     }
 
     private final Map<Long, Call> calls = java.util.Collections.synchronizedMap(new LinkedHashMap<>() {
@@ -31,7 +33,28 @@ public final class DecidedCalls {
     public void record(long change, List<Effect> effects, String requesterName) {
         if (change <= 0 || effects.isEmpty()) return;
         Call c = calls.computeIfAbsent(change, k -> new Call());
+        synchronized (c) {
+            if (c.facts == null) c.facts = new Facts.Described();
+        }
         for (Effect e : effects) c.facts.add(e, requesterName);
+    }
+
+    /**
+     * A call with effects recorded under {@code change} succeeded: the change's own call, or one a script made
+     * ({@code Change.joinsCalls}). {@code commands}: it ran commands, which may all have only looked; those run without a
+     * decision (in-process) count as acts.
+     */
+    public void done(long change, boolean commands) {
+        if (change <= 0) return;
+        Facts.Described f = commands ? facts(change) : null;
+        if (f != null && !f.acts()) return;
+        calls.computeIfAbsent(change, k -> new Call()).acted = true;
+    }
+
+    /** Whether a call recorded under {@code change} did more than look or speak ({@link #done}). */
+    public boolean acted(long change) {
+        Call c = calls.get(change);
+        return c != null && c.acted;
     }
 
     /** The described commands of the call that made {@code change}; null when none were decided or it is gone. */

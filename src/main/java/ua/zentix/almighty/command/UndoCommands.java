@@ -161,7 +161,16 @@ public final class UndoCommands {
      * a block built over, drops someone took) and what it could not reach (unloaded, offline, not recorded), from the
      * revert's own report; nothing when everything came back.
      */
-    static void tellLeft(CommandSourceStack source, String lang, List<com.google.gson.JsonObject> results, List<ua.zentix.almighty.work.Job> jobs) {
+    public static void tellLeft(CommandSourceStack source, String lang, com.google.gson.JsonObject result) {
+        List<ua.zentix.almighty.work.Job> jobs = new java.util.ArrayList<>();
+        GmServer gm = GmServer.of(source.getServer());
+        for (com.google.gson.JsonElement j : result.getAsJsonArray("jobs")) {
+            if (gm != null && gm.jobs().get(j.getAsLong()) instanceof ua.zentix.almighty.work.Job job) jobs.add(job);
+        }
+        tellLeft(source, lang, List.of(result), jobs);
+    }
+
+    private static void tellLeft(CommandSourceStack source, String lang, List<com.google.gson.JsonObject> results, List<ua.zentix.almighty.work.Job> jobs) {
         java.util.concurrent.CompletableFuture.allOf(jobs.stream().map(ua.zentix.almighty.work.Job::done)
                 .toArray(java.util.concurrent.CompletableFuture[]::new)).thenRun(() -> source.getServer().execute(() -> {
             List<com.google.gson.JsonObject> ds = new java.util.ArrayList<>();

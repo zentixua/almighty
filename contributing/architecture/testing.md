@@ -32,10 +32,10 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Streams and deliveries: `StreamsTest` (one seq and the mod's stamps, patterns, limit and next, long-poll,
   a reader's view, retention by count and age, a noisy stream pushes out only itself, `dropped` with gaps, restart keeps seq and events, old segments cleaned up, a lost tail),
   `DeliveriesTest` (addresses, routed buttons, bounds), `GateTest` (speak.reply only for lines to the requester alone);
-  GameTest `GmStreamsGameTests` (audiences in one tick, an offline line shown at join once, a selector audience, a
+  GameTest `GmStreamsGameTests` (audiences in one tick, an offline line shown at join once, a second agent's private line under its own name, a selector audience, a
   game event on `game/<type>`, the events ACL, a line too long to send refused), `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`.
 - Player status: `ReceiptsTest` (no Done while a job runs, one receipt for a request's calls, an open change holds it,
-  failed work is not done, bookkeeping), `MutesTest`, `InboxPresenceTest`; GameTest `GmStatusGameTests` (the thinking line, a bar for the
+  failed work is not done, bookkeeping, what only looked, a click always answered), `MutesTest`, `InboxPresenceTest`; GameTest `GmStatusGameTests` (the thinking line, a bar for the
   requester alone that goes with the job, one receipt only after the jobs, a thousand calls' receipt written by the packet codec (its text: `ReceiptSenderTest`), `/gm undo` reverting both builds of the request, the echo before the paused notice).
 - Scopes: `ScopesTest`; GameTest `GmScopeGameTests` (a stop in one tick and only the subtree, a call in flight,
   pause and resume, a scope's undo, `/gm stop` of one player's scopes, each call in its own `scope`: builds, rules and

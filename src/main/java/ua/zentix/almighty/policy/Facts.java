@@ -148,9 +148,16 @@ public final class Facts {
     public static final class Described {
         private final Map<String, Fact> risky = new LinkedHashMap<>(), quiet = new LinkedHashMap<>();
         private long folded, read;
+        private boolean acts;
+
+        /** Whether any of them does more than look or speak ({@link EffectTable#readLike}); one that did not parse may. */
+        public synchronized boolean acts() {
+            return acts;
+        }
 
         public synchronized void add(Effect e, String requesterName) {
             read++;
+            acts |= !e.parsed() || !e.kinds().stream().allMatch(EffectTable::readLike);
             Fact f = command(e, requesterName);
             Map<String, Fact> into = quiet(e) ? quiet : risky;
             String key = english(List.of(f));

@@ -17,8 +17,11 @@ import java.util.function.LongSupplier;
  * One receipt per request (plan 4.2, lead's P2/P11): the calls an agent makes with one ticket collect here, and the
  * player hears "Done for you: … [Undo]" once, when every job those calls started has finished and the request has
  * gone quiet ({@value #QUIET_MS} ms after its last call, or at once after the agent's reply to that player). A call
- * whose job failed or was cancelled is left out; a request with nothing left gives no receipt. Bookkeeping
- * ({@link #bookkeeping}) never makes one. Server thread only; pure bookkeeping so unit tests drive it with a clock.
+ * whose job failed or was cancelled is left out, and so is one that turned out to only look (#774: a script that read
+ * the biome); a request with nothing left gives no receipt. Bookkeeping ({@link #bookkeeping}) never makes one. A click
+ * on a button ({@link #clicked}) is a request of one call that the player made themself: whatever it did is its answer,
+ * so it always gives a receipt, as soon as its jobs are done, or an empty one when they failed. Server thread only; pure bookkeeping so unit tests drive
+ * it with a clock.
  */
 public final class Receipts {
     /** A request is done this long after its last call (when its jobs have finished). */
@@ -38,14 +41,28 @@ public final class Receipts {
         return BOOKKEEPING.contains(method);
     }
 
+    /** Calls whose name does not say whether they change anything: what they ran does. */
+    private static final Set<String> CODE = Set.of("command", "function", "script");
+
+    /**
+     * Whether a call of {@link #CODE} has to show that it did something ({@code acted}) to be told as done. A script by
+     * name is the owner's own, asked for by that name: running it is the thing done.
+     */
+    static boolean mayOnlyLook(Call c) {
+        return CODE.contains(c.method()) && c.change() > 0 && !(c.method().equals("script") && !c.params().has("code"));
+    }
+
     /** What a job looks like to the receipts: unknown (gone from history), still going, done, or ended otherwise. */
     public enum JobState { GONE, GOING, DONE, ENDED }
 
     /** A call with effects: its method and parameters (facts and the exact call), its change and its jobs. */
     public record Call(String method, JsonObject params, long change, List<Long> jobs) {}
 
-    /** A finished request: the player, its calls that did their work, in order. */
-    public record Done(UUID player, String ticket, List<Call> calls) {}
+    /**
+     * A finished request: the player, its calls that did their work, in order; {@code click}: a button they clicked (with
+     * no calls: its work failed or was stopped, and nobody but the server tells them).
+     */
+    public record Done(UUID player, String ticket, List<Call> calls, boolean click) {}
 
     private static final class Request {
         final UUID player;
@@ -53,6 +70,7 @@ public final class Receipts {
         final long started;
         long last;
         boolean replied;
+        boolean click;
 
         Request(UUID player, long now) {
             this.player = player;
@@ -85,6 +103,14 @@ public final class Receipts {
         r.calls.add(new Call(method, params, change, jobs(result)));
     }
 
+    /** The one call of a button {@code player} clicked has returned: nobody replies to it, its receipt is the answer. */
+    public void clicked(String ticket, UUID player, String method, JsonObject params, JsonElement result, long change) {
+        call(ticket, player, method, params, result, change);
+        Request r = requests.get(ticket);
+        r.click = true;
+        r.replied = true;
+    }
+
     /** The agent replied to the request's player with this ticket: its receipt goes as soon as its jobs are done. */
     public void replied(String ticket) {
         Request r = requests.get(ticket);
@@ -98,9 +124,10 @@ public final class Receipts {
 
     /**
      * Requests that are done now, removed from the waiting ones. {@code jobs} tells a job's state; {@code open} whether
-     * a change still collects writes (its undo would be refused yet), so a receipt waits until [Undo] can work.
+     * a change still collects writes (its undo would be refused yet), so a receipt waits until [Undo] can work;
+     * {@code acted} whether what ran under an ended change did more than look ({@link #mayOnlyLook}).
      */
-    public List<Done> due(LongFunction<JobState> jobs, java.util.function.LongPredicate open) {
+    public List<Done> due(LongFunction<JobState> jobs, java.util.function.LongPredicate open, java.util.function.LongPredicate acted) {
         long now = clock.getAsLong();
         List<Done> out = new ArrayList<>();
         for (Iterator<Map.Entry<String, Request>> it = requests.entrySet().iterator(); it.hasNext(); ) {
@@ -112,17 +139,21 @@ public final class Receipts {
                 continue;
             }
             if (!r.replied && now - r.last < QUIET_MS) continue;
-            List<Call> kept = settled(r, jobs, open);
+            List<Call> kept = settled(r, jobs, open, acted);
             if (kept == null) continue;
             it.remove();
-            if (!kept.isEmpty()) out.add(new Done(r.player, e.getKey(), kept));
-            else dropped.accept(e.getKey());
+            if (!kept.isEmpty()) out.add(new Done(r.player, e.getKey(), kept, r.click));
+            else {
+                dropped.accept(e.getKey());
+                if (r.click) out.add(new Done(r.player, e.getKey(), kept, true));
+            }
         }
         return out;
     }
 
     /** The calls of a request that did their work, or null while a job still runs or a change still collects writes. */
-    private static List<Call> settled(Request r, LongFunction<JobState> jobs, java.util.function.LongPredicate open) {
+    private static List<Call> settled(Request r, LongFunction<JobState> jobs, java.util.function.LongPredicate open,
+                                      java.util.function.LongPredicate acted) {
         boolean going = false;
         List<Call> kept = new ArrayList<>();
         for (Call c : r.calls) {
@@ -135,7 +166,9 @@ public final class Receipts {
             if (c.change > 0 && open.test(c.change)) going = true;
             if (ok) kept.add(c);
         }
-        return going ? null : kept;
+        if (going) return null;
+        if (!r.click) kept.removeIf(c -> mayOnlyLook(c) && !acted.test(c.change()));
+        return kept;
     }
 
     /** The player left or stopped their requests: what waited for them gives no receipt. */

@@ -184,7 +184,7 @@ mind?, detail?, until?}` goes to `system` and shows on the person's status line 
 until any ack), a busy report of it (a turn or task runs again; an idle report, sent after a turn the provider refused
 and every minute for egress, lifts nothing: game 08.12), or its end: `until` (epoch ms, capped at 8 days) when the host
 names it (the provider's reset, the hourly budget's free time), else 30 minutes. A busy report lifts a named hold only
-once its end has passed. A hold with an end and at least 2 minutes left is also told once in chat to each person
+once its end has passed. A hold with an end more than a minute away (`Status.HOLD_MS`, no setting: a provider's per-minute limits end within it) is also told once in chat to each person
 whose line waits, with how long (`Status.tellHeld`, `almighty.status.held*`). `workspace` (#618; `detail`: why no box can be built and the fix) holds no
 line, since the minds keep the bridge: it shows in `/almighty minds` (globally in the header, per mind as
 `workspace_limit` in the listing), and the mind reads it in its first note (the host's). It stays until the host

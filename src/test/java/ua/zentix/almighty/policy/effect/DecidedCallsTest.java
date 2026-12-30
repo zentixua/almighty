@@ -9,7 +9,9 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What recent calls were decided on is kept for their receipts, bounded by calls and by what each keeps. */
 class DecidedCallsTest {
@@ -37,5 +39,24 @@ class DecidedCallsTest {
         assertEquals(1, d.size(), "one call, its lines together");
         d.record(0, List.of(fx("give", "self.items", EffectTable.Target.SELF)), "Alex");
         assertEquals(1, d.size(), "no change, nothing kept");
+    }
+
+    /** #774: reads and chat are no act; one line that does more is, and so are commands nobody decided and any other call. */
+    @Test
+    void aCallActedOnlyWhenItDidMoreThanLook() {
+        DecidedCalls d = new DecidedCalls();
+        d.record(1, List.of(fx("data", Effect.READ, EffectTable.Target.NONE), fx("tellraw", "chat.reply", EffectTable.Target.SELF)), "Alex");
+        d.done(1, true);
+        assertFalse(d.acted(1));
+        d.record(1, List.of(fx("playsound", "self.state", EffectTable.Target.SELF)), "Alex");
+        assertFalse(d.acted(1), "decided, not yet run");
+        d.done(1, true);
+        assertTrue(d.acted(1));
+        d.done(2, true);
+        assertTrue(d.acted(2), "in-process commands are decided by nothing");
+        assertNull(d.facts(2));
+        d.done(3, false);
+        assertTrue(d.acted(3));
+        assertFalse(d.acted(4));
     }
 }

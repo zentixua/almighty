@@ -65,7 +65,8 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   receipt ("[Almighty] Done for you: … [Undo]") reaches that player once per request (`feed/Receipts` decides when, `feed/ReceiptSender` sends it: when every job
   its calls started has finished and no change of it is still open, after 5 s without a call or at once after the
   agent's reply with that ticket; bookkeeping such as `say`, `area.*`, `file`, `pending`, `events`, `cancel` never
-  makes one; a failed or stopped job's call is left out), with a soft sound; its [Undo] (and `/gm undo`) reverts every
+  makes one; a failed or stopped job's call is left out, and so is a `command`, `function` or inline `script` that only
+  looked: nothing in the journal and no call under its change that did more, `DecidedCalls.acted`, `GmStatusGameTests.aRequestThatOnlyLookedGivesNoReceipt`), with a soft sound; its [Undo] (and `/gm undo`) reverts every
   undoable change of that request, newest first, each after the one before finished (`ReceiptSender.requestChanges`; the group is kept in the journal's index (`group`),
   so [Undo] still reverts the whole request after a restart; the request's own `undo` calls are no members, G85: the newest change holds the list, members name it in
   `group_of`, E3.11); `/almighty undo

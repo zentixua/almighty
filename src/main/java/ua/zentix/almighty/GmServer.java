@@ -464,12 +464,20 @@ public final class GmServer {
                     }
                 });
             }
+            boolean looked = Api.readOnly(method, params);
+            // What the call did, by its change (a script's calls: the script's), for the receipt of whoever asked.
+            if (error == null && !looked && !method.equals("script") && !ua.zentix.almighty.feed.Receipts.bookkeeping(method)
+                    && !ua.zentix.almighty.policy.Decisions.failed(result)) {
+                effectDecisions.decided().done(change, method.equals("command") || method.equals("function"));
+            }
             if (caller.requester() == null) return;
+            // A click is the player's own request, apart from any line of theirs that waits for an answer.
+            String clicked = click(caller, params);
             // A request is answered when one of its calls returns with no receipt left waiting (its agent closed it
             // with a reply, or nothing of it makes a receipt): a global setting of it that another request overrode,
             // or overrides later, is told to its player then (VISION V22), after the reply. Queued after the receipt
             // bookkeeping below, so a call that starts a receipt is not taken for an answered request.
-            String answers = Api.readOnly(method, params) ? null : ticket(caller, params);
+            String answers = looked ? null : ticket(caller, params);
             try {
                 if (error instanceof RpcException r && r.status() == 403 && r.code().equals("policy")) {
                     // F3: only refusals of what the GM tried to do for the player count as friction; the GM's own
@@ -479,7 +487,7 @@ public final class GmServer {
                     // Nor a command above the player's vanilla level: refused before it runs, as the game would refuse it.
                     boolean level = r.details().get("layer") instanceof com.google.gson.JsonPrimitive l
                             && l.getAsString().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL);
-                    if (!Api.readOnly(method, params) && !asked && !level) {
+                    if (!looked && !asked && !level) {
                         inbox.friction().refused(caller.requester());
                     }
                     return;
@@ -489,11 +497,17 @@ public final class GmServer {
                         && k.getAsString().equals("requester")) {
                     inbox.friction().question(caller.requester());
                 }
-                if (error != null || Api.readOnly(method, params)) return;
+                if (error != null) return;
                 java.util.UUID player = caller.requester();
-                if (ua.zentix.almighty.feed.Receipts.bookkeeping(method)) return;
-                // Work for the player: a line still showing says "on it" (brief X5); only their reply or done ends it.
-                server.execute(() -> status.onIt(player));
+                if (clicked != null) {
+                    // What they allowed by it was told in the server's own words (granted), never the button's label.
+                    if (method.equals("file") && "write".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))
+                            && ua.zentix.almighty.policy.Grants.isGrant(ua.zentix.almighty.platform.JsonFields.string(params, "path", ""))) return;
+                } else {
+                    if (looked || ua.zentix.almighty.feed.Receipts.bookkeeping(method)) return;
+                    // Work for the player: a line still showing says "on it" (brief X5); only their reply or done ends it.
+                    server.execute(() -> status.onIt(player));
+                }
                 // Commands report per command; a receipt only for what actually happened.
                 if (ua.zentix.almighty.policy.Decisions.failed(result)) return;
                 String ticket = ticket(caller, params);
@@ -501,7 +515,10 @@ public final class GmServer {
                 JsonObject kept = params.deepCopy();
                 JsonElement res = result instanceof JsonElement e ? e.deepCopy() : null;
                 long recorded = change;
-                server.execute(() -> receipts.call(ticket, player, method, kept, res, recorded));
+                server.execute(() -> {
+                    if (clicked != null) receipts.clicked(ticket, player, method, kept, res, recorded);
+                    else receipts.call(ticket, player, method, kept, res, recorded);
+                });
             } finally {
                 if (answers != null) server.execute(() -> {
                     if (!receipts.waiting(answers)) consistency.answered(answers);
@@ -780,7 +797,8 @@ public final class GmServer {
             if (!line.has("key")) {
                 String as = ua.zentix.almighty.platform.JsonFields.string(line, "as");
                 p.sendSystemMessage(ua.zentix.almighty.act.Chat.whisper(net.minecraft.network.chat.Component.literal(
-                        ua.zentix.almighty.platform.PlainText.fit(ua.zentix.almighty.platform.JsonFields.string(line, "text", ""))), lang, as));
+                        ua.zentix.almighty.platform.PlainText.fit(ua.zentix.almighty.platform.JsonFields.string(line, "text", ""))), lang,
+                        ua.zentix.almighty.platform.JsonFields.string(line, "speaker", GmConfig.name()), as));
                 continue;
             }
             String key = line.get("key").getAsString();
@@ -816,11 +834,19 @@ public final class GmServer {
         return java.util.List.of(a.through(c.name(), null));
     }
 
+    /** The ticket of the button click a call runs for ({@code ChatActions}), or null. */
+    private String click(ua.zentix.almighty.bridge.Caller caller, JsonObject params) {
+        String given = params.get("for") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
+        return tickets.isOwnBy(given, caller.mind()) ? given : null;
+    }
+
     /**
-     * The ticket of the line a call answers: an agent's {@code for}; for a mind, its principal's newest handed line (P1:
-     * a key for receipts and the "on it" line, never the call's rights).
+     * The ticket of the request a call serves: a click's own; else an agent's {@code for}, or for a mind its principal's
+     * newest handed line (P1: a key for receipts and the "on it" line, never the call's rights).
      */
     private String ticket(ua.zentix.almighty.bridge.Caller caller, JsonObject params) {
+        String click = click(caller, params);
+        if (click != null) return click;
         if (caller.mind() != null) return minds.lineTicket(caller.mind(), caller.requester());
         return params.get("for") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
     }

@@ -71,10 +71,11 @@ public interface Guard {
     }
 
     /**
-     * A rule canceled an event (G22, principle 7): the player it stopped is told, saying which rule and whose. The
-     * default tells nobody (no server: unit tests).
+     * A rule canceled an event (G22, principle 7): the player it stopped is told, saying which rule and whose.
+     * {@code instead}: the rule then ran a command or script of its own in its place, so what happened is its doing (#774:
+     * an item's rule), not a refusal. The default tells nobody (no server: unit tests).
      */
-    default void canceled(Declarative.Creator c, Object event, String rule) {}
+    default void canceled(Declarative.Creator c, Object event, String rule, boolean instead) {}
 
     /**
      * Whether {@code person} (a player's name) lets the creator take their lines now: a live {@code lines} grant of theirs

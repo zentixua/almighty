@@ -24,8 +24,9 @@ at most 7 days, and pauses while its creator lacks a right it needs. A rule is k
 otherwise, and the blocks its commands change are one undoable change.
 
 When a rule cancels something a player did, that player is told once a minute at most: "A rule stopped that: \<rule>
-(made by \<player>)." [`/almighty whoami`](../reference/commands.md#almighty-whoami) lists the rules that can stop
-things where you are.
+(made by \<player>)." If the rule ran a command or a script of its own in its place, as an item's rule does, the line
+says so: "Instead of that, the rule \<rule> ran (made by \<player>)." [`/almighty
+whoami`](../reference/commands.md#almighty-whoami) lists the rules that can stop things where you are.
 
 The owner can also ship rules as files: `config/almighty/rules/*.json`, or `data/<namespace>/almighty/rules/*.json` in a
 datapack. The default route, which carries each player's lines to their own companion mind, is such a file; a file of

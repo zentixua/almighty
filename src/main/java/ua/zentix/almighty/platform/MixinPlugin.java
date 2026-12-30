@@ -19,8 +19,15 @@ public final class MixinPlugin implements IMixinConfigPlugin {
         //?}
     }
 
+    /** Runs before the first class of the game is loaded: the only moment to put the client's guard in ({@code client/door}). */
     @Override
-    public void onLoad(String mixinPackage) {}
+    public void onLoad(String mixinPackage) {
+        //? if neoforge {
+        ua.zentix.almighty.neoforge.NeoForgeGuard.install();
+        //?} else {
+        /*ua.zentix.almighty.fabric.FabricGuard.install();
+        *///?}
+    }
 
     @Override
     public String getRefMapperConfig() {

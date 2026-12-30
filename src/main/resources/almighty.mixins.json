@@ -24,6 +24,11 @@
     "StructureTemplateAccess",
     "StructureTemplateMixin"
   ],
+  "client": [
+    "client.DrawnTextMixin",
+    "client.OptionsMixin",
+    "client.ScreenMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

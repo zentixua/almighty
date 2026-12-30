@@ -1,0 +1,359 @@
+package ua.zentix.almighty.client.door;
+
+import java.lang.ref.WeakReference;
+import java.lang.reflect.AccessibleObject;
+import java.lang.reflect.Array;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+
+/**
+ * The one door from a boxed program into the running game: any object, class, field, method, constructor and list of the
+ * game and its mods, by name. What may be reached is worked out from the class itself ({@link Reach}); while an operation
+ * runs, {@link Guard} holds the thread. What the program changed is put back when it ends.
+ */
+final class Door {
+    private static final int MAX_LIST = 100_000;
+
+    private final Values values;
+    private final BooleanSupplier clientThread;
+    private final Deque<Change> changes = new ArrayDeque<>();
+    private int sweepAt = 1000;
+
+    Door(Values.Program program, BooleanSupplier clientThread, Set<String> secrets) {
+        this.values = new Values(program, clientThread, secrets);
+        this.clientThread = clientThread;
+    }
+
+    /** What the program asked for, or an exception whose text the program reads. */
+    Object call(String op, List<Object> args) {
+        if (!clientThread.getAsBoolean()) throw new IllegalStateException("the door opens on the client thread only");
+        Guard.hold();
+        try {
+            return switch (op) {
+                case "free" -> {
+                    values.free((List<?>) args.getFirst());
+                    yield null;
+                }
+                case "forgotten" -> values.forgotten((List<?>) args.getFirst());
+                case "class" -> values.out(new Values.Static(find((String) args.getFirst())));
+                case "new" -> create(args);
+                case "call" -> {
+                    Call c = method(args);
+                    yield values.out(((Method) c.what).invoke(c.on, c.with));
+                }
+                // The answer as Java's own object, a boxed number too: for a parameter that does not say which type it wants.
+                case "raw" -> {
+                    Call c = method(args);
+                    yield values.handle(((Method) c.what).invoke(c.on, c.with));
+                }
+                case "as" -> values.out(stand(values.thing(args.get(0)), args.get(1)));
+                case "get" -> get(values.thing(args.get(0)), (String) args.get(1));
+                case "set" -> {
+                    set(values.thing(args.get(0)), (String) args.get(1), args.get(2));
+                    yield null;
+                }
+                case "list" -> list(values.thing(args.getFirst()));
+                case "look" -> Reach.describe(classOf(values.thing(args.getFirst())));
+                case "keep" -> {
+                    keep(args);
+                    yield null;
+                }
+                case "atEnd" -> {
+                    changes.push(new Later(method(args)));
+                    yield null;
+                }
+                default -> throw new IllegalArgumentException("no such operation: " + op);
+            };
+        } catch (InvocationTargetException e) {
+            throw refusal(e.getCause());
+        } catch (ReflectiveOperationException | LinkageError e) {
+            throw refusal(e);
+        } finally {
+            Guard.release();
+        }
+    }
+
+    private static RuntimeException refusal(Throwable t) {
+        return new IllegalStateException(t instanceof ClassNotFoundException ? "no class " + t.getMessage() : t.getClass().getSimpleName() + ": " + t.getMessage(), t);
+    }
+
+    private static Class<?> find(String name) throws ClassNotFoundException {
+        return Reach.check(Class.forName(name, false, Door.class.getClassLoader()));
+    }
+
+    /** A function of the program as an object of an interface, given by its class or by an array of its kind. */
+    private Object stand(Object type, Object function) {
+        Class<?> as = type instanceof Values.Static s ? s.of() : type.getClass().getComponentType();
+        Object made = as == null ? Values.NO : values.in(function, as);
+        if (made == Values.NO) throw new IllegalArgumentException("not an open interface with one method: " + (as == null ? type.getClass() : as).getName());
+        return made;
+    }
+
+    private static Class<?> classOf(Object o) {
+        return o instanceof Values.Static s ? s.of() : o.getClass();
+    }
+
+    // ---- fields and elements ----
+
+    /** A field's value, an inner class, an element of an array; {@code {m: true}} when the name is a method's. */
+    private Object get(Object o, String name) throws ReflectiveOperationException {
+        boolean isStatic = o instanceof Values.Static, field = name.startsWith("#"); // #name: the field where a method has the same name
+        Class<?> c = classOf(o);
+        if (!isStatic && c.isArray()) return values.out(name.equals("length") ? (Object) Array.getLength(o) : Array.get(o, Integer.parseInt(name)));
+        if (!field && !Reach.methods(c, isStatic, name).isEmpty()) return Map.of("m", true);
+        if (!field && isStatic) for (Class<?> inner : c.getDeclaredClasses()) if (inner.getSimpleName().equals(name)) return values.out(new Values.Static(Reach.check(inner)));
+        return values.out(field(c, isStatic, name).get(isStatic ? null : o));
+    }
+
+    private static Field field(Class<?> c, boolean isStatic, String name) throws NoSuchFieldException {
+        String plain = name.startsWith("#") ? name.substring(1) : name;
+        Field f = Reach.field(c, isStatic, plain);
+        if (f == null) throw new NoSuchFieldException(c.getName() + " has no " + plain + ", or it is closed" + (isStatic ? "" : "; look(object) lists what it has"));
+        return f;
+    }
+
+    private void set(Object o, String name, Object to) throws ReflectiveOperationException {
+        Class<?> c = classOf(o);
+        if (c.isArray()) {
+            Reach.check(c);
+            int i = Integer.parseInt(name);
+            Object was = Array.get(o, i), now = fitting(name, to, c.getComponentType());
+            Array.set(o, i, now);
+            changed(new Element(new WeakReference<>(o), i, was, now));
+            return;
+        }
+        boolean isStatic = o instanceof Values.Static;
+        Field f = field(c, isStatic, name);
+        Reach.checkWrite(f);
+        Object at = isStatic ? null : o, was = f.get(at), now = fitting(name, to, f.getType());
+        f.set(at, now);
+        changed(new Written(at == null ? null : new WeakReference<>(at), f, was, now));
+    }
+
+    private Object fitting(String name, Object v, Class<?> as) {
+        Object fitted = values.in(v, as);
+        if (fitted == Values.NO) throw new IllegalArgumentException(name + " takes " + as.getName());
+        return fitted;
+    }
+
+    /**
+     * A setting is about to change: [object, how it is read, how it is written, the field that holds it or null]. The
+     * value it has now is the player's own: it comes back when the last program that changed it ends ({@link Kept}).
+     */
+    private void keep(List<Object> args) throws ReflectiveOperationException {
+        Object o = values.thing(args.get(0));
+        String read = (String) args.get(1), write = (String) args.get(2);
+        Object own = ((Method) pick(Reach.methods(o.getClass(), false, read), o, List.of(), read).what).invoke(o);
+        Method back = Reach.methods(o.getClass(), false, write).stream().filter(m -> m.getParameterCount() == 1 && Reach.open(m)).findFirst()
+                .orElseThrow(() -> new NoSuchMethodException(write));
+        changes.push(new Held(Kept.keep(o, args.get(3) == null ? null : field(o.getClass(), false, (String) args.get(3)), own, back)));
+    }
+
+    private List<Object> list(Object o) {
+        List<Object> all = new ArrayList<>();
+        if (o.getClass().isArray()) {
+            if (Array.getLength(o) > MAX_LIST) throw new IllegalArgumentException("more than " + MAX_LIST + " elements: take them by number");
+            for (int i = 0; i < Array.getLength(o); i++) all.add(values.out(Array.get(o, i)));
+            return all;
+        }
+        if (o instanceof Map<?, ?> m) {
+            checkIterable(m, Map.class);
+            for (var e : m.entrySet()) add(all, Arrays.asList(values.out(e.getKey()), values.out(e.getValue())));
+            return all;
+        }
+        if (!(o instanceof Iterable<?> each)) throw new IllegalArgumentException(o.getClass().getName() + " is no list");
+        checkIterable(each, Iterable.class);
+        for (Object x : each) add(all, values.out(x));
+        return all;
+    }
+
+    private static void add(List<Object> all, Object x) {
+        if (all.size() >= MAX_LIST) throw new IllegalArgumentException("more than " + MAX_LIST + " elements");
+        all.add(x);
+    }
+
+    /** Walking a list runs its own code: a file system's paths are an Iterable too. */
+    private static void checkIterable(Object o, Class<?> as) {
+        if (!Reach.open(o.getClass()) && Reach.methods(o.getClass(), false, as == Map.class ? "entrySet" : "iterator").isEmpty()) Reach.check(o.getClass());
+    }
+
+    // ---- calls ----
+
+    private record Call(Object on, Executable what, Object[] with) {}
+
+    private Object create(List<Object> args) throws ReflectiveOperationException {
+        if (!(values.thing(args.get(0)) instanceof Values.Static s)) throw new IllegalArgumentException("new needs a class: game('...')");
+        Reach.check(s.of());
+        Constructor<?>[] all = s.of().getDeclaredConstructors();
+        AccessibleObject.setAccessible(all, true);
+        Call c = pick(List.of(all), null, (List<?>) args.get(1), "new " + s.of().getSimpleName());
+        return values.out(((Constructor<?>) c.what).newInstance(c.with));
+    }
+
+    private Call method(List<Object> args) throws NoSuchMethodException {
+        Object o = values.thing(args.get(0));
+        boolean isStatic = o instanceof Values.Static;
+        String name = (String) args.get(1);
+        return pick(Reach.methods(classOf(o), isStatic, name), isStatic ? null : o, (List<?>) args.get(2), classOf(o).getSimpleName() + "." + name);
+    }
+
+    /** Of the methods with one name, the one the values fit best. */
+    private Call pick(List<? extends Executable> from, Object on, List<?> args, String name) throws NoSuchMethodException {
+        Executable best = null, shut = null;
+        Object[] with = null;
+        int top = -1;
+        for (Executable e : from) {
+            for (boolean spread : new boolean[]{false, true}) {
+                Object[] fitted = new Object[e.getParameterCount()];
+                int score = fit(e, spread, args, fitted);
+                if (score <= top) continue;
+                if (!Reach.open(e)) {
+                    shut = e;
+                    continue;
+                }
+                top = score;
+                best = e;
+                with = fitted;
+            }
+        }
+        if (best != null) return new Call(on, best, with);
+        if (shut != null) throw new SecurityException(name + " is closed: it leads out of the game or takes an address in memory");
+        List<String> had = from.stream().limit(8).map(Object::toString).toList();
+        throw new NoSuchMethodException(had.isEmpty() ? name + " is no method there, or it is closed" : name + " takes other values than these " + args.size() + "; there are " + had);
+    }
+
+    /** Fills the parameters with the program's values; -1 when they do not fit. {@code spread}: the last ones are one array (Java's "..."). */
+    private int fit(Executable e, boolean spread, List<?> args, Object[] fitted) {
+        Class<?>[] types = e.getParameterTypes();
+        if (spread ? !e.isVarArgs() || args.size() < types.length - 1 : args.size() != types.length) return -1;
+        int score = spread ? 0 : 1, single = spread ? types.length - 1 : types.length;
+        for (int i = 0; i < types.length; i++) {
+            Object v = i < single ? args.get(i) : args.subList(single, args.size());
+            fitted[i] = values.in(v, types[i]);
+            if (fitted[i] == Values.NO) return -1;
+            score += Values.fit(v, types[i], fitted[i]);
+        }
+        return score;
+    }
+
+    // ---- putting back ----
+
+    /** One thing to put back at the end. */
+    private sealed interface Change {
+        void undo() throws ReflectiveOperationException;
+
+        /** Is there nothing left to put it back into? */
+        default boolean gone() {
+            return false;
+        }
+    }
+
+    /** A field the program wrote. What the game itself wrote there since is no longer the program's, and stays. */
+    private record Written(WeakReference<Object> at, Field field, Object was, Object now) implements Change {
+        @Override
+        public void undo() throws IllegalAccessException {
+            Object o = at == null ? null : at.get();
+            if (at != null && o == null) return;
+            if (same(field.get(o), now)) field.set(o, was);
+        }
+
+        @Override
+        public boolean gone() {
+            return at != null && at.get() == null;
+        }
+    }
+
+    private record Element(WeakReference<Object> array, int at, Object was, Object now) implements Change {
+        @Override
+        public void undo() {
+            Object a = array.get();
+            if (a != null && same(Array.get(a, at), now)) Array.set(a, at, was);
+        }
+
+        @Override
+        public boolean gone() {
+            return array.get() == null;
+        }
+    }
+
+    private record Held(Kept.Value setting) implements Change {
+        @Override
+        public void undo() throws ReflectiveOperationException {
+            Kept.release(setting);
+        }
+    }
+
+    /** A call the program left for its end. */
+    private record Later(Call call) implements Change {
+        @Override
+        public void undo() throws ReflectiveOperationException {
+            ((Method) call.what).invoke(call.on, call.with);
+        }
+    }
+
+    private static boolean same(Object a, Object b) {
+        return a == b || a != null && b != null && a.getClass().getName().startsWith("java.lang.") && Objects.equals(a, b);
+    }
+
+    private void changed(Change c) {
+        changes.push(c);
+        // A program that writes every frame does not pile up: of one place only the first value matters.
+        if (changes.size() < sweepAt) return;
+        List<Change> kept = new ArrayList<>();
+        for (Change x : changes) if (!x.gone()) merge(kept, x);
+        changes.clear();
+        changes.addAll(kept);
+        sweepAt = Math.max(1000, kept.size() * 2);
+    }
+
+    /** From new to old: a later and an earlier write of one place become one. */
+    private static void merge(List<Change> newer, Change older) {
+        for (int i = newer.size() - 1; i >= 0; i--) {
+            if (newer.get(i) instanceof Written n && older instanceof Written o && n.field.equals(o.field) && place(n.at) == place(o.at)) {
+                newer.set(i, new Written(n.at, n.field, o.was, n.now));
+                return;
+            }
+            if (newer.get(i) instanceof Element n && older instanceof Element o && n.at == o.at && place(n.array) == place(o.array)) {
+                newer.set(i, new Element(n.array, n.at, o.was, n.now));
+                return;
+            }
+        }
+        newer.add(older);
+    }
+
+    private static Object place(WeakReference<Object> r) {
+        return r == null ? null : r.get();
+    }
+
+    /** Puts everything back, the last change first. One that fails does not stop the others. */
+    void close() {
+        Guard.hold();
+        try {
+            for (Change c : changes) {
+                try {
+                    c.undo();
+                } catch (InvocationTargetException e) {
+                    GamePart.LOG.warn("A program's change was not put back: {}", String.valueOf(e.getCause()));
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    GamePart.LOG.warn("A program's change was not put back: {}", e.toString());
+                }
+            }
+        } finally {
+            Guard.release();
+            changes.clear();
+            values.close();
+        }
+    }
+}

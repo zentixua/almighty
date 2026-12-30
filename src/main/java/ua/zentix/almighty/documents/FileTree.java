@@ -445,7 +445,7 @@ public final class FileTree {
                 FileAccess.Meta was = known(path);
                 for (String back : file.getValue().metas()) {
                     FileAccess.Meta next = FileAccess.Meta.parse(back);
-                    then &= mayChangeSubject(who, was, next == null ? null : next.over(was).subject());
+                    then &= mayChangeSubject(who, was, next == null ? null : next.subject());
                 }
             } catch (IOException e) {
                 throw new RpcException(500, "io", e.getMessage());
@@ -542,8 +542,9 @@ public final class FileTree {
         if (meta != null) meta.of(null, meta.writtenFor()).shown().entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
         List<String> earlier = meta == null ? List.of() : meta.names().stream().filter(n -> n.passedOn(known, who)).map(FileAccess.Name::name).distinct().toList();
         if (!earlier.isEmpty()) {
-            out.addProperty("names_note", String.join(", ", earlier) + ": here an earlier player of the name, not who has it now; to mean them, "
-                    + "write the file without the name, then with it");
+            out.addProperty("names_note", String.join(", ", earlier) + ": here an earlier player of the name, not who has it now. "
+                    + (meta.subject() != null && meta.subject().passedOn(known, who) ? "What you know of the one of now goes into another file"
+                    : "To mean the one of now, write the file without the name, then with it"));
         }
         String other = elsewhere(meta);
         if (other != null) {
@@ -655,9 +656,9 @@ public final class FileTree {
                         : path.startsWith("memory/") && path.indexOf('/', 7) > 7 ? FileAccess.Name.person(path.substring(7, path.indexOf('/', 7)), known, who) : null;
                 next = new FileAccess.Meta(readBy, writtenBy, about, new FileAccess.Name(who.principal(), who.mindId(), null),
                         Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(), null, null);
-            } else if (meta != null) {
+            } else if (meta != null && (readBy != null || writtenBy != null || subject != null)) {
                 next = meta.with(readBy != null ? again(readBy, meta) : meta.readers(), writtenBy != null ? again(writtenBy, meta) : meta.writers(),
-                        subject != null ? about : meta.subject()).bind(known, who);
+                        subject != null ? about : meta.subject());
             }
             if (!grant && next != null && next.subject() != null && !text.isEmpty() && !text.equals(now) && !who.server()
                     && !FileAccess.subject(who, next) && next.subject().passedOn(known, who)) {

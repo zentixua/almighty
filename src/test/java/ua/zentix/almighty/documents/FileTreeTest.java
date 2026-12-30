@@ -668,14 +668,14 @@ class FileTreeTest {
         }
     }
 
-    /** file: a name of nobody yet is whoever gets it; the next write settles who that is. */
+    /** file: a name of nobody yet is whoever has it, until the file is written with that name again. */
     @Test
-    void aNameOfNobodyYetIsSettledByTheNextWrite() throws Exception {
+    void aNameOfNobodyYetIsSettledWhenNamedAgain() throws Exception {
         java.util.Map<String, Object> names = new java.util.HashMap<>();
         FileTree t = on("a").known(known(names));
         call(t, OWNER, with("games/raid/state.json", "1", ",\"readers\":[\"judge\"]"));
         names.put("mind:judge", "judge@1");
-        call(t, mind("judge", "judge@1"), with("games/raid/state.json", "2", ",\"writers\":[\"judge\"]"));
+        call(t, mind("judge", "judge@1"), with("games/raid/state.json", "2", ",\"readers\":[\"judge\"]"));
         assertEquals(404, refused(t, mind("judge", "judge@2"), "{\"action\":\"read\",\"path\":\"games/raid/state.json\"}").status());
     }
 

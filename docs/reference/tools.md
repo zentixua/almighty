@@ -245,7 +245,7 @@ Durable, versioned files: everything that must outlive this conversation, since 
 | `path` | string | A file, or a folder for list and search (empty: the root) |
 | `text` | string | write: the whole new text (JSON as text for data); empty removes the file (its versions stay until purge) |
 | `base` | string | write: the version you read (compare-and-set); "new": only if the file does not exist yet |
-| `readers` | array | write: who may read it (names of people and minds, "all", "owner"); unset: every game master mind and agent. A name new to the file means whoever has it as you write, and stays theirs when written again: a player by their account, also after a rename; a mind only until it closes, a file you made included (a person's companion stays theirs), so what must outlive a mind also names a person or "owner" |
+| `readers` | array | write: who may read it (names of people and minds, "all", "owner"); unset: every game master mind and agent. A name new to the file means whoever has it as you write, and stays theirs when written again: a player by their account, also after a rename; a mind (open it first) only until it closes, a file you made included (a person's companion stays theirs), so what must outlive a mind also names a person or "owner" |
 | `writers` | array | write: who may change it (as readers; a writer must be a reader) |
 | `subject` | string | write: the person the file is about (they may read and purge it; of an existing file only they or the owner change it) |
 | `query` | string | search: words |

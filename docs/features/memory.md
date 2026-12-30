@@ -45,7 +45,7 @@ A name in a file means whoever had it when the file was written, and stays their
 - **A mind** is that one mind until it closes. A mind opened later under its name does not get its private files. A
   player's companion is tied to the player, so it keeps its files when it closes, and on every map. What must outlive
   another mind should also name a player or `owner` among its readers.
-- **A name nobody has yet** goes to whoever gets it first; the next write to the file settles who that is.
+- **A name nobody has yet** goes to whoever has it at the time, until the file is written again with that name in it.
 
 ### Whose words a file holds
 

@@ -87,7 +87,8 @@ public final class FileAccess {
      * {@code Minds#identity}), {@code person} (a player's UUID). Those are compared; the name is for reading, so a later
      * mind or player of the name is somebody else, and a renamed player is still themself. Bound to neither, the name
      * itself is compared: an agent (the owner names those), a mind or player still to come, and a player whose UUID proves
-     * nothing ({@link #proven}).
+     * nothing ({@link #proven}). Only naming somebody binds a name, never a write that leaves it alone: every version keeps
+     * what its writer said, so an undo gives back exactly that.
      */
     public record Name(String name, String mind, UUID person) {
         Name(String name) {
@@ -135,22 +136,10 @@ public final class FileAccess {
             return mind != null && before.person == null && before.mind.contains("@") ? this : before;
         }
 
-        /** This name of an earlier version, bound to nobody, as the file knows it now ({@code now}: its names): going back never forgets who is meant. */
-        Name asIn(List<Name> now) {
-            if (bound()) return this;
-            for (Name n : now) if (n.bound() && n.name.equalsIgnoreCase(name)) return n;
-            return this;
-        }
-
         /** Whether somebody else, whom the server knows, has this player's name now. */
         boolean passedOn(Known known, Who asked) {
             UUID now = person == null ? null : proven(personOf(name, known, asked));
             return now != null && !now.equals(person);
-        }
-
-        /** Bound to whom {@code known} knows by it now, unless it is bound already. */
-        Name bind(Known known, Who asked) {
-            return bound() ? this : of(name, known, asked);
         }
 
         boolean is(Who who) {
@@ -173,10 +162,10 @@ public final class FileAccess {
             return who.person != null && (bound() ? person != null && person.equals(proven(who.personId)) : who.person.equalsIgnoreCase(name));
         }
 
-        /** Whether {@code next} is still the player {@code was} is (null: nobody): a bound one only by the same UUID, never by the name alone. */
-        static boolean samePerson(Name was, Name next) {
-            if (was == null || next == null) return was == next;
-            return was.person != null ? was.person.equals(next.person) : was.name.equalsIgnoreCase(next.name);
+        /** Whether both name one player (null: nobody): by whom they are bound to, by name while either is bound to nobody. */
+        static boolean samePerson(Name a, Name b) {
+            if (a == null || b == null) return a == b;
+            return a.person != null && b.person != null ? a.person.equals(b.person) : a.name.equalsIgnoreCase(b.name);
         }
 
         JsonObject id() {
@@ -245,12 +234,6 @@ public final class FileAccess {
             return new Meta(readers, writers, subject, createdBy, created, world, writtenFor);
         }
 
-        /** Each name still bound to nobody bound to whom the server knows by it now; the creator is who it was. */
-        Meta bind(Known known, Who asked) {
-            return with(bound(readers, known, asked), bound(writers, known, asked),
-                    subject == null || subject.bound() ? subject : Name.person(subject.name(), known, asked));
-        }
-
         /** Every name in the file that says who has a say in it: its readers, writers and subject. */
         List<Name> names() {
             List<Name> out = new ArrayList<>();
@@ -258,18 +241,6 @@ public final class FileAccess {
             if (writers != null) out.addAll(writers);
             if (subject != null) out.add(subject);
             return out;
-        }
-
-        /** This earlier metadata, put back over {@code now} (null: none). */
-        Meta over(Meta now) {
-            if (now == null) return this;
-            List<Name> known = now.names();
-            return with(readers == null ? null : readers.stream().map(n -> n.asIn(known)).toList(),
-                    writers == null ? null : writers.stream().map(n -> n.asIn(known)).toList(), subject == null ? null : subject.asIn(known));
-        }
-
-        private static List<Name> bound(List<Name> names, Known known, Who asked) {
-            return names == null ? null : names.stream().map(n -> n.bind(known, asked)).toList();
         }
 
         /** Whether the file is private: a readers list is set. */

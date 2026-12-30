@@ -151,10 +151,9 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   binding is what is compared. A player: their UUID, when it proves more than the name (`Name.proven`: `Identity.verified`,
   not version 3); a mind: `Minds.identity`, which is `<name>@<opened>`, or for a person's companion that person's UUID,
   so it is the same mind after a close and on every map. A name bound to nobody (an agent, a mind or player still to
-  come, a player nobody verified, a file from before) is compared as a name, and the next write binds what it can
-  (`Meta.bind`; never the creator). A name the file has in any field
-  keeps its binding when it is written again, since a writer repeats what it read (`Name.over`), and when an undo puts back
-  metadata from before the binding (`Meta.over`); only an ended mind's gives way to the live one of the
+  come, a player nobody verified, a file from before) is compared as a name until a
+  write names it again: a write that leaves it alone binds nothing, so an undo gives back exactly what was there. A name the file has in any field
+  keeps its binding when it is written again, since a writer repeats what it read (`Name.over`); only an ended mind's gives way to the live one of the
   name. While somebody else has the subject's name, a changed text is refused (409) to all but the subject, so what is learned of
   the later player never becomes the earlier one's (`Name.passedOn`; `read` says so in `names_note`; a rule with a fixed path gets the 409 each time). A bare name bound to a player admits no mind
   of that name. `written_for` is `Gate.as` of the call that last wrote the text, kept and walked back with it like `world`

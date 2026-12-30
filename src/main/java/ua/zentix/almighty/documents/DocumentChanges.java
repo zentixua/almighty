@@ -243,7 +243,6 @@ public final class DocumentChanges implements DocumentStore.Listener {
         String why = null;
         String textThen = text == null ? null : st.kept(doc, text.get("before").getAsString());
         String metaThen = meta == null ? null : st.kept(metaDoc, meta.get("before").getAsString());
-        if (metaThen != null && !metaThen.isEmpty()) metaThen = FileAccess.Meta.parse(metaThen).over(FileAccess.Meta.parse(st.read(metaDoc))).json().toString();
         if (!left(text, meta).equals(DocumentStore.sha(st.read(doc))) || !left(meta, text).equals(DocumentStore.sha(st.read(metaDoc)))) why = "changed since";
         else if (text != null && textThen == null || meta != null && metaThen == null) why = "its earlier text is gone";
         try {

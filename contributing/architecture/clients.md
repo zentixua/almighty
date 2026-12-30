@@ -93,3 +93,24 @@ else is not told to the player as having stopped them.
 Tests: `GmRuleGameTests.aDialogsButtonReachesARule`, `aClickInAWindowReachesARule`, `GmPacksGameTests.aPackFollowsItsDocument`.
 What the client itself shows is not testable there: the commands and scripts the note prints are run on plain clients of the oldest and
 newest version when it changes.
+
+## Pages (`client/page/`, `web/`, `web/js/`)
+
+- **A program's DOM is in the box, its picture outside.** `web/js/page.js` puts a standard DOM (Remote DOM), Preact and htm in
+  the box; what changes goes out as records in one `dom` call a turn. `client/page/PageTree` applies them to a document of
+  the engine and sends its events back; the box's own DOM finds the listeners. So `preventDefault` comes too late to stop the engine.
+- **The engine** (`web/`) is ApricityUI, cut and relocated by `scripts/sync_apricity.py` from a pinned commit; its
+  folders are named by the game versions that share a file (`gradle/web.gradle` picks a node's). Change it in the script only.
+  Files that say "Written for Almighty" are ours. After `web/js/`: `npm ci && npm run build` there, and commit the bundle.
+- **`BoxPart.scripts`**: the libraries are compiled to QuickJS bytecode once a session, as the player joins, and run before the
+  program: bytecode cannot be run from inside one. A program that names none of a page's words does not load them.
+- **What a page cannot do**: `web/loader/Loader` is its only way to bytes, and knows resource packs and `data:` alone (fonts:
+  packs alone, as native code reads them). The engine's network, file dialogs, sound, links, frames and scripts are not in the
+  copy; the script stops if a file still names one. Only the methods listed in `PageTree` can be called on an element.
+- **What a page may cost**: `LayoutClock` counts its layout and its changes on the game's thread together, one second at once and
+  a quarter of the time lasting; `PageTree.MAX_NODES`; `Pictures` for pictures, canvases and letters. What the engine throws ends that
+  page's program (`PageGuard`), between frames.
+- **Drawing**: on 1.21.1 at once; from 26.1 as one picture among the recorded interface (`ApricityUiPipRenderState`). HUD pages
+  under a program's window are drawn with it. World pages: the loader's level event, from 26.3 `PageWorldMixin` on both loaders.
+  Vanilla has no stencil on 26.1 and 26.3: there, on Fabric, rounded corners do not clip what is inside them.
+- Tests: `PageLoaderTest`, `PageScriptTest` and the hostile pages `tools/client/attacks/page-*.js` on a real client.

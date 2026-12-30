@@ -190,3 +190,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   `rule.error` ([Automatic switch-off](../features/scripts-and-rules.md#automatic-switch-off)). A rule that reads
   files reads them at most once a second while they do not change, so a long file no longer costs the server time at
   each firing.
+- Hardens commands that carry a huge number of random rolls, such as `/compute` with `minecraft:binomial`: below the
+  owner they are refused past 1,000,000 rolls, instead of holding the server for seconds
+  ([Limits](../admin/limits.md)).

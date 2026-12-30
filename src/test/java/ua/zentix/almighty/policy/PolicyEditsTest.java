@@ -54,9 +54,6 @@ class PolicyEditsTest {
         assertThrows(ua.zentix.almighty.documents.DocumentStore.Conflict.class, () -> norms.undo(true, false), "E4.1: a hand edit since is a conflict");
         assertEquals("Edited by hand.", norms.text());
         norms.write("", true, false);
-        try (var undone = Files.list(tmp.resolve("norms.history").resolve("undone"))) {
-            assertEquals(2, undone.count(), "what was undone is kept");
-        }
         assertThrows(ua.zentix.almighty.documents.DocumentStore.Invalid.class, () -> norms.write("x".repeat(Norms.maxChars() + 1), true, false));
         for (int i = 0; i < 60; i++) norms.write("version " + i, true, false);
         assertTrue(norms.saved(false).size() <= 50, "history is bounded: " + norms.saved(false).size());

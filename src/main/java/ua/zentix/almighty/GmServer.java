@@ -194,17 +194,6 @@ public final class GmServer {
                 configDir.resolve("effects"));
         this.journal = new Journal(worldAlmighty.resolve("changes"),
                 journalBytes(), journalAge());
-        // What an edited block entity holds when its change ends: read on the server thread, in a loaded chunk only.
-        Journal.reader(dim -> {
-            net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, dim);
-            return at -> {
-                if (level == null) return null;
-                net.minecraft.core.BlockPos p = net.minecraft.core.BlockPos.of(at);
-                if (level.getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4) == null) return null;
-                net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(p);
-                return be == null ? null : be.saveWithFullMetadata(level.registryAccess());
-            };
-        });
         rules.declareDocument();
         // Document writes become file pointers of the change that made them: undo {change} restores files too.
         this.documents = new ua.zentix.almighty.documents.DocumentChanges(journal,

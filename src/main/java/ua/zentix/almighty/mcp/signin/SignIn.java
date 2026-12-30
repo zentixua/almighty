@@ -72,9 +72,6 @@ public final class SignIn {
         /** A fresh token for agent {@code name}, creating the agent if absent. */
         String issue(String name) throws IOException;
 
-        /** Whether an agent with this name exists (made by anyone). */
-        boolean exists(String name);
-
         /** The agent's current token, or null if there is no such agent. */
         String current(String name) throws IOException;
 

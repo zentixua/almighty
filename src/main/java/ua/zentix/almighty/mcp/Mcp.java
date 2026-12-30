@@ -44,11 +44,6 @@ public final class Mcp {
             }
 
             @Override
-            public boolean exists(String name) {
-                return agents.get(name) != null;
-            }
-
-            @Override
             public boolean elevated(String name) {
                 ua.zentix.almighty.GmServer gm = ua.zentix.almighty.GmServer.of(server);
                 if (gm == null) return false;

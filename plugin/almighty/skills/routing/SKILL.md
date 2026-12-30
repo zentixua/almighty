@@ -3,7 +3,7 @@ name: routing
 description: "Where a person's line to the game master goes - claims and priority, the owner's default route to their companion mind, what a person sees and controls with /gm who, /gm leave and /gm stop, and the at, looking at and in (touching) parts of a line's envelope."
 ---
 
-<!-- Generated from src/main/resources/data/almighty/almighty/notes/routing.md by scripts/export_skills.py; edit the note, not this file. -->
+<!-- The same text as the file notes/almighty/routing.md on the server. Generated: scripts/export_skills.py. -->
 
 # Routing people's lines
 

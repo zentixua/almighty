@@ -160,7 +160,7 @@ public final class ReceiptSender {
         if (!done.click()) gm.status().end(p.getUUID(), true);
         receiptsSent++;
         // A global setting another request changed after this one: the player hears what holds now, beside the receipt.
-        gm.consistency().answered(done.ticket());
+        gm.globalChanges().answered(done.ticket());
     }
 
     /**

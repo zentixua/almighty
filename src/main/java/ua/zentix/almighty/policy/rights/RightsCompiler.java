@@ -131,11 +131,14 @@ public final class RightsCompiler {
 
     /** How many live minds one person (or an agent unasked) may have opened: the owner's settings; an admin and the owner without a bound. */
     private void mindsOpen() {
-        Map<Role, Long> open = Map.of(Role.GUEST, GmConfig.MINDS_OPEN_GUEST.get().longValue(), Role.MEMBER, GmConfig.MINDS_OPEN_MEMBER.get().longValue(),
-                Role.BUILDER, GmConfig.MINDS_OPEN_BUILDER.get().longValue(), Role.ADMIN, Long.MAX_VALUE);
-        for (Role r : Role.values()) {
-            if (r != Role.OWNER) amount(new AtLeast(r), new HowMuch("max", MINDS_OPEN, open.get(r), 0), "settings [minds] open_" + r.id());
-        }
+        mindsSettings().forEach((r, open) -> amount(new AtLeast(r), new HowMuch("max", MINDS_OPEN, open, 0), "settings [minds] open_" + r.id()));
+        amount(new AtLeast(Role.ADMIN), new HowMuch("max", MINDS_OPEN, Long.MAX_VALUE, 0), "settings [minds] open_" + Role.ADMIN.id());
+    }
+
+    /** The only settings a table is made of ({@link LiveTable} makes it anew when one changes). */
+    static Map<Role, Long> mindsSettings() {
+        return new java.util.EnumMap<>(Map.of(Role.GUEST, GmConfig.MINDS_OPEN_GUEST.get().longValue(), Role.MEMBER, GmConfig.MINDS_OPEN_MEMBER.get().longValue(),
+                Role.BUILDER, GmConfig.MINDS_OPEN_BUILDER.get().longValue()));
     }
 
     /** The own rows of an agent or of one mind of it: refused through it, given through it to a role and up, refused through it in a zone. */

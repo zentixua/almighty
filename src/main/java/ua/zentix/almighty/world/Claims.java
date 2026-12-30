@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Land claims of installed claim mods, queried read-only through their own APIs (plan 4.7): a build below owner runs
+ * Land claims of installed claim mods, queried read-only through their own APIs: a build below owner runs
  * only on chunks the requester may build in, and an unasked build only on unclaimed chunks. Firing gameplay events
  * instead was rejected: other mods act on them. Server thread.
  */
@@ -20,7 +20,8 @@ public final class Claims {
         boolean mayBuild(UUID player, ServerLevel level, int chunkX, int chunkZ);
     }
 
-    private static final List<Source> extra = new ArrayList<>();
+    /** GameTest: a source beside the installed ones; null: none. */
+    private static Source test;
     /** The most chunks one check visits (a build is bounded by its leases; a command's box is not). */
     static final long MAX_CHUNKS = 4096;
     private final List<Source> sources;
@@ -29,22 +30,26 @@ public final class Claims {
         this.sources = sources;
     }
 
+    private List<Source> sources() {
+        if (test == null) return sources;
+        List<Source> all = new ArrayList<>(sources);
+        all.add(test);
+        return all;
+    }
+
     /** The claim mods this server checks builds against (status, the connection check). */
     public List<String> names() {
-        List<String> out = new ArrayList<>();
-        for (Source s : sources) out.add(s.name());
-        return out;
+        return sources.stream().map(Source::name).toList();
     }
 
     /** Whether any claim mod (or a test source) is checked: commands below owner are then checked at their places. */
     public boolean active() {
-        return !sources.isEmpty() || !extra.isEmpty();
+        return !sources().isEmpty();
     }
 
     /** GameTest: a source standing in for a claim mod. */
     public static void testSource(Source s) {
-        extra.clear();
-        if (s != null) extra.add(s);
+        test = s;
     }
 
     /**
@@ -52,14 +57,7 @@ public final class Claims {
      * out of it and lets {@code player} build there (their own claim, or one they are trusted in). Server thread.
      */
     public boolean claimedFor(UUID player, ServerLevel level, int cx, int cz) {
-        List<Source> all = new ArrayList<>(sources);
-        all.addAll(extra);
-        boolean closed = false;
-        for (Source s : all) {
-            if (!s.mayBuild(player, level, cx, cz)) return false;
-            if (!s.mayBuild(null, level, cx, cz)) closed = true;
-        }
-        return closed;
+        return mayBuild(player, level, cx, cz) && claimed(level, cx, cz);
     }
 
     /**
@@ -77,9 +75,7 @@ public final class Claims {
 
     /** Whether every claim mod lets {@code player} build in chunk ({@code cx}, {@code cz}). Server thread. */
     public boolean mayBuild(UUID player, ServerLevel level, int cx, int cz) {
-        List<Source> all = new ArrayList<>(sources);
-        all.addAll(extra);
-        for (Source s : all) if (!s.mayBuild(player, level, cx, cz)) return false;
+        for (Source s : sources()) if (!s.mayBuild(player, level, cx, cz)) return false;
         return true;
     }
 
@@ -90,8 +86,7 @@ public final class Claims {
 
     /** The first source refusing, or null if every chunk of the box is open to {@code player}. */
     public String refusal(UUID player, ServerLevel level, int minX, int minZ, int maxX, int maxZ) {
-        List<Source> all = new ArrayList<>(sources);
-        all.addAll(extra);
+        List<Source> all = sources();
         if (all.isEmpty()) return null;
         // A box too large to check chunk by chunk on the server thread (a command naming far coordinates) is refused.
         long chunks = ((long) (maxX >> 4) - (minX >> 4) + 1) * ((long) (maxZ >> 4) - (minZ >> 4) + 1);

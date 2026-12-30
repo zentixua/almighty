@@ -731,8 +731,9 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     private void activeProfile(Args a, String path, String text) throws RpcException {
         if (profiles == null || a.caller().agent() == null) return;
         String name = path.substring("profiles/".length(), path.length() - ".toml".length());
-        Profiles.Profile old = profiles.all().get(name);
-        if (old == null || !name.equals(profiles.active().name())) return;
+        // The profile the world names, not the one in force: while its copy is broken that is the locked one, and mending it grants.
+        if (!name.equals(profiles.world().profile())) return;
+        Profiles.Profile old = profiles.all().getOrDefault(name, Profiles.LOCKED);
         String grants;
         try {
             // Removing the owner's copy brings the template back, which may grant too: asked the same way.

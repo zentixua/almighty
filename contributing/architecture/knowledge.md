@@ -38,7 +38,7 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   with roles' effect kinds (cumulative up the ladder; commands are decided by them since F5), limits, `[style] replies`
   and a norms example. The owner picks one for the server in `config/almighty/world.toml` (`profile = "<name>"`,
   `file` path `world.toml`) or for one world in `<world>/almighty/world.toml` (path `world/world.toml`), resolved by
-  `Setup.World.over` with the same rules as the norms; none is `survival-friends` (`Profiles.DEFAULT`), an unreadable one `locked`. `status` gives `profile` and
+  `Setup.World.over` with the same rules as the norms; none is `survival-friends` (`Profiles.DEFAULT`), an unreadable one, or an unreadable owner's copy of it, `locked` (tried again every five seconds). `status` gives `profile` and
   `style`; `style.reply_privately` tells the agent whether a reply belongs to the requester alone now (`private`, or
   `auto` above `public_fallback_at` online): `say` names every audience itself, so the style is a hint, not a
   default address.

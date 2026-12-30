@@ -991,16 +991,12 @@ public final class GmJournalGameTests {
                 && !ua.zentix.almighty.world.Globals.bossbars(server).contains("almighty:e32bar"), "the team or boss bar exists already");
         JsonObject result;
         long change;
-        // Out of the global lane, which later tests read (the journal records it all the same).
-        String owner = ua.zentix.almighty.world.Holds.owner(null, null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
-        gm.consistency().testLaneQuiet(true, owner);
         try {
             GmGameTests.call(h, "command", p).get(1, java.util.concurrent.TimeUnit.SECONDS);
             change = newest(gm);
             for (String k : kinds) check(!ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)) || k.equals("time"), "not set: " + k);
             result = gm.undo().revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
         } finally {
-            gm.consistency().testLaneQuiet(false, owner);
             // Whatever happened, the world goes back now (the tests after this one share it).
             for (String k : kinds) {
                 if (!ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)) && !k.equals("time")) {
@@ -1038,8 +1034,6 @@ public final class GmJournalGameTests {
     public static void aTeamJoinedSinceIsKeptByTheUndo(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         var server = h.getLevel().getServer();
-        String owner = ua.zentix.almighty.world.Holds.owner(null, null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
-        gm.consistency().testLaneQuiet(true, owner);
         JsonObject result;
         try {
             GmGameTests.call(h, "command", params("{\"commands\":[\"team add g17kept\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
@@ -1049,7 +1043,6 @@ public final class GmJournalGameTests {
             check(ua.zentix.almighty.world.Globals.teams(server).contains("g17kept"), "a team joined since stays: " + result);
             check(result.getAsJsonObject("globals").has("conflicts"), "said as a conflict: " + result);
         } finally {
-            gm.consistency().testLaneQuiet(false, owner);
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "team remove g17kept");
         }
         h.succeed();
@@ -1062,15 +1055,12 @@ public final class GmJournalGameTests {
         var server = h.getLevel().getServer();
         String before = ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty");
         String difficulty = before.equals("hard") ? "easy" : "hard";
-        String owner = ua.zentix.almighty.world.Holds.owner(null, null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
-        gm.consistency().testLaneQuiet(true, owner);
         JsonObject result;
         try {
             GmGameTests.call(h, "function", params("{\"lines\":[\"difficulty %s\"]}", difficulty)).get(1, java.util.concurrent.TimeUnit.SECONDS);
             check(ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(difficulty), "the function set the difficulty");
             result = gm.undo().revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
         } finally {
-            gm.consistency().testLaneQuiet(false, owner);
             if (!ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(before)) {
                 server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "difficulty " + before);
             }

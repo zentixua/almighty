@@ -36,7 +36,7 @@ final class Rule {
     final long id;
     private final String label;
     /** Its spec; replaced only by an adoption ({@link #adopt}), which changes its creator. Server thread. */
-    Rules.Spec spec;
+    RuleSpec spec;
     final ScriptApi api;
     Object listener;
     String off;
@@ -67,7 +67,7 @@ final class Rule {
      */
     final Set<Bot> driven = Collections.newSetFromMap(new IdentityHashMap<>());
 
-    Rule(Rules rules, long id, Rules.Spec spec) {
+    Rule(Rules rules, long id, RuleSpec spec) {
         this.rules = rules;
         this.id = id;
         this.spec = spec;
@@ -106,7 +106,7 @@ final class Rule {
      * tick count; {@code line}: the person's line this rule claims (null: a copy or no line). {@code late}: told what a
      * fire that {@link Fired#waits} did, once it did it.
      */
-    Fired fire(Object event, JsonObject fields, Rules.Line line, Consumer<Fired> late) {
+    Fired fire(Object event, JsonObject fields, LineClaims.Line line, Consumer<Fired> late) {
         if (off != null || running) return Fired.SKIPPED;
         Declarative.Creator creator = spec.creator();
         if (paused()) return Fired.SKIPPED;
@@ -329,7 +329,7 @@ final class Rule {
     }
 
     /** {@code part} of the fire's actions, recorded into the rule's journal change and timed from {@code start}. */
-    private boolean run(Object event, JsonObject args, Rules.Line line, long tick, Part part, TimeBudget.Start start) {
+    private boolean run(Object event, JsonObject args, LineClaims.Line line, long tick, Part part, TimeBudget.Start start) {
         running = true;
         // The first run links Groovy's calls, however often the condition was asked before it.
         timed = !ran.add(part);
@@ -348,7 +348,7 @@ final class Rule {
      * A fire that waited goes on (server thread): the rest of its actions, decided now, unless the rule may no longer act or
      * what it waited for failed ({@code e}). Then the act it stopped is only stopped.
      */
-    private void goOn(Object event, JsonObject args, Rules.Line line, Throwable e, Consumer<Fired> late) {
+    private void goOn(Object event, JsonObject args, LineClaims.Line line, Throwable e, Consumer<Fired> late) {
         TimeBudget.Start start = TimeBudget.Start.now();
         long tick = rules.server.getTickCount();
         time.window(tick);
@@ -488,7 +488,7 @@ final class Rule {
         if (owner) return lacking = null;
         lacking = guard.lacks(spec.creator(), spec.scripts() ? ua.zentix.almighty.policy.Node.ENGINE : ua.zentix.almighty.policy.Node.RULES);
         // Kept past its world: only while they may keep one so.
-        if (lacking == null && spec.keep() == Rules.Keep.SERVER) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.RULES_SERVER);
+        if (lacking == null && spec.keep() == RuleSpec.Keep.SERVER) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.RULES_SERVER);
         if (lacking == null && !spec.decl().files().isEmpty()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.KNOWLEDGE);
         if (lacking == null && spec.decl().commands()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.COMMAND);
         if (lacking == null && spec.writesFields()) {
@@ -548,7 +548,7 @@ final class Rule {
     }
 
     /** Declarative actions, in order; a refused or failed action is a rule error (10 in a row turn it off). True: all ran. */
-    private boolean act(Object event, JsonObject fields, Rules.Line line, long tick, Part part) {
+    private boolean act(Object event, JsonObject fields, LineClaims.Line line, long tick, Part part) {
         Declarative.Creator c = spec.creator();
         Guard guard = rules.guard;
         Declarative.Action current = null;
@@ -786,10 +786,10 @@ final class Rule {
      * creator holds what it needs (the same check as at each fire); else it stays as it was and the answer says why.
      */
     String adopt(Declarative.Creator creator) {
-        Rules.Spec old = spec;
+        RuleSpec old = spec;
         JsonObject params = spec.params().deepCopy();
         params.add("creator", creator.json());
-        spec = new Rules.Spec(params, spec.trigger(), spec.name(), spec.every(), spec.limit(), spec.priority(), spec.budgetMs(),
+        spec = new RuleSpec(params, spec.trigger(), spec.name(), spec.every(), spec.limit(), spec.priority(), spec.budgetMs(),
                 spec.keep(), spec.claim(), spec.decl(), creator, spec.expires(), spec.file());
         ownerChecked = false;
         // What it reads is what the new one may.
@@ -921,7 +921,7 @@ final class Rule {
         if (spec.every() > 0) out.addProperty("every", spec.every());
         if (spec.limit() > 0) out.addProperty("limit", spec.limit());
         out.addProperty("budget_ms", spec.budgetMs());
-        if (spec.keep() == Rules.Keep.SERVER) out.addProperty("persist", Rules.Keep.KEY);
+        if (spec.keep() == RuleSpec.Keep.SERVER) out.addProperty("persist", RuleSpec.Keep.KEY);
         else if (spec.persist()) out.addProperty("persist", true);
         out.addProperty("fired", fired);
         if (emitted > 0) out.addProperty("emitted", emitted);

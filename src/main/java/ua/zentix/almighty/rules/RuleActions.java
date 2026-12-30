@@ -84,7 +84,7 @@ public final class RuleActions implements Guard {
      * from a rule a person's request made lets the mind act {@code for} them, capped by their rights.
      */
     @Override
-    public String deliver(Declarative.Creator c, String rule, String mind, String note, JsonObject fields, Rules.Line line) throws RpcException {
+    public String deliver(Declarative.Creator c, String rule, String mind, String note, JsonObject fields, LineClaims.Line line) throws RpcException {
         if (line != null) {
             if (!hostPresent()) {
                 throw RpcException.unavailable("No game master host is connected to take the line").detail(NOBODY, new com.google.gson.JsonPrimitive("host"));

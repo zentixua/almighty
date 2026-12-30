@@ -18,6 +18,7 @@ import org.codehaus.groovy.control.customizers.ASTTransformationCustomizer;
 import org.codehaus.groovy.control.customizers.ImportCustomizer;
 import org.codehaus.groovy.runtime.InvokerHelper;
 import org.codehaus.groovy.runtime.InvokerInvocationException;
+import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.work.CpuTime;
 
 import java.io.IOException;
@@ -40,6 +41,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * and its classes unload after {@link Compiled#close}.
  */
 public final class Scripts {
+    /** Maximum script text size (one-shot and rule). */
+    public static final int MAX_SCRIPT = 64 * 1024;
     /** Maximum {@code println} output; truncate anything beyond it. */
     static final int MAX_OUTPUT = 64 * 1024;
     private static final AtomicLong NEXT = new AtomicLong(1);
@@ -94,6 +97,11 @@ public final class Scripts {
     }
 
     private Scripts() {}
+
+    /** The refusal while the owner has scripts turned off. */
+    public static RpcException disabled() {
+        return RpcException.unavailable("Scripts are disabled: scripts.enabled = false in " + ua.zentix.almighty.policy.ConfigFiles.SETTINGS_WHERE);
+    }
 
     /** Compiled script: a class in its own loader, a deadline for one run and the guard it passed. */
     public record Compiled(Class<? extends Script> type, GroovyClassLoader loader, String file, long timeoutMs, ScriptGuard guard) implements AutoCloseable {

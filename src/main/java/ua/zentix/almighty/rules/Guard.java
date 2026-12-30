@@ -79,7 +79,7 @@ public interface Guard {
      * (origin human, with the person's ticket), else a note (origin note) carrying {@code note} and the event's fields.
      * Returns the delivery id. A refusal names, in {@link #NOBODY}, why nobody took a claimed line.
      */
-    default String deliver(Declarative.Creator c, String rule, String mind, String note, JsonObject fields, Rules.Line line) throws RpcException {
+    default String deliver(Declarative.Creator c, String rule, String mind, String note, JsonObject fields, LineClaims.Line line) throws RpcException {
         return null;
     }
 

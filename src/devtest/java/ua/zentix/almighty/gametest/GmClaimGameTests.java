@@ -260,11 +260,11 @@ public final class GmClaimGameTests {
             String said = heard.stream().map(Component::getString).reduce("", (a, b) -> a + "\n" + b);
             check(said.contains("cl-watch") && said.contains("default-route"), "both claims listed: " + said);
             commands.performPrefixedCommand(alex.createCommandSourceStack(), "gm who release cl-watch");
-            check(gm.rules().claiming(alex.getUUID(), "cl-who").stream().noneMatch(c -> c[0].equals("cl-watch")), "released");
+            check(gm.rules().claims().claiming(alex.getUUID(), "cl-who").stream().noneMatch(c -> c[0].equals("cl-watch")), "released");
             check(gm.inbox().gm(alex, "just me", "gm", () -> {}), "accepted");
             check(lines(gm, "cl-watch").isEmpty(), "the released claim took nothing");
             check(gm.minds().isLive(companion) && lines(gm, companion).size() == 1, "the line went on to the companion");
-            check(gm.rules().claiming(UUID.randomUUID(), "cl-other").stream().anyMatch(c -> c[0].equals("cl-watch")), "others' lines stay claimed");
+            check(gm.rules().claims().claiming(UUID.randomUUID(), "cl-other").stream().anyMatch(c -> c[0].equals("cl-watch")), "others' lines stay claimed");
             // What the mind that has their line does in the background, in its words.
             call(gm, "host.report", "{\"mind\":\"" + companion + "\",\"tasks\":[{\"id\":\"t1\",\"description\":\"Build a tower\"}]}");
             heard.clear();

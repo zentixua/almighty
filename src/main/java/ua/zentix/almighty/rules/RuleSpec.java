@@ -1,0 +1,203 @@
+package ua.zentix.almighty.rules;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import ua.zentix.almighty.GmConfig;
+import ua.zentix.almighty.bridge.Args;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.script.Scripts;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * A parsed rule: its parameters as kept (for persistence and undo), its trigger, actions and limits, who made it and
+ * when it expires; {@code file} names the owner's rule file it came from (null: made by a call). Made off the server thread,
+ * its scripts compiled, without a look at the world; {@link Rules#add} makes it live.
+ */
+public record RuleSpec(JsonObject params, Trigger trigger, String name, int every, long limit, int priority, double budgetMs,
+                       Keep keep, boolean claim, Declarative.Decl decl, Declarative.Creator creator, long expires, String file) {
+    /** Priorities a rule may give itself; the owner's default route is -1000. */
+    static final int MAX_PRIORITY = 100_000;
+
+    /** How long a rule lasts, as {@code persist} says: false this run, true (the default) this world, "server" every world. */
+    public enum Keep {
+        RUN("until the server restarts"),
+        WORLD("with this world: a new map starts without it (persist: \"server\" keeps a rule on every map)"),
+        SERVER("with the server: this world and every new one");
+
+        static final String KEY = "server";
+        /** The answer to {@code rule.add}: what may be promised of it. */
+        final String said;
+
+        Keep(String said) {
+            this.said = said;
+        }
+
+        /** Of a rule's parameters, given or saved. */
+        public static Keep of(JsonObject params) throws RpcException {
+            JsonElement p = params.get("persist");
+            if (p == null || p.isJsonNull()) return WORLD;
+            if (p instanceof com.google.gson.JsonPrimitive v) {
+                if (v.isBoolean()) return v.getAsBoolean() ? WORLD : RUN;
+                if (v.isString() && v.getAsString().equals(KEY)) return SERVER;
+            }
+            throw RpcException.badRequest("persist: true (this world), \"server\" (every world) or false (until the server restarts)");
+        }
+    }
+
+    /** Whether it is saved: a restart finds it again. */
+    public boolean persist() {
+        return keep != Keep.RUN;
+    }
+
+    /** {@code on} as kept. */
+    public String on() {
+        return params.get("on").getAsString();
+    }
+
+    /**
+     * Whether fires hand on where players are (a deliver, or a filled say, command or file beyond who): only for
+     * events that carry other players' places (a loader event, {@code game/*}, {@code chat}); people's own lines
+     * and the other streams are filtered by who may read them ({@link Guard#reads}).
+     */
+    public boolean writesFields() {
+        return places(trigger, creator) && decl.fillsFields();
+    }
+
+    public boolean scripts() {
+        return decl.scripts();
+    }
+
+    /**
+     * Whether a trigger's events may carry other players' places: a loader event, or a stream pattern whose kind
+     * is a glob or {@code game}, {@code chat} or {@code player} (a glob such as {@code g*} reaches {@code game/...};
+     * a person's own lines, {@code player/<their name>}, are theirs).
+     */
+    static boolean places(Trigger trigger, Declarative.Creator creator) {
+        if (trigger instanceof Trigger.Bus) return true;
+        if (!(trigger instanceof Trigger.Stream s)) return false;
+        String p = s.pattern();
+        int slash = p.indexOf('/');
+        String kind = slash < 0 ? p : p.substring(0, slash);
+        if (kind.indexOf('*') >= 0 || kind.equals("game") || kind.equals("chat")) return true;
+        if (!kind.equals("player")) return false;
+        return creator == null || creator.name() == null || !creator.name().equalsIgnoreCase(s.person() == null ? "" : s.person());
+    }
+
+    void close() {
+        for (Declarative.Action a : decl.then()) if (a.script() != null) a.script().close();
+    }
+
+    /** TTL of a rule made below owner: at most the owner's default, 7 days ([defaults] rule_ttl_days_below_owner). */
+    static long ttlMaxMs() {
+        return ua.zentix.almighty.policy.Policy.Defaults.live().ruleTtlMs();
+    }
+
+    /** A rule the owner made (the console, scripts, an owner's request): no TTL unless asked. */
+    public static RuleSpec parse(Args a) throws RpcException {
+        return parse(a, Declarative.Creator.OWNER, true, System.currentTimeMillis());
+    }
+
+    /** A saved rule: its creator and expiry come from the file (written by this server). */
+    static RuleSpec saved(JsonObject params, long now) throws RpcException {
+        Declarative.Creator creator = Declarative.Creator.from(params.get("creator"));
+        // Parsed as the owner would (no TTL computed, no TTL limit): the expiry is the file's, verbatim.
+        RuleSpec s = parse(new Args(params), creator, true, now, true);
+        long expires = params.has("expires") ? params.get("expires").getAsLong() : 0;
+        s.params().remove("expires");
+        if (expires > 0) s.params().addProperty("expires", expires);
+        return new RuleSpec(s.params(), s.trigger(), s.name(), s.every(), s.limit(), s.priority(), s.budgetMs(), s.keep(), s.claim(), s.decl(),
+                creator, expires, s.file());
+    }
+
+    /**
+     * Parse and compile on the bridge thread without accessing the world. {@code creator} and the expiry are set by
+     * the server ({@code owner}: no TTL unless {@code ttl_hours}; below owner at most 7 days), never by parameters.
+     */
+    public static RuleSpec parse(Args a, Declarative.Creator creator, boolean owner, long now) throws RpcException {
+        return parse(a, creator, owner, now, false);
+    }
+
+    /** {@code saved}: from a file of rules, so a time that has passed is one it missed. */
+    static RuleSpec parse(Args a, Declarative.Creator creator, boolean owner, long now, boolean saved) throws RpcException {
+        JsonObject params = new JsonObject();
+        for (String key : List.of("on", "script", "name", "every", "limit", "priority", "budget_ms", "persist", "when", "then", "ttl_hours",
+                "claim", "missed", "file", "files")) {
+            if (a.has(key)) params.add(key, a.raw().get(key));
+        }
+        Trigger trigger = Trigger.parse(a.string("on"), a.string("missed", null), now,
+                n -> ua.zentix.almighty.platform.Platform.get().events().resolve(n));
+        params.addProperty("on", Trigger.text(trigger, a.string("on")));
+        if (!saved && trigger instanceof Trigger.Clock c && c.schedule().once() && c.schedule().first(now) < now - Schedule.GRACE_MS) {
+            throw RpcException.badRequest("on: " + params.get("on").getAsString() + " is in the past");
+        }
+        // One rule lever: a script is an action of the declarative rule ({"script": code} in then); the
+        // top-level script runs alone, or last after then.
+        JsonElement then = a.raw().get("then");
+        if (a.has("script")) {
+            JsonArray list = new JsonArray();
+            if (then != null && then.isJsonArray()) list.addAll(then.getAsJsonArray().deepCopy());
+            else if (then != null) list.add(then.deepCopy());
+            JsonObject s = new JsonObject();
+            s.addProperty("script", a.string("script"));
+            list.add(s);
+            then = list;
+        }
+        Declarative.Decl decl = Declarative.parse(a.raw().get("when"), then, a.raw().get("files"));
+        if (decl.cancels() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: cancel stops a loader event; " + params.get("on").getAsString() + " is not one");
+        boolean claim = a.bool("claim", false);
+        if (claim && !(trigger instanceof Trigger.Stream s && s.pattern().startsWith("player/"))) {
+            throw RpcException.badRequest("claim: takes people's lines, so on is player/<name>, player/{p} or player/*");
+        }
+        if (claim && decl.actions("deliver").size() > 1) {
+            throw RpcException.badRequest("claim: one deliver hands the line on (a person's line has one taker)");
+        }
+        double maxHours = ttlMaxMs() / 3_600_000.0;
+        double ttlHours = a.number("ttl_hours", owner ? 0 : maxHours, 0, owner ? 1e6 : maxHours);
+        if (!owner && ttlHours <= 0) ttlHours = maxHours;
+        long expires = ttlHours > 0 ? now + (long) (ttlHours * 3_600_000) : 0;
+        if (creator.agent() != null || creator.scope() != null) params.add("creator", creator.json());
+        if (expires > 0) params.addProperty("expires", expires);
+        String name = a.string("name", null);
+        // A plain token: the name reaches players inside the server's own lines (a cancel, whoami, /gm who),
+        // so it may never carry a line break, a format code or anything that could pose as the server's voice.
+        if (name != null && !name.matches("[A-Za-z0-9_.:-]{1,64}")) throw RpcException.badRequest("name: 1 to 64 letters, digits, _ . : -");
+        int every = a.integer("every", 0, 0, 72_000);
+        long limit = a.longValue("limit", 0, 0, 1_000_000_000L);
+        int priority = a.integer("priority", 0, -MAX_PRIORITY, MAX_PRIORITY);
+        // Below owner a rule holds the tick no longer than a script may: 20 x budget_ms within 50 ms.
+        double budget = a.number("budget_ms", 5, 0.1, 1000);
+        if (!owner) budget = Math.min(budget, ua.zentix.almighty.policy.Policy.Defaults.live().ruleBudgetMsBelowOwner());
+        String file = a.string("file", null);
+        Keep keep = file != null ? Keep.RUN : Keep.of(a.raw());
+        if (keep == Keep.SERVER && name == null) throw RpcException.badRequest("name: a rule kept for the server needs one, to be found and removed on any map");
+        List<Declarative.Action> actions = new ArrayList<>();
+        try {
+            for (Declarative.Action act : decl.then()) {
+                if (!act.kind().equals("script")) {
+                    actions.add(act);
+                    continue;
+                }
+                if (!GmConfig.SCRIPTS_ENABLED.get()) throw Scripts.disabled();
+                if (act.text().length() > Scripts.MAX_SCRIPT) throw RpcException.badRequest("script: at most " + Scripts.MAX_SCRIPT / 1024 + " KB");
+                try {
+                    actions.add(act.compiled(Scripts.compile("rule", act.text(), runLimitMs(budget))));
+                } catch (Scripts.CompileError e) {
+                    throw RpcException.badRequest("Rule script failed to compile: " + e.getMessage());
+                }
+            }
+        } catch (RpcException e) {
+            for (Declarative.Action done : actions) if (done.script() != null) done.script().close();
+            throw e;
+        }
+        return new RuleSpec(params, trigger, name, every, limit, priority, budget, keep, claim,
+                decl.with(List.copyOf(actions)), creator, expires, file);
+    }
+
+    /** One-run deadline: the whole window's budget, at least 50 ms and at most 10 s. */
+    static long runLimitMs(double budgetMs) {
+        return Math.min(10_000, Math.max(50, (long) Math.ceil(budgetMs * Rules.WINDOW)));
+    }
+}

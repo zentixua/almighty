@@ -258,7 +258,7 @@ public final class GmCommand {
      * working for the player are doing in the background.
      */
     static int who(GmServer gm, ServerPlayer player) {
-        java.util.List<String[]> claims = gm.rules().claiming(player.getUUID(), Mc.name(player.getGameProfile()));
+        java.util.List<String[]> claims = gm.rules().claims().claiming(player.getUUID(), Mc.name(player.getGameProfile()));
         mindRows(gm, player);
         doing(gm, player);
         if (claims.isEmpty()) {
@@ -292,7 +292,7 @@ public final class GmCommand {
 
     /** {@code /gm who release <rule>}: that rule no longer takes this player's lines (theirs only). */
     static int release(GmServer gm, ServerPlayer player, String rule) {
-        boolean done = gm.rules().release(rule, player.getUUID(), Mc.name(player.getGameProfile()));
+        boolean done = gm.rules().claims().release(rule, player.getUUID(), Mc.name(player.getGameProfile()));
         player.sendSystemMessage(t(done ? "almighty.gm.who.released" : "almighty.gm.who.not_found", player, rule).copy().withStyle(ChatFormatting.GRAY));
         return done ? 1 : 0;
     }

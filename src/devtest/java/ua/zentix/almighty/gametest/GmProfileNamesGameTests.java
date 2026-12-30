@@ -477,7 +477,7 @@ public final class GmProfileNamesGameTests {
     public static void aClaimThatFailsLatePassesTheLineOn(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Mojang mojang = new Mojang(h, true);
-        List<ua.zentix.almighty.rules.Rules.Taken> taken = new ArrayList<>();
+        List<ua.zentix.almighty.rules.LineClaims.Taken> taken = new ArrayList<>();
         var p = GmGameTests.player(h, "names-asker", UUID.randomUUID());
         List<String> rules = List.of("names-first", "names-second", "names-third");
         Runnable end = () -> {

@@ -23,6 +23,7 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.rules.RuleSpec;
 import ua.zentix.almighty.rules.Rules;
 
 import java.io.IOException;
@@ -667,7 +668,7 @@ public final class GmScriptGameTests {
             p.addProperty("name", "gm-test-kept");
             p.addProperty("persist", true);
             p.add("then", com.google.gson.JsonParser.parseString("[" + Gt.EMIT + "]"));
-            rules.add(Rules.parse(new Args(p)));
+            rules.add(RuleSpec.parse(new Args(p)));
             check(read(store).contains("gm-test-lost") && read(store).contains("gm-test-kept"), "after save: " + read(store));
             JsonObject r = new JsonObject();
             r.addProperty("name", "gm-test-lost");

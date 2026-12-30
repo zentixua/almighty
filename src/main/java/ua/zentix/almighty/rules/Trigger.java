@@ -33,13 +33,6 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
             return rest.matches("[a-z0-9_.\\-]{1,32}") ? rest : null;
         }
 
-        /** Whether it reads people's lines ({@code player/...}). */
-        public boolean lines() {
-            int slash = pattern.indexOf('/');
-            String kind = slash < 0 ? pattern : pattern.substring(0, slash);
-            return kind.equals("player") || kind.indexOf('*') >= 0;
-        }
-
         /** This pattern's bindings on an event that goes by {@code names} ({@link #names}), or null when none of them matches. */
         Map<String, String> match(List<String> names) {
             for (String name : names) {
@@ -61,6 +54,11 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
     /** A time: when it fires and what to do with times the server was down. */
     record Clock(Schedule schedule, Schedule.Missed missed) implements Trigger {}
 
+    /** Finds a loader event by its name ({@link GameEvents#resolve}). */
+    interface Events {
+        GameEvents.Found resolve(String name) throws RpcException;
+    }
+
     /** Every {@code n} ticks. */
     record Ticks(int every) implements Trigger {}
 
@@ -75,7 +73,7 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
      * Parse {@code on}. {@code missed} applies to clocks only; {@code now} resolves a relative time. A loader event is
      * looked up through {@code events} (only when {@code on} is none of the other forms).
      */
-    static Trigger parse(String on, String missed, long now, java.util.function.Function<String, GameEvents.Found> events) throws RpcException {
+    static Trigger parse(String on, String missed, long now, Events events) throws RpcException {
         if (on == null || on.isBlank() || on.length() > 256) throw RpcException.badRequest("on: a stream, an event class, clock:... or tick:<n>");
         String s = on.strip();
         String lower = s.toLowerCase(Locale.ROOT);
@@ -101,7 +99,7 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
             validPattern(lower);
             return new Stream(lower);
         }
-        return new Bus(events.apply(s));
+        return new Bus(events.resolve(s));
     }
 
     /** The stream kinds a rule may name, so a stream is never mistaken for an event class and vice versa. */

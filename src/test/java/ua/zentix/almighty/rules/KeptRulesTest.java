@@ -33,7 +33,7 @@ class KeptRulesTest {
     }
 
     private static JsonObject add(Rules r, String name, String persist) throws RpcException {
-        return r.add(Rules.parse(new Args(json("{\"on\":\"player/{p}\",\"claim\":true,\"name\":\"" + name + "\",\"persist\":" + persist
+        return r.add(RuleSpec.parse(new Args(json("{\"on\":\"player/{p}\",\"claim\":true,\"name\":\"" + name + "\",\"persist\":" + persist
                 + ",\"then\":[{\"deliver\":\"mind/" + name + "\"}]}"))));
     }
 
@@ -58,14 +58,14 @@ class KeptRulesTest {
             assertFalse(Files.exists(server.resolve("rules.json")), "no file for a server that keeps none");
             JsonObject kept = add(first, "always", "\"server\"");
             assertTrue(kept.get("kept").getAsString().contains("every new one") && kept.get("persist").getAsString().equals("server"), kept.toString());
-            assertTrue(first.release("always", ann, "ann"));
+            assertTrue(first.claims().release("always", ann, "ann"));
         } finally {
             first.stop();
         }
         Rules next = on(server, two);
         try {
             assertEquals("always:on", states(next));
-            assertFalse(next.release("always", ann, "ann"), "who took their lines back stays heard on the next map");
+            assertFalse(next.claims().release("always", ann, "ann"), "who took their lines back stays heard on the next map");
         } finally {
             next.stop();
         }
@@ -116,9 +116,9 @@ class KeptRulesTest {
         UUID ann = UUID.randomUUID();
         try {
             add(r, "duel", "true");
-            assertTrue(r.release("duel", ann, "ann"));
+            assertTrue(r.claims().release("duel", ann, "ann"));
             add(r, "duel", "\"server\"");
-            assertFalse(r.release("duel", ann, "ann"), "her lines stay hers");
+            assertFalse(r.claims().release("duel", ann, "ann"), "her lines stay hers");
             assertEquals("duel:on", states(r));
         } finally {
             r.stop();
@@ -154,12 +154,12 @@ class KeptRulesTest {
             entry.add("error", waits.get("error"));
             undone(back, add(back, "greet", "true"), own, null);
             assertEquals("greet:on greet:unloaded", states(back), "an edit of the world's own");
-            assertTrue(back.release("greet", ann, "ann"));
+            assertTrue(back.claims().release("greet", ann, "ann"));
             undone(back, add(back, "greet", "\"server\""), own, entry);
             assertEquals("greet:on greet:unloaded", states(back), "made the server's and undone");
-            assertFalse(back.release("greet", ann, "ann"), "Ann's lines stay hers through it");
+            assertFalse(back.claims().release("greet", ann, "ann"), "Ann's lines stay hers through it");
             // Somebody who may not touch the owner's rules replaces none that only waits.
-            assertThrows(RpcException.class, () -> back.add(Rules.parse(new Args(json("{\"on\":\"chat\",\"name\":\"greet\",\"persist\":\"server\",\"then\":[{\"command\":\"list\"}]}")),
+            assertThrows(RpcException.class, () -> back.add(RuleSpec.parse(new Args(json("{\"on\":\"chat\",\"name\":\"greet\",\"persist\":\"server\",\"then\":[{\"command\":\"list\"}]}")),
                     new Declarative.Creator("gm", ann, "ann"), true, 0), c -> c != Declarative.Creator.OWNER));
         } finally {
             back.stop();
@@ -171,8 +171,8 @@ class KeptRulesTest {
 
     @Test
     void persistSaysHowLong() {
-        assertThrows(RpcException.class, () -> Rules.parse(new Args(json("{\"on\":\"chat\",\"name\":\"x\",\"persist\":\"forever\",\"then\":[{\"command\":\"list\"}]}"))));
-        assertThrows(RpcException.class, () -> Rules.parse(new Args(json("{\"on\":\"chat\",\"persist\":\"server\",\"then\":[{\"command\":\"list\"}]}"))),
+        assertThrows(RpcException.class, () -> RuleSpec.parse(new Args(json("{\"on\":\"chat\",\"name\":\"x\",\"persist\":\"forever\",\"then\":[{\"command\":\"list\"}]}"))));
+        assertThrows(RpcException.class, () -> RuleSpec.parse(new Args(json("{\"on\":\"chat\",\"persist\":\"server\",\"then\":[{\"command\":\"list\"}]}"))),
                 "one without a name could not be removed on another map");
     }
 

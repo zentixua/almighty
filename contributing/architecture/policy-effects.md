@@ -11,7 +11,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
   data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5); a bot that looks like a
   player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
-  checked in `Bots.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`); a blank `[bots] marker` is the default `[bot]`, never an unlabelled server, G60, `Bots.marker`; a marker must be readable and never the server's (G96, `Bots.visibleMarker`, a string setting's own validator, checked where `settings.toml` is written and when read); a marked bot
+  checked in `BotLogin.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`); a blank `[bots] marker` is the default `[bot]`, never an unlabelled server, G60, `BotLabels.marker`; a marker must be readable and never the server's (G96, `BotLabels.visible`, a string setting's own validator, checked where `settings.toml` is written and when read); a marked bot
   wears it over its head as the prefix of the scoreboard team `almighty_bots`, G76, put back once a second if a command empties the prefix or leaves the bot in no team, G90; a bot in another team stays there). A lifted default that
   concerns players (the disguise, `speak.clicks` and `undoable.none` rows lifted below the owner, whatever their source;
   `observe.players`/`undo.any` below the mod's default and a permission plugin's lifts to players online, G55;
@@ -184,7 +184,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   name the mod's mechanisms and a safety floor no datapack may lower. What a table may tune per kind is data: its undo
   default, `lane`, `holds`, and `claims` (G95: the kinds whose commands' entity targets and places claims guard,
   `EffectTable.claimed`; vanilla's: spawn, explosives, taking, harm, pranks; like `undoable`, `lane` and `holds` it needs the shipped table: with none loaded claims guard blocks only). A bot's use of an item is read from item
-  tags (`Bots.useKind`): `#almighty:lighters` (flint and steel, fire charge; listed, not `#minecraft:creeper_igniters`, which is for creepers), `#almighty:explosive`,
+  tags (`BotActs.useKind`): `#almighty:lighters` (flint and steel, fire charge; listed, not `#minecraft:creeper_igniters`, which is for creepers), `#almighty:explosive`,
   `#almighty:changes_blocks`; buckets by class (every fluid's bucket). Kept in Java, each with its reason beside it:
   the deny list's literals, rule caps and far commands (a guard for every caller that no data may lift), the forgery
   guard's `say`/`me` (how vanilla prints a source's name), `ContentLimits`' literal checks and `EffectReader`'s reads of

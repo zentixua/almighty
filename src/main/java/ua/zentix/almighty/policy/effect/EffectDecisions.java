@@ -682,7 +682,7 @@ public final class EffectDecisions {
      * Server thread, as the bot's step runs.
      */
     public String botCommand(String agent, UUID requester, CommandSourceStack source, String command) {
-        // The console's and in-process callers' bots act with the owner's rights (Bots.refusal).
+        // The console's and in-process callers' bots act with the owner's rights (BotActs.refusal).
         if (agent == null || Agents.RESERVED.equals(agent)) return null;
         var subject = gm.gate().subject(agent, requester);
         if (subject.role() == Role.OWNER) return null;
@@ -704,7 +704,7 @@ public final class EffectDecisions {
      * Server thread, as the bot's step runs.
      */
     public String botItem(String agent, UUID requester, ServerPlayer bot, ItemStack stack) {
-        // The console's and in-process callers' bots act with the owner's rights (Bots.refusal).
+        // The console's and in-process callers' bots act with the owner's rights (BotActs.refusal).
         if (agent == null || Agents.RESERVED.equals(agent)) return null;
         var subject = gm.gate().subject(agent, requester);
         if (subject.role() == Role.OWNER) return null;

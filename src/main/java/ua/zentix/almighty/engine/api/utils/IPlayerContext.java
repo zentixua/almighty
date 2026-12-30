@@ -64,16 +64,8 @@ public final class IPlayerContext {
         return p.y > feet.y + 0.01 && BlockStateInterface.low(BlockStateInterface.ready(world(), feet)) ? feet.above() : feet;
     }
 
-    public Vec3 playerFeetAsVec() {
-        return player().position();
-    }
-
     public Vec3 playerHead() {
         return player().getEyePosition();
-    }
-
-    public Vec3 playerMotion() {
-        return player().getDeltaMovement();
     }
 
     public Rotation playerRotations() {

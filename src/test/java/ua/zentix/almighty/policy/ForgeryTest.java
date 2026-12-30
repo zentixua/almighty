@@ -176,9 +176,9 @@ class ForgeryTest {
     /** Review of B12: a bot's marker label is never running text: the word anywhere in it is refused. */
     @Test
     void aBotMarkerNeverSpellsTheMarker() {
-        assertFalse(ua.zentix.almighty.bot.Bots.visibleMarker("The Almighty"));
-        assertFalse(ua.zentix.almighty.bot.Bots.visibleMarker("\u01c0Almighty\u01c0"));
-        assertTrue(ua.zentix.almighty.bot.Bots.visibleMarker("Scout"));
+        assertFalse(ua.zentix.almighty.bot.BotLabels.visible("The Almighty"));
+        assertFalse(ua.zentix.almighty.bot.BotLabels.visible("\u01c0Almighty\u01c0"));
+        assertTrue(ua.zentix.almighty.bot.BotLabels.visible("Scout"));
     }
 
     /** A function line ending in a backslash continues on the next: the deny list reads the joined command. */

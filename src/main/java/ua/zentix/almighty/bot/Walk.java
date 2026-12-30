@@ -25,7 +25,6 @@ import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
 import ua.zentix.almighty.engine.pathing.precompute.Ternary;
 import ua.zentix.almighty.engine.utils.BlockStateInterface;
 import ua.zentix.almighty.platform.Mc;
-import ua.zentix.almighty.world.Observe;
 
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -65,20 +64,13 @@ final class Walk implements Steps.Walking {
     /** Standing beside them, it goes on once they are this much further off than {@code within}. */
     private static final double EASE = 1;
 
-    /** The point, or where {@link #whom} stands now. */
+    private final WalkTo.Order order;
+    private final Baritone engine;
+    /** The point, or where they stand now whom it goes to. */
     private double x, z;
     /** NaN: any height. */
     private double y;
-    private final double within;
-    /** Null: the goal is a point. */
-    private final Steps.Target whom;
-    /** Stay with them until {@code maxTicks}. */
-    private final boolean follow;
-    private final boolean sprint;
-    private final int maxTicks;
-    private final Set<Controls.Key> pressed = EnumSet.noneOf(Controls.Key.class);
-    private Baritone engine;
-    private Level level;
+    private final Level level;
     private int ticks, settling = -1, clickDelay, chase, wait, retries;
     /** Where no way was found last; further on, the count of retries starts anew. */
     private Vec3 failedAt;
@@ -90,50 +82,29 @@ final class Walk implements Steps.Walking {
     /** What they stand on, or hang over: the feet of somebody there. */
     private BlockPos under;
 
-    /** {@code to}: [x, z] or [x, y, z]; all whole numbers name a block, its middle is meant, as in the other steps. */
-    Walk(double[] to, boolean sprint, double within, int maxTicks) {
-        boolean block = true;
-        for (double v : to) block &= v == Math.rint(v);
-        double half = block ? 0.5 : 0;
-        this.x = to[0] + half;
-        this.y = to.length == 3 ? to[1] : Double.NaN;
-        this.z = to[to.length - 1] + half;
-        this.sprint = sprint;
-        this.within = within;
-        this.maxTicks = maxTicks;
-        this.whom = null;
-        this.follow = false;
-    }
-
-    /** To a player or an entity, wherever they go meanwhile. */
-    Walk(Steps.Target whom, boolean follow, boolean sprint, double within, int maxTicks) {
-        this.whom = whom;
-        this.follow = follow;
-        this.sprint = sprint;
-        this.within = within;
-        this.maxTicks = maxTicks;
+    Walk(WalkTo.Order order, Bot bot) {
+        this.order = order;
+        engine = new Baritone(bot::player);
+        level = bot.player().level();
+        if (order.point() == null) return;
+        x = order.point().x;
+        y = order.point().y;
+        z = order.point().z;
     }
 
     @Override
     public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
-        if (engine == null) {
-            engine = new Baritone(bot::player);
-            level = p.level();
-            // It steers: a key left down by an earlier step would carry it off or keep doors shut to it.
-            for (Controls.Key key : KEYS.values()) bot.controls.release(p, key);
-            bot.controls.release(p, Controls.Key.SPRINT);
-        }
         if (p.isDeadOrDying()) return end(bot, p, out, "the bot died");
         if (p.level() != level) return end(bot, p, out, "the bot is in another dimension");
         Entity target = null;
-        if (whom != null) {
+        if (order.whom() != null) {
             if (p.isPassenger()) return end(bot, p, out, "the bot goes to someone on foot or flying, not riding");
             if (p.getAbilities().flying) return end(bot, p, out, "the bot took off on the way");
             try {
-                target = whom.find(p);
+                target = order.whom().find(p);
             } catch (Steps.Failed gone) {
                 // The place they are in may not be loaded yet.
-                if (bot.loading() && ++ticks <= maxTicks) return false;
+                if (bot.loading() && ++ticks <= order.maxTicks()) return false;
                 return end(bot, p, out, gone.getMessage());
             }
             if (target == p) return end(bot, p, out, "that is the bot itself");
@@ -143,28 +114,28 @@ final class Walk implements Steps.Walking {
             whomSeen = true;
             z = target.getZ();
         }
-        if (++ticks > maxTicks) return end(bot, p, out, follow && left(p) <= within + SLACK ? null : "did not arrive within " + maxTicks + " ticks");
+        if (++ticks > order.maxTicks()) return end(bot, p, out, order.follow() && left(p) <= order.within() + SLACK ? null : "did not arrive within " + order.maxTicks() + " ticks");
         // They went on while the bot was coming to a stop: after them again.
-        if (target != null && settling >= 0 && left(p) > within + EASE) settling = -1;
+        if (target != null && settling >= 0 && left(p) > order.within() + EASE) settling = -1;
         if (settling >= 0) return settle(bot, p, out);
         if (!near(p) || wait > 0 && --wait > 0) {
             keys(bot, p, afloat(p), false);
             return false;
         }
-        if (beside && left(p) <= within + EASE) return stand(bot, p, target);
+        if (beside && left(p) <= order.within() + EASE) return stand(bot, p, target);
         beside = false;
         PathingBehavior path = engine.getPathingBehavior();
-        if (target != null && path.getCurrent() != null && left(p) <= within && (p.onGround() || p.isInWater())) {
+        if (target != null && path.getCurrent() != null && left(p) <= order.within() && (p.onGround() || p.isInWater())) {
             // Caught on the way, which may lead to where they were.
             path.cancel();
-            if (!follow) return end(bot, p, out, null);
+            if (!order.follow()) return end(bot, p, out, null);
             retries = 0;
             beside = true;
             return stand(bot, p, target);
         }
         aim(p, path, target);
         String why = path.tick();
-        if (follow && why != null) {
+        if (order.follow() && why != null) {
             if (why.isEmpty()) {
                 retries = 0;
                 beside = true;
@@ -181,8 +152,8 @@ final class Walk implements Steps.Walking {
         }
         if (why != null && why.isEmpty()) {
             double up = target == null ? 0 : y - under.getY();
-            if (up > within + 1) return end(bot, p, out, "right below them: they are " + Math.round(up) + " blocks up in the air");
-            if (-up > within + 1) return end(bot, p, out, "right above them: they are " + Math.round(-up) + " blocks under water");
+            if (up > order.within() + 1) return end(bot, p, out, "right below them: they are " + Math.round(up) + " blocks up in the air");
+            if (-up > order.within() + 1) return end(bot, p, out, "right above them: they are " + Math.round(-up) + " blocks under water");
             settling = 0;
             return settle(bot, p, out);
         }
@@ -190,7 +161,7 @@ final class Walk implements Steps.Walking {
         Rotation look = engine.getLookBehavior().target;
         if (look != null) Steps.rotate(p, look.getYaw(), look.getPitch());
         Set<Input> down = engine.getInputOverrideHandler().down();
-        keys(bot, p, down, sprint && path.getCurrent() != null && path.getCurrent().isSprinting());
+        keys(bot, p, down, order.sprint() && path.getCurrent() != null && path.getCurrent().isSprinting());
         if (clickDelay > 0) clickDelay--;
         else if (down.contains(Input.CLICK_RIGHT)) {
             String refused = door(bot, p);
@@ -202,7 +173,7 @@ final class Walk implements Steps.Walking {
     /** Beside them, as company stands: facing them, and a step back from where they are about to go. */
     private boolean stand(Bot bot, ServerPlayer p, Entity target) {
         Vec3 to = target.getEyePosition().subtract(p.getEyePosition());
-        Steps.rotate(p, (float) (Mth.atan2(to.z, to.x) * Mth.RAD_TO_DEG) - 90.0F, (float) -(Mth.atan2(to.y, to.horizontalDistance()) * Mth.RAD_TO_DEG));
+        Steps.lookAt(p, target.getEyePosition());
         keys(bot, p, p.onGround() && to.horizontalDistance() < ROOM ? back(p, to) : afloat(p), false);
         return false;
     }
@@ -279,7 +250,7 @@ final class Walk implements Steps.Walking {
     /** In the right block: straight on to the exact point, sneaking so as not to step off an edge, and down to the ground. */
     private boolean settle(Bot bot, ServerPlayer p, JsonObject out) {
         double dx = x - p.getX(), dz = z - p.getZ();
-        boolean there = Math.sqrt(dx * dx + dz * dz) <= within, water = p.isInWater();
+        boolean there = Math.sqrt(dx * dx + dz * dz) <= order.within(), water = p.isInWater();
         if (there && (p.onGround() || water || p.onClimbable())) return end(bot, p, out, null);
         if (++settling > SETTLE) return end(bot, p, out, "in the right block, but no nearer to the point: something is in the way");
         Steps.rotate(p, (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90.0F, p.getXRot());
@@ -310,7 +281,7 @@ final class Walk implements Steps.Walking {
      */
     private Goal goal(ServerPlayer p) {
         Vec3 now = new Vec3(x, y, z);
-        if (under == null) return new Near(x, z, Double.isNaN(y) ? null : feet(p.level(), x, y, z), within, now);
+        if (under == null) return new Near(x, z, Double.isNaN(y) ? null : feet(p.level(), x, y, z), order.within(), now);
         double pace = step.horizontalDistance();
         // Faster than any walk: a teleport.
         if (pace > 0.05 && pace < 1) {
@@ -318,7 +289,7 @@ final class Walk implements Steps.Walking {
             BlockPos ahead = new BlockPos(Mth.floor(ax), under.getY(), Mth.floor(az));
             if (holds(p.level(), ahead)) return new Near(ax, az, ahead, 1, now);
         }
-        return new Near(x, z, under, within, now);
+        return new Near(x, z, under, order.within(), now);
     }
 
     /**
@@ -375,21 +346,11 @@ final class Walk implements Steps.Walking {
         }
     }
 
-    /**
-     * Compared with the keys the bot holds, not with those pressed here: a paused scope releases them all, and the bot must
-     * walk on when it resumes.
-     */
-    private void keys(Bot bot, ServerPlayer p, Set<Input> down, boolean run) {
+    private static void keys(Bot bot, ServerPlayer p, Set<Input> down, boolean run) {
         Set<Controls.Key> want = EnumSet.noneOf(Controls.Key.class);
         for (Input input : down) if (KEYS.containsKey(input)) want.add(KEYS.get(input));
         if (run) want.add(Controls.Key.SPRINT);
-        for (Controls.Key key : Controls.Key.values()) {
-            if (want.contains(key)) {
-                if (bot.controls.held().contains(key)) continue;
-                pressed.add(key);
-                bot.controls.press(p, key, new JsonObject());
-            } else if (pressed.remove(key)) bot.controls.release(p, key);
-        }
+        bot.controls.steer(p, want);
     }
 
     private static boolean near(ServerPlayer p) {
@@ -405,20 +366,12 @@ final class Walk implements Steps.Walking {
 
     private boolean end(Bot bot, ServerPlayer p, JsonObject out, String reason) {
         cancel(bot, p);
-        out.addProperty("do", "walk_to");
-        out.addProperty("reached", reason == null);
-        if (reason != null) out.addProperty("reason", reason);
-        // Nobody found from the start: no distance to speak of.
-        if (whom == null || whomSeen) out.addProperty("distance_left", Math.round(left(p) * 100) / 100.0);
-        out.add("pos", Observe.vec(p.position()));
-        out.addProperty("ticks", Math.min(ticks, maxTicks));
-        return true;
+        return WalkTo.end(p, out, reason, order.whom() != null && !whomSeen ? Double.NaN : left(p), Math.min(ticks, order.maxTicks()));
     }
 
     @Override
     public void cancel(Bot bot, ServerPlayer p) {
-        if (engine != null) engine.getPathingBehavior().cancel();
-        for (Controls.Key key : pressed) bot.controls.release(p, key);
-        pressed.clear();
+        engine.getPathingBehavior().cancel();
+        bot.controls.steer(p, Set.of());
     }
 }

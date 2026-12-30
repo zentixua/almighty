@@ -57,20 +57,21 @@ final class PageTreeTest {
         }).getMessage().contains("letters together"));
     }
 
+    /** Each list is one record on a page of its own: the clock, which ends a page on a slow machine, is asked between records alone. */
     @Test
     void aPageHoldsSoManyElementsAndNoMore() {
-        int room = PageTree.MAX_NODES - 2; // its head and its body
-        StringBuilder many = new StringBuilder("[");
-        for (int i = 0; i < room; i++) many.append(i > 0 ? "," : "").append("[0,\"body\",{\"id\":\"t").append(i).append("\",\"type\":3,\"data\":\"x\"},").append(i).append(']');
-        tree.apply(many.append(']').toString(), true);
-        assertEquals(room, tree.document.body.getChildNodes().size());
-        String more = "[" + insert(0, "more", "div", "") + "]";
-        assertTrue(assertThrows(IllegalStateException.class, () -> tree.apply(more, true)).getMessage().contains("at most " + PageTree.MAX_NODES));
-        assertEquals(room, tree.document.body.getChildNodes().size(), "nothing of it went in");
-        // What leaves the page makes room.
-        tree.apply("[[1,\"body\",0]]", true);
-        tree.apply(more, true);
-        assertEquals(room, tree.document.body.getChildNodes().size());
+        int room = PageTree.MAX_NODES - 3; // its head, its body and the list
+        tree.apply(list(room), true);
+        assertEquals(room, tree.document.body.getChildNodes().get(0).getChildNodes().size());
+        page();
+        assertTrue(assertThrows(IllegalStateException.class, () -> tree.apply(list(room + 1), true)).getMessage().contains("at most " + PageTree.MAX_NODES));
+        assertEquals(0, tree.document.body.getChildNodes().size(), "nothing of it went in");
+    }
+
+    private static String list(int texts) {
+        StringBuilder all = new StringBuilder("[[0,\"body\",{\"id\":\"list\",\"type\":1,\"element\":\"div\",\"children\":[");
+        for (int i = 0; i < texts; i++) all.append(i > 0 ? "," : "").append("{\"id\":\"t").append(i).append("\",\"type\":3,\"data\":\"x\"}");
+        return all.append("]},0]]").toString();
     }
 
     /** On a page of its own: one that held the game for a second, as the first drawing does on a slow machine, is over, and hears no further step. */

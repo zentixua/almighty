@@ -329,7 +329,7 @@ public final class GmCommand {
         }
         java.util.List<String> targets = new java.util.ArrayList<>(java.util.List.of(path));
         String mind = path.startsWith("mind:") && path.indexOf('/') < 0 ? path.substring(5) : null;
-        if (mind != null && gm.minds().scoped().get(mind) instanceof String in) targets.add(in);
+        if (mind != null && gm.minds().scope(mind) instanceof String in) targets.add(in);
         boolean known = mind != null && gm.minds().isLive(mind) || gm.scopes().exists(path);
         for (String t : targets) if (!gm.grants().leaving(player.getUUID(), t).isEmpty()) known = true;
         return known ? targets : null;
@@ -387,7 +387,7 @@ public final class GmCommand {
         if (who == null) who = scope.isEmpty() ? "the game master" : ua.zentix.almighty.scope.ScopePaths.root(scope);
         com.google.gson.JsonObject d = item.json();
         if (item.name() == null) d.addProperty("name", who);
-        // Held by the server for a lost right, not by a call: the owning mind hears it (Minds.unasked), once per hold.
+        // Held by the server for a lost right, not by a call: the owning mind hears it (mind/News), once per hold.
         d.addProperty("unasked", true);
         gm.streams().append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, GmServer.typed("work.held", d));
         for (ServerPlayer p : ua.zentix.almighty.policy.Logins.players(gm.server())) {

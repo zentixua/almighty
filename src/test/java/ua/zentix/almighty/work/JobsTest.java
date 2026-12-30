@@ -118,7 +118,7 @@ class JobsTest {
     }
 
     /**
-     * A job that ends unheard is news to the mind that started it ({@code Minds.unasked} reads the mark; contributing/
+     * A job that ends unheard is news to the mind that started it ({@code mind/News} reads the mark; contributing/
      * architecture/minds.md): an end no call waited for is marked once, a heard or cancelled one never, one call's crowd
      * of jobs once and its first failure before that, and what a rule's fire started only when it failed.
      */

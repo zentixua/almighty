@@ -10,7 +10,7 @@ works('a switch', () => { const was = game.setting('bobView'); game.setting('bob
 works('a choice by its name', () => { const was = game.setting('particles'); game.setting('particles', 2); check('chosen', String(game.setting('particles')) === '2' || game.setting('particles') !== was); });
 refused('what the setting does not take', () => game.setting('fov', 'wide'), /./);
 if (NEO) {
-  const mod = game.settings('neoforge').concat(game.settings('almighty'));
+  const mod = game.settings('neoforge/').concat(game.settings('almighty/'));
   check('settings of mods', mod.length > 3, mod.length);
   const on = mod.find((n) => typeof game.setting(n) === 'boolean');
   works('a mod\'s switch', () => { const was = game.setting(on); game.setting(on, !was); same('switched ' + on, game.setting(on), !was); });

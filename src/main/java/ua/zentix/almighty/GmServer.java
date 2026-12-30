@@ -1501,6 +1501,7 @@ public final class GmServer {
         Journal.Change change = journal.begin(c.agent() == null ? ua.zentix.almighty.bridge.Caller.INTERNAL.name() : c.agent(),
                 "rule " + rule, c.player(), c.scope());
         change.scopeSeq = seq;
+        change.fires = true;
         // G13: a rule's commands meet other requests' holds (its creator owns what it writes); the owner's rules pass.
         change.guarded = c.agent() != null && !ruleActions.owner(c);
         ruleChanges.put(key, change);
@@ -1755,8 +1756,9 @@ public final class GmServer {
     public CompletableFuture<JsonElement> submit(MainCall<? extends Job> factory, int waitSeconds) {
         return onMain(() -> {
             jobs.admit();
-            return jobs.submit(factory.run());
-        }).thenCompose(job -> await(job, waitSeconds));
+            // Waiting from the job's first moment: one that ends at once is heard here, not told a second time.
+            return await(jobs.submit(factory.run()), waitSeconds);
+        }).thenCompose(answer -> answer);
     }
 
     /** Wait up to {@code waitSeconds} for job completion. */
@@ -1764,7 +1766,7 @@ public final class GmServer {
         CompletableFuture<JsonElement> out = new CompletableFuture<>();
         // Copy: the job future's description is shared by all waiters, while a snapshot appends an image to the response.
         // Counted before the done check: a job ending between the two still sees this call waiting (no note beside the reply).
-        if (waitSeconds > 0) job.awaited(out);
+        job.awaited(out);
         job.done().thenAccept(d -> out.complete(d.deepCopy()));
         if (!job.done().isDone() && waitSeconds <= 0) {
             // wait 0: the job's state now, on the server thread at once (no timer hop through a shared pool, whose

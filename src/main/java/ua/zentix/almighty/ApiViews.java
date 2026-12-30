@@ -115,16 +115,14 @@ final class ApiViews {
     /** Snapshot job; the image is encoded as PNG off the server thread. */
     static CompletableFuture<JsonElement> view(GmServer gm, Args a, GmServer.MainCall<View> factory) throws RpcException {
         int wait = Api.waitSeconds(a);
-        CompletableFuture<View> started = gm.onMain(() -> {
-            gm.jobs().admit();
-            return gm.jobs().submit(factory.run());
-        });
         // image: false (map, look) returns the legend and markers only; the picture is dropped, never sent.
         boolean image = a.bool("image", true);
-        return started.thenCompose(view -> {
+        return gm.onMain(() -> {
+            gm.jobs().admit();
+            View view = gm.jobs().submit(factory.run());
             if (!image) view.withoutImage();
-            return gm.await(view, wait).thenApplyAsync(result -> view.attach(result.getAsJsonObject()));
-        });
+            return gm.await(view, wait).<JsonElement>thenApplyAsync(result -> view.attach(result.getAsJsonObject()));
+        }).thenCompose(answer -> answer);
     }
 
     /** {@code center} [x, z] and {@code size} (default 128), or {@code from}/{@code to} [x, z]. */

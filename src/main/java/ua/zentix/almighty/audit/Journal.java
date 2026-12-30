@@ -136,6 +136,10 @@ public final class Journal {
          * first such refusal is kept here for the call to answer busy.
          */
         public volatile boolean guarded;
+        /** Opened for a rule's fires, not for a call: nobody asked for the jobs they start ({@code work/Jobs}). */
+        public volatile boolean fires;
+        /** Whether its mind was told that a job of it failed: the first failure is told at once ({@code work/Jobs}). */
+        public final java.util.concurrent.atomic.AtomicBoolean failureTold = new java.util.concurrent.atomic.AtomicBoolean();
         private volatile String heldOff;
 
         /** The first command this change was kept from (another owner's hold), or null. */

@@ -87,10 +87,10 @@ public final class Api {
         }
     }
 
-    /** Whether a call has no effects: idempotency keys are ignored for it. {@code file} changes only by write, undo and purge. */
+    /** Whether a call has no effects: idempotency keys are ignored for it. {@code file} changes only by write, append, undo and purge. */
     public static boolean readOnly(String method, JsonObject params) {
         return READ_ONLY.contains(method)
-                || (method.equals("file") && !java.util.Set.of("write", "undo", "purge").contains(ua.zentix.almighty.platform.JsonFields.string(params, "action", "list")))
+                || (method.equals("file") && !java.util.Set.of("write", "append", "undo", "purge").contains(ua.zentix.almighty.platform.JsonFields.string(params, "action", "list")))
                 || (method.equals("pack") && ("list".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))
                 || "read".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))));
     }

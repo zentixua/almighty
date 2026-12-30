@@ -87,7 +87,7 @@ Rules in full: [Scripts and rules](scripts.md#rules).
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `file` | `action`: `read`, `write`, `list`, `search`, `history`, `undo`, `purge`; `path?`, `text?`, `base?`, `readers?`, `writers?`, `subject?`, `query?`, `offset?` | The file, listing or result | `file` | `knowledge`; `files.write` to write, undo or purge; `policy` for the owner's tables |
+| `file` | `action`: `read`, `write`, `append`, `list`, `search`, `history`, `undo`, `purge`; `path?`, `text?`, `base?`, `readers?`, `writers?`, `subject?`, `query?`, `offset?` | The file, listing or result | `file` | `knowledge`; `files.write` to write, append, undo or purge; `policy` for the owner's tables |
 | `role` | `player`, `role` (`guest`, `member`, `builder`, `admin` or `clear`), `duration?` \| `until?` | The new role | `file {path: "rights/roles/<player>"}` | `policy` |
 | `grant` | `kind` (an effect kind), `role` (`member`, `builder` or `admin`), `until?` \| `duration?` \| `always?` | The grant | `file {path: "rights/lifts/<kind>"}` | `policy` |
 

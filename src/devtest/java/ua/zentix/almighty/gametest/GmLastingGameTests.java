@@ -262,7 +262,7 @@ public final class GmLastingGameTests {
             RpcException file = refused(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"rules/greet.json\",\"text\":\"{}\"}");
             check(file.status() == 400 && file.getMessage().contains("rule {action: \"add\""), "a file is no rule, and says what makes one: " + file.getMessage());
             // What a rule reads each tick is counted as its time: the longest file, as the server thread pays for it.
-            call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"%s\"}", open, "x".repeat(ua.zentix.almighty.documents.FileTree.MAX_CHARS));
+            call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"%s\"}", open, "x".repeat(ua.zentix.almighty.documents.FileTree.MAX_BYTES));
             long t = System.nanoTime();
             for (int i = 0; i < 100; i++) gm.ruleActions().read(mind, open);
             com.mojang.logging.LogUtils.getLogger().info("a rule's read of the longest file: {} us", (System.nanoTime() - t) / 100_000);

@@ -141,11 +141,12 @@ final class Rule {
         if (!spec.decl().when().isEmpty() || !spec.decl().files().isEmpty()) {
             if (f == null) f = event == null ? new JsonObject() : Json.fields(event);
             boolean sees = false;
-            String unread = null;
+            String unread = null, brief = null;
             try {
                 sees = sees(f);
             } catch (RpcException | Declarative.Unsafe | RuntimeException e) {
                 unread = String.valueOf(e.getMessage());
+                brief = quotes(e);
             }
             if (!sees) {
                 if (warm) time.charge(start, false);
@@ -154,7 +155,7 @@ final class Rule {
                     delivery = deliveredTo = nobody = null;
                     failure = unread;
                     lastRun = tick;
-                    error(unread, 0, false, tick);
+                    error(unread, brief, 0, false, tick);
                 }
                 if (off == null) overBudget(tick);
                 return unread == null ? Fired.SKIPPED : fired(false);
@@ -193,6 +194,11 @@ final class Rule {
         return Declarative.matches(d.whenOf(true), f);
     }
 
+    /** The {@link #error} brief of a failed {@link #sees}: a refusal and an unsafe field name only plain names, any other error may quote what a file holds. */
+    private static String quotes(Exception e) {
+        return e instanceof RpcException || e instanceof Declarative.Unsafe ? null : e.getClass().getSimpleName();
+    }
+
     /**
      * An event of a player who has not logged in ({@code policy/Logins}) is none for a rule, a script's too: it would act for
      * a stranger under somebody's name. The event of a join waits for the login. A plain cancel stops the act all the same,
@@ -212,7 +218,7 @@ final class Rule {
             try {
                 if (sees(Json.fields(event)) && rules.guard.cancel(spec.creator(), event) == null) rules.bus.cancel(event);
             } catch (RpcException | Declarative.Unsafe | RuntimeException e) {
-                error(e.getMessage(), 0, false, tick);
+                error(e.getMessage(), quotes(e), 0, false, tick);
             }
             if (warm) time.charge(start, false);
             warm = true;
@@ -282,7 +288,7 @@ final class Rule {
             failure = rests != null ? rests : (e instanceof CompletionException && e.getCause() != null ? e.getCause() : e).getMessage();
             if (spec.decl().cancels()) rules.guard.canceled(spec.creator(), event, label(), event != null && spec.scripts());
             // A rule that rests skips its fire, as ever; one that ended by itself is not there to show why.
-            if (rests == null || ranOut) error(failure, 0, false, tick);
+            if (rests == null || ranOut) error(failure, null, 0, false, tick);
         }
         Fired out = fired(ok);
         if (off == null && rules.has(id)) overBudget(tick);
@@ -528,12 +534,14 @@ final class Rule {
             if (details.has(Guard.TURNS_OFF) && current != null && current.kind().equals("command") && !Declarative.hasFields(current.text()) && rules.has(id)) {
                 hold(spec.creator().describe() + " may no longer have this rule: " + e.getMessage(), true);
             } else {
-                error(e.getMessage(), 0, false, tick);
+                // What a refusal quotes was filled with plain names and numbers, but for a say's text.
+                error(e.getMessage(), current != null && current.kind().equals("say") ? "say refused (" + e.status() + " " + e.code() + ")" : null, 0, false, tick);
             }
         } catch (Declarative.Unsafe | RuntimeException e) {
+            // Unsafe names the field, never its value; why a cancel is refused quotes nobody.
             told = true;
             failure = e.getMessage();
-            error(e.getMessage(), 0, false, tick);
+            error(e.getMessage(), e instanceof Declarative.Unsafe || current != null && current.kind().equals("cancel") ? null : e.getClass().getSimpleName(), 0, false, tick);
         } finally {
             // Told once its actions ended (a first part's only when it failed: nothing follows it): whether something came in
             // place of what it stopped.
@@ -580,16 +588,28 @@ final class Rule {
         }
         if (!r.ok()) {
             failure = r.message();
-            error(r.message(), r.line(), r.computedTooLong(), tick);
+            error(r.message(), r.timedOut() ? null : r.error().getClass().getSimpleName(), r.line(), r.computedTooLong(), tick);
         }
         return r.ok();
     }
 
-    private void error(String message, int line, boolean computedTooLong, long tick) {
+    /** The error its owning mind was last told of, whether that was since the rule last worked, when it may hear of the next, and the wait after that one (ticks). */
+    private String toldError;
+    private boolean toldThis;
+    private long toldNext, toldWait = SLOW_EVERY;
+    private static final long TOLD_WAIT_MAX = 24L * 3600 * 20;
+
+    /**
+     * {@code brief}: the error without what it may quote (an exception's text can hold any player's words), for the note to
+     * the owning mind, which carries nobody's authority; null when {@code message} quotes nothing.
+     */
+    private void error(String message, String brief, int line, boolean computedTooLong, long tick) {
         errors++;
         errorsInRow++;
+        if (errorsInRow == 1) toldThis = false;
         if (errorsInRow >= Rules.ERRORS_OFF) {
-            turnOff(Rules.ERRORS_OFF + " errors in a row, last: " + message + (line > 0 ? " (line " + line + ")" : ""));
+            String last = Rules.ERRORS_OFF + " errors in a row, last: ", at = line > 0 ? " (line " + line + ")" : "";
+            turnOff(last + message + at, brief == null ? null : last + brief + at);
             return;
         }
         // The first run may spend its deadline linking Groovy calls: its abort is an error; the second disables the rule. One
@@ -605,6 +625,23 @@ final class Rule {
         d.addProperty("error", message);
         if (line > 0) d.addProperty("line", line);
         d.addProperty("errors", errors);
+        if (brief != null) {
+            d.addProperty("reason", brief);
+            d.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("error"));
+        }
+        // The rule goes on, but what it was to do is not done, and nobody waits for its answer: its owning mind hears it
+        // (Minds.unasked) when the rule begins to fail or fails in another way; the next time after a minute, then ten, up to
+        // a day, so one that fails now and then does not keep waking it. A run cut short while Groovy linked is no news.
+        String said = (brief != null ? brief : message) + ":" + line;
+        if (!computedTooLong && tick >= toldNext && (!toldThis || !said.equals(toldError))) {
+            // Quiet for longer than the longest wait: it begins again.
+            if (tick - toldNext >= TOLD_WAIT_MAX) toldWait = SLOW_EVERY;
+            toldError = said;
+            toldThis = true;
+            toldNext = tick + toldWait;
+            toldWait = Math.min(TOLD_WAIT_MAX, toldWait * 10);
+            d.addProperty("unasked", true);
+        }
         post("system", "rule.error", d);
     }
 
@@ -681,13 +718,22 @@ final class Rule {
 
     /** Disable: unsubscribe from the bus, keep in the list with a reason (visible in the list); a persisted rule loads on restart. */
     void turnOff(String reason) {
+        turnOff(reason, null);
+    }
+
+    /** {@code brief}: the reason without what it may quote ({@link #error}); null when it quotes nothing. */
+    private void turnOff(String reason, String brief) {
         if (off != null) return;
         off = reason;
         if (listener != null) rules.bus.unsubscribe(listener);
         listener = null;
         LOG.warn("GM rule {} turned off: {}", label(), reason);
         JsonObject d = who();
-        d.addProperty("reason", reason);
+        d.addProperty("reason", brief != null ? brief : reason);
+        if (brief != null) {
+            d.addProperty("error", reason);
+            d.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("error"));
+        }
         JsonArray stopped = stopDriven(reason);
         if (!stopped.isEmpty()) d.add("bots_stopped", stopped);
         // The server turned it off by itself (budget, errors, flood): its owning mind hears it (Minds.unasked).

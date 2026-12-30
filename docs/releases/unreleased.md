@@ -152,6 +152,12 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   that works.
 - Work for a player who has never joined the current map runs from its spawn instead of waiting for them (with a permission
   plugin their commands still wait until they join once).
+- The game master's files hold up to 1,000,000 bytes instead of 64,000 characters, and a long one is read in parts. A
+  log grows line by line without a copy of it being kept for each line, by the game master (`file append`) and by its
+  rules ([Memory, notes and files](../features/memory.md#limits)).
+- When a rule fails, for example because its log is full, the mind that made it is told at once. Until now it heard
+  only once the rule had failed ten times in a row and turned off ([When a rule turns itself
+  off](../develop/scripts.md#when-a-rule-turns-itself-off)).
 - **Almighty works beside the login mod MixAuth** (NeoForge, `online-mode=false`): bots join, and with
   `identity = "auto"` everyone it lets in counts as verified, owners with a password included. Until a player has logged
   in, nothing they send is taken, no rule hears them and nothing meant for that name is shown to them

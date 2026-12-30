@@ -104,15 +104,9 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     static JsonObject part(JsonObject out, String text, String inside, int offset) throws RpcException {
         JsonObject files = com.google.gson.JsonParser.parseString(text).getAsJsonObject().getAsJsonObject("files");
         if (files == null || !files.has(inside)) throw RpcException.notFound("No " + inside + " in this pack; read the pack for its files");
-        String all = files.get(inside).getAsString();
-        if (offset > all.length()) throw RpcException.badRequest("offset: the file has " + all.length() + " characters");
-        int end = Math.min(all.length(), offset + ua.zentix.almighty.documents.FileTree.MAX_CHARS);
-        // Never between the halves of one character.
-        if (end < all.length() && Character.isHighSurrogate(all.charAt(end - 1))) end--;
+        out.add("text", files.get(inside));
+        ua.zentix.almighty.documents.FileTree.part(out, offset);
         out.addProperty("version", ua.zentix.almighty.documents.FileTree.version(text));
-        out.addProperty("chars", all.length());
-        if (end < all.length()) out.addProperty("next_offset", end);
-        out.addProperty("text", all.substring(offset, end));
         return out;
     }
 

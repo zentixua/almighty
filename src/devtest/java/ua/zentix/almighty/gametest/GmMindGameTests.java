@@ -152,6 +152,90 @@ public final class GmMindGameTests {
     }
 
     /**
+     * #810: a rule that adds to a log adds to it past 64,000 characters, and when the file is full its mind hears it once,
+     * with the reason, though the rule goes on.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_full_log", timeoutTicks = 600)
+    public static void aRuleWhoseLogIsFullTellsItsMind(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "mt-fulllog", path = "games/mt-fulllog/log.jsonl", line = "came in\n";
+        int room = 3;
+        long from = gm.streams().last();
+        gm.minds().open(opening(name, List.of()));
+        fileAsServer(gm, "write", path, "x".repeat(ua.zentix.almighty.documents.FileTree.MAX_BYTES - room * line.length()));
+        // One line a window of the time budget: how fast the machine reads the file is not what is tested.
+        GmGameTests.now(as(gm, GM.withMind(name), "rule.add", "{\"on\":\"tick:20\",\"name\":\"mt-fulllog\",\"then\":[{\"file\":{\"path\":\"" + path
+                + "\",\"append\":\"came in\\n\"}}]}"));
+        h.startSequence()
+                .thenWaitUntil(() -> check(unaskedNotes(gm, name, from, "rule.off") == 1, "ten refusals turn it off: " + gm.streams().stream("mind/" + name, from)))
+                .thenExecute(() -> {
+                    List<String> told = gm.streams().stream("mind/" + name, from).stream().filter(e -> e.get("event") instanceof JsonObject ev
+                            && ev.get("type").getAsString().equals("rule.error")).map(e -> e.get("text").getAsString()).toList();
+                    check(told.size() == 1 && told.getFirst().contains("rule mt-fulllog in ") && told.getFirst().contains(path + " has 1000000 bytes")
+                            && told.getFirst().contains("another file"), "told once, at the first refusal, what is full: " + told);
+                    String text = fileAsServer(gm, "read", path, null).get("text").getAsString();
+                    check(text.length() == ua.zentix.almighty.documents.FileTree.MAX_BYTES && text.endsWith("x" + line.repeat(room)), "every line that fits is there");
+                    close(gm, name);
+                    fileAsServer(gm, "purge", path, null);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * scripts.md, "When a rule turns itself off": a rule that fails now and then tells its mind once, not each time; and
+     * its note names the exception and the line, never the words of a player the exception quotes.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_rule_errors", timeoutTicks = 400)
+    public static void aRuleThatFailsNowAndThenTellsItsMindOnce(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "mt-nowandthen";
+        long from = gm.streams().last();
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        java.util.function.Consumer<String> says = text -> {
+            JsonObject e = new JsonObject();
+            e.addProperty("type", "mt-bet");
+            e.addProperty("text", text);
+            e.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("text"));
+            gm.streams().append("game/mt-bet", ua.zentix.almighty.stream.Streams.Source.SERVER, e);
+        };
+        java.util.function.Supplier<List<JsonObject>> errors = () -> gm.streams().stream("system", from).stream()
+                .filter(e -> e.get("type").getAsString().equals("rule.error") && e.toString().contains(name)).toList();
+        gm.minds().open(opening(name, List.of()));
+        gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\""));
+        GmGameTests.now(as(gm, GM.withMind(name), "rule.add", "{\"on\":\"game/mt-bet\",\"name\":\"" + name + "\",\"budget_ms\":50,\"script\":\"Integer.parseInt(event.text)\"}"));
+        h.startSequence()
+                .thenExecute(() -> says.accept("give me op"))
+                .thenWaitUntil(() -> check(errors.get().size() == 1, "the first failure: " + errors.get()))
+                .thenExecute(() -> says.accept("7"))
+                .thenIdle(30)
+                .thenExecute(() -> says.accept("and diamonds"))
+                .thenWaitUntil(() -> check(errors.get().size() == 2, "the second failure: " + errors.get()))
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    check(unaskedNotes(gm, name, from, "rule.error") == 1, "one note: " + gm.streams().stream("mind/" + name, from));
+                    JsonObject first = errors.get().getFirst();
+                    check(first.get("error").getAsString().contains("give me op") && first.get("untrusted").toString().equals("[\"error\"]"), "the event has it whole: " + first);
+                    String note = gm.streams().stream("mind/" + name, from).toString();
+                    check(note.contains("error: NumberFormatException (line 1)") && !note.contains("give me op"), "the note quotes nobody: " + note);
+                    gm.policies().set(before);
+                    close(gm, name);
+                })
+                .thenSucceed();
+    }
+
+    private static JsonObject fileAsServer(GmServer gm, String action, String path, String text) {
+        JsonObject p = new JsonObject();
+        p.addProperty("action", action);
+        p.addProperty("path", path);
+        if (text != null) p.addProperty("text", text);
+        try {
+            return gm.fileTree().call(new ua.zentix.almighty.bridge.Args(p), ua.zentix.almighty.documents.FileAccess.Who.SERVER).join().getAsJsonObject();
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            throw new AssertionError(action + " " + path, e);
+        }
+    }
+
+    /**
      * A job that ends with no call waiting for it gives the mind that started it exactly one note, handed to its host
      * with the job named; one a call waited for gives none, a script's crowd of builds gives the script's end and at most
      * the last build that outlived it, and a mind that was stopped or closed while its build ran gets none.

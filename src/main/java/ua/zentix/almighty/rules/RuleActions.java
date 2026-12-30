@@ -232,25 +232,10 @@ public final class RuleActions implements Guard {
             throw new RpcException(403, "policy", "A rule writes the game masters' files, not " + clean + " (the owner's tables, the manual, the catalog)");
         }
         ua.zentix.almighty.documents.FileAccess.Who who = gm.who(c, owner(c));
-        String full = text;
-        String base = null;
-        if (mode.equals("append")) {
-            JsonObject read = new JsonObject();
-            read.addProperty("action", "read");
-            read.addProperty("path", clean);
-            try {
-                JsonObject was = now(gm.fileTree().call(new ua.zentix.almighty.bridge.Args(read), who)).getAsJsonObject();
-                full = was.get("text").getAsString() + text;
-                base = was.get("version").getAsString();
-            } catch (RpcException e) {
-                if (e.status() != 404) throw e;
-            }
-        }
         JsonObject write = new JsonObject();
-        write.addProperty("action", "write");
+        write.addProperty("action", mode.equals("append") ? "append" : "write");
         write.addProperty("path", clean);
-        write.addProperty("text", full);
-        if (base != null) write.addProperty("base", base);
+        write.addProperty("text", text);
         now(gm.fileTree().call(new ua.zentix.almighty.bridge.Args(write), who));
     }
 

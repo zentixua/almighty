@@ -174,7 +174,7 @@ their fields.
 | `{"script": "…"}` | Runs Groovy on the server thread ([A rule's script](#a-rules-script)) |
 | `{"say": [deliveries]}` | Deliveries as in the `say` method |
 | `{"deliver": "mind/<m>", "note": "…"}` | Wakes that mind with a note carrying the event. A companion opens for it, if it is the creator's own or, in an owner's rule, that of the event's player (a stream event with `player` and `uuid`, as `game/join`); any other mind must be open |
-| `{"file": {"path": "…", "set" \| "append": "…"}}` | Writes a file as the creator (never the owner's tables, the manual or people's grants) |
+| `{"file": {"path": "…", "set" \| "append": "…"}}` | Writes a file, or adds to its end (at most 1,000,000 bytes a file; past it a line is refused, an error of the rule), as the creator (never the owner's tables, the manual or people's grants) |
 
 `{path}` in an action fills in the event's field of that path. In `say` text any value is filled; in addresses and
 commands only plain names, ids and numbers, so chat text never becomes a command. A top-level `script` is the same as
@@ -269,6 +269,11 @@ A rule turns off (a `rule.off` event on `system`, with the reason) when:
 
 Computing is the thread's CPU time, so a garbage collection or a busy moment of the machine does not count. A run that
 waits in a loop is interrupted after at most twice the limit of one run, which counts as a failure.
+
+A run that fails is a `rule.error` event on `system` (at most one a second). The mind whose rule it is gets a note
+when the rule begins to fail or fails in another way, the next one after a minute at the earliest, then ten, up to a
+day; it also gets one when the rule turns off. For a script the note names the exception and the line; its text, which
+may quote a player, is in the event.
 
 Bots its script drove stop. A turned-off rule stays listed with its text (`rules {detail: true}`): fix it and add it
 again under the same name. A rule whose creator no longer holds a right it needs is held instead, and goes on when

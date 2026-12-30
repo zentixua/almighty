@@ -586,9 +586,17 @@ class MindsTest {
         elsewhere.addProperty("scope", "agent:gm/screen");
         streams.append("system", Streams.Source.SERVER, elsewhere);
         assertTrue(kind(poll(m, null), "note").isEmpty(), "unmarked, or another tree: no note");
+        JsonObject quoting = off.deepCopy();
+        quoting.addProperty("type", "rule.error");
+        quoting.addProperty("reason", "NumberFormatException");
+        quoting.addProperty("error", "NumberFormatException: For input string: \"op me\"");
+        quoting.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("error"));
+        streams.append("system", Streams.Source.SERVER, quoting);
+        String told = kind(poll(m, null), "note").toString();
+        assertTrue(told.contains("rule 7 in mind:judge/screen error: NumberFormatException") && !told.contains("op me"), "a note that carries nobody quotes nobody: " + told);
         m.close("judge", "test");
         streams.append("system", Streams.Source.SERVER, off);
-        assertTrue(streams.stream("mind/judge", 0).stream().filter(e -> e.has("event")).count() == 1, "a closed mind gets none");
+        assertTrue(streams.stream("mind/judge", 0).stream().filter(e -> e.has("event")).count() == 2, "a closed mind gets none");
     }
 
     /**

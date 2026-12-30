@@ -239,7 +239,8 @@ A rule disables itself (`rule.off` with a reason; stays in `rules`, listed once 
 again; who sees a rule is unchanged: its creator, and with `undo.any` every rule, script text included) on: its own work above `budget_ms` per tick on average
 over the last 20 ticks; one run over 20×`budget_ms` of it (at least 50 ms; the first such abort emits only `rule.error`);
 holding the tick past the window's budget without computing 10 times, never with 10 windows of runs within it in between;
-10 consecutive errors (`rule.error` at most once a second); over 200 events written in 20 ticks; an event off the
+10 consecutive errors (`rule.error` at most once a second; its owning mind gets a note when the rule begins to fail or fails in another way,
+[at growing intervals](minds.md#the-servers-own-changes-to-a-minds-work): `GmMindGameTests.aRuleWhoseLogIsFullTellsItsMind`); over 200 events written in 20 ticks; an event off the
 server thread. Disabling stops bots its script controlled (`act`, `send`) at the start of their next tick:
 programs removed, keys released (`bot_stopped`, `bots_stopped` in `rule.off`). Otherwise a disabled autopilot's
 controls would stay held (nose-down control → aircraft into the sea). `limit` removes the rule permanently

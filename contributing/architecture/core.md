@@ -103,7 +103,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   charges every `rate` row (`Bots` charges its minutes there) and `liveCaps` reads the `live` ones. Tests: `UsageTest`, `LadderTest`,
   `EffectTableTest.sizeArgumentNamed`, GameTest `GmCapsGameTests`. Idempotency: `/rpc` body `key` (≤ 128 characters): the same agent's repeat of a call
   with effects within 10 minutes returns the first result (joining it if still running); the same key for a
-  different call → 409; read-only calls (`Api.readOnly`; `file` write, undo and purge are not) ignore keys (images are never kept); a failed call
+  different call → 409; read-only calls (`Api.readOnly`; `file` write, append, undo and purge are not) ignore keys (images are never kept); a failed call
   forgets its key. Vanilla caps one `fill`/`clone` at 32 768 blocks; one agent call may fill/clone/fillbiome at most 131 072
   positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. The volume is read from the parse
   (E2.10): each box from its parsed corners per `execute` fork, summed over the forks (`CommandWalk.Walked.volume`

@@ -20,7 +20,8 @@ import java.util.concurrent.Executor;
  * in {@code changes/<id>.files.json} as {@code {root, path, before, after}} (hashes), and the change is kept though it
  * wrote no block. The texts live once each, by hash, beside the document in its own store ({@link DocumentStore#keep}),
  * so a purge there leaves nothing for the journal of any world to bring back, for as long as a journal keeps a change
- * ({@link DocumentStore#forget}). A write outside any change
+ * ({@link DocumentStore#forget}). Of a text the change only added to, the pointer has its length instead ({@code start}):
+ * it is the beginning of the text the change left, and nothing is kept; additions one after another are one pointer. A write outside any change
  * (the console, an owner's command) opens a change of its own, so it is undoable too. {@code undo {change}} restores
  * the files newest first through the store, each only while it still holds that change's text (else a conflict: a
  * hand edit or a later write stays), and the document's reloader runs. The document's own history
@@ -126,21 +127,25 @@ public final class DocumentChanges implements DocumentStore.Listener {
     }
 
     @Override
-    public void changed(DocumentStore store, String path, String before, String after) {
+    public void changed(DocumentStore store, String path, DocumentStore.Changed change) {
         Journal.Change c = Journal.current();
         boolean own = c == null;
         if (own) c = journal.begin("console", "file " + path, null);
         try {
             synchronized (lock) {
-                store.keep(path, before);
-                store.keep(path, after);
+                boolean grew = change.start() >= 0;
+                if (!grew) {
+                    store.keep(path, change.before());
+                    store.keep(path, change.after());
+                }
                 Path list = dir.resolve(c.id + ".files.json");
                 JsonArray all = read(list);
                 JsonObject p = new JsonObject();
                 p.addProperty("root", store.root().toString());
                 p.addProperty("path", path);
-                p.addProperty("before", DocumentStore.sha(before));
-                p.addProperty("after", DocumentStore.sha(after));
+                p.addProperty("before", change.beforeSha());
+                p.addProperty("after", change.afterSha());
+                if (grew) p.addProperty("start", change.start());
                 String file = FileTree.fileOf(path);
                 if (file != null) {
                     // The file's other half as it is now: a text's metadata, a metadata's text.
@@ -149,7 +154,11 @@ public final class DocumentChanges implements DocumentStore.Listener {
                     if (text) store.keep(other, with);
                     p.addProperty("beside", DocumentStore.sha(with));
                 }
-                all.add(p);
+                if (grew && !all.isEmpty() && goesOn(all.get(all.size() - 1).getAsJsonObject(), p)) {
+                    all.get(all.size() - 1).getAsJsonObject().add("after", p.get("after"));
+                } else {
+                    all.add(p);
+                }
                 write(list, all.toString());
                 prune();
                 long now = System.currentTimeMillis();
@@ -169,6 +178,13 @@ public final class DocumentChanges implements DocumentStore.Listener {
                 else serverThread.execute(mine::release);
             }
         }
+    }
+
+    /** Whether {@code next} adds to the very text {@code last} left by adding, beside the same other half: one step with it. */
+    private static boolean goesOn(JsonObject last, JsonObject next) {
+        if (!last.has("start") || !last.get("after").equals(next.get("before"))) return false;
+        for (String k : new String[] {"root", "path", "beside"}) if (!java.util.Objects.equals(last.get(k), next.get(k))) return false;
+        return true;
     }
 
     /** Whether change {@code id} wrote documents. */
@@ -264,9 +280,16 @@ public final class DocumentChanges implements DocumentStore.Listener {
         if (text != null) labels.add(label + doc);
         if (meta != null) labels.add(label + metaDoc);
         String why = null;
-        String textThen = text == null ? null : st.kept(doc, text.get("before").getAsString());
+        String textThen = null;
+        if (text != null && text.has("start")) {
+            String now = st.read(doc);
+            if (!DocumentStore.sha(now).equals(text.get("after").getAsString())) why = "changed since";
+            else textThen = DocumentStore.start(now, text.get("start").getAsLong(), text.get("before").getAsString());
+        } else if (text != null) {
+            textThen = st.kept(doc, text.get("before").getAsString());
+        }
         String metaThen = meta == null ? null : st.kept(metaDoc, meta.get("before").getAsString());
-        if (text != null && textThen == null || meta != null && metaThen == null) why = "its earlier text is gone";
+        if (why == null && (text != null && textThen == null || meta != null && metaThen == null)) why = "its earlier text is gone";
         try {
             if (why == null) FileTree.land(st, file, textThen, left(text, meta), metaThen, left(meta, text));
         } catch (DocumentStore.Conflict e) {

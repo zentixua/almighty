@@ -30,19 +30,32 @@ import java.util.function.Supplier;
  * (the metadata of a game master's file, {@link #folder}) is kept with each entry of it, in {@code <name>.history/beside/},
  * as it was while that text was there.
  *
+ * <p>A text that only grew (a log, line by line) is not kept again for every step: in a folder ({@link #folder}) a write
+ * that begins with the text it replaces keeps no copy of that: its entry, in {@code <name>.history/starts/},
+ * says how long the earlier text was ({@link Start}): it is still there, as the beginning of the next text kept whole or
+ * of the file. Such an entry cannot give its text back once somebody changed that beginning by hand.
+ *
  * <p>Why our own: no library keeps per-document history for a game server's config (NightConfig reads and writes, it
  * keeps no versions; git would be a dependency and a process). One store per root, one lock per store; small files on
- * the calling thread (bridge or console), never the server thread's tick.
+ * the calling thread (bridge or console; a rule's own write on the tick, which bounds a file's length: {@link FileTree#MAX_BYTES}).
  */
 public final class DocumentStore {
     /** History entries kept per document. */
     public static final int KEEP = 50;
+    /** The folder of the entries whose text is the beginning of the next one. */
+    private static final String STARTS = "starts";
 
     private static final Map<Path, DocumentStore> STORES = new ConcurrentHashMap<>();
 
+    /**
+     * One change of a document: its texts and their hashes. {@code start}: the bytes of the text before, when the text
+     * after only added to it, which holds it then; -1 for any other change.
+     */
+    public record Changed(String before, String after, String beforeSha, String afterSha, long start) {}
+
     /** Told of every write and undo that changed a document (E4.3: the journal's file pointers), inside the store's lock. */
     public interface Listener {
-        void changed(DocumentStore store, String path, String before, String after);
+        void changed(DocumentStore store, String path, Changed change);
     }
 
     private static volatile Listener listener;
@@ -66,11 +79,11 @@ public final class DocumentStore {
         }
     }
 
-    private void told(String path, String before, String after) {
+    private void told(String path, Changed change) {
         Listener l = listener;
         if (l == null || UNRECORDED.get() != null) return;
         try {
-            l.changed(this, path, before, after);
+            l.changed(this, path, change);
         } catch (RuntimeException e) {
             // A pointer not recorded never fails the write itself: the document's own history still has it.
             org.slf4j.LoggerFactory.getLogger(DocumentStore.class).warn("Almighty documents: {} not recorded in the journal: {}", path, e.toString());
@@ -153,7 +166,66 @@ public final class DocumentStore {
     }
 
     private static Path besideFile(Path entry) {
-        return entry.resolveSibling("beside").resolve(entry.getFileName());
+        return home(entry).resolve("beside").resolve(entry.getFileName());
+    }
+
+    /** The history folder an entry is of. */
+    private static Path home(Path entry) {
+        return isStart(entry) ? entry.getParent().getParent() : entry.getParent();
+    }
+
+    private static boolean isStart(Path entry) {
+        return entry.getParent().getFileName().toString().equals(STARTS);
+    }
+
+    /** What such an entry holds: the earlier text's length in the file and in characters, and its hash. */
+    private record Start(int bytes, int chars, String sha) {
+        static Start read(Path entry) throws IOException {
+            String[] p = Files.readString(entry, StandardCharsets.UTF_8).strip().split(" ");
+            try {
+                return new Start(Integer.parseInt(p[0]), Integer.parseInt(p[1]), p[2]);
+            } catch (RuntimeException e) {
+                throw new IOException(entry.getFileName() + ": not a history entry", e);
+            }
+        }
+
+        @Override
+        public String toString() {
+            return bytes + " " + chars + " " + sha + "\n";
+        }
+    }
+
+    /** The first {@code bytes} of {@code text} as the file holds it; null when it is shorter, or they are not the text with this hash. */
+    static String start(String text, long bytes, String sha) {
+        byte[] all = text.getBytes(StandardCharsets.UTF_8);
+        if (bytes > all.length) return null;
+        String start = new String(all, 0, (int) bytes, StandardCharsets.UTF_8);
+        return sha(start).equals(sha) ? start : null;
+    }
+
+    /** The text of a history entry; null when it was the beginning of a text somebody changed by hand since. */
+    String text(String path, Path entry) throws IOException {
+        if (!isStart(entry)) return Files.readString(entry, StandardCharsets.UTF_8);
+        Start start = Start.read(entry);
+        String name = entry.getFileName().toString();
+        for (Path later : history(path)) {
+            if (later.getFileName().toString().compareTo(name) > 0 && !isStart(later)) {
+                return start(Files.readString(later, StandardCharsets.UTF_8), start.bytes, start.sha);
+            }
+        }
+        return start(read(path), start.bytes, start.sha);
+    }
+
+    /** What a list of versions says of a history entry. */
+    record Version(String sha, int chars) {}
+
+    static Version version(Path entry) throws IOException {
+        if (isStart(entry)) {
+            Start start = Start.read(entry);
+            return new Version(start.sha, start.chars);
+        }
+        String text = Files.readString(entry, StandardCharsets.UTF_8);
+        return new Version(sha(text), text.length());
     }
 
     /** Null when {@code text} passes the document's validator (none: any text), else why not (E4.4: checked before writing). */
@@ -194,15 +266,22 @@ public final class DocumentStore {
         return Files.isRegularFile(f) ? Files.readString(f, StandardCharsets.UTF_8) : "";
     }
 
-    /** Saved earlier texts, oldest first (the {@code .sha} beside each is not one). */
+    /** Whether the document is there and not empty. */
+    boolean holds(String path) throws IOException {
+        Path f = file(path);
+        return Files.isRegularFile(f) && Files.size(f) > 0;
+    }
+
+    /** The entries of its earlier texts, oldest first (the {@code .sha} beside each is not one); {@link #text} reads one. */
     public List<Path> history(String path) throws IOException {
-        Path h = historyDir(path);
         List<Path> out = new ArrayList<>();
-        if (!Files.isDirectory(h)) return out;
-        try (DirectoryStream<Path> s = Files.newDirectoryStream(h, "*." + ext(path))) {
-            s.forEach(out::add);
+        for (Path h : List.of(historyDir(path), historyDir(path).resolve(STARTS))) {
+            if (!Files.isDirectory(h)) continue;
+            try (DirectoryStream<Path> s = Files.newDirectoryStream(h, "*." + ext(path))) {
+                s.forEach(out::add);
+            }
         }
-        out.sort(null);
+        out.sort(java.util.Comparator.comparing(e -> e.getFileName().toString()));
         return out;
     }
 
@@ -262,18 +341,21 @@ public final class DocumentStore {
             List<Path> h = history(path);
             Path newest = h.isEmpty() ? null : h.get(h.size() - 1);
             if (undoOf != null && newest != null && newest.getFileName().toString().equals(undoOf)
-                    && Files.readString(newest, StandardCharsets.UTF_8).equals(text)) {
-                return undoLocked(path, kind, newest, now);
+                    && text.equals(text(path, newest))) {
+                return undoLocked(path, kind, newest, text, now);
             }
             boolean exists = Files.exists(file(path));
             boolean emptyDeletes = kind != null && kind.emptyDeletes;
             if (now.equals(text) && (exists || text.isEmpty())) return new Result(path, false, null, before, before, null, false);
+            String after = sha(text);
+            // The owner's documents keep every text whole: people read them there.
+            long start = !now.isEmpty() && !kinds.containsKey(path) && kind != null && text.startsWith(now) ? Files.size(file(path)) : -1;
             // A document whose empty text means "none" (norms) keeps "none" as an entry too, so its first write undoes.
-            Path saved = exists || emptyDeletes ? save(path, now, sha(text)) : null;
-            put(path, text, kind);
+            Path saved = exists || emptyDeletes ? save(path, now, before, after, start) : null;
+            put(path, text, after, kind);
             prune(path);
-            told(path, now, text);
-            return new Result(path, true, saved, before, sha(text), reload ? reload(kind) : null, false);
+            told(path, new Changed(now, text, before, after, start));
+            return new Result(path, true, saved, before, after, reload ? reload(kind) : null, false);
         }
     }
 
@@ -288,16 +370,17 @@ public final class DocumentStore {
             if (h.isEmpty()) return null;
             Path newest = h.get(h.size() - 1);
             Kind kind = kind(path);
-            String back = Files.readString(newest, StandardCharsets.UTF_8);
+            String back = text(path, newest);
+            if (back == null) throw new Conflict(path + " was edited by hand after its last change, and its earlier text went with that edit; read it and write what you want");
             if (kind != null && kind.validate != null) {
                 String why = kind.validate.apply(back);
                 if (why != null) throw new Invalid(why);
             }
-            return undoLocked(path, kind, newest, read(path));
+            return undoLocked(path, kind, newest, back, read(path));
         }
     }
 
-    private Result undoLocked(String path, Kind kind, Path entry, String now) throws IOException, Conflict {
+    private Result undoLocked(String path, Kind kind, Path entry, String back, String now) throws IOException, Conflict {
         Path mark = sidecar(entry);
         // The store's own last text if it knows it, else the entry's own mark (written before last.sha existed).
         Path last = last(path);
@@ -305,14 +388,14 @@ public final class DocumentStore {
         if (Files.isRegularFile(check) && !Files.readString(check, StandardCharsets.UTF_8).strip().equals(sha(now))) {
             throw new Conflict(path + " was edited by hand after its last change: undo would lose that edit; read it and write what you want");
         }
-        String back = Files.readString(entry, StandardCharsets.UTF_8);
+        String before = sha(now), after = sha(back);
         Path undone = historyDir(path).resolve("undone");
         Files.createDirectories(undone);
         Files.writeString(undone.resolve(entry.getFileName()), now, StandardCharsets.UTF_8);
-        put(path, back, kind);
+        put(path, back, after, kind);
         drop(entry);
-        told(path, now, back);
-        return new Result(path, true, null, sha(now), sha(back), reload(kind), true);
+        told(path, new Changed(now, back, before, after, -1));
+        return new Result(path, true, null, before, after, reload(kind), true);
     }
 
     /**
@@ -330,7 +413,7 @@ public final class DocumentStore {
                 drop(entry);
                 any = true;
             }
-            for (String folder : List.of("undone", "texts", "beside")) {
+            for (String folder : List.of("undone", "texts", "beside", STARTS)) {
                 Path dir = historyDir(path).resolve(folder);
                 if (!Files.isDirectory(dir)) continue;
                 // With what a crash left half written.
@@ -465,11 +548,11 @@ public final class DocumentStore {
     private static Path sidecar(Path entry) {
         String n = entry.getFileName().toString();
         int dot = n.lastIndexOf('.');
-        return entry.resolveSibling((dot > 0 ? n.substring(0, dot) : n) + ".sha");
+        return home(entry).resolve((dot > 0 ? n.substring(0, dot) : n) + ".sha");
     }
 
-    /** Keeps {@code old} as the newest history entry, with the hash of the text replacing it. */
-    private Path save(String path, String old, String afterSha) throws IOException {
+    /** Keeps {@code old} as the newest history entry, with the hash of the text replacing it; {@code start}: its bytes when that text begins with it, else -1. */
+    private Path save(String path, String old, String sha, String afterSha, long start) throws IOException {
         Path h = historyDir(path);
         Files.createDirectories(h);
         String ext = ext(path);
@@ -483,8 +566,9 @@ public final class DocumentStore {
         }
         while (Files.exists(h.resolve(String.format(Locale.ROOT, "%015d.%s", t, ext)))) t++;
         stamp = t;
-        Path entry = h.resolve(String.format(Locale.ROOT, "%015d.%s", t, ext));
-        Files.writeString(entry, old, StandardCharsets.UTF_8);
+        String name = String.format(Locale.ROOT, "%015d.%s", t, ext);
+        Path entry = start < 0 ? h.resolve(name) : Files.createDirectories(h.resolve(STARTS)).resolve(name);
+        Files.writeString(entry, start < 0 ? old : new Start((int) start, old.length(), sha).toString(), StandardCharsets.UTF_8);
         Files.writeString(sidecar(entry), afterSha + "\n", StandardCharsets.UTF_8);
         String beside = beside(path);
         if (beside != null) {
@@ -517,9 +601,9 @@ public final class DocumentStore {
         return !Files.exists(own) && Files.exists(old) ? old : own;
     }
 
-    private void put(String path, String text, Kind kind) throws IOException {
+    private void put(String path, String text, String sha, Kind kind) throws IOException {
         Files.createDirectories(historyDir(path));
-        Files.writeString(historyDir(path).resolve("last." + ext(path) + ".sha"), sha(text) + "\n", StandardCharsets.UTF_8);
+        Files.writeString(historyDir(path).resolve("last." + ext(path) + ".sha"), sha + "\n", StandardCharsets.UTF_8);
         Files.deleteIfExists(historyDir(path).resolve("last.sha"));
         Path f = file(path);
         if (text.isEmpty() && kind != null && kind.emptyDeletes) {

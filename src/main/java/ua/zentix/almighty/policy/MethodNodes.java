@@ -80,7 +80,7 @@ public final class MethodNodes {
                     path = "";
                 }
                 if (!path.isEmpty() && ua.zentix.almighty.documents.FileTree.table(path)) yield Node.POLICY;
-                yield Set.of("write", "undo", "purge").contains(a.string("action", "list")) ? Node.FILES_WRITE : Node.KNOWLEDGE;
+                yield Set.of("write", "append", "undo", "purge").contains(a.string("action", "list")) ? Node.FILES_WRITE : Node.KNOWLEDGE;
             }
             case "role", "grant" -> Node.POLICY;
             // E6.6: listing packs is a look (reading one's files is for whoever may write them); a required pack (declining disconnects) is its own, the owner's by default.

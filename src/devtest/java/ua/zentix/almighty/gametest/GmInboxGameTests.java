@@ -25,6 +25,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.now;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * Who asked (plan step 3): player events carry UUID, verification and language; the server decides what is addressed
@@ -35,10 +36,6 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 @PrefixGameTestTemplate(false)
 public final class GmInboxGameTests {
     private GmInboxGameTests() {}
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static long end(GmServer gm) throws InterruptedException {
         return gm.streams().last();

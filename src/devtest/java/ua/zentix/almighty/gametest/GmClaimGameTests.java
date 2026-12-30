@@ -31,6 +31,7 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * Rules on a real server (gm-sessions WP4, the rule tool's description): a person's line has exactly one taker (the
@@ -46,10 +47,6 @@ public final class GmClaimGameTests {
 
     private static final Agents AGENTS = Agents.of(Map.of("gm", "g".repeat(32)));
     private static final Caller GM = new Caller(AGENTS.get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static JsonElement call(GmServer gm, String method, String json, Object... args) throws RpcException {
         return GmGameTests.now(gm.dispatch().invoke(GM, method, params(json, args)));
@@ -260,11 +257,11 @@ public final class GmClaimGameTests {
             String said = heard.stream().map(Component::getString).reduce("", (a, b) -> a + "\n" + b);
             check(said.contains("cl-watch") && said.contains("default-route"), "both claims listed: " + said);
             commands.performPrefixedCommand(alex.createCommandSourceStack(), "gm who release cl-watch");
-            check(gm.rules().claiming(alex.getUUID(), "cl-who").stream().noneMatch(c -> c[0].equals("cl-watch")), "released");
+            check(gm.rules().claims().claiming(alex.getUUID(), "cl-who").stream().noneMatch(c -> c[0].equals("cl-watch")), "released");
             check(gm.inbox().gm(alex, "just me", "gm", () -> {}) == null, "accepted");
             check(lines(gm, "cl-watch").isEmpty(), "the released claim took nothing");
             check(gm.minds().isLive(companion) && lines(gm, companion).size() == 1, "the line went on to the companion");
-            check(gm.rules().claiming(UUID.randomUUID(), "cl-other").stream().anyMatch(c -> c[0].equals("cl-watch")), "others' lines stay claimed");
+            check(gm.rules().claims().claiming(UUID.randomUUID(), "cl-other").stream().anyMatch(c -> c[0].equals("cl-watch")), "others' lines stay claimed");
             // What the mind that has their line does in the background, in its words.
             call(gm, "host.report", "{\"mind\":\"" + companion + "\",\"tasks\":[{\"id\":\"t1\",\"description\":\"Build a tower\"}]}");
             heard.clear();

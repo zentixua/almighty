@@ -25,6 +25,9 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.xyz;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
  * Content limits (plan step 7): below owner a build takes block states only and never a command, structure or jigsaw
@@ -36,10 +39,6 @@ public final class GmLimitsGameTests {
     private GmLimitsGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     /** A refusal (at once, or a future already failed): never joins a call that would need another tick. */
     private static RpcException refused(GmServer gm, String method, JsonObject p) {
@@ -291,16 +290,6 @@ public final class GmLimitsGameTests {
     // Feedback F2: the same content limits and quotas on the command path (commands, function lines), read from
     // vanilla's own parse; a request is refused before anyone is asked to allow it.
 
-    /** A ticket from the player's own /gm message (friends, identity proxy: a verified member). */
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            if (e.getAsJsonObject().get("type").getAsString().equals("gm")) return e.getAsJsonObject().get("ticket").getAsString();
-        }
-        throw new GameTestAssertException("no ticket for " + text);
-    }
-
     private static JsonObject commands(String ticket, String... commands) {
         JsonObject p = new JsonObject();
         com.google.gson.JsonArray list = new com.google.gson.JsonArray();
@@ -328,10 +317,6 @@ public final class GmLimitsGameTests {
         *///?} else {
         return "enchantments={levels:{" + levels + "}}";
         //?}
-    }
-
-    private static String xyz(BlockPos p) {
-        return p.getX() + " " + p.getY() + " " + p.getZ();
     }
 
     /** Runs a call to its answer (refusals throw), with the server-thread path a GameTest takes. */

@@ -3,6 +3,7 @@ package ua.zentix.almighty.policy;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import ua.zentix.almighty.feed.GmMessages;
+import ua.zentix.almighty.platform.PlainText;
 
 import java.util.List;
 
@@ -75,7 +76,7 @@ public final class Summary {
             out.appendCodePoint(cp);
         }
         String s = out.toString();
-        s = ua.zentix.almighty.platform.PlainText.clip(s, MAX);
+        s = PlainText.clip(s, MAX);
         if (s.isEmpty() || forged(s) != null) return null;
         return s;
     }

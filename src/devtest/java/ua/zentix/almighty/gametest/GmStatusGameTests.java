@@ -28,6 +28,10 @@ import java.util.concurrent.atomic.AtomicLong;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.loadNow;
+import static ua.zentix.almighty.gametest.GmGameTests.owners;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
  * What a player sees of the GM's work for them: the "thinking" line after a message the agent took, the echo before
@@ -41,34 +45,9 @@ public final class GmStatusGameTests {
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
 
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
-        }
-        throw new GameTestAssertException("no /gm event");
-    }
-
     private static String at(GameTestHelper h, int x, int y, int z) {
         BlockPos p = h.absolutePos(new BlockPos(x, y, z));
         return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
-    }
-
-    private static void loadNow(GameTestHelper h, int x1, int z1, int x2, int z2) {
-        BlockPos a = h.absolutePos(new BlockPos(x1, 0, z1)), b = h.absolutePos(new BlockPos(x2, 0, z2));
-        for (int cx = (Math.min(a.getX(), b.getX()) >> 4) - 1; cx <= (Math.max(a.getX(), b.getX()) >> 4) + 1; cx++) {
-            for (int cz = (Math.min(a.getZ(), b.getZ()) >> 4) - 1; cz <= (Math.max(a.getZ(), b.getZ()) >> 4) + 1; cz++) {
-                h.getLevel().getChunk(cx, cz);
-            }
-        }
     }
 
     /** A large fill (8192 positions) made for the ticket's player, or unasked with {@code ticket} null. */
@@ -87,16 +66,6 @@ public final class GmStatusGameTests {
 
     private static List<Job> jobsFor(GmServer gm, UUID player) {
         return gm.jobs().active().stream().filter(j -> player.equals(j.requester())).toList();
-    }
-
-    private static Policy owners(UUID... ids) {
-        StringBuilder s = new StringBuilder("preset = \"private\"\nidentity = \"proxy\"\nowners = [");
-        for (int i = 0; i < ids.length; i++) s.append(i > 0 ? ", " : "").append('"').append(ids[i]).append('"');
-        try {
-            return Policy.parse(s.append("]").toString());
-        } catch (Policy.Invalid e) {
-            throw new GameTestAssertException("policy: " + e.getMessage());
-        }
     }
 
     /**
@@ -268,9 +237,7 @@ public final class GmStatusGameTests {
                     check(gm.receiptSender().requestChanges(newest).size() == 2, "the receipt's undo covers the request: " + gm.receiptSender().requestChanges(newest));
                     // E3.11: after a restart the group comes from the journal's index (a journal reopened on its folder
                     // reads it), so [Undo] and /gm undo still revert the whole request.
-                    gm.journal().saveIndex();
-                    java.util.List<Long> reopened = new ua.zentix.almighty.audit.Journal(h.getLevel().getServer()
-                            .getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("almighty").resolve("changes")).groupOf(newest);
+                    java.util.List<Long> reopened = GmJournalGameTests.reopened(gm).groupOf(newest);
                     check(reopened != null && reopened.size() == 2, "the group in the reopened journal: " + reopened);
                     h.assertBlockPresent(net.minecraft.world.level.block.Blocks.STONE, new BlockPos(0, 2, 0));
                     h.assertBlockPresent(net.minecraft.world.level.block.Blocks.GOLD_BLOCK, new BlockPos(20, 10, 20));

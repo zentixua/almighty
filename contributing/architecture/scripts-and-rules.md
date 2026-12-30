@@ -10,9 +10,9 @@ Groovy scripts and event rules.
   block's value, a bot program) whole, and refuses only past 64 levels (a cycle). Game 08.12: arguments went through
   the bounded path, and a settings text, two files and a 1 001-op build were cut while the calls answered success.
 
-## Script calls: their own thread, the world through methods (P2, 06.12 review)
+## Script calls: their own thread, the world through methods
 
-The 06.12 session's scripts froze the world for 7–27 s: a script ran on the server thread, and its deadline stops
+Scripts once froze the world for 7–27 s: a script ran on the server thread, and its deadline stops
 Groovy code only, never a Java call it made. A `script` call now runs on its own thread, never the server's. Prior art:
 CC:Tweaked, whose Lua computers run on `computer_threads` and reach the world only through API functions marshalled to
 the main thread under a per-tick time budget, with a monitor that aborts a computer that does not yield (soft abort at
@@ -102,7 +102,7 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
 Rules stay synchronous: a rule on a loader event decides `cancel` inside the event, so its script runs on the server
 thread with `server`, `state` and `ScriptApi` as `gm`, under its per-fire budget (below).
 
-- `rules/`: rules (`Rules`, the registry and the line router; `Rule`, one rule's fire, counters and budget;
+- `rules/`: rules (`Rules`, the registry; `RuleSpec`, a parsed rule; `LineClaims`, whose rule takes a person's line; `Rule`, one rule's fire, counters and budget;
   `Trigger`, what `on` names; `Schedule` and `Cron`, clocks; `RuleState`, clock times and releases; `RuleFiles`, the
   owner's rule files; `Declarative`, `when`/`then`; `Guard`/`RuleActions`, the per-fire rights and actions), saved with
   the world (`<world>/almighty/rules.json`, `rules.state.json`) or the server (the same two in `config/almighty/`, below); `neoforge/EventTypes`: all NeoForge and mod events
@@ -127,9 +127,9 @@ catches up from it (`ScheduleTest`, `GmClaimGameTests.missedTimesAfterADowntime`
 Own cron parser (`Cron`): no 5-field parser on the classpath, and cron-utils or Quartz would add far more than the
 150 lines it needs.
 
-A person's line to the host agent has exactly one taker. `Inbox.deliver` asks `Rules.target` which mind the line
+A person's line to the host agent has exactly one taker. `Inbox.deliver` asks `LineClaims.target` which mind the line
 goes to (it is named on the `player/<p>` event as `mind`), appends it, mints the ticket and calls `GmServer.heard`,
-which calls `Rules.take` in the same tick: the claiming rules (`claim: true`, only on `player/...`) matching the
+which calls `LineClaims.take` in the same tick: the claiming rules (`claim: true`, only on `player/...`) matching the
 stream, highest `priority` first, ties to the newest, skipping those the person released; the first whose `when`
 holds and whose actions all succeed takes it, and its `deliver` hands it on as the person's own line (origin
 `human`, their ticket held: `Minds.line`). A claimer whose actions fail passes it to the next. Non-claiming rules
@@ -145,12 +145,12 @@ Who may claim: the creator for their own lines, one person's lines while that pe
 the creator (their join, [policy-gate](policy-gate.md#consent-grants); held at each line, `Rule.claimHeld`), anyone's
 with `observe.lines`. `/gm who` lists the claims on a player's lines with a [Take back] button (`/gm who release <rule>`: the person's
 release, kept in `rules.state.json`; others' lines stay claimed); `/gm leave <game>` (`Grants.onLeave`) releases
-the claims of every rule made in that scope or below (`Rules.left`, idempotent). `rule list` shows the caller's rules
+the claims of every rule made in that scope or below (`LineClaims.left`, idempotent). `rule list` shows the caller's rules
 and every claiming rule. Tests: `TriggerTest` (bindings, claim order, leave), `GmClaimGameTests`.
 
 ## How long a rule lasts (#851)
 
-`Rules.Keep`: `persist` false (this run), true (this world), `"server"` (every world). One registry, two homes: which file
+`RuleSpec.Keep`: `persist` false (this run), true (this world), `"server"` (every world). One registry, two homes: which file
 a rule lies in follows from its spec, its clock and take-backs (`RuleState`) lie beside it, and a take-back counts
 under the rule's name in both homes, so no move or undo of one takes a person's lines again. A name is one live rule: where a
 world already has its own of it, the server's waits in the list as `unloaded`, kept in its file, and undo compares
@@ -188,7 +188,15 @@ actions carry event fields beyond who (a place, a dimension, what they hold; G78
 `deliver`'s note always, a `say`'s text unless sent to the event's own person, a command or file template) needs
 `observe.players`, checked at add and at each fire.
 
-Declarative rules (`rules/Declarative`, plan 4.12; node `almighty.rules`, builder): `when` (conditions on the
+**What a fire costs.** An event may come hundreds of times a tick and mostly about something no rule asks for, so a rule reads of a
+loader event only the properties its `when` names (`Rule.seen`, `Json.fields(event, asked)`, `Decl.asked`), and the rest once the
+conditions hold and an action fills something from it; a stream rule sees the stream's own values, never a deep copy. A script's
+compiler makes Groovy's classic call sites, not the `invokedynamic` ones (`Scripts.parse`): those settle after thousands of calls
+each and ran the same rule 7 times slower until then. What Groovy reads of a script's classes before their first call is read
+where it is compiled, a bridge thread, so the server thread is spared most of a first run. Measured with 100 rules about
+something else, 1.21.1: a loader event 200 → 55 microseconds, a stream event 124 → 54.
+
+Declarative rules (`rules/Declarative`; node `almighty.rules`, builder): `when` (conditions on the
 event's fields: equal, `ne`, `lt`, `gt`, `in`, `contains`, `exists`; a stream rule's fields are the event, its
 bindings and `from` on a person's line) and `then` (`cancel` for loader events, `{command}`, `{script}`,
 `{say: [deliveries]}` as the `say` method's, through `Deliveries.deliverAsRule`: the creator's template markup renders, filled fields escaped, no actions minted; below owner no clicks and no
@@ -199,7 +207,7 @@ note mints that person's ticket so the mind may act `for` them, capped by their 
 (`GmRuleGameTests.aDeliverIsANoteToTheMind`). A `file` action writes as the creator (`FileAccess`), as the server for
 the owner's own rules, never the owner's tables, the manual, the catalog or `rights/grants/` (a rule writing as the
 server could forge a person's consent: refused at add on the given path and at each fire on the filled one).
-One rule lever (E5.1, ADR-5): a Groovy
+One rule lever: a Groovy
 script is the `script` action of a declarative rule (`rule.add {script}` alone is `then: [{script}]`; with `then` it runs last), so `when` stands beside it, every action runs as the creator through the
 same per-fire rights check (`engine` for a script) inside the rule's journal change (its commands are recorded each
 at the command; a script's own Java edits are not, so a fire that ran a script marks the change partial, `script`;
@@ -210,7 +218,7 @@ is bound to its creator (`creator` and `expires` in its saved spec, set by the s
 requester of the `rule.add` call, or the agent unasked; the owner's rules (console, internal, an owner's request,
 an agent whose floor is owner) have no TTL and no re-checks. Below owner the TTL is at most `[defaults] rule_ttl_days_below_owner` (7) days, and every
 fire asks `Guard` (`rules/RuleActions`) again: no `almighty.rules` (or another right it needs) any more → the rule is held
-(06.12 P1, `Rule.hold`, state `held`, a `rule.held` event; `scope/Held` tells the person and the owners and admins
+(`Rule.hold`, state `held`, a `rule.held` event; `scope/Held` tells the person and the owners and admins
 once): it skips its fires and goes on by itself when the right comes back (`rule.resumed`), or acts as whoever
 adopts it (`/gm adopt <scope>`, `Rule.adopt`: only if the adopter holds what it needs); a refusal of what it ran for
 the creator's rights (`Guard.TURNS_OFF`) holds it until the policy or roles change; one refused
@@ -221,15 +229,15 @@ ceiling, from where they stand or, away, where they left; the agent at its floor
 level, #754: a person's rule is theirs online and away, the console's, a rule file's and an unasked agent's run as the GM at the event's place), through the deny list and `CommandZones`; on a
 by-effect world the filled command is decided by effect as the creator (`EffectDecisions.decideRule`; G126: what it does to another player is unrestorable, a rule keeps no player; kinds in the profile
 with the owner's grants, the role's level, content limits, amounts read at that level; what undo cannot restore is refused, an owner's question at each fire), and a
-refusal for rights turns the rule off at that fire (`Guard.TURNS_OFF`; E1.2, `GmRuleGameTests.ruleCommandsAreDecidedByEffect`). Without
+refusal for rights turns the rule off at that fire (`Guard.TURNS_OFF`; `GmRuleGameTests.ruleCommandsAreDecidedByEffect`). Without
 `undo.any` (an admin's by default, a row of the rights table), `rule.remove` (and a same-named `rule.add`) touches only
 rules made for you. The creator's rights are
 cached per rule for a second or until the policy or a role changes (`Policies.CHANGES`); a script rule needs
 `engine` again, a rule with commands `command`. A rule's command template gets a command call's checks at add time
 (no `run_command`/`suggest_command`/`[Almighty]`; by effect a template without `{fields}` is decided as the creator, so a kind they lack is refused at add); a say's text gets the GM's own say check, at add and at each fire
 (`Forgery.text`: no `[Almighty]`, no game master's name as a speaker; #593, `GmRuleGameTests.aRuleSayMayNotSpeakAsAGameMaster`); a say is a
-reply only as a chat line to the creator themself. A cancel tells the player it stopped which rule and whose, at most once a minute per rule (G22,
-`almighty.rule.canceled`, or `almighty.rule.instead` when a command or script of the rule ran in its place, told once its
+reply only as a chat line to the creator themself. A cancel tells the player it stopped which rule and whose, at most once a minute per rule
+(`almighty.rule.canceled`, or `almighty.rule.instead` when a command or script of the rule ran in its place, told once its
 actions ended, also when they first waited for a player's name ([levers](levers.md)); `GameEvents.player`, `GmRuleGameTests.aRuleThatActsInsteadSaysSo`), and `/almighty whoami` lists the live rules that cancel
 (`Rules.cancelling`; `GmRuleGameTests`). Pause of one agent stops its rules; pause of all stops every rule an agent made. A rule is never made
 through an admin's one-call approval. Saved rules keep their file's `expires` verbatim; any rule's `ttl_hours`
@@ -248,13 +256,14 @@ server thread. Disabling stops bots its script controlled (`act`, `send`) at the
 programs removed, keys released (`bot_stopped`, `bots_stopped` in `rule.off`). Otherwise a disabled autopilot's
 controls would stay held (nose-down control → aircraft into the sea). `limit` removes the rule permanently
 (does not stop bots: a planned end). Emergency switch: `scripts.enabled` in `config/almighty-common.toml`.
-Own work is the thread's CPU time (`work/CpuTime`), not the wall clock, which also counts a garbage collection or the
+Own work is the thread's CPU time (`work/CpuTime`, asked of the system at most every 20 microseconds: asking cost more than a rule about something else), not the wall clock, which also counts a garbage collection or the
 thread waiting for a core: one such pause used to switch a rule off. What a fire held beyond its CPU time is a wait of its
 own or such a pause, which the JVM does not tell apart for every kind of wait; a wait repeats and a pause does not, so
 `TimeBudget` turns the rule off only when it repeats. Open: a script that waits only in some of its own runs, less than
 once in 10 seconds. Own work turns it off at the third overrun (`TimeBudget.OVERRUNS`; within one window each further budget taken is one), never given back; what stays
 on past its budget (an owner's file, a guard) says `rule.slow` from that same overrun, and the window keeps its sum for `wholeTicks`: code that runs for the
-first time links Groovy's calls and loads classes on the rule's thread, 5–80 ms and more, and does so with each new way through the
+first time links Groovy's calls and loads classes on the rule's thread, about a millisecond for a script and tens of them when it is the first to
+touch a game class (Groovy reads all its methods), and does so with each new way through the
 script, so leaving the first run untimed was not enough (a rule turned off with 102 ms after two fires); the first run of its actions stays
 untimed, however often its condition was asked before. The deadline of one run (`Scripts.Deadline`: rules and `gm.sync` blocks) asks for CPU time once the wall
 clock passes it: a run that did not compute that long goes on until it has, for at most one deadline more by the

@@ -3,8 +3,14 @@ package ua.zentix.almighty.policy;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import ua.zentix.almighty.act.Deliveries;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.documents.FileTree;
+
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -46,7 +52,7 @@ public final class MethodNodes {
             // Others' rows need observe.players: the method knows whose the rows and the place are (ApiHistory).
             case "history" -> Node.OBSERVE_SELF;
             case "events", "event.types" -> Node.KNOWLEDGE;
-            // gm-sessions C5: the host protocol (the host agent only, checked by the method) moves deliveries, not the world.
+            // The host protocol (the host agent only, checked by the method) moves deliveries, not the world.
             case "host.poll", "host.minds", "host.session", "host.ack", "host.report", "host.stopped", "host.limit", "minds" -> Node.KNOWLEDGE;
             case "mind.open", "mind.set", "mind.close" -> Node.MINDS;
             case "say" -> Node.SPEAK_ALL;
@@ -60,7 +66,7 @@ public final class MethodNodes {
                 String mode = a.string("gamemode", null);
                 boolean unmarked = a.has("marker") && !(p.get("marker").isJsonPrimitive() && p.get("marker").getAsJsonPrimitive().isBoolean()
                         && p.get("marker").getAsBoolean());
-                yield a.has("skin") || unmarked || mode != null && Set.of("creative", "spectator").contains(mode.toLowerCase(java.util.Locale.ROOT))
+                yield a.has("skin") || unmarked || mode != null && Set.of("creative", "spectator").contains(mode.toLowerCase(Locale.ROOT))
                         ? Node.BOTS_ADMIN : Node.BOTS;
             }
             case "bot.act" -> payload(p) ? Node.BOTS_ADMIN : Node.BOTS;
@@ -71,19 +77,19 @@ public final class MethodNodes {
             case "scopes", "scope.open", "scope.use", "scope.pause", "scope.resume", "scope.stop" -> Node.KNOWLEDGE;
             case "scope.undo" -> Node.BUILD;
             case "file" -> {
-                // WP5: the owner's tables keep their own rows and friction (ConfigFiles, under policy); the game masters' files
+                // The owner's tables keep their own rows and friction (ConfigFiles, under policy); the game masters' files
                 // is read with knowledge and changed with files.write, each file's readers and writers deciding the rest.
                 String path;
                 try {
-                    path = ua.zentix.almighty.documents.FileTree.clean(a.string("path", ""), true);
+                    path = FileTree.clean(a.string("path", ""), true);
                 } catch (RpcException e) {
                     path = "";
                 }
-                if (!path.isEmpty() && ua.zentix.almighty.documents.FileTree.table(path)) yield Node.POLICY;
+                if (!path.isEmpty() && FileTree.table(path)) yield Node.POLICY;
                 yield Set.of("write", "append", "undo", "purge").contains(a.string("action", "list")) ? Node.FILES_WRITE : Node.KNOWLEDGE;
             }
             case "role", "grant" -> Node.POLICY;
-            // E6.6: listing packs is a look (reading one's files is for whoever may write them); a required pack (declining disconnects) is its own, the owner's by default.
+            // Listing packs is a look (reading one's files is for whoever may write them); a required pack (declining disconnects) is its own, the owner's by default.
             case "pack" -> {
                 String action = a.string("action", null);
                 yield "list".equals(action) ? Node.OBSERVE_WORLD : bool(p, "required") ? Node.PACKS_REQUIRED : Node.PACKS;
@@ -101,7 +107,7 @@ public final class MethodNodes {
     }
 
     /**
-     * F3: a look at the ticket's own player ({@code player {name}}, {@code see {name | uuid}} naming them) needs only
+     * A look at the ticket's own player ({@code player {name}}, {@code see {name | uuid}} naming them) needs only
      * {@link Node#OBSERVE_SELF}: a player may always have the GM look at themself (where they stand, what they hold,
      * what they see), and a program on their own client {@link Node#CLIENT_SELF}. Anything naming someone else, or no ticket, keeps {@code node}.
      */
@@ -109,8 +115,8 @@ public final class MethodNodes {
         if (t == null) return node;
         Args a = new Args(p);
         if (node == Node.CLIENT) {
-            java.util.List<String> whose = method.equals("client.run") ? java.util.List.of(a.string("player", ""))
-                    : p.get("players") instanceof JsonArray ? a.strings("players") : java.util.List.of();
+            List<String> whose = method.equals("client.run") ? List.of(a.string("player", ""))
+                    : p.get("players") instanceof JsonArray ? a.strings("players") : List.of();
             return !whose.isEmpty() && whose.stream().allMatch(n -> Nodes.isSelf(t.player(), t.name(), n)) ? Node.CLIENT_SELF : node;
         }
         if (node != Node.OBSERVE_PLAYERS) return node;
@@ -132,14 +138,14 @@ public final class MethodNodes {
     static boolean replyToRequester(JsonObject p, Tickets.Ticket t) {
         if (t == null || !(p.get("deliveries") instanceof JsonArray list) || list.isEmpty()) return false;
         for (JsonElement e : list) {
-            if (!(e instanceof JsonObject d) || !(d.get("to") instanceof com.google.gson.JsonPrimitive to) || !to.isString()) return false;
+            if (!(e instanceof JsonObject d) || !(d.get("to") instanceof JsonPrimitive to) || !to.isString()) return false;
             String address = to.getAsString();
             if (address.startsWith("mind/")) continue;
-            String style = d.get("style") instanceof com.google.gson.JsonPrimitive s && s.isString() ? s.getAsString().toLowerCase(java.util.Locale.ROOT) : "chat";
+            String style = d.get("style") instanceof JsonPrimitive s && s.isString() ? s.getAsString().toLowerCase(Locale.ROOT) : "chat";
             if (!Set.of("chat", "actionbar").contains(style)) return false;
             // The parsed audience first: only a to/<player> address can be the requester (to/@all, selectors and @near
             // never are, whatever a player is named).
-            String person = ua.zentix.almighty.act.Deliveries.personName(address);
+            String person = Deliveries.personName(address);
             if (person == null || !Nodes.isSelf(t.player(), t.name(), person)) return false;
         }
         return true;

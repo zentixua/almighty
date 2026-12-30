@@ -27,8 +27,8 @@ public final class Knowledge {
         return c;
     }
 
-    /** The notes read from one resource manager: a {@code /reload} makes a new manager, so they are read again then. */
-    private record Read(Object resources, List<Notes.Note> notes) {}
+    /** The notes read from one resource manager: a {@code /reload} makes a new manager, so they are read again then; {@code manual}: with the rest, as rendered for {@code role}. */
+    private record Read(Object resources, List<Notes.Note> notes, String role, List<FileTree.Manual> manual) {}
 
     private static volatile Read read;
 
@@ -37,14 +37,17 @@ public final class Knowledge {
      * packs change only on {@code /reload}, which replaces it): only the first call after a reload waits for a tick.
      */
     public static List<FileTree.Manual> manual(GmServer gm) {
+        String role = GmRoles.text(gm.files().dir(), "gm");
         Read r = read;
         if (r == null || r.resources() != gm.server().getResourceManager()) {
             r = gm.onMain(() -> {
                 var resources = gm.server().getResourceManager();
-                return read = new Read(resources, List.copyOf(Notes.fromData(resources)));
+                return new Read(resources, Notes.fromData(resources), null, List.of());
             }).join();
         }
-        return manual(r.notes(), GmRoles.text(gm.files().dir(), "gm"));
+        // Rendered once for a role: every call under notes/ asks, if only whether its path is a note's.
+        if (!role.equals(r.role())) read = r = new Read(r.resources(), r.notes(), role, manual(r.notes(), role));
+        return r.manual();
     }
 
     /** A note's path in the file tree: {@code <ns>:<name>} is {@code notes/<ns>/<name>.md}. */
@@ -61,7 +64,7 @@ public final class Knowledge {
     public static List<FileTree.Manual> manual(List<Notes.Note> data, String role) {
         List<FileTree.Manual> out = new ArrayList<>();
         for (Notes.Note n : ordered(data, role)) out.add(new FileTree.Manual(path(n.id()), text(n)));
-        return out;
+        return List.copyOf(out);
     }
 
     static List<Notes.Note> ordered(List<Notes.Note> data, String role) {

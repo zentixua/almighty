@@ -1,9 +1,8 @@
-// The GM host: the mod's host protocol (C5) on one side, one Claude Code session per mind on the other. The mod owns
+// The GM host: the mod's host protocol on one side, one Claude Code session per mind on the other. The mod owns
 // routing, scopes, files, the fence and every inbox; the host only keeps processes: it starts, parks and resumes
 // them, hands each delivery to its mind's session, says when the turn that read it ended (ack), what runs in the
 // background and what it cost (report), and carries out a stop (interrupt, stopTask, the stop line, stopped).
 import fs from 'node:fs';
-import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import { why } from './bridge.js';
@@ -54,9 +53,6 @@ function removeTree(dir: string) {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
-/** Between a closed mind's name and what tells its folder from others: no mind's name holds it (`Minds.NAME`). */
-const ASIDE = '.closed-';
-
 /** Whether this machine builds boxes (the probe, box.ts) and what a box needs from the host. */
 export interface Boxes {
   ok: boolean;
@@ -86,7 +82,7 @@ export class Host implements MindEvents {
   /** The first disk check of this process ran (it clears a limit an earlier process left, `diskHeld` being lost). */
   private diskSwept = false;
   private recent = new Set<string>();
-  /** The folders set aside that are waited for or being removed. */
+  /** Folders of closed minds that are waited for or being removed. */
   private going = new Set<string>();
   private baseText?: string;
   private stopping = false;
@@ -229,7 +225,7 @@ export class Host implements MindEvents {
   }
 
   /** The bridge was unreachable (often a server restart): read the minds again and give every live session a new
-   * connection to it; a server with another base instruction gets new sessions, each once it is idle. */
+   * connection to it once it is idle; a server with another base instruction gets new sessions, each once it is idle. */
   private async afterGap() {
     this.reconcile(await this.api.minds());
     this.tellNoBoxes();
@@ -237,7 +233,7 @@ export class Host implements MindEvents {
     for (const m of this.minds.values()) {
       if (m.state !== 'live') continue;
       if (m.base !== this.baseText) this.restartOnceIdle(m);
-      else void m.reconnect().then(ok => ok || this.restartOnceIdle(m));
+      else { m.needsReconnect = true; this.afterIdle(m); }
     }
   }
 
@@ -275,11 +271,9 @@ export class Host implements MindEvents {
     // Workspaces of minds that closed while the host was away go with them.
     let dirs: string[] = [];
     try { dirs = fs.readdirSync(path.join(this.store.dir, 'minds')); } catch { /* none yet */ }
-    for (const name of dirs) {
-      if (name.includes(ASIDE)) { if (!this.going.has(name)) this.removeAside(name, []); }
-      else if (!live.has(name)) this.dropWorkspace(name);
-    }
     for (const info of infos) this.register(info);
+    const kept = new Set(infos.map(i => this.store.mind(i.name).folder));
+    for (const folder of dirs) if (!kept.has(folder)) this.removeFolder(folder);
   }
 
   private register(info: MindInfo) {
@@ -326,6 +320,7 @@ export class Host implements MindEvents {
     const m = this.minds.get(name);
     m?.close();
     this.minds.delete(name);
+    this.removeFolder(this.store.mind(name).folder);
     this.store.forget(name);
     this.readStops.delete(name);
     this.diskHeld.delete(name);
@@ -338,7 +333,6 @@ export class Host implements MindEvents {
     this.relays.delete(name);
     if (m && this.egress.has(name)) this.flushEgressOnClose(name);
     void relay?.close();
-    this.dropWorkspace(name);
     // A closed mind has nothing left to fence.
     for (const rec of Object.values(this.store.s.stops)) if (rec.stop.mind === name) this.confirmStop(name, rec.stop.stop);
     this.dropWaiting(name);
@@ -380,14 +374,14 @@ export class Host implements MindEvents {
     if (!ds.length) return;
     for (const d of ds)
       this.store.ev('deliver', { mind: m.name, delivery: d.delivery, item: d.kind, source: d.source, redelivered: !!d.redelivered });
-    // Each envelope with its person's in: and speaker lacks only when they changed (06.12 P4).
+    // Each envelope with its person's in: and speaker lacks only when they changed.
     const told = ds.map(d => onlyChanges(d, m.said));
     const [first, ...rest] = told;
     const msg = rest.length ? humanMessage(told.map(d => deliveryText(d, this.at)).join('\n')) : deliveryMessage(first, this.at);
     this.enqueue(m, { kind: 'delivery', id: first.delivery, also: rest.length ? rest.map(d => d.delivery) : undefined, msg });
   }
 
-  /** `/gm stop` reaching this mind (C5 `stop`; round 3 §5): the mod has fenced it and turned its work off. Interrupt
+  /** `/gm stop` reaching this mind: the mod has fenced it and turned its work off. Interrupt
    * the turn, stop every background task, hand over the stop line after everything delivered before it, and say
    * `host.stopped` when the turn that read the stop line ends (the fence lifts). */
   private async stop(s: Stop, again = false) {
@@ -467,8 +461,12 @@ export class Host implements MindEvents {
       ? `Background tasks that were running are gone, not finished: ${lost.map(t => t.description).join('; ')}. ` +
         'Tell the people they concern what stopped, and continue only what was asked and not cancelled.'
       : 'No background task was running.'}`;
-    m.backlog.push({ kind: 'notice', id: reason, msg: noteMessage(hostText(body, this.now(), this.at), reason) });
-    this.pump(m);
+    this.enqueue(m, this.note(reason, body));
+  }
+
+  /** The host's own words to a mind. */
+  private note(id: string, text: string, reason = id): Pending {
+    return { kind: 'notice', id, msg: noteMessage(hostText(text, this.now(), this.at), reason) };
   }
 
   /** Claude Code's `/compact` for a mind (the local control socket, `control.ts`): handed over like a note, after
@@ -552,7 +550,7 @@ export class Host implements MindEvents {
       relayPort: relay.port,
       relayKey: relay.key,
       spawn: spawner({
-        cfg: this.cfg, mind: m.name, relayPort: relay.port, relayKey: relay.key, credential: this.boxes.auth!.mode, denyRead: this.boxes.denyRead ?? this.cfg.workspace.deny_read,
+        cfg: this.cfg, dirs: this.store.dirs(m.name), relayPort: relay.port, relayKey: relay.key, credential: this.boxes.auth!.mode, denyRead: this.boxes.denyRead ?? this.cfg.workspace.deny_read,
         web: { open: now.web, domains: this.cfg.workspace.domains },
         onEgress: e => this.countEgress(m.name, e),
       }),
@@ -581,7 +579,6 @@ export class Host implements MindEvents {
     }
   }
 
-  /** A closing mind's last destinations, reported before its record goes. */
   /** A closed mind's last counts (under a minute's worth): the mod has dropped the mind, so they go to the host's log. */
   private flushEgressOnClose(name: string) {
     const counts = [...(this.egress.get(name)?.values() ?? [])];
@@ -594,7 +591,7 @@ export class Host implements MindEvents {
     if (cap <= 0) return;
     for (const m of this.minds.values()) {
       if (m.state === 'down' || !m.shape?.boxed) continue;
-      const procs = boxProcesses(mindDirs(this.store.dir, m.name).root);
+      const procs = boxProcesses(this.store.dirs(m.name).root);
       // Files in the box's memory folders (/tmp, /dev/shm, …) are memory no process holds. Over the cap, ending a process
       // frees none of it, so the box stops (and the mind resumes with the notice).
       const inBox = procs.find(p => p.inside);
@@ -602,10 +599,7 @@ export class Host implements MindEvents {
       if (shmMb > cap) {
         this.store.ev('box_memory', { mind: m.name, shm_mb: shmMb, cap_mb: cap });
         m.kill();
-        m.backlog.push({ kind: 'notice', id: 'memory', msg: noteMessage(hostText(
-          `Your box was stopped: files in memory folders held ${shmMb} MiB, over your memory cap (${cap} MiB). Keep files in your workspace.`,
-          this.now(), this.at), 'memory') });
-        this.pump(m);
+        this.enqueue(m, this.note('memory', `Your box was stopped: files in memory folders held ${shmMb} MiB, over your memory cap (${cap} MiB). Keep files in your workspace.`));
         continue;
       }
       const victim = overMemory(procs, cap);
@@ -613,10 +607,8 @@ export class Host implements MindEvents {
       const total = procs.reduce((s, p) => s + p.rssKb, 0);
       try { process.kill(victim.pid, 'SIGKILL'); } catch { continue; }
       this.store.ev('box_memory', { mind: m.name, pid: victim.pid, comm: victim.comm, rss_kb: victim.rssKb, total_kb: total, cap_mb: cap });
-      m.backlog.push({ kind: 'notice', id: 'memory', msg: noteMessage(hostText(
-        `Your box went over its memory cap (${cap} MiB): ${victim.comm} (pid ${victim.pid}, ${Math.round(victim.rssKb / 1024)} MiB) ` +
-        'was ended. Work in smaller pieces.', this.now(), this.at), 'memory') });
-      this.pump(m);
+      this.enqueue(m, this.note('memory', `Your box went over its memory cap (${cap} MiB): ${victim.comm} (pid ${victim.pid}, ` +
+        `${Math.round(victim.rssKb / 1024)} MiB) was ended. Work in smaller pieces.`));
     }
   }
 
@@ -633,7 +625,7 @@ export class Host implements MindEvents {
       const held = this.diskHeld.get(m.name);
       if (!m.shape?.boxed) { if (held !== undefined) clear(m.name); continue; }
       if (m.state === 'down' && held === undefined && !first) continue;
-      const used = diskBytes(mindDirs(this.store.dir, m.name).root);
+      const used = diskBytes(this.store.dirs(m.name).root);
       if (used <= cap * 1024 * 1024) {
         if (held !== undefined || first) clear(m.name);
         continue;
@@ -648,46 +640,27 @@ export class Host implements MindEvents {
       this.tell('workspace', m, `the workspace holds ${mb} MiB, over its cap of ${cap} MiB; the box was stopped`);
       this.told.delete(`workspace:${m.name}`);
       this.diskHeld.set(m.name, used);
-      m.backlog.push({ kind: 'notice', id: 'disk', msg: noteMessage(hostText(
-        `Your box was stopped: your folder holds ${mb} MiB, over its cap of ${cap} MiB. Delete what you no longer need ` +
-        'from your workspace before anything else.', this.now(), this.at), 'disk') });
-      this.pump(m);
+      this.enqueue(m, this.note('disk', `Your box was stopped: your folder holds ${mb} MiB, over its cap of ${cap} MiB. Delete what ` +
+        'you no longer need from your workspace before anything else.'));
     }
   }
 
-  /** The workspace lives as long as the mind (FINAL §3.4). Its name may be another mind's the next moment, so the folder
-   * gives up the name at once: that one starts with a new folder. A box that is still ending keeps what it has open. */
-  private dropWorkspace(name: string, tries = 0) {
-    const root = mindDirs(this.store.dir, name).root;
-    if (!fs.existsSync(root)) return;
-    const ending = boxProcesses(root).map(p => p.pid);   // found by the folder's name, so before it changes
-    const aside = name + ASIDE + randomUUID();
-    try {
-      fs.renameSync(root, mindDirs(this.store.dir, aside).root);
-    } catch (e) {
-      // Windows moves no folder a process still works in: again once it has ended, unless the name is taken by then.
-      this.store.ev('workspace_error', { mind: name, err: String(e).slice(0, 300) });
-      if (tries < 60) this.later(() => { if (!this.minds.has(name)) this.dropWorkspace(name, tries + 1); });
-      return;
-    }
-    this.removeAside(aside, ending);
-  }
-
-  /** Removes a folder set aside once nothing of its box runs (the runner ends the box within 3 s); tries for a minute,
-   * then leaves it to the next start's reconcile. */
-  private removeAside(aside: string, ending: number[], tries = 0) {
-    this.going.add(aside);
+  /** A closed mind's folder goes once nothing of its box runs (the runner ends the box within 3 s); tried for a minute
+   * (Windows removes no folder a process still works in), then left to the next start's reconcile. */
+  private removeFolder(folder: string, tries = 0) {
+    if (tries === 0 && this.going.has(folder)) return;
+    this.going.add(folder);
     this.later(() => {
-      const left = ending.filter(pid => fs.existsSync(`/proc/${pid}`));
-      if (left.length) { if (tries < 60) this.removeAside(aside, left, tries + 1); return; }
-      const d = mindDirs(this.store.dir, aside), name = aside.slice(0, aside.indexOf(ASIDE));
+      const d = mindDirs(this.store.dir, folder);
       try {
-        this.keepTranscripts(name, path.join(d.claude, 'projects'));
+        if (boxProcesses(d.root).length) throw new Error('its box still runs');
+        this.keepTranscripts(folder, path.join(d.claude, 'projects'));
         removeTree(d.root);
-      } catch (e) {   // what could not be kept is not removed: the next start tries again
-        this.store.ev('workspace_error', { mind: name, err: String(e).slice(0, 300) });
+        this.going.delete(folder);
+      } catch (e) {   // what could not be kept is not removed
+        if (tries < 60) return this.removeFolder(folder, tries + 1);
+        this.store.ev('workspace_error', { folder, err: String(e).slice(0, 300) });
       }
-      this.going.delete(aside);
     });
   }
 
@@ -697,14 +670,14 @@ export class Host implements MindEvents {
   }
 
   /** A closed mind's transcripts (Claude Code's `projects` folder) outlive its workspace, so a complaint can be looked
-   * into: `transcripts/<mind>-<closed at>-<random>`, which no box reads: several folders of one name may go in the same
-   * millisecond. The box wrote that folder: a link in its place is not followed. */
-  private keepTranscripts(name: string, from: string) {
+   * into: `transcripts/<mind>.<id>-<closed at>`, which no box reads. The box wrote that folder: a link in its place is not
+   * followed. */
+  private keepTranscripts(folder: string, from: string) {
     if (!fs.lstatSync(from, { throwIfNoEntry: false })?.isDirectory()) return;
     const kept = path.join(this.store.dir, 'transcripts');
     fs.mkdirSync(kept, { recursive: true, mode: 0o700 });
     const now = new Date(this.now());
-    const to = path.join(kept, `${name}-${now.toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`);
+    const to = path.join(kept, `${folder}-${now.toISOString().replace(/[:.]/g, '-')}`);
     fs.chmodSync(from, 0o700);   // a folder without write permission cannot move to another parent
     fs.renameSync(from, to);
     fs.utimesSync(to, now, now);   // its age counts from the close
@@ -754,16 +727,20 @@ export class Host implements MindEvents {
     if (i >= 0) this.waiting.splice(i, 1);
   }
 
-  /** A mind with no turn and no task: restart it if its options changed, hand over what waits, make room. */
+  /** A mind with no turn and no task: restart it if its options changed or give it a new connection to a bridge that was
+   * away, hand over what waits, make room. */
   private afterIdle(m: Mind) {
-    if (m.state === 'live' && m.idle && !m.working && m.needsRestart) m.park();
+    if (m.state === 'live' && m.idle && !m.working) {
+      if (m.needsRestart) m.park();
+      else if (m.needsReconnect) void m.reconnect().then(ok => ok || this.restartOnceIdle(m));
+    }
     this.pump(m);
     this.drain();
   }
 
   // ---- holds: the hourly budget and the provider's limit --------------------------------------------------------
 
-  /** When a hold lifts, if known: every mind it holds is told the same end (review 08.12: only the refused one was). */
+  /** When a hold lifts, if known: every mind it holds is told the same end. */
   private holdEnd(hold: LimitReason): number | undefined {
     if (hold === 'budget') return this.budget.freeAt(this.now());
     return hold === 'model_limit' && this.modelLimitKnown ? this.modelLimitUntil : undefined;
@@ -806,7 +783,7 @@ export class Host implements MindEvents {
 
   private overBudget() {
     this.tell('budget', undefined, undefined, this.budget.freeAt(this.now()));
-    // Reached: no new turn starts, and what runs in the background is stopped (round 3 §2.3.6).
+    // Reached: no new turn starts, and what runs in the background is stopped.
     for (const m of this.minds.values()) void m.stopTasks();
     this.release(this.budget.freeAt(this.now()));
   }
@@ -856,7 +833,7 @@ export class Host implements MindEvents {
   /**
    * A mind past `compact_at_tokens` is compacted after the turn that took it there, as the control socket's `/compact`
    * (handed over after what it already holds). Every model request re-reads the whole context, so a long conversation
-   * grows slower and dearer per line (06.12 session B6: 31 k → 292 k tokens, 7 s → 15 s to a reply, no compaction).
+   * grows slower and dearer per line (31 k → 292 k tokens, 7 s → 15 s to a reply, no compaction).
    * The base is the session's system prompt, which compaction keeps. Ours rather than Claude Code's own at a smaller
    * window (`autoCompactWindow`): that one runs inside a turn, where a person's line waits for all of it, while this
    * one runs between turns and gives way to a line (`Mind.handOver`). Never after a control's own result, never with a
@@ -876,20 +853,20 @@ export class Host implements MindEvents {
   }
 
   cut(m: Mind): Pending {
-    const p: Pending = { kind: 'notice', id: CUT, msg: noteMessage(hostText('A person\'s line cut your work short above. '
-      + 'Go on with what is still unfinished there, unless they have changed or stopped it.', this.now(), this.at), CUT) };
+    const p = this.note(CUT, 'A person\'s line cut your work short above. Go on with what is still unfinished there, unless ' +
+      'they have changed or stopped it.');
     this.enqueue(m, p);
     return p;
   }
 
   failedTurn(m: Mind, read: Pending[], spendUsd: number, r: SDKResultMessage): Pending | undefined {
     // Nothing is acked or confirmed. Claude Code keeps a refused turn's messages in its session, so handing them over
-    // again added a copy at every retry (game 08.12: two lines were in the session 16 times after eight minutes). One
+    // again added a copy at every retry (two lines were in the session 16 times after eight minutes). One
     // short host note starts the turn again, and that turn takes what this one read (`Pending.resumedBy`).
     let retry: Pending | undefined;
     if (read.some(p => p.kind !== 'control')) {
-      retry = { kind: 'notice', id: RETRY, msg: noteMessage(hostText('Your last turn failed at the model provider, '
-        + 'so nobody was answered. Answer what above is still unanswered now.', this.now(), this.at), RETRY) };
+      retry = this.note(RETRY, 'Your last turn failed at the model provider, so nobody was answered. Answer what above is ' +
+        'still unanswered now.');
       m.backlog.unshift(retry);
     }
     this.spent(m, spendUsd, read, r);
@@ -1004,12 +981,9 @@ export class Host implements MindEvents {
       st.tasks = [];
       this.store.save();
       this.report(m);
-      m.backlog.push({
-        kind: 'notice', id: 'crash',
-        msg: noteMessage(hostText(`This session's process ended unexpectedly and was resumed. Background tasks that ` +
-          `were running are gone, not finished: ${st.lost.map(t => t.description).join('; ')}. Tell the people ` +
-          'they concern what stopped, and continue only what was asked and not cancelled.', this.now(), this.at), 'restart'),
-      });
+      m.backlog.push(this.note('crash', 'This session\'s process ended unexpectedly and was resumed. Background tasks that ' +
+        `were running are gone, not finished: ${st.lost.map(t => t.description).join('; ')}. Tell the people they concern ` +
+        'what stopped, and continue only what was asked and not cancelled.', 'restart'));
     }
     this.retryLater(m, error);
     this.drain();
@@ -1038,7 +1012,7 @@ export class Host implements MindEvents {
       const egress = this.egress.get(name);
       this.egress.delete(name);
       try {
-        // Busy as it is when the report goes: the mod reads only the latest word (P1).
+        // Busy as it is when the report goes: the mod reads only the latest word.
         const busy = this.minds.get(name)?.busy ?? false;
         await this.api.report(name, st.tasks, Math.round(usd * 1e6) / 1e6, busy, egress ? [...egress.values()] : undefined);
         if (egress) this.store.ev('egress', { mind: name, counts: [...egress.values()] });
@@ -1048,7 +1022,7 @@ export class Host implements MindEvents {
         // Not accepted: the counts wait for the next report.
         if (egress) this.mergeEgress(name, [...egress.values()]);
         this.store.ev('report_error', { mind: name, err: String(e).slice(0, 300) });
-        // A lost busy word would let the mod reset whom the work acts for while a task still runs (P1): try again.
+        // A lost busy word would let the mod reset whom the work acts for while a task still runs: try again.
         if (!this.stopping) setTimeout(() => { if (this.minds.has(name)) this.report(this.minds.get(name)!); }, REPORT_RETRY_MS).unref?.();
       }
     });

@@ -1,7 +1,7 @@
-// The box and its door: the boundary a spec draws (FINAL §3.2), the relay adding each secret outside the box
-// (§6.2), the memory choice (§3.5), and, where this machine can build one, a real box (the probe's canary: no host
+// The box and its door: the boundary a spec draws, the relay adding each secret outside the
+// box, the memory choice, and, where this machine can build one, a real box (the probe's canary: no host
 // secret readable, no other local port reachable, the relay reachable, the workspace writable; and that ending a
-// mind ends every process in its box, U3).
+// mind ends every process in its box).
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, type ChildProcess } from 'node:child_process';
@@ -283,7 +283,7 @@ test('a real box, where this machine can build one: the canary holds, and ending
       return;
     }
     assert.ok(p.ok, JSON.stringify(p.steps));
-    const d = prepareDirs(cfg.state_dir, 'm');
+    const d = prepareDirs(mindDirs(cfg.state_dir, 'm'));
     const spec = buildSpec({ dirs: d, stateDir: cfg.state_dir, relayPort: 9, web: { open: false, domains: [] }, command: 'sh',
       args: ['-c', 'sleep 300 & sleep 300'], env: { PATH: boxPath(), TMPDIR: d.tmp }, denyRead: [], readOnly: boxReadOnly(cfg) });
     const file = path.join(d.root, 'box.json');
@@ -345,7 +345,7 @@ async function inBox(t: TestContext, stateDir: string, script: string, read_only
     return undefined;
   }
   assert.ok(p.ok, JSON.stringify(p.steps));
-  const d = prepareDirs(stateDir, 'm');
+  const d = prepareDirs(mindDirs(stateDir, 'm'));
   const spec = buildSpec({ dirs: d, stateDir, relayPort: 9, web: { open: false, domains: [] }, command: 'sh', args: ['-c', script],
     env: { PATH: boxPath(), TMPDIR: d.tmp }, denyRead: boxDenyRead(cfg, []), readOnly: boxReadOnly(cfg) });
   const file = path.join(d.root, 'box.json');

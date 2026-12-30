@@ -1,4 +1,4 @@
-// A subagent's scope path (game 07.12): a child of the mind's current scope named by its type and id, shared at the
+// A subagent's scope path: a child of the mind's current scope named by its type and id, shared at the
 // depth limit, fresh after a stop.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

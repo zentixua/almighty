@@ -21,6 +21,7 @@ import java.util.Map;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * Change records point at document history (E4.3, ADR-7): an agent's call that writes a document lists it in its
@@ -36,10 +37,6 @@ public final class GmDocumentsGameTests {
 
     /** Not listed in policy.toml: the default ceiling, admin (undo.any, never owner). */
     private static final Caller HELPER = new Caller(Agents.of(Map.of("e43helper", "h".repeat(32))).get("e43helper"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static JsonElement call(GmServer gm, String method, String json) throws Exception {
         return gm.dispatch().invoke(GM, method, params(json)).join();
@@ -689,6 +686,22 @@ public final class GmDocumentsGameTests {
             purge(gm, "world/wp5-a.md");
             purge(gm, "world/wp5-b.md");
         }
+        h.succeed();
+    }
+
+    /** The manual is rendered once and kept, but a role the owner writes or walks back shows at the next read. */
+    @GameTest(template = "floor", batch = "gm_files_manual_role", timeoutTicks = 100)
+    public static void theManualFollowsTheRole(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String read = "{\"action\":\"read\",\"path\":\"notes/almighty/game_master.md\"}";
+        String before = call(gm, "file", read).getAsJsonObject().get("text").getAsString();
+        gm.dispatch().invoke(Caller.INTERNAL, "file", params("{\"action\":\"write\",\"path\":\"roles/gm.md\",\"text\":\"You are the lighthouse keeper.\"}")).join();
+        try {
+            check(call(gm, "file", read).toString().contains("lighthouse keeper"), "the new role is in the manual");
+        } finally {
+            gm.dispatch().invoke(Caller.INTERNAL, "file", params("{\"action\":\"undo\",\"path\":\"roles/gm.md\"}")).join();
+        }
+        check(call(gm, "file", read).getAsJsonObject().get("text").getAsString().equals(before), "and gone with its undo");
         h.succeed();
     }
 }

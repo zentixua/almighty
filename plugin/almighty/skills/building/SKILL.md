@@ -13,7 +13,7 @@ description: "Building in the world with Almighty - build ops (fill, set, layers
   - `{"op": "set", "pos": [x,y,z], "block": "oak_stairs[facing=east]"}`
   - `{"op": "layers", "origin": [x,y,z], "palette": {"#": "stone", "D": "oak_door[half=lower]"}, "layers": [["#.#", "..."], ...]}`:
     layers bottom to top, rows north to south, characters west to east; a symbol not in the palette leaves the
-    block as it is.
+    block as it is. Layers alike are written once: `{"rows": ["#.#", "..."], "times": 5}` is a wall 5 high.
   - `{"op": "save", "from": [x,y,z], "to": [x,y,z], "template": "arena"}`: reads the box into a new structure template
     and writes nothing in the world.
   - `{"op": "template", "origin": [x,y,z], "template": "arena"}`: lays a template down, its lowest corner at `origin`,
@@ -34,8 +34,11 @@ description: "Building in the world with Almighty - build ops (fill, set, layers
 - A build waits for its chunks by itself. To look at or read a place where no player is, first
   `area {action: "prepare", start: [x,z], end: [x,z], wait: 30}`; release it when done.
 - Check your work: `view {kind: "blocks", start, end}` returns the blocks as text in the same layer format as
-  `build` (fed back into `build`, `.` and `?` are not in the palette and leave blocks as they are: map air to
-  `air` in the palette to clear); `view {kind: "look", start, end, direction: "north"}` and `view {kind: "map", center, size}` return pictures.
+  `build`, `times` included (fed back into `build`, `.` and `?` are not in the palette and leave blocks as they are: map
+  air to `air` in the palette to clear); `view {kind: "look", start, end, direction: "north"}` and `view {kind: "map", center, size}` return pictures.
+- What stands in a large place, and where: `view {kind: "blocks", start, end, find: ["fire", "#minecraft:logs",
+  "oak_door[open=true]"]}` counts those blocks in up to 1,024 blocks each way and lists the first 64 places of each, in
+  one call and without a script. A box too large for text, without `find`, is counted by block.
 - A whole structure goes in one `build`, within the limits the owner set (a refusal names the one it met): the server
   lays it over as many ticks as it needs, and one undo takes it back. A part you have finished may go at once, while you still think out the rest.
 - `/fill` and `/clone` in `command` are for small changes; anything large belongs in `build`.

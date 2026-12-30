@@ -210,7 +210,7 @@ public final class Inbox {
             // The mind the taking rule hands it to is named on the line, so the streams' reader knows whose it is.
             JsonObject line = ua.zentix.almighty.GmServer.typed(type, d.deepCopy());
             line.addProperty("stream", stream);
-            String mind = gm.rules().target(stream, line, player.getUUID());
+            String mind = gm.rules().claims().target(stream, line, player.getUUID());
             if (mind != null) d.addProperty("mind", mind);
         }
         if (!bot) d.addProperty("ticket", id);

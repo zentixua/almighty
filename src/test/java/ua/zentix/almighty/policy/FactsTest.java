@@ -188,6 +188,15 @@ class FactsTest {
                 fallbacks(Facts.component(Facts.of("build", new JsonObject(), "Alex", List.of(plan)), "ru_ru")));
     }
 
+    /** A build no plan was read of is told from its parameters, a layer written once for five as high as it is built. */
+    @Test
+    void aBuildsHeightCountsLayersAlike() {
+        JsonObject p = JsonParser.parseString("{\"ops\":[{\"op\":\"layers\",\"origin\":[1,64,2],\"palette\":{\"#\":\"stone\"},"
+                + "\"layers\":[{\"rows\":[\"##\"],\"times\":5},[\"##\"]]}]}").getAsJsonObject();
+        String said = Facts.english(Facts.of("build", p, "Alex", List.of()));
+        assertTrue(said.contains("1 64 2") && said.contains("2 69 2"), said);
+    }
+
     /** Under execute, whom it runs as and at is named, and @s of the command it runs is whom execute picked. */
     @Test
     void underExecuteTheChainIsNamed() {

@@ -34,8 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The rights table's regression gate (E2.1, from spike Q1; E2.2 the switch, E2.3 the old path deleted): every input
  * combination through the decisions as they were before the table ({@link BeforeTable}, frozen: the gate's nodes and
  * zones, the allowance + Decide for effect kinds, the charge for quotas and owner limits), through one compiled
- * {@link RightsTable} with the plugin as rows, and through the gate wired to the server's live table (the plugin read
- * per player), differences counted by class. Zero differences but one intended class: the method path before the table
+ * {@link RightsTable}, and through the gate wired to the server's live table (the plugin read per player in both),
+ * differences counted by class. Zero differences but one intended class: the method path before the table
  * ignored the owner's kind grants at the ceiling (it checked the ceiling against the node's default role) while the
  * effect path and the table let a grant to a role reach an agent whose ceiling is that role (576 cases each: area and
  * scripts.run granted to members, ceiling member). The report goes to stdout.
@@ -137,7 +137,9 @@ class RightsTableDiffTest {
     }
 
     /** A permission plugin standing in for LuckPerms: explicit values for player LP only. */
-    static final RightsCompiler.Plugin LP_VALUES = new RightsCompiler.Plugin(
+    record Plugin(Map<Node, Boolean> nodes, Map<String, Boolean> kinds, Map<String, Set<Node>> zoneNodes, Map<String, Integer> quotas, Integer maxLevel) {}
+
+    static final Plugin LP_VALUES = new Plugin(
             Map.of(Node.BUILD, false, Node.OBSERVE_PLAYERS, true, Node.ENGINE, true, Node.AREA, true),
             Map.of("others.harm", true, "blocks", false, "world.rules", true),
             Map.of("arena", Set.of(Node.BUILD, Node.BOTS)),
@@ -234,7 +236,6 @@ class RightsTableDiffTest {
             Policy policy = Policy.parse(sc.toml());
             Roles roles = roles(sc.grants(), clock);
             setup(policy, roles, sc.plugin());
-            Map<UUID, RightsCompiler.Plugin> plugin = sc.plugin() ? Map.of(LP, LP_VALUES) : Map.of();
             Tickets tickets = new Tickets(clock::get);
             // The rights the oracle reads (a gate's own table is never asked by BeforeTable).
             Gate gate = new Gate(Policies.of(policy), tickets, Nodes::holds, n -> n.equals("Robo"));
@@ -243,7 +244,7 @@ class RightsTableDiffTest {
             ua.zentix.almighty.policy.rights.LiveTable live = new ua.zentix.almighty.policy.rights.LiveTable(() -> policy, () -> null,
                     roles::kindGrants, Nodes.live(Nodes::holds), clock::get);
             wired.table(live);
-            RightsTable nodeTable = RightsCompiler.compile(policy, null, roles.kindGrants(), plugin);
+            RightsTable nodeTable = RightsCompiler.compile(policy, null, roles.kindGrants(), Nodes.live(Nodes::holds));
             Role ceiling = policy.ceiling("gm");
             for (UUID p : players) {
                 String name = p == null ? "nobody" : NAMES.get(p);
@@ -279,11 +280,11 @@ class RightsTableDiffTest {
                         }
                         RightsTable.Place place = box == null ? null
                                 : new RightsTable.Place("minecraft:overworld", BOXES.get(box)[0], BOXES.get(box)[1]);
-                        boolean neu = nodeTable.evaluate(s, Set.of(RightsCompiler.node(node)), place, clock.get()).allowed();
+                        boolean neu = nodeTable.allows(s, node.kind(), place, clock.get());
                         if (old != neu) {
                             // The intended class only when the ceiling passes by the owner's grant (not by a default).
                             if (!old && sc.ceiling() == Role.MEMBER && sc.grants() == 1 && (node == Node.AREA || node == Node.SCRIPTS_RUN)
-                                    && nodeTable.trace(s, Set.of(RightsCompiler.node(node)), place, clock.get()).get(0).contains("ceiling allowed by grant")) {
+                                    && nodeTable.trace(s, Set.of(node.kind()), place, clock.get()).get(0).contains("ceiling allowed by grant")) {
                                 intended++;
                             }
                             diff("method " + (old ? "old allows, table refuses" : "old refuses, table allows") + ": " + node.id()
@@ -295,7 +296,7 @@ class RightsTableDiffTest {
                 // ---- Effect kinds (Decide), per profile ----
                 for (String prof : PROFILES) {
                     Profiles.Profile profile = template(prof);
-                    RightsTable table = RightsCompiler.compile(policy, profile, roles.kindGrants(), plugin);
+                    RightsTable table = RightsCompiler.compile(policy, profile, roles.kindGrants(), Nodes.live(Nodes::holds));
                     Role effective = p == null ? policy.floor("gm") : Role.min(Nodes.role(p), ceiling);
                     // E2.2: the allowance a command call runs with, before (Effects.allowance by profile, grants and plugin)
                     // and from the live table, compared whole.
@@ -315,14 +316,11 @@ class RightsTableDiffTest {
                                     EffectTable.Target.NONE, Map.of(), false, "minecraft:overworld", List.of(), ContentLimits.Amounts.NONE, 0, 1, null);
                             Decide.Decision d = Decide.decide(List.of(e), BeforeTable.allowance(profile, effective, op(p), ceiling, needed,
                                     roles.effectKinds(effective), p));
-                            RightsTable.Verdict v = table.evaluate(s, Set.of(kind), null, clock.get());
-                            Decide.Outcome neu;
-                            if (!v.allowed()) neu = Decide.Outcome.REFUSE;
-                            else if (needed > v.level()) neu = Decide.Outcome.REFUSE;
-                            else neu = Decide.Outcome.RUN;
-                            boolean levelDiff = d.outcome() == Decide.Outcome.RUN && neu == Decide.Outcome.RUN && d.level() != v.level();
+                            int level = level(table, s, kind, clock.get());
+                            Decide.Outcome neu = table.allows(s, kind, null, clock.get()) && needed <= level ? Decide.Outcome.RUN : Decide.Outcome.REFUSE;
+                            boolean levelDiff = d.outcome() == Decide.Outcome.RUN && neu == Decide.Outcome.RUN && d.level() != level;
                             if (d.outcome() != neu || levelDiff) {
-                                diff("effect " + d.outcome() + "→" + neu + (levelDiff ? " level " + d.level() + "→" + v.level() : "")
+                                diff("effect " + d.outcome() + "→" + neu + (levelDiff ? " level " + d.level() + "→" + level : "")
                                                 + " [" + d.layer() + "]: " + kind + " profile=" + prof,
                                         sc + " who=" + (p == null ? "unasked" : name) + " needed=" + needed + " " + d.trace() + " | " + table.trace(s, Set.of(kind), null, clock.get()));
                             }
@@ -347,6 +345,14 @@ class RightsTableDiffTest {
         return r.toString();
     }
 
+    /** The command level the table gives {@code s} for a command of {@code kind}, as {@link Decide} takes it from the allowance. */
+    static int level(RightsTable t, RightsTable.Subject s, String kind, long now) {
+        if (kind.equals(RightsTable.MODS)) return Math.min(s.opLevel(), s.ceiling().commandLevel());
+        RightsTable.HowMuch h = t.limits(s, now).get("level");
+        int own = s.role() == Role.OWNER ? 4 : h == null ? 0 : (int) h.n();
+        return Math.min(Math.max(own, s.opLevel()), s.ceiling().commandLevel());
+    }
+
     /** Whether a call passes the gate and, with a box, the zone check there. */
     static boolean passes(Gate gate, Caller gm, String method, JsonObject params, String box) {
         try {
@@ -369,13 +375,13 @@ class RightsTableDiffTest {
     long charges(Policy policy, Gate wired, UUID p, Profiles.Profile profile, Scenario sc) {
         AtomicLong clock = new AtomicLong(2_000_000_000L);
         BeforeQuotas before = new BeforeQuotas(clock::get);
-        wired.usage(new ua.zentix.almighty.policy.rights.Usage(clock::get));
+        Charges now = new Charges(wired, new ua.zentix.almighty.policy.rights.Usage(clock::get));
         long[][] steps = {{100, 30_000, 50, 5}, {20, 30_000, 40, 10}, {20, 50_000, 30, 10}, {0, 10, 300, 0}, {5, 0, 0, 1}, {200, 0, 0, 0}};
         long n = 0;
         for (long[] st : steps) {
             n++;
             ContentLimits.Amounts a = new ContentLimits.Amounts(st[0], st[1], st[2]);
-            String old, neu = charged(wired, p, a, st[3]);
+            String old, neu = charged(now, p, a, st[3]);
             try {
                 BeforeTable.charge(before, policy, profile.limits(), "gm", p, a, st[3], 0);
                 old = "ok";
@@ -388,16 +394,16 @@ class RightsTableDiffTest {
         return n;
     }
 
-    static String charged(Gate g, UUID p, ContentLimits.Amounts a, long explosions) {
+    static String charged(Charges c, UUID p, ContentLimits.Amounts a, long explosions) {
         try {
-            g.charge("gm", p, a, explosions, 0);
+            c.charge("gm", p, a, explosions, 0);
             return "ok";
         } catch (RpcException e) {
             return e.status() + " " + e.code() + " " + e.getMessage();
         }
     }
 
-    /** Six calls charging blocks, items, summons and explosives: accepted or 429, old (Gate.charge) vs table limits. */
+    /** Six calls charging blocks, items, summons and explosives: accepted or 429, old (Charges.charge) vs table limits. */
     long quotas(Policy policy, RightsTable table, RightsTable.Subject s, UUID p, Profiles.Profile profile, Scenario sc) {
         AtomicLong clock = new AtomicLong(2_000_000_000L);
         BeforeQuotas oldQ = new BeforeQuotas(clock::get);
@@ -415,7 +421,7 @@ class RightsTableDiffTest {
                 old = false;
             }
             List<ua.zentix.almighty.policy.rights.Usage.Need> charges = new ArrayList<>();
-            for (var lim : table.limits(s, Set.of("*"), null, clock.get()).values()) {
+            for (var lim : table.limits(s, clock.get()).values()) {
                 if (!lim.type().equals("rate")) continue;
                 long amount = switch (lim.counter()) {
                     case "give.items" -> a.items();
@@ -440,36 +446,36 @@ class RightsTableDiffTest {
     void kindZoneAndCost() throws Exception {
         Policy policy = Policy.parse("preset = \"friends\"\n" + ZONES);
         Profiles.Profile profile = template("creative-friends");
-        RightsTable base = RightsCompiler.compile(policy, profile, List.of(), Map.of());
+        RightsTable base = RightsCompiler.compile(policy, profile, List.of(), RightsTable.Live.NONE);
         List<RightsTable.Row> rows = new ArrayList<>(base.rows());
-        RightsTable.Zone spawn = new RightsTable.Zone("spawn", "minecraft:overworld", new int[]{-10, -64, -10}, new int[]{10, 320, 10});
+        Policy.Zone spawn = new Policy.Zone("spawn", "minecraft:overworld", new int[]{-10, -64, -10}, new int[]{10, 320, 10}, Set.of(), Set.of());
         rows.add(new RightsTable.Row(new RightsTable.Below(Role.OWNER), "world.explosive", new RightsTable.Meets(spawn), null,
                 RightsTable.Grant.REFUSE, null, "zone spawn (by kind)", 0, false));
-        RightsTable t = new RightsTable(rows);
+        RightsTable t = new RightsTable(rows, List.of(), RightsTable.Live.NONE);
         RightsTable.Subject member = new RightsTable.Subject(Role.MEMBER, PLAIN, true, "gm", Role.OWNER, 0);
         RightsTable.Place atSpawn = new RightsTable.Place("minecraft:overworld", new int[]{0, 64, 0}, new int[]{0, 64, 0});
         RightsTable.Place far = new RightsTable.Place("minecraft:overworld", new int[]{900, 64, 0}, new int[]{900, 64, 0});
-        assertTrue(!t.evaluate(member, Set.of("world.explosive"), atSpawn, 0).allowed(), "no explosives at spawn");
-        assertTrue(t.evaluate(member, Set.of("world.explosive"), far, 0).allowed(), "creative-friends members may elsewhere");
-        assertTrue(t.evaluate(member, Set.of("blocks"), atSpawn, 0).allowed(), "building by kind is untouched there");
+        assertTrue(!t.allows(member, "world.explosive", atSpawn, 0), "no explosives at spawn");
+        assertTrue(t.allows(member, "world.explosive", far, 0), "creative-friends members may elsewhere");
+        assertTrue(t.allows(member, "blocks", atSpawn, 0), "building by kind is untouched there");
         // Cost per evaluation (per fork on the server thread): the table indexed by kind, then the same table with 2,000
-        // more rows of other kinds and other players (a busy permission plugin), which an index never reads.
+        // more rows of other kinds, which an index never reads.
         System.out.println(cost("compiled creative-friends + zones", t, member, atSpawn, far));
         List<RightsTable.Row> big = new ArrayList<>(rows);
         for (int i = 0; i < 2_000; i++) {
-            big.add(new RightsTable.Row(new RightsTable.Player(new UUID(7, i)), "mod.kind" + (i % 50), new RightsTable.Anywhere(), null,
+            big.add(new RightsTable.Row(new RightsTable.AtLeast(Role.MEMBER), "mod.kind" + (i % 50), new RightsTable.Anywhere(), null,
                     RightsTable.Grant.ALLOW, null, "plugin", 0, true));
         }
-        System.out.println(cost("plus 2,000 plugin rows of other kinds", new RightsTable(big), member, atSpawn, far));
+        System.out.println(cost("plus 2,000 rows of other kinds", new RightsTable(big, List.of(), RightsTable.Live.NONE), member, atSpawn, far));
     }
 
     private static String cost(String what, RightsTable t, RightsTable.Subject s, RightsTable.Place a, RightsTable.Place b) {
         int ok = 0;
-        for (int i = 0; i < 200_000; i++) if (t.evaluate(s, Set.of("blocks", "others.prank"), i % 2 == 0 ? a : b, 0).allowed()) ok++;
+        for (int i = 0; i < 200_000; i++) if (t.holds(s, i % 2 == 0 ? "blocks" : "others.prank", i % 4 < 2 ? a : b, 0)) ok++;
         long n = 1_000_000, start = System.nanoTime();
-        for (int i = 0; i < n; i++) if (t.evaluate(s, Set.of("blocks", "others.prank"), i % 2 == 0 ? a : b, 0).allowed()) ok++;
+        for (int i = 0; i < n; i++) if (t.holds(s, i % 2 == 0 ? "blocks" : "others.prank", i % 4 < 2 ? a : b, 0)) ok++;
         double ns = (System.nanoTime() - start) / (double) n;
-        return String.format(java.util.Locale.ROOT, "RightsTable cost, %s: %d rows; evaluate(2 kinds, place) %.0f ns per call (%d allowed)",
+        return String.format(java.util.Locale.ROOT, "RightsTable cost, %s: %d rows; one kind at a place %.0f ns per call (%d allowed)",
                 what, t.rows().size(), ns, ok);
     }
 }

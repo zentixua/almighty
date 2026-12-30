@@ -22,6 +22,7 @@ import java.util.concurrent.CompletableFuture;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * The red button and the audit (plan step 4): a paused agent may only read, its jobs freeze in the queue until
@@ -37,10 +38,6 @@ public final class GmAuditGameTests {
     private static final Caller STOPPER = new Caller(AGENTS.get("audit-stopper"), "test");
     private static final Caller BUILDER = new Caller(AGENTS.get("audit-builder"), "test");
     private static final Caller GM = new Caller(AGENTS.get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static CompletableFuture<JsonElement> as(GmServer gm, Caller c, String method, JsonObject p) throws RpcException {
         return gm.dispatch().invoke(c, method, p);

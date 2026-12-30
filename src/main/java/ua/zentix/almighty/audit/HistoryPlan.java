@@ -1,5 +1,6 @@
 package ua.zentix.almighty.audit;
 
+import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -12,7 +13,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.IntStream;
 
 /**
  * What a rollback writes, worked out from the logger's rows before anything is touched. Each position gets one step, from
@@ -72,8 +72,8 @@ public record HistoryPlan(List<WorldHistory.BlockStep> blocks, List<WorldHistory
     }
 
     /** The block steps cut into pieces ({@link RevertPieces}), the last one first. */
-    List<List<Integer>> blockPieces() {
-        return RevertPieces.of(IntStream.range(0, blocks.size()).boxed().toList(), i -> 0, i -> blocks.get(i).pos().asLong());
+    List<IntList> blockPieces() {
+        return RevertPieces.of(blocks.size(), i -> blocks.get(i).pos().asLong());
     }
 
     private static boolean sameBlock(BlockState a, BlockState b) {

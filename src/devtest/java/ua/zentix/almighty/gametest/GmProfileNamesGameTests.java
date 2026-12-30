@@ -49,7 +49,7 @@ public final class GmProfileNamesGameTests {
     private GmProfileNamesGameTests() {}
 
     /** At least that many milliseconds (a GameTest tick waits one: {@code inRealTime}). */
-    private static final int LONG = 60_000;
+    private static final int LONG = 20_000;
 
     /** Knows every name that starts with {@code known}, answers slowly, and remembers who asked. */
     private static final class Mojang implements GameProfileRepository, AutoCloseable {
@@ -160,9 +160,13 @@ public final class GmProfileNamesGameTests {
 
     /** A call as the bridge or a script makes it: from a thread of its own. */
     private static CompletableFuture<JsonElement> offThread(GmServer gm, String method, String params) {
+        return offThread(gm, Caller.INTERNAL, method, params);
+    }
+
+    private static CompletableFuture<JsonElement> offThread(GmServer gm, Caller caller, String method, String params) {
         return CompletableFuture.supplyAsync(() -> {
             try {
-                return gm.dispatch().invoke(Caller.INTERNAL, method, params(params));
+                return gm.dispatch().invoke(caller, method, params(params));
             } catch (RpcException e) {
                 throw new CompletionException(e);
             }
@@ -231,7 +235,7 @@ public final class GmProfileNamesGameTests {
         });
     }
 
-    /** A rule's command (any on the server thread) cannot wait: it runs as a job once its name is known, or fails saying why; a known name runs at once. */
+    /** A script's line on the server thread cannot wait: it runs as a job once its name is known, or fails saying why; a known name runs at once. */
     @GameTest(template = "floor", batch = "gm_names_rule", timeoutTicks = LONG)
     public static void aRulesCommandRunsOnceItsNameIsKnown(GameTestHelper h) {
         GmServer gm = gm(h);
@@ -335,6 +339,156 @@ public final class GmProfileNamesGameTests {
             while (why instanceof CompletionException) why = why.getCause();
             check(why instanceof RpcException r && r.status() == 423, "paused: " + why);
         });
+    }
+
+    /**
+     * A rule that stops an act and puts a command in its place says what it did once the command ran, not while its name is
+     * looked up: with a name nobody has it is a stop like any other, and what the rule says after its command is not said.
+     */
+    @GameTest(template = "floor", batch = "gm_names_instead", timeoutTicks = LONG)
+    public static void aRuleSaysWhatItDidOnceItDid(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Mojang mojang = new Mojang(h, true);
+        mojang.silent = true;
+        List<String> heard = new ArrayList<>();
+        var p = GmGameTests.player(h, "names-breaker", UUID.randomUUID(), c -> {
+            String line = GmConfirmGameTests.fallbacks(c);
+            // Not the server's notice at the join.
+            if (line.contains("names-") || line.contains("let in")) heard.add(line);
+        });
+        List<String> rules = List.of("names-lets-in", "names-nobody"), names = List.of("known_h", "nobody_h");
+        Runnable end = () -> {
+            for (String r : rules) removeRule(gm, r);
+            gm.server().getPlayerList().remove(p);
+        };
+        try {
+            for (int i = 0; i < 2; i++) {
+                // The second fires once and is over by its limit while it waits.
+                gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\": \"" + Gt.BREAK_EVENT + "\", \"name\": \"" + rules.get(i) + "\", \"limit\": 1, \"then\": [{\"command\": \"whitelist add "
+                        + names.get(i) + "\"}, \"cancel\", {\"say\": [{\"to\": \"to/names-breaker\", \"text\": \"let in " + names.get(i) + "\"}]}]}")).join();
+                check(!Gt.breaks(h.getLevel(), h.absolutePos(new net.minecraft.core.BlockPos(3, 2, 3)), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), p), "stopped at once");
+            }
+            check(heard.isEmpty(), "nothing is said before it is known: " + heard);
+        } catch (RpcException | RuntimeException e) {
+            end.run();
+            mojang.close();
+            throw new GameTestAssertException(e.getMessage());
+        }
+        h.runAtTickTime(LONG - 1, end);
+        mojang.answers.countDown();
+        when(h, mojang, () -> heard.stream().filter(l -> l.contains("names-lets-in") || l.contains("names-nobody")).count() == 2, () -> {
+            end.run();
+            check(heard.stream().anyMatch(l -> l.startsWith("Instead of that, the rule names-lets-in ran")), "it ran: " + heard);
+            check(heard.stream().anyMatch(l -> l.startsWith("A rule stopped that: names-nobody")), "it did not: " + heard);
+            check(heard.stream().anyMatch(l -> l.contains("let in known_h")) && heard.stream().noneMatch(l -> l.contains("let in nobody_h")), "said after the command: " + heard);
+            check(whitelisted(h).equals(List.of("known_h")), "whitelisted: " + whitelisted(h));
+        });
+    }
+
+    private static void removeRule(GmServer gm, String name) {
+        try {
+            gm.dispatch().invoke(Caller.INTERNAL, "rule.remove", params("{\"name\": \"" + name + "\"}")).join();
+        } catch (RpcException | CompletionException e) {
+            // Its limit removed it.
+        }
+    }
+
+    /** A rule removed while its command waits for a name does not run it. */
+    @GameTest(template = "floor", batch = "gm_names_rule_removed", timeoutTicks = LONG)
+    public static void aRemovedRuleRunsNothingItWaitedFor(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Mojang mojang = new Mojang(h, true);
+        mojang.silent = true;
+        try {
+            gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\": \"tick:1\", \"every\": 72000, \"name\": \"names-removed\", \"then\": [{\"command\": \"whitelist add known_r\"}]}")).join();
+        } catch (Exception e) {
+            mojang.close();
+            throw e;
+        }
+        h.runAtTickTime(LONG - 1, () -> removeRule(gm, "names-removed"));
+        long[] letGo = {0};
+        when(h, mojang, () -> {
+            if (mojang.asked.isEmpty()) return false;
+            if (letGo[0] == 0) {
+                removeRule(gm, "names-removed");
+                letGo[0] = System.currentTimeMillis();
+                mojang.answers.countDown();
+            }
+            // The answer is there and half a second went by.
+            return ua.zentix.almighty.platform.Mc.knowsProfile(gm.server(), "known_r") && System.currentTimeMillis() - letGo[0] > 500;
+        }, () -> check(whitelisted(h).isEmpty(), "the rule is gone: " + whitelisted(h)));
+    }
+
+    /**
+     * A right taken away while a call waits for its name is gone for that call: it is decided once the name is known. Here the
+     * owner asks through an app they trust as themself, and takes that trust back.
+     */
+    @GameTest(template = "floor", batch = "gm_names_rights", timeoutTicks = LONG)
+    public static void aRightTakenAwayReachesACallThatWaits(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var before = gm.policies().current();
+        var owner = GmGameTests.player(h, "names-owner", UUID.randomUUID());
+        String policy = "preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + owner.getUUID() + "\"]\n[agents.gm]\nceiling = ";
+        var trusted = ua.zentix.almighty.policy.Policy.parse(policy + "\"owner\"\n");
+        var not = ua.zentix.almighty.policy.Policy.parse(policy + "\"guest\"\n");
+        Mojang mojang = new Mojang(h, true);
+        mojang.silent = true;
+        gm.policies().set(trusted);
+        String ticket = GmConfirmGameTests.ticket(h, gm, owner, "let my friends in");
+        var command = offThread(gm, AGENT, "command", "{\"commands\": [\"whitelist add known_i\"], \"for\": \"" + ticket + "\"}");
+        var function = offThread(gm, AGENT, "function", "{\"lines\": [\"whitelist add known_j\"], \"for\": \"" + ticket + "\"}");
+        Runnable end = () -> {
+            gm.policies().set(before);
+            gm.server().getPlayerList().remove(owner);
+        };
+        h.runAtTickTime(LONG - 1, end);
+        boolean[] taken = {false};
+        when(h, mojang, () -> {
+            if (!taken[0] && mojang.asked.size() == 2) {
+                taken[0] = true;
+                gm.policies().set(not);
+                mojang.answers.countDown();
+            }
+            return command.isDone() && function.isDone();
+        }, () -> {
+            end.run();
+            check(taken[0], "both waited: " + refusal(command) + refusal(function));
+            check(whitelisted(h).isEmpty(), "nothing ran: " + whitelisted(h));
+            for (var call : List.of(command, function)) check(refusal(call) instanceof RpcException r && r.status() == 403, "refused: " + refusal(call));
+        });
+    }
+
+    /** A stop of its scope while a call waits for its name ends it. */
+    @GameTest(template = "floor", batch = "gm_names_stop", timeoutTicks = LONG)
+    public static void aStopEndsACallThatWaits(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Mojang mojang = new Mojang(h, true);
+        mojang.silent = true;
+        // The root of the agent's scopes comes with its first call.
+        String scope = gm.scopes().current(AGENT);
+        var command = offThread(gm, AGENT, "command", "{\"commands\": [\"whitelist add known_k\"]}");
+        boolean[] stopped = {false};
+        when(h, mojang, () -> {
+            if (!stopped[0] && mojang.asked.size() == 1) {
+                stopped[0] = true;
+                try {
+                    gm.scopes().stop(scope, null, "the test", false);
+                } catch (RpcException e) {
+                    throw new IllegalStateException(e);
+                }
+                mojang.answers.countDown();
+            }
+            return command.isDone();
+        }, () -> {
+            check(refusal(command) instanceof RpcException r && r.status() == 409 || refusal(command) instanceof RpcException q && q.status() == 423, "ended: " + refusal(command));
+            check(whitelisted(h).isEmpty(), "nothing ran: " + whitelisted(h));
+        });
+    }
+
+    private static Throwable refusal(CompletableFuture<?> call) {
+        Throwable why = call.handle((v, e) -> e).join();
+        while (why instanceof CompletionException) why = why.getCause();
+        return why;
     }
 
     /** A line for somebody the server never saw is refused from what the server knows: whoever that is, nobody is asked. */

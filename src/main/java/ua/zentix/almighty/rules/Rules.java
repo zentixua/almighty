@@ -833,7 +833,7 @@ public final class Rules {
             if (due.missed() > 0) f.addProperty("missed", due.missed());
             r.fire(null, f, null);
         }
-        if (due.next() < 0 && rules.containsKey(r.id)) r.end("its time has come (" + r.spec.on() + ")");
+        if (due.next() < 0 && rules.containsKey(r.id)) r.ranOut("its time has come (" + r.spec.on() + ")");
     }
 
     // ---- loading and saving ------------------------------------------------------------------------------------

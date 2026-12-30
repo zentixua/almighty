@@ -12,10 +12,12 @@ import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.bridge.Waits;
 import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandWalk;
 import ua.zentix.almighty.policy.Confirmations;
+import ua.zentix.almighty.scope.Scopes;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
 
@@ -25,6 +27,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
@@ -36,8 +39,9 @@ import java.util.function.Supplier;
  * parse by the argument's type; those the cache does not hold are asked for off the thread through the same cache, whose
  * answer (an offline-mode server's own profile too) the command then finds there.
  *
- * <p>A call waits for its names, then runs as ever ({@link #known}). A line of a rule or a {@code gm.sync} block has no call
- * that could wait: it runs as a job once they are known ({@link #later}). A name nobody has is not kept by
+ * <p>Whoever begins the work waits before it decides anything: a call ({@link #known}), a rule's fire ({@link #waits}). A line
+ * of a script on the server thread (a rule's, a {@code gm.sync} block) is in the middle of its work and cannot: it runs as a
+ * job once they are known ({@link #later}). A name nobody has is not kept by
  * the cache, so vanilla would ask again: the command does not run, and the answer says so.
  */
 public final class ProfileNames {
@@ -69,34 +73,33 @@ public final class ProfileNames {
         return out;
     }
 
-    /** Thrown on the server thread before a call did anything: these names first. */
-    private static final class Unknown extends RuntimeException {
-        final transient Set<String> names;
-
-        Unknown(Set<String> names) {
-            super(null, null, false, false);
-            this.names = names;
-        }
+    /** Done once every player name in {@code lines} is known, failed as {@link #lookUp} says; null: they all are. Server thread. */
+    public static CompletableFuture<?> waits(MinecraftServer server, List<String> lines) {
+        Set<String> names = unknown(server, lines);
+        return names.isEmpty() ? null : lookUp(server, names);
     }
 
     /**
-     * {@code run} on the server thread, once every player name in {@code lines} is known; in the same server task when they
-     * are. Else it goes on later as the same call (caller, change, the approval it runs by), unless it was paused meanwhile;
-     * a stop {@code onMain} sees itself.
+     * A call's work on the server thread, once every player name in {@code lines} is known: in the same server task when they
+     * are, else the whole call starts over then ({@link Waits}) as it was begun: on such a thread, as its caller, in its change
+     * and scope, by the approval it runs by. What it decides, it decides in {@code run} or before it.
      */
     public static <T> CompletableFuture<T> known(GmServer gm, List<String> lines, GmServer.MainCall<T> run) {
+        MinecraftServer server = gm.server();
+        Executor thread = server.isSameThread() ? server : Mc.ioPool();
         Caller caller = Dispatch.current();
         Journal.Change change = Journal.current();
         Confirmations.Pending approved = Confirmations.running();
+        String scope = Scopes.within();
         return gm.onMain(() -> {
-            Set<String> names = unknown(gm.server(), lines);
-            if (!names.isEmpty()) throw new Unknown(names);
-            return run.run();
-        }).exceptionallyCompose(e -> !(cause(e) instanceof Unknown u) ? CompletableFuture.failedFuture(e)
-                : lookUp(gm.server(), u.names).thenCompose(v -> Dispatch.as(caller, () -> Journal.with(change, () -> gm.onMain(() -> {
-                    gm.refusePaused(caller);
-                    return Confirmations.within(approved, run::run);
-                })))));
+            CompletableFuture<?> names = waits(server, lines);
+            if (names == null) return run.run();
+            throw new Waits(names, again -> thread.execute(() -> Dispatch.as(caller, () -> Journal.with(change,
+                    () -> Confirmations.within(approved, () -> Scopes.within(scope, () -> {
+                        again.run();
+                        return null;
+                    }))))));
+        });
     }
 
     /**
@@ -129,14 +132,17 @@ public final class ProfileNames {
         return e instanceof CompletionException && e.getCause() != null ? e.getCause() : e;
     }
 
-    /** The result of a line that waits for {@code names}: {@code run}, its own way to run, is called by a job once they are known. */
-    static JsonObject later(GmServer gm, String command, Set<String> names, Supplier<JsonElement> run) {
+    /**
+     * The result of a line that waits for {@code names}: {@code run}, its own way to run, is called by a job once they are
+     * known, unless {@code rests} (null: nothing) then says why its script may do no more.
+     */
+    static JsonObject later(GmServer gm, String command, Set<String> names, Supplier<String> rests, Supplier<JsonElement> run) {
         try {
             gm.jobs().admit();
         } catch (RpcException e) {
             throw new IllegalArgumentException(e.getMessage());
         }
-        Job job = gm.jobs().submit(new NamesJob(command, lookUp(gm.server(), names), run));
+        Job job = gm.jobs().submit(new NamesJob(command, lookUp(gm.server(), names), rests, run));
         JsonObject out = new JsonObject();
         out.addProperty("command", command);
         out.addProperty("ok", true);
@@ -151,13 +157,15 @@ public final class ProfileNames {
     private static final class NamesJob extends Job {
         private final String command;
         private final CompletableFuture<Void> names;
+        private final Supplier<String> rests;
         private final Supplier<JsonElement> run;
         private JsonElement result;
 
-        NamesJob(String command, CompletableFuture<Void> names, Supplier<JsonElement> run) {
+        NamesJob(String command, CompletableFuture<Void> names, Supplier<String> rests, Supplier<JsonElement> run) {
             super("command");
             this.command = command;
             this.names = names;
+            this.rests = rests;
             this.run = run;
         }
 
@@ -173,6 +181,11 @@ public final class ProfileNames {
                 names.join();
             } catch (CompletionException e) {
                 fail(String.valueOf(cause(e).getMessage()));
+                return;
+            }
+            String why = rests == null ? null : rests.get();
+            if (why != null) {
+                fail("Not run: " + why);
                 return;
             }
             running();

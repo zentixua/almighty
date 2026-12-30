@@ -49,7 +49,9 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Searches off the tick: GameTest `GmSearchGameTests` (a call's searches leave its tick and find what vanilla's do, the job
   and its cancel, where they are refused, a server thread that loads chunks meanwhile, a budget another job takes whole).
 - Player names off the tick: GameTest `GmProfileNamesGameTests` (vanilla's own name cache over a stand-in for Mojang that says on
-  which thread it was asked: a call, a function, a rule, an offline-mode server, a name nobody has, a line to a stranger).
+  which thread it was asked: a call, a function, a rule and what it says, an offline-mode server, a name nobody has, a line to a stranger; an
+  approval, a pause, a stop, a right taken away and a removed rule while the name is looked up); `DispatchTest` (a call
+  that waits starts over, once).
 - Unit tests (`src/test`): loopback HTTP bridge (per-agent callers, origin rule, lockout, long polls do not starve
   calls, full pool → 503), agents (add, revoke, remove, reload), failed-auth backoff, token, feed, PNG (read by a
   standard decoder), build plan, macro parameters, event list, notes (`NotesTest`: real packs, datapack override,

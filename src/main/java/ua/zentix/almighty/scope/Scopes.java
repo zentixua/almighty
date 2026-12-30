@@ -108,13 +108,19 @@ public final class Scopes {
     /** Run {@code work} acting in {@code scope} (a chat button's click acts in the scope that minted the button). */
     public static <T, E extends Exception> T within(String scope, Dispatch.ThrowingSupplier<T, E> work) throws E {
         String previous = ACTING.get();
-        ACTING.set(scope);
+        if (scope == null) ACTING.remove();
+        else ACTING.set(scope);
         try {
             return work.get();
         } finally {
             if (previous == null) ACTING.remove();
             else ACTING.set(previous);
         }
+    }
+
+    /** The scope {@link #within(String, Dispatch.ThrowingSupplier)} set on this thread, or null: for work that goes on on another. */
+    public static String within() {
+        return ACTING.get();
     }
 
     /** The principal's current scope (its root until it opens or uses another); the root is made on first use. */

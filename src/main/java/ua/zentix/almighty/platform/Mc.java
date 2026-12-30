@@ -153,10 +153,10 @@ public final class Mc {
 
     /**
      * The profile (name and UUID, no properties) of the player the profile cache holds under this name, however long ago
-     * they came; null if not there. Vanilla's own cache is only read, never asked to look further, so any thread may call it.
+     * they came; null if not there, or if the server keeps no such cache (GameTest). It is only read, never asked to look
+     * further, so any thread may call it.
      */
     public static GameProfile cachedProfile(MinecraftServer server, String name) {
-        if (profileCache(server) == null) return askProfile(server, name);
         var entry = profileEntry(server, name);
         if (entry == null) return null;
         //? if >=26.1 {
@@ -179,7 +179,8 @@ public final class Mc {
     }
 
     private static ua.zentix.almighty.mixin.ProfileEntryAccess profileEntry(MinecraftServer server, String name) {
-        return (ua.zentix.almighty.mixin.ProfileEntryAccess) ((ua.zentix.almighty.mixin.ProfilesAccess) profileCache(server))
+        var cache = profileCache(server);
+        return cache == null ? null : (ua.zentix.almighty.mixin.ProfileEntryAccess) ((ua.zentix.almighty.mixin.ProfilesAccess) cache)
                 .almighty$byName().get(name.toLowerCase(java.util.Locale.ROOT));
     }
 

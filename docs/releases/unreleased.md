@@ -52,7 +52,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   world shows as an empty text or not at all ([Limits](../features/chat.md#limits)).
 - When the game master whitelists, ops, bans or pardons a player the server does not know yet, the server no longer
   stands still while Mojang is asked who that is (16 seconds when Mojang does not answer). A name nobody has is said
-  before anything of the call runs. A line to a stranger, `/almighty role` and `/almighty owner` no longer ask Mojang
+  before anything of the call runs, a rule says what it did only once it did it, and a pause, a stop or a right taken away
+  meanwhile counts. A line to a stranger, `/almighty role` and `/almighty owner` no longer ask Mojang
   at all: they take players who have joined, as their messages say.
 - An undo says exactly what it did. Undoing a whole game or task (and `/almighty undo since`) counts everything that stayed
   because it changed since, such as a sword someone has used, and names what it could not reach or never recorded; until

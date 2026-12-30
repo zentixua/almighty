@@ -40,6 +40,17 @@ public interface Guard {
      */
     boolean command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) throws RpcException;
 
+    /**
+     * What a fire has to know before its {@code commands} are decided (the players they name, {@code act/ProfileNames}): done
+     * once it does, failed when it cannot be known or the creator's scope was stopped meanwhile; null: nothing. The default: nothing.
+     */
+    default java.util.concurrent.CompletableFuture<?> waits(Declarative.Creator c, java.util.List<String> commands) {
+        return null;
+    }
+
+    /** A claimed line that waited with its rule's commands found nobody after all: its person hears why. The default tells nobody. */
+    default void untaken(Rules.Line line, String nobody, String error) {}
+
     /** The mind a line of {@code person}, now called {@code name}, goes to when its rule delivers to {@code mind}. */
     default String taker(String mind, java.util.UUID person, String name) {
         return mind;

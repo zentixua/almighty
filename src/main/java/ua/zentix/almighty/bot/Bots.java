@@ -303,7 +303,7 @@ public final class Bots {
         }
         for (String n : server.getPlayerList().getWhiteListNames()) if (n.equalsIgnoreCase(name)) return true;
         for (String n : server.getPlayerList().getOpNames()) if (n.equalsIgnoreCase(name)) return true;
-        GameProfile cached = ProfileCache.byName(Mc.profileCache(server), name);
+        GameProfile cached = Mc.cachedProfile(server, name);
         return cached != null && !Mc.id(cached).equals(uuid(name));
     }
 
@@ -966,11 +966,6 @@ public final class Bots {
         gm.bots().unlabel(player.getScoreboardName());
     }
 
-    /** A player's name and UUID from the server's profile cache by name, or null; never asks Mojang. Any thread. */
-    public static GameProfile cachedProfile(net.minecraft.server.MinecraftServer server, String name) {
-        return ProfileCache.byName(Mc.profileCache(server), name);
-    }
-
     /**
      * Server profile cache ({@code usercache.json}): player login writes "name to UUID", and commands by name
      * ({@code /op}, {@code /whitelist add}, {@code /ban}) read the UUID there. A bot removes its entry afterward,
@@ -980,7 +975,7 @@ public final class Bots {
     static final class ProfileCache {
         /** Set last, once the others are: read from any thread. */
         private static volatile Field byNameField;
-        private static Field byUuidField, profileField;
+        private static Field byUuidField;
         private static volatile boolean broken;
 
         record Snapshot(GameProfileCache cache, String name, UUID uuid, Object byName, Object byUuid) {
@@ -1006,15 +1001,9 @@ public final class Bots {
             if (byNameField != null) return true;
             try {
                 byUuidField = ua.zentix.almighty.platform.Reflect.field(GameProfileCache.class, "profilesByUUID");
-                Class<?> info = Class.forName(GameProfileCache.class.getName() + "$GameProfileInfo");
-                //? if >=26.1 {
-                /*profileField = ua.zentix.almighty.platform.Reflect.field(info, "nameAndId");
-                *///?} else {
-                profileField = ua.zentix.almighty.platform.Reflect.field(info, "profile");
-                //?}
                 byNameField = ua.zentix.almighty.platform.Reflect.field(GameProfileCache.class, "profilesByName");
                 return true;
-            } catch (ReflectiveOperationException | RuntimeException e) {
+            } catch (RuntimeException e) {
                 broken = true;
                 byNameField = null;
                 LOG.warn("Profile cache unavailable: bots will stay in usercache.json", e);
@@ -1032,24 +1021,6 @@ public final class Bots {
                 return new Snapshot(cache, key, uuid, n, u);
             } catch (ReflectiveOperationException e) {
                 return new Snapshot(null, name, uuid, null, null);
-            }
-        }
-
-        /** Profile by name from cache, without a Mojang request (unlike some {@code GameProfileCache.get(name)} calls). */
-        @SuppressWarnings("unchecked")
-        static GameProfile byName(GameProfileCache cache, String name) {
-            if (cache == null || !ready()) return null;
-            try {
-                Object info = ((Map<String, Object>) byNameField.get(cache)).get(name.toLowerCase(Locale.ROOT));
-                //? if >=26.1 {
-                /*if (info == null) return null;
-                var known = (net.minecraft.server.players.NameAndId) profileField.get(info);
-                return new GameProfile(known.id(), known.name());
-                *///?} else {
-                return info == null ? null : (GameProfile) profileField.get(info);
-                //?}
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                return null;
             }
         }
     }

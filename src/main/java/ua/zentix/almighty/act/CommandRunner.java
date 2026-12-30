@@ -159,7 +159,7 @@ public final class CommandRunner {
         }
         ServerLevel level = Dims.level(server, args);
         // The caller records each line's global setting (Consistency.runRecorded): not marked here.
-        return run(server, level, origin(level, args), null, commands, false, as, true, true, searches);
+        return run(server, level, origin(level, args), null, commands, false, as, true, true, searches, null);
     }
 
     /**
@@ -168,7 +168,13 @@ public final class CommandRunner {
      * {@code quiet} logs at DEBUG instead of INFO: a rule may call a command every tick.
      */
     public static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet) {
-        return run(server, level, pos, as, commands, quiet, As.GM, false, true, null);
+        return run(server, level, pos, as, commands, quiet, null);
+    }
+
+    /** As above for a script: {@code rests} says, before a line that had to wait ({@link ProfileNames#later}) runs, why the script may do no more. */
+    public static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet,
+                                java.util.function.Supplier<String> rests) {
+        return run(server, level, pos, as, commands, quiet, As.GM, false, true, null, rests);
     }
 
     /** The lowest permission level above {@code at} at which the command parses completely; 0 if none does (a real typo). */
@@ -256,7 +262,7 @@ public final class CommandRunner {
      * is not recorded, so that change's undo is partial (G51: never a receipt claiming a full undo).
      */
     private static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet, As who,
-                                 boolean laneRecords, boolean records, Searches.Call searches) {
+                                 boolean laneRecords, boolean records, Searches.Call searches, java.util.function.Supplier<String> rests) {
         JsonArray results = new JsonArray();
         for (String command : commands) {
             // E6.1: a stop line of its own runs through the restart wrapper: countdown, vanilla stop, the supervisor's exit
@@ -335,12 +341,12 @@ public final class CommandRunner {
             CommandSourceStack from = source.withCallback(capture.callback());
             // Parsed once: the journal's recorder reads this parse before it runs (where it writes, whom it gives to).
             var parsed = ua.zentix.almighty.platform.CommandTree.of(server).parse(text, from);
-            // A player name the server would have to ask Mojang for: a call has it by now (ProfileNames.known), a rule or gm.sync may not.
+            // A player name the server would have to ask Mojang for: a call or a rule's command has it by now, a script on the server thread may not.
             java.util.Set<String> names = ProfileNames.unknown(server, parsed);
             if (!names.isEmpty() && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
                 LOG.info("GM: /{} (looking up {} first)", text, names);
-                results.add(ProfileNames.later(gm, command, names,
-                        () -> run(server, level, pos, as, List.of(command), quiet, who, false, records, null).get(0)));
+                results.add(ProfileNames.later(gm, command, names, rests,
+                        () -> run(server, level, pos, as, List.of(command), quiet, who, false, records, null, rests).get(0)));
                 continue;
             }
             if (quiet) LOG.debug("GM: /{}", text);
@@ -455,7 +461,7 @@ public final class CommandRunner {
 
     /** Commands as {@code who} at a place (declarative rules: as the rule's creator), logged at DEBUG. */
     public static JsonArray runAs(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands, As who) {
-        return run(server, level, pos, null, commands, true, who, false, true, null);
+        return run(server, level, pos, null, commands, true, who, false, true, null, null);
     }
 
     /**
@@ -463,7 +469,7 @@ public final class CommandRunner {
      * recorded (the undo's own record of a setting is the lane's).
      */
     public static JsonArray runInternal(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands) {
-        return run(server, level, pos, null, commands, true, As.GM, true, false, null);
+        return run(server, level, pos, null, commands, true, As.GM, true, false, null, null);
     }
 
     /** The source {@link #runAs} uses (zone checks before running). */

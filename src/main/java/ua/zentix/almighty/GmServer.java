@@ -316,7 +316,9 @@ public final class GmServer {
                 },
                 (caller, method, params) -> {
                     // Cancelling, releasing and removing only reduce effects: allowed, so a paused agent can clean up.
-                    if (!Api.readOnly(method, params) && !PAUSE_ALLOWS.contains(method)) refusePaused(caller);
+                    if (!Api.readOnly(method, params) && !PAUSE_ALLOWS.contains(method) && pause.paused(caller.name())) {
+                        throw new RpcException(423, "paused", "Paused by the owner (/almighty resume): only reading is allowed");
+                    }
                 },
                 (caller, method, params) -> {
                     // A stopped scope's fence (scope stop, /gm stop): nothing more with effects acts there until it lifts.
@@ -557,7 +559,7 @@ public final class GmServer {
                     public java.util.UUID person(String name) {
                         com.mojang.authlib.GameProfile p = joined(name, null);
                         // A bot of the game master's that joined under the name is nobody's name.
-                        if (p == null || Mc.id(p).equals(ua.zentix.almighty.bot.Bots.uuid(Mc.name(p)))) p = ua.zentix.almighty.bot.Bots.cachedProfile(server, name);
+                        if (p == null || Mc.id(p).equals(ua.zentix.almighty.bot.Bots.uuid(Mc.name(p)))) p = Mc.cachedProfile(server, name);
                         return p == null ? null : Mc.id(p);
                     }
                 });
@@ -745,13 +747,18 @@ public final class GmServer {
         ua.zentix.almighty.rules.Rules.Taken taken = event == null ? new ua.zentix.almighty.rules.Rules.Taken(null, null, null, "error", "the line is gone")
                 : rules.take("player/" + name, event, line);
         if (taken.rule() == null) {
-            status.end(player.getUUID(), true);
-            inbox.noticeAlways(player, "almighty.gm.nobody." + taken.nobody());
-            LOG.info("Almighty: nobody took {}'s line ({}{})", name, taken.nobody(), taken.error() != null ? ": " + taken.error() : "");
+            untaken(player, taken.nobody(), taken.error());
         } else if (taken.delivery() == null) {
             status.end(player.getUUID(), true);
         }
         return taken;
+    }
+
+    /** Tells a person that nobody took their line, and why ({@link ua.zentix.almighty.rules.Rules.Taken#nobody}). */
+    public void untaken(net.minecraft.server.level.ServerPlayer player, String nobody, String error) {
+        status.end(player.getUUID(), true);
+        inbox.noticeAlways(player, "almighty.gm.nobody." + nobody);
+        LOG.info("Almighty: nobody took {}'s line ({}{})", Mc.name(player.getGameProfile()), nobody, error != null ? ": " + error : "");
     }
 
     /** The key of the line counting kept lines left out at a join ({@code args}: how many). */
@@ -1819,11 +1826,6 @@ public final class GmServer {
             ticks.queue(run, () -> stopped);
         }
         return out;
-    }
-
-    /** 423 while the owner's pause holds {@code caller}'s agent: before a call with effects, and again once one waited to begin. */
-    public void refusePaused(ua.zentix.almighty.bridge.Caller caller) throws RpcException {
-        if (pause.paused(caller.name())) throw new RpcException(423, "paused", "Paused by the owner (/almighty resume): only reading is allowed");
     }
 
     /**

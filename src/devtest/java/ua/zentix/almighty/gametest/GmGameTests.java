@@ -859,7 +859,7 @@ public final class GmGameTests {
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
         gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\""));
         // A GM command as the player is not theirs and stays out of the feed; one typed by the player enters it.
-        new ScriptApi(h.getLevel().getServer(), true, data -> {}).commandAs(player, "list");
+        new ScriptApi(h.getLevel().getServer(), true, data -> {}, () -> null).commandAs(player, "list");
         h.getLevel().getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack(), "list");
         // Private GM channel: its own event, not a command. Keep Unicode text to check delivery.
         h.getLevel().getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack(), "gm привет, ведущий");

@@ -237,7 +237,7 @@ public final class ScriptCalls {
         }
         job.ready();
         job.called();
-        ScriptApi api = new ScriptApi(gm.server(), false, emit);
+        ScriptApi api = new ScriptApi(gm.server(), false, emit, () -> owner.getAsBoolean() ? null : "gm.sync is the owner's, and this script no longer is");
         try {
             return ScriptWorkers.idle(gm.onMain(() -> {
                 // What its own code edits is not recorded (its commands are, each at the command): the change is partial.

@@ -432,17 +432,39 @@ public final class Dispatch {
         }
     }
 
+    private void check(Caller caller, String name, JsonObject params) throws RpcException {
+        for (Check c : checks) c.check(caller, name, params);
+    }
+
+    /** The checked method; one that first has to know something ({@link Waits}) starts over once it does, its checks included. */
+    private CompletableFuture<JsonElement> call(Method method, Caller caller, String name, JsonObject params) throws RpcException {
+        return method.call(new Args(params, caller)).exceptionallyCompose(e -> !(cause(e) instanceof Waits w) ? CompletableFuture.failedFuture(e)
+                : w.until().thenComposeAsync(v -> {
+                    try {
+                        check(caller, name, params);
+                        return method.call(new Args(params, caller));
+                    } catch (RpcException | RuntimeException refused) {
+                        return CompletableFuture.failedFuture(refused);
+                    }
+                }, w.on()).exceptionallyCompose(again -> CompletableFuture.failedFuture(
+                        cause(again) instanceof Waits still ? RpcException.unavailable(still.getMessage()) : again)));
+    }
+
+    private static Throwable cause(Throwable e) {
+        return e instanceof java.util.concurrent.CompletionException && e.getCause() != null ? e.getCause() : e;
+    }
+
     private CompletableFuture<JsonElement> run(Caller caller, String name, JsonObject params, String key) throws RpcException {
         Method method = methods.get(name);
         if (method == null) {
             throw RpcException.notFound("No method " + name + "; methods: " + String.join(", ", new TreeSet<>(methods.keySet())));
         }
         JsonObject p = params == null ? new JsonObject() : params;
-        for (Check c : checks) c.check(caller, name, p);
+        check(caller, name, p);
         if (key != null && (key.isEmpty() || key.length() > MAX_KEY_LENGTH)) {
             throw RpcException.badRequest("key: 1 to " + MAX_KEY_LENGTH + " characters");
         }
-        if (key == null || readOnly.test(name, p)) return method.call(new Args(p, caller));
+        if (key == null || readOnly.test(name, p)) return call(method, caller, name, p);
         String slot = caller.principal() + "\u0000" + key;
         // A digest, not the call itself (stability audit M1): 1024 remembered 16 MB builds would fill the heap.
         // The agent's summary is words about the call, not the call: a retry may word it differently.
@@ -477,7 +499,7 @@ public final class Dispatch {
             keys.put(slot, new Remembered(call, mine, now + KEY_TTL_MS));
         }
         try {
-            method.call(new Args(p, caller)).whenComplete((v, e) -> {
+            call(method, caller, name, p).whenComplete((v, e) -> {
                 if (e != null) {
                     synchronized (keys) {
                         keys.remove(slot);

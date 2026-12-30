@@ -303,6 +303,23 @@ public final class RuleActions implements Guard {
     }
 
     @Override
+    public java.util.concurrent.CompletableFuture<?> waits(Declarative.Creator c, java.util.List<String> commands) {
+        var names = ua.zentix.almighty.act.ProfileNames.waits(gm.server(), commands);
+        if (names == null) return null;
+        long since = gm.scopes().seq();
+        return names.thenCompose(v -> gm.onMain(() -> {
+            if (gm.scopes().stoppedSince(c.scope(), since)) throw ua.zentix.almighty.scope.Scopes.refusal(c.scope());
+            return null;
+        }));
+    }
+
+    @Override
+    public void untaken(Rules.Line line, String nobody, String error) {
+        var player = gm.server().getPlayerList().getPlayer(line.person());
+        if (player != null) gm.untaken(player, nobody == null ? "error" : nobody, error);
+    }
+
+    @Override
     public boolean command(Declarative.Creator c, Object e, JsonObject fields, String command, String rule) throws RpcException {
         Object[] at = place(e);
         if (at == null && e != null) {

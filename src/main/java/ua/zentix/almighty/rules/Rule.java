@@ -11,11 +11,15 @@ import ua.zentix.almighty.script.Json;
 import ua.zentix.almighty.script.ScriptApi;
 import ua.zentix.almighty.script.Scripts;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 /**
  * One live rule of {@link Rules}: its subscription (a loader event), counters, budget and state. A fire checks, in
@@ -57,7 +61,7 @@ final class Rule {
         this.rules = rules;
         this.id = id;
         this.spec = spec;
-        this.api = new ScriptApi(rules.server, true, this::emit);
+        this.api = new ScriptApi(rules.server, true, this::emit, this::rests);
     }
 
     void listen() {
@@ -91,13 +95,7 @@ final class Rule {
     Fired fire(Object event, JsonObject fields, Rules.Line line) {
         if (off != null || running) return Fired.SKIPPED;
         Declarative.Creator creator = spec.creator();
-        // Pause of all (hard rule 2, E0.8): scripts stop, and so does every rule an agent made, an owner-floor agent's
-        // too; only the console's, internal and the owner's file rules (no agent) keep running.
-        if (rules.paused.getAsBoolean() && (spec.scripts() || creator.agent() != null)) return Fired.SKIPPED;
-        // One agent paused: its rules stop too (the console's and internal rules have no agent).
-        if (creator.agent() != null && rules.agentPaused.test(creator.agent())) return Fired.SKIPPED;
-        // Its scope paused (scope pause): skipped until resume.
-        if (rules.scopePaused.test(creator.scope())) return Fired.SKIPPED;
+        if (paused()) return Fired.SKIPPED;
         if (!rules.server.isSameThread()) {
             if (!wrongThread) {
                 wrongThread = true;
@@ -120,24 +118,7 @@ final class Rule {
         long start = System.nanoTime();
         // Bound to its creator (plan 4.12): the creator's rights, asked again at most once a second.
         if (!ownerMade()) {
-            // Lost rights hold the rule (06.12 P1): it waits, told once, and goes on when they come back or someone
-            // adopts it; a refusal of what it ran (sticky) waits for a change of the policy or roles first.
-            String lost = creatorLacks(tick);
-            if (lost != null) {
-                if (creator.player() != null && !ua.zentix.almighty.policy.Nodes.known(creator.player())) {
-                    // Away, and the permission plugin has not answered for them yet (#693): nothing is lost, ask again.
-                    ownerChecked = false;
-                    return Fired.SKIPPED;
-                }
-                hold(creator.describe() + " may no longer have this rule: " + lost, false);
-                return Fired.SKIPPED;
-            }
-            if (heldFor != null) {
-                if (heldSticky && heldChanges == ua.zentix.almighty.policy.Policies.CHANGES.get()) return Fired.SKIPPED;
-                // A refusal's hold is tried again after a change and released only once the rule runs: a change that
-                // did not help holds it again without telling anyone a second time.
-                if (!heldSticky) unhold();
-            }
+            if (!mayStill(tick)) return Fired.SKIPPED;
             // A stream event only as the creator could read it with events (C3's reader).
             if (event == null && fields != null && fields.has("stream") && !rules.guard.reads(creator, fields, spec.claim())) return Fired.SKIPPED;
         }
@@ -158,28 +139,124 @@ final class Rule {
             }
         }
         lastRun = tick;
+        JsonObject args = f != null ? f : event != null && spec.decl().needsFields() ? Json.fields(event) : f;
+        CompletableFuture<?> waits = waits(args);
+        boolean ok = run(event, args, line, tick, waits == null ? Part.ALL : Part.CANCELS, start);
+        warm = true;
+        fired++;
+        // The act is stopped within its event; everything else, and what the rule says of it, once the commands' names are known.
+        if (waits != null && ok) waits.whenCompleteAsync((v, e) -> goOn(event, args, line, e), rules.server);
+        // A line handed on is taken, even when a later action failed (reported as the rule's error): the next claimer
+        // must not get it too (exactly one taker).
+        if (ok && waits == null && heldFor != null) unhold();
+        Fired out = new Fired(true, ok || delivery != null, delivery, deliveredTo, ok ? null : nobody, ok ? null : failure);
+        if (off != null) return out;
+        if (!overBudget() && spec.limit() > 0 && fired >= spec.limit()) ranOut("limit = " + spec.limit() + " reached");
+        return out;
+    }
+
+    /** Which of its actions a fire runs now: all, or, while it waits for names, first its cancels and then the rest. */
+    private enum Part { ALL, CANCELS, REST }
+
+    /** What this fire has to know before its commands are decided ({@link Guard#waits}); null: nothing. */
+    private CompletableFuture<?> waits(JsonObject fields) {
+        if (!spec.decl().commands()) return null;
+        List<String> commands = new ArrayList<>();
+        try {
+            for (Declarative.Action a : spec.decl().actions("command")) commands.add(Declarative.fill(a.text(), fields, true));
+        } catch (Declarative.Unsafe | RuntimeException e) {
+            // Its action says so when it runs.
+            return null;
+        }
+        return rules.guard.waits(spec.creator(), commands);
+    }
+
+    /** {@code part} of the fire's actions, recorded into the rule's journal change and timed from {@code start}. */
+    private boolean run(Object event, JsonObject args, Rules.Line line, long tick, Part part, long start) {
         running = true;
         delivery = deliveredTo = nobody = failure = null;
-        boolean ok = false;
         try {
-            JsonObject args = f != null ? f : event != null && spec.decl().needsFields() ? Json.fields(event) : f;
             // Every fire records into the rule's journal change (E3.5): a script's writes are undoable too.
-            ok = rules.guard.recorded(creator, label(), () -> act(event, args, line, tick));
+            return rules.guard.recorded(spec.creator(), label(), () -> act(event, args, line, tick, part));
         } finally {
             running = false;
             long used = System.nanoTime() - start;
             if (warm) timeNanos += used;
-            if (creator.scope() != null) rules.spent.accept(creator.scope(), used);
-            warm = true;
-            fired++;
+            if (spec.creator().scope() != null) rules.spent.accept(spec.creator().scope(), used);
         }
-        // A line handed on is taken, even when a later action failed (reported as the rule's error): the next claimer
-        // must not get it too (exactly one taker).
-        if (ok && heldFor != null) unhold();
-        Fired out = new Fired(true, ok || delivery != null, delivery, deliveredTo, ok ? null : nobody, ok ? null : failure);
-        if (off != null) return out;
-        if (!overBudget() && spec.limit() > 0 && fired >= spec.limit()) end("limit = " + spec.limit() + " reached");
-        return out;
+    }
+
+    /**
+     * A fire that waited goes on (server thread): the rest of its actions, decided now, unless the rule may no longer act or
+     * what it waited for failed ({@code e}). Then the act it stopped is only stopped, and a line it took found nobody.
+     */
+    private void goOn(Object event, JsonObject args, Rules.Line line, Throwable e) {
+        long start = System.nanoTime(), tick = rules.server.getTickCount();
+        String rests = rests();
+        boolean ok = false;
+        if (rests == null && e == null) {
+            ok = run(event, args, line, tick, Part.REST, start);
+            if (ok && heldFor != null) unhold();
+        } else {
+            delivery = nobody = null;
+            failure = rests != null ? rests : (e instanceof CompletionException && e.getCause() != null ? e.getCause() : e).getMessage();
+            if (spec.decl().cancels()) rules.guard.canceled(spec.creator(), event, label(), false);
+            if (rests == null) error(failure, 0, false, tick);
+        }
+        if (line != null && !ok && delivery == null) rules.guard.untaken(line, nobody, failure);
+        if (off == null && rules.has(id)) overBudget();
+    }
+
+    /** Whether a pause holds the rule now. */
+    private boolean paused() {
+        Declarative.Creator creator = spec.creator();
+        // Pause of all (hard rule 2, E0.8): scripts stop, and so does every rule an agent made, an owner-floor agent's
+        // too; only the console's, internal and the owner's file rules (no agent) keep running.
+        if (rules.paused.getAsBoolean() && (spec.scripts() || creator.agent() != null)) return true;
+        // One agent paused: its rules stop too (the console's and internal rules have no agent).
+        if (creator.agent() != null && rules.agentPaused.test(creator.agent())) return true;
+        // Its scope paused (scope pause): skipped until resume.
+        return rules.scopePaused.test(creator.scope());
+    }
+
+    /** Whether the creator (not the owner) still has the rights for this rule; the rule is held while they do not. */
+    private boolean mayStill(long tick) {
+        Declarative.Creator creator = spec.creator();
+        // Lost rights hold the rule (06.12 P1): it waits, told once, and goes on when they come back or someone
+        // adopts it; a refusal of what it ran (sticky) waits for a change of the policy or roles first.
+        String lost = creatorLacks(tick);
+        if (lost != null) {
+            if (creator.player() != null && !ua.zentix.almighty.policy.Nodes.known(creator.player())) {
+                // Away, and the permission plugin has not answered for them yet (#693): nothing is lost, ask again.
+                ownerChecked = false;
+                return false;
+            }
+            hold(creator.describe() + " may no longer have this rule: " + lost, false);
+            return false;
+        }
+        if (heldFor != null) {
+            if (heldSticky && heldChanges == ua.zentix.almighty.policy.Policies.CHANGES.get()) return false;
+            // A refusal's hold is tried again after a change and released only once the rule runs: a change that
+            // did not help holds it again without telling anyone a second time.
+            if (!heldSticky) unhold();
+        }
+        return true;
+    }
+
+    /** Set when the rule ended by itself after a fire (its limit, its time): what that fire waits for still runs. */
+    private boolean ranOut;
+
+    void ranOut(String reason) {
+        ranOut = true;
+        end(reason);
+    }
+
+    /** Why a fire that waited may do no more: what kept the rule from firing now would, but its own end; null when it may go on. */
+    private String rests() {
+        if (off != null) return "the rule was turned off: " + off;
+        if (!ranOut && !rules.has(id)) return "the rule was removed";
+        if (paused()) return "the rule is paused";
+        return ownerMade() || mayStill(rules.server.getTickCount()) ? null : "its creator may no longer have this rule";
     }
 
     /**
@@ -294,13 +371,14 @@ final class Rule {
     }
 
     /** Declarative actions, in order; a refused or failed action is a rule error (10 in a row turn it off). True: all ran. */
-    private boolean act(Object event, JsonObject fields, Rules.Line line, long tick) {
+    private boolean act(Object event, JsonObject fields, Rules.Line line, long tick, Part part) {
         Declarative.Creator c = spec.creator();
         Guard guard = rules.guard;
         Declarative.Action current = null;
-        boolean canceled = false, instead = false;
+        boolean canceled = part == Part.REST && spec.decl().cancels(), instead = false;
         try {
             for (Declarative.Action a : spec.decl().then()) {
+                if (part != Part.ALL && a.kind().equals("cancel") != (part == Part.CANCELS)) continue;
                 current = a;
                 switch (a.kind()) {
                     case "cancel" -> {
@@ -337,7 +415,7 @@ final class Rule {
                 }
                 if (off != null) return false;
             }
-            errorsInRow = 0;
+            if (part != Part.CANCELS) errorsInRow = 0;
             return true;
         } catch (RpcException e) {
             failure = e.getMessage();
@@ -358,7 +436,7 @@ final class Rule {
             error(e.getMessage(), 0, false, tick);
         } finally {
             // Told once its actions ended: whether something came in place of what it stopped.
-            if (canceled) guard.canceled(c, event, label(), instead);
+            if (canceled && part != Part.CANCELS) guard.canceled(c, event, label(), instead);
         }
         return false;
     }

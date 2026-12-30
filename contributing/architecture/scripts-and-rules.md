@@ -201,7 +201,7 @@ cached per rule for a second or until the policy or a role changes (`Policies.CH
 (`Forgery.text`: no `[Almighty]`, no game master's name as a speaker; #593, `GmRuleGameTests.aRuleSayMayNotSpeakAsAGameMaster`); a say is a
 reply only as a chat line to the creator themself. A cancel tells the player it stopped which rule and whose, at most once a minute per rule (G22,
 `almighty.rule.canceled`, or `almighty.rule.instead` when a command or script of the rule ran in its place, told once its
-actions ended; `GameEvents.player`, `GmRuleGameTests.aRuleThatActsInsteadSaysSo`), and `/almighty whoami` lists the live rules that cancel
+actions ended, also when they first waited for a player's name ([levers](levers.md)); `GameEvents.player`, `GmRuleGameTests.aRuleThatActsInsteadSaysSo`), and `/almighty whoami` lists the live rules that cancel
 (`Rules.cancelling`; `GmRuleGameTests`). Pause of one agent stops its rules; pause of all stops every rule an agent made. A rule is never made
 through an admin's one-call approval. Saved rules keep their file's `expires` verbatim; any rule's `ttl_hours`
 expires. Time counts toward `budget_ms` from the rights check on, a non-matching `when` included. Owner-approved scripts: `script {name, args}` (node

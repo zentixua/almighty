@@ -1,5 +1,5 @@
 # The quick checks (Python tools, generated files), then side by side the GM host and, for every Stonecutter node
-# (versions/<node>: game version and loader; a game version's nodes share a job), the mod build, unit tests and GameTest; one jar per node in the artifacts. Manual run on main with release=true: the checks, the
+# (versions/<node>: game version and loader), the mod build, unit tests and GameTest; one jar per node in the artifacts. Manual run on main with release=true: the checks, the
 # load gate (stub minds, 10/50/100 bot players and 10 with the host killed; against the last release's gate file),
 # then a GitHub release v<mod_version> with every node's jar, the GM host (the npm package
 # almighty-gm-host-<mod_version>.tgz, packed by the host job), the gate file and notes from
@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      games: ${{ steps.plan.outputs.games }}
+      nodes: ${{ steps.plan.outputs.nodes }}
       mod: ${{ steps.plan.outputs.mod }}
       host: ${{ steps.plan.outputs.host }}
     steps:
@@ -56,8 +56,7 @@ jobs:
         run: |
           nodes=$(ls versions | sort -V)
           if [ "$DRAFT" = true ]; then nodes=$(grep -m1 neoforge <<< "$nodes"; grep fabric <<< "$nodes" | tail -n1); fi
-          # One job per game version, with its loaders: {"game": "26.3", "nodes": "26.3-fabric 26.3-neoforge"}.
-          echo "games=$(jq -Rc '[., inputs] | group_by(sub("-[^-]*$"; "")) | map({game: (.[0] | sub("-[^-]*$"; "")), nodes: join(" ")})' <<< "$nodes")" >> "$GITHUB_OUTPUT"
+          echo "nodes=$(jq -R . <<< "$nodes" | jq -sc .)" >> "$GITHUB_OUTPUT"
           mod=true host=true
           if [ "$EVENT" = pull_request ]; then
             # Paths the Gradle build never reads (it reads settings.gradle, stonecutter.gradle, build.*.gradle,
@@ -196,10 +195,10 @@ jobs:
     defaults: *host-defaults
     steps: *host-steps
 
-  # One job per game version: its loaders share the runner, the downloads and the assets, and their GameTest servers, each
-  # one busy thread, run side by side.
+  # A node a job: both loaders of a game version on one runner took as long as on two, and starved the tests that count
+  # real time.
   build:
-    name: ${{ matrix.game }}
+    name: ${{ matrix.node }}
     needs: plan
     if: needs.plan.outputs.mod == 'true'
     runs-on: ubuntu-latest
@@ -207,9 +206,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.games) }}
-    env:
-      NODES: ${{ matrix.nodes }}
+        node: ${{ fromJSON(needs.plan.outputs.nodes) }}
     steps:
       - uses: actions/checkout@v5
 
@@ -221,32 +218,34 @@ jobs:
             21
             25
 
-      # Two caches per game version, small enough for all to stay inside the repository's 10 GB: Gradle's (dependencies, the
-      # prepared game, the build cache) and the game's assets, which NeoForm Runtime and Loom keep in folders
-      # of their own (links to one here). Written only when their keys are new, by a push to main or a manual run on another
-      # branch; a pull request reads those of its base and of main. setup-gradle's own cache
+      # Two caches per node, small enough for all seven to stay inside the repository's 10 GB: Gradle's (dependencies, the
+      # prepared game, the build cache) and the game's assets, one for both loaders of a version, which NeoForm Runtime
+      # and Loom keep in folders of their own (links to one here). Written only when their keys are new, by a push to main
+      # or a manual run on another branch; a pull request reads those of its base and of main. setup-gradle's own cache
       # stays off: 3 GB a node, written anew on every push, they evicted each other, and a node was handed another's.
       - uses: gradle/actions/setup-gradle@v5
         with:
           cache-disabled: true
-      - name: One folder for the assets
+      - name: Cache keys
+        id: keys
         run: |
           mkdir -p ~/mc-assets ~/.gradle/caches/neoformruntime ~/.gradle/caches/fabric-loom
           ln -s ~/mc-assets ~/.gradle/caches/neoformruntime/assets
           ln -s ~/mc-assets ~/.gradle/caches/fabric-loom/assets
+          echo "game=$(sed -n 's/^minecraft_version=//p' versions/${{ matrix.node }}/gradle.properties)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v5
         id: gradle
         with:
           path: &gradle-cache |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ matrix.game }}-${{ hashFiles('*.gradle', 'gradle/**', 'gradle.properties', format('versions/{0}-*/gradle.properties', matrix.game)) }}
-          restore-keys: gradle-${{ matrix.game }}-
+          key: gradle-${{ matrix.node }}-${{ hashFiles('*.gradle', 'gradle/**', 'gradle.properties', format('versions/{0}/gradle.properties', matrix.node)) }}
+          restore-keys: gradle-${{ matrix.node }}-
       - uses: actions/cache/restore@v5
         id: assets
         with:
           path: ~/mc-assets
-          key: mc-assets-${{ matrix.game }}
+          key: mc-assets-${{ steps.keys.outputs.game }}
 
       # One Gradle run for the jar, the unit tests and GameTest: configured once, and with the configuration cache
       # Gradle runs independent tasks of one project side by side, so the unit tests run while the GameTest server
@@ -259,21 +258,16 @@ jobs:
         run: |
           ref=main
           if [ "$RELEASE" = true ]; then ref="v$(sed -n 's/^mod_version=//p' gradle.properties)"; fi
-          tasks=() ; for n in $NODES; do tasks+=(":$n:build" ":$n:runGameTestServer" ":$n:downloadAssets"); done
-          ./gradlew "${tasks[@]}" --continue -Pdocs_ref="$ref" \
+          ./gradlew :${{ matrix.node }}:build :${{ matrix.node }}:runGameTestServer :${{ matrix.node }}:downloadAssets -Pdocs_ref="$ref" \
             --configuration-cache -Dorg.gradle.configureondemand=true --console=plain
-          mkdir jars
-          for n in $NODES; do
-            grep -E 'All [0-9]+ required tests passed' "run/$n/gametest/logs/latest.log"
-            cp "versions/$n"/build/libs/*.jar jars
-          done
+          grep -E 'All [0-9]+ required tests passed' run/${{ matrix.node }}/gametest/logs/latest.log
 
       # GameTest runs another way (its own mods beside ours, no client), so it sees neither a development server that cannot
       # start nor a client that cannot. The runner has Xvfb and GLX; the client's window from 26.3 on needs EGL too.
       - name: Clients start, hostile programs are held, the door and its guard pass their tests
         run: |
           sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libegl1 libgl1-mesa-dri
-          for n in $NODES; do scripts/check_dev_runs.sh "$n"; done
+          scripts/check_dev_runs.sh ${{ matrix.node }}
 
       # What is whole is saved, whatever the tests said, since a key is never written twice: Gradle's once the jar is built (what
       # only the development runs resolve may be missing after a red test), the assets once every file of their index is there.
@@ -281,7 +275,7 @@ jobs:
         id: whole
         if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         run: |
-          if (for n in $NODES; do ls "versions/$n"/build/libs/*.jar || exit 1; done); then echo "gradle=true" >> "$GITHUB_OUTPUT"; fi
+          if ls versions/${{ matrix.node }}/build/libs/*.jar; then echo "gradle=true" >> "$GITHUB_OUTPUT"; fi
           cd ~/mc-assets && jq -r '.objects[].hash | "objects/\(.[0:2])/\(.)"' indexes/*.json | xargs ls > /dev/null
           echo "assets=true" >> "$GITHUB_OUTPUT"
         continue-on-error: true
@@ -298,23 +292,23 @@ jobs:
 
       - uses: actions/upload-artifact@v6
         with:
-          name: almighty-${{ matrix.game }}
-          path: jars/*.jar
+          name: almighty-${{ matrix.node }}
+          path: versions/${{ matrix.node }}/build/libs/*.jar
           if-no-files-found: error
 
       - name: Reports on failure
         if: failure()
         uses: actions/upload-artifact@v6
         with:
-          name: reports-${{ matrix.game }}
+          name: reports-${{ matrix.node }}
           path: |
-            versions/${{ matrix.game }}-*/build/reports/
-            run/${{ matrix.game }}-*/gametest/logs/
-            run/${{ matrix.game }}-*/client/logs/
-            run/${{ matrix.game }}-*/client/crash-reports/
-            run/${{ matrix.game }}-*/check/
-            run/${{ matrix.game }}-*/clienttest/logs/
-            run/${{ matrix.game }}-*/clienttest/crash-reports/
+            versions/${{ matrix.node }}/build/reports/
+            run/${{ matrix.node }}/gametest/logs/
+            run/${{ matrix.node }}/client/logs/
+            run/${{ matrix.node }}/client/crash-reports/
+            run/${{ matrix.node }}/check/
+            run/${{ matrix.node }}/clienttest/logs/
+            run/${{ matrix.node }}/clienttest/crash-reports/
           if-no-files-found: ignore
 
   # One required check for branch protection, whatever the node list: the plan with the toolkit, the host on Linux and Windows
@@ -368,7 +362,7 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v7
         with:
-          name: almighty-1.21.1
+          name: almighty-1.21.1-neoforge
           path: build/libs
       - name: Server, host and bots
         run: |

@@ -108,7 +108,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   follow in the next ones (`Clients.tick`). A client gets its programs once in a connection: a repeated `hello` is sent nothing again.
 - **The answer is honest** (`Clients.report`): a write waits up to 8 s for its clients, then says who runs it (`running`), on
   whom not and why (`failed`: the client's error, no answer, not online: it starts when they join) and who has no client part
-  (`without`), whose player does not see its page and why (`not_shown`: `PageSeen`), with `held` when it is on no client now. `read` and `list` say the same at any time.
+  (`without`), whose player sees nothing of its page and why (`not_shown`: `PageSeen`), whose page is `hidden`, with `held` when it is on no client now. `read` and `list` say the same at any time.
 - **A client is never believed** (`Clients.receive`): an event counts only from a player the program was sent to and while it
   runs there, a state only with the `rev` that was sent, a run's result only from the player who was asked. An event or a
   result holds at most 32K characters and 64 levels; one client passes 20 events a second (a burst of 60), and the next
@@ -210,12 +210,14 @@ newest version when it changes.
   `PageTree` holds elements, their nesting, all their letters, and weighs each step of a canvas before it is done (`weigh`: lines times height, clips, words), as a step cannot be cut short; `Pictures` the size of a picture, all pages' pictures together, at most half for one page
   (what no page asks for goes; a picture without room is not shown), a page's canvases, shadows and dashes; `PageGuard` the layers of opacity, filters and
   masks. A canvas has no `filter`, no patterns and no way to read pixels.
-- **What the player has of a page** (`Seen`): once the page has settled (a bounded time) it is looked at (`web/render/Visible`: the boxes and clips
-  the painting goes by) and told with `program.state`, so the program's start is told that much later. A window in which nothing can be seen for 2 s is
-  closed, whatever the page does: it would hold the player's mouse and keys for nothing.
-- **Where the copy differs from ApricityUI in layout**: `html` and `body` are as high as the page (margins and padding of the body taken off, `Size.bodyEdges`), the
-  body's background covers it all (`RootBackground`), and a box off the screen or of no height takes its children along only where it clips
-  (`Base.shouldSkipSubtree`: a page of `position: absolute` blocks was not drawn at all).
+- **What the player has of a page** (`Seen`): it is looked at four times a second until something of it was seen (`web/render/Visible`: the boxes and
+  clips the painting goes by), and each change is told with `program.state`; the program's start is told with the first word, a bounded time later.
+  A window in which nothing can be seen for 2 s is closed, whatever the page does: it would hold the player's mouse and keys for nothing. Only time
+  counts in which it was drawn, the program waited and no picture was on its way (`Wanted`); at most 10 s otherwise. Hiding it starts no new count.
+- **Where the copy differs from ApricityUI**: the `html` and `body` of a window are as high as it (the body's margins and padding taken off, `Size.bodyEdges`)
+  and the body's background covers it all (`Root`; over the game and in the world they stay boxes like any other). A box off the screen or of no height takes
+  its children along only where it clips (`Base.shouldSkipSubtree`: a page of `position: absolute` blocks was not drawn at all); one that opens a layer
+  is left out when nothing in it reaches the screen, for a page has 64 layers.
 - **Every way into the engine for a page goes through `PageGuard.run`**: drawing, ticks, the pointer, the keys. What it throws
   ends that page's program, between frames. A new entry needs it too. `@keyframes` belong to the page that wrote them.
 - **Drawing**: on 1.21.1 at once; from 26.1 as one picture among the recorded interface (`ApricityUiPipRenderState`). HUD pages

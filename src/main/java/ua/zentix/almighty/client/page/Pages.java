@@ -170,7 +170,11 @@ public final class Pages {
             WorldWindow.windows.remove(page.world);
             if (to == Place.WORLD) WorldWindow.windows.add(page.world);
         }
-        if (page.document() != null) page.document().setManuallyRendered(to != Place.WINDOW);
+        if (page.document() != null) {
+            page.document().setManuallyRendered(to != Place.WINDOW);
+            // Hidden, it is what it was: it may come back.
+            if (to != Place.HIDDEN) page.document().window(to == Place.WINDOW);
+        }
         if (to == Place.WINDOW) {
             if (!(ClientMc.screen(mc) instanceof PageScreen s && s.page == page)) ClientMc.setScreen(mc, new PageScreen(page));
             resized(page);

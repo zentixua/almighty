@@ -250,6 +250,15 @@ public final class Programs {
         escaped = true;
     }
 
+    /** Its window is closed as by the player's Esc: for a while it can open none, unless the player presses one of its keys. */
+    public static void shut(Box box) {
+        if (of(box) instanceof Running r) r.shutUntil = System.currentTimeMillis() + SHUT_MS;
+    }
+
+    public static boolean isShut(Box box) {
+        return of(box) instanceof Running r && System.currentTimeMillis() < r.shutUntil;
+    }
+
     private static Running of(Box box) {
         for (Running r : ALL.values()) if (r.box == box) return r;
         return null;

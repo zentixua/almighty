@@ -30,12 +30,14 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What of a page comes to the screen, with the engine's own style sheet and its painting, on a screen of 800 x 600 that draws nothing. */
 final class PageShownTest {
     private final Set<String> painted = new LinkedHashSet<>();
     private PageTree tree;
+    private boolean window = true;
 
     /** Notes that it is painted. */
     private final class Probe extends Div {
@@ -81,6 +83,7 @@ final class PageShownTest {
     /** {@code body}: elements as {@code class}, {@code class(inner, ...)}. */
     private void write(String css, String body) {
         tree = new PageTree(Document.create("shown.html"), e -> {});
+        tree.document.window(window);
         int[] id = {0};
         List<String> records = new ArrayList<>();
         records.add("[0,\"head\",{\"id\":\"css\",\"type\":1,\"element\":\"style\",\"children\":[{\"id\":\"rules\",\"type\":3,\"data\":\"" + css + "\"}]},0]");
@@ -147,6 +150,34 @@ final class PageShownTest {
         assertEquals(List.of(300.0, 250.0), List.of(box("e0").get("x"), box("e0").get("y")));
         page("body{height:50px}", "a");
         assertEquals(50.0, box("body").get("height"), "the page's own rule wins");
+    }
+
+    /** Over the game and in the world the body is a box as high as what is in it: a panel does not cover the game. */
+    @Test
+    void besidesAWindowTheBodyKeepsItsBox() {
+        window = false;
+        write("body{background:#223;width:220px} .a{height:30px}", "a");
+        assertEquals(List.of(220.0, 30.0), List.of(box("body").get("width"), box("body").get("height")));
+        assertEquals(new Size(220, 30), Visible.size(tree.document));
+        // One page can be both, in turn.
+        tree.document.window(true);
+        assertEquals(new Size(800, 600), Visible.size(tree.document));
+        tree.document.window(false);
+        assertEquals(new Size(220, 30), Visible.size(tree.document));
+        page(".a{position:absolute;left:12px;top:70px;" + BLOCK, "root(a)");
+        assertTrue(painted.contains("a"));
+    }
+
+    /** Each layer costs the whole screen, and a page has 64: a long list of paler rows had them all taken by the rows below the screen. */
+    @Test
+    void rowsOffTheScreenOpenNoLayer() {
+        for (String paler : List.of("opacity:0.5", "filter:blur(2px)", "mix-blend-mode:multiply", "isolation:isolate")) {
+            page(".root{padding-top:900px} .a{height:20px;" + paler + "}", "root(" + "a(b(c)), ".repeat(199) + "a(b(c)))");
+            assertEquals(Set.of("root"), painted, paler);
+        }
+        // The screen here cannot take a layer: it fails once what is in it was painted.
+        assertThrows(NullPointerException.class, () -> page(".root{height:0} .a{height:0;isolation:isolate} .b{position:absolute;top:900px;left:0;" + BLOCK + " .c{position:absolute;top:-850px;left:0;" + BLOCK, "root(a(b(c)))"));
+        assertTrue(painted.contains("c"), "one that reaches into the screen from below is painted");
     }
 
     @Test

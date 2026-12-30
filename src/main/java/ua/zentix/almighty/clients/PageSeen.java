@@ -3,12 +3,13 @@ package ua.zentix.almighty.clients;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import ua.zentix.almighty.platform.JsonFields;
 
 import java.util.Set;
 
 /** What a client says its player has of a program's page ({@code page} in {@code program.state}): its word, read for its known fields alone. */
 final class PageSeen {
-    private static final Set<String> PLACES = Set.of("window", "hud", "world", "hidden", "closed");
+    private static final Set<String> STATES = Set.of("seen", "empty", "closed", "hidden"), PLACES = Set.of("window", "hud", "world", "hidden");
     /** A page's longest side is 4096, a window's its screen's. */
     private static final int MOST = 1 << 15;
 
@@ -16,9 +17,12 @@ final class PageSeen {
 
     /** What of it counts, or null. */
     static JsonObject read(JsonObject said) {
-        if (said == null || !(said.get("place") instanceof JsonElement place) || !place.isJsonPrimitive() || !PLACES.contains(place.getAsString())) return null;
+        if (said == null) return null;
+        String state = JsonFields.string(said, "state"), place = JsonFields.string(said, "place");
+        if (state == null || place == null || !STATES.contains(state) || !PLACES.contains(place)) return null;
         JsonObject o = new JsonObject();
-        o.addProperty("place", place.getAsString());
+        o.addProperty("state", state);
+        o.addProperty("place", place);
         for (String name : new String[]{"size", "visible", "body"}) {
             JsonArray pair = new JsonArray();
             if (said.get(name) instanceof JsonArray a && a.size() == 2) for (JsonElement n : a) {
@@ -31,12 +35,14 @@ final class PageSeen {
 
     /** What the player lacks of it, or null: all is well, or the client said nothing. */
     static String wrong(JsonObject page) {
-        if (page == null) return null;
-        String place = page.get("place").getAsString();
-        if (place.equals("hidden")) return "its page is hidden: it called none of page.window(), page.hud() and page.world(...) yet";
-        if (place.equals("closed")) return "the window showed nothing and was closed: body " + size(page, "body") + " in a page of " + size(page, "size");
-        return page.get("visible") instanceof JsonArray v && v.get(0).getAsInt() > 0 ? null
-                : "nothing of its page can be seen (" + place + "): body " + size(page, "body") + " in a page of " + size(page, "size");
+        String state = page == null ? "" : page.get("state").getAsString();
+        String what = state.equals("closed") ? "the window showed nothing and was closed" : state.equals("empty") ? "nothing of its page can be seen (" + page.get("place").getAsString() + ")" : null;
+        return what == null ? null : what + ": body " + size(page, "body") + " in a page of " + size(page, "size");
+    }
+
+    /** Whether the page waits, by design perhaps, for its program to show it: at a key, say. */
+    static boolean hidden(JsonObject page) {
+        return page != null && page.get("state").getAsString().equals("hidden");
     }
 
     private static String size(JsonObject page, String name) {

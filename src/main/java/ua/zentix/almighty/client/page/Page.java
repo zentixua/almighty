@@ -5,6 +5,7 @@ import org.jetbrains.annotations.Nullable;
 import ua.zentix.almighty.client.program.Box;
 import ua.zentix.almighty.client.program.BoxFunction;
 import ua.zentix.almighty.client.program.BoxPart;
+import ua.zentix.almighty.client.program.Programs;
 import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.layout.LayoutClock;
 import ua.zentix.almighty.web.world.WorldWindow;
@@ -26,9 +27,6 @@ public final class Page implements BoxPart {
     private static final Pattern USED = Pattern.compile("\\b(page|html|render|document|Slot|useState)\\b"), CHART = Pattern.compile("\\bpage\\s*\\.\\s*chart\\b");
     public static final String LIBRARY = "/almighty/page/page.js", CHARTS = "/almighty/page/chart.js";
 
-    /** After its window was closed for showing nothing, how long it can open none: as after the player's Esc. */
-    private static final long SHUT_NS = 2_000_000_000L;
-
     enum Place { HIDDEN, WINDOW, HUD, WORLD }
 
     final Box box;
@@ -36,7 +34,6 @@ public final class Page implements BoxPart {
     @Nullable WorldWindow world;
     private @Nullable PageTree tree;
     private @Nullable Seen seen;
-    private long shut;
     private @Nullable BoxFunction happened;
     /** Why the page must end, found where the program cannot be ended at once: in the middle of its drawing. */
     private @Nullable String fault;
@@ -132,13 +129,13 @@ public final class Page implements BoxPart {
         } else {
             tree();
         }
-        if (to == Place.WINDOW && shut != 0 && System.nanoTime() - shut < SHUT_NS) return;
+        if (to == Place.WINDOW && Programs.isShut(box)) return;
         Pages.show(this, to);
     }
 
     /** Its window showed nothing: the player has the game back. The program hears {@code close}. */
     void shut() {
-        shut = System.nanoTime();
+        Programs.shut(box);
         hide();
     }
 
@@ -171,7 +168,7 @@ public final class Page implements BoxPart {
     /** Ends the program if its page did what it may not. Between frames. */
     void settle() {
         if (fault != null && box.ended() == null) box.stop(fault);
-        if (box.ended() == null && seen != null) seen.tick(tree.document);
+        if (box.ended() == null && seen != null) seen.tick(tree.document, box.waits());
     }
 
     /** It is on the player's screen, or in the world before them, in this frame. */

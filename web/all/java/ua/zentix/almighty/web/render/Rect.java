@@ -394,9 +394,9 @@ public class Rect {
         Background background = Background.of(element);
         Position p = getBodyRectPosition();
         float[] radii = getBodyRadius();
-        if (RootBackground.isRoot(element)) {
-            Element whose = RootBackground.of(element.document);
-            if (whose == null || element != element.document.documentElement) return;
+        Element whose = Root.is(element) ? Root.background(element.document) : null;
+        if (whose == element && element == element.document.body) return;
+        if (whose != null && element == element.document.documentElement) {
             background = Background.of(whose);
             p = Position.ZERO;
             s = element.document.getViewportSize();

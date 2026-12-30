@@ -414,7 +414,7 @@ public class Base {
                 }
                 // Clip/filter pushes precede an element's SHADOW node. Cull at
                 // the first node so a skipped subtree cannot leave either stack unbalanced.
-                if (target != null && enteredSubtrees.add(target) && shouldSkipSubtree(target)) {
+                if (target != null && enteredSubtrees.add(target) && shouldSkipSubtree(target, !(node instanceof RenderNode.ElementPhaseNode))) {
                     skippedSubtree = target;
                     continue;
                 }
@@ -458,7 +458,17 @@ public class Base {
         return null;
     }
 
-    private static boolean shouldSkipSubtree(Element target) {
+    /** Whether something in it meets the clip though its own box does not. */
+    private static boolean reaches(Element target, AABB clip) {
+        for (Element child : target.getRenderChildren()) {
+            if ("none".equals(child.getComputedStyle().display)) continue;
+            if (!RenderNode.isFullyCulled(Rect.of(child), clip)) return true;
+            if (!child.getComputedStyle().clipsOverflow() && reaches(child, clip)) return true;
+        }
+        return false;
+    }
+
+    private static boolean shouldSkipSubtree(Element target, boolean layer) {
         if (target == null || target.document == null
                 || target == target.document.documentElement
                 || target == target.document.body) return false;
@@ -466,9 +476,10 @@ public class Base {
 
         AABB currentClip = Mask.getCurrentClip();
         if (!currentClip.isValid()) return false;
-        Rect cachedRect = RectFrameCache.get(target);
+        Rect cachedRect = layer ? Rect.of(target) : RectFrameCache.get(target);
         if (cachedRect == null) return false;
-        return (target.getComputedStyle().clipsOverflow() || target.getRenderChildren().isEmpty()) && RenderNode.isFullyCulled(cachedRect, currentClip);
+        return RenderNode.isFullyCulled(cachedRect, currentClip)
+                && (target.getComputedStyle().clipsOverflow() || target.getRenderChildren().isEmpty() || layer && !reaches(target, currentClip));
     }
 
     /**

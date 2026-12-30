@@ -19,9 +19,6 @@ import ua.zentix.almighty.web.resource.async.image.ImageAsyncHandler;
 import ua.zentix.almighty.web.style.Background;
 import ua.zentix.almighty.web.style.Style;
 
-import java.awt.image.BufferedImage;
-import java.awt.image.DataBufferInt;
-
 /**
  * What of a page can be seen. Written for Almighty: a window that shows nothing would hold the player's mouse and keys for
  * nothing. It goes by the boxes and the clips the painting goes by, and doubts in favour of the page: a word in the colour
@@ -61,10 +58,10 @@ public final class Visible {
         Style style = e.getComputedStyle();
         if ("none".equals(style.display) || Size.resolveLength(style.opacity, 1, 1) <= 0) return;
         double[] here = null;
-        if (e.isVisible && paints(e, style)) {
-            // The root's and the body's background is the whole page's.
-            here = RootBackground.isRoot(e) && RootBackground.of(e.document) != null ? clip : meet(e, clip);
-            if (here[2] > here[0] && here[3] > here[1]) {
+        if (e.isVisible) {
+            // In a window the root's and the body's background is the whole page's.
+            here = Root.is(e) && Root.background(e.document) != null ? clip : meet(e, clip);
+            if (here[2] > here[0] && here[3] > here[1] && paints(e, style)) {
                 left = Math.min(left, here[0]);
                 top = Math.min(top, here[1]);
                 right = Math.max(right, here[2]);
@@ -72,7 +69,7 @@ public final class Visible {
             }
         }
         if (any && seen()) return;
-        if (style.clipsOverflow() && !RootBackground.isRoot(e)) {
+        if (style.clipsOverflow() && !Root.is(e)) {
             clip = here != null ? here : meet(e, clip);
             if (clip[2] <= clip[0] || clip[3] <= clip[1]) return;
         }
@@ -94,26 +91,19 @@ public final class Visible {
             case ItemElement i -> !i.stack().isEmpty();
             case Model m -> m.getPreview() != null;
             case Svg s -> true;
-            case Canvas c -> drawn(c);
+            case Canvas c -> c.drawn();
             default -> e instanceof AbstractText || e instanceof Select || e instanceof Sprite || e instanceof Texture;
         };
         if (own) return true;
         Background b = Background.of(e);
-        if (RootBackground.shows(b.color)) return true;
+        if (Root.shows(b.color)) return true;
         for (Background.Layer l : b.getLayers()) {
             if (l.gradient != null || !"unset".equals(l.imagePath) && ImageAsyncHandler.INSTANCE.request(l.imagePath, e, false).texture() != null) return true;
         }
         Box box = Box.of(e);
         if (box.getBorderHorizontal() + box.getBorderVertical() > 0 || !box.shadows.isEmpty()) return true;
-        if (!"unset".equals(style.color) && !RootBackground.shows(style.color)) return false;
+        if (!"unset".equals(style.color) && !Root.shows(style.color)) return false;
         for (Node n : e.getChildNodes()) if (!(n instanceof Element) && !(n instanceof CommentNode) && !n.getTextContent().isBlank()) return true;
         return !e.innerText.isBlank();
-    }
-
-    /** Whether a program has left anything on it: a blank one is as good as none. */
-    private static boolean drawn(Canvas c) {
-        BufferedImage s = c.getSurface();
-        for (int pixel : ((DataBufferInt) s.getRaster().getDataBuffer()).getData()) if (pixel >>> 24 != 0) return true;
-        return false;
     }
 }

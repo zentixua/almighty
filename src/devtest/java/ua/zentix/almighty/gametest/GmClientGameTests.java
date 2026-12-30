@@ -351,8 +351,8 @@ public final class GmClientGameTests {
             long after = gm.streams().last();
             var asked = tool(gm, GM, "file", "{'action':'write','path':'client/pages','text':{'players':'all','code':'1'}}");
             String of = "{'name':'pages','rev':" + w.one(ann, "program.put").get("rev") + ",'state':'running','page':";
-            w.says(ann, "program.state", of + "{'place':'closed','size':[1280,960],'visible':[0,0],'body':[1280,1e99],'x':'" + "x".repeat(5000) + "'}}");
-            w.says(bob, "program.state", "{'name':'pages','rev':" + w.one(bob, "program.put").get("rev") + ",'state':'running','page':{'place':'window','size':[1280,960],'visible':[300,200],'body':[1280,960]}}");
+            w.says(ann, "program.state", of + "{'state':'closed','place':'window','size':[1280,960],'visible':[0,0],'body':[1280,1e99],'x':'" + "x".repeat(5000) + "'}}");
+            w.says(bob, "program.state", "{'name':'pages','rev':" + w.one(bob, "program.put").get("rev") + ",'state':'running','page':{'state':'seen','place':'window','size':[1280,960],'visible':[300,200],'body':[1280,960]}}");
             w.state(cid, w.one(cid, "program.put"), "running", null);
             JsonObject r = done(asked);
             check(r.getAsJsonArray("running").size() == 3 && r.getAsJsonArray("not_shown").size() == 1, "of one player alone: " + r);
@@ -364,15 +364,18 @@ public final class GmClientGameTests {
 
             // It opens another window later, which is seen: the stream says it, and the program lacks nothing now.
             after = gm.streams().last();
-            w.says(ann, "program.state", of + "{'place':'window','size':[1280,960],'visible':[10,10],'body':[1280,960]}}");
+            w.says(ann, "program.state", of + "{'state':'seen','place':'window','size':[1280,960],'visible':[10,10],'body':[1280,960]}}");
             check(stream(gm, "pages", after).get(0).get("type").getAsString().equals("page"), "later: " + stream(gm, "pages", after));
             check(!done(tool(gm, GM, "file", "{'action':'read','path':'client/pages'}")).has("not_shown"), "as it is now");
+            w.says(ann, "program.state", of + "{'state':'hidden','place':'hidden'}}");
+            r = done(tool(gm, GM, "file", "{'action':'read','path':'client/pages'}"));
+            check(!r.has("not_shown") && r.get("hidden").toString().equals("[\"cp-ann\"]"), "hidden is no fault: " + r);
 
             after = gm.streams().last();
-            w.says(ann, "program.state", of + "{'place':'everywhere'}}");
-            w.says(ann, "program.state", of + "{'place':['window']}}");
+            w.says(ann, "program.state", of + "{'state':'seen','place':'everywhere'}}");
+            w.says(ann, "program.state", of + "{'state':'seen','place':['window']}}");
             check(stream(gm, "pages", after).isEmpty(), "no such place");
-            for (int i = 0; i < 200; i++) w.says(ann, "program.state", of + "{'place':'hud'}}");
+            for (int i = 0; i < 200; i++) w.says(ann, "program.state", of + "{'state':'empty','place':'hud'}}");
             check(stream(gm, "pages", after).size() < 100, "at an event's rate: " + stream(gm, "pages", after).size());
         }
         h.succeed();

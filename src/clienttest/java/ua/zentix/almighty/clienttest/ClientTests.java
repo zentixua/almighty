@@ -219,6 +219,14 @@ public final class ClientTests {
             else passed++;
         });
         STEPS.add(() -> stop("page"));
+        // One whose program still computes is not empty, whatever it takes.
+        STEPS.add(() -> keep("page", "page.window(); const busy = (n) => { const to = Date.now() + 1500; while (Date.now() < to); if (n) setTimeout(() => busy(n - 1)); else render(html`<b>done</b>`, document.body); }; busy(2);"));
+        for (int i = 0; i < 4; i++) STEPS.add(() -> once("pause", ""));
+        STEPS.add(() -> {
+            if (ClientMc.screen(mc) == null) fail("page", "its window was closed while its program computed");
+            else passed++;
+        });
+        STEPS.add(() -> stop("page"));
         STEPS.add(() -> keep("page", "render(html`<div><b></b></div>`, document.body); page.window();"));
         STEPS.add(() -> {
             if (ClientMc.screen(mc) != null) fail("page", "its window shows nothing and holds the player: " + ClientMc.screen(mc));

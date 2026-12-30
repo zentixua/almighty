@@ -241,7 +241,7 @@ public final class Box {
     }
 
     /** Whether it waits for an event and none is on its way. */
-    boolean waits() {
+    public boolean waits() {
         return ended == null && waiting != null && waiting.what == What.NEXT && queue.isEmpty();
     }
 

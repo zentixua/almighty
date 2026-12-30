@@ -118,8 +118,19 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         com.sighs.apricityui.resource.Pictures.canvas(document, this, 0);
     }
 
+    /** Whether anything is left on it: a blank one is as good as none. Looked at again only once it has changed. */
+    public boolean drawn() {
+        if (looked == changes || surface == null) return drawn;
+        looked = changes;
+        drawn = false;
+        for (int pixel : ((DataBufferInt) surface.getRaster().getDataBuffer()).getData()) if (pixel >>> 24 != 0) return drawn = true;
+        return false;
+    }
+
     private void destroyTexture() {
-""", 1)],
+""", 1),
+                            ("    private boolean surfaceDirty = true;\n", "    private boolean surfaceDirty = true;\n    private int changes, looked = -1;\n    private boolean drawn;\n", 1),
+                            ("        surfaceDirty = true;\n", "        surfaceDirty = true;\n        changes++;\n", 2)],
     "canvas/CanvasRenderingContext2D.java": [("Math.max(0, shadowBlur)", "Math.clamp(shadowBlur, 0, com.sighs.apricityui.resource.Pictures.SHADOW)", 1),
                                              ("        stack.push(state.copy());", "        if (stack.size() >= 1024) throw new IllegalStateException(\"a canvas is saved at most 1024 times without a restore\");\n        stack.push(state.copy());", 1),
                                              ("    private void renderShape(Graphics2D g, Shape shape, boolean fill) {\n", """    private void renderShape(Graphics2D g, Shape shape, boolean fill) {
@@ -201,18 +212,36 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
                         # A page may write a new sheet every moment.
                         ("        return COMPILED_STYLESHEETS.computeIfAbsent(", "        if (COMPILED_STYLESHEETS.size() >= 32 && !COMPILED_STYLESHEETS.containsKey(key)) {\n            COMPILED_STYLESHEETS.clear();\n            Selector.clearCompiledCache();\n        }\n        return COMPILED_STYLESHEETS.computeIfAbsent(", 1)],
     "parser/Selector.java": [("        SELECTOR_CACHE.clear();\n", "        SELECTOR_CACHE.clear();\n        SELECTOR_DIAGNOSTICS.clear();\n", 1)],
+    "init/Element.java": [("            Svg.applyPresentationAttributes(this, computedStyle);\n", "            Svg.applyPresentationAttributes(this, computedStyle);\n            com.sighs.apricityui.render.Root.present(this, computedStyle);\n", 1)],
     # A box off the screen, or of no height, hides what is in it only where it clips: its blocks may stand elsewhere (position: absolute).
-    "render/Base.java": [("        return RenderNode.isFullyCulled(cachedRect, currentClip);", "        return (target.getComputedStyle().clipsOverflow() || target.getRenderChildren().isEmpty()) && RenderNode.isFullyCulled(cachedRect, currentClip);", 1)],
-    # The root's background is the page's (render/RootBackground).
+    # One that opens a layer (opacity, a filter) is worth a look at all that is in it: a layer costs the whole screen, and a page has 64.
+    "render/Base.java": [
+        ("enteredSubtrees.add(target) && shouldSkipSubtree(target)", "enteredSubtrees.add(target) && shouldSkipSubtree(target, !(node instanceof RenderNode.ElementPhaseNode))", 1),
+        ("    private static boolean shouldSkipSubtree(Element target) {\n", """    /** Whether something in it meets the clip though its own box does not. */
+    private static boolean reaches(Element target, AABB clip) {
+        for (Element child : target.getRenderChildren()) {
+            if ("none".equals(child.getComputedStyle().display)) continue;
+            if (!RenderNode.isFullyCulled(Rect.of(child), clip)) return true;
+            if (!child.getComputedStyle().clipsOverflow() && reaches(child, clip)) return true;
+        }
+        return false;
+    }
+
+    private static boolean shouldSkipSubtree(Element target, boolean layer) {
+""", 1),
+        ("        Rect cachedRect = RectFrameCache.get(target);\n", "        Rect cachedRect = layer ? Rect.of(target) : RectFrameCache.get(target);\n", 1),
+        ("        return RenderNode.isFullyCulled(cachedRect, currentClip);", """        return RenderNode.isFullyCulled(cachedRect, currentClip)
+                && (target.getComputedStyle().clipsOverflow() || target.getRenderChildren().isEmpty() || layer && !reaches(target, currentClip));""", 1)],
+    # In a window the root's background is the page's (render/Root).
     "render/Rect.java": [("""        Background background = Background.of(element);
         Position p = getBodyRectPosition();
         float[] radii = getBodyRadius();
 """, """        Background background = Background.of(element);
         Position p = getBodyRectPosition();
         float[] radii = getBodyRadius();
-        if (RootBackground.isRoot(element)) {
-            Element whose = RootBackground.of(element.document);
-            if (whose == null || element != element.document.documentElement) return;
+        Element whose = Root.is(element) ? Root.background(element.document) : null;
+        if (whose == element && element == element.document.body) return;
+        if (whose != null && element == element.document.documentElement) {
             background = Background.of(whose);
             p = Position.ZERO;
             s = element.document.getViewportSize();
@@ -273,6 +302,18 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         ("                jsExtractor.sourceSnapshot(),\n                jsExtractor.loadScripts(),\n", "", 1),
         ("            List<String> externalScriptSrcs,\n            List<String> scripts,\n", "", 1)],
     "init/Document.java": [
+        ("    public Html documentElement;\n", """    public Html documentElement;
+    /** Whether this page is a window now (render/Root). */
+    public boolean window;
+
+    public void window(boolean now) {
+        if (window == now) return;
+        window = now;
+        documentElement.invalidateStyle();
+        body.invalidateStyle();
+        markDirty(documentElement, Drawer.RELAYOUT | Drawer.REPAINT);
+    }
+""", 1),
         ("    public final List<String> JSCache = new ArrayList<>();\n", "", 1), ("            JSCache.clear();\n", "", 1),
         ("""                String globalJS = Loader.readGlobalJS();
                 if (globalJS != null && !globalJS.isBlank()) {
@@ -315,6 +356,7 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
             return stream.readAllBytes();
         }
 """, "        return Loader.bytes(path);\n", 1), ("图片解码失败: ", "not a picture: ", 1),
+        ("        if (requester != null && handle.state() != AsyncState.READY) {\n", "        Wanted.by(requester, handle);\n        if (requester != null && handle.state() != AsyncState.READY) {\n", 1),
         # What all pages' pictures may hold together, and what none asks for any more goes.
         ("        if (handle.generation() != currentGeneration()) {\n", """        if (!handle.hold(Pictures.size(decodedImage))) {
             decodedImage.close();

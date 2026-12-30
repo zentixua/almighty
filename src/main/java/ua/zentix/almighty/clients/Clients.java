@@ -636,7 +636,7 @@ public final class Clients implements UiChannel.Programs {
     private JsonObject report(String name, UUID only) {
         JsonObject out = new JsonObject();
         out.addProperty("name", name);
-        JsonArray running = new JsonArray(), failed = new JsonArray(), without = new JsonArray(), pages = new JsonArray();
+        JsonArray running = new JsonArray(), failed = new JsonArray(), without = new JsonArray(), pages = new JsonArray(), hidden = new JsonArray();
         Live l = live.get(name);
         if (l != null) {
             if (only == null) out.add("players", l.program.playersJson());
@@ -654,6 +654,7 @@ public final class Clients implements UiChannel.Programs {
                 else if (s != null && s.state == State.RUNNING) {
                     running.add(player);
                     if (PageSeen.wrong(s.page) instanceof String wrong) pages.add(failure(player, wrong));
+                    if (PageSeen.hidden(s.page)) hidden.add(player);
                 }
                 else if (l.off == null) failed.add(failure(player, s == null ? "it could not be sent" : s.state == State.SENT ? "no answer from the client yet"
                         : s.reason != null ? s.reason : "it ended"));
@@ -665,7 +666,8 @@ public final class Clients implements UiChannel.Programs {
         out.add("running", running);
         out.add("failed", failed);
         out.add("without", without);
-        // Only what a player lacks: a page that is seen as it should is no news.
+        // Only what a player lacks: a page that is seen is no news.
+        if (!hidden.isEmpty()) out.add("hidden", hidden);
         if (!pages.isEmpty()) {
             out.add("not_shown", pages);
             out.add("untrusted", Inbox.untrusted("not_shown"));

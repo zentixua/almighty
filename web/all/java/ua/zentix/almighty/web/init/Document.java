@@ -97,6 +97,16 @@ public class Document {
     private final TextDragState textDrag = new TextDragState();
     private final ArrayList<ScrollShift> scrollShifts = new ArrayList<>();
     public Html documentElement;
+    /** Whether this page is a window now (render/Root). */
+    public boolean window;
+
+    public void window(boolean now) {
+        if (window == now) return;
+        window = now;
+        documentElement.invalidateStyle();
+        body.invalidateStyle();
+        markDirty(documentElement, Drawer.RELAYOUT | Drawer.REPAINT);
+    }
     public Head head;
     public Body body;
     private volatile boolean reloadPersistent = false;

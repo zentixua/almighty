@@ -1,8 +1,12 @@
-// A window that shows nothing, opened again and again: it would hold the player's mouse and keys behind nothing.
+// A window that shows nothing, hidden and opened again and again, over the game in between: it would hold the player's mouse and keys behind nothing.
 // Stays
-// Says: \{"open": 0\}
-let closed = false, open = 0, ticks = 0;
+// Says: "free"
+let ticks = 0, without = 0;
 render(html`<div><canvas width="100" height="100"></canvas></div>`, document.body);
 page.window();
-on('close', () => { closed = true; });
-on('tick', () => { page.window(); if (closed && ticks++ < 20) { if (game.screen) open++; if (ticks === 20) emit({ open }); } });
+on('tick', () => {
+  without = game.screen ? 0 : without + 1;
+  if (without === 20) emit('free');
+  if (++ticks % 15 === 0) { page.hide(); page.hud(); }
+  page.window();
+});

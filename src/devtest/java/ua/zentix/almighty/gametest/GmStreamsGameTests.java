@@ -354,9 +354,8 @@ public final class GmStreamsGameTests {
             // A line to the agent that the page leaves out is named, and does not count as read.
             JsonObject addressed = line.deepCopy();
             addressed.addProperty("addressed", true);
-            String alice = "player/wp1-alice";
-            long mine = gm.streams().append(alice, Streams.Source.player("wp1-alice"), addressed);
-            gm.streams().append(alice, Streams.Source.player("wp1-alice"), line);
+            long mine = gm.streams().append("player/wp1-alice", Streams.Source.player("wp1-alice"), addressed);
+            gm.streams().append("player/wp1-alice", Streams.Source.player("wp1-alice"), line);
             JsonObject cut = gm.dispatch().invoke(GM, "events", params("{\"streams\": [\"player/*\"], \"limit\": 1}")).join().getAsJsonObject();
             check(cut.has("earlier_lines_after") && cut.get("earlier_lines_after").getAsLong() < mine, "the line is named: " + cut);
             check(GM.agent().readUpTo() < mine, "and not read: " + GM.agent().readUpTo() + ", the line " + mine);

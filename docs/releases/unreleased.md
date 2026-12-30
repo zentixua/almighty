@@ -28,6 +28,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - An undo right after a call's answer is no longer refused now and then as "still running".
 - Rolling back from the logging mod's history: a chest left alone by a redo, because somebody had used it since, no longer
   drops out of later rollbacks once another rollback over the same place is undone.
+- Rolling back, undoing that and rolling back again brings back every place. Torches and other blocks that lost their
+  support while the undo ran were logged as broken by the world, and the next rollback left them out as changed since.
+  A large undo no longer drops such blocks as items either.
 - Busy bots no longer push what people said out of the server's log. Past `streams.max_events` the stream with the
   most events loses its oldest, not whichever event is oldest; the count of missed events covers the gaps, and the files
   on disk shrink with the log.

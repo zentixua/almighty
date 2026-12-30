@@ -530,6 +530,29 @@ public final class GmJournalGameTests {
     }
 
     /**
+     * #817: a place an undo has still to write hears no neighbour change, but one it then leaves (a hopper a player put
+     * something in) hears what it missed: the redstone block that held it still is gone, so it works again.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_kept_hears", timeoutTicks = 300)
+    public static void aPlaceTheUndoLeavesHearsWhatChangedBesideIt(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos power = h.absolutePos(new BlockPos(4, 2, 4)), hopper = power.above();
+        gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:redstone_block\",\"setblock %d %d %d minecraft:hopper\"]}",
+                power.getX(), power.getY(), power.getZ(), hopper.getX(), hopper.getY(), hopper.getZ())).join();
+        long id = newest(gm);
+        var enabled = net.minecraft.world.level.block.HopperBlock.ENABLED;
+        check(!h.getLevel().getBlockState(hopper).getValue(enabled), "held still by the redstone block");
+        var box = (net.minecraft.world.Container) h.getLevel().getBlockEntity(hopper);
+        box.setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 3));
+        gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id));
+        h.succeedWhen(() -> {
+            check(gm.journal().describe(id).has("undone_by") && h.getLevel().getBlockState(power).isAir(), "undone");
+            check(h.getLevel().getBlockState(hopper).is(Blocks.HOPPER) && box.getItem(0).getCount() == 3, "the player's diamonds stay");
+            check(h.getLevel().getBlockState(hopper).getValue(enabled), "the hopper works again");
+        });
+    }
+
+    /**
      * A crash mid-build leaves an undoable journal: while a slow build still runs, what it wrote is already on disk,
      * and a journal opened afresh on the same directory (a restart) lists the change as interrupted and reads it.
      */

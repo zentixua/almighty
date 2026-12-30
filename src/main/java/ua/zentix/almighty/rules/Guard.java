@@ -39,6 +39,22 @@ public interface Guard {
      */
     void command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) throws RpcException;
 
+    /** The mind a line of {@code person}, now called {@code name}, goes to when its rule delivers to {@code mind}. */
+    default String taker(String mind, java.util.UUID person, String name) {
+        return mind;
+    }
+
+    /** The same for a note about an event: the player it is about, when it names one. */
+    default String taker(String mind, JsonObject fields) {
+        String id = ua.zentix.almighty.platform.JsonFields.string(fields, "uuid"), name = ua.zentix.almighty.platform.JsonFields.string(fields, "player");
+        if (id == null || name == null) return mind;
+        try {
+            return taker(mind, java.util.UUID.fromString(id), name);
+        } catch (IllegalArgumentException notAPlayer) {
+            return mind;
+        }
+    }
+
     /**
      * Hand the event to mind {@code mind} (C4): a person's own line when {@code line} is the line this rule claimed
      * (origin human, with the person's ticket), else a note (origin note) carrying {@code note} and the event's fields.

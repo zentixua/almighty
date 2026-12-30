@@ -99,7 +99,7 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   `<world>/almighty/files/<path>`. One home per path, not two layers as for the norms: layers would need merged reading,
   listing, search, history and undo. Each root is a `DocumentStore` (atomic write, history of 50
   in `<name>.history/`, undo), the metadata in its `files.meta/<path>.json` (`readers`, `writers`, `subject`,
-  `created_by`, `created`, `world`). `world` (server files only) is the world the text was last written in, its name and
+  `created_by`, `created`, `world`, `written_for`, and `ids`: whom each name stood for). `world` (server files only) is the world the text was last written in, its name and
   the id in `<world>/almighty/world.id` (names repeat: a new map is "world" again); in another world `read` adds
   `world` and a `note`, `list` and `search` add `world`. It changes only with the text, not with the readers. `file undo` puts
   back the world of the text it puts back, never its readers (`FileTreeTest.whatIsNotAboutAWorldOutlivesItAndSaysWhereItWasWritten`,
@@ -147,7 +147,18 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   person and whether they are an owner); the console and in-process calls are the server. With no metadata limits
   every mind and agent reads and writes, a person only as subject. With `readers`, only its creator, its subject and
   the names listed read it (`all`, `owner`, `mind:<n>`, `agent:<n>`, or a bare name matching a mind, agent or person;
-  the agent a mind runs under is not its mind). `writers` must be readers; the creator keeps write. An unreadable
+  the agent a mind runs under is not its mind). **Whom a name means** is one rule, `FileAccess.Name`, for readers, writers,
+  subject and creator: as a name is written it is bound to who has it then (`FileTree.known`, `GmServer`), and the
+  binding is what is compared. A player: their UUID, when it proves more than the name (`Name.proven`: `Identity.verified`,
+  not version 3); a mind: `Minds.identity`, which is `<name>@<opened>`, or for a person's companion that person's UUID,
+  so it is the same mind after a close and on every map. A name bound to nobody (an agent, a mind or player still to
+  come, a player nobody verified, a file from before) is compared as a name until a
+  write names it again: a write that leaves it alone binds nothing, so an undo gives back exactly what was there. A name the file has in any field
+  keeps its binding when it is written again, since a writer repeats what it read (`Name.over`); only an ended mind's gives way to the live one of the
+  name. While somebody else has the subject's name, a changed text is refused (409) to all but the subject, so what is learned of
+  the later player never becomes the earlier one's (`Name.passedOn`; `read` says so in `names_note`; a rule with a fixed path gets the 409 each time). A bare name bound to a player admits no mind
+  of that name. `written_for` is `Gate.as` of the call that last wrote the text (who asked, when an admin or the console allowed it), kept and walked back with it like `world`
+  (`FileTreeTest`, from `aLaterMindOfTheNameIsAnother` on; `GmMindGameTests.aPrivateFileIsTheMindsNotTheNames`). `writers` must be readers; the creator keeps write. An unreadable
   file is 404 like a missing one (for `purge` too), and `list`/`search` never show its name. An earlier text keeps the
   metadata it had (`DocumentStore.folder`: `<name>.history/beside/`, and `beside` in the journal's pointer): `history`, `file
   undo` and `undo {change}` give it only to who could read it then (`FileTree.couldRead`), which is why a write, an undo, a

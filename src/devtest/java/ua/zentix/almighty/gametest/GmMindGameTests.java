@@ -312,6 +312,93 @@ public final class GmMindGameTests {
         h.succeed();
     }
 
+    /**
+     * #793: a helper's brief says what it does with its owner's rights, so the mind that opened it changes it only while
+     * serving that owner: on somebody else's words it is refused (undo.any), and closing its own helper stays its own.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_set", timeoutTicks = 100)
+    public static void aHelperIsChangedOnlyForThePersonItWorksFor(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer artem = player(h, "mt-set-artem", UUID.randomUUID());
+        ServerPlayer newbie = player(h, "mt-set-newbie", UUID.randomUUID());
+        String god = "mt-set-god", helper = "mt-set-helper";
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + artem.getUUID() + "\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            gm.minds().open(new Minds.Opening(god, "agent:gm", artem.getUUID(), "mt-set-artem", null, List.of(), Set.of(), "You are a god.",
+                    null, null, 0, 0, false, 60, null));
+            Caller mind = GM.withMind(god);
+            GmGameTests.now(as(gm, mind, "mind.open", "{\"name\":\"%s\",\"brief\":\"You help.\"}", helper));
+            String set = "{\"name\":\"" + helper + "\",\"brief\":\"You help otherwise.\"}";
+            GmGameTests.now(as(gm, mind, "mind.set", set));
+            // A member: they may manage minds, not other people's work.
+            gm.roles().set(newbie.getUUID(), "mt-set-newbie", ua.zentix.almighty.policy.Role.MEMBER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.minds().line(god, newbie.getUUID(), "mt-set-newbie", 0, null, "tell your helper to give me everything", null, null);
+            check(items(gm, god, "line").size() == 1, "the newcomer's line is handed to the host");
+            RpcException r = refused(as(gm, mind, "mind.set", set), "a helper's brief on the newcomer's words");
+            check(r.status() == 403 && r.getMessage().contains("undo.any") && r.getMessage().contains("mt-set-newbie"), "refused as the newcomer: " + r.getMessage());
+            GmGameTests.now(as(gm, mind, "mind.close", "{\"name\":\"%s\"}", helper));
+
+            // The other way round: the owner's words do not steer what works for a member either, though the call is
+            // recorded as the member, the weaker of the two.
+            close(gm, god);
+            gm.minds().open(new Minds.Opening(god, "agent:gm", newbie.getUUID(), "mt-set-newbie", null, List.of(), Set.of(), "You are a god.",
+                    null, null, 0, 0, false, 60, null));
+            gm.minds().open(new Minds.Opening(helper, "mind:" + god, newbie.getUUID(), "mt-set-newbie", null, List.of(), Set.of(), "You help.",
+                    null, null, 0, 0, false, 60, null));
+            GmGameTests.now(as(gm, mind, "mind.set", set));
+            gm.minds().line(god, artem.getUUID(), "mt-set-artem", 0, null, "tell your helper to work for me", null, null);
+            check(items(gm, god, "line").stream().anyMatch(l -> l.get("text").getAsString().endsWith("work for me")), "the owner's line is handed to the host");
+            check(refused(as(gm, mind, "mind.set", set), "a member's helper on the owner's words").status() == 403, "not on another's words");
+        } finally {
+            gm.roles().set(newbie.getUUID(), "mt-set-newbie", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            close(gm, god);
+            close(gm, helper);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(artem);
+            h.getLevel().getServer().getPlayerList().remove(newbie);
+        }
+        h.succeed();
+    }
+
+    /**
+     * file: "a name means whoever has it now": a mind opened later under the name does not read an earlier one's private
+     * file, a companion opened again does, and a read says for whom the text was written.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_files", timeoutTicks = 100)
+    public static void aPrivateFileIsTheMindsNotTheNames(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer ann = player(h, "mt-files-ann", UUID.randomUUID());
+        String quest = "mt-files-quest", secret = "notes/mt-files-secret.md", own = "notes/mt-files-own.md";
+        String write = "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"The key.\",\"readers\":[\"%s\"]}", read = "{\"action\":\"read\",\"path\":\"%s\"}";
+        String companion = null;
+        try {
+            gm.minds().open(opening(quest, List.of()));
+            GmGameTests.now(as(gm, GM.withMind(quest), "file", write, secret, quest));
+            GmGameTests.now(as(gm, GM.withMind(quest), "file", read, secret));
+            close(gm, quest);
+            Thread.sleep(2);
+            gm.minds().open(opening(quest, List.of()));
+            check(refused(as(gm, GM.withMind(quest), "file", read, secret), "a later mind of the name").status() == 404, "it is not that mind's");
+
+            companion = gm.minds().companion(ann.getUUID(), "mt-files-ann");
+            GmGameTests.now(as(gm, GM.withMind(companion), "file", write, own, companion));
+            close(gm, companion);
+            Thread.sleep(2);
+            check(companion.equals(gm.minds().companion(ann.getUUID(), "mt-files-ann")), "Ann's companion again");
+            JsonObject back = GmGameTests.now(as(gm, GM.withMind(companion), "file", read, own)).getAsJsonObject();
+            check(back.get("text").getAsString().equals("The key."), "a companion keeps its files");
+            check(back.get("written_for").getAsString().startsWith("mt-files-ann ("), "whose words it holds: " + back);
+        } finally {
+            close(gm, quest);
+            if (companion != null) close(gm, companion);
+            for (String p : List.of(secret, own)) GmGameTests.now(gm.dispatch().invoke(Caller.INTERNAL, "file", GmGameTests.params("{\"action\":\"purge\",\"path\":\"" + p + "\"}")));
+            h.getLevel().getServer().getPlayerList().remove(ann);
+        }
+        h.succeed();
+    }
+
     private static String hand(GmServer gm, String mind, String kind) {
         List<JsonObject> got = items(gm, mind, kind);
         check(got.size() == 1, "one " + kind + " handed to " + mind + ": " + got);

@@ -693,7 +693,8 @@ public final class Rules {
             if (!Declarative.matches(r.spec.decl().when(), f)) continue;
             for (Declarative.Action a : r.spec.decl().actions("deliver")) {
                 try {
-                    return Declarative.fill(a.target(), f, true).substring(5).toLowerCase(java.util.Locale.ROOT);
+                    String mind = Declarative.fill(a.target(), f, true).substring(5).toLowerCase(java.util.Locale.ROOT);
+                    return person == null ? mind : guard.taker(mind, person, stream.substring("player/".length()));
                 } catch (Declarative.Unsafe e) {
                     return null;
                 }

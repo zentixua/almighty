@@ -21,8 +21,9 @@ the deliveries; the host (`mcp/gm/host`) runs the sessions. Code: `mind/` (`Mind
 - `mind.open/set/close` and `minds` (the `mind` tool). `open` counts against the opener's `minds.open` row (rights
   table "max" row: guest `[minds] open_guest` 0, member 1, builder 3, admin and owner unlimited; a call `for` a person
   counts that person's minds); past it 429 `limit` naming the row. `set` changes brief, model, effort, budget, end time,
-  delivery and drop (drop only grows). Only the opener, the mind itself (close) or a holder of `undo.any` changes or
-  closes a mind. `minds` lists what the caller opened (everything for `undo.any`). Close revokes the token, tells each
+  delivery and drop (drop only grows). `set` is the opener's, and only while everyone who asked for the call is the person the mind
+  was opened for (not whom it is recorded as, the weakest): a brief says what is done with that person's rights (#793, `MindMethods.mayChange`). `close` is the
+  opener's or the mind's own whoever it serves, as a scope stop is. A holder of `undo.any` does both. `minds` lists what the caller opened (everything for `undo.any`). Close revokes the token, tells each
   person whose line it never read (`almighty.gm.unheard`), sends the host a `close` item and stops `mind:<name>`
   (its rules, jobs, bots and the minds it opened). A mind past its `ttl_hours` closes the same way (`GmServer.tickEnd`).
 - Scopes: a mind opened inside a scope is that scope's item (`ScopeHolders`, kind `mind`): stopping the scope
@@ -115,7 +116,8 @@ to everyone it serves; a line tells it when the speaker lacks one (`lacks`, belo
 
 - A person's line addressed to the host agent goes to a mind through the rules (the claiming rule
   of the highest priority, else the owner's default route rule to the person's companion `companion-<name>`, opened
-  on first use by `Minds.companion` with the owner's per-person budget `[minds] person_budget_usd` on its
+  on first use by `Minds.companion`; a companion is one person's, by UUID: `Minds.companionOf` finds theirs whatever they
+  were called when it opened, and names it `companion-<uuid>` while somebody else's has the name (#794); opened with the owner's per-person budget `[minds] person_budget_usd` on its
   root, its root serving the person so their `/gm stop` stops it). The line is appended to `mind/<m>` as `type: line,
   origin: human` (its delivery id is `d<seq>`; its ticket only keys the line's receipts, `Minds.lineTicket`), and the
   `player/<p>` event names the `mind`. A say to `mind/<m>` and a rule's `deliver` to it are `note`s on its inbox,

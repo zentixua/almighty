@@ -86,7 +86,9 @@ them.
 ## Deleting data
 
 - **What the game master keeps about one player.** The player, or an owner, asks the game master to forget it: a file
-  about a player can be purged by that player or an owner, and a purge removes the file with every earlier version. One
+  about a player can be purged by that player or an owner, and a purge removes the file with every earlier version. A
+  verified player is known by their account, so this works after a rename and not for the next holder of the name; where
+  nobody is verified, the name decides. One
   request covers every map: memory about players is kept once for the server, and no world's change journal holds a copy
   of it. Changing or deleting the map does not erase it. Your backups and the archives of `/almighty export` still hold
   it, and so do files of an older version you have not [moved](../install/updating.md#before-you-update).

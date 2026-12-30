@@ -38,6 +38,24 @@ or whose creation was undone, stays private: nobody else can write in its place 
 about, erases it. A text written where someone else's file was removed has no creator: its writer reads it but cannot
 name whom it is about, and it cannot be made private there while the removed file was about another player.
 
+A name in a file means whoever had it when the file was written, and stays theirs:
+
+- **A player** is known by their account. A renamed player keeps what is about them, and whoever takes the old name
+  neither reads nor erases it. This needs a server that [verifies players](../admin/permissions.md#verified-players).
+  Where nobody is verified, a player's name is all the server has, so the name decides; a file already tied to an
+  account is then the owner's to erase. Where players are verified, what is learned of the new holder of a name goes
+  into a file of its own, not into the earlier player's.
+- **A mind** is that one mind until it closes. A mind opened later under its name does not get its private files. A
+  player's companion is tied to the player, so it keeps its files when it closes, and on every map. What must outlive
+  another mind should also name a player or `owner` among its readers.
+- **A name nobody has yet** goes to whoever has it at the time, until the file is written again with that name in it.
+
+### Whose words a file holds
+
+Each file records for whom its text was last written, with their role at the time, and the game master is shown it
+whenever it reads the file: a skill saved for a guest still says so when the owner asks to run it.
+What an [approved script](scripts-and-rules.md) of the owner writes counts as the owner's, whoever had it run.
+
 ### What a player can do about their own
 
 A player may ask the game master what it keeps about them and have it read to them, and may have it erased. Erasing

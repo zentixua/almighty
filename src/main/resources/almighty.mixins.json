@@ -8,6 +8,8 @@
     "BlockMixin",
     "ChunkGeneratorMixin",
     "EntitySelectorAccess",
+    "FriendlyByteBufMixin",
+    "IdDispatchCodecMixin",
     "MinecraftServerMixin",
     "PlayerListMixin",
     "PlayerMixin",

@@ -33,6 +33,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.platform.PlainText;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -328,7 +329,7 @@ public final class ContentLimits {
         item(server, raw, stack);
         if (stack.isEmpty()) return;
         // E2.10: the text an item carries (a name, lore, a book's pages), read as the game encodes it.
-        var json = ItemStack.CODEC.encodeStart(server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE), stack).result();
+        var json = json(server.registryAccess(), ItemStack.CODEC, stack);
         // An item the game cannot write back is text nobody can read first (review of E2.10).
         if (json.isPresent()) components.add(json.get());
         else refuse(UNCHECKED, raw + ": its components cannot be read back to check: needs the owner");
@@ -406,8 +407,7 @@ public final class ContentLimits {
                     }
                 } else if (v instanceof net.minecraft.network.chat.Component c) {
                     // tellraw, title, bossbar, team and scoreboard text: the parsed component, canonical (E2.10).
-                    var json = net.minecraft.network.chat.ComponentSerialization.CODEC.encodeStart(
-                            server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE), c).result();
+                    var json = json(server.registryAccess(), net.minecraft.network.chat.ComponentSerialization.CODEC, c);
                     if (json.isPresent()) components.add(json.get());
                     else refuse(UNCHECKED, "text that cannot be read back to check: needs the owner");
                 } else if (v instanceof String s && (s.strip().startsWith("{") || s.strip().startsWith("["))) {
@@ -500,6 +500,33 @@ public final class ContentLimits {
     /** NBT as JSON for the component check: names, sign lines and book pages it stores (strings of component JSON or compounds). */
     private static com.google.gson.JsonElement asJson(Tag t) {
         return NbtOps.INSTANCE.convertTo(com.mojang.serialization.JsonOps.INSTANCE, t);
+    }
+
+    private static <T> java.util.Optional<com.google.gson.JsonElement> json(net.minecraft.core.RegistryAccess registries,
+                                                                            com.mojang.serialization.Codec<T> codec, T value) {
+        return codec.encodeStart(registries.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE), value).result();
+    }
+
+    /**
+     * Whether the game can send every string that {@code v}, an argument vanilla parsed from {@code raw}, puts into the
+     * world ({@link PlainText#fits}): text, an item, block or entity data. A string is never longer than what it was
+     * parsed from, so only a longer {@code raw} is read.
+     */
+    static boolean sendable(net.minecraft.core.RegistryAccess registries, String raw, Object v) {
+        if (PlainText.fits(raw)) return true;
+        try {
+            if (v instanceof net.minecraft.network.chat.Component c) {
+                return json(registries, net.minecraft.network.chat.ComponentSerialization.CODEC, c).map(PlainText::fits).orElse(true);
+            }
+            if (v instanceof ItemInput i) return json(registries, ItemStack.CODEC, Mc.stack(i)).map(PlainText::fits).orElse(true);
+            Tag data = v instanceof Tag t ? t
+                    : v instanceof BlockInput ? BlockStateParser.parseForBlock(registries.lookupOrThrow(Registries.BLOCK), raw, true).nbt()
+                    : Mc.inlineValue(v) ? Mc.parseCompound(raw) : null;
+            return data == null || PlainText.fits(asJson(data));
+        } catch (CommandSyntaxException unreadable) {
+            // Left to vanilla, and to the packet codec's guard (platform/PacketText).
+            return true;
+        }
     }
 
     /** A resource-or-id argument written inline (SNBT or JSON) rather than named by id. */

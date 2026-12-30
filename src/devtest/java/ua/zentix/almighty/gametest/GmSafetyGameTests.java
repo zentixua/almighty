@@ -2,6 +2,7 @@ package ua.zentix.almighty.gametest;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -39,6 +40,106 @@ public final class GmSafetyGameTests {
             return e;
         }
         throw new GameTestAssertException(method + " was not refused: " + params);
+    }
+
+    /**
+     * #806: a string the game cannot send is refused whoever asks (in-process calls have the owner's rights), wherever a
+     * command or a build carries it, and the refusal names the way that works; a longer text in parts that fit passes.
+     */
+    @GameTest(template = "floor", batch = "gm_safety")
+    public static void aStringTooLongToSendIsRefusedToTheOwnerToo(GameTestHelper h) {
+        GmServer gm = gm(h);
+        String fits = "я".repeat(32_767), over = fits + "я";
+        for (String c : new String[]{"tellraw @a \"%s\"", "title @a title {\"text\":\"%s\"}", "execute as @a run title @s actionbar [\"a\",\"%s\"]",
+                "give @a minecraft:stone[minecraft:custom_name='\"%s\"']", "summon minecraft:text_display ~ ~ ~ {text:'\"%s\"'}",
+                "setblock ~ ~ ~ minecraft:oak_sign{front_text:{messages:['\"%s\"','\"\"','\"\"','\"\"']}}",
+                "data merge storage almighty:test {a:[{b:\"%s\"}]}"}) {
+            for (String method : new String[]{"command", "function"}) {
+                JsonObject p = new JsonObject();
+                com.google.gson.JsonArray lines = new com.google.gson.JsonArray();
+                lines.add(c.replace("%s", over));
+                p.add(method.equals("command") ? "commands" : "lines", lines);
+                tooLong(refused(gm, method, p), c);
+            }
+        }
+        var server = h.getLevel().getServer();
+        String parts = "tellraw @a [\"" + fits + "\",\"" + fits + "\"]";
+        String why = DenyList.command(ua.zentix.almighty.platform.CommandTree.of(server), server.createCommandSourceStack(), parts);
+        check(why == null, "a long text in parts that each fit: " + why);
+        BlockPos at = h.absolutePos(new BlockPos(1, 2, 1));
+        JsonObject build = params("{\"ops\":[{\"op\":\"set\",\"pos\":[%d,%d,%d]}]}", at.getX(), at.getY(), at.getZ());
+        build.getAsJsonArray("ops").get(0).getAsJsonObject().addProperty("block", "minecraft:oak_sign{front_text:{messages:['\"" + over + "\"','\"\"','\"\"','\"\"']}}");
+        tooLong(refused(gm, "build", build), "build");
+        check(h.getLevel().getBlockState(at).isAir(), "nothing was built");
+        h.succeed();
+    }
+
+    private static void tooLong(RpcException e, String what) {
+        check(e.status() == 403 && e.code().equals("denied") && e.getMessage().contains("65535") && e.getMessage().contains("split it"), what + ": " + e.getMessage());
+        check(e.getMessage().length() < 600, "the refusal does not repeat the text: " + e.getMessage().length());
+    }
+
+    /**
+     * #806: such a string that reached the world past every call (here put there in Java, as a script can) does not fail
+     * the game's packet at the real encoder, where the exception would close the reader's connection. Another mod's packet
+     * fails as it did.
+     */
+    @GameTest(template = "floor", batch = "gm_safety")
+    public static void aStringTooLongToSendDisconnectsNobody(GameTestHelper h) {
+        String over = "я".repeat(32_768);
+        var registries = h.getLevel().registryAccess();
+        BlockPos at = new BlockPos(1, 2, 1);
+        h.setBlock(at, net.minecraft.world.level.block.Blocks.OAK_SIGN);
+        var sign = (net.minecraft.world.level.block.entity.SignBlockEntity) h.getLevel().getBlockEntity(h.absolutePos(at));
+        sign.setText(sign.getFrontText().setMessage(0, net.minecraft.network.chat.Component.literal(over))
+                .setMessage(1, net.minecraft.network.chat.Component.literal("kept")), true);
+        var item = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE);
+        item.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal(over));
+        var protocol = net.minecraft.network.protocol.game.GameProtocols.CLIENTBOUND_TEMPLATE.bind(
+                buf -> ua.zentix.almighty.platform.Platform.get().registryBuffer(buf, registries));
+        var channel = new io.netty.channel.embedded.EmbeddedChannel(new net.minecraft.network.PacketEncoder<>(protocol));
+        for (net.minecraft.network.protocol.Packet<?> packet : java.util.List.of(
+                new net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket(net.minecraft.network.chat.Component.literal(over)),
+                new net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket(0, 0, 0, item), sign.getUpdatePacket())) {
+            try {
+                channel.writeOutbound(packet);
+            } catch (RuntimeException e) {
+                throw new GameTestAssertException(packet.getClass().getSimpleName() + " cannot be sent: " + e);
+            }
+            io.netty.buffer.ByteBuf sent = channel.readOutbound();
+            check(sent != null && sent.readableBytes() < 1000, packet.getClass().getSimpleName() + " is sent without the string");
+            if (packet instanceof net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket) {
+                check(sent.toString(java.nio.charset.StandardCharsets.UTF_8).contains("kept"), "the sign's other lines are sent");
+            }
+            sent.release();
+        }
+        // Chat too, which vanilla's encoder would skip: NeoForge's packet splitter runs the codec alone, before it.
+        var chat = io.netty.buffer.Unpooled.buffer();
+        protocol.codec().encode(chat, new net.minecraft.network.protocol.game.ClientboundSystemChatPacket(net.minecraft.network.chat.Component.literal(over), false));
+        check(chat.readableBytes() < 1000, "the line is sent without the string");
+        chat.release();
+        for (String type : new String[]{"minecraft:custom_payload", "somemod:packet"}) {
+            var id = net.minecraft.resources.ResourceLocation.tryParse(type);
+            net.minecraft.network.protocol.Packet<net.minecraft.network.PacketListener> theirs = new net.minecraft.network.protocol.Packet<>() {
+                @Override
+                public net.minecraft.network.protocol.PacketType<? extends net.minecraft.network.protocol.Packet<net.minecraft.network.PacketListener>> type() {
+                    return new net.minecraft.network.protocol.PacketType<>(net.minecraft.network.protocol.PacketFlow.CLIENTBOUND, id);
+                }
+
+                @Override
+                public void handle(net.minecraft.network.PacketListener listener) {}
+            };
+            var buf = io.netty.buffer.Unpooled.buffer();
+            try {
+                ua.zentix.almighty.platform.PacketText.encode(buf, theirs, () -> net.minecraft.network.FriendlyByteBuf.writeNbt(buf, net.minecraft.nbt.StringTag.valueOf(over)));
+                throw new GameTestAssertException(type + ": another mod's packet was changed");
+            } catch (io.netty.handler.codec.EncoderException expected) {
+                // As without the mod.
+            } finally {
+                buf.release();
+            }
+        }
+        h.succeed();
     }
 
     /** {@code stop} beside another line or under {@code execute}, agent management and plot builds are refused before anything runs. */

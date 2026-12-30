@@ -33,3 +33,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   there once ([what to move](../install/updating.md#before-you-update)), or they are not read; an export made by an
   earlier version is refused, so export again. Erasing what it remembers about a player now covers every map
   ([Privacy](../admin/privacy.md#deleting-data)).
+- **No text can disconnect the players who see it.** A title, sign, item name or other text with a string longer than the
+  game can send (65,535 bytes) is refused to the game master whoever asked, the owner too, and one that is already in the
+  world shows as an empty text ([Limits](../features/chat.md#limits)).

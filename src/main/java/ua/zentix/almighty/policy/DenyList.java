@@ -47,6 +47,12 @@ public final class DenyList {
     private static final String SEARCH_WHY = "this search could hold the server for seconds here: send it as a line of a command call (execute"
             + " in|at|positioned|as|if ... run works, store does not; in a script gm.command outside gm.sync); the server searches off the tick"
             + " and the reply has the place. A function or a rule cannot wait for it: search first, then write the place into it";
+    /**
+     * The game cannot send such a string (#806): the packet codec keeps the readers connected and shows them an empty
+     * text ({@code platform/PacketText}), so the caller hears it here, with the way that works.
+     */
+    private static final String TEXT_WHY = "a string of more than " + ua.zentix.almighty.platform.PlainText.MAX_UTF + " bytes of UTF-8 cannot be sent to"
+            + " players (they would see an empty text): split it into several strings, the parts of one text component or several lines";
     private static final String GM_WHY = "/gm is a player's own message to the game master; the GM never speaks in a player's name";
 
     /**
@@ -236,13 +242,19 @@ public final class DenyList {
         return null;
     }
 
+    /** The reason a block a build writes ({@code text}, parsed) is refused, or null. */
+    public static String block(net.minecraft.core.RegistryAccess registries, String text, net.minecraft.commands.arguments.blocks.BlockInput block) {
+        return ContentLimits.sendable(registries, text, block) ? null : "block \"" + clip(text) + "\": " + TEXT_WHY;
+    }
+
     /** One reading on the parse; a text vanilla does not parse as a whole command never runs, so it is not refused. */
     private static String parsed(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String text, boolean botGm) {
         ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, CommandWalk.full(source));
         if (!CommandWalk.complete(parsed)) return null;
-        Reading r = new Reading(source);
+        Reading r = new Reading(source, text);
         CommandWalk.read(dispatcher, parsed, r);
         String shown = "\"" + clip(text) + "\": ";
+        if (r.tooLong) return shown + TEXT_WHY;
         for (int n = 1; n <= Math.min(2, r.path.size()); n++) {
             String why = DENIED.get(r.path.subList(0, n));
             if (why != null && !(botGm && why == GM_WHY)) return shown + why;
@@ -277,10 +289,13 @@ public final class DenyList {
         final List<String> path = new ArrayList<>();
         final Map<String, Double> numbers = new java.util.HashMap<>();
         final List<net.minecraft.world.phys.Vec3> places = new ArrayList<>();
+        final String text;
         CommandSourceStack at;
+        boolean tooLong;
 
-        Reading(CommandSourceStack source) {
+        Reading(CommandSourceStack source, String text) {
             this.at = source;
+            this.text = text;
         }
 
         @Override
@@ -295,6 +310,7 @@ public final class DenyList {
 
         @Override
         public void argument(String name, Object value, StringRange range, boolean inExecute) {
+            tooLong |= !ContentLimits.sendable(at.getServer().registryAccess(), range.get(text), value);
             // Places only: a rotation is Coordinates too (yaw, pitch: tp's rotation, execute rotated's rot), never a place.
             if (value instanceof Coordinates co && !name.equals("rotation") && !name.equals("rot")) {
                 net.minecraft.world.phys.Vec3 v = co.getPosition(at);

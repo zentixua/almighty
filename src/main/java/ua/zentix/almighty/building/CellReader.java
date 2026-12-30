@@ -16,6 +16,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.mixin.StructureTemplateAccess;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.ContentLimits;
+import ua.zentix.almighty.policy.DenyList;
 import ua.zentix.almighty.policy.effect.EffectReader;
 
 import java.nio.file.Path;
@@ -89,7 +90,11 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
     public Cell resolve(String s) throws RpcException {
         try {
             BlockStateParser.BlockResult r = BlockStateParser.parseForBlock(blocks, s, true);
-            return cell(new BlockInput(r.blockState(), r.properties().keySet(), r.nbt()), null, r.nbt(), false, s, r.blockState());
+            BlockInput block = new BlockInput(r.blockState(), r.properties().keySet(), r.nbt());
+            // Whoever builds (#806). A template needs no check: its file cannot hold a longer string either.
+            String why = DenyList.block(level.registryAccess(), s, block);
+            if (why != null) throw new RpcException(403, "denied", why);
+            return cell(block, null, r.nbt(), false, s, r.blockState());
         } catch (CommandSyntaxException e) {
             throw RpcException.badRequest("block \"" + s + "\": " + e.getMessage());
         }

@@ -870,6 +870,9 @@ public final class Scopes {
             for (var e : all) {
                 try {
                     Scope s = JsonFile.GSON.fromJson(e, Scope.class);
+                    // Null where a damaged file has null or a state nobody knows.
+                    Objects.requireNonNull(s.state);
+                    Objects.requireNonNull(s.adopters);
                     tree.put(s.path, s);
                 } catch (RuntimeException ex) {
                     LOG.warn("Almighty: skipping an unreadable scope in scopes.json: {}", ex.toString());

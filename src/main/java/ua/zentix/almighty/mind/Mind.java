@@ -166,13 +166,24 @@ final class Mind {
         return o;
     }
 
-    /** As saved. */
+    /** As saved. Gson leaves null what a damaged file has as null or as a word it does not know: such a mind is refused here, alone. */
     static Mind from(JsonObject o) {
         Mind m = JsonFile.GSON.fromJson(o, Mind.class);
-        Objects.requireNonNull(m.name, "name");
-        for (Delivery d : list(o, "inbox", Delivery.class)) m.inbox.put(d.id, d);
-        for (Stop s : list(o, "stops", Stop.class)) m.stops.put(s.id, s);
+        whole(m.name, m.delivery, m.drop, m.dropAll, m.tasks, m.work, m.readFrom);
+        for (Gate.Request r : m.work) whole(r.kind(), r.by());
+        for (Delivery d : list(o, "inbox", Delivery.class)) {
+            whole(d.id, d.kind, d.by, d.effects);
+            m.inbox.put(d.id, d);
+        }
+        for (Stop s : list(o, "stops", Stop.class)) {
+            whole(s.id, s.path);
+            m.stops.put(s.id, s);
+        }
         return m;
+    }
+
+    private static void whole(Object... parts) {
+        for (Object part : parts) Objects.requireNonNull(part);
     }
 
     private static <T> List<T> list(JsonObject o, String key, Class<T> type) {

@@ -42,6 +42,21 @@ class SavedMindsTest {
         opens(dir);
     }
 
+    /** One damaged mind or scope is skipped, and the others open: a null or an unknown word in it never reaches the host's poll. */
+    @Test
+    void aDamagedOneIsSkippedAlone(@TempDir Path dir) throws Exception {
+        for (String damage : List.of("\"delivery\":null", "\"drop_all\":null", "\"work\":[{\"kind\":\"what\",\"by\":[]}]", "\"inbox\":[{\"seq\":1}]", "\"stops\":[{\"id\":\"s1\"}]")) {
+            Files.writeString(dir.resolve("minds.json"), "{\"minds\":[{\"name\":\"broken\"," + damage + "},{\"name\":\"good\"}]}");
+            Files.writeString(dir.resolve("scopes.json"), "{\"scopes\":[{\"path\":\"mind:broken\",\"state\":\"what\"},{\"path\":\"mind:good\"}]}");
+            Scopes scopes = new Scopes(dir.resolve("scopes.json"), () -> 6000L);
+            Minds m = new Minds(dir.resolve("minds.json"), new Streams(), scopes, () -> 6000L);
+            m.load();
+            assertEquals(Set.of("good"), m.live.keySet(), damage);
+            assertFalse(scopes.exists("mind:broken"), damage);
+            assertTrue(scopes.exists("mind:good"), damage);
+        }
+    }
+
     private static void opens(Path dir) throws Exception {
         Scopes scopes = new Scopes(dir.resolve("scopes.json"), () -> 6000L);
         Minds m = new Minds(dir.resolve("minds.json"), new Streams(), scopes, () -> 6000L);

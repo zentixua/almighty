@@ -3,30 +3,53 @@ package ua.zentix.almighty.act;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.command.UndoCommands;
+import ua.zentix.almighty.feed.FeedListeners;
 import ua.zentix.almighty.feed.GmMessages;
+import ua.zentix.almighty.mind.Minds;
+import ua.zentix.almighty.platform.CommandTree;
+import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.CommandWalk;
+import ua.zentix.almighty.policy.Decisions;
+import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Identity;
+import ua.zentix.almighty.policy.Node;
+import ua.zentix.almighty.policy.Summary;
 import ua.zentix.almighty.policy.Tickets;
+import ua.zentix.almighty.scope.Scopes;
+import ua.zentix.almighty.stream.Streams;
+import ua.zentix.almighty.stream.Words;
+import ua.zentix.almighty.world.Dims;
 
 import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 /**
  * Chat buttons: a call deferred to a click. A {@code say} delivery's {@code buttons} ({@code {label, call: {tool,
@@ -97,13 +120,12 @@ public final class ChatActions {
             List<String> a = action.spec().args();
             String lang = GmMessages.language(player);
             String xyz = String.join(" ", a.subList(0, 3));
-            String dim = a.size() == 4 ? ua.zentix.almighty.world.Dims.id(a.get(3)) : null;
+            String dim = a.size() == 4 ? Dims.id(a.get(3)) : null;
             if (dim != null) {
                 try {
-                    ua.zentix.almighty.world.Dims.level(source.getServer(), dim);
+                    Dims.level(source.getServer(), dim);
                 } catch (RpcException e) {
-                    source.sendFailure(GmMessages.get("almighty.markup.no_place", lang));
-                    refusedClick(gm, action, player, "no_place", false, null);
+                    refuse(gm, action, player, source, "no_place");
                     return;
                 }
             }
@@ -124,13 +146,12 @@ public final class ChatActions {
         String method = action.call().get("method").getAsString();
         JsonObject params = action.call().getAsJsonObject("params").deepCopy();
         if (beyondSender(gm, action.caller(), source, method, params)) {
-            source.sendFailure(GmMessages.get("almighty.markup.beyond_sender", player));
-            refusedClick(gm, action, player, "beyond_sender", false, null);
+            refuse(gm, action, player, source, "beyond_sender");
             return;
         }
         clicked(gm, action, player);
         // What the player reads of it (its receipt, a question to them): the words they clicked, unless the call has its own.
-        if (!params.has(ua.zentix.almighty.policy.Summary.PARAM)) params.add(ua.zentix.almighty.policy.Summary.PARAM, action.call().get("label"));
+        if (!params.has(Summary.PARAM)) params.add(Summary.PARAM, action.call().get("label"));
         request(gm, action, player, source, method, params);
     }
 
@@ -143,17 +164,17 @@ public final class ChatActions {
     public static boolean beyondSender(GmServer gm, Caller sender, CommandSourceStack source, String method, JsonObject params) {
         if (sender.agent() == null) return false;
         if (method.equals("command") || method.equals("function")) {
-            List<String> commands = new java.util.ArrayList<>();
+            List<String> commands = new ArrayList<>();
             JsonElement c = method.equals("command") ? params.get("commands") : params.get("lines");
             if (c instanceof JsonArray list) for (JsonElement e : list) commands.add(e.getAsString());
             else if (c != null && c.isJsonPrimitive()) commands.add(c.getAsString());
             for (String command : commands) {
-                if (gm.effectDecisions().senderRefusal(sender, source, ua.zentix.almighty.policy.CommandWalk.unslash(command.strip())) != null) return true;
+                if (gm.effectDecisions().senderRefusal(sender, source, CommandWalk.unslash(command.strip())) != null) return true;
             }
             return commands.isEmpty();
         }
         try {
-            ua.zentix.almighty.policy.Node node = gm.gate().nodeOf(method, params);
+            Node node = gm.gate().nodeOf(method, params);
             // A mind's button carries the whole request it was made for, every one of whom bounds it.
             if (sender.acts() != null) return node == null || !gm.gate().holds(gm.gate().rights(sender, new JsonObject()), node, null);
             return node == null || !gm.gate().holds(sender.name(), sender.requester(), node, sender.mind());
@@ -165,17 +186,17 @@ public final class ChatActions {
     /** The click is the player's own line (C3): {@code player/<p>}, type {@code click}, for the caller that sent it. */
     static void clicked(GmServer gm, Action action, ServerPlayer player) {
         String name = Mc.name(player.getGameProfile());
-        gm.streams().append("player/" + name, ua.zentix.almighty.stream.Streams.Source.player(name), pressed(gm, action, click(action, player)));
+        gm.streams().append("player/" + name, Streams.Source.player(name), pressed(gm, action, click(action, player)));
     }
 
     /** The event of a click: its label and call are the words of whoever had the button made, not the clicker's. */
     private static JsonObject pressed(GmServer gm, Action action, JsonObject click) {
-        return ua.zentix.almighty.stream.Words.by(GmServer.typed("click", click), gm.actors(action.caller()));
+        return Words.by(GmServer.typed("click", click), gm.actors(action.caller()));
     }
 
     /** The click event's fields: who clicked, the button's label and call (or its markup kind), and its sender. */
     private static JsonObject click(Action action, ServerPlayer player) {
-        JsonObject d = ua.zentix.almighty.feed.FeedListeners.who(player);
+        JsonObject d = FeedListeners.who(player);
         if (action.call() != null) {
             d.addProperty("label", action.call().get("label").getAsString());
             JsonObject call = new JsonObject();
@@ -205,11 +226,11 @@ public final class ChatActions {
         d.addProperty("refused", reason);
         d.addProperty("button", action.id());
         if (!ran || action.call() == null) {
-            gm.streams().append("player/" + name, ua.zentix.almighty.stream.Streams.Source.player(name), pressed(gm, action, d));
+            gm.streams().append("player/" + name, Streams.Source.player(name), pressed(gm, action, d));
         }
         if (!ran) gm.audit().click(name, player.getUUID(), action.caller().name(), action.caller().mind(), d.get("label").getAsString(), reason);
         String mind = action.caller().mind();
-        ua.zentix.almighty.mind.Minds minds = gm.minds();
+        Minds minds = gm.minds();
         // Only what the sender can act on wakes it: a second click (used) or one while its game is paused tells it nothing new.
         if (reason.equals("used") || reason.equals("paused")) return;
         if (mind == null || minds == null || !minds.isLive(mind) || !action.recipients().contains(player.getUUID())) return;
@@ -222,10 +243,16 @@ public final class ChatActions {
         // The server's words, not the player's: the clicker is named in the text and the click. The turn it wakes acts as
         // the clicker and as whoever's request minted the button (P1: a button carries its minter; its label is their
         // work's words), so a stronger clicker never lends their rights to a weaker minter's mind.
-        java.util.List<ua.zentix.almighty.policy.Gate.Actor> by = new java.util.ArrayList<>();
-        by.add(new ua.zentix.almighty.policy.Gate.Actor(player.getUUID(), name));
+        List<Gate.Actor> by = new ArrayList<>();
+        by.add(new Gate.Actor(player.getUUID(), name));
         by.addAll(gm.actors(action.caller()));
-        minds.note(mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e, by);
+        minds.note(mind, Streams.Source.SERVER, e, by);
+    }
+
+    /** Turns a click down before anything ran: the clicker is told ({@code almighty.markup.<reason>}) and it is recorded ({@link #refusedClick}). */
+    private static void refuse(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String reason) {
+        source.sendFailure(GmMessages.get("almighty.markup." + reason, player));
+        refusedClick(gm, action, player, reason, false, null);
     }
 
     /** Undo the newest change made for the clicking player before the button was sent (as {@code /almighty undo}). */
@@ -249,15 +276,14 @@ public final class ChatActions {
         public void run(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source) {
             String me = player.getUUID().toString();
             JsonArray newest = gm.journal().list(1, c -> c.get("id").getAsLong() <= action.journalUpTo()
-                    && me.equals(ua.zentix.almighty.platform.JsonFields.string(c, "requester")) && !ua.zentix.almighty.audit.Journal.isUndo(c));
+                    && me.equals(JsonFields.string(c, "requester")) && !Journal.isUndo(c));
             JsonObject last = newest.isEmpty() ? null : newest.get(0).getAsJsonObject();
             long change = last == null || last.has("undone_by") ? 0 : last.get("id").getAsLong();
             if (change == 0) {
-                source.sendFailure(GmMessages.get("almighty.markup.nothing_to_undo", player));
-                refusedClick(gm, action, player, "nothing_to_undo", false, null);
+                refuse(gm, action, player, source, "nothing_to_undo");
                 return;
             }
-            ua.zentix.almighty.command.UndoCommands.undo(source, (int) change, GmMessages.language(player));
+            UndoCommands.undo(source, (int) change, GmMessages.language(player));
         }
     };
 
@@ -294,7 +320,7 @@ public final class ChatActions {
         if (ACTIONS.size() >= MAX) {
             ACTIONS.values().removeIf(a -> a.created() + a.ttl() < now);
             while (ACTIONS.size() >= MAX) {
-                ACTIONS.values().stream().min(java.util.Comparator.comparingLong(Action::created)).ifPresent(a -> ACTIONS.remove(a.id()));
+                ACTIONS.values().stream().min(Comparator.comparingLong(Action::created)).ifPresent(a -> ACTIONS.remove(a.id()));
             }
         }
         byte[] b = new byte[6];
@@ -314,11 +340,11 @@ public final class ChatActions {
     }
 
     /** {@code /almighty act <id>}: every player may type it; the server checks the button is theirs. */
-    public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher) {
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("almighty");
-        root.then(Commands.literal("act").then(ua.zentix.almighty.platform.CommandTree.argument("id", StringArgumentType.word())
+        root.then(Commands.literal("act").then(CommandTree.argument("id", StringArgumentType.word())
                 .executes(c -> act(c.getSource(), StringArgumentType.getString(c, "id")))));
-        ua.zentix.almighty.platform.CommandTree.register(dispatcher, root);
+        CommandTree.register(dispatcher, root);
     }
 
     /** Run button {@code id} for whoever clicked it; 1 if it ran (or went to a confirmation). */
@@ -330,7 +356,7 @@ public final class ChatActions {
         }
         String lang = GmMessages.language(player);
         GmServer gm = GmServer.of(source.getServer());
-        Action action = ACTIONS.get(id.toLowerCase(java.util.Locale.ROOT));
+        Action action = ACTIONS.get(id.toLowerCase(Locale.ROOT));
         if (gm == null || action == null || action.created() + action.ttl() < clock.getAsLong()) {
             if (action != null) ACTIONS.remove(action.id());
             source.sendFailure(GmMessages.get("almighty.markup.expired", lang));
@@ -338,19 +364,16 @@ public final class ChatActions {
             return 0;
         }
         if (!action.recipients().contains(player.getUUID())) {
-            source.sendFailure(GmMessages.get("almighty.markup.not_yours", lang));
-            refusedClick(gm, action, player, "not_yours", false, null);
+            refuse(gm, action, player, source, "not_yours");
             return 0;
         }
         // Its scope paused (scope pause): the click is refused, not used up; it works again after resume.
         if (gm.scopes().paused(action.scope())) {
-            source.sendFailure(GmMessages.get("almighty.markup.paused", lang));
-            refusedClick(gm, action, player, "paused", false, null);
+            refuse(gm, action, player, source, "paused");
             return 0;
         }
         if (!action.used().add(player.getUUID())) {
-            source.sendFailure(GmMessages.get("almighty.markup.used", lang));
-            refusedClick(gm, action, player, "used", false, null);
+            refuse(gm, action, player, source, "used");
             return 0;
         }
         if (action.used().containsAll(action.recipients())) ACTIONS.remove(action.id());
@@ -373,7 +396,7 @@ public final class ChatActions {
         MinecraftServer server = source.getServer();
         try {
             // The click acts in the scope its button was minted in, so what it makes joins that game, not the agent's current one.
-            ua.zentix.almighty.scope.Scopes.within(action.scope(), () -> gm.dispatch().invoke(caller, method, params)).whenComplete((result, error) -> server.execute(() -> {
+            Scopes.within(action.scope(), () -> gm.dispatch().invoke(caller, method, params)).whenComplete((result, error) -> server.execute(() -> {
                 Throwable cause = error instanceof CompletionException c && c.getCause() != null ? c.getCause() : error;
                 // The ticket was for this one call (the agent can read it in the audit): it ends with the call, except
                 // while the call waits for a confirmation, which runs it later with the same ticket.
@@ -381,14 +404,14 @@ public final class ChatActions {
                 if (cause != null) {
                     String why = refused(cause, source, lang);
                     if (why != null) refusedClick(gm, action, player, why, true, why(cause));
-                } else if (ua.zentix.almighty.policy.Decisions.failed(result)) {
+                } else if (Decisions.failed(result)) {
                     boolean level = result instanceof JsonArray list && list.size() > 0 && list.get(0).getAsJsonObject().has("needs_level");
                     source.sendFailure(GmMessages.get(level ? "almighty.markup.no_level" : "almighty.markup.failed", lang));
                     refusedClick(gm, action, player, level ? "no_level" : "failed", true, null);
                 }
                 // Done: the server's receipt says so (one line, as for any request); of an undo also what it left, as [Undo] does.
                 else if (method.equals("undo") && result instanceof JsonObject undone && params.has("change")) {
-                    ua.zentix.almighty.command.UndoCommands.tellLeft(source, lang, undone);
+                    UndoCommands.tellLeft(source, lang, undone);
                 }
             }));
         } catch (RpcException | RuntimeException e) {
@@ -401,7 +424,7 @@ public final class ChatActions {
     /** A refusal's own sentence: its {@code plain}, else its message; null for any other failure. */
     private static String why(Throwable e) {
         if (!(e instanceof RpcException r) || r.status() == 202) return null;
-        return r.details() != null && r.details().get("plain") instanceof com.google.gson.JsonPrimitive p ? p.getAsString() : r.getMessage();
+        return r.details() != null && r.details().get("plain") instanceof JsonPrimitive p ? p.getAsString() : r.getMessage();
     }
 
     /** Tell the clicker why their click did not run; the reason's key, or null while it waits for a confirmation. */
@@ -410,22 +433,22 @@ public final class ChatActions {
         if (e instanceof RpcException r && r.status() == 202) return null;
         boolean policy = e instanceof RpcException r && (r.status() == 403 || r.status() == 423 || r.status() == 429);
         // A refusal without details (a deny-list or zone refusal) is told plainly, never an error of its own.
-        com.google.gson.JsonObject d = e instanceof RpcException r && r.details() != null ? r.details() : new com.google.gson.JsonObject();
+        JsonObject d = e instanceof RpcException r && r.details() != null ? r.details() : new JsonObject();
         // A right the clicker lacks: who could allow it, in one line (the refusal's own who_can_allow, E0.7); when the
         // server already put it to them (F10's owner line), that they were asked.
-        if (e instanceof RpcException r && r.status() == 403 && d.get("asking") instanceof com.google.gson.JsonPrimitive asking
-                && d.get("asked") instanceof com.google.gson.JsonPrimitive asked && asked.getAsBoolean()) {
+        if (e instanceof RpcException r && r.status() == 403 && d.get("asking") instanceof JsonPrimitive asking
+                && d.get("asked") instanceof JsonPrimitive asked && asked.getAsBoolean()) {
             source.sendFailure(GmMessages.get("almighty.markup.refused_asked", lang, asking.getAsString()));
             return "refused_asked";
         }
         if (e instanceof RpcException r && r.status() == 403 && d.get("who_can_allow") instanceof JsonArray who && !who.isEmpty()) {
-            List<String> names = new java.util.ArrayList<>();
+            List<String> names = new ArrayList<>();
             for (var n : who) names.add(n.getAsString());
             source.sendFailure(names.equals(List.of("staff")) ? GmMessages.get("almighty.markup.refused_staff", lang)
                     : GmMessages.get("almighty.markup.refused_who", lang, String.join(", ", names)));
             return names.equals(List.of("staff")) ? "refused_staff" : "refused_who";
         }
-        net.minecraft.network.chat.MutableComponent line = GmMessages.get(policy ? "almighty.markup.refused" : "almighty.markup.failed", lang).copy();
+        MutableComponent line = GmMessages.get(policy ? "almighty.markup.refused" : "almighty.markup.failed", lang).copy();
         // Nobody can allow it: the refusal's own sentence, which names the way.
         String plain = d.has("hard") ? why(e) : null;
         source.sendFailure(plain == null ? line : line.append(" " + plain));
@@ -447,14 +470,14 @@ public final class ChatActions {
     /** Live buttons by id, with the scope each was minted in (a scope's list). */
     public static Map<String, String> scoped() {
         long now = clock.getAsLong();
-        Map<String, String> out = new java.util.LinkedHashMap<>();
+        Map<String, String> out = new LinkedHashMap<>();
         for (Action a : ACTIONS.values()) if (a.scope() != null && a.created() + a.ttl() >= now) out.put(a.id(), a.scope());
         return out;
     }
 
     /** A scope's stop: its buttons expire now (a click says so); their ids. */
-    public static List<String> expireIn(java.util.function.Predicate<String> in) {
-        List<String> ids = new java.util.ArrayList<>();
+    public static List<String> expireIn(Predicate<String> in) {
+        List<String> ids = new ArrayList<>();
         for (Action a : List.copyOf(ACTIONS.values())) {
             if (in.test(a.scope()) && ACTIONS.remove(a.id()) != null) ids.add(a.id());
         }

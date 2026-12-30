@@ -285,7 +285,8 @@ public final class Dispatch {
     static final int MAX_KEYS = 1024;
     static final int MAX_KEYS_PER_AGENT = 256;
 
-    private static String digest(String text) {
+    /** What stands for a call that is kept only to be recognised: a 16 MB one costs no more than a short one. */
+    public static String digest(String text) {
         try {
             byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             return java.util.HexFormat.of().formatHex(h);

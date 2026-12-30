@@ -81,14 +81,21 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   labels in either language) in quotes, marked as the agent's words, then always the server's own facts
   (`policy/Facts`: the action in plain words and its target; a command's from the effects its decision read from the
   parse, `Effect.args`: whom it acts on (a player the command names by name, those a selector matched counted, so a
-  requester is never told who stands where), the blocks its places resolve to, an `execute`'s as and at; without effects (an ask made before the call is decided) the number of commands; other methods from
+  requester is never told who stands where), the blocks its places resolve to, an `execute`'s as and at; a build's from its
+  plan's effect, `ApiBuild.plan`, the one it is decided by; an ask made before the call is decided, or at a function's first
+  line, has the rest read first, `Confirmations.Reader`; commands that could not be read are counted; other methods from
   their parameters), `[Allow]`/`[Deny]`/`[Details]` (the line ends there for clients that click; the typed `/almighty confirm|deny|show
   <nonce>`, 8 hex characters, five unknown ones in 10 minutes lock that player's lookups, and the exact call written
   out only without clicks: Bedrock, the console); the exact call on hover and behind `show`; the requester's question
   ends with "You can undo it." for a `build` or a command whose every effect is `blocks` (no `destroy`, no `execute
   store`; set by `EffectDecisions.confirmFirst`), nothing otherwise (`Confirmations.undo`; E3.8 makes it data per kind); on 26.x also a vanilla confirmation dialog with the same
-  buttons and the exact call, `Mc.confirmDialog`, except for Bedrock players; never clipped: a call too long to show
-  is refused). Outcomes name the call the same way; a receipt shows the summary alone ("Done for you: <summary>
+  buttons and the exact call, `Mc.confirmDialog`, except for Bedrock players). A call of any length is asked for: past
+  `MAX_SHOWN` (1,000) characters every form shows its first page and names the command for the next (`Pending.page`,
+  `/almighty show <nonce> <page>`), so nothing the decider would want to know may stand only in the rest: the facts name
+  what is out of the ordinary wherever it stands (`Effect.Unusual`: blocks that burn, flow, explode, are never built for
+  others or come with contents), what is only counted is told by verb, box and whether it reaches other players
+  (`Facts.Group`), and where the server cannot tell (code, a text) the question says to read all of it
+  (`Facts.whole`). A waiting question keeps its call as text, not as parsed JSON, and lets go of it when it ends. Outcomes name the call the same way; a receipt shows the summary alone ("Done for you: <summary>
   [Undo]", lead's note) with the facts and exact call on hover, or the facts when there is no summary (`FactsTest`, `SummaryTest`,
   `GmConfirmGameTests.aQuestionShowsTheServersFactsBesideTheSummary`); only that player may answer; at most 3 waiting per player (no cap per agent, G81);
   2 minutes. A request above the player's rights (or the agent's own call above its floor, for methods; limited per agent

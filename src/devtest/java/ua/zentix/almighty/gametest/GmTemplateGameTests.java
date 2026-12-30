@@ -184,6 +184,32 @@ public final class GmTemplateGameTests {
                 .thenSucceed();
     }
 
+    /** #856: a saved box's entities are counted in the portion that ends it, not with every other box's in one tick at the end. */
+    @GameTest(template = "floor", batch = "gm_template_entities", timeoutTicks = 30_000, skyAccess = true)
+    public static void eachSavedBoxIsCountedAsItEnds(GameTestHelper h) {
+        load(h);
+        // 1 ms per job clock reading: a few portions a tick.
+        Object clock = ua.zentix.almighty.work.Ticks.testClock(400);
+        BlockPos one = new BlockPos(3, 2, 3);
+        String first = name("one"), second = name("many");
+        var marker = h.spawn(Gt.MARKER, 3, 2, 3);
+        CompletableFuture<JsonElement> f = build(h, Caller.INTERNAL, save(h, one, one, first) + "," + save(h, new BlockPos(6, 2, 0), new BlockPos(15, 11, 15), second));
+        h.startSequence()
+                .thenExecuteAfter(3, () -> {
+                    check(!f.isDone(), "the second box is still being read");
+                    marker.discard();
+                    ua.zentix.almighty.work.Ticks.releaseTestClock(clock);
+                })
+                .thenWaitUntil(() -> done(f))
+                .thenExecute(() -> {
+                    var saved = done(f).getAsJsonArray("saved");
+                    delete(h, first);
+                    delete(h, second);
+                    check(saved.get(0).getAsJsonObject().has("entities_left_out"), "counted while it was there: " + saved);
+                })
+                .thenSucceed();
+    }
+
     /**
      * Below the owner a template lays down blocks without the data they were saved with (a chest's items would be made
      * twice), and says so; a block nobody but the owner builds refuses it whole, as in any build. A name nobody saved and

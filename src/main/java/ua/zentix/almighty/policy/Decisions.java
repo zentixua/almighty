@@ -229,7 +229,7 @@ public final class Decisions {
         }
         // The exact parameters that were shown. An admin's approval is carried by the running confirmation itself
         // (Pending.decider), never by a ticket in the parameters that could outlive this one call.
-        JsonObject params = p.params.deepCopy();
+        JsonObject params = p.params();
         CompletableFuture<?> run = by == null && p.kind == Confirmations.Kind.ADMIN
                 ? Confirmations.run(p, dispatch, params, true) : Confirmations.run(p, dispatch, params, false);
         run.whenComplete((v, e) -> server.execute(() -> {

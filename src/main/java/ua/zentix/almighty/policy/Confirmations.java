@@ -57,15 +57,23 @@ public final class Confirmations {
 
     public static final class Pending {
         public final String id;
-        final String nonce;
+        /** Set as it is listed, under the lock. */
+        volatile String nonce;
         public final Kind kind;
         /** What the question says of undoing it ({@link #undo}; the decision path may know more, from the effects). */
         public volatile Undo undo;
         public final Caller caller;
         public final String method;
-        public final JsonObject params;
-        /** The exact call as shown to the person who decides (on hover, {@code /almighty show}, Bedrock inline). */
+        /** The parameters as JSON text, until it ends: a large plan's parsed tree would take twenty times that. */
+        private volatile String params;
+        /**
+         * The exact call as shown to the person who decides (on hover, in the dialog, Bedrock inline): all of it, or the
+         * first page of a longer one ({@link #page}).
+         */
         public final String text;
+        /** All of the exact call, until it ends; how many characters and pages it has. */
+        private volatile String whole;
+        public final int length, pages;
         /** The agent's own words for it ({@link Summary}, cleaned), or null: always shown beside {@link #facts}. */
         public final String summary;
         /** What runs, in plain words, made by the server from the call itself ({@link Facts}). */
@@ -76,8 +84,8 @@ public final class Confirmations {
         public final Node node;
         public final UUID requester;
         public final String requesterName;
-        /** The parameters as decided on (without the ticket), for merging identical admin requests. */
-        final JsonObject shown;
+        /** Digest of the parameters as decided on (without the ticket), for merging identical admin requests. */
+        final String same;
         /**
          * F10: an owner's ask for a right beyond the requester's ({@code above_rights = "ask_owner_now"}): the role the
          * owner may give that right to ([Tonight], [Always]); null when no grant is offered (above a builder's rights).
@@ -96,39 +104,59 @@ public final class Confirmations {
         /** Admin kind: who allowed it; the call then runs with their rights, as the requester (one call). */
         public volatile UUID decider;
         public volatile String deciderName;
-        final long expires;
+        volatile long expires;
         volatile State state = State.WAITING;
         volatile JsonElement result;
         volatile String decidedBy;
         volatile int count = 1;
         final CompletableFuture<JsonObject> done = new CompletableFuture<>();
 
-        Pending(Kind kind, Caller caller, String method, JsonObject params, String text, UUID confirmer, Node node,
-                UUID requester, String requesterName, long expires) {
-            this(kind, caller, method, params, text, confirmer, node, requester, requesterName, expires, hex(NONCE_BYTES), null);
-        }
-
-        Pending(Kind kind, Caller caller, String method, JsonObject params, String text, UUID confirmer, Node node,
-                UUID requester, String requesterName, long expires, String nonce, List<ua.zentix.almighty.policy.effect.Effect> effects) {
+        Pending(Kind kind, Caller caller, String method, JsonObject params, String whole, UUID confirmer, Node node,
+                UUID requester, String requesterName, List<ua.zentix.almighty.policy.effect.Effect> effects, boolean told) {
             this.id = hex(6);
-            this.nonce = nonce;
             this.kind = kind;
             this.undo = Confirmations.undo(method);
             this.caller = caller;
             this.method = method;
-            this.params = params.deepCopy();
-            this.text = text;
+            this.params = params.toString();
+            this.whole = whole;
+            this.length = whole.length();
+            this.pages = Math.max(1, (length + MAX_SHOWN - 1) / MAX_SHOWN);
+            this.text = pages == 1 ? whole : page(1) + ua.zentix.almighty.platform.PlainText.ELLIPSIS;
             this.summary = Summary.of(params);
-            this.facts = Facts.of(method, params, requester != null ? requesterName : null, effects);
+            List<Facts.Fact> facts = Facts.of(method, params, requester != null ? requesterName : null, effects);
+            // Only the start of it is shown, and nothing above says what the rest does: the person is told to read it.
+            if (pages > 1 && !told && !Facts.whole(method, params, effects)) facts.add(new Facts.Fact("almighty.fact.unread"));
+            this.facts = List.copyOf(facts);
             this.confirmer = confirmer;
             this.node = node;
             this.requester = requester;
             this.requesterName = requesterName;
-            this.shown = params.deepCopy();
-            this.shown.remove("for");
-            this.shown.remove("scope");
-            this.shown.remove(Summary.PARAM);
-            this.expires = expires;
+            this.same = Dispatch.digest(decided(params).toString());
+        }
+
+        /** The parameters to run it with (their own copy), while it has not ended. */
+        public JsonObject params() {
+            return com.google.gson.JsonParser.parseString(params).getAsJsonObject();
+        }
+
+        /** Page {@code n} (from 1) of the exact call; null: no such page, or it ended. */
+        public String page(int n) {
+            String all = whole;
+            if (all == null || n < 1 || n > pages) return null;
+            return all.substring(bound(all, (n - 1) * MAX_SHOWN), bound(all, Math.min(length, n * MAX_SHOWN)));
+        }
+
+        /** Never inside a character of two units (an emoji): it stays whole on the page before. */
+        private static int bound(String all, int at) {
+            return at > 0 && at < all.length() && Character.isLowSurrogate(all.charAt(at)) ? at + 1 : at;
+        }
+
+        /** It ended: whoever waits hears it, and the call itself is let go of (questions stay listed after their end). */
+        private void end() {
+            done.complete(describe());
+            params = null;
+            whole = null;
         }
 
         /** How many identical requests this one stands for (admin kind). */
@@ -230,38 +258,63 @@ public final class Confirmations {
         return method.equals("build") ? Undo.REVERTIBLE : Undo.UNSTATED;
     }
 
-    /**
-     * The exact call as the decider sees it: commands verbatim, other calls as method and clipped parameters. A call
-     * longer than {@link #MAX_SHOWN} is not rendered to its end, only past that length.
-     */
+    /** The exact call as the decider sees it: commands verbatim, other calls as method and parameters. */
     public static String render(String method, JsonObject p) {
+        return render(method, p, Integer.MAX_VALUE);
+    }
+
+    /** As {@link #render(String, JsonObject)}, but not rendered to its end once it is past {@code max} characters (a receipt clips it). */
+    public static String render(String method, JsonObject p, int max) {
         String text;
         if (method.equals("command") || method.equals("function")) {
             StringBuilder all = new StringBuilder();
             for (String c : commands(method, p)) {
-                // Too long already: a question is refused, a receipt clips it; the rest of a long function is not joined.
-                if (all.length() > MAX_SHOWN) break;
+                if (all.length() > max) break;
                 if (!all.isEmpty()) all.append(" ; ");
                 all.append((c.startsWith("/") ? c : "/" + c).replace("§", ""));
             }
             text = all.toString();
         } else {
-            JsonObject shown = p.deepCopy();
-            shown.remove("for");
-            shown.remove(Summary.PARAM);
-            // Clipped only past what a question may show once the § are gone, so a clipped call is always refused as too long.
-            int max = MAX_SHOWN + 1;
-            String json = Dispatch.clipped(shown, max);
-            while (json.length() > max && json.replace("§", "").length() <= MAX_SHOWN + 1) json = Dispatch.clipped(shown, max *= 2);
-            text = method + " " + json;
+            text = method + " " + Dispatch.clipped(decided(p), max);
         }
         // Shown verbatim, never styled by the text itself: only the § goes, so a code's letter stays and the line shows
         // what was written (PlainText.noFormatting would hide it, as the client does).
         return ua.zentix.almighty.platform.PlainText.noControls(text.replace("§", ""));
     }
 
-    /** A call too long to show in full is refused rather than shown clipped (the decider must see all of it). */
+    /** What of the parameters is decided on: not the ticket, the scope or the agent's words. A new object, its values shared. */
+    private static JsonObject decided(JsonObject p) {
+        JsonObject out = new JsonObject();
+        for (var e : p.entrySet()) if (!BESIDE.contains(e.getKey())) out.add(e.getKey(), e.getValue());
+        return out;
+    }
+
+    private static final Set<String> BESIDE = Set.of("for", "scope", Summary.PARAM);
+
+    /**
+     * Characters of the exact call shown at once: a longer one is asked for all the same, page by page ({@link
+     * Pending#page}, {@code /almighty show <nonce> <page>}). What it does is told whole ({@link Facts}), so nothing the
+     * decider would want to know stands only on a page they did not open; where the server cannot tell it, it says so.
+     */
     public static final int MAX_SHOWN = 1000;
+
+    /** Reads what a call will do before a person is asked about it (the server's; nothing is read in unit tests). */
+    @FunctionalInterface
+    public interface Reader {
+        /**
+         * The effects of the call as the server's parse gives them, or {@code known} (what its decision read so far, may
+         * be null) where that is all of it, the method has none or they cannot be read. A plan that does not parse throws:
+         * nobody is asked about a call that could not run.
+         */
+        List<ua.zentix.almighty.policy.effect.Effect> read(Caller caller, String method, JsonObject params,
+                                                           List<ua.zentix.almighty.policy.effect.Effect> known) throws RpcException;
+    }
+
+    private volatile Reader reader = (c, m, p, known) -> known;
+
+    public void reader(Reader r) {
+        this.reader = r;
+    }
 
     /** F10: [No] to an owner's ask quiets that right from that requester until {@code until} (the evening). */
     private final Map<String, Long> quiet = new java.util.HashMap<>();
@@ -277,8 +330,8 @@ public final class Confirmations {
     }
 
     /** Wait for the requester: 202 {@code pending} with the id (never the nonce). */
-    public synchronized Pending ask(Kind kind, Caller caller, String method, JsonObject params, UUID confirmer, Node node,
-                                    UUID requester, String requesterName) throws RpcException {
+    public Pending ask(Kind kind, Caller caller, String method, JsonObject params, UUID confirmer, Node node,
+                       UUID requester, String requesterName) throws RpcException {
         return ask(kind, caller, method, params, confirmer, node, requester, requesterName, null, null);
     }
 
@@ -286,26 +339,32 @@ public final class Confirmations {
      * {@code display}: what the decider sees instead of the rendered call, for a call too large to read in chat
      * (a whole policy file: its summary); the exact parameters still run, and identical asks still merge.
      */
-    public synchronized Pending ask(Kind kind, Caller caller, String method, JsonObject params, UUID confirmer, Node node,
-                                    UUID requester, String requesterName, String display) throws RpcException {
+    public Pending ask(Kind kind, Caller caller, String method, JsonObject params, UUID confirmer, Node node,
+                       UUID requester, String requesterName, String display) throws RpcException {
         return ask(kind, caller, method, params, confirmer, node, requester, requesterName, display, null);
     }
 
     /**
      * {@code effects}: what the decision of a command or function call read from vanilla's parse (server thread), so
-     * the question tells what runs from the parse ({@link Facts}); null where none was read (an ask before the call is
-     * decided, off the server thread): the question then counts the commands, the exact call beside it.
+     * the question tells what runs from the parse ({@link Facts}); null, or only a function's first line, where the
+     * rest was not read yet: the {@link Reader} reads it.
      */
-    public synchronized Pending ask(Kind kind, Caller caller, String method, JsonObject params, UUID confirmer, Node node,
-                                    UUID requester, String requesterName, String display,
-                                    List<ua.zentix.almighty.policy.effect.Effect> effects) throws RpcException {
+    public Pending ask(Kind kind, Caller caller, String method, JsonObject params, UUID confirmer, Node node,
+                       UUID requester, String requesterName, String display,
+                       List<ua.zentix.almighty.policy.effect.Effect> effects) throws RpcException {
+        // Read and written out before the lock: a large call takes its time, and the server thread takes that lock too.
+        if (display == null) effects = reader.read(caller, method, params, effects);
+        return ask(new Pending(kind, caller, method, params, display != null ? display : render(method, params), confirmer, node,
+                requester, requesterName, effects, display != null));
+    }
+
+    /** List a question within the limits; an identical waiting admin request is returned instead. */
+    private synchronized Pending ask(Pending asked) throws RpcException {
+        Kind kind = asked.kind;
+        UUID requester = asked.requester;
+        String requesterName = asked.requesterName;
         long now = clockMillis.getAsLong();
         expire(now);
-        String text = display != null ? display : render(method, params);
-        if (text.length() > MAX_SHOWN) throw RpcException.badRequest("This call is too long to show a person for confirmation; split it");
-        JsonObject shown = params.deepCopy();
-        shown.remove("for");
-        shown.remove(Summary.PARAM);
         if (kind == Kind.REQUESTER) {
             int mine = 0;
             for (Pending p : byId.values()) {
@@ -319,15 +378,15 @@ public final class Confirmations {
         }
         if (kind == Kind.ADMIN) {
             for (Pending p : byId.values()) {
-                if (p.kind == Kind.ADMIN && p.state == State.WAITING && p.shown.equals(shown) && p.method.equals(method)
-                        && p.caller.principal().equals(caller.principal())) {
+                if (p.kind == Kind.ADMIN && p.state == State.WAITING && p.same.equals(asked.same) && p.method.equals(asked.method)
+                        && p.caller.principal().equals(asked.caller.principal())) {
                     p.count++;
                     return p;
                 }
             }
             // The agent's own ask (no requester) is limited per agent, as a player's per player.
             UUID asker = requester != null ? requester
-                    : UUID.nameUUIDFromBytes(("agent:" + caller.name()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    : UUID.nameUUIDFromBytes(("agent:" + asked.caller.name()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             Long last = lastAsk.get(asker);
             // E2.8: the owner's defaults (policy.toml [defaults] admin_ask_minutes, admin_asks_per_hour).
             Policy.Defaults limits = Policy.Defaults.live();
@@ -344,10 +403,10 @@ public final class Confirmations {
         if (byId.size() >= MAX) throw cap("Too many questions waiting");
         String nonce;
         do nonce = hex(NONCE_BYTES); while (byNonce(nonce) != null);
-        Pending p = new Pending(kind, caller, method, params, text, confirmer, node, requester, requesterName,
-                now + (kind == Kind.ADMIN ? ADMIN_TTL_MS : REQUESTER_TTL_MS), nonce, effects);
-        byId.put(p.id, p);
-        return p;
+        asked.nonce = nonce;
+        asked.expires = now + (kind == Kind.ADMIN ? ADMIN_TTL_MS : REQUESTER_TTL_MS);
+        byId.put(asked.id, asked);
+        return asked;
     }
 
     public synchronized Pending get(String id) {
@@ -405,7 +464,7 @@ public final class Confirmations {
         for (Pending p : byId.values()) {
             if (p.state == State.WAITING && now >= p.expires) {
                 p.state = State.EXPIRED;
-                p.done.complete(p.describe());
+                p.end();
                 out.add(p);
             }
         }
@@ -420,7 +479,7 @@ public final class Confirmations {
         if (p.state != State.WAITING) return "already " + p.state.name().toLowerCase(Locale.ROOT);
         if (clockMillis.getAsLong() >= p.expires) {
             p.state = State.EXPIRED;
-            p.done.complete(p.describe());
+            p.end();
             return "expired";
         }
         // A requester question is that player's alone (it runs as them); the console may answer admin requests.
@@ -440,7 +499,7 @@ public final class Confirmations {
             p.deciderName = byName;
         }
         p.state = allow ? State.ALLOWED : State.DENIED;
-        if (!allow) p.done.complete(p.describe());
+        if (!allow) p.end();
         return null;
     }
 
@@ -490,7 +549,7 @@ public final class Confirmations {
             p.result = new JsonPrimitive(String.valueOf(cause.getMessage()));
             p.state = State.FAILED;
         }
-        p.done.complete(p.describe());
+        p.end();
     }
 
     /**

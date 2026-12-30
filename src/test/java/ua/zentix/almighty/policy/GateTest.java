@@ -559,7 +559,7 @@ class GateTest {
                 }));
                 d.requester(w.g::designate);
                 Confirmations.Pending yes = new Confirmations.Pending(Confirmations.Kind.ADMIN, w.g.designate(asker, p), "engine", p, "x", null,
-                        Node.ENGINE, guest, "Newcomer", Long.MAX_VALUE);
+                        Node.ENGINE, guest, "Newcomer", null, true);
                 yes.decider = w.owner.person();
                 yes.deciderName = "Artem";
                 Confirmations.run(yes, d, p, false).join();

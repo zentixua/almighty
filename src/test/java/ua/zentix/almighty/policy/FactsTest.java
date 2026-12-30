@@ -136,8 +136,44 @@ class FactsTest {
         for (String l : lines) a.add(l);
         fn.add("lines", a);
         var facts = Facts.of("function", fn, d);
-        assertEquals(Facts.MAX_RISKY + 1, facts.size(), "the risky ones up to the bound, then a count");
-        assertTrue(Facts.english(facts).endsWith("and " + (10_000 - Facts.MAX_RISKY) + " more commands"), Facts.english(facts));
+        assertEquals(Facts.MAX_RISKY + 1, facts.size(), "the risky ones up to the bound, then a count and what they do");
+        assertTrue(Facts.english(facts).endsWith("and " + (10_000 - Facts.MAX_RISKY) + " more commands: kill (other players)"), Facts.english(facts));
+    }
+
+    private static Effect with(Effect e, Set<String> blocks, Set<String> filled) {
+        return new Effect(e.command(), true, e.path(), e.matched(), e.kind(), e.also(), e.target(), e.others(), false, e.dim(),
+                e.args().values().stream().filter(Effect.Arg::place).map(a -> java.util.Arrays.stream(a.text().split(" ")).mapToInt(Integer::parseInt).toArray()).toList(),
+                e.amounts(), 0, 1, null, 0, 0, "journal", List.of(), true, false, Map.of(), false, e.args(),
+                new Effect.Unusual(new java.util.TreeSet<>(blocks), new java.util.TreeSet<>(filled)));
+    }
+
+    /**
+     * #855: only the start of a long call is shown, so what its other commands do is told as well: where they write, whom
+     * they act on, and by name the blocks that burn, flow, explode, hold something or are never built for others.
+     */
+    @Test
+    void whatIsNotShownIsStillTold() {
+        java.util.List<Effect> all = new java.util.ArrayList<>();
+        for (int i = 0; i < 50; i++) all.add(with(fx("setblock", "blocks", NONE, "pos", at(i, 64, 0)), Set.of(), Set.of()));
+        for (int i = 0; i < 10; i++) all.add(fx("kill", "others.harm", OTHERS, "targets", who("P" + i)));
+        for (int i = 0; i < 10; i++) all.add(with(fx("setblock", "blocks", NONE, "pos", at(i, 70, 90)), Set.of("lava", "command_block"), Set.of("command_block", "chest")));
+        String said = Facts.english(Facts.of("command", cmd(all.stream().map(Effect::command).toArray(String[]::new)), "Alex", all));
+        assertTrue(said.contains("and 62 more commands: kill (other players); ".replace("; ", "")), said);
+        assertTrue(said.endsWith("change blocks at 0 64 0 … 49 70 90 (includes lava, chest with contents, command_block with contents)"), said);
+        // Named by itself too, wherever it stands: never among the harmless.
+        assertEquals("change blocks at 1 64 1 (includes lava)", en(with(fx("setblock", "blocks", NONE, "pos", at(1, 64, 1)), Set.of("lava"), Set.of())));
+    }
+
+    /** #855: a build's question says how many blocks, where, and what is out of the ordinary in the whole plan. */
+    @Test
+    void aBuildIsToldFromItsPlan() {
+        Effect plan = new Effect("build", true, List.of("build"), "build", "blocks", Set.of(), NONE, Map.of(), false, "minecraft:overworld",
+                List.of(new int[] {0, 64, 0}, new int[] {9, 70, 9}), new ua.zentix.almighty.policy.ContentLimits.Amounts(0, 1204, 0), 0, 1, null, 0, 0,
+                "journal", List.of(), true, false, Map.of(), false, Map.of(),
+                new Effect.Unusual(new java.util.TreeSet<>(Set.of("tnt")), new java.util.TreeSet<>(Set.of("chest"))));
+        assertEquals("change 1204 blocks at 0 64 0 … 9 70 9 (includes tnt, chest with contents)", Facts.english(Facts.of("build", new JsonObject(), "Alex", List.of(plan))));
+        assertEquals("изменить 1204 блока в 0 64 0 … 9 70 9 (в том числе: tnt, chest с содержимым)",
+                fallbacks(Facts.component(Facts.of("build", new JsonObject(), "Alex", List.of(plan)), "ru_ru")));
     }
 
     /** Under execute, whom it runs as and at is named, and @s of the command it runs is whom execute picked. */

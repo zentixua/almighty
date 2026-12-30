@@ -184,7 +184,7 @@ public final class BuildJob extends Job {
     }
 
     /** The structure templates this build saves, and the file work once every position is read. */
-    private java.util.List<TemplateSave> saves = java.util.List.of();
+    private java.util.Collection<TemplateSave> saves = java.util.List.of();
     private java.util.concurrent.CompletableFuture<Void> saving;
     /** Entities the templates it lays down hold, and blocks written without the data their template has: neither is written. */
     private int entitiesLeft, dataLeft;
@@ -193,7 +193,7 @@ public final class BuildJob extends Job {
      * Build from a plan; acquire chunks immediately (no lease capacity is a call error). {@code saves}: the templates its
      * {@code save} operations read into; {@code entitiesLeft}: entities in the templates it lays down.
      */
-    public static BuildJob build(ServerLevel level, Areas areas, BuildPlan<Cell> plan, java.util.List<TemplateSave> saves, int entitiesLeft,
+    public static BuildJob build(ServerLevel level, Areas areas, BuildPlan<Cell> plan, java.util.Collection<TemplateSave> saves, int entitiesLeft,
                                  long timeoutTicks) throws RpcException {
         BuildJob job = new BuildJob("build", level, areas, plan.bounds(), timeoutTicks, plan, null);
         job.saves = saves;
@@ -304,8 +304,7 @@ public final class BuildJob extends Job {
 
     /** Every position is read: the files are written off the server thread, the job waiting for them. */
     private void save() {
-        for (TemplateSave s : saves) s.read(level);
-        java.util.List<TemplateSave> files = saves;
+        java.util.Collection<TemplateSave> files = saves;
         var templates = Mc.templates(level.getServer());
         saving = java.util.concurrent.CompletableFuture.runAsync(() -> {
             try {
@@ -501,7 +500,7 @@ public final class BuildJob extends Job {
         }
         Cell cell = plan != null ? cursor.block : null;
         if (cell != null && cell.save() != null) {
-            cell.save().read(pos, old, be, level.registryAccess());
+            cell.save().read(level, pos, old, be);
             return false;
         }
         // A template writes only what differs. Where its data is withheld, a block that still stands is left as it is, in any

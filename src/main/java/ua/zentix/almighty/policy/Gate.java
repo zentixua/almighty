@@ -194,8 +194,17 @@ public final class Gate implements Dispatch.Check {
      */
     public void charge(String agent, UUID requester, ContentLimits.Amounts a, long explosions, double size) throws RpcException {
         if (usage == null || a.none() && explosions <= 0 && size <= 0) return;
-        chargeCounters(agent, requester, java.util.Map.of("give.items", a.items(), "build.blocks", a.blocks(), "blocks", a.blocks(),
-                "summons", a.summons(), "explosives", explosions, "explosive_size", (long) Math.ceil(size)));
+        chargeCounters(agent, requester, counters(a, explosions, size));
+    }
+
+    /** The refusal {@link #charge(String, UUID, ContentLimits.Amounts, long, double)} would give now, charging nothing. */
+    public void affords(String agent, UUID requester, ContentLimits.Amounts a, long explosions, double size) throws RpcException {
+        counters(agent, requester, counters(a, explosions, size), false);
+    }
+
+    private static java.util.Map<String, Long> counters(ContentLimits.Amounts a, long explosions, double size) {
+        return java.util.Map.of("give.items", a.items(), "build.blocks", a.blocks(), "blocks", a.blocks(),
+                "summons", a.summons(), "explosives", explosions, "explosive_size", (long) Math.ceil(size));
     }
 
     /**
@@ -220,6 +229,10 @@ public final class Gate implements Dispatch.Check {
      * limit}, with who can raise it). A counter no row bounds is free.
      */
     public void chargeCounters(String agent, UUID requester, java.util.Map<String, Long> amounts) throws RpcException {
+        counters(agent, requester, amounts, true);
+    }
+
+    private void counters(String agent, UUID requester, java.util.Map<String, Long> amounts, boolean take) throws RpcException {
         if (usage == null) return;
         String who = requester != null ? requester.toString() : "agent:" + agent;
         java.util.List<ua.zentix.almighty.policy.rights.Usage.Need> needs = new java.util.ArrayList<>();
@@ -231,7 +244,7 @@ public final class Gate implements Dispatch.Check {
         }
         // The order a refusal names them in: the hourly quotas, then the owner's limits.
         needs.sort(java.util.Comparator.comparingInt(n -> CHARGE_ORDER.indexOf((n.row().hourly() ? "" : "~") + n.row().counter())));
-        var over = usage.charge(who, needs);
+        var over = take ? usage.charge(who, needs) : usage.over(who, needs);
         if (over != null) throw overLimit(over, requester);
     }
 

@@ -31,12 +31,27 @@ import java.util.UUID;
  *                 (tp @s Bob): it is about them ({@code target} others) but changes nothing of theirs
  * @param args     its arguments in plain words by vanilla's names ({@link Arg}): what a question, a receipt and the
  *                 memory's log say of it, never what decides it
+ * @param unusual  the blocks out of the ordinary it writes, by name ({@link Unusual}): told in words as {@code args} are
  */
 public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
                      EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                      ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
                      String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads, Map<String, String> content,
-                     boolean visit, Map<String, Arg> args) {
+                     boolean visit, Map<String, Arg> args, Unusual unusual) {
+    /**
+     * The blocks a write puts down that whoever is asked about it reads by name, however many ordinary ones stand
+     * beside them: {@code blocks} that burn, flow, explode or are never built for others
+     * ({@link EffectReader#unusual}), and {@code filled}, those that come with contents (a chest's items, a command
+     * block's command, a spawner's mob). Ids without {@code minecraft:}.
+     */
+    public record Unusual(java.util.SortedSet<String> blocks, java.util.SortedSet<String> filled) {
+        public static final Unusual NONE = new Unusual(java.util.Collections.emptySortedSet(), java.util.Collections.emptySortedSet());
+
+        public boolean none() {
+            return blocks.isEmpty() && filled.isEmpty();
+        }
+    }
+
     /**
      * One argument of the command that runs, as vanilla parsed it, for the plain words of a question or receipt
      * ({@code policy/Facts}): a selector or player name as whom it matched ({@link #who}), a position as the block it
@@ -65,6 +80,16 @@ public record Effect(String command, boolean parsed, List<String> path, String m
             names.addAll(o.players);
             return new Who(self || o.self, List.copyOf(names), others + o.others, entities + o.entities);
         }
+    }
+
+    /** Without unusual blocks (tests, simple callers): it writes none. */
+    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
+                  EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
+                  ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
+                  String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads, Map<String, String> content,
+                  boolean visit, Map<String, Arg> args) {
+        this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
+                size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, visit, args, Unusual.NONE);
     }
 
     /** Without its arguments' words (tests, simple callers). */
@@ -129,7 +154,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      */
     public Effect withUndoable(String u) {
         return new Effect(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks,
-                refusal, size, liveSummons, u, targetPlaces, mayHitPlayers, spreads, content, visit, args);
+                refusal, size, liveSummons, u, targetPlaces, mayHitPlayers, spreads, content, visit, args, unusual);
     }
 
     /**
@@ -138,7 +163,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      */
     public Effect withConsent(String selfKind) {
         return new Effect(command, parsed, path, matched, selfKind, also, EffectTable.Target.SELF, others, unknownTargets, dim, places, amounts,
-                explosives, forks, refusal, size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, visit, args);
+                explosives, forks, refusal, size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, visit, args, unusual);
     }
 
     /**

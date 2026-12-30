@@ -298,6 +298,10 @@ public final class GmServer {
         decisions.grants(roles, () -> policies.current().timezone() != null ? policies.current().timezone() : java.time.ZoneId.systemDefault());
         decisions.minds(minds);
         gate.confirmations(decisions.confirmations(), effectDecisions::prompt);
+        // A question tells what the call does as the server reads it, whoever asks and before it is decided.
+        decisions.confirmations().reader((caller, method, params, known) -> method.equals("build")
+                ? List.of(ApiBuild.plan(server, new ua.zentix.almighty.bridge.Args(params, caller), false, k -> true).effect())
+                : effectDecisions.effects(caller, method, params, known));
         this.dispatch = new Dispatch(Api.methods(this), List.of(
                 (caller, method, params) -> {
                     // Per worker (else per scope), under the agent's ceiling. The scope says where, never who: here it

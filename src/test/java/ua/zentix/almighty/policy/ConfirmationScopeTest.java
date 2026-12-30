@@ -33,9 +33,9 @@ class ConfirmationScopeTest {
         Caller asked = WORKER.withScope(scopes.callScope(WORKER, "worker-ac857e89", true));
         for (boolean console : new boolean[] {false, true}) {
             Confirmations.Pending p = new Confirmations.Pending(Confirmations.Kind.ADMIN, asked, "echo", params, "x", null,
-                    Node.POLICY_APPROVE, null, "the agent", Long.MAX_VALUE);
+                    Node.POLICY_APPROVE, null, "the agent", null, true);
             p.decider = UUID.randomUUID();
-            assertFalse(p.shown.has("scope"), "people are not shown the scope");
+            assertFalse(Confirmations.render("echo", params).contains("scope"), "people are not shown the scope");
             assertEquals("mind:judge/worker-ac857e89", Confirmations.run(p, d, params, console).join().getAsString(),
                     console ? "the console's approval" : "the asker's own re-run");
         }

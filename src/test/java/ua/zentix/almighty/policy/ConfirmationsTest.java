@@ -70,20 +70,63 @@ class ConfirmationsTest {
         for (int i = 0; i < Confirmations.PER_REQUESTER; i++) c.ask(Confirmations.Kind.REQUESTER, gm, "command", cmd("kill @e" + i), alex, Node.COMMAND, alex, "Alex");
         assertEquals(429, assertThrows(RpcException.class, () -> c.ask(Confirmations.Kind.REQUESTER, gm, "command", cmd("kill @a"),
                 alex, Node.COMMAND, alex, "Alex")).status(), "one player gets at most a few questions at once");
-        assertEquals(400, assertThrows(RpcException.class, () -> c.ask(Confirmations.Kind.REQUESTER, gm, "command",
-                cmd("say " + "x".repeat(Confirmations.MAX_SHOWN)), UUID.randomUUID(), Node.COMMAND, UUID.randomUUID(), "B")).status(),
-                "a call too long to show in full is refused, never shown clipped");
         assertFalse(Confirmations.render("command", cmd("say a§cb\nc")).contains("§"), "shown verbatim");
-        JsonObject hidden = new JsonObject();
-        hidden.addProperty("name", "§".repeat(3000) + "x".repeat(Confirmations.MAX_SHOWN) + "tail");
-        assertEquals(400, assertThrows(RpcException.class, () -> c.ask(Confirmations.Kind.REQUESTER, gm, "bot.act", hidden,
-                UUID.randomUUID(), Node.COMMAND, UUID.randomUUID(), "B")).status(), "the § that are not shown hide no clipped end");
         JsonObject function = new JsonObject();
         com.google.gson.JsonArray lines = new com.google.gson.JsonArray();
         for (int i = 0; i < 10_000; i++) lines.add("say " + "§".repeat(20) + i);
         function.add("lines", lines);
-        int shown = Confirmations.render("function", function).length();
-        assertTrue(shown > Confirmations.MAX_SHOWN && shown < 2 * Confirmations.MAX_SHOWN, "refused as a question, yet not joined to its end: " + shown);
+        int shown = Confirmations.render("function", function, Confirmations.MAX_SHOWN).length();
+        assertTrue(shown > Confirmations.MAX_SHOWN && shown < 2 * Confirmations.MAX_SHOWN, "a receipt's is not joined to its end: " + shown);
+    }
+
+    /**
+     * #855: a call of any length is put to a person. Its start is shown and every character of the rest is on a later
+     * page; the call that runs is the one shown; once it ends, it is let go of.
+     */
+    @Test
+    void aCallOfAnyLengthIsAskedForPageByPage() throws Exception {
+        JsonObject build = new JsonObject();
+        com.google.gson.JsonArray ops = new com.google.gson.JsonArray();
+        for (int i = 0; i < 20_000; i++) ops.add(JsonParser.parseString("{\"op\":\"set\",\"pos\":[" + i + ",64,0],\"block\":\"stone 😀\"}"));
+        build.add("ops", ops);
+        build.addProperty("for", "t1");
+        var p = c.ask(Confirmations.Kind.REQUESTER, gm, "build", build, alex, Node.BUILD, alex, "Alex");
+        assertTrue(p.text.startsWith("build {\"ops\":[") && p.text.endsWith("…") && p.text.length() <= Confirmations.MAX_SHOWN + 2, p.text);
+        StringBuilder read = new StringBuilder();
+        for (int i = 1; i <= p.pages; i++) {
+            String page = p.page(i);
+            assertFalse(Character.isLowSurrogate(page.charAt(0)) || Character.isHighSurrogate(page.charAt(page.length() - 1)), "no character is cut in two");
+            read.append(page);
+        }
+        assertEquals(Confirmations.render("build", build), read.toString());
+        assertEquals(p.length, read.length());
+        assertNull(p.page(0));
+        assertNull(p.page(p.pages + 1));
+        assertEquals(build, p.params(), "it runs with what was sent, the ticket too");
+        assertNull(c.decide(p, alex, "Alex", false, n -> true));
+        assertNull(p.page(2), "an ended question keeps no large call");
+        assertTrue(p.describe().get("call").getAsString().startsWith("build "), "its start still says which it was");
+    }
+
+    /** #855: where only the start of a call is shown and the server cannot tell what the rest does, the question says so. */
+    @Test
+    void aLongCallTheServerCannotReadSaysSo() throws Exception {
+        String unread = "what is in its text is not told here";
+        JsonObject script = new JsonObject();
+        script.addProperty("code", "x();".repeat(500));
+        assertTrue(Facts.english(c.ask(Confirmations.Kind.REQUESTER, gm, "script", script, alex, Node.SCRIPTS_RUN, alex, "Alex").facts).contains(unread));
+        JsonObject small = new JsonObject();
+        small.addProperty("code", "x();");
+        assertFalse(Facts.english(c.ask(Confirmations.Kind.REQUESTER, gm, "script", small, alex, Node.SCRIPTS_RUN, alex, "Alex").facts).contains(unread), "all of it is shown");
+        String line = "say " + "x".repeat(Confirmations.MAX_SHOWN);
+        var say = FactsTest.fx("say", "chat.all", ua.zentix.almighty.policy.effect.EffectTable.Target.NONE);
+        UUID bob = UUID.randomUUID();
+        assertFalse(Facts.english(c.ask(Confirmations.Kind.REQUESTER, gm, "command", cmd(line), bob, Node.COMMAND, bob, "Bob", null,
+                java.util.List.of(say)).facts).contains(unread), "every command was read");
+        assertTrue(Facts.english(c.ask(Confirmations.Kind.REQUESTER, gm, "command", cmd(line), bob, Node.COMMAND, bob, "Bob").facts).contains(unread));
+        // What the decision did not read, the server's reader reads before anyone is asked.
+        c.reader((caller, method, params, known) -> known == null ? java.util.List.of(say) : known);
+        assertEquals("send a message", Facts.english(c.ask(Confirmations.Kind.REQUESTER, gm, "command", cmd(line), bob, Node.COMMAND, bob, "Bob").facts));
     }
 
     /** G81: no cap per agent: 25 players at an event each wait on their own question. */

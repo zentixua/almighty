@@ -208,6 +208,62 @@ public final class GmMindGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * Review of #845: an undo that does not wait describes its pieces in the step that queues them, so a piece that ends
+     * before the calling thread has made the answer (here: at once) is told by a note, never by neither.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_undo_gap", timeoutTicks = 30_000)
+    public static void anUndosEndIsNeverLostBesideItsAnswer(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "mt-undo-gap";
+        long from = gm.streams().last();
+        var at = h.absolutePos(new net.minecraft.core.BlockPos(20, 2, 20));
+        for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) h.getLevel().getChunk((at.getX() >> 4) + x, (at.getZ() >> 4) + z);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        Runnable cleanup = () -> {
+            gm.undo().queuingForTests(null);
+            close(gm, name);
+            gm.policies().set(before);
+        };
+        CompletableFuture<JsonElement> built;
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\""));
+            gm.minds().open(opening(name, List.of()));
+            built = as(gm, GM.withMind(name), "build", "{\"ops\":[{\"op\":\"set\",\"pos\":[%d,%d,%d],\"block\":\"stone\"}],\"wait\":50}", at.getX(), at.getY(), at.getZ());
+        } catch (Exception | AssertionError e) {
+            cleanup.run();
+            throw e;
+        }
+        h.runAtTickTime(29_999, cleanup);
+        java.util.concurrent.atomic.AtomicReference<CompletableFuture<JsonElement>> undone = new java.util.concurrent.atomic.AtomicReference<>();
+        CompletableFuture<Void> late = new CompletableFuture<>();
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(built.isDone(), "the build is still running"))
+                .thenExecute(() -> {
+                    gm.undo().queuingForTests(new ua.zentix.almighty.audit.Undo.Queuing() {
+                        @Override
+                        public <T> CompletableFuture<T> run(GmServer.MainCall<T> step) {
+                            // The calling thread sees the step's result only once the pieces have ended.
+                            return gm.onMain(step).thenCombine(late, (v, x) -> v);
+                        }
+                    });
+                    undone.set(as(gm, GM.withMind(name), "undo", "{\"change\":%d,\"wait\":0}", built.join().getAsJsonObject().get("change").getAsLong()));
+                    gm.undo().queuingForTests(null);
+                })
+                .thenWaitUntil(() -> GmGameTests.inRealTime(gm.jobs().running() == 0 && h.getLevel().getBlockState(at).isAir(), "the undo is still running"))
+                .thenExecute(() -> late.complete(null))
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    try {
+                        check(undone.get().isDone() && !undone.get().isCompletedExceptionally(), "the undo answered: " + undone.get());
+                        check(unaskedNotes(gm, name, from, "job") == 1, "its end is told once: " + undone.get().join() + gm.streams().stream("mind/" + name, from));
+                    } finally {
+                        cleanup.run();
+                    }
+                })
+                .thenSucceed();
+    }
+
     /** C1: the token the host reads authenticates as the mind; the mind acts with its opener's rights minus drop, and only the host agent speaks the host protocol. */
     @GameTest(template = "floor", batch = "gm_mind_token")
     public static void aMindsTokenActsWithTheOpenersRightsMinusDrop(GameTestHelper h) throws Exception {

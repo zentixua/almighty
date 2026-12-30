@@ -11,9 +11,13 @@ import ua.zentix.almighty.building.Cell;
 import ua.zentix.almighty.building.CellReader;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.ContentLimits;
+import ua.zentix.almighty.policy.effect.Effect;
+import ua.zentix.almighty.policy.effect.EffectTable;
 import ua.zentix.almighty.world.Dims;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -22,16 +26,12 @@ import java.util.concurrent.CompletableFuture;
 final class ApiBuild {
     private ApiBuild() {}
 
-    /**
-     * Building: parse the plan on the bridge thread (registries are read-only after startup); acquire chunks
-     * and submit the job on the server thread.
-     */
-    static CompletableFuture<JsonElement> build(GmServer gm, Args a) throws RpcException {
-        MinecraftServer server = gm.server();
+    /** A plan as parsed, and what it does as a command's effect says it: what it is decided by and what a person asked about it reads. */
+    record Plan(ServerLevel level, BuildPlan<Cell> ops, CellReader cells, ContentLimits.Amounts carried, Effect effect) {}
+
+    /** Parse a build's plan (any thread: registries are read-only after startup); {@code limited}, {@code lifted}: as {@link CellReader}. */
+    static Plan plan(MinecraftServer server, Args a, boolean limited, java.util.function.Predicate<String> lifted) throws RpcException {
         ServerLevel level = Dims.level(server, a);
-        var buildRights = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
-        boolean limited = buildRights != null && !buildRights.owner();
-        java.util.function.Predicate<String> lifted = limited ? gm.gate().contentLifted(buildRights) : k -> false;
         CellReader cells = new CellReader(level, limited, lifted);
         BuildPlan<Cell> plan = ContentLimits.collect(() -> BuildPlan.parse(a.array("ops"), cells, Mc.minBuildHeight(level),
                 Mc.maxBuildHeight(level) - 1, GmConfig.BUILD_MAX_BLOCKS.get())).within(lifted);
@@ -47,14 +47,35 @@ final class ApiBuild {
             }
             plan.rewind();
         }
-        final ContentLimits.Amounts carriedTotal = held;
-        final long explosiveBlocks = explosives;
+        int[] b = plan.bounds();
+        Effect effect = new Effect("build", true, List.of("build"), "build", "blocks", explosives > 0 ? Set.of("world.explosive") : Set.of(),
+                EffectTable.Target.NONE, Map.of(), false, Dims.id(level), List.of(new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]}),
+                new ContentLimits.Amounts(0, plan.size(), 0), explosives, 1, null, 0, 0, "journal", List.of(), true, false, Map.of(), false,
+                Map.of(), cells.unusual());
+        return new Plan(level, plan, cells, held, effect);
+    }
+
+    /**
+     * Building: parse the plan on the bridge thread (registries are read-only after startup); acquire chunks
+     * and submit the job on the server thread.
+     */
+    static CompletableFuture<JsonElement> build(GmServer gm, Args a) throws RpcException {
+        MinecraftServer server = gm.server();
+        var buildRights = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
+        boolean limited = buildRights != null && !buildRights.owner();
+        java.util.function.Predicate<String> lifted = limited ? gm.gate().contentLifted(buildRights) : k -> false;
+        Plan read = plan(server, a, limited, lifted);
+        ServerLevel level = read.level();
+        CellReader cells = read.cells();
+        BuildPlan<Cell> plan = read.ops();
+        long explosiveBlocks = read.effect().explosives();
         int[] b = plan.bounds();
         gm.gate().zone(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, Dims.id(level),
                 new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]});
         // A player's request below owner is charged to that player's hourly block quota.
         // The agent's own initiative below owner is charged to the agent (dropping the ticket must not lift the quota).
         java.util.UUID requester = a.caller().requester();
+        ContentLimits.Amounts takes = new ContentLimits.Amounts(read.carried().items(), plan.size(), read.carried().summons());
         return gm.submit(() -> {
             // Claims (plan 4.7): below owner, as the requester (or a stranger, unasked), on the server thread.
             if (limited) {
@@ -63,6 +84,8 @@ final class ApiBuild {
                 // G117: a plan that fills another player's feet or head with what kills them is harm undo cannot bring
                 // back (G114's test, shared with setblock, fill and clone): the owner's to decide.
                 if (cells.any(Cell::kills)) {
+                    // The look costs a walk of the operations per player, on this thread: never for a plan the quota refuses.
+                    gm.gate().affords(a.caller().name(), requester, takes, explosiveBlocks, 0);
                     int[] lo = {b[0], b[1], b[2]}, hi = {b[3], b[4], b[5]};
                     java.util.Set<Long> stand = new java.util.HashSet<>();
                     ua.zentix.almighty.policy.effect.EffectReader.buried(level, requester, gm.bots()::isBotName, lo, hi, q -> stand.add(q.asLong()));
@@ -84,7 +107,7 @@ final class ApiBuild {
                     }
                 }
                 // G66: decided by kind (blocks; world.explosive for TNT, G65) where it builds, as a command's fill is.
-                gm.effectDecisions().decideBuild(buildRights, a.raw(), level, new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]}, explosiveBlocks);
+                gm.effectDecisions().decideBuild(buildRights, a.raw(), level, read.effect());
                 // Principle 5: fire, a fluid or an explosive it places spreads, flows or explodes on later ticks, which
                 // undo cannot take back (a command placing them asks the same row, Effect.spreads): an owner decides first.
                 if (cells.any(Cell::spreads) || explosiveBlocks > 0) {
@@ -102,8 +125,7 @@ final class ApiBuild {
             gm.consistency().claim(a.caller(), a.raw(), !limited, List.of(new ua.zentix.almighty.world.Consistency.Box("build",
                     Dims.id(level), new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]})));
             // Charged only once nothing refuses it (a busy box charges nothing).
-            if (limited) gm.gate().charge(a.caller().name(), requester,
-                    new ContentLimits.Amounts(carriedTotal.items(), plan.size(), carriedTotal.summons()), explosiveBlocks, 0);
+            if (limited) gm.gate().charge(a.caller().name(), requester, takes, explosiveBlocks, 0);
             return BuildJob.build(level, gm.areas(), plan, cells.saves(), cells.entities(), Api.CHUNK_WAIT_TICKS);
         }, Api.waitSeconds(a));
     }

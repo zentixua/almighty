@@ -46,6 +46,7 @@ public final class Undo {
         this.documents = documents;
         this.ruleUndo = ruleUndo;
         this.rules = rules;
+        this.queuing = gm::onMain;
     }
 
     /** {@code /almighty undo since} reaches every change the journal keeps (G79: never only the newest part of them). */
@@ -224,6 +225,18 @@ public final class Undo {
         net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(pos);
         if (be == null || e.after() == null || !be.saveWithFullMetadata(level.registryAccess()).equals(e.after())) return 0;
         return Mc.replaceBlockEntity(level, pos, e.before()) ? 1 : 0;
+    }
+
+    /** Runs the step that queues a revert's pieces, on the server thread. */
+    public interface Queuing {
+        <T> CompletableFuture<T> run(GmServer.MainCall<T> step);
+    }
+
+    private Queuing queuing;
+
+    /** GameTest: the world goes on between that step and the calling thread's next one, which no test can time (null: back). */
+    public void queuingForTests(Queuing q) {
+        queuing = q == null ? gm::onMain : q;
     }
 
     /** Changes whose revert is running: a second revert of one is refused until the first ends. */
@@ -427,9 +440,10 @@ public final class Undo {
         String partial = partialReason(id);
         // What became of a rollback's rows in the logging mod (nothing to wait for in any other change).
         CompletableFuture<String> marks = new CompletableFuture<>();
-        // Every piece is awaited by this call from the moment it is queued: its end is in this reply, not also a note.
+        // With a wait, every piece is awaited by this call from the moment it is queued: its end is in this reply, not also
+        // a note. Without one the reply is made in the step that queues them, so no end falls between the two.
         CompletableFuture<Void> replied = new CompletableFuture<>();
-        CompletableFuture<JsonObject> result = gm.onMain(() -> {
+        CompletableFuture<JsonObject> result = queuing.run(() -> {
             // A rollback of the logging mod's rows: undoing it marks them again, which waits while saving is off.
             JsonObject history = only == null ? meta.getAsJsonObject("history") : null;
             if (history != null) {
@@ -531,7 +545,7 @@ public final class Undo {
             }));
             JsonArray jobs = new JsonArray();
             for (Job j : started) {
-                j.awaited(replied);
+                if (waitSeconds > 0) j.awaited(replied);
                 jobs.add(j.id());
             }
             JsonObject out = new JsonObject();
@@ -551,6 +565,7 @@ public final class Undo {
             out.addProperty("note", "what changed since is left: positions as conflicts in each job, player slots and effects as conflicts per player; "
                     + "summoned entities in unloaded chunks (entities.missing) or holding what a player gave them (entities.kept) stay"
                     + (whole ? "" : "; players offline (incomplete) are put back by undoing it again once they are online"));
+            if (started.isEmpty() || waitSeconds <= 0) out.add("report", ua.zentix.almighty.audit.RevertReport.of(out, jobDescriptions(jobs), partial));
             return out;
         });
         // A revert that never started its pieces (refused) is no longer running.
@@ -563,16 +578,7 @@ public final class Undo {
         // (the pieces run one after another, so waiting for the last waits for all), else pending.
         CompletableFuture<JsonElement> said = result.thenCompose(o -> {
             JsonArray jobs = o.getAsJsonArray("jobs");
-            if (jobs.isEmpty() || waitSeconds == 0) {
-                if (jobs.isEmpty()) {
-                    o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, List.of(), partial));
-                    return CompletableFuture.completedFuture((JsonElement) o);
-                }
-                return gm.onMain(() -> jobDescriptions(jobs)).thenApply(ds -> {
-                    o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, ds, partial));
-                    return (JsonElement) o;
-                });
-            }
+            if (o.has("report")) return CompletableFuture.completedFuture((JsonElement) o);
             return gm.onMain(() -> this.jobs.get(jobs.get(jobs.size() - 1).getAsLong())).thenCompose(j -> gm.await(j, waitSeconds))
                     .thenCompose(last -> gm.onMain(() -> jobDescriptions(jobs))).thenApply(ds -> {
                         if (!ds.isEmpty()) o.add("job", ds.get(0));

@@ -211,8 +211,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   everyone's (`almighty.client`).
 - **Menus, HUDs and cutscenes for players without the mod too.** Rules now hear a click in a chest window on every
   version, a dialog's button on Fabric as on NeoForge, and whether a player's resource pack has loaded.
-- **The game master takes much less of the server's tick.** Walking bots, commands run for players, rules, scripts,
-  pictures and undos cost from a fifth less to several times less, and the streams take an eighth of the memory
+- **The game master's calls take less than half of the server time they did**, and a script's answer and a picture come
+  about twice as fast. Bots make 42 % less garbage for Java to collect, and the streams take an eighth of the memory
   (about 33 MB for 50,000 events instead of 270).
 - **The game master answers at once with 50 and more players talking:** its host no longer runs into the limit on calls
   a minute ([Limits](../admin/limits.md)). On Minecraft 1.21.1 every call is answered about 40 ms sooner.

@@ -61,7 +61,7 @@ final class Walk implements Steps.Walking {
     /** Closer than this a small copy of the blocks around is enough. */
     private static final double CLOSE = 24;
     /** Following, this much further off than {@code within} still counts as staying with them. */
-    private static final double SLACK = 3;
+    static final double SLACK = 3;
     /** Standing beside them, it goes on once they are this much further off than {@code within}. */
     private static final double EASE = 1;
 
@@ -127,7 +127,8 @@ final class Walk implements Steps.Walking {
         if (p.level() != level) return end(bot, p, out, "the bot is in another dimension");
         Entity target = null;
         if (whom != null) {
-            if (p.isPassenger() || p.getAbilities().flying) return end(bot, p, out, "the bot walks to someone only on foot: not flying, not riding");
+            if (p.isPassenger()) return end(bot, p, out, "the bot goes to someone on foot or flying, not riding");
+            if (p.getAbilities().flying) return end(bot, p, out, "the bot took off on the way");
             try {
                 target = whom.find(p);
             } catch (Steps.Failed gone) {
@@ -329,7 +330,7 @@ final class Walk implements Steps.Walking {
         BlockState at = BlockStateInterface.ready(level, cell);
         if (at.isAir()) return edge(level, cell, x, z);
         double top = BlockStateInterface.top(at);
-        boolean stands = MovementHelper.canWalkOnBlockState(at) == Ternary.YES && MovementHelper.canWalkThroughBlockState(at) == Ternary.NO;
+        boolean stands = (MovementHelper.canWalkOnBlockState(at) == Ternary.YES || BlockStateInterface.holds(at)) && MovementHelper.canWalkThroughBlockState(at) == Ternary.NO;
         return stands && (top < 1 || top == 1 && y > cell.y) ? cell.above() : cell;
     }
 

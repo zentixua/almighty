@@ -18,6 +18,9 @@ from pathlib import Path
 
 COMMIT = "5bb372eff0cf0da68f7c29f3917ed8d4828e5288"  # branch 26.3, 22.11.2026, version 1.20.0
 MODIFIED = "2026-12-22"
+# Files changed further since then (the licence asks for the date of a change).
+MODIFIED_SINCE = {"pathing/movement/" + name + ".java": "2026-12-30" for name in (
+    "MovementHelper", "movements/MovementAscend", "movements/MovementDescend", "movements/MovementDiagonal", "movements/MovementTraverse")}
 REPO = Path(__file__).resolve().parent.parent
 PACKAGE = "ua.zentix.almighty.engine"
 OUT = REPO / "src/main/java" / PACKAGE.replace(".", "/")
@@ -66,6 +69,74 @@ FILES = {
         ("""        if (state.isPathfindable(PathComputationType.LAND)) {
             return YES;""", """        if (!BlockStateInterface.tall(state) && state.isPathfindable(PathComputationType.LAND)) {
             return YES;""", 2),
+        # Upstream's own fix since then (551877f2): a waterlogged slab is a slab, not water to swim on.
+        ("if (isWater(state) && !isWaterloggedSolidTop(state)) {\n            return MAYBE;",
+         "if (isWater(state) && !isWaterloggedSolidTop(state) && !(block instanceof SlabBlock)) {\n            return MAYBE;", 1),
+        # A mod's shape may ask the world, and logs an error for each state when there is none.
+        ("state.getCollisionShape(null, null)", "state.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO)", 1),
+        # Any other block is stood on where its collision shape holds a body, not only the ones known by class.
+        ("""            return YES;
+        }
+        return NO;
+    }
+
+    static boolean canWalkOnPosition(""", """            return YES;
+        }
+        return BlockStateInterface.footing(state).ground() ? YES : NO;
+    }
+
+    static boolean canWalkOnPosition(""", 1),
+    ],
+    # Upstream's rules for a bottom slab, by the height of whatever is stood on; and up onto a block too narrow to be
+    # ground, to hop over it.
+    "pathing/movement/movements/MovementAscend.java": [
+        ("        if (!MovementHelper.canWalkOn(context, destX, y, destZ, toPlace)) {",
+         "        if (!MovementHelper.canWalkOn(context, destX, y, destZ, toPlace) && !BlockStateInterface.holds(toPlace)) {", 1),
+        ("""        boolean jumpingFromBottomSlab = MovementHelper.isBottomSlab(srcDown);
+        boolean jumpingToBottomSlab = MovementHelper.isBottomSlab(toPlace);
+        if (jumpingFromBottomSlab && !jumpingToBottomSlab) {
+            return COST_INF;// the only thing we can ascend onto from a bottom slab is another bottom slab
+        }
+        double walk;
+        if (jumpingToBottomSlab) {
+            if (jumpingFromBottomSlab) {
+                walk = Math.max(JUMP_ONE_BLOCK_COST, WALK_ONE_BLOCK_COST); // we hit space immediately on entering this action
+                walk += context.jumpPenalty;
+            } else {
+                walk = WALK_ONE_BLOCK_COST; // we don't hit space we just walk into the slab
+            }
+        } else {
+            // jumpingFromBottomSlab must be false
+""", """        if (BlockStateInterface.tooHigh(srcDown, toPlace, 1)) {
+            return COST_INF;
+        }
+        double walk;
+        if (!BlockStateInterface.needsJump(srcDown, toPlace, 1)) {
+            walk = WALK_ONE_BLOCK_COST; // we don't hit space we just walk into the slab
+        } else {
+""", 1),
+        ("        if (!MovementHelper.canWalkOn(ctx, positionToPlace, jumpingOnto)) {",
+         "        if (!MovementHelper.canWalkOn(ctx, positionToPlace, jumpingOnto) && !BlockStateInterface.holds(jumpingOnto)) {", 1),
+        ("        if (MovementHelper.isBottomSlab(jumpingOnto) && !MovementHelper.isBottomSlab(BlockStateInterface.get(ctx, src.below()))) {",
+         "        if (!BlockStateInterface.needsJump(BlockStateInterface.get(ctx, src.below()), jumpingOnto, 1)) {", 1),
+    ],
+    "pathing/movement/movements/MovementTraverse.java": [
+        ("""            MovementHelper.moveTowards(ctx, state, positionsToBreak[0]);
+            return state;
+        } else {""", """            if (BlockStateInterface.needsJump(BlockStateInterface.get(ctx, src.below()), destDown, 0) && ctx.player().onGround()) {
+                state.setInput(Input.JUMP, true);
+            }
+            MovementHelper.moveTowards(ctx, state, positionsToBreak[0]);
+            return state;
+        } else {""", 1),
+    ],
+    "pathing/movement/movements/MovementDiagonal.java": [
+        # Out of a dip straight: the blocks at the corners are in the way too.
+        ("        if (MovementHelper.isClimbable(fromDownBlock)) {\n",
+         "        if (MovementHelper.isClimbable(fromDownBlock) || BlockStateInterface.sunken(fromDown)) {\n", 1),
+    ],
+    "pathing/movement/movements/MovementDescend.java": [
+        ("            if (MovementHelper.isBottomSlab(ontoBlock)) {", "            if (BlockStateInterface.low(ontoBlock)) {", 1),
     ],
     # Which tool to spend when breaking: the tags came after 1.21.1, and breaking is off.
     "utils/ToolSet.java": [("player." + SELECTED, "ua.zentix.almighty.platform.Mc.selectedSlot(player.getInventory())", 1)],
@@ -84,7 +155,7 @@ SELECT = re.compile(r"ctx\.player\(\)\.getInventory\(\)\.setSelectedSlot\((.*)\)
 # Upstream smooths the aim through a global lookup of the player's engine; here the aim is exact.
 AIM = "BaritoneAPI.getProvider().getBaritoneForPlayer(ctx.player()).getLookBehavior().getAimProcessor().peekRotation(rotation)"
 HEADER = "/*\n * This file is part of Baritone.\n"
-NOTE = (" *\n * Modified for Almighty, " + MODIFIED + ": relocated and changed by scripts/sync_baritone.py from upstream commit\n"
+NOTE = (" *\n * Modified for Almighty, {date}: relocated and changed by scripts/sync_baritone.py from upstream commit\n"
         " * " + COMMIT + ".\n */")
 
 
@@ -103,7 +174,7 @@ def convert(rel: str, s: str) -> str:
     if not s.startswith(HEADER):
         raise SystemExit(f"{rel}: upstream's licence header is not where it was")
     end = s.index("\n */")
-    s = s[:end + 1] + NOTE + s[end + 4:]
+    s = s[:end + 1] + NOTE.format(date=MODIFIED_SINCE.get(rel, MODIFIED)) + s[end + 4:]
     s = re.sub(r"^(package |import static |import )baritone\b", r"\g<1>" + PACKAGE, s, flags=re.M)
     s = s.replace("net.minecraft.client.player.LocalPlayer", "net.minecraft.server.level.ServerPlayer")
     s = re.sub(r"\bLocalPlayer\b", "ServerPlayer", s)

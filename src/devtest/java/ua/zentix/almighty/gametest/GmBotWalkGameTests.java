@@ -17,6 +17,7 @@ import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
@@ -24,6 +25,7 @@ import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.NetherPortalBlock;
 import net.minecraft.world.level.block.ScaffoldingBlock;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -275,8 +277,6 @@ public final class GmBotWalkGameTests {
         for (int i = 0; i < 3; i++) box(h, Blocks.STONE_BRICKS, 16 + 3 * i, 2, 10, 44, 2 + i, 10);
         Bot lead = spawn(h, "GmWalkFirst", 14.5, 2, 10.5, "survival"), friend = spawn(h, "GmWalkBefore", 16.6, 3, 10.5, "survival");
         act(h, "GmWalkBefore", "{\"walk_to\":\"GmWalkFirst\",\"follow\":true,\"max_ticks\":3000}");
-        int[] dbg = {0}; Vec3 o0 = h.absoluteVec(Vec3.ZERO);
-        h.onEachTick(() -> { if (lead.online() && friend.online() && dbg[0]++ < 420 && dbg[0] % 6 == 0) { Vec3 a = lead.player().position().subtract(o0), b = friend.player().position().subtract(o0); LOG.info(String.format(Locale.ROOT, "DBG %d lead %.2f %.2f friend %.2f %.2f %s yaw %.0f %s lead %s", dbg[0], a.x, a.y, b.x, b.y, friend.player().onGround(), friend.player().getYRot(), "", "")); } });
         walk(h, "way", lead, "{\"wait\":30}," + to(h, 36, 5, 10, ""), r -> {
             leave(h, "GmWalkBefore");
             arrived(r);
@@ -429,6 +429,20 @@ public final class GmBotWalkGameTests {
         box(h, Blocks.STONE, 12, 2, 4, 46, 7, 24);
         box(h, Blocks.WATER, 16, 3, 6, 41, 7, 22);
         walk(h, "lake", spawn(h, "GmWalkLake", 14.5, 8, 14.5, "survival"), to(h, 43, 8, 14, "") + "," + to(h, 13, 8, 10, ""), GmBotWalkGameTests::arrived);
+    }
+
+    /**
+     * The goal is near, so a copy of the 25 columns around is searched first, but the only way there leads round the end of
+     * a wall outside of them: it is searched for again with all 121 (#763).
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_outside", timeoutTicks = 6000, skyAccess = true)
+    public static void aWayThatLeavesTheSmallCopy(GameTestHelper h) {
+        // Its end lies more than two chunks and a part of one from the bot.
+        box(h, Blocks.STONE_BRICKS, 15, 2, -2, 15, 4, 58);
+        walk(h, "outside", spawn(h, "GmWalkOutside", 10.5, 2, 4.5, "survival"), to(h, 20, 2, 4, ",\"sprint\":true"), r -> {
+            arrived(r);
+            check(last(r).get("ticks").getAsInt() > 300, "round the end of the wall: " + r);
+        });
     }
 
     /** No way in: a sealed box, and a house whose only door is iron (a hand does not open it). */
@@ -601,8 +615,70 @@ public final class GmBotWalkGameTests {
         // The rule for blocks the engine does not know by class, on vanilla shapes.
         for (Block b : List.of(Blocks.CHEST, Blocks.OAK_FENCE, Blocks.STONE)) check(BlockStateInterface.tall(b.defaultBlockState()), b + " stands in the way");
         for (Block b : List.of(Blocks.AIR, Blocks.STONE_SLAB, Blocks.LADDER, Blocks.SCAFFOLDING)) check(!BlockStateInterface.tall(b.defaultBlockState()), b + " does not");
+        // What is stood on: walked over like the floor, only in the middle, not at all.
+        for (Block b : LOW.subList(0, 10)) check(MovementHelper.canWalkOnBlockState(b.defaultBlockState()) == Ternary.YES, b + " is ground");
+        for (Block b : LOW.subList(13, LOW.size())) {
+            check(MovementHelper.canWalkOnBlockState(b.defaultBlockState()) == Ternary.NO && BlockStateInterface.holds(b.defaultBlockState()), b + " holds a body in the middle");
+        }
+        for (Block b : List.of(Blocks.AIR, Blocks.CAMPFIRE, Blocks.CACTUS, Blocks.OAK_FENCE, Blocks.CAULDRON, Blocks.HONEY_BLOCK, Blocks.IRON_DOOR, Blocks.MOSS_CARPET, Blocks.LADDER)) {
+            check(!BlockStateInterface.holds(b.defaultBlockState()), b + " is nothing to stand on");
+        }
+        check(MovementHelper.canWalkOnBlockState(Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.WATERLOGGED, true)) == Ternary.YES, "a slab with water in it is ground");
         check(MovementHelper.canWalkThroughBlockState(Blocks.AIR.defaultBlockState()) == Ternary.YES, "the scan saw free blocks");
         h.succeed();
+    }
+
+    /** 26.x has no constant for one colour. */
+    private static final Block BED = BuiltInRegistries.BLOCK.stream().filter(BedBlock.class::isInstance).findFirst().orElseThrow();
+    /** Not known to the walking core by name; it stands on their collision shape. The last five only hold a body in the middle. */
+    private static final List<Block> LOW = List.of(BED, Blocks.STONECUTTER, Blocks.ENCHANTING_TABLE, Blocks.CAKE, Blocks.HOPPER, Blocks.LECTERN, Blocks.ANVIL,
+            Blocks.GRINDSTONE, Blocks.SKELETON_SKULL, Blocks.OAK_TRAPDOOR, Blocks.DAYLIGHT_DETECTOR, Blocks.CHEST, Blocks.STONE_SLAB,
+            Blocks.LANTERN, Blocks.IRON_BARS, Blocks.END_ROD, Blocks.FLOWER_POT, Blocks.BREWING_STAND);
+
+    /**
+     * One low block across a passage one wide, for each block a dead end of its own: the bot goes in over it and out again
+     * (#773). What hurts, holds a jump back, is a pit or higher than a jump still closes it.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_low", timeoutTicks = 12000, skyAccess = true)
+    public static void overALowBlockInAPassage(GameTestHelper h) {
+        List<Block> all = new ArrayList<>(LOW), closed = List.of(Blocks.CAMPFIRE, Blocks.CACTUS, Blocks.OAK_FENCE, Blocks.CAULDRON, Blocks.HONEY_BLOCK);
+        all.addAll(closed);
+        box(h, Blocks.STONE_BRICKS, 20, 2, 3, 28, 4, 5 + 2 * all.size());
+        StringBuilder steps = new StringBuilder("{\"wait\":1}");
+        for (int i = 0; i <= all.size(); i++) {
+            int z = 4 + 2 * i;
+            box(h, Blocks.AIR, 20, 2, z, 27, 4, z);
+            if (i < all.size()) h.setBlock(new BlockPos(23, 2, z), all.get(i));
+            else {
+                // Down on the first, whose top is a jump below the next block's: no step up.
+                box(h, Blocks.OAK_TRAPDOOR, 22, 2, z, 23, 2, z);
+                h.setBlock(new BlockPos(24, 2, z), Blocks.STONE);
+            }
+            steps.append(",").append(to(h, 26, 2, z, "")).append(",").append(to(h, 17, 2, z, ""));
+        }
+        walk(h, "low", spawn(h, "GmWalkLow", 10.5, 2, 10.5, "survival"), steps.toString(), r -> {
+            for (int i = 0; i <= all.size(); i++) {
+                JsonObject in = r.get(1 + 2 * i).getAsJsonObject(), out = r.get(2 + 2 * i).getAsJsonObject();
+                boolean shut = i < all.size() && closed.contains(all.get(i));
+                String what = i < all.size() ? all.get(i).toString() : "a dip";
+                check(in.get("reached").getAsBoolean() != shut && (!shut || in.get("reason").getAsString().equals("no way found")), what + ": " + in);
+                check(out.get("reached").getAsBoolean(), "back from " + what + ": " + out);
+            }
+        });
+    }
+
+    /** A walled field whose whole floor is low blocks and full ones, at random: across it and back, walking and sprinting. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_field", timeoutTicks = 8000, skyAccess = true)
+    public static void overAFieldOfLowBlocks(GameTestHelper h) {
+        box(h, Blocks.STONE_BRICKS, 16, 2, 4, 40, 5, 14);
+        box(h, Blocks.AIR, 16, 2, 5, 40, 5, 13);
+        var random = new java.util.Random(773);
+        for (int x = 18; x <= 38; x++) for (int z = 5; z <= 13; z++) {
+            h.setBlock(new BlockPos(x, 2, z), random.nextInt(4) == 0 ? Blocks.STONE : LOW.get(random.nextInt(LOW.size())));
+        }
+        String run = ",\"sprint\":true";
+        String steps = to(h, 44, 2, 6, "") + "," + to(h, 12, 2, 12, "") + "," + to(h, 44, 2, 12, run) + "," + to(h, 12, 2, 6, run);
+        walk(h, "field", spawn(h, "GmWalkField", 10.5, 2, 8.5, "survival"), steps, GmBotWalkGameTests::arrived);
     }
 
     /**

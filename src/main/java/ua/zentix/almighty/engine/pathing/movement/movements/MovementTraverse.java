@@ -14,7 +14,7 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  *
- * Modified for Almighty, 2026-12-22: relocated and changed by scripts/sync_baritone.py from upstream commit
+ * Modified for Almighty, 2026-12-30: relocated and changed by scripts/sync_baritone.py from upstream commit
  * 5bb372eff0cf0da68f7c29f3917ed8d4828e5288.
  */
 
@@ -277,6 +277,9 @@ public class MovementTraverse extends Movement {
 
             BlockState destDown = BlockStateInterface.get(ctx, dest.below());
             if (feet.getY() != dest.getY() && ladder && MovementHelper.isClimbable(destDown.getBlock())) {
+                state.setInput(Input.JUMP, true);
+            }
+            if (BlockStateInterface.needsJump(BlockStateInterface.get(ctx, src.below()), destDown, 0) && ctx.player().onGround()) {
                 state.setInput(Input.JUMP, true);
             }
             MovementHelper.moveTowards(ctx, state, positionsToBreak[0]);

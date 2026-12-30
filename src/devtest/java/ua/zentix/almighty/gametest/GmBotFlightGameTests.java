@@ -15,10 +15,14 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.bot.Bot;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Caller;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 
 import static ua.zentix.almighty.gametest.GmGameTests.call;
 import static ua.zentix.almighty.gametest.GmGameTests.check;
@@ -155,8 +159,128 @@ public final class GmBotFlightGameTests {
         }).thenSucceed();
     }
 
-    private static Bot spawn(GameTestHelper h, String name) {
+    /**
+     * To someone in flight (#770), who flies, turns, walks and stops: one who follows stays close and does not fly into
+     * them, one plain {@code walk_to} ends once it is there though they move on, and both come to rest beside them.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_flight_follow", timeoutTicks = 6000, skyAccess = true)
+    public static void fliesAlongWithSomeone(GameTestHelper h) {
+        Bot lead = spawn(h, "GmFlyLead", 12.5, 10.5), friend = spawn(h, "GmFlyFriend", 5.5, 10.5), late = spawn(h, "GmFlyLate", 5.5, 14.5);
+        GmBotHandsGameTests.noStrays(h, List.of()); // A mob would push the bots.
+        String up = "{\"fly\":true},{\"hold\":\"jump\",\"ticks\":4},{\"wait\":20},";
+        CompletableFuture<JsonElement> way = act(h, "GmFlyLead", up + walkTo(h, new double[] {50.5, 9.5, 12.5}, "") + "," + walkTo(h, new double[] {50.5, 5.5, 50.5}, ",\"sprint\":true")
+                + "," + walkTo(h, new double[] {20.5, 14.5, 30.5}, "") + "," + walkTo(h, new double[] {20, 2, 20}, "") + ",{\"fly\":false}," + walkTo(h, new double[] {50.5, 2, 12.5}, ""));
+        CompletableFuture<JsonElement> met = act(h, "GmFlyLate", up + "{\"walk_to\":\"GmFlyLead\",\"sprint\":true}");
+        CompletableFuture<JsonElement> along = act(h, "GmFlyFriend", up + "{\"walk_to\":\"GmFlyLead\",\"follow\":true,\"sprint\":true,\"max_ticks\":1200}");
+        double[] range = {Double.MAX_VALUE, 0};
+        int[] ticks = {0, 0};
+        h.onEachTick(() -> {
+            if (!lead.online() || !friend.online() || way.isDone()) return;
+            double off = friend.player().position().distanceTo(lead.player().position());
+            if (++ticks[0] > 80) range[1] = Math.max(range[1], off);
+            range[0] = Math.min(range[0], off);
+            if (met.isDone() && ticks[1] == 0) ticks[1] = ticks[0];
+        });
+        h.startSequence().thenWaitUntil(() -> results(way)).thenIdle(60).thenExecute(() -> {
+            double off = friend.player().position().distanceTo(lead.player().position());
+            LogUtils.getLogger().info("Almighty #770 flight: {} ticks, between {} and {} off, caught after {}, at the end {} off; {}", ticks[0], range[0], range[1], ticks[1], off, results(met));
+            check(range[0] > 0.8 && range[1] < 6, "stays close, not in them: " + range[0] + " to " + range[1]);
+            check(off <= 2 && friend.player().getDeltaMovement().horizontalDistance() < 0.01, "at rest beside them: " + off + ", " + friend.player().getDeltaMovement());
+            check(ticks[1] > 0, "caught while they moved");
+            JsonArray caught = results(met);
+            check(caught.get(caught.size() - 1).getAsJsonObject().get("reached").getAsBoolean(), "caught: " + caught);
+        }).thenWaitUntil(() -> results(along)).thenExecute(() -> {
+            JsonObject r = results(along).get(3).getAsJsonObject();
+            for (String name : List.of("GmFlyLead", "GmFlyFriend", "GmFlyLate")) leave(h, name);
+            check(r.get("reached").getAsBoolean() && r.get("distance_left").getAsDouble() <= 2, "with them until max_ticks: " + r);
+        }).thenSucceed();
+    }
+
+    /** Someone behind a wall, the bot itself, nobody, someone who leaves: each ends with its reason, at rest. */
+    @GameTest(template = "floor", batch = "gm_bot_flight_whom", timeoutTicks = 3000, skyAccess = true)
+    public static void flightToNobodySaysWhy(GameTestHelper h) {
+        for (int y = 2; y <= 11; y++) for (int z = 2; z <= 18; z++) h.setBlock(new BlockPos(20, y, z), Blocks.STONE);
+        Bot bot = spawn(h, "GmFlyWhom", 5.5, 10.5);
+        spawn(h, "GmFlyGoes", 30.5, 10.5);
+        GmBotHandsGameTests.noStrays(h, List.of()); // A mob would push the bot.
+        CompletableFuture<JsonElement> f = act(h, "GmFlyWhom", "{\"fly\":true},{\"walk_to\":\"GmNobody\"},{\"walk_to\":\"GmFlyWhom\"},{\"walk_to\":\"GmFlyGoes\"},"
+                + "{\"walk_to\":\"GmFlyGoes\",\"follow\":true}," + walkTo(h, new double[] {5.5, 5.5, 10.5}, "") + ",{\"walk_to\":\"GmFlyGoes\",\"follow\":true}");
+        h.startSequence().thenWaitUntil(() -> check(gm(h).bots().find("GmFlyWhom").describe(0).toString().contains("\"steps_done\":6"), "at the last step"))
+                .thenIdle(8).thenExecute(() -> leave(h, "GmFlyGoes")).thenWaitUntil(() -> results(f)).thenExecute(() -> {
+                    JsonArray r = results(f);
+                    Vec3 v = bot.player().getDeltaMovement();
+                    leave(h, "GmFlyWhom");
+                    String[] why = {"is online", "the bot itself", "stuck", "stuck", null, "is online"};
+                    for (int i = 0; i < why.length; i++) {
+                        JsonObject step = r.get(i + 1).getAsJsonObject();
+                        if (why[i] == null) continue;
+                        check(!step.get("reached").getAsBoolean() && step.get("reason").getAsString().contains(why[i]), why[i] + ": " + r);
+                        check(step.has("distance_left") == (i > 1), "a distance only to somebody: " + r);
+                    }
+                    check(v.length() < 0.01, "at rest: " + v);
+                }).thenSucceed();
+    }
+
+    /** Longer than being stuck takes, in ticks. */
+    private static final int LONG = 100;
+
+    /**
+     * What stops a flight and is not being stuck (#757): its scope paused, when the keys go up and it glides out, and
+     * chunks ahead that are not ready, when it hangs in the air as a client does. It flies on after both and arrives.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_flight_waits", timeoutTicks = 40000, skyAccess = true)
+    public static void flightWaitsOutAPauseAndMissingChunks(GameTestHelper h) throws Exception {
+        Caller who = new Caller(Agents.of(Map.of("gm-fly", "p".repeat(32), "gm", "g".repeat(32))).get("gm-fly"), "test");
+        invoke(h, who, "scope.open", "{\"name\":\"fly\"}");
         Vec3 v = h.absoluteVec(new Vec3(5.5, 2, 10.5));
+        invoke(h, who, "bot.spawn", params("{\"name\":\"GmFlyWaits\",\"pos\":[%s,%s,%s],\"gamemode\":\"creative\"}", v.x, v.y, v.z).toString());
+        Bot bot = gm(h).bots().find("GmFlyWaits");
+        ChunkLoads.reset();
+        // Up over the wall GameTest puts round the platform, then out over ground nobody has loaded.
+        double[] to = {5.5, 60.5, -1200.5};
+        var f = gm(h).dispatch().invoke(who, "bot.act", params("{\"name\":\"GmFlyWaits\",\"actions\":[{\"fly\":true},%s,%s],\"wait\":50}", walkTo(h, new double[] {5.5, 60.5, 10.5}, ""), walkTo(h, to, ",\"sprint\":true,\"max_ticks\":12000")));
+        Vec3[] at = new Vec3[2];
+        CountDownLatch free = new CountDownLatch(1);
+        int[] hung = {0};
+        // Ticks run faster here than chunks are made, so the bot waits for them on its own too.
+        h.startSequence().thenWaitUntil(() -> GmGameTests.inRealTime(bot.player().position().distanceTo(v) > 100, "on its way, at " + bot.player().position())).thenExecute(() -> {
+            invoke(h, who, "scope.pause", "{\"name\":\"fly\"}");
+        }).thenIdle(LONG).thenExecute(() -> at[0] = bot.player().position()).thenIdle(LONG).thenExecute(() -> {
+            check(bot.player().position().distanceTo(at[0]) < 0.01 && bot.describe(0).get("keys").toString().equals("[]"), "it hangs still while paused");
+            invoke(h, who, "scope.resume", "{\"name\":\"fly\"}");
+        }).thenWaitUntil(() -> GmGameTests.inRealTime(bot.player().position().distanceTo(at[0]) > 5, "it flies on after the pause")).thenExecute(() -> {
+            GmBotGameTests.holdWorkers(free);
+        }).thenWaitUntil(() -> {
+            // No chunk is made any more: soon the bot comes to where there is none.
+            Vec3 now = bot.player().position();
+            hung[0] = now.equals(at[1]) ? hung[0] + 1 : 0;
+            at[1] = now;
+            if (f.isDone()) free.countDown();
+            check(!f.isDone(), "it goes on waiting: " + f);
+            check(hung[0] > LONG, "still on ready ground, at " + now);
+        }).thenExecute(free::countDown).thenWaitUntil(() -> GmGameTests.inRealTime(f.isDone(), "still flying, at " + bot.player().position())).thenExecute(() -> {
+            JsonObject r = results(f).get(2).getAsJsonObject();
+            leave(h, "GmFlyWaits");
+            invoke(h, who, "scope.stop", "{\"name\":\"fly\"}");
+            check(r.get("reached").getAsBoolean(), "it arrives: " + r);
+            ChunkLoads.none();
+        }).thenSucceed();
+    }
+
+    private static JsonElement invoke(GameTestHelper h, Caller who, String method, String json) {
+        try {
+            return now(gm(h).dispatch().invoke(who, method, params("%s", json)));
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            throw new GameTestAssertException(method + ": " + e.getMessage());
+        }
+    }
+
+    private static Bot spawn(GameTestHelper h, String name) {
+        return spawn(h, name, 5.5, 10.5);
+    }
+
+    private static Bot spawn(GameTestHelper h, String name, double x, double z) {
+        Vec3 v = h.absoluteVec(new Vec3(x, 2, z));
         now(call(h, "bot.spawn", params("{\"name\":\"%s\",\"pos\":[%s,%s,%s],\"yaw\":-90,\"gamemode\":\"creative\"}", name, v.x, v.y, v.z)));
         Bot bot = gm(h).bots().find(name);
         check(bot != null && bot.online(), "bot is missing from the list");

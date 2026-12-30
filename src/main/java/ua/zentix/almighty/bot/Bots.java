@@ -183,8 +183,14 @@ public final class Bots {
         if (joining.containsKey(key(spec.name()))) throw RpcException.conflict("Bot " + spec.name() + " is already joining");
     }
 
-    /** How long mods may hold a bot's login, in seconds: as long as vanilla gives a player's (600 ticks). No test waits this long. */
-    static final int LOGIN_WAIT = 30;
+    /** How long mods may hold a bot's login, in seconds: as long as vanilla gives a player's (600 ticks). */
+    private static final int LOGIN_WAIT = 30;
+    private static volatile int loginWait = LOGIN_WAIT;
+
+    /** GameTest: the wait in seconds, so that no test lasts as long; 0 puts the real one back. */
+    public static void testLoginWait(int seconds) {
+        loginWait = seconds == 0 ? LOGIN_WAIT : seconds;
+    }
 
     /**
      * A new bot through the loader's pre-login step ({@code Platform.preLogin}), where mods load a player's data off the
@@ -197,7 +203,7 @@ public final class Bots {
         bot.loginTick = tickNow();
         joining.put(key(spec.name()), bot);
         CompletableFuture<Void> steps = preLogin(bot);
-        return CompletableFuture.anyOf(steps, bot.connection().ended()).orTimeout(LOGIN_WAIT, TimeUnit.SECONDS)
+        return CompletableFuture.anyOf(steps, bot.connection().ended()).orTimeout(loginWait, TimeUnit.SECONDS)
                 .handle((ok, e) -> gm.onMain(() -> {
                     // Refused or timed out: nothing waits for the mods any longer.
                     steps.cancel(false);
@@ -225,7 +231,7 @@ public final class Bots {
     private static RpcException failure(Spec spec, Throwable e) {
         Throwable why = e instanceof java.util.concurrent.CompletionException && e.getCause() != null ? e.getCause() : e;
         if (why instanceof java.util.concurrent.TimeoutException) {
-            return RpcException.unavailable("Bot " + spec.name() + " did not join: a mod held its login for over " + LOGIN_WAIT + " s");
+            return RpcException.unavailable("Bot " + spec.name() + " did not join: a mod held its login for over " + loginWait + " s");
         }
         LOG.warn("GM: a mod failed in the login of bot {}", spec.name(), why);
         return RpcException.unavailable("Bot " + spec.name() + " did not join: a mod failed in its login (" + why + ")");

@@ -36,8 +36,24 @@ again (a new click for `attack`/`use`).
     within 4 blocks.
   - Doors: the only click is on a block with the `open` property under the crosshair. The first refused one ends the step
     with the refusal (`Bot.takeRefusal`).
-  - Modded blocks: vanilla's `isPathfindable` lets anything but a full cube pass, so a shape higher than 0.6 counts as solid
-    (`BlockStateInterface.tall`), ladders and scaffolding aside.
+  - Blocks the core does not know by class are judged by their collision shape (`BlockStateInterface`), a mod's and
+    vanilla's alike.
+    - In the way: vanilla's `isPathfindable` lets anything but a full cube pass, so a shape higher than 0.6 counts as solid
+      (`tall`), ladders and scaffolding aside.
+    - Stood on (`footing`, #773): a player's body is let down on the middle of the shape with vanilla's own
+      `VoxelShape.collide`; where it stops, up to 1.2 (the head then still clears the third cell), is the height. Held at
+      the four corners of the cell too, at most a step off, it is ground like any other. Held only in the middle (a
+      lantern, a shaft, a pane), it is gone up onto to hop over it, never walked along: between two of those a body falls.
+    - Nothing to stand on: a pit deeper than a step (a cauldron, a composter), what hurts (vanilla's `isBurningBlock` and
+      the core's `avoidWalkingInto`), what holds a jump back (honey), a shape that changes with its place
+      (`hasDynamicShape`: shulker boxes, powder snow).
+    - Upstream's rules for bottom slabs go by that height: a jump when the rise is over 0.6, none over 1.25; on
+      a top below 0.875 the feet still lie in the block's cell and count as one higher (`playerFeet`). From a top below 0.4
+      the block beside it is no step up: a jump, and no diagonals.
+    - The shape is asked with a context of its own (`SOMEBODY`), not `CollisionContext.empty()`: Create's blaze burner
+      answers that one with a lower shape than bodies meet. 353 distinct shapes of Create, Sophisticated Storage,
+      Supplementaries, Farmer's Delight and Handcrafted, each alone in a passage one wide (a sweep by hand, 30.12.2026):
+      334 are crossed; fences, walls, shut doors, pits (a basin), spikes and what hangs at the cell's side stay closed.
   - Stuck: the executor's own time limit starts anew when the body slips back a step, so `PathingBehavior` also counts
     ticks without a further step along the path.
   - Following (`walk_to` with a name): a new way is searched for when they are a third of the distance (2 blocks at
@@ -57,8 +73,12 @@ again (a new click for `attack`/`use`).
   up are separate keys with their own speeds, and pressing both would fly an L: the height follows the line from the
   start to the goal at the bot's place, and the bot goes across no faster than its climb can follow (within a block of
   the line; in a model of these rules 4000 random legs stayed within 1.2). It owns the movement keys while it runs (one
-  left held by an earlier step would carry it off) and gives up only after gliding out. A wait for chunks is not `stuck`
-  (by reading only: GameTest chunks are there at once). `GmBotFlightGameTests` measures the legs and logs them
+  left held by an earlier step would carry it off) and gives up only after gliding out. A wait for chunks is not `stuck`.
+  To someone (#770) the goal is the place `within` short of them on the bot's side, named anew each tick, and their
+  speed is taken off the bot's own when the glide is worked out: without that a follower trails by eleven times what
+  they move in a tick (2.4 blocks behind a walker, 12 behind a sprinting flier). When they stop, it presses back
+  towards the place and brakes. Their speed is smoothed over some ticks, since a client's movement packets do not come
+  evenly. `GmBotFlightGameTests` measures the legs and logs them
   (`Almighty #689 flight`).
 - `pick` (`Pick`, #690) sends the client's packets: 1.21.1 works the item out on the client (carried item or
   `ServerboundPickItemPacket`, a new one through `ServerboundSetCreativeModeSlotPacket`), 26.x names the target

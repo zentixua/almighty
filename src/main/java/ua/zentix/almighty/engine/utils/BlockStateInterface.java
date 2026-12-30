@@ -4,6 +4,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
@@ -15,7 +16,15 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.PalettedContainer;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import ua.zentix.almighty.engine.api.utils.IPlayerContext;
+import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
+import ua.zentix.almighty.engine.pathing.precompute.Ternary;
 import ua.zentix.almighty.engine.utils.pathing.BetterWorldBorder;
 
 /**
@@ -27,8 +36,54 @@ public class BlockStateInterface {
     /** Chunks each way a copy holds: 121 columns, more than one search walks before the next one. */
     public static final int RADIUS = 5;
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
-    /** What a player walks over without a jump. */
-    private static final double STEP = 0.6;
+    /** What a player walks up without a jump, and with one. */
+    private static final double STEP = 0.6, JUMP = 1.25;
+    /** What the core adds to a body's height to tell which cell its feet are in. */
+    public static final double FEET = 0.1251;
+    /** Half a player's width. */
+    private static final double BODY = 0.3;
+    /** The top of a block a body can stand on: its head still ends below the third cell. */
+    private static final double HIGHEST = 1.2;
+    /**
+     * Every block state's collision shape and {@link Footing} by its registry id, worked out when first asked; a race
+     * writes the same answer twice.
+     */
+    private static final VoxelShape[] SHAPES = new VoxelShape[Block.BLOCK_STATE_REGISTRY.size()];
+    private static final Footing[] FOOTINGS = new Footing[SHAPES.length];
+    /** Some body, no entity in particular: a mod may answer {@code CollisionContext.empty()} with another shape than bodies meet. */
+    private static final CollisionContext SOMEBODY = new CollisionContext() {
+        @Override
+        public boolean isDescending() {
+            return false;
+        }
+
+        @Override
+        public boolean isAbove(VoxelShape shape, BlockPos pos, boolean canAscend) {
+            return true;
+        }
+
+        @Override
+        public boolean isHoldingItem(Item item) {
+            return false;
+        }
+
+        @Override
+        public boolean canStandOnFluid(FluidState above, FluidState fluid) {
+            return false;
+        }
+
+        //? if >=26.1 {
+        /*@Override
+        public boolean alwaysCollideWithFluid() {
+            return false;
+        }
+
+        @Override
+        public VoxelShape getCollisionShape(BlockState state, net.minecraft.world.level.CollisionGetter level, BlockPos pos) {
+            return state.getCollisionShape(level, pos, this);
+        }
+        *///?}
+    };
 
     protected final Level world;
     private final ServerLevel level;
@@ -156,13 +211,93 @@ public class BlockStateInterface {
         return section == null ? AIR : section.get(x & 15, y & 15, z & 15);
     }
 
+    /**
+     * What a block the core does not know by class offers a body, read from its collision shape.
+     *
+     * @param height where a body let down on the block's middle comes to stand; 0 where none can
+     * @param ground it also holds a body over any of its corners, so one walks on from it to the next block, diagonally
+     *         too; a lantern or a shaft holds one only in the middle: a player hops over it
+     */
+    public record Footing(double height, boolean ground) {
+        static final Footing NONE = new Footing(0, false);
+    }
+
+    public static Footing footing(BlockState state) {
+        int id = Block.BLOCK_STATE_REGISTRY.getId(state);
+        Footing known = FOOTINGS[id];
+        return known != null ? known : (FOOTINGS[id] = measure(state));
+    }
+
+    private static Footing measure(BlockState state) {
+        Block block = state.getBlock();
+        // What is walked through is not stood on; nor is what hurts, holds a jump back (honey) or changes its shape with its place.
+        if (MovementHelper.canWalkThroughBlockState(state) != Ternary.NO || block.hasDynamicShape() || block.getJumpFactor() < 1
+                || MovementHelper.avoidWalkingInto(state) || WalkNodeEvaluator.isBurningBlock(state)) return Footing.NONE;
+        VoxelShape shape = shape(state);
+        double middle = held(shape, 0.5, 0.5);
+        if (middle <= 0 || middle > HIGHEST) return Footing.NONE;
+        boolean ground = true;
+        for (int corner = 0; corner < 4; corner++) {
+            double at = held(shape, corner & 1, corner >> 1);
+            // A pit (a cauldron), out of which a body does not walk.
+            if (at > middle + STEP) return Footing.NONE;
+            ground &= at > 0 && at >= middle - STEP;
+        }
+        return new Footing(middle, ground);
+    }
+
+    /** Where a body let down from above with its middle at this point stops, as vanilla's own movement works it out; 0: it falls past. */
+    private static double held(VoxelShape shape, double x, double z) {
+        return shape.isEmpty() ? 0 : 2 + shape.collide(Direction.Axis.Y, new AABB(x - BODY, 2, z - BODY, x + BODY, 3, z + BODY), -2);
+    }
+
+    /** How high above the floor of its cell a body stands on a block; 1 on whatever has no shape of its own to stand on. */
+    private static double height(BlockState state) {
+        double height = footing(state).height;
+        return height > 0 ? height : 1;
+    }
+
+    /** From standing on one block to standing on another whose cell is {@code up} higher: more than a step, so a jump. */
+    public static boolean needsJump(BlockState from, BlockState to, int up) {
+        return up + height(to) - height(from) > STEP;
+    }
+
+    /** The same, more than a jump. */
+    public static boolean tooHigh(BlockState from, BlockState to, int up) {
+        return up + height(to) - height(from) > JUMP;
+    }
+
+    /** Standing on it, a body is so deep in its cell that the full blocks beside it are no step up. */
+    public static boolean sunken(BlockState state) {
+        return height(state) < 1 - STEP;
+    }
+
+    /** So low that the feet of a body on it are still in the block's own cell: the core counts them in the one above. */
+    public static boolean low(BlockState state) {
+        return height(state) + FEET < 1;
+    }
+
+    /** A body can stand on it, if only in the middle. */
+    public static boolean holds(BlockState state) {
+        return footing(state).height > 0;
+    }
+
+    /** A block's collision shape for a body; endless for a mod's that needs its place in the world. */
+    private static VoxelShape shape(BlockState state) {
+        int id = Block.BLOCK_STATE_REGISTRY.getId(state);
+        VoxelShape shape = SHAPES[id];
+        if (shape != null) return shape;
+        try {
+            shape = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, SOMEBODY);
+        } catch (RuntimeException e) {
+            shape = Shapes.INFINITY;
+        }
+        return SHAPES[id] = shape;
+    }
+
     /** The top of a block's collision shape: below zero for none, infinite for a mod's shape that needs its place in the world. */
     public static double top(BlockState state) {
-        try {
-            return state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).max(Direction.Axis.Y);
-        } catch (RuntimeException e) {
-            return Double.POSITIVE_INFINITY;
-        }
+        return shape(state).max(Direction.Axis.Y);
     }
 
     /**

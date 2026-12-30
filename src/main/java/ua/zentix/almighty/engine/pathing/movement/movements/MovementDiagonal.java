@@ -14,7 +14,7 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  *
- * Modified for Almighty, 2026-12-22: relocated and changed by scripts/sync_baritone.py from upstream commit
+ * Modified for Almighty, 2026-12-30: relocated and changed by scripts/sync_baritone.py from upstream commit
  * 5bb372eff0cf0da68f7c29f3917ed8d4828e5288.
  */
 
@@ -168,7 +168,7 @@ public class MovementDiagonal extends Movement {
             multiplier += context.walkOnWaterOnePenalty * SQRT_2;
         }
         Block fromDownBlock = fromDown.getBlock();
-        if (MovementHelper.isClimbable(fromDownBlock)) {
+        if (MovementHelper.isClimbable(fromDownBlock) || BlockStateInterface.sunken(fromDown)) {
             return;
         }
         if (fromDownBlock == Blocks.SOUL_SAND) {

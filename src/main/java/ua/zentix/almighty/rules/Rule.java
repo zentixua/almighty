@@ -135,7 +135,7 @@ final class Rule {
         if (!spec.decl().when().isEmpty()) {
             if (f == null) f = Json.fields(event);
             if (!Declarative.matches(spec.decl().when(), f)) {
-                if (warm) time.charge(start);
+                if (warm) time.charge(start, false);
                 warm = true;
                 overBudget(tick);
                 return Fired.SKIPPED;
@@ -195,7 +195,7 @@ final class Rule {
             return rules.guard.recorded(spec.creator(), label(), () -> act(event, args, line, tick, part));
         } finally {
             running = false;
-            if (warm) time.charge(start);
+            if (warm) time.charge(start, true);
             if (spec.creator().scope() != null) rules.spent.accept(spec.creator().scope(), start.held());
         }
     }

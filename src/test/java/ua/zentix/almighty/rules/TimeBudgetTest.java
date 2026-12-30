@@ -13,7 +13,7 @@ class TimeBudgetTest {
     /** One fire in {@code tick}; why it is over, or null. */
     private String fire(long tick, long heldMs, long cpuMs) {
         time.window(tick);
-        time.charge(heldMs * MS, cpuMs * MS);
+        time.charge(heldMs * MS, cpuMs * MS, true);
         return time.over(tick);
     }
 
@@ -29,11 +29,11 @@ class TimeBudgetTest {
         for (int tick = 0; tick < 2000; tick++) assertNull(fire(tick, 5, 5), "tick " + tick);
     }
 
-    /** The real case: fires of almost no work, one of them stopped for 147 ms; also a pause of seconds, and one every other second. */
+    /** The real case: fires of almost no work, one of them stopped for 147 ms; also a pause of seconds, and one every 12 seconds. */
     @Test
     void aPauseIsNotCharged() {
         for (int tick = 0; tick < 4000; tick++) {
-            long pause = tick == 10 ? 147 : tick == 100 ? 5000 : tick >= 200 && tick % 40 == 0 ? 138 : 0;
+            long pause = tick == 10 ? 147 : tick == 100 ? 5000 : tick >= 200 && tick % 240 == 0 ? 138 : 0;
             assertNull(fire(tick, 1 + pause, 1), "tick " + tick);
         }
     }
@@ -46,11 +46,11 @@ class TimeBudgetTest {
             long held = 0;
             for (int tick = 0; tick < 400 && why == null; tick++) {
                 t.window(tick);
-                t.charge(wait * MS, 0);
+                t.charge(wait * MS, 0, true);
                 held += wait;
                 why = t.over(tick);
             }
-            assertTrue(why != null && why.contains("without computing 10 times in a row"), wait + ": " + why);
+            assertTrue(why != null && why.contains("without computing 10 times"), wait + ": " + why);
             assertTrue(held <= 10 * (100 + wait), wait + ": held " + held);
         }
     }
@@ -60,6 +60,27 @@ class TimeBudgetTest {
     void aSeldomRuleThatWaitsTurnsOff() {
         for (int i = 0; i < 9; i++) assertNull(fire(i * 1200L, 3000, 1), "fire " + i);
         assertTrue(fire(9 * 1200L, 3000, 1) != null);
+    }
+
+    /** Cheap fires between the waits, of its script or of a condition that does not hold, do not hide them. */
+    @Test
+    void waitsBetweenCheapFiresTurnItOff() {
+        for (int every : new int[] {10, 20, 40, 160, 1200}) {
+            TimeBudget t = new TimeBudget(5);
+            // Up to a wait every 160 ticks its script runs each tick; at one a minute only its condition is asked in between.
+            boolean runs = every <= 160;
+            int waits = 0;
+            String why = null;
+            for (int tick = 0; tick < 20 * every && why == null; tick++) {
+                boolean wait = tick % every == 0;
+                if (wait) waits++;
+                t.window(tick);
+                t.charge(wait ? 3000 * MS : MS / 50, MS / 50, wait || runs);
+                why = t.over(tick);
+            }
+            assertTrue(why != null, "every " + every);
+            assertTrue(waits == 10, "every " + every + ": " + waits);
+        }
     }
 
     /** Windows shows CPU time in steps of about 16 ms: a step never charges a short fire with more than it held. */

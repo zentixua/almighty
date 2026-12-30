@@ -10,7 +10,8 @@ import java.lang.management.ThreadMXBean;
  *
  * <p>A reading costs about 0.2 microseconds on Linux. The resolution is that of the system: nanoseconds on Linux,
  * microseconds on macOS, on Windows the clock interrupt (about 16 ms), so there a sum over many runs is right and one
- * short run's reading is not: compare sums, and never charge more than the wall clock shows.
+ * short run's reading is not: compare sums, and never charge more than the wall clock shows
+ * (a rule close to its budget may still be over it there by one step).
  */
 public final class CpuTime {
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();

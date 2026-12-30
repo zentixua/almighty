@@ -666,7 +666,7 @@ public final class GmRuleGameTests {
                 .thenSucceed();
     }
 
-    /** A rule that waits each time holds the tick without computing: it turns off too, with a reason that says so. */
+    /** A rule that waits holds the tick without computing: it turns off too, with a reason that says so. */
     @GameTest(template = "floor", batch = "gm_rules_waits", timeoutTicks = 200)
     public static void aRuleThatWaitsEachTimeTurnsOff(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

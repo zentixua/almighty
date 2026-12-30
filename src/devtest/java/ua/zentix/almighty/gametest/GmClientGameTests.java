@@ -334,6 +334,9 @@ public final class GmClientGameTests {
             for (int i = 0; i < 200; i++) w.says(ann, "program.event", "{'name':'quiz','event':" + i + "}");
             int kept = stream(gm, "quiz", after).size();
             check(kept > 20 && kept < 150 && stream(gm, "quiz", after).get(0).get("dropped").getAsInt() == 1, "bounded: " + kept);
+            // What it says once is kept all the same.
+            w.says(ann, "program.state", "{'name':'quiz','state':'running','rev':" + put.get("rev") + ",'note':'key:J'}");
+            check(done(tool(gm, GM, "file", "{'action':'read','path':'client/quiz'}")).has("notes"), "a note in a flood");
 
             // Nothing after it ended there, nor once it is gone.
             w.state(ann, put, "ended", "closed");

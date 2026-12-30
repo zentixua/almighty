@@ -669,10 +669,9 @@ public final class Clients implements UiChannel.Programs {
         out.add("without", without);
         // Only what a player lacks: a page that is seen is no news.
         if (!hidden.isEmpty()) out.add("hidden", hidden);
-        if (!pages.isEmpty()) {
-            out.add("not_shown", pages);
-            out.add("untrusted", Inbox.untrusted("not_shown"));
-        }
+        if (!pages.isEmpty()) out.add("not_shown", pages);
+        String[] said = java.util.stream.Stream.of("notes", "not_shown").filter(out::has).toArray(String[]::new);
+        if (said.length > 0) out.add("untrusted", Inbox.untrusted(said));
         return out;
     }
 

@@ -15,7 +15,7 @@ import java.util.function.Predicate;
 
 /** The keys programs name ({@code on('key:G', ...)}) beside the player's own: a key the game or a mod has is not a program's. */
 final class Keys {
-    /** Where keys lie, for a free one near another. Left out: Esc, those the game reads past its mappings (F1 to F3) and launchers' F12. */
+    /** Where keys lie, for a free one near another. Left out: Esc, the game's F1 to F3 and launchers' F12. */
     private static final String[] BOARD = {
             "- - - F4 F5 F6 F7 F8 F9 F10",
             "1 2 3 4 5 6 7 8 9 0 - - KEYPAD_7 KEYPAD_8 KEYPAD_9",
@@ -23,6 +23,10 @@ final class Keys {
             "A S D F G H J K L - - - KEYPAD_1 KEYPAD_2 KEYPAD_3",
             "Z X C V B N M"};
     private static final int FREE = 3;
+    //? if <26.1 {
+    /** The game reads these past its mappings: they hide the interface, show the debug screen and switch a mob's sight off. */
+    private static final java.util.Set<String> UNMAPPED = java.util.Set.of("key.keyboard.f1", "key.keyboard.f3", "key.keyboard.f4");
+    //?}
 
     private Keys() {}
 
@@ -41,9 +45,13 @@ final class Keys {
         throw new IllegalArgumentException("no key " + name + ": name it as G, F6, SPACE, LEFT_SHIFT or KEYPAD_1");
     }
 
-    /** The mapping of the game or a mod that has this key in the world, or null. {@code now}: with what is held beside it ({@link ClientMc#takes}). */
-    static KeyMapping owner(InputConstants.Key key, boolean now) {
-        for (KeyMapping m : Minecraft.getInstance().options.keyMappings) if (ClientMc.takes(m, key, now)) return m;
+    /** What of the game or a mod has this key in the world, or null. {@code now}: with what is held beside it ({@link ClientMc#takes}). */
+    static String owner(InputConstants.Key key, boolean now) {
+        for (KeyMapping m : Minecraft.getInstance().options.keyMappings) {
+            if (ClientMc.takes(m, key, now)) return Component.translatable(m.getName()).getString() + " (" + m.getName() + ")";
+        }
+        //? if <26.1
+        if (UNMAPPED.contains(key.getName())) return "the game's own";
         return null;
     }
 
@@ -52,8 +60,8 @@ final class Keys {
         List<String> out = new ArrayList<>();
         for (String event : events) {
             String name = event.substring(4);
-            KeyMapping m = owner(named(name), false);
-            if (m != null) out.add(event + " is not heard: on this client the key is " + Component.translatable(m.getName()).getString() + " (" + m.getName() + "); free: " + String.join(", ", free(name, heard)));
+            String owner = owner(named(name), false);
+            if (owner != null) out.add(event + " is not heard: on this client the key is " + owner + "; free: " + String.join(", ", free(name, heard)));
         }
         return out.isEmpty() ? null : String.join(". ", out);
     }

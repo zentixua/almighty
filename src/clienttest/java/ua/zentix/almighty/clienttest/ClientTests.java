@@ -220,10 +220,10 @@ public final class ClientTests {
         InputConstants.Key before = mapping.getDefaultKey();
         STEPS.add(() -> {
             bind(mapping, InputConstants.getKey("key.keyboard.j"));
-            keep("keys", "on('key:J', () => 0); on('key:F8', () => 0)");
+            keep("keys", "on('key:J', () => 0); on('key:F8', () => 0); on('key:F3', () => 0)");
         });
         STEPS.add(() -> {
-            if (note != null && note.startsWith("key:J is not heard: ") && note.contains("(" + mapping.getName() + "); free: ") && !note.contains("key:F8")) passed++;
+            if (note != null && note.startsWith("key:J is not heard: ") && note.contains("(" + mapping.getName() + "); free: ") && !note.contains("key:F8") && note.contains("key:F3 is not heard: ")) passed++;
             else fail("keys", "a key of the player's: " + note);
             ClientMc.setScreen(mc, chat());
         });
@@ -235,7 +235,7 @@ public final class ClientTests {
             ClientMc.setScreen(mc, null);
         });
         STEPS.add(() -> {
-            if (note == null) passed++;
+            if (note != null && !note.contains("key:J")) passed++;
             else fail("keys", "a key that is free again: " + note);
         });
         STEPS.add(() -> stop("keys"));

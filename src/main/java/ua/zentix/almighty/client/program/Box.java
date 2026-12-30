@@ -97,8 +97,8 @@ public final class Box {
     private final LinkedBlockingQueue<Ask> asks = new LinkedBlockingQueue<>();
     private final LinkedBlockingQueue<JsonObject> answers = new LinkedBlockingQueue<>();
     private volatile String ended;
-    /** The engine's, once it stands. */
-    private volatile ByteArrayMemory memory;
+    /** The engine's, while it runs: up to 16 MiB, and a listener the game never lets go of holds this box. */
+    volatile ByteArrayMemory memory;
     private static Box active;
 
     // The program's clock: computed this turn, and since when it computes now (0: it waits).
@@ -631,7 +631,7 @@ public final class Box {
 
         Object get(long id) {
             Object v = byId.get(id);
-            if (v == null) throw new IllegalArgumentException("this object was let go, " + MAX_HANDLES + " others were used since: get it again");
+            if (v == null) throw new IllegalArgumentException("this object was let go, " + MAX_HANDLES + " others were used since: get it again. Of a long list use each object as you come to it, by its iterator(), or take values alone, by game.table");
             return v;
         }
 
@@ -747,6 +747,8 @@ public final class Box {
             why = full() ? FULL : "the program broke the box it runs in";
         } catch (Throwable t) {
             why = reason(engineSaid(t));
+        } finally {
+            memory = null;
         }
         since = 0;
         asks.add(Ask.dead("error: " + why));

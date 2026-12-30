@@ -301,6 +301,12 @@ final class BoxTest {
             ends("out of memory", "const a = []; setInterval(() => { for (let i = 0; i < 1000; i++) a.push(" + what + ") }, 1)");
         }
         ends("the program threw null, not an Error", "throw null");
+        // And none of it is kept: on Fabric the game holds an ended program's listeners, and they its box, for the session.
+        Run r = new Run("on('x', () => 0)");
+        r.until(r.box::running);
+        assertTrue(r.box.memory != null);
+        r.box.stop("stopped");
+        r.until(() -> r.box.memory == null);
     }
 
     /** A program that hears every frame gets an object with each: those not let go yet leave room for the program's own. */

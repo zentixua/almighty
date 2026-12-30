@@ -38,6 +38,7 @@ final class Brief {
                 case "history" -> history(result.getAsJsonObject());
                 case "job", "build", "undo", "cancel", "area.prepare", "map", "look", "see" -> job(result);
                 case "jobs", "rules", "bots", "areas", "changes" -> count(method, result);
+                case "client" -> result.getAsJsonObject().has("running") ? client(result.getAsJsonObject()) : null;
                 default -> null;
             };
         } catch (RuntimeException e) {
@@ -63,6 +64,16 @@ final class Brief {
                     .append(" in connection.problems (tell the owner)");
         }
         if (s.has("setup")) out.append("; SETUP NOT DONE: ").append(string(object(s, "setup"), "hint", "?"));
+        return out.append('.').toString();
+    }
+
+    /** Who runs a program and who does not: nobody left out reads as success. */
+    private static String client(JsonObject r) {
+        StringBuilder out = new StringBuilder("client/" + string(r, "name", "?")).append(": runs for ").append(array(r, "running").isEmpty() ? "nobody" : names(array(r, "running"), 20));
+        JsonArray failed = array(r, "failed"), without = array(r, "without");
+        if (failed != null && !failed.isEmpty()) out.append("; not for ").append(failed.size()).append(" (failed says why)");
+        if (without != null && !without.isEmpty()) out.append("; no client part: ").append(names(without, 20));
+        if (r.has("held")) out.append("; held: ").append(string(r, "held", "?"));
         return out.append('.').toString();
     }
 

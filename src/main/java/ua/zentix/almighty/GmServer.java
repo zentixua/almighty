@@ -116,6 +116,8 @@ public final class GmServer {
     private ua.zentix.almighty.policy.ConfigFiles files;
     /** Resource packs on players (E6.6): {@code <world>/almighty/packs.json}, pushed on change and on join. */
     private ua.zentix.almighty.packs.Packs packs;
+    /** Programs on players' clients ({@code <world>/almighty/client/}). */
+    private ua.zentix.almighty.clients.Clients clients;
     /** The house norms, the server's or this world's own (feedback F11). */
     private final ua.zentix.almighty.knowledge.Norms norms;
     /** The profiles and the world's choice (feedback F11). */
@@ -589,6 +591,8 @@ public final class GmServer {
         });
         this.historyUndo = new ua.zentix.almighty.audit.HistoryUndo(this);
         this.undo = new ua.zentix.almighty.audit.Undo(this, server, journal, jobs, areas, gate, documents, ruleUndo, rules);
+        this.clients = new ua.zentix.almighty.clients.Clients(this, worldAlmighty);
+        ua.zentix.almighty.ui.UiChannel.programs(clients);
         // A mind's drop: file:<path> hides that file or folder from it (WP5's hook), beyond the file's own readers.
         fileTree.hide((who, path) -> who.mind() != null && minds.hidden(who.mind(), path));
     }
@@ -1099,6 +1103,7 @@ public final class GmServer {
         ua.zentix.almighty.policy.Logins.tick(server, ua.zentix.almighty.feed.FeedListeners::arrived);
         // Rules on streams (the events appended since the last tick), times and tick counts (gm-sessions WP4).
         rules.tick();
+        clients.tick();
         closeRuleChanges(false);
         // The owner's journal bounds, read again as the config file changes (E3.7).
         if (server.getTickCount() % 20 == 0) journal.limits(journalBytes(), journalAge());
@@ -1122,6 +1127,7 @@ public final class GmServer {
         receiptSender.tick();
         decisions.tick(server.getTickCount());
         if (server.getTickCount() % 20 == 0) {
+            clients.recheck();
             lifted.tick(this, ua.zentix.almighty.policy.Logins.players(server));
             Nodes.refresh(server);
             ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), rightsDir, System.currentTimeMillis());
@@ -1176,6 +1182,8 @@ public final class GmServer {
         rules.stop();
         jobs.cancelAll();
         searches.stop();
+        ua.zentix.almighty.ui.UiChannel.programs(null);
+        clients.stop();
         scriptWorkers.stopAll();
         status.stop();
         closeRuleChanges(true);
@@ -1499,6 +1507,10 @@ public final class GmServer {
 
     public ua.zentix.almighty.packs.Packs packs() {
         return packs;
+    }
+
+    public ua.zentix.almighty.clients.Clients clients() {
+        return clients;
     }
 
     public ua.zentix.almighty.policy.ConfigFiles files() {

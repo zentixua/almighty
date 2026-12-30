@@ -220,6 +220,11 @@ public final class RuleActions implements Guard {
     /** A file of the game masters' tree as the creator (its readers and writers decide), in the rule's change; not the owner's tables or the manual. */
     @Override
     public void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {
+        if (path.startsWith(Declarative.CLIENT)) {
+            if (mode.equals("append")) throw RpcException.badRequest(path + " is a program on clients: set {players?, code?, data?}");
+            ua.zentix.almighty.clients.ClientMethods.write(gm, c, path.substring(Declarative.CLIENT.length()), text);
+            return;
+        }
         String clean = ua.zentix.almighty.documents.FileTree.clean(path, false);
         if (Declarative.grants(clean) || ua.zentix.almighty.policy.Grants.isGrant(clean)) {
             throw new RpcException(403, "policy", "A rule never writes people's consent (" + clean + "): only their own click does");
@@ -268,6 +273,9 @@ public final class RuleActions implements Guard {
                         ? ua.zentix.almighty.documents.FileAccess.Meta.parse(m.toString()) : null;
                 yield gm.fileTree().mayRead(gm.who(c, false), stream.substring(5), meta);
             }
+            // What a program on a client reported: whoever made it, and the player whose client it is.
+            case "client" -> gm.clients().hears(c, stream.substring(7), ua.zentix.almighty.platform.JsonFields.string(event, "uuid"))
+                    || gm.gate().holds(c.agent(), c.player(), Node.OBSERVE_LINES, c.mind());
             default -> true;
         };
     }

@@ -967,7 +967,7 @@ public final class FileTree {
         return history(store(path), doc(path), path, readable);
     }
 
-    static JsonElement history(DocumentStore st, String doc, String path, List<Path> h) throws IOException, RpcException {
+    public static JsonElement history(DocumentStore st, String doc, String path, List<Path> h) throws IOException, RpcException {
         String now = st.read(doc);
         if (h.isEmpty() && now.isEmpty()) throw RpcException.notFound("No " + path);
         JsonArray versions = new JsonArray();

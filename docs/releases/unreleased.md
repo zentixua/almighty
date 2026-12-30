@@ -193,3 +193,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Hardens commands that carry a huge number of random rolls, such as `/compute` with `minecraft:binomial`: below the
   owner they are refused past 1,000,000 rolls, instead of holding the server for seconds
   ([Limits](../admin/limits.md)).
+- The game master no longer takes a command for done when it said nothing back: some mods refuse later, in the player's
+  own chat. Nor an `execute` whose condition matched nothing. It can name Almighty and its version to players who are
+  not owners.
+- On a new map a companion starts its own conversation also when you write right after the start, and no line is taken
+  for one it read on the earlier map ([Minds](../features/game-master.md#minds)). Going back to an earlier map no longer
+  counts what its conversations cost then as spent now, which could end `budget_usd_per_hour` at once.
+- Hardens the GM host's boxes: each mind starts with a folder of its own, also under the name of an earlier one.

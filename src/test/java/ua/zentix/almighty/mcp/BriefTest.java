@@ -13,11 +13,30 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 class BriefTest {
     @Test
     void explosiveCommandPromisesNoUndo() {
-        String line = Brief.of("command", JsonParser.parseString("[{\"command\":\"say hi\",\"ok\":true},"
-                + "{\"command\":\"summon tnt\",\"ok\":true,\"undoable\":\"none\"}]"));
+        String line = Brief.of("command", JsonParser.parseString("[{\"command\":\"time set day\",\"ok\":true,\"output\":[\"Set the time to 1000\"]},"
+                + "{\"command\":\"summon tnt\",\"ok\":true,\"output\":[\"Summoned new Primed TNT\"],\"undoable\":\"none\"}]"));
         assertEquals("All 2 commands ran.", line);
         assertFalse(line.contains("undo"));
         assertEquals("The function ran (2 lines).", Brief.of("function", JsonParser.parseString("{\"function\":\"2 lines\",\"ok\":true}")));
+    }
+
+    /**
+     * "Ran" is said only of what ran, and an answer that never came is no success: spark accepts {@code /spark tps} from
+     * anyone and refuses it later, in the player's own chat.
+     */
+    @Test
+    void aCommandThatSaidNothingIsNotCalledDone() {
+        String silent = Brief.of("command", JsonParser.parseString("[{\"command\":\"spark tps\",\"ok\":true,\"result\":1}]"));
+        assertEquals("The command ran, but said nothing back: check the effect before you call it done"
+                + " (a mod may answer the player later, in their own chat).", silent);
+        String mixed = Brief.of("command", JsonParser.parseString("[{\"command\":\"a\",\"ok\":true,\"output\":[\"x\"]},{\"command\":\"b\",\"ok\":true}]"));
+        assertEquals("All 2 commands ran; 1 said nothing back: check the effect before you call it done"
+                + " (a mod may answer the player later, in their own chat).", mixed);
+        assertEquals("The command ran.", Brief.of("command", JsonParser.parseString("[{\"command\":\"stop\",\"ok\":true,\"plain\":\"The server stops in 5 seconds.\"}]")));
+        String idle = "{\"command\":\"execute if entity @e[type=cow] run say hi\",\"ok\":true,\"result\":0,\"ran\":false}";
+        assertEquals("Nothing ran: the command's condition matched nothing.", Brief.of("command", JsonParser.parseString("[" + idle + "]")));
+        assertEquals("1 of 2 commands ran (the others' conditions matched nothing).", Brief.of("command",
+                JsonParser.parseString("[" + idle + ",{\"command\":\"a\",\"ok\":true,\"output\":[\"x\"]}]")));
     }
 
     /** While the logging mod is still writing, "nothing logged" is not the whole truth. */

@@ -8,21 +8,29 @@ import type { Stop, Task } from './protocol.js';
 
 export interface MindState {
   session_id?: string;
+  /** {@link MindInfo.opened} of the mind this state is about. */
+  opened?: number;
   /** Live background tasks as last reported by the process. */
   tasks: Task[];
   /** Tasks a host restart ended; kept until the mind's turn that read the notice ends. */
   lost: Task[];
   /** The mind's named subagents, [name, id]: the conversation it resumes still calls them by name. */
   names?: [string, string][];
-  /** The session's cumulative `total_cost_usd` last seen. */
-  cost_total: number;
+  /** The session's cumulative `total_cost_usd` last seen. Absent: a session is resumed whose total is not known. */
+  cost_total?: number;
   /** Spend not yet accepted by `host.report`. */
   unreported_usd: number;
 }
 
+/** Closed sessions whose totals are kept: far more than the minds of any few worlds, and a small file. */
+const CLOSED_KEPT = 1000;
+
 export interface HostState {
   cursor?: number;
   minds: Record<string, MindState>;
+  /** The totals of closed minds' sessions, [session id, usd], oldest first: a mind comes back with its session when the
+   * server returns to its world, and what it cost then is not spent again. */
+  closed?: [string, number][];
   /** [epoch ms, usd] of every reported spend in the last hour. */
   spend: [number, number][];
   /** Stops not yet confirmed to the mod (`mind/stop`); `read`: the stop line was read, only host.stopped is owed. */
@@ -49,8 +57,18 @@ export class Store {
   }
 
   forget(name: string) {
+    const gone = this.s.minds[name];
+    if (gone?.session_id && gone.cost_total !== undefined) {
+      const others = (this.s.closed ?? []).filter(([id]) => id !== gone.session_id);
+      this.s.closed = [...others, [gone.session_id, gone.cost_total] as [string, number]].slice(-CLOSED_KEPT);
+    }
     delete this.s.minds[name];
     this.save();
+  }
+
+  /** What the session of a closed mind had cost, if it is known. */
+  closedTotal(session: string): number | undefined {
+    return this.s.closed?.find(([id]) => id === session)?.[1];
   }
 
   /** Atomic write (temporary file, then rename); synchronous so a crash right after a call leaves it on disk. */

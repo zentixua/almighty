@@ -116,15 +116,25 @@ final class Brief {
 
     private static String commands(JsonArray results) {
         int failed = 0;
+        int idle = 0;    // an execute whose condition matched nothing (CommandRunner: ran false)
+        int silent = 0;  // no error and no answer: a mod may refuse later, in the player's own chat
         String first = null;
         for (JsonElement e : results) {
             JsonObject r = e.getAsJsonObject();
             if (r.has("ok") && !r.get("ok").getAsBoolean()) {
                 failed++;
                 if (first == null) first = string(r, "command", "?");
-            }
+            } else if (r.has("ran") && !r.get("ran").getAsBoolean()) idle++;
+            else if (!r.has("output") && !r.has("plain")) silent++;
         }
-        if (failed == 0) return results.size() == 1 ? "The command ran." : "All " + results.size() + " commands ran.";
+        if (failed == 0) {
+            int all = results.size();
+            if (idle == all) return all == 1 ? "Nothing ran: the command's condition matched nothing." : "Nothing ran: no command's condition matched.";
+            String ran = all == 1 ? "The command ran" : idle > 0 ? (all - idle) + " of " + all + " commands ran (the others' conditions matched nothing)" : "All " + all + " commands ran";
+            if (silent == 0) return ran + ".";
+            return ran + (all == 1 ? ", but" : "; " + silent) + " said nothing back: check the effect before you call it done"
+                    + " (a mod may answer the player later, in their own chat).";
+        }
         return failed + " of " + results.size() + (results.size() == 1 ? " command" : " commands") + " failed (first: " + PlainText.clip(first, 60)
                 + "); see errors" + (has(results, "needs_level") ? " and needs_level" : "") + ".";
     }

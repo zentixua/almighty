@@ -1,31 +1,19 @@
 package ua.zentix.almighty.stream;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
 
 /**
  * Stream names and patterns a reader asks for: a name reads that stream; {@code *} matches any run of characters
  * ({@code game/*}, {@code player/*}, {@code *} for all). Case does not matter (player names are case-insensitive in
  * the game). A plain glob, one wildcard character: no regular expression is built from a caller's text.
  */
-record Patterns(List<String> globs, Set<String> exact) {
+record Patterns(List<String> globs) {
     static Patterns of(List<String> patterns) {
-        List<String> globs = new ArrayList<>();
-        Set<String> exact = new LinkedHashSet<>();
-        for (String p : patterns) {
-            String k = p.toLowerCase(Locale.ROOT);
-            if (k.indexOf('*') >= 0) globs.add(k);
-            else exact.add(k);
-        }
-        return new Patterns(List.copyOf(globs), Set.copyOf(exact));
+        return new Patterns(patterns.stream().map(Event::key).toList());
     }
 
     /** Whether a stream name (lowercase) matches any pattern. */
     boolean test(String stream) {
-        if (exact.contains(stream)) return true;
         for (String g : globs) if (glob(g, stream)) return true;
         return false;
     }

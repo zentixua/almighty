@@ -11,6 +11,7 @@ import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.work.Jobs;
 import ua.zentix.almighty.world.Areas;
+import ua.zentix.almighty.world.Globals;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -124,12 +125,14 @@ public final class Undo {
     /**
      * Revert {@code ids} newest first, each after the one before has finished; a change that cannot be reverted is
      * reported in {@code failed} and the rest go on. Completes on the server thread with {@code summary} plus
-     * {@code reverted}, {@code conflicts} (kept: changed since), {@code missing_mod} and {@code failed}.
+     * {@code reverted}, the sums of the changes' reports ({@link RevertReport}): {@code kept} (changed since) and
+     * {@code missed}, each by part ({@code missed.unrecorded}: the changes the journal held only in part), {@code conflicts}
+     * (all of {@code kept}), and {@code missing_mod} and {@code failed}.
      */
     private CompletableFuture<JsonObject> chain(List<Long> ids, ua.zentix.almighty.bridge.Caller caller, JsonObject params, JsonObject summary) {
         JsonArray reverted = new JsonArray(), failed = new JsonArray();
-        JsonObject missing = new JsonObject();
-        long[] conflicts = {0};
+        JsonObject missing = new JsonObject(), kept = new JsonObject(), missed = new JsonObject();
+        JsonArray unrecorded = new JsonArray();
         CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
         for (long id : ids) {
             chain = chain.thenCompose(v -> CompletableFuture.supplyAsync(() -> {
@@ -163,11 +166,11 @@ public final class Undo {
                     }
                     CompletableFuture.allOf(pieces.stream().map(Job::done).toArray(CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
                         boolean ok = true;
-                        for (Job job : pieces) {
-                            JsonObject d = job.describe();
-                            if (d.has("conflicts")) conflicts[0] += d.get("conflicts").getAsLong();
-                            if (job.state() != Job.State.DONE) ok = false;
-                        }
+                        for (Job job : pieces) if (job.state() != Job.State.DONE) ok = false;
+                        JsonObject report = finished(r, pieces);
+                        RevertReport.sum(kept, report.getAsJsonObject("kept"));
+                        RevertReport.sum(missed, report.getAsJsonObject("missed"));
+                        if (report.getAsJsonObject("missed").has("unrecorded")) unrecorded.add(id);
                         if (ok) reverted.add(id);
                         else {
                             JsonObject f = new JsonObject();
@@ -183,7 +186,10 @@ public final class Undo {
         }
         return chain.thenApply(v -> {
             summary.add("reverted", reverted);
-            summary.addProperty("conflicts", conflicts[0]);
+            summary.addProperty("conflicts", kept.entrySet().stream().mapToLong(e -> e.getValue().getAsLong()).sum());
+            if (!unrecorded.isEmpty()) missed.add("unrecorded", unrecorded);
+            if (!kept.isEmpty()) summary.add("kept", kept);
+            if (!missed.isEmpty()) summary.add("missed", missed);
             if (!missing.isEmpty()) summary.add("missing_mod", missing);
             if (!failed.isEmpty()) summary.add("failed", failed);
             return summary;
@@ -191,24 +197,61 @@ public final class Undo {
     }
 
     /**
+     * The report of a revert answered before its jobs ended ({@code wait: 0}), once they have: what it did, blocks included.
+     * Server thread.
+     */
+    public static JsonObject finished(JsonObject result, List<Job> jobs) {
+        JsonElement partial = result.getAsJsonObject("report").getAsJsonObject("missed").get("unrecorded");
+        report(result, jobs.stream().map(Job::describe).toList(), partial == null ? null : partial.getAsString());
+        return result.getAsJsonObject("report");
+    }
+
+    /** Says in a revert's result what it did, by its jobs' descriptions (a rollback's block entities are a job's work). */
+    private static void report(JsonObject result, List<JsonObject> jobs, String partial) {
+        for (JsonObject d : jobs) if (d.has("block_entities")) result.add("block_entities", d.get("block_entities"));
+        result.add("report", RevertReport.of(result, jobs, partial));
+    }
+
+    /**
      * Put back the global settings a change set (E3.2), newest first: each through vanilla's own commands, only while the
      * setting still holds what the change left; the rest are conflicts. Server thread.
      */
     private JsonObject revertGlobals(List<JournalFiles.Global> globals) {
-        JsonArray restored = new JsonArray(), conflicts = new JsonArray();
+        JsonArray restored = new JsonArray(), conflicts = new JsonArray(), missing = new JsonArray();
+        // A score has a record for each stretch of steps: it counts once, and once it is found changed its older steps are left.
+        Map<String, Globals.Found> scores = new LinkedHashMap<>();
+        List<JournalFiles.Global> others = new ArrayList<>();
+        java.util.function.BiConsumer<String, Globals.Found> say = (kind, found) -> {
+            switch (found) {
+                case RESTORED -> restored.add(kind);
+                case KEPT -> conflicts.add(kind);
+                case MISSED -> missing.add(kind);
+                case NOTHING -> { }
+            }
+        };
+        // Scores before the objectives they are in, which an undo may take away.
         for (int i = globals.size() - 1; i >= 0; i--) {
             JournalFiles.Global g = globals.get(i);
-            var recorded = new ua.zentix.almighty.world.Globals.Recorded(g.kind(), g.after(), g.restore());
-            if (ua.zentix.almighty.world.Globals.holds(server, g.kind(), g.after()) && ua.zentix.almighty.world.Globals.restore(server, recorded)) {
-                restored.add(g.kind());
-            } else {
-                conflicts.add(g.kind());
+            if (!g.kind().startsWith("score ")) {
+                others.add(g);
+                continue;
             }
+            Globals.Found last = scores.get(g.kind());
+            // Gone though its objective is there: somebody took it away since, so what it was before the change stays away too.
+            if (last == Globals.Found.NOTHING && Globals.hasObjective(server, g.kind())) scores.put(g.kind(), last = Globals.Found.KEPT);
+            if (last != Globals.Found.KEPT && last != Globals.Found.MISSED) scores.put(g.kind(), revertGlobal(g));
         }
+        scores.forEach(say);
+        for (JournalFiles.Global g : others) say.accept(g.kind(), revertGlobal(g));
         JsonObject out = new JsonObject();
         out.add("restored", restored);
         if (!conflicts.isEmpty()) out.add("conflicts", conflicts);
+        if (!missing.isEmpty()) out.add("missing", missing);
         return out;
+    }
+
+    private Globals.Found revertGlobal(JournalFiles.Global g) {
+        return Globals.revert(server, new Globals.Recorded(g.kind(), g.after(), g.restore()));
     }
 
     /**
@@ -560,11 +603,11 @@ public final class Undo {
             JsonArray jobs = o.getAsJsonArray("jobs");
             if (jobs.isEmpty() || waitSeconds == 0) {
                 if (jobs.isEmpty()) {
-                    o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, List.of(), partial));
+                    report(o, List.of(), partial);
                     return CompletableFuture.completedFuture((JsonElement) o);
                 }
                 return gm.onMain(() -> jobDescriptions(jobs)).thenApply(ds -> {
-                    o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, ds, partial));
+                    report(o, ds, partial);
                     return (JsonElement) o;
                 });
             }
@@ -579,8 +622,7 @@ public final class Undo {
             }).thenCompose(j -> gm.await(j, waitSeconds))
                     .thenCompose(last -> gm.onMain(() -> jobDescriptions(jobs))).thenApply(ds -> {
                         if (!ds.isEmpty()) o.add("job", ds.get(0));
-                        for (JsonObject d : ds) if (d.has("block_entities")) o.add("block_entities", d.get("block_entities"));
-                        o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, ds, partial));
+                        report(o, ds, partial);
                         return (JsonElement) o;
                     }).whenComplete((v, e) -> replied.complete(null));
         });

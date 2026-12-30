@@ -54,6 +54,15 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   stands still while Mojang is asked who that is (16 seconds when Mojang does not answer). A name nobody has is said
   before anything of the call runs. A line to a stranger, `/almighty role` and `/almighty owner` no longer ask Mojang
   at all: they take players who have joined, as their messages say.
+- An undo says exactly what it did. Undoing a whole game or task (and `/almighty undo since`) counts everything that stayed
+  because it changed since, such as a sword someone has used, and names what it could not reach or never recorded; until
+  now it counted blocks only. `[Undo]` in chat tells you too when part of the change was never recorded.
+- Undo puts scores back: what the game master set, added or reset on a scoreboard returns to what it was, unless it
+  changed since. `/almighty check` names the online players whose scores a command changes
+  ([what undo puts back](../features/building.md#what-undo-puts-back-and-what-it-cannot)).
+- Undo takes back what `/place template` built, chests that stood there included. The template's entities stay.
+- A chest nobody has opened yet spills no loot when the game master's `fill`, `setblock` or `/place template` replaces
+  it, so after an undo its loot is there once, not twice.
 - **A script can be a file.** The game master writes a script once and runs it by its path (`script {path, version,
   args}`) with other values each time, instead of sending the whole text again. A file somebody changed since that version
   does not run. The audit names the file and its version.

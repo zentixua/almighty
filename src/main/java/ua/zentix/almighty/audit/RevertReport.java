@@ -23,7 +23,7 @@ public final class RevertReport {
     private RevertReport() {}
 
     /**
-     * @param result   the revert's result ({@code entities}, {@code players}, {@code globals},
+     * @param result   the revert's result ({@code entities}, {@code players}, {@code globals}, {@code files}, {@code rules},
      *                 {@code block_entities}, {@code skipped}, {@code incomplete}, {@code positions})
      * @param jobs     its block jobs' descriptions, in any order
      * @param partial  the journal's reason the change is only partly recorded ({@code truncated}, {@code unrecorded},
@@ -65,8 +65,17 @@ public final class RevertReport {
         }
         if (result.get("incomplete") instanceof JsonArray offline) add(missed, "players_offline", offline.size());
         JsonObject g = object(result, "globals");
-        if (array(g, "restored") instanceof JsonArray a) add(restored, "globals", a.size());
-        if (array(g, "conflicts") instanceof JsonArray a) add(kept, "globals", a.size());
+        add(restored, "globals", size(g, "restored"));
+        add(kept, "globals", size(g, "conflicts"));
+        add(missed, "globals", size(g, "missing"));
+        JsonObject files = object(result, "files"), rules = object(result, "rules");
+        add(restored, "files", size(files, "restored"));
+        add(kept, "files", size(files, "conflicts"));
+        add(restored, "rules", size(rules, "restored") + size(rules, "removed"));
+        add(kept, "rules", size(rules, "conflicts"));
+        // Their list could not be read: none of them was put back.
+        if (string(files, "error", null) != null) add(missed, "files", 1);
+        if (string(rules, "error", null) != null) add(missed, "rules", 1);
         JsonObject be = object(result, "block_entities");
         add(restored, "block_entities", number(be, "restored", 0));
         add(kept, "block_entities", number(be, "conflicts", 0));
@@ -78,6 +87,17 @@ public final class RevertReport {
         out.add("missed", missed);
         if (!pending.isEmpty()) out.add("pending", pending);
         return out;
+    }
+
+    private static int size(JsonObject o, String key) {
+        return array(o, key) instanceof JsonArray a ? a.size() : 0;
+    }
+
+    /** Adds one report's counts to a sum over several changes' ({@code by part}); what is no count is left to the caller. */
+    static void sum(JsonObject into, JsonObject parts) {
+        for (var e : parts.entrySet()) {
+            if (e.getValue().getAsJsonPrimitive().isNumber()) into.addProperty(e.getKey(), number(into, e.getKey(), 0) + e.getValue().getAsLong());
+        }
     }
 
     /**

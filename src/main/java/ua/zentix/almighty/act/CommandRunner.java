@@ -232,9 +232,12 @@ public final class CommandRunner {
         Recording before(com.mojang.brigadier.ParseResults<CommandSourceStack> parsed);
     }
 
-    /** One command's recording: {@code ran} whether it ran without an error. */
+    /**
+     * One command's recording: {@code ran} whether it ran without an error, {@code answered} whether any branch of it gave a
+     * result, a failure too ({@code execute store} writes with it).
+     */
     public interface Recording {
-        void after(boolean ran);
+        void after(boolean ran, boolean answered);
     }
 
     private static volatile Recorder recorder;
@@ -350,7 +353,7 @@ public final class CommandRunner {
                 outsideCurrentExecution(() -> ua.zentix.almighty.platform.CommandTree.run(server, from, parsed, text, line == null ? null : line::instead));
             } finally {
                 result = capture.describe("command", command, mayRunNothing(server, parsed));
-                if (recording != null) recording.after(result.get("ok").getAsBoolean() && !result.has("ran"));
+                if (recording != null) recording.after(result.get("ok").getAsBoolean() && !result.has("ran"), capture.success != null);
             }
             if (line != null && line.reached()) {
                 results.add(searches.add(line));

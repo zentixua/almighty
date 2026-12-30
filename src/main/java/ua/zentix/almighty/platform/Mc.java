@@ -74,7 +74,13 @@ public final class Mc {
      * {@code EffectReader}'s targets, {@code Bots.known}, which skips bots) loop over the players themselves.
      */
     public static ServerPlayer playerByName(MinecraftServer server, String name) {
-        return playerByName(ua.zentix.almighty.policy.Logins.players(server), name);
+        var here = ua.zentix.almighty.policy.Logins.players(server);
+        // Beside a login mod names in another case, or even the same, are other people: only one of exactly this name.
+        if (ua.zentix.almighty.policy.Logins.check() != ua.zentix.almighty.policy.Logins.Check.NONE) {
+            here.removeIf(p -> !name(p.getGameProfile()).equals(name));
+            return here.size() == 1 ? here.get(0) : null;
+        }
+        return playerByName(here, name);
     }
 
     public static ServerPlayer playerByName(java.util.Collection<ServerPlayer> players, String name) {

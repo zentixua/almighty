@@ -86,7 +86,8 @@ public final class Compat {
             try {
                 return new ua.zentix.almighty.compat.mixauth.MixAuthLogin();
             } catch (ReflectiveOperationException | LinkageError e) {
-                com.mojang.logging.LogUtils.getLogger().error("Almighty: this version of MixAuth is not supported: bots cannot join, and identity = \"auto\" verifies nobody", e);
+                com.mojang.logging.LogUtils.getLogger().error("Almighty: this version of MixAuth is not supported: bots may not get in, and nobody who logs in with a password is heard", e);
+                return ua.zentix.almighty.policy.Logins.UNSUPPORTED;
             }
         }
         //?}

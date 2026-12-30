@@ -99,6 +99,9 @@ public interface Platform {
     /** A login cookie as for a client of this loader. */
     CommonListenerCookie cookie(GameProfile profile, ClientInformation info);
 
+    /** Whether a mod plays this player itself, without a client (a machine that breaks blocks as somebody). */
+    boolean isFakePlayer(net.minecraft.server.level.ServerPlayer player);
+
     /**
      * The loader's step between a player's connection and their place in the world, for a bot: mods load the player's
      * data there, off the server thread, or refuse them (NeoForge: the tasks of {@code RegisterConfigurationTasksEvent};

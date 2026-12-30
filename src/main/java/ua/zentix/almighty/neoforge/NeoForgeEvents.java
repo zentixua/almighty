@@ -120,6 +120,11 @@ final class NeoForgeEvents implements GameEvents {
     }
 
     @Override
+    public boolean joins(Object e) {
+        return e instanceof net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent;
+    }
+
+    @Override
     public boolean placed(Class<?> type) {
         if (PlayerInteractEvent.class.isAssignableFrom(type) || BlockEvent.class.isAssignableFrom(type)
                 || net.neoforged.neoforge.event.entity.player.AttackEntityEvent.class.isAssignableFrom(type)) return true;

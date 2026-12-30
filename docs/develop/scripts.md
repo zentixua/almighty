@@ -143,6 +143,11 @@ the tick, with its creator's rights as they are when it fires.
 | `clock:cron 0 20 * * SAT Europe/Warsaw` | A 5-field cron schedule; the zone defaults to the server's |
 | `tick:<n>` | Every n ticks |
 
+Beside a [login mod](../admin/permissions.md#login-mods), an event with a player who has not logged in reaches no
+rule, a script's neither; only a plain `cancel` still holds. A rule on `PlayerLoggedInEvent` runs once they have
+logged in, after `game/join`. Other events of the join itself (`EntityJoinLevelEvent` for that player) are not
+repeated then.
+
 A command event has one field, `command`, the same text as on `game/command`: only a command the server understood whole,
 with the name of each free-text argument in place of its text (`login <password>`). `/msg`, `/teammsg`, `/gm` and `/almighty`
 fire no rule but a script's, which reads the event itself.

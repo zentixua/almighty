@@ -281,7 +281,7 @@ public final class Deliveries {
                 // A character's name is never a game master's, the server's marker, or a player's (no one speaks as Steve).
                 String forged = ua.zentix.almighty.policy.Forgery.text(d.as() + ": .");
                 if (forged != null) throw new RpcException(403, "policy", "as: " + forged);
-                if (Mc.playerByName(server, d.as()) != null || gm.knownPlayer(d.as(), null) != null) {
+                if (gm.taken(d.as())) {
                     throw new RpcException(403, "policy", "as: " + d.as() + " is a player's name; a character speaks under its own");
                 }
             }

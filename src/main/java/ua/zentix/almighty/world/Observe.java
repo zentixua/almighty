@@ -106,7 +106,7 @@ public final class Observe {
                         id -> ua.zentix.almighty.platform.Platform.present() && ua.zentix.almighty.platform.Platform.get().isModLoaded(id),
                         gm.claims().names(), host, !ua.zentix.almighty.GmConfig.BRIDGE_TLS_CERT.get().isBlank() && !ua.zentix.almighty.GmConfig.BRIDGE_TLS_KEY.get().isBlank(),
                         ua.zentix.almighty.GmConfig.BRIDGE_PLAIN_OFF_LOOPBACK.get(), ua.zentix.almighty.GmConfig.BRIDGE_PUBLIC_URL.get(),
-                        ua.zentix.almighty.GmConfig.SCRIPTS_ENABLED.get(), ua.zentix.almighty.policy.Logins.checked()));
+                        ua.zentix.almighty.GmConfig.SCRIPTS_ENABLED.get(), ua.zentix.almighty.policy.Logins.check()));
         // Whose log answers "who changed this" (view history).
         connection.addProperty("history", gm.history().name() == null ? "none" : gm.history().name());
         out.add("connection", connection);

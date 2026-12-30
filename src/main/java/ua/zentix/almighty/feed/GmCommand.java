@@ -146,7 +146,11 @@ public final class GmCommand {
      */
     public static String refusal(ServerPlayer player, String text, String via) {
         // The client part's channel and a dialog's click are no commands: a login mod does not see them.
-        if (!ua.zentix.almighty.policy.Logins.here(player)) return "unavailable";
+        if (!ua.zentix.almighty.policy.Logins.here(player)) {
+            // Typed, it passed the login mod: one we do not support, so whether they logged in is not known.
+            if (via.equals("gm")) player.sendSystemMessage(t("almighty.gm.login_unknown", player, name()));
+            return "unavailable";
+        }
         GmServer gm = GmServer.of(Mc.server(player));
         if (gm == null) {
             player.sendSystemMessage(GmMessages.unavailable(GmMessages.language(player)));

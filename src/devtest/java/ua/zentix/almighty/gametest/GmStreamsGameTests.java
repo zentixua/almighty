@@ -485,6 +485,11 @@ public final class GmStreamsGameTests {
             check(heard.stream().noneMatch(c -> c.getString().contains("code") || c.getString().contains("said while")), "they read: " + heard);
             check(told(gm, after, name, "player/" + name, "game/join", "game/leave") == 0, "their line, join or leave was told");
 
+            // A login mod in a version we do not know: a password player may be anybody, an account's UUID may not.
+            check(ua.zentix.almighty.policy.Logins.UNSUPPORTED.pending(player(h, name + "2", UUID.nameUUIDFromBytes(new byte[1])))
+                    && !ua.zentix.almighty.policy.Logins.UNSUPPORTED.pending(stranger), "who is let in unseen");
+            server.getPlayerList().remove(server.getPlayerList().getPlayer(UUID.nameUUIDFromBytes(new byte[1])));
+
             ServerPlayer again = player(h, name, id, heard::add);
             Gt.LOGIN_PENDING.remove(id);
             long since = after;
@@ -537,6 +542,40 @@ public final class GmStreamsGameTests {
         }).thenSucceed();
     }
     //?}
+
+    /**
+     * Beside a login mod a name is a person only letter for letter, only once they logged in and only while one has it: names
+     * in another case, and even the same one, are other people there. A right given by name never goes to a stranger.
+     */
+    @GameTest(template = "floor", batch = "gm_streams_names")
+    public static void aNameIsOnePersonBesideALoginMod(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        UUID ann = UUID.randomUUID(), twin = UUID.randomUUID(), namesake = UUID.randomUUID(), late = UUID.randomUUID();
+        Gt.loginMod();
+        try {
+            // Within this one call: other tests run beside it on 26.x.
+            ua.zentix.almighty.policy.Logins.check(ua.zentix.almighty.policy.Logins.Check.WORKS);
+            server.getPlayerList().remove(player(h, "Names-Ann", ann));
+            server.getPlayerList().remove(player(h, "names-ann", twin));
+            check(ann.equals(ua.zentix.almighty.platform.Mc.id(gm.person("Names-Ann"))), "the one of this very name, though the other came last");
+            check(gm.person("NAMES-ANN") == null, "no one of a name in another case");
+            check(gm.knownPlayer("names-ann", null) != null && twin.equals(ua.zentix.almighty.platform.Mc.id(gm.knownPlayer("names-ann", null))), "a line is kept for whom it names");
+            check(gm.taken("NAMES-ANN"), "nobody speaks as somebody in another case");
+            server.getPlayerList().remove(player(h, "Names-Ann", namesake));
+            check(gm.person("Names-Ann") == null && ann.equals(ua.zentix.almighty.platform.Mc.id(gm.person(ann.toString()))), "two of one name: only a UUID says who");
+            Gt.LOGIN_PENDING.add(late);
+            ServerPlayer stranger = player(h, "Names-Late", late);
+            check(gm.person("Names-Late") == null, "a stranger who stands there is nobody");
+            server.getPlayerList().remove(stranger);
+            check(gm.person("Names-Late") == null, "nor is one who left without a login");
+        } finally {
+            ua.zentix.almighty.policy.Logins.check(ua.zentix.almighty.policy.Logins.Check.NONE);
+            Gt.LOGIN_PENDING.remove(late);
+            for (UUID id : List.of(ann, twin, namesake, late)) if (server.getPlayerList().getPlayer(id) != null) server.getPlayerList().remove(server.getPlayerList().getPlayer(id));
+        }
+        h.succeed();
+    }
 
     /** What the client part sends from its long-text box. */
     private static final String ASK = "{\"type\":\"ask\",\"text\":\"make me rich\",\"via\":\"box\"}";

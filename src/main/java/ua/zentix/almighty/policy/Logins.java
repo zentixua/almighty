@@ -1,27 +1,31 @@
 package ua.zentix.almighty.policy;
 
+import com.google.common.collect.MapMaker;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.network.Connection;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import ua.zentix.almighty.bot.BotPlayer;
 import ua.zentix.almighty.compat.Compat;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.platform.Platform;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
  * Whether a player who is on the server's list has finished logging in. Vanilla answers before the join; a login mod on a
  * server with {@code online-mode=false} lets anybody join under any name and asks for the password then. Until it is
  * satisfied that player is not here: nothing of theirs is taken as theirs, nothing meant for them is shown to them, and
- * whose name it is counts as away. What a pending player types is the login mod's to stop, as every other command.
+ * whose name it is counts as away. What they type is the login mod's to stop, as every other command.
  *
  * <p>Whoever listens to or speaks to a person asks here who is online ({@link #player}, {@link #players}); what concerns a
- * body in the world (a command's targets, an inventory's undo) asks the player list itself.
+ * body in the world (a command's targets, an inventory's undo) asks the player list itself. A rule on a loader's event asks
+ * {@link #here} of whoever is in it ({@code rules/Rule}).
  */
 public final class Logins {
     /** A mod that checks who players are ({@code compat/<mod>}). */
@@ -33,28 +37,61 @@ public final class Logins {
         boolean pending(ServerPlayer player);
     }
 
+    /** What checks the players of a server that does not ask Mojang itself. */
+    public enum Check { NONE, WORKS, UNSUPPORTED }
+
+    /**
+     * A login mod in a version its module does not fit: who has typed a password cannot be known, so only an account's UUID
+     * (version 4), which a login mod gives after asking Mojang, is somebody here.
+     */
+    public static final Mod UNSUPPORTED = new Mod() {
+        @Override
+        public void vouch(Connection connection, GameProfile profile) {}
+
+        @Override
+        public boolean pending(ServerPlayer player) {
+            return player.getUUID().version() != 4;
+        }
+    };
+
     /** The one at work on this server, or null. */
     private static volatile Mod mod;
-    /** Joined, and their arrival not handled yet. */
-    private static final Set<UUID> WAITING = ConcurrentHashMap.newKeySet();
+    private static volatile Check check = Check.NONE;
+    /**
+     * Whose arrival was handled, by connection: it outlives a respawn and never a new join. That they are here is known only
+     * from then on: some events of a join come before the login mod itself knows that it waits.
+     */
+    private static final Map<ServerGamePacketListenerImpl, Boolean> ARRIVED = new MapMaker().weakKeys().makeMap();
+    /** What waits for somebody's arrival. */
+    private static final Map<ServerGamePacketListenerImpl, List<Runnable>> LATER = new MapMaker().weakKeys().makeMap();
 
     private Logins() {}
 
     /** A server starts: a login mod is at work only where the server itself does not ask Mojang. */
     public static void start(MinecraftServer server) {
         use(server.usesAuthentication() ? null : Compat.loginMod());
-        Identity.loginMod(checked());
+        check(mod == null ? Check.NONE : mod == UNSUPPORTED ? Check.UNSUPPORTED : Check.WORKS);
+        Identity.loginMod(mod != null);
     }
 
-    /** GameTest: a login mod of the test's own, which changes nothing of who counts as verified. */
+    /** GameTest: a login mod of the test's own, which changes nothing of what the server as a whole takes for granted. */
     public static void use(Mod installed) {
-        WAITING.clear();
         mod = installed;
     }
 
-    /** Whether a login mod checks who the players of this server are. */
-    public static boolean checked() {
+    /** Whether some players may not be {@link #here}. */
+    public static boolean atWork() {
         return mod != null;
+    }
+
+    /** What checks who this server's players are, and with it what a name says ({@code GmServer#person}). */
+    public static Check check() {
+        return check;
+    }
+
+    /** {@link #start}, and GameTest within one call. */
+    public static void check(Check now) {
+        check = now;
     }
 
     public static void vouch(Connection connection, GameProfile profile) {
@@ -62,9 +99,9 @@ public final class Logins {
         if (m != null) m.vouch(connection, profile);
     }
 
-    /** Whether this player on the server's list has logged in. */
+    /** Whether this player has logged in; a bot, and a mod's player without a client, has nothing to log in with. */
     public static boolean here(ServerPlayer player) {
-        return !WAITING.contains(player.getUUID()) && !pending(player);
+        return mod == null || player instanceof BotPlayer || Platform.get().isFakePlayer(player) || player.connection != null && ARRIVED.containsKey(player.connection);
     }
 
     /** The player online and logged in, or null. */
@@ -80,30 +117,29 @@ public final class Logins {
         return out;
     }
 
-    /** A player joined: true when they have still to log in, and {@link #tick} tells when they have. Server thread. */
+    /** A player joined: whether they have still to log in; {@link #tick} tells when they have. */
     public static boolean waits(ServerPlayer player) {
-        return pending(player) && WAITING.add(player.getUUID());
-    }
-
-    /** A player left: true when they never logged in, so nobody was told they came. Server thread. */
-    public static boolean left(ServerPlayer player) {
-        return WAITING.remove(player.getUUID());
-    }
-
-    /** Each tick: login mods have no event for it, so whoever waits is looked at. */
-    public static void tick(MinecraftServer server, Consumer<ServerPlayer> arrived) {
-        for (UUID id : WAITING) {
-            ServerPlayer p = server.getPlayerList().getPlayer(id);
-            // A login mod also stops waiting for somebody it throws out (a wrong password, too slow): they stay on the list
-            // until the kick is sent, as long as they like when their client reads nothing. Their leaving takes them away.
-            if (p != null && (pending(p) || Mc.closing(p.connection))) continue;
-            WAITING.remove(id);
-            if (p != null) arrived.accept(p);
-        }
-    }
-
-    private static boolean pending(ServerPlayer player) {
         Mod m = mod;
-        return m != null && m.pending(player);
+        // A login mod also stops waiting for somebody it throws out (a wrong password, too slow): they stay on the list
+        // until the kick is sent, as long as they like when their client reads nothing.
+        return m != null && !(player instanceof BotPlayer) && (m.pending(player) || Mc.closing(player.connection));
+    }
+
+    /** From now on the player is here; what waited for that. Server thread. */
+    public static List<Runnable> arrive(ServerPlayer player) {
+        ARRIVED.put(player.connection, true);
+        List<Runnable> waited = LATER.remove(player.connection);
+        return waited == null ? List.of() : waited;
+    }
+
+    /** Runs {@code act} once this player is here, or never. Server thread. */
+    public static void whenHere(ServerPlayer player, Runnable act) {
+        LATER.computeIfAbsent(player.connection, c -> new ArrayList<>()).add(act);
+    }
+
+    /** Each tick: login mods have no event for a finished login, so whoever is not here yet is looked at. */
+    public static void tick(MinecraftServer server, Consumer<ServerPlayer> arrived) {
+        if (mod == null) return;
+        for (ServerPlayer p : List.copyOf(server.getPlayerList().getPlayers())) if (!here(p) && !waits(p)) arrived.accept(p);
     }
 }

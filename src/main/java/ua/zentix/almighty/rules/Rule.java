@@ -107,6 +107,9 @@ final class Rule {
             }
             return Fired.SKIPPED;
         }
+        if (event != null && ua.zentix.almighty.policy.Logins.atWork()) {
+            for (var p : rules.bus.people(event)) if (!ua.zentix.almighty.policy.Logins.here(p)) return early(event, p);
+        }
         long tick = rules.server.getTickCount();
         if (spec.every() > 0 && lastRun != Long.MIN_VALUE && tick - lastRun < spec.every()) return Fired.SKIPPED;
         if (spec.expires() > 0 && rules.clockMillis.getAsLong() >= spec.expires()) {
@@ -152,6 +155,24 @@ final class Rule {
         if (off != null) return out;
         if (!overBudget() && spec.limit() > 0 && fired >= spec.limit()) ranOut("limit = " + spec.limit() + " reached");
         return out;
+    }
+
+    /**
+     * An event of a player who has not logged in ({@code policy/Logins}) is none for a rule, a script's too: it would act for
+     * a stranger under somebody's name. The event of a join waits for the login. A plain cancel stops the act all the same,
+     * and nobody is told: a rule that protects something has no way round it.
+     */
+    private Fired early(Object event, net.minecraft.server.level.ServerPlayer p) {
+        if (rules.bus.joins(event)) {
+            ua.zentix.almighty.policy.Logins.whenHere(p, () -> fire(event, null, null, null));
+        } else if (spec.decl().cancels() && rules.bus.cancellable(event)) {
+            try {
+                if (Declarative.matches(spec.decl().when(), Json.fields(event)) && rules.guard.cancel(spec.creator(), event) == null) rules.bus.cancel(event);
+            } catch (RuntimeException e) {
+                error(e.getMessage(), 0, false, rules.server.getTickCount());
+            }
+        }
+        return Fired.SKIPPED;
     }
 
     /**

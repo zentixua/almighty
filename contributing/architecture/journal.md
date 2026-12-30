@@ -44,11 +44,11 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   as they stood at no time. One still to be written popped off the floor that went first, and a logging mod recorded that as the
   world's doing (Ledger's `gravity`), so the next rollback took the place for changed since; its own write ends it as
   recorded. One already back came off because what holds it comes later at the same height (a vine beside its wall, a rail
-  on a slope). What a place missed is kept, a byte each, and told once everything is written (`BuildJob.settle`, a last pass of the last
-  piece, in portions like the writes), also to a place the revert left (a chest somebody filled, `BuildJob.conflict`). What the templates of a
-  build lay down is held the same way (`BuildJob.laid`), until the build's last write. The pieces of an undo
+  on a slope). What a place missed is kept, a byte each by section, and told once everything is written (`BuildJob.settle`, a last pass of the last
+  piece, in portions like the writes), also to a place the revert left (a chest somebody filled, `BuildJob.conflict`). A template's places
+  are held the same way until it is laid, and hear before the build's next operation. The pieces of an undo
   before the last keep their places and chunks until then, so a wide undo counts against `work.max_chunks` in full to its end.
-  A revert cut off between its writes tells nothing, and the next one goes on from there; cut off in the last pass, the
+  A revert or a template cut off between its writes tells nothing, and the next one goes on from there; cut off in the last pass, the
   places not yet told hear with the next change beside them.
   A place the change wrote more than once speaks only at its last write (`BuildJob.between`): the state in between breaks
   nothing already back. Blocks outside the revert hear everything else. It reaches as far as the portion being written:

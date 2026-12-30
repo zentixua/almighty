@@ -300,8 +300,9 @@ public final class GmTemplateGameTests {
     }
 
     /**
-     * A template's rails on a slope and its vines stay while the rest is laid: each hangs on a block at its own height, on
-     * either side, so one of each is laid before what holds it (#859, as an undo's). A powered rail looks for it as it is laid.
+     * A template's rails on a slope stay while the rest is laid: each holds on to a block at its own height, on either side,
+     * so one of them is laid before it (#859, as an undo's), and a powered rail looks for it as it is laid. Vines too, which
+     * hear only what changes their shape: a template's own writes never do.
      */
     @GameTest(template = "floor", batch = "gm_template_slope", timeoutTicks = 30_000, skyAccess = true)
     public static void aTemplatesRailWaitsForItsSlope(GameTestHelper h) {
@@ -332,6 +333,37 @@ public final class GmTemplateGameTests {
                     check(states(h, lo, hi).equals(before), "as it was saved: " + states(h, lo, hi) + ", was " + before);
                     check(items(h, slope).isEmpty(), "nothing dropped: " + items(h, slope));
                     delete(h, name);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * What a template laid has heard its neighbours before the build's next operation is done: a fence joins the one set
+     * beside it, and a save in the same build finds it joined.
+     */
+    @GameTest(template = "floor", batch = "gm_template_then", timeoutTicks = 30_000, skyAccess = true)
+    public static void aSaveFindsATemplateSettled(GameTestHelper h) {
+        load(h);
+        BlockPos post = new BlockPos(2, 2, 2), laid = new BlockPos(2, 2, 6), copy = new BlockPos(2, 2, 10);
+        String one = name("post"), both = name("joined");
+        var east = net.minecraft.world.level.block.FenceBlock.EAST;
+        h.setBlock(post, Blocks.OAK_FENCE);
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, save(h, post, post, one)));
+        h.startSequence()
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> f.set(build(h, Caller.INTERNAL, template(h, laid, one)
+                        + ",{\"op\":\"set\",\"pos\":" + xyz(h.absolutePos(laid.east())) + ",\"block\":\"oak_fence[west=true]\"},"
+                        + save(h, laid, laid.east(), both))))
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    check(h.getBlockState(laid).getValue(east), "joined: " + h.getBlockState(laid));
+                    f.set(build(h, Caller.INTERNAL, template(h, copy, both)));
+                })
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    check(h.getBlockState(copy).getValue(east), "saved as it stood, joined: " + h.getBlockState(copy));
+                    delete(h, one);
+                    delete(h, both);
                 })
                 .thenSucceed();
     }

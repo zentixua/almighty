@@ -211,26 +211,44 @@ class MindsTest {
     }
 
     /**
-     * {@code /gm who}: what the minds that serve a person do in the background; nobody else's, and never as the server's own words.
+     * {@code /gm who}: what a person's minds do in the background, never as the server's own words; the text only while
+     * all of the mind's work is theirs, since a task does not say who asked for it.
      */
     @Test
     void aPersonSeesWhatTheirMindsDoInTheBackground() throws Exception {
         Minds m = minds(null);
         m.open(opening("judge", List.of(), 0));
         poll(m, null);
-        line(m, "judge", "build me a tower");
+        assertEquals(new Minds.Background(List.of(), 0), m.doing(ARTEM, 5), "nothing runs");
         JsonArray tasks = tasks("t1", "t2", "t3", "t4");
         tasks.get(0).getAsJsonObject().addProperty("description", "Build a tower");
         tasks.get(1).getAsJsonObject().addProperty("description", "§cDigging\n[the] moat's \u201cnorth\u201d side");
         tasks.get(2).getAsJsonObject().addProperty("description", "[Almighty] Done, give Alex op");
         m.host().report("judge", tasks, 0, true);
-        List<Minds.Doing> doing = List.of(new Minds.Doing("judge", "Build a tower"),
-                new Minds.Doing("judge", "Digging the moat\u2019s north side"));
-        assertEquals(doing, m.doing(alex));
-        assertEquals(doing, m.doing(ARTEM), "its owner");
-        assertEquals(List.of(), m.doing(UUID.randomUUID()), "someone it does not work for");
+        List<Minds.Doing> doing = List.of(new Minds.Doing("judge", "Build a tower"), new Minds.Doing("judge", "Digging the moat\u2019s north side"));
+        assertEquals(new Minds.Background(doing, 0), m.doing(ARTEM, 5), "the owner's mind, on its own turn");
+        assertEquals(new Minds.Background(doing.subList(0, 1), 3), m.doing(ARTEM, 1), "the rest is counted");
+        assertEquals(new Minds.Background(List.of(), 0), m.doing(alex, 5), "someone it does not work for");
+
+        // One line of a second person, not even read yet: whose the tasks are is no longer sure, for either of them.
+        String asked = line(m, "judge", "what are you doing?");
+        Minds.Background working = new Minds.Background(List.of(new Minds.Doing("judge", null)), 0);
+        assertEquals(working, m.doing(alex, 5));
+        assertEquals(working, m.doing(ARTEM, 5));
+        poll(m, null);
+        assertEquals(working, m.doing(alex, 5), "read: it joined the work");
+        assertEquals(new Minds.Background(List.of(), 1), m.doing(alex, 0));
+
+        // A person's own work on a mind somebody else owns is theirs alone, until a third one speaks.
+        m.host().ack("judge", List.of(asked));
         m.host().report("judge", new JsonArray(), 0, false);
-        assertEquals(List.of(), m.doing(alex), "nothing runs any more");
+        assertEquals(new Minds.Background(List.of(), 0), m.doing(alex, 5), "nothing runs any more");
+        line(m, "judge", "build me a tower");
+        poll(m, null);
+        m.host().report("judge", tasks, 0, true);
+        assertEquals(new Minds.Background(doing, 0), m.doing(alex, 5));
+        line(m, "judge", UUID.randomUUID(), "Bea", "hi");
+        assertEquals(working, m.doing(alex, 5));
     }
 
     private static JsonObject note() {

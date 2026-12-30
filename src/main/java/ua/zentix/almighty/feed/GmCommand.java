@@ -274,15 +274,14 @@ public final class GmCommand {
     /** How many background tasks {@code /gm who} lists; past it their number. */
     private static final int MAX_DOING = 5;
 
-    /** What the minds working for this player are doing in the background, in their own words (quoted). */
+    /** What the minds working for this player do in the background: in their own words (quoted) where it is all this player's. */
     private static void doing(GmServer gm, ServerPlayer player) {
-        java.util.List<ua.zentix.almighty.mind.Minds.Doing> all = gm.minds().doing(player.getUUID());
-        for (var d : all.subList(0, Math.min(all.size(), MAX_DOING))) {
-            player.sendSystemMessage(t("almighty.gm.who.doing", player, d.mind(), d.text()).copy().withStyle(ChatFormatting.GRAY));
+        ua.zentix.almighty.mind.Minds.Background all = gm.minds().doing(player.getUUID(), MAX_DOING);
+        for (var d : all.shown()) {
+            player.sendSystemMessage((d.text() == null ? t("almighty.gm.who.working", player, d.mind()) : t("almighty.gm.who.doing", player, d.mind(), d.text()))
+                    .copy().withStyle(ChatFormatting.GRAY));
         }
-        if (all.size() > MAX_DOING) {
-            player.sendSystemMessage(t("almighty.gm.who.doing_more", player, all.size() - MAX_DOING).copy().withStyle(ChatFormatting.GRAY));
-        }
+        if (all.more() > 0) player.sendSystemMessage(t("almighty.gm.who.doing_more", player, all.more()).copy().withStyle(ChatFormatting.GRAY));
     }
 
     /** {@code /gm who release <rule>}: that rule no longer takes this player's lines (theirs only). */

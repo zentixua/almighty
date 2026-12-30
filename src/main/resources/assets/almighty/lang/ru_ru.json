@@ -15,6 +15,7 @@
   "almighty.gm.who.mind_refuses": "Разум %s вам отказывает в: %s (правило владельца).",
   "almighty.gm.who.mind_refuses_until": "Разум %s вам отказывает в: %s (правило владельца, до %3$s).",
   "almighty.gm.who.doing": "Разум %s работает в фоне: «%s»",
+  "almighty.gm.who.working": "Разум %s работает в фоне.",
   "almighty.gm.who.doing_more": "Ещё фоновых задач: %s",
   "almighty.gm.who.release": "Забрать",
   "almighty.gm.who.release_hint": "Это правило больше не будет брать ваши сообщения (чужие останутся как есть)",

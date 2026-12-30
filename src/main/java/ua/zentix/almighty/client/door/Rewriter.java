@@ -128,10 +128,10 @@ public final class Rewriter implements Opcodes {
             boolean constructor = m.name.equals("<init>"), isStatic = (m.access & ACC_STATIC) != 0;
             if (node.name.startsWith(SCRIPTS) && !m.name.startsWith("<")) atStart(m, new LdcInsnNode("closed"), new LdcInsnNode(node.name), ask("out", STRING, STRING));
             if (constructor && Guard.SPEECH.matcher(node.name.replace('/', '.')).matches()) {
-                atEnd(m, new VarInsnNode(ALOAD, 0), ask("said", OBJECT));
+                made(m, "said");
             }
             if (task && constructor) {
-                atEnd(m, new VarInsnNode(ALOAD, 0), ask("mark", OBJECT));
+                made(m, "mark");
             }
             if (task && !constructor && !isStatic && TASK_RUNS.matcher(m.name).matches()) around(m, "enter", "leave", 0);
             if (!isStatic && OWN.matcher(node.name + "." + m.name).matches()) around(m, "own", "sent", 0);
@@ -147,13 +147,13 @@ public final class Rewriter implements Opcodes {
                 if (m.name.equals("send") && m.desc.startsWith("(Lnet/minecraft/network/protocol/Packet;")) around(m, "packet", "sent", 1);
             }
             case "net/minecraft/client/gui/screens/Screen" -> {
-                if (m.name.equals("<init>")) atEnd(m, new VarInsnNode(ALOAD, 0), ask("mark", OBJECT));
+                if (m.name.equals("<init>")) made(m, "mark");
             }
             case "net/minecraft/client/multiplayer/ClientPacketListener" -> {
                 if (m.name.equals("sendChat")) around(m, "line", "leave", 0);
             }
             case "net/minecraft/client/gui/font/TextFieldHelper" -> { // a sign's and a book's, where there is one
-                if (m.name.equals("insertText")) atEnd(m, ask("typed"));
+                if (m.name.equals("insertText")) atStart(m, ask("typed"));
             }
             case "net/minecraft/client/gui/components/EditBox", "net/minecraft/client/gui/components/MultilineTextField" -> {
                 for (AbstractInsnNode i : m.instructions.toArray()) {
@@ -184,14 +184,19 @@ public final class Rewriter implements Opcodes {
         changed = true;
     }
 
-    private void atEnd(MethodNode m, AbstractInsnNode... last) {
-        for (AbstractInsnNode i : m.instructions.toArray()) {
-            if (i.getOpcode() != RETURN) continue;
-            InsnList l = new InsnList();
-            for (AbstractInsnNode x : last) l.add(x.clone(null));
-            m.instructions.insertBefore(i, l);
+    /**
+     * In a constructor, right after its call of {@code super(...)} or {@code this(...)}: there the new object stands in slot 0. At the end it may
+     * not: the frames of classes as they are shipped no longer name a local nobody reads, and the class would not load.
+     */
+    private void made(MethodNode m, String tell) {
+        int open = 0; // objects made for the call's own values
+        for (AbstractInsnNode i : m.instructions) {
+            if (i.getOpcode() == NEW) open++;
+            if (i.getOpcode() != INVOKESPECIAL || !((MethodInsnNode) i).name.equals("<init>") || open-- > 0) continue;
+            m.instructions.insert(i, list(new VarInsnNode(ALOAD, 0), ask(tell, OBJECT)));
+            changed = true;
+            return;
         }
-        changed = true;
     }
 
     // ---- calls ----

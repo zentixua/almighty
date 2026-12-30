@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.commons.ClassRemapper;
@@ -198,6 +200,53 @@ final class GuardTest {
         Words.check("network", "DatagramPacket.<init>", new Object[]{far, 24454});
         assertThrows(java.net.ConnectException.class, () -> Words.check("network", "DatagramPacket.<init>", new Object[]{near, 24454}));
         assertThrows(java.net.ConnectException.class, () -> Words.check("network", "Socket.<init>", new Object[]{"box.example.com", 22}));
+    }
+
+    /** The frames of a shipped class name no local that is not read again, {@code this} included: a development run's do. */
+    @Test
+    void aConstructorWhoseFramesForgotThisStillLoads() throws Exception {
+        ClassWriter shipped = new ClassWriter(0);
+        shipped.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "some/mod/Shipped", null, "java/lang/Object", new String[]{"java/lang/Runnable"});
+        MethodVisitor c = shipped.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "(Z)V", null, null);
+        c.visitVarInsn(Opcodes.ALOAD, 0);
+        c.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        Label end = new Label();
+        c.visitVarInsn(Opcodes.ILOAD, 1);
+        c.visitJumpInsn(Opcodes.IFEQ, end);
+        c.visitInsn(Opcodes.NOP);
+        c.visitLabel(end);
+        c.visitFrame(Opcodes.F_NEW, 0, new Object[0], 0, new Object[0]);
+        c.visitInsn(Opcodes.RETURN);
+        c.visitMaxs(1, 2);
+        MethodVisitor run = shipped.visitMethod(Opcodes.ACC_PUBLIC, "run", "()V", null, null);
+        run.visitInsn(Opcodes.RETURN);
+        run.visitMaxs(0, 1);
+        ClassNode node = new ClassNode();
+        new ClassReader(shipped.toByteArray()).accept(node, 0);
+        assertTrue(Rewriter.rewrite(node));
+        ClassWriter w = new ClassWriter(0);
+        node.accept(w);
+        Class<?> made = new ClassLoader(GuardTest.class.getClassLoader()) {
+            Class<?> define(byte[] b) {
+                return defineClass("some.mod.Shipped", b, 0, b.length);
+            }
+        }.define(w.toByteArray());
+        Guard.hold();
+        Object task;
+        try {
+            task = made.getConstructor(boolean.class).newInstance(true); // verified here
+        } finally {
+            Guard.release();
+        }
+        assertEquals(1, Guard.enter(task), "and it is marked");
+        Guard.leave(1);
+    }
+
+    @Test
+    void whatTheGameAnswersAboutTheChatIsNoSpeech() {
+        String game = "net.minecraft.network.protocol.game.Serverbound";
+        for (String own : new String[]{"ChatAckPacket", "ChatSessionUpdatePacket", "MovePlayerPacket"}) assertFalse(Guard.SPEECH.matcher(game + own).matches(), own);
+        for (String said : new String[]{"ChatPacket", "ChatCommandPacket", "ChatCommandSignedPacket", "SignUpdatePacket"}) assertTrue(Guard.SPEECH.matcher(game + said).matches(), said);
     }
 
     /** A key in a program's window: a refusal ends there, since the game above would end with it; a fault of the game goes on. */

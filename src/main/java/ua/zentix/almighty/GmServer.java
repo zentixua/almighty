@@ -152,10 +152,10 @@ public final class GmServer {
 
     /** {@code configDir}: {@code config/almighty} of the running server (policy, agents). */
     private GmServer(MinecraftServer server, Path configDir) {
-        // The owner's pause survives a restart; GameTest keeps it in memory, so a failed run never pauses the next.
         this.server = server;
         boolean gametest = gametest(server);
         Path worldAlmighty = server.getWorldPath(LevelResource.ROOT).resolve("almighty");
+        // The owner's pause survives a restart; GameTest keeps it in memory, so a failed run never pauses the next.
         this.pause = new Pause(gametest ? null : configDir.resolve("pause.json"));
         ua.zentix.almighty.script.LiveRegions.world(server.getWorldPath(LevelResource.ROOT));
         this.history = ua.zentix.almighty.compat.Compat.history(server);
@@ -1938,7 +1938,8 @@ public final class GmServer {
             else out.complete(d);
         });
         // wait 0: at once (no timer hop through a shared pool, whose thread may be busy for many ticks; a GameTest tick is not 50 ms).
-        if (waitSeconds <= 0) now.run();
+        if (waitSeconds <= 0 && server.isSameThread()) out.complete(job.describe());
+        else if (waitSeconds <= 0) now.run();
         else CompletableFuture.delayedExecutor(waitSeconds, TimeUnit.SECONDS).execute(() -> {
             if (!out.isDone()) now.run();
         });

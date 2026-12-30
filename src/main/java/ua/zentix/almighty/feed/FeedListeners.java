@@ -50,13 +50,13 @@ public final class FeedListeners {
         // E10.2 (principle 7): a lifted default that concerns players is told at every join; not to bots.
         if (gm != null && gm.bots().of(p) == null) gm.lifted().joined(gm, p);
         // G69, G87: what reached this player while offline (to/<p> lines kept for them) is shown at their join.
-        if (gm != null && gm.bots().of(p) == null) gm.showKept(p);
+        if (gm != null && gm.bots().of(p) == null) gm.kept().showKept(p);
         // E6.6: vanilla re-sends no resource pack on reconnect: the packs active for this player go again.
         if (gm != null) gm.packs().joined(p);
         // A single-player world opened to LAN: the first guest makes the agent ask the host once (F16).
         if (gm != null && !Mc.server(p).isDedicatedServer()) {
             com.mojang.authlib.GameProfile host = Mc.server(p).getSingleplayerProfile();
-            gm.lanGuest(p, host == null ? null : Mc.id(host), Mc.server(p).isPublished());
+            gm.setup().lanGuest(p, host == null ? null : Mc.id(host), Mc.server(p).isPublished());
         }
         ua.zentix.almighty.ui.UiChannel.arrived(p);
         waited.forEach(Runnable::run);

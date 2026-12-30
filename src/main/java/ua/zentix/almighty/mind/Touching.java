@@ -14,7 +14,7 @@ import java.util.Set;
  * them or hold a live grant from them (path, owner mind, paused or live). A mind sees in the line's envelope which
  * games are running for the person without asking (the live measurement found companions saying "no game is
  * running" unchecked). Bounded: at most {@link #MAX} entries, then {@code {"more": n}}; names cut to {@link #MAX_CHARS}.
- * Pure: the caller ({@code GmServer.touching}) reads the rules, scopes and grants; unit-tested ({@code TouchingTest}).
+ * Pure: the caller ({@code PersonLines.touching}) reads the rules, scopes and grants; unit-tested ({@code TouchingTest}).
  */
 public final class Touching {
     private Touching() {}

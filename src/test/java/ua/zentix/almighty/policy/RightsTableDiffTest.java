@@ -260,7 +260,7 @@ class RightsTableDiffTest {
                             params.addProperty("for", id);
                         }
                         JsonObject wiredParams = params.deepCopy();
-                        Node node = MethodNodes.node(call[0], params, n -> n.equals("Robo"));
+                        Node node = Methods.node(call[0], params, n -> n.equals("Robo"));
                         if (call[0].equals("say") && MethodNodes.replyToRequester(params, t)) node = Node.SPEAK_REPLY;
                         node = MethodNodes.selfScoped(call[0], params, t, node);
                         boolean old = BeforeTable.passes(gate, gm, call[0], params, node, policy, box == null ? null : BOXES.get(box));

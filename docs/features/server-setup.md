@@ -38,7 +38,9 @@ A profile decides what each role may have the game master do, by effect, and whe
 A choice that only narrows applies at once. One that lets anyone do more waits for your click on the server's own
 summary of what changes (on a server that verifies nobody, a second click). How profiles decide:
 [Rights by effect](../admin/permissions.md#rights-by-effect-world-profiles). Your own copy of a template goes in
-`config/almighty/profiles/<name>.toml` and wins over the shipped one.
+`config/almighty/profiles/<name>.toml` and wins over the shipped one. While the
+copy of the profile in use has a mistake or cannot be read, only the owner can act, never by the shipped one's rights;
+`status` says what is wrong.
 
 Your choice is the server's (`config/almighty/world.toml`) and holds in every world. Ask for a profile "for this world
 only" and it is kept in `<world>/almighty/world.toml`, which wins there. A later choice for the server replaces it in

@@ -1,5 +1,6 @@
 package ua.zentix.almighty.feed;
 
+import ua.zentix.almighty.policy.Methods;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
@@ -112,11 +113,11 @@ class ReceiptsTest {
 
     @Test
     void bookkeepingNeverMakesAReceipt() {
-        for (String m : List.of("say", "area.prepare", "area.release", "file", "pending", "events", "cancel")) {
-            assertTrue(Receipts.bookkeeping(m), m);
+        for (String m : List.of("say", "area.prepare", "area.release", "file", "cancel", "client.run")) {
+            assertTrue(Methods.is(m, Methods.Trait.NO_RECEIPT), m);
         }
-        assertFalse(Receipts.bookkeeping("build"));
-        assertFalse(Receipts.bookkeeping("command"));
+        assertFalse(Methods.is("build", Methods.Trait.NO_RECEIPT));
+        assertFalse(Methods.is("command", Methods.Trait.NO_RECEIPT));
     }
 
     @Test

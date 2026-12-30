@@ -98,7 +98,7 @@ public final class HistoryUndo {
         return main.run(() -> {
             saving();
             if (limited) {
-                String claimed = gm.claimRefusal(Gate.subject(rights), caller.requester(), level, lo[0], lo[2], hi[0], hi[2]);
+                String claimed = gm.claimRights().refusal(Gate.subject(rights), caller.requester(), level, lo[0], lo[2], hi[0], hi[2]);
                 if (claimed != null) throw ContentLimits.refusal(ContentLimits.CLAIMS, "Not rolled back: " + claimed);
             }
             gm.consistency().claim(caller, params, !limited, List.of(new Consistency.Box("undo", q.dim(), lo, hi)));

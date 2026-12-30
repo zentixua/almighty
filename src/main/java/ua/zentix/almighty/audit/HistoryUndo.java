@@ -145,7 +145,7 @@ public final class HistoryUndo {
      * them, and be called changed since.
      */
     private CompletableFuture<Void> written(String logger, WorldHistory.Query q, long asked) {
-        return gm.history().unwritten(q).copy().orTimeout(limitMs, TimeUnit.MILLISECONDS).exceptionally(e -> {
+        return gm.history().ask(l -> l.unwritten(q)).copy().orTimeout(limitMs, TimeUnit.MILLISECONDS).exceptionally(e -> {
             throw new CompletionException(failure(logger, e));
         }).thenCompose(n -> {
             if (n == 0) return CompletableFuture.completedFuture(null);
@@ -159,7 +159,7 @@ public final class HistoryUndo {
     }
 
     private CompletableFuture<Long> counted(String logger, WorldHistory.Query q, boolean rolledBack) {
-        return gm.history().count(q, rolledBack).copy().orTimeout(limitMs, TimeUnit.MILLISECONDS).exceptionally(e -> {
+        return gm.history().ask(l -> l.count(q, rolledBack)).copy().orTimeout(limitMs, TimeUnit.MILLISECONDS).exceptionally(e -> {
             throw new CompletionException(failure(logger, e));
         });
     }
@@ -215,7 +215,7 @@ public final class HistoryUndo {
         CompletableFuture<WorldHistory.Taken> out = new CompletableFuture<>();
         AtomicBoolean decided = new AtomicBoolean();
         CompletableFuture<Void> kept = CompletableFuture.runAsync(() -> state(id, q, "taking", true));
-        kept.thenCompose(v -> inTurn(() -> gm.history().take(q).handle((t, e) -> {
+        kept.thenCompose(v -> inTurn(() -> gm.history().ask(l -> l.take(q)).handle((t, e) -> {
             if (e == null && decided.compareAndSet(false, true)) {
                 state(id, q, "taken", false);
                 out.complete(t);
@@ -244,7 +244,7 @@ public final class HistoryUndo {
      */
     private CompletableFuture<Void> unmark(long id, List<WorldHistory.Query> which) {
         CompletableFuture<Void> all = CompletableFuture.completedFuture(null);
-        for (WorldHistory.Query q : which) all = all.thenCompose(v -> gm.history().giveBack(q));
+        for (WorldHistory.Query q : which) all = all.thenCompose(v -> gm.history().ask(l -> l.giveBack(q)));
         // What holds its rows marked, anywhere; and of that, what this unmarked too.
         List<WorldHistory.Query> holders = new ArrayList<>(), standing = new ArrayList<>();
         Map<WorldHistory.Query, Set<Long>> left = new IdentityHashMap<>();
@@ -266,12 +266,12 @@ public final class HistoryUndo {
         }
         // Only marked: that rollback already did their work.
         for (WorldHistory.Query s : standing) {
-            all = all.thenCompose(v -> gm.history().take(s)).thenAccept(t -> {});
+            all = all.thenCompose(v -> gm.history().ask(l -> l.take(s))).thenAccept(t -> {});
         }
         for (WorldHistory.Query s : standing) for (long p : left.getOrDefault(s, Set.of())) {
             WorldHistory.Query there = s.at(BlockPos.of(p));
             if (holders.stream().anyMatch(o -> o.overlaps(there) && !left.getOrDefault(o, Set.of()).contains(p))) continue;
-            all = all.thenCompose(v -> gm.history().giveBack(there));
+            all = all.thenCompose(v -> gm.history().ask(l -> l.giveBack(there)));
         }
         return all;
     }
@@ -426,7 +426,7 @@ public final class HistoryUndo {
             Set<Long> leaves = positions(h, "left");
             if (given) leaves.addAll(kept);
             List<WorldHistory.Query> left = leaves.stream().map(p -> q.at(BlockPos.of(p))).toList();
-            return inTurn(() -> (given ? gm.history().take(q).thenCompose(t -> all ? CompletableFuture.completedFuture(null) : unmark(id, left))
+            return inTurn(() -> (given ? gm.history().ask(l -> l.take(q)).thenCompose(t -> all ? CompletableFuture.completedFuture(null) : unmark(id, left))
                     : all ? CompletableFuture.<Void>completedFuture(null) : unmark(id, List.of(q))).thenRun(() -> {
                 h.remove("restored");
                 h.remove("half_done");

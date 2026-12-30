@@ -132,7 +132,6 @@ Look at the world. kind map: top-down like a vanilla map, north up. look: a box 
 | `start` | array | map: corner [x, z]; look, blocks and history: corner [x, y, z] (blocks as text: up to 64 per axis, 32768 in all; a larger box is counted by block) |
 | `end` | array | map: corner [x, z]; look, blocks and history: corner [x, y, z] |
 | `below` | integer | map: look under a ceiling from this height (caves, the Nether) |
-| `marks` | array | map: your own markers [{label, x, z}] |
 | `direction` | string | one of `north`, `south`, `east`, `west`, `down`, `up`; look: the side you look from |
 | `properties` | boolean | default `true`; blocks: include block states (text only, not a count) |
 | `find` | array | blocks: only count these and list where they are, in a box up to 1024 each way: ids, #tags, states ("fire", "#minecraft:logs", "oak_door[open=true]") |

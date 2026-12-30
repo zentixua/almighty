@@ -404,7 +404,7 @@ public final class Tools {
     }
 
     private static Call view(A a) throws ToolError {
-        a.allow("kind", "center", "size", "start", "end", "below", "marks", "direction", "properties", "dimension", "wait",
+        a.allow("kind", "center", "size", "start", "end", "below", "direction", "properties", "dimension", "wait",
                 "who", "eye", "yaw", "pitch", "image", "width", "height", "fov", "distance", "radius", "since", "until", "by", "page", "find");
         a.need("kind");
         String kind = a.get("kind").getAsString();
@@ -414,7 +414,7 @@ public final class Tools {
         String[] eyeOnly = {"who", "eye", "yaw", "pitch", "width", "height", "fov", "distance", "radius"};
         if (a.has("image") && (kind.equals("blocks") || kind.equals("history"))) throw new ToolError("view " + kind + ": text only; image goes with map, look and eye");
         if (kind.equals("eye")) {
-            a.only("view eye", "center", "start", "end", "below", "marks", "direction");
+            a.only("view eye", "center", "start", "end", "below", "direction");
             if (a.has("who") == a.has("eye")) throw new ToolError("view eye: exactly one of who (name or UUID) or eye [x, y, z]");
             JsonObject p = new JsonObject();
             if (a.has("who")) {
@@ -439,25 +439,25 @@ public final class Tools {
                 if (!(byCenter || byCorners)) throw new ToolError("view map: center [x, z] or both corners start and end [x, z]");
                 a.points(2, "center", "start", "end");
                 return call("map", "center", a.get("center"), "size", byCenter ? a.get("size") : null, "from", a.get("start"),
-                        "to", a.get("end"), "below", a.get("below"), "marks", a.get("marks"), "dimension", a.get("dimension"), "wait", a.get("wait"),
+                        "to", a.get("end"), "below", a.get("below"), "dimension", a.get("dimension"), "wait", a.get("wait"),
                         "image", a.get("image"));
             }
             case "look" -> {
-                a.only("view look", "center", "below", "marks");
+                a.only("view look", "center", "below");
                 a.need("start", "end", "direction");
                 a.points(3, "start", "end");
                 return call("look", "from", a.get("start"), "to", a.get("end"), "look", a.get("direction"), "dimension", a.get("dimension"),
                         "wait", a.get("wait"), "image", a.get("image"));
             }
             case "blocks" -> {
-                a.only("view blocks", "center", "below", "marks", "direction");
+                a.only("view blocks", "center", "below", "direction");
                 a.need("start", "end");
                 a.points(3, "start", "end");
                 return call("blocks", "from", a.get("start"), "to", a.get("end"), "properties", a.get("properties"), "find", a.get("find"),
                         "dimension", a.get("dimension"), "wait", a.get("wait"));
             }
             case "history" -> {
-                a.only("view history", "center", "size", "below", "marks", "direction", "properties", "wait");
+                a.only("view history", "center", "size", "below", "direction", "properties", "wait");
                 a.need("start", "end");
                 a.points(3, "start", "end");
                 if (a.has("since") == a.has("page")) throw new ToolError("view history: since (seconds back), or page (the next of the answer before)");

@@ -118,7 +118,7 @@ final class FunctionRun extends Job {
         volume += CommandVolume.of(decided.effects());
         CommandVolume.check(volume);
         // Box holds (VISION V22): a line meeting another request's held box stops here as a refusal would.
-        var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(gm.server(), call, decided.as()), List.of(line), false);
+        var shapes = gm.consistency().commands(a.caller(), a.raw(), List.of(line), decided.lines(), false);
         gm.effectDecisions().places().call(call, decided);
         ApiCommands.charge(gm, a, decided);
         CommandRunner runner = CommandRunner.call(gm.server(), call, decided.as(), null);

@@ -62,7 +62,8 @@ final class ApiCommands {
                     Landings.loaded(gm, begun, decided.effects());
                 }
                 // Box holds and the global lane (VISION V22): refused where another request's work is held, before anything is charged.
-                var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), lines, r == null || r.owner());
+                var shapes = gm.consistency().commands(a.caller(), a.raw(), lines,
+                        decided == null ? gm.effects().parse(CommandRunner.sourceFor(server, a, as), lines) : decided.lines(), r == null || r.owner());
                 if (decided == null) return commandsRecorded(gm, a, as, shapes, lines, searches);
                 charge(gm, a, decided);
                 return undoable(decided.effects(), commandsRecorded(gm, a, as, shapes, lines, searches));
@@ -183,7 +184,7 @@ final class ApiCommands {
         // Box holds (VISION V22), of the lines whose edit box is known before they run (no macro, no moving execute). The
         // owner's own work holds its boxes too; it is not refused by others'.
         var source = CommandRunner.sourceFor(gm.server(), a, as);
-        var shapes = gm.consistency().commands(a.caller(), a.raw(), source, lines, true);
+        var shapes = gm.consistency().commands(a.caller(), a.raw(), lines, decided == null ? gm.effects().parse(source, lines) : decided.lines(), true);
         if (decided != null) gm.effectDecisions().record(decided);
         JsonElement out = gm.globalChanges().recordAround(shapes, () -> gm.commandRecord().around(source, lines, () -> CommandRunner.function(gm.server(), a, as)));
         return decided == null ? out : undoable(decided.effects(), out);

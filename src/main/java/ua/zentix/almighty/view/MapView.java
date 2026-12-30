@@ -18,14 +18,13 @@ import ua.zentix.almighty.world.Dims;
 import ua.zentix.almighty.world.Observe;
 import ua.zentix.almighty.world.Rays;
 
-import java.util.List;
 import java.util.Locale;
 
 /**
  * Top-down map, like a vanilla map ({@code MapItem.update}): top block with map color, water depth, shading from
  * the height difference with the northern neighbor. North is up, east is right. Only loaded chunks
  * ({@code getChunkNow}); others are a checkerboard. {@code below} looks under a ceiling: columns start at that
- * height (caves, Nether, floors). Players and GM marks are colored squares, listed in the legend.
+ * height (caves, Nether, floors). Players, bots among them, are colored squares, listed in the legend.
  */
 public final class MapView extends View {
     public static final int MAX_SIDE = 1024;
@@ -37,7 +36,6 @@ public final class MapView extends View {
     private final ServerLevel level;
     private final int x0, z0, step, width, height;
     private final Integer below;
-    private final List<Mark> marks;
     private final Png png;
     private final double[] north;
     private int row = -1, col;
@@ -50,11 +48,8 @@ public final class MapView extends View {
         return this;
     }
 
-    /** GM mark on the map. */
-    public record Mark(String label, int x, int z) {}
-
     /** Blocks {@code [x0, x0 + sizeX) x [z0, z0 + sizeZ)}. */
-    public MapView(ServerLevel level, int x0, int z0, int sizeX, int sizeZ, Integer below, List<Mark> marks) {
+    public MapView(ServerLevel level, int x0, int z0, int sizeX, int sizeZ, Integer below) {
         super("map");
         this.level = level;
         this.x0 = x0;
@@ -63,7 +58,6 @@ public final class MapView extends View {
         this.width = (sizeX + step - 1) / step;
         this.height = (sizeZ + step - 1) / step;
         this.below = below;
-        this.marks = marks;
         this.png = new Png(width, height);
         this.north = new double[width];
     }
@@ -151,10 +145,7 @@ public final class MapView extends View {
         int n = 0;
         for (ServerPlayer p : level.players()) {
             if (!players.test(p) || !ua.zentix.almighty.policy.Logins.here(p)) continue;
-            if (marker(Mc.name(p.getGameProfile()), "player", p.getBlockX(), p.getBlockZ(), MARKERS[n % MARKERS.length], markers)) n++;
-        }
-        for (Mark m : marks) {
-            if (marker(m.label(), "mark", m.x(), m.z(), MARKERS[n % MARKERS.length], markers)) n++;
+            if (marker(Mc.name(p.getGameProfile()), p.getBlockX(), p.getBlockZ(), MARKERS[n % MARKERS.length], markers)) n++;
         }
         legend.add("markers", markers);
         image(png, step == 1 ? 16 : 0, Math.floorMod(x0, 16), Math.floorMod(z0, 16));
@@ -163,7 +154,7 @@ public final class MapView extends View {
     }
 
     /** A 3x3-cell square with a black border; omitted outside the map. */
-    private boolean marker(String label, String kind, int x, int z, int color, JsonArray out) {
+    private boolean marker(String label, int x, int z, int color, JsonArray out) {
         int px = Math.floorDiv(x - x0, step), py = Math.floorDiv(z - z0, step);
         if (px < 0 || py < 0 || px >= width || py >= height) return false;
         for (int dy = -2; dy <= 2; dy++) {
@@ -175,7 +166,7 @@ public final class MapView extends View {
             }
         }
         JsonObject m = new JsonObject();
-        m.addProperty("kind", kind);
+        m.addProperty("kind", "player");
         m.addProperty("label", label);
         m.addProperty("color", String.format(Locale.ROOT, "#%06X", color));
         m.addProperty("x", x);

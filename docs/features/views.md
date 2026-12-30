@@ -12,7 +12,7 @@ about what is where.
 
 | View | What it shows |
 |---|---|
-| Map | A place from above, like a vanilla map, north up, with a chunk grid; players, bots and the game master's own markers as coloured squares. It can look under a ceiling from a given height (caves, the Nether). |
+| Map | A place from above, like a vanilla map, north up, with a chunk grid; players and bots as coloured squares. It can look under a ceiling from a given height (caves, the Nether). |
 | Side view | A box seen from one side (north, south, east, west, above or below), nearer blocks brighter. |
 | Blocks | A box as text, in the same layer format a build takes, so the game master can compare a place before and after or copy it. In a box too large to write out, how many of each block stand there, or where certain ones are ("is anything still burning in the arena?"). |
 | Eyes | What a player, a bot or any creature sees, or a free camera at any point: the picture with light and time of day, what is under the crosshair, the creatures around with their direction and whether they are visible, and the sounds a bot heard. |

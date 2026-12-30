@@ -19,8 +19,6 @@ import ua.zentix.almighty.view.MapView;
 import ua.zentix.almighty.view.View;
 import ua.zentix.almighty.world.Dims;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -162,14 +160,6 @@ final class ApiViews {
             if (sx > MapView.MAX_SIDE || sz > MapView.MAX_SIDE) throw RpcException.badRequest("Map: at most " + MapView.MAX_SIDE + " blocks per side");
         }
         Integer below = a.has("below") ? a.integer("below", -2048, 4096) : null;
-        List<MapView.Mark> marks = new ArrayList<>();
-        if (a.has("marks")) {
-            for (JsonElement e : a.array("marks")) {
-                if (!e.isJsonObject()) throw RpcException.badRequest("marks: objects {label, x, z}");
-                Args mark = new Args(e.getAsJsonObject());
-                marks.add(new MapView.Mark(mark.string("label", "?"), mark.integer("x", -30_000_000, 30_000_000), mark.integer("z", -30_000_000, 30_000_000)));
-            }
-        }
-        return new MapView(level, x0, z0, sx, sz, below, marks);
+        return new MapView(level, x0, z0, sx, sz, below);
     }
 }

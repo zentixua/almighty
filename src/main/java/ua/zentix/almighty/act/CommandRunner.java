@@ -263,7 +263,7 @@ public final class CommandRunner {
         Journal.Change change = Journal.current();
         // G13: a script's or rule's command below the owner whose box meets another request's hold does not run,
         // decided before it writes anything (never a write cut halfway: drops, cleared chests).
-        String held = change != null && change.guarded ? gm.consistency().heldAgainst(Consistency.owner(change), source, text) : null;
+        String held = change != null && change.guarded ? gm.consistency().heldAgainst(Consistency.owner(change), parsed) : null;
         if (held != null) {
             change.heldOff(held);
             JsonObject busy = new JsonObject();
@@ -291,7 +291,7 @@ public final class CommandRunner {
         }
         if (search != null && search.reached()) return searches.add(search);
         if (!ran(result)) hint(result, source, text);
-        else if (!laneRecords && change != null && gm.globalChanges().unrecordedGlobal(source, text)) change.unrecorded();
+        else if (!laneRecords && change != null && gm.globalChanges().unrecordedGlobal(parsed)) change.unrecorded();
         return result;
     }
 

@@ -516,13 +516,6 @@
       "type": "integer",
       "description": "map: look under a ceiling from this height (caves, the Nether)"
      },
-     "marks": {
-      "type": "array",
-      "items": {
-       "type": "object"
-      },
-      "description": "map: your own markers [{label, x, z}]"
-     },
      "direction": {
       "type": "string",
       "enum": [

@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.mojang.brigadier.ParseResults;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -58,13 +59,8 @@ public final class GlobalChanges {
      * (its shape's {@code global}), an objective, team or boss bar it adds, or the score, team and boss bar edits nothing
      * records. Read from the same parse as the lane's ({@link CommandZones#shape}). Server thread.
      */
-    public boolean unrecordedGlobal(CommandSourceStack source, String command) {
-        CommandZones.Shape s;
-        try {
-            s = CommandZones.shape(CommandTree.of(gm.server()), source, command, gm.effects().table());
-        } catch (RuntimeException e) {
-            return false;
-        }
+    public boolean unrecordedGlobal(ParseResults<CommandSourceStack> command) {
+        CommandZones.Shape s = Consistency.shape(gm, command);
         return s != null && (s.global() != null || adds(s) || unrecorded(s));
     }
 
@@ -158,7 +154,7 @@ public final class GlobalChanges {
 
     /** Whether a command adds an objective, a team or a boss bar (each undone by removing it). */
     private static boolean adds(CommandZones.Shape s) {
-        List<String> words = Consistency.words(s);
+        List<String> words = s.path();
         return objectiveAdd(words) || words.size() > 1 && (words.get(0).equals("team") || words.get(0).equals("bossbar")) && words.get(1).equals("add");
     }
 
@@ -168,7 +164,7 @@ public final class GlobalChanges {
 
     /** Objective edits other than add, a score's display and trigger lock, team and boss bar edits other than add: undo does not put them back. */
     private static boolean unrecorded(CommandZones.Shape s) {
-        List<String> words = Consistency.words(s);
+        List<String> words = s.path();
         if (words.size() < 2) return false;
         String next = words.get(1);
         return switch (words.get(0)) {

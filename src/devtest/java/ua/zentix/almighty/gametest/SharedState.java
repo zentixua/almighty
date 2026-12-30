@@ -56,11 +56,11 @@ final class SharedState implements GameTestBatchListener {
             owner = new SharedState(server, gm);
             Gt.quietWorld(server);
             runner.addListener(owner);
+            GmConfig.HOLD_SECONDS.set(0);
             // The runner's bar of all tests, every 20 ticks: tens of thousands of lines while a test waits in real time.
             ((org.apache.logging.log4j.core.Logger) org.apache.logging.log4j.LogManager.getLogger(net.minecraft.gametest.framework.GameTestServer.class))
                     .addFilter(org.apache.logging.log4j.core.filter.RegexFilter.createFilter("\\[[ +_xX]*\\]", null, false,
                             org.apache.logging.log4j.core.Filter.Result.DENY, org.apache.logging.log4j.core.Filter.Result.NEUTRAL));
-            GmConfig.HOLD_SECONDS.set(0);
         } catch (java.io.IOException | IllegalAccessException e) {
             throw new IllegalStateException(e);
         }

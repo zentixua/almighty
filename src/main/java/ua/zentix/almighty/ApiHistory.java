@@ -94,7 +94,7 @@ final class ApiHistory {
             throw e;
         }
         Folded rows = new Folded(asked.placesOnly());
-        gm.history().unwritten(asked.query()).thenCompose(n -> {
+        gm.history().ask(l -> l.unwritten(asked.query())).thenCompose(n -> {
             rows.unwritten = n;
             return pages(asked, asked.page(), rows, mine.since());
         }).whenComplete((next, e) -> {
@@ -109,7 +109,7 @@ final class ApiHistory {
 
     /** Read pages into {@code rows} until the call has enough; the page to go on from, or 0 at the end. */
     private CompletableFuture<Integer> pages(Asked asked, int page, Folded rows, long started) {
-        return gm.history().read(asked.query(), page).thenCompose(p -> {
+        return gm.history().ask(l -> l.read(asked.query(), page)).thenCompose(p -> {
             rows.add(p.rows());
             if (p.page() >= p.pages() || p.rows().isEmpty()) return CompletableFuture.completedFuture(0);
             if (rows.read >= MAX_ROWS || rows.entries.size() >= MAX_ENTRIES || System.nanoTime() - started > ENOUGH_NANOS) {

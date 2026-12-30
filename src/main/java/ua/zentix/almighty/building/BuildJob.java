@@ -280,7 +280,7 @@ public final class BuildJob extends Job {
     private boolean fills(BlockPos pos) {
         CompoundTag tag = strict ? restore.nbt.get(restoreAt) : null;
         return tag != null && BlockEntity.loadStatic(pos, Block.stateById(restore.state[restoreAt]), tag, level.registryAccess())
-                instanceof net.minecraft.world.Container box && !box.isEmpty();
+                instanceof net.minecraft.world.Container box && Fingerprints.contents(level.registryAccess(), box) != 0;
     }
 
     private void lease(Areas areas) throws RpcException {
@@ -517,11 +517,12 @@ public final class BuildJob extends Job {
         }
         // An undo never empties a container someone filled since (a player's items in a chest the build placed): a
         // conflict, left as it is, unless the undo puts the same block back (its contents then are the snapshot's).
-        if (plan == null && be instanceof net.minecraft.world.Container box && !box.isEmpty()
-                && Block.stateById(restore.state[restoreAt]).getBlock() != old.getBlock()
-                && !(restore.contents.containsKey(restoreAt) && restore.contents.get(restoreAt) == Fingerprints.contents(level.registryAccess(), box))) {
-            conflict(pos);
-            return false;
+        if (plan == null && be instanceof net.minecraft.world.Container box && Block.stateById(restore.state[restoreAt]).getBlock() != old.getBlock()) {
+            int inIt = Fingerprints.contents(level.registryAccess(), box);
+            if (inIt != 0 && !(restore.contents.containsKey(restoreAt) && restore.contents.get(restoreAt) == inIt)) {
+                conflict(pos);
+                return false;
+            }
         }
         Cell cell = plan != null ? cursor.block : null;
         if (cell != null && cell.save() != null) {

@@ -77,8 +77,8 @@ public final class FileTree {
 
     /** A path segment: lowercase letters, digits, {@code _ - .}, not starting with a dot. */
     private static final Pattern SEGMENT = Pattern.compile("[a-z0-9_-][a-z0-9_.-]{0,63}");
-    /** A file while it is written, or what a crash left of it ({@code AtomicFiles}): it has a file's text and none of its metadata. */
-    private static final Pattern HALF = Pattern.compile("[0-9]\\.tmp$");
+    /** Never a file's name: a file while it is written, or what a crash left of it ({@code AtomicFiles}): it has a file's text and none of its metadata. */
+    private static final Pattern HALF = Pattern.compile("\\.tmp$");
     /** Windows device names: a file named so would be a device on a Windows server. */
     private static final Pattern RESERVED = Pattern.compile("(con|prn|aux|nul|com[0-9]|lpt[0-9])(\\..*)?");
     /** The owner's single-file tables, in the order the root hint names them. */
@@ -300,7 +300,7 @@ public final class FileTree {
         if (dot <= 0 || dot == last.length() - 1) {
             throw RpcException.badRequest("path: \"" + path + "\" needs an extension (.md for text, .json for data)");
         }
-        if (HALF.matcher(last).find()) throw RpcException.badRequest("path: \"" + path + "\": a name of digits and .tmp is a file half written");
+        if (HALF.matcher(last).find()) throw RpcException.badRequest("path: \"" + path + "\": .tmp names a file half written, take another extension");
     }
 
     /** {@code file {action, path, text, base, readers, writers, subject, query}} for {@code who}. Bridge thread. */
@@ -499,15 +499,19 @@ public final class FileTree {
     /**
      * The metadata of a new text written by {@code who} where the text of a file with {@code was} is gone. Its creator goes on
      * as before. For anyone else the file has no creator from now on: the old one has no claim on the new text, nor the
-     * writer on the kept ones (each keeps the metadata it had); a list the writer gives has the writer in it.
+     * writer on the kept ones (each keeps the metadata it had).
      */
-    private static FileAccess.Meta over(FileAccess.Meta was, FileAccess.Who who, List<String> readers, List<String> writers, String subject) {
-        FileAccess.Meta next = was.with(readers, writers, subject);
-        if (who.principal().equalsIgnoreCase(was.createdBy())) return next;
-        next = new FileAccess.Meta(next.readers(), next.writers(), next.subject(), null, null, null);
-        if (readers != null && !FileAccess.mayRead(who, next)) next = next.with(with(readers, who.principal()), null, null);
-        if (writers != null && !FileAccess.mayWrite(who, next)) next = next.with(null, with(writers, who.principal()), null);
-        return next;
+    private static FileAccess.Meta over(FileAccess.Meta was, FileAccess.Who who) {
+        return who.principal().equalsIgnoreCase(was.createdBy()) ? was : new FileAccess.Meta(was.readers(), was.writers(), was.subject(), null, null, null);
+    }
+
+    /** A creator is always let in; in a file with none, a list the writer gives has the writer itself in it, whoever it writes for. */
+    private static FileAccess.Meta letIn(FileAccess.Meta meta, FileAccess.Who who, boolean readers, boolean writers) {
+        if (who.server() || meta.createdBy() != null) return meta;
+        FileAccess.Who alone = new FileAccess.Who(false, who.mind(), who.agent(), null, false);
+        if (readers && !FileAccess.mayRead(alone, meta)) meta = meta.with(with(meta.readers(), who.principal()), null, null);
+        if (writers && !FileAccess.mayWrite(alone, meta)) meta = meta.with(null, with(meta.writers(), who.principal()), null);
+        return meta;
     }
 
     private static List<String> with(List<String> names, String more) {
@@ -680,7 +684,7 @@ public final class FileTree {
                 next = new FileAccess.Meta(readers, writers, subject, "person:" + subject,
                         was != null && subject.equalsIgnoreCase(was.subject()) ? was.created() : Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(), null);
             } else if (was != null && !exists && !text.isEmpty()) {
-                next = over(was, who, readers, writers, subject);
+                next = letIn(over(was, who).with(readers, writers, subject), who, readers != null, writers != null);
                 String about = subject != null ? subject : about(path);
                 if (readers != null && next.createdBy() == null && next.subject() != null && !next.subject().equalsIgnoreCase(about)) {
                     throw new RpcException(403, "policy", "Earlier versions of " + path + " are about " + next.subject()
@@ -688,7 +692,7 @@ public final class FileTree {
                             .detail("who_can_allow", "the owner by purging it");
                 }
             } else if (was != null) {
-                next = was.with(readers, writers, subject);
+                next = letIn(was.with(readers, writers, subject), who, readers != null, writers != null);
             } else if (!text.isEmpty()) {
                 // A new file records who made it, when, and (under memory/<person>/) whom it is about.
                 String about = subject != null ? subject : about(path);
@@ -712,6 +716,8 @@ public final class FileTree {
         out.addProperty("done", !r.changed() && !metaChanged ? "unchanged" : removed ? "removed" : "written");
         out.addProperty("version", version);
         if (next != null && next.restricted()) out.addProperty("private", true);
+        // Its subject reads it, private or not: also one it has from earlier texts.
+        if (next != null && next.subject() != null) out.addProperty("subject", next.subject());
         out.addProperty("undo", "file {action: \"undo\", path: \"" + path + "\"} goes back one version");
         if (r.changed() || metaChanged) announce(path, removed ? "remove" : "write", version, who, next);
         return out;

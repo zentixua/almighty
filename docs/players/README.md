@@ -86,7 +86,7 @@ are told when you join.
 On your first join the server tells you what the game master reads: public chat, and what is meant for it (`/gm`, its
 name in chat, your next lines after it talks to you, all your chat while you are alone online). It can also see the
 world, players' names, positions and inventories, and commands players type. Private messages between players
-(`/msg`, `/tell`, `/w`, `/teammsg`) never reach it.
+(`/msg`, `/tell`, `/w`, `/teammsg`) never reach it, and neither does a password you type in a command such as `/login`.
 
 What it reads goes to the AI model the server owner uses, and from there to that model's provider. With voice, your
 speech goes to ElevenLabs on the owner's account. The game master may keep notes about you on the server (what you

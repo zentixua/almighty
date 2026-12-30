@@ -12,7 +12,7 @@ server owner.
   maker's terms. Usage is billed to you by the app's maker, not by Almighty.
 - Whatever the agent reads from the server goes to the model behind that app: for a cloud model, to its provider.
   That can include the world, player names, UUIDs, positions, health and inventories, public chat, commands players
-  type, and `/gm` messages. Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) never reach
+  type (without their free text), and `/gm` messages. Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) never reach
   the agent, though an agent with scripts (owner rights) can read anything the server holds. A local model keeps
   everything on your machine.
 - The server tells each player on their first join: "Almighty, an AI game master, plays on this server. It reads public

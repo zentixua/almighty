@@ -143,6 +143,10 @@ the tick, with its creator's rights as they are when it fires.
 | `clock:cron 0 20 * * SAT Europe/Warsaw` | A 5-field cron schedule; the zone defaults to the server's |
 | `tick:<n>` | Every n ticks |
 
+A command event has one field, `command`, the same text as on `game/command`: only a command the server understood whole,
+with the name of each free-text argument in place of its text (`login <password>`). `/msg`, `/teammsg`, `/gm` and `/almighty`
+fire no rule but a script's, which reads the event itself.
+
 A rule on a stream fires in the tick after the event; it never hears its own output. For clocks, `missed` says what
 to do with times that fell while the server was down: `skip`, `once` or `all` (up to 100); the default is `once` for
 `at` and `skip` otherwise.

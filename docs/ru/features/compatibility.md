@@ -16,6 +16,7 @@ Almighty не зависит ни от одного мода. Поддержка
 | Common Protection API | То же для каждого мода защиты, который в нём регистрируется | 26.1.2 Fabric; 26.3 Fabric; 26.4.1 Fabric |
 | [Immersive Aircraft](https://modrinth.com/mod/immersive-aircraft) | Боты летают на его самолётах теми же органами управления, что и игрок | 1.21.1 NeoForge; 26.1.2 NeoForge и Fabric |
 | Sable (библиотека физики, на которой работает Create Aeronautics) | Ведущий читает корабли; стройка на участке корабля отклоняется | 1.21.1 NeoForge |
+| [MixAuth](https://modrinth.com/mod/mixauth) | Игроки, которых он впустил по паролю, считаются проверенными, до входа игрока для Almighty нет, а боты заходят мимо пароля ([Моды входа](../admin/permissions.md#моды-входа)) | 1.21.1, 26.1.2, 26.3 и 26.4.1 NeoForge; MixAuth 1.4.0, проверен на сервере на 1.21.1 |
 | [Ledger](https://modrinth.com/mod/ledger) или [Neo-Ledger](https://www.curseforge.com/projects/1848178), его порт на NeoForge | Ведущий отвечает, кто, что и когда изменил в мире ([История мира](#история-мира)) | Ledger: все версии на Fabric; Neo-Ledger: 1.21.1, 26.1.2 и 26.3 NeoForge |
 
 ## Права

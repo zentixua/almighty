@@ -144,6 +144,10 @@ again (a new click for `attack`/`use`).
   no channels, so registry sync and mods that require a client would refuse it as a vanilla client. No server-thread
   wait; 30 s at most (`Bots.LOGIN_WAIT`). `BotConnection.ended` carries the reason when a mod disconnects the bot,
   there or in a join event; one login per name runs at a time; the spawn then fails with it and nothing stays in the player list.
+- Just before `placeNewPlayer` the server vouches for the bot's connection (`Logins.vouch`), for a login mod that lets in
+  only whom its own check saw. A login packet instead would not do: MixAuth would give the bot the UUID of
+  `OfflinePlayer:<name>` and ask it for a password, or ask Mojang when the name is somebody's account. What a login mod
+  decides otherwise still refuses the spawn with its reason.
 - `EmbeddedEventLoop.inEventLoop()` is always true: writes run immediately on the server thread. `BotSink` must
   complete the promise (`trySuccess`) and release the message: protocol changes wait for writes with
   `syncUninterruptibly`, otherwise deadlocking the server thread. Packet queue: at most 20000, discard oldest entries.

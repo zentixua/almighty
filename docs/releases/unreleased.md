@@ -139,3 +139,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - After a crash that left the newest file of the server's log unreadable, new events no longer go into that file.
 - A rule that fills an event's place into its command works beyond ten million blocks too: `{entity.pos.0}` no longer
   comes out as `1.2E7`, which no command takes.
+- **Almighty works beside the login mod MixAuth** (NeoForge, `online-mode=false`): bots join, and with `identity = "auto"`
+  everyone it lets in counts as verified, owners with a password included. Until a player has logged in, nothing they
+  send is taken and nothing meant for that name is shown to them ([Login mods](../admin/permissions.md#login-mods)).
+- **A password typed in a command never reaches the game master**, whatever the command is called. Of what players type it
+  reads only commands the server understood, with the name of each free-text argument in place of its text
+  (`/login <password>`); a rule on `CommandEvent` reads the same in its field `command`
+  ([Privacy](../admin/privacy.md#what-the-game-master-reads)).
+- Of two players with one name, each is shown only the lines kept for them.

@@ -21,9 +21,11 @@ import ua.zentix.almighty.policy.effect.EffectReader;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -38,6 +40,7 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
     private final boolean data;
     private final Collection<Cell> all = new ArrayList<>();
     private final List<TemplateSave> saves = new ArrayList<>();
+    private final Set<ResourceLocation> saving = new HashSet<>();
     private int entities;
 
     /**
@@ -148,7 +151,7 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         int most = ua.zentix.almighty.GmConfig.BUILD_MAX_BLOCKS.get();
         if (positions > most) throw RpcException.badRequest("save: larger than " + most + " positions: save the place as several templates");
         // Never over another: nothing would bring that one back, and two names cost nothing.
-        if (Mc.templates(level.getServer()).get(id).isPresent() || saves.stream().anyMatch(s -> s.id.equals(id))) {
+        if (Mc.templates(level.getServer()).get(id).isPresent() || saving.contains(id)) {
             throw RpcException.conflict("Structure template " + id + " exists: save under another name");
         }
         Path file;
@@ -159,6 +162,7 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         }
         TemplateSave save = new TemplateSave(id, file, lo, hi);
         saves.add(save);
+        saving.add(id);
         return new Cell(null, null, null, false, save, ContentLimits.Amounts.NONE, false, false, false);
     }
 }

@@ -1,6 +1,6 @@
 ---
 name: building
-description: "Building in the world with Almighty - build ops (fill, set, layers, save, template), saving a place and putting it back, undo, loading distant places, reading blocks back, and how to stay inside the tick budget."
+description: "Building in the world with Almighty - build ops (fill, set, layers, save, template), saving a place and putting it back, undo, loading distant places and reading blocks back."
 ---
 
 <!-- Generated from src/main/resources/data/almighty/almighty/notes/building.md by scripts/export_skills.py; edit the note, not this file. -->
@@ -35,7 +35,8 @@ description: "Building in the world with Almighty - build ops (fill, set, layers
 - Check your work: `view {kind: "blocks", start, end}` returns the blocks as text in the same layer format as
   `build` (fed back into `build`, `.` and `?` are not in the palette and leave blocks as they are: map air to
   `air` in the palette to clear); `view {kind: "look", start, end, direction: "north"}` and `view {kind: "map", center, size}` return pictures.
-- Plan large structures as several builds (one per part) so a mistake can be undone alone.
+- A whole structure goes in one `build`, however large: the server lays it over as many ticks as it needs, and one undo
+  takes it back. A part you have finished may go at once, while you still think out the rest.
 - `/fill` and `/clone` in `command` are for small changes; anything large belongs in `build`.
 - What players built is theirs: the house norms decide whether you build over it; when nothing says otherwise, pick
   empty land or the area the owner gave you.

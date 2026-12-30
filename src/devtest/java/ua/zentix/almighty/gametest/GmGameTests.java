@@ -373,6 +373,46 @@ public final class GmGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * One building is one call (docs/features/building.md, Limits): a plan of more than 10,000 operations, each its own
+     * position and laid over by the next ones, builds as one job into one change, and one undo takes all of it back.
+     */
+    @GameTest(template = "floor", batch = "gm_build_many_ops", timeoutTicks = 30_000, skyAccess = true)
+    public static void aBuildOfManyOperationsIsOneUndo(GameTestHelper h) {
+        BlockPos gold = new BlockPos(21, 2, 20);
+        h.setBlock(gold, Blocks.GOLD_BLOCK);
+        loadNow(h, 16, 16, 31, 31);
+        StringBuilder ops = new StringBuilder();
+        int count = 0;
+        for (String block : new String[] {"dirt", "glass", "dirt", "glass", "dirt", "glass", "dirt", "glass", "dirt", "glass", "stone"}) {
+            for (int x = 16; x <= 31; x++) for (int y = 2; y <= 5; y++) for (int z = 16; z <= 31; z++, count++) {
+                ops.append(count == 0 ? "" : ",").append("{\"op\":\"set\",\"pos\":").append(at(h, x, y, z)).append(",\"block\":\"").append(block).append("\"}");
+            }
+        }
+        check(count > 10_000, "operations: " + count);
+        long total = count;
+        CompletableFuture<JsonElement> build = call(h, "build", params("{\"ops\":[%s],\"wait\":50}", ops));
+        AtomicReference<CompletableFuture<JsonElement>> undo = new AtomicReference<>();
+        h.startSequence()
+                .thenWaitUntil(() -> inRealTime(build.isDone(), "the build is still running"))
+                .thenExecute(() -> {
+                    JsonObject r = result(build);
+                    check(r.get("state").getAsString().equals("done") && r.get("total").getAsLong() == total && !r.has("undo_partial"), "build: " + r);
+                    for (int x = 16; x <= 31; x++) for (int y = 2; y <= 5; y++) for (int z = 16; z <= 31; z++) h.assertBlockPresent(Blocks.STONE, x, y, z);
+                    undo.set(call(h, "undo", params("{\"change\":%d,\"wait\":50}", r.get("change").getAsLong())));
+                })
+                .thenWaitUntil(() -> inRealTime(undo.get().isDone(), "the undo is still running"))
+                .thenExecute(() -> {
+                    JsonObject r = result(undo.get()).getAsJsonObject("job");
+                    check(r.get("state").getAsString().equals("done") && !r.has("conflicts"), "undo: " + r);
+                    for (int x = 16; x <= 31; x++) for (int y = 2; y <= 5; y++) for (int z = 16; z <= 31; z++) {
+                        BlockPos p = new BlockPos(x, y, z);
+                        h.assertBlockPresent(p.equals(gold) ? Blocks.GOLD_BLOCK : Blocks.AIR, p);
+                    }
+                })
+                .thenSucceed();
+    }
+
     /** Lead's F4: undoing a build with a door leaves no door item (a door's other half broken by a write drops nothing). */
     @GameTest(template = "floor", batch = "gm_undo_door", timeoutTicks = 400, skyAccess = true)
     public static void undoOfADoorDropsNothing(GameTestHelper h) {

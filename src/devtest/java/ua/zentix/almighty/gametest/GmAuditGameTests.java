@@ -32,7 +32,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 public final class GmAuditGameTests {
     private GmAuditGameTests() {}
 
-    // Its own agent name: 26.x runs batches side by side, and the audit window and the pause are server-wide.
+    // Its own agent name: the audit window and the pause are server-wide.
     private static final Agents AGENTS = Agents.of(Map.of("audit-builder", "b".repeat(32), "gm", "g".repeat(32), "audit-stopper", "s".repeat(32)));
     private static final Caller STOPPER = new Caller(AGENTS.get("audit-stopper"), "test");
     private static final Caller BUILDER = new Caller(AGENTS.get("audit-builder"), "test");
@@ -109,8 +109,7 @@ public final class GmAuditGameTests {
     /**
      * Hard rule 2 (E0.8): the owner can always undo, a pause of all included. The owner's undo (`/almighty undo`, the
      * console: an internal caller) is not an agent's, so its revert job runs while every agent is paused. The pause of all
-     * lasts within this one call on the server thread (the job queue ticked here by hand), so batches running side by
-     * side (26.x) never see it; `/almighty undo` itself reads the change off the server thread, so the test calls the
+     * lasts within this one call on the server thread (the job queue ticked here by hand); `/almighty undo` itself reads the change off the server thread, so the test calls the
      * revert it starts.
      */
     @GameTest(template = "floor", batch = "gm_audit_owner_undo", timeoutTicks = 100)
@@ -123,14 +122,13 @@ public final class GmAuditGameTests {
         JsonObject newest = gm.journal().list(1).get(0).getAsJsonObject();
         long change = newest.get("method").getAsString().equals("command") ? newest.get("id").getAsLong() : -1;
         check(change > 0, "the command's change: " + gm.journal().list(5));
-        java.util.Set<String> kept = gm.pause().agents();
         gm.pause().pause(null);
         try {
             gm.undo().revert(change, null, new JsonObject(), 0);
             for (int i = 0; i < 200 && !h.getLevel().getBlockState(at).isAir(); i++) gm.jobs().tick(5_000_000L);
             check(h.getLevel().getBlockState(at).isAir(), "the owner's undo froze during a pause of all: " + gm.jobs().describe());
         } finally {
-            GmGameTests.endPauseOfAll(gm, kept);
+            gm.pause().resume(null);
         }
         h.succeed();
     }
@@ -138,13 +136,12 @@ public final class GmAuditGameTests {
     /**
      * Hard rule 2 (E0.9): `/almighty stop <agent>` ends what that agent does now, through the scope stop of its root.
      * Its build running across ticks is cancelled and its change closes, so `/almighty undo` reverts what it wrote; its
-     * rule is removed; its bot leaves and so its program ends. One agent is stopped, not every agent: batches running
-     * side by side (26.x) go on.
+     * rule is removed; its bot leaves and so its program ends. One agent is stopped, not every agent.
      */
-    @GameTest(template = "floor", batch = "gm_audit_stop", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_audit_stop", timeoutTicks = 10000)
     public static void stopEndsJobsRulesAndBots(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        Object clock = Ticks.testClock(400);
+        Ticks.testClock(true);
         BlockPos from = h.absolutePos(new BlockPos(2, 2, 2)), to = h.absolutePos(new BlockPos(13, 3, 13));
         for (int cx = (Math.min(from.getX(), to.getX()) >> 4) - 1; cx <= (Math.max(from.getX(), to.getX()) >> 4) + 1; cx++)
             for (int cz = (Math.min(from.getZ(), to.getZ()) >> 4) - 1; cz <= (Math.max(from.getZ(), to.getZ()) >> 4) + 1; cz++)
@@ -170,7 +167,7 @@ public final class GmAuditGameTests {
             }
             check(job > 0, "the build's job: " + gm.jobs().describe());
         } catch (Exception | Error e) {
-            Ticks.releaseTestClock(clock);
+            Ticks.testClock(false);
             gm.stop("audit-stopper");
             gm.pause().resume("audit-stopper");
             throw e;
@@ -188,7 +185,7 @@ public final class GmAuditGameTests {
                         if (running.has("change")) change[0] = running.get("change").getAsLong();
                         r = gm.stop("audit-stopper");
                     } finally {
-                        Ticks.releaseTestClock(clock);
+                        Ticks.testClock(false);
                     }
                     check(gm.jobs().get(id).state().finished(), "the build still runs after the stop: " + gm.jobs().get(id).describe());
                     JsonObject removed = r.getAsJsonObject("removed");
@@ -205,11 +202,9 @@ public final class GmAuditGameTests {
                     check(change[0] > 0, "the build's change: " + gm.journal().list(5));
                     ua.zentix.almighty.command.UndoCommands.undo(h.getLevel().getServer().createCommandSourceStack(), (int) change[0], "en_us");
                 })
-                .thenWaitUntil(() -> {
-                    check(program.isDone(), "the bot's program still runs");
-                    check(stone.get() == 0, "not reverted yet: " + stone.get());
-                    check(gm.journal().describe(change[0]).has("undone_by"), "marked undone");
-                })
+                // The owner's undo reads the change on a thread of its own before its first write.
+                .thenWaitUntil(() -> GmGameTests.inRealTime(program.isDone() && stone.get() == 0 && gm.journal().describe(change[0]).has("undone_by"),
+                        "not reverted yet: " + stone.get() + ", the bot's program ended: " + program.isDone()))
                 .thenExecute(() -> {
                     JsonObject p = program.join().getAsJsonObject();
                     check(!p.get("state").getAsString().equals("done"), "the bot's program ran to its end: " + p);

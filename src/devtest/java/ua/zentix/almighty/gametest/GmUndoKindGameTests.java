@@ -237,7 +237,7 @@ public final class GmUndoKindGameTests {
                         x -> Mc.tags(x).contains("g53wolf"))) w.discard();
                 leave(h, bob);
             }
-            // Its own agent: on 26.x other tests' changes land beside it, so the newest change overall may not be this one.
+            // Its own agent: the newest change overall may be a rule's, not this one.
             Caller own = new Caller(Agents.of(Map.of("g53own", "h".repeat(32))).get("g53own"), "test");
             JsonObject p = params("{\"commands\":[\"tp @e[tag=g53a] %d %d %d\",\"tag @e[tag=g53a] add g53x\"]}", to.getX(), to.getY(), to.getZ());
             for (JsonElement r : gm.dispatch().invoke(own, "command", p).join().getAsJsonArray()) {

@@ -178,7 +178,7 @@ public final class GmSableGameTests {
                     check(ship.get().blockEntities("minecraft:chest").isEmpty(), "chest on a ship without a chest");
                     // The script accesses ships through gm.ship: Groovy cannot load Sable internals (signatures with ClientLevel).
                     shipScript.set(GmGameTests.call(h, "script", GmGameTests.params("{\"code\":"
-                            + "\"gm.sync { server, g -> def s = g.ship('GmTestShip'); [s.name(), s.blockEntities('minecraft:barrel').size(), s.velocity().y < 1] }\"}")));
+                            + "\"gm.sync { server, g -> def s = g.ship('GmTestShip'); [s.name(), s.blockEntities('minecraft:barrel').size(), s.velocity().y < 1] }\",\"sync_ms\":1000}")));
                 });
         for (int i = 0; i < 8; i++) {
             seq = seq.thenExecuteAfter(1, () -> {

@@ -139,8 +139,7 @@ public final class GmBotGameTests {
     }
 
     /**
-     * Every event after {@code after}, all pages: the feed answers at most 1000 a call, and tests running beside these
-     * (a conversation test's hundreds of chat lines) can fill a page before the bot's own events.
+     * Every event after {@code after}, all pages: the feed answers at most 1000 a call.
      */
     private static JsonObject events(GameTestHelper h, long after) {
         try {

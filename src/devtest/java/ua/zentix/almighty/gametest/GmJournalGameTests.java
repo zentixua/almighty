@@ -161,7 +161,7 @@ public final class GmJournalGameTests {
         BlockPos p = h.absolutePos(new BlockPos(5, 2, 5)), q = h.absolutePos(new BlockPos(6, 2, 5)), s = h.absolutePos(new BlockPos(7, 2, 5));
         var f = gm.dispatch().invoke(Caller.INTERNAL, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:gold_block'); "
                         + "gm.call('command', [commands: ['setblock %d %d %d minecraft:stone']]); "
-                        + "gm.sync { server -> server.overworld().setBlockAndUpdate(new BlockPos(%d, %d, %d), Blocks.DIAMOND_BLOCK.defaultBlockState()) }; 1\"}",
+                        + "gm.sync { server -> server.overworld().setBlockAndUpdate(new BlockPos(%d, %d, %d), Blocks.DIAMOND_BLOCK.defaultBlockState()) }; 1\",\"sync_ms\":1000}",
                 q.getX(), q.getY(), q.getZ(), s.getX(), s.getY(), s.getZ(), p.getX(), p.getY(), p.getZ()));
         long[] undone = {0};
         h.succeedWhen(() -> {
@@ -171,7 +171,7 @@ public final class GmJournalGameTests {
                 check(r.get("ok").getAsBoolean() && h.getLevel().getBlockState(p).is(Blocks.DIAMOND_BLOCK) && h.getLevel().getBlockState(q).is(Blocks.GOLD_BLOCK)
                         && h.getLevel().getBlockState(s).is(Blocks.STONE), "script ran: " + r);
                 check(r.has("undo_partial") && r.get("undo_partial").getAsString().contains("script"), "the result says its own edits are not undone: " + r);
-                long id = r.get("change").getAsLong(); // its own change: on 26.x other tests write changes side by side
+                long id = r.get("change").getAsLong(); // its own change
                 JsonObject d = gm.journal().describe(id);
                 check(d.get("method").getAsString().equals("script") && d.get("positions").getAsLong() == 2 && d.has("script"),
                         "both calls' writes are in the script's one change, which says why it is partial: " + d);
@@ -346,7 +346,7 @@ public final class GmJournalGameTests {
      * Lead's N7 and N8: a receipt's [Undo] answers in the player's language, says "Undoing" only once it started, and a
      * second click on the same link says once, plainly, that it is already undone (lead's P22: no "change 42" words).
      */
-    @GameTest(template = "floor", batch = "gm_journal_undo_words", timeoutTicks = 300)
+    @GameTest(template = "floor", batch = "gm_journal_undo_words", timeoutTicks = 10000)
     public static void undoRepliesInThePlayersLanguageAndOnce(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         BlockPos a = h.absolutePos(new BlockPos(2, 2, 2));
@@ -379,15 +379,15 @@ public final class GmJournalGameTests {
         ua.zentix.almighty.command.UndoCommands.undo(source, (int) id, "ru_ru");
         h.startSequence()
                 // "Undoing" is queued with server.execute when the revert starts; its job can finish before that task
-                // runs (26.x, tests side by side), so wait for the line too, not only for the undo.
-                .thenWaitUntil(() -> check(gm.journal().describe(id).has("undone_by") && h.getLevel().getBlockState(a).isAir()
+                // runs, so wait for the line too, not only for the undo.
+                .thenWaitUntil(() -> GmGameTests.inRealTime(gm.journal().describe(id).has("undone_by") && h.getLevel().getBlockState(a).isAir()
                         && !said.isEmpty(), "undone and told"))
                 .thenExecute(() -> {
                     check(said.size() == 1 && said.get(0).equals("[Almighty] Отменяю. Блоки, изменённые после этого, остаются как есть."), "one Russian line once it started, no internal id: " + said);
                     said.clear();
                     ua.zentix.almighty.command.UndoCommands.undo(source, (int) id, "ru_ru");
                 })
-                .thenWaitUntil(() -> check(!said.isEmpty(), "the second click answers"))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(!said.isEmpty(), "the second click answers"))
                 .thenExecute(() -> check(said.size() == 1 && said.get(0).equals("[Almighty] Это уже отменено."),
                         "the second click says once that it is already undone: " + said))
                 .thenSucceed();
@@ -687,7 +687,6 @@ public final class GmJournalGameTests {
     @GameTest(template = "floor", batch = "gm_journal_crash", timeoutTicks = 300)
     public static void crashMidBuildLeavesAnUndoableJournal(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        Object[] held = new Object[1];
         // 16×4×16 positions: at most a few 32-position portions per tick (clock below), so the build runs for well over
         // ten ticks and the checks see it mid-way whatever the order of the server's and the test's tick work.
         BlockPos a = h.absolutePos(new BlockPos(0, 2, 0)), b = h.absolutePos(new BlockPos(15, 5, 15));
@@ -702,13 +701,9 @@ public final class GmJournalGameTests {
         java.util.concurrent.atomic.AtomicLong id = new java.util.concurrent.atomic.AtomicLong();
         java.util.Set<String> reasons = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
         h.startSequence()
-                // The job queue is server-wide: the build must be the only job, or a job an earlier test left running
-                // takes the tick's budget first and this build would not progress until the real clock is back.
-                .thenWaitUntil(() -> check(gm.jobs().running() == 0, "other jobs still in the queue: " + gm.jobs().describe()))
                 .thenExecute(() -> {
                     // 1 ms per call (as other job tests): a few portions per tick, not the whole build at once.
-                    // The hold ends with the test at the latest, even if it fails (other batches share the clock).
-                    held[0] = Ticks.testClock(300);
+                    Ticks.testClock(true);
                     try {
                         gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"fill\",\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"block\":\"minecraft:stone\"}],\"wait\":0}",
                                 a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ()));
@@ -742,7 +737,7 @@ public final class GmJournalGameTests {
                     }
                 })
                 .thenExecute(() -> {
-                    Ticks.releaseTestClock(held[0]);
+                    Ticks.testClock(false);
                     check(seen.get().size() < total, "what was written so far is on disk, and only that: " + seen.get().size());
                 })
                 .thenSucceed();
@@ -781,7 +776,7 @@ public final class GmJournalGameTests {
         }
         java.util.concurrent.CompletableFuture<JsonObject> undone = gm.undo().undoSince(since, "since-a", false);
         h.succeedWhen(() -> {
-            check(undone.isDone(), "still undoing");
+            GmGameTests.inRealTime(undone.isDone(), "still undoing");
             JsonObject r = undone.join();
             check(r.getAsJsonArray("changes").size() == 3 && r.getAsJsonArray("reverted").size() == 3, "summary: " + r);
             check(r.get("conflicts").getAsLong() == 1, "the changed position is a conflict: " + r);
@@ -807,10 +802,10 @@ public final class GmJournalGameTests {
         gm.dispatch().invoke(a, "undo", params("{\"change\":%d,\"wait\":0}", built)).get(1, java.util.concurrent.TimeUnit.SECONDS);
         java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<JsonObject>> undone = new java.util.concurrent.atomic.AtomicReference<>();
         h.startSequence()
-                .thenWaitUntil(() -> check(h.getLevel().getBlockState(p).isAir(), "since-a's undo took the block: " + h.getLevel().getBlockState(p)))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(h.getLevel().getBlockState(p).isAir(), "since-a's undo took the block: " + h.getLevel().getBlockState(p)))
                 .thenExecute(() -> undone.set(gm.undo().undoSince(since, "since-a", false)))
                 .thenWaitUntil(() -> {
-                    check(undone.get().isDone(), "still undoing");
+                    GmGameTests.inRealTime(undone.get().isDone(), "still undoing");
                     check(undone.get().join().getAsJsonArray("reverted").size() >= 1, "the GM's undo is reverted: " + undone.get().join());
                     check(h.getLevel().getBlockState(p).is(Blocks.EMERALD_BLOCK), "the block is back: " + h.getLevel().getBlockState(p));
                 })
@@ -832,10 +827,10 @@ public final class GmJournalGameTests {
         gm.dispatch().invoke(a, "undo", params("{\"change\":%d,\"wait\":0}", built)).get(1, java.util.concurrent.TimeUnit.SECONDS);
         java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<JsonObject>> undone = new java.util.concurrent.atomic.AtomicReference<>();
         h.startSequence()
-                .thenWaitUntil(() -> check(h.getLevel().getBlockState(p).isAir(), "the agent's own undo took its block"))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(h.getLevel().getBlockState(p).isAir(), "the agent's own undo took its block"))
                 .thenExecute(() -> undone.set(gm.undo().undoSince(since, "since-a", false)))
                 .thenWaitUntil(() -> {
-                    check(undone.get().isDone(), "still undoing");
+                    GmGameTests.inRealTime(undone.get().isDone(), "still undoing");
                     check(undone.get().join().getAsJsonArray("changes").isEmpty(), "the pair cancels out: " + undone.get().join());
                     check(h.getLevel().getBlockState(p).isAir(), "the build is not redone: " + h.getLevel().getBlockState(p));
                 })
@@ -856,7 +851,7 @@ public final class GmJournalGameTests {
         check(gm.journal().describe(change.id) instanceof JsonObject d && d.has("open"), "the rule's change is open");
         java.util.concurrent.CompletableFuture<JsonObject> undone = gm.undo().undoSince(since, "since-c", false);
         h.succeedWhen(() -> {
-            check(undone.isDone(), "still undoing");
+            GmGameTests.inRealTime(undone.isDone(), "still undoing");
             JsonObject r = undone.join();
             check(r.getAsJsonArray("reverted").size() == 1 && !r.has("open"), "the open change was closed and reverted: " + r);
             check(h.getLevel().getBlockState(p).isAir(), "the rule's block is gone");
@@ -909,7 +904,7 @@ public final class GmJournalGameTests {
     /**
      * E0.11: a change that alone outgrows the journal's position budget is kept, truncated and marked (undo: partial),
      * never deleted; a change whose file cannot be written is kept and marked failed; the receipt says it is not fully
-     * undoable. On a journal of its own with a small budget: the server's journal is shared by tests running beside it.
+     * undoable. On a journal of its own with a small budget: the server's journal is every test's.
      */
     @GameTest(template = "floor", batch = "gm_journal_truncated")
     public static void anOversizedChangeIsKeptTruncatedAndAFailedOneMarked(GameTestHelper h) throws Exception {
@@ -974,7 +969,7 @@ public final class GmJournalGameTests {
     /**
      * E3.2 (ADR-3): one call sets the time, the weather, three game rules, the difficulty, the world border and adds an
      * objective; `undo {change}` puts every one back and reports `globals.restored`. All in this one call on the server
-     * thread (the revert of globals needs no tick), so tests running beside it on 26.x never see the changed world.
+     * thread: the revert of globals needs no tick.
      */
     @UndoCase(kind = "world.shared", command = "time set 13000")
     @UndoCase(kind = "world.rules", command = "difficulty hard")
@@ -1001,7 +996,7 @@ public final class GmJournalGameTests {
                 && !ua.zentix.almighty.world.Globals.bossbars(server).contains("almighty:e32bar"), "the team or boss bar exists already");
         JsonObject result;
         long change;
-        // Out of the global lane: lane tests run beside this one on 26.x (the journal records it all the same).
+        // Out of the global lane, which later tests read (the journal records it all the same).
         String owner = ua.zentix.almighty.world.Holds.owner(null, null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
         gm.consistency().testLaneQuiet(true, owner);
         try {
@@ -1011,7 +1006,7 @@ public final class GmJournalGameTests {
             result = gm.undo().revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
         } finally {
             gm.consistency().testLaneQuiet(false, owner);
-            // Whatever happened, the world goes back now (tests beside this one share it).
+            // Whatever happened, the world goes back now (the tests after this one share it).
             for (String k : kinds) {
                 if (!ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)) && !k.equals("time")) {
                     server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), restoreLine(k, before.get(k)));

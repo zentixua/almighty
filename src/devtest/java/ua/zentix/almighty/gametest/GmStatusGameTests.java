@@ -218,8 +218,8 @@ public final class GmStatusGameTests {
     public static void barForTheRequesterAndOneReceiptAfterTheJob(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
-        Object clock = Ticks.testClock(3000);
+        // 1 ms per job clock reading.
+        Ticks.testClock(true);
         ServerPlayer alex = player(h, "status-alex", UUID.randomUUID()), bob = player(h, "status-bob", UUID.randomUUID());
         gm.policies().set(owners(alex.getUUID()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
@@ -284,7 +284,7 @@ public final class GmStatusGameTests {
                     h.assertBlockPresent(net.minecraft.world.level.block.Blocks.AIR, new BlockPos(31, 9, 31));
                 })
                 .thenExecute(() -> {
-                    Ticks.releaseTestClock(clock);
+                    Ticks.testClock(false);
                     gm.policies().set(before);
                     h.getLevel().getServer().getPlayerList().remove(alex);
                     h.getLevel().getServer().getPlayerList().remove(bob);
@@ -300,8 +300,8 @@ public final class GmStatusGameTests {
     public static void stopTouchesOnlyThatPlayersWork(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
-        Object clock = Ticks.testClock(400);
+        // 1 ms per job clock reading.
+        Ticks.testClock(true);
         ServerPlayer alex = player(h, "stop-alex", UUID.randomUUID()), bob = player(h, "stop-bob", UUID.randomUUID());
         try {
             gm.policies().set(owners(alex.getUUID(), bob.getUUID()));
@@ -331,7 +331,7 @@ public final class GmStatusGameTests {
             gm.jobs().cancel(b.id());
             gm.jobs().cancel(own.id());
         } finally {
-            Ticks.releaseTestClock(clock);
+            Ticks.testClock(false);
             gm.scopes().heard(alex.getUUID());
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);
@@ -469,7 +469,7 @@ public final class GmStatusGameTests {
                     check(gm.status().thinking(ann.getUUID()) && gm.status().position(ann.getUUID()) == 0,
                             "taken with no hold: thinking, no place in line");
                     try {
-                        // Each mind's own limit (a global one would hold the status lines of tests beside this one).
+                        // Each mind's own limit (a global one would hold every status line).
                         host.limit("limit", annMind, "max_live");
                         host.limit("limit", bobMind, "max_live");
                     } catch (Exception e) {
@@ -557,7 +557,7 @@ public final class GmStatusGameTests {
         String[][] all = {
                 {"command", "{\"commands\": [\"data get entity @s Pos\"]}"},
                 {"script", "{\"code\": \"gm.command('data get entity @s Pos')\"}"},
-                {"script", "{\"code\": \"gm.sync { it.overworld().players().size() }\"}"},
+                {"script", "{\"code\": \"gm.sync { it.overworld().players().size() }\", \"sync_ms\": 1000}"},
                 {"script", "{\"code\": \"gm.command('scoreboard objectives add gm_look dummy', 'kill @e[type=minecraft:wither,distance=..1]')\", \"summary\": \"start the score\"}"},
                 {"command", "{\"commands\": [\"bossbar set almighty:gm_look value 3\"], \"summary\": \"move the bar\"}"}};
         try {

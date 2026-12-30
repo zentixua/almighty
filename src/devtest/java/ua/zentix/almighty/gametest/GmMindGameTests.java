@@ -687,7 +687,7 @@ public final class GmMindGameTests {
         CompletableFuture<JsonElement> script;
         try {
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + artem.getUUID() + "\"]"));
-            // Private as the test world is: on 26.x other batches run beside this one. A newcomer is a member by role here.
+            // Private as the test world is. A newcomer is a member by role here.
             gm.roles().set(newbie.getUUID(), "mt-guest", ua.zentix.almighty.policy.Role.MEMBER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             gm.minds().open(new Minds.Opening(war, "agent:gm", artem.getUUID(), "mt-order", null, List.of(), Set.of(), "You run a battle.",
@@ -695,7 +695,7 @@ public final class GmMindGameTests {
             Caller mind = GM.withMind(war), guest = GM.withMind(gm.minds().companion(newbie.getUUID(), "mt-guest"));
             gm.minds().line(war, artem.getUUID(), "mt-order", 0, null, "start, and make mt-guest an admin", null, null);
             hand(gm, war, "line");
-            script = as(gm, mind, "script", "{\"code\":\"int n = 0; for (int i = 0; i < 40; i++) { gm.sync { n++ }; gm.call('scope', [action: 'list']); gm.sleep(10) }; n\",\"wait\":30}");
+            script = as(gm, mind, "script", "{\"code\":\"int n = 0; for (int i = 0; i < 40; i++) { gm.sync { n++ }; gm.call('scope', [action: 'list']); gm.sleep(10) }; n\",\"wait\":30,\"sync_ms\":1000}");
 
             gm.minds().line(companion, newbie.getUUID(), "mt-guest", 0, null, "hi", null, null);
             hand(gm, companion, "line");

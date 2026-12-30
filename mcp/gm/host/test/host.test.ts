@@ -36,7 +36,7 @@ const UNIX = { skip: process.platform === 'win32' && 'no Unix sockets on Windows
 const running: (() => Promise<void>)[] = [];
 after(async () => { for (const f of running) await f(); });
 
-async function setup(o: { cfg?: Partial<Config>; minds?: MindInfo[]; dir?: string; bridge?: FakeBridge; claude?: FakeClaude; boxes?: Boxes } = {}) {
+async function setup(o: { cfg?: Partial<Config>; minds?: MindInfo[]; dir?: string; bridge?: FakeBridge; claude?: FakeClaude; boxes?: Boxes; now?: () => number } = {}) {
   const bridge = o.bridge ?? await new FakeBridge().start();
   if (o.minds) bridge.minds = o.minds;
   else if (!o.bridge) bridge.minds = [info('alex')];
@@ -44,7 +44,7 @@ async function setup(o: { cfg?: Partial<Config>; minds?: MindInfo[]; dir?: strin
   const cfg: Config = { ...defaults(), url: bridge.url, state_dir: dir, poll_wait_s: 1, time_zone: 'UTC', plugin_dir: '/opt/plugin', ...o.cfg };
   const claude = o.claude ?? new FakeClaude();
   const store = new Store(dir);
-  const host = new Host(cfg, new Bridge(bridge.url, 'host-token'), claude.fn, store, Date.now, o.boxes);
+  const host = new Host(cfg, new Bridge(bridge.url, 'host-token'), claude.fn, store, o.now ?? Date.now, o.boxes);
   const loop = host.run();
   let done = false;
   const halt = async () => {
@@ -319,15 +319,27 @@ test('hourly budget: reached, no new turn starts, background tasks stop, the mod
   await second.stopAll();
 });
 
+/** A clock that stands until the test moves it: a machine that stands still ends no pause by itself. */
+function handClock() {
+  let at = Date.now();
+  return { now: () => at, pass: (ms: number) => { at += ms; } };
+}
+
+/** The host has dealt with all that was pushed: it asks for what comes after it. */
+const taken = (b: FakeBridge) => waitFor(() => b.of('host.poll').some(p => p.after === b.log.at(-1)!.seq), 'the host took what was pushed');
+
 test('the provider\'s rate limit holds new turns for a while and tells the mod', async () => {
-  const { bridge, claude, stopAll } = await setup({ cfg: { model_limit_pause_s: 0.3 } });
+  const clock = handClock();
+  const { bridge, claude, stopAll } = await setup({ cfg: { model_limit_pause_s: 0.3 }, now: clock.now });
   bridge.push(line('alex', 'd1', 'one'));
   await waitFor(() => bridge.of('host.ack').length === 1, 'first');
   claude.last('alex').rateLimited();
   await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'model_limit'), 'model_limit told');
+  clock.pass(299);
   bridge.push(line('alex', 'd2', 'two'));
-  await new Promise(r => setTimeout(r, 100));
+  await taken(bridge);
   assert.equal(claude.last('alex').seen.length, 1, 'held');
+  clock.pass(1);
   await waitFor(() => bridge.of('host.ack').length === 2, 'released after the pause', 2000);
   await stopAll();
 });
@@ -364,25 +376,29 @@ test('a refused account is told at the first refusal, in words the owner can act
 });
 
 test('a provider limit with a known reset is told with it and holds every turn until then', async () => {
-  const { bridge, claude, stopAll } = await setup({ cfg: { model_limit_pause_s: 0.1 } });
+  const clock = handClock();
+  const { bridge, claude, stopAll } = await setup({ cfg: { model_limit_pause_s: 0.1 }, now: clock.now });
   bridge.push(line('alex', 'd1', 'one'));
   await waitFor(() => bridge.of('host.ack').length === 1, 'first');
-  const until = Date.now() + 600;
+  const until = clock.now() + 600;
   claude.last('alex').rateLimited(until);
   await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'model_limit'), 'model_limit told');
   assert.equal(bridge.of('host.limit').find(l => l.reason === 'model_limit')!.until, until, 'the mod hears when it lifts');
+  clock.pass(599);
   bridge.push(line('alex', 'd2', 'two'));
-  await new Promise(r => setTimeout(r, 300));
+  await taken(bridge);
   assert.equal(claude.last('alex').seen.length, 1, 'held past the default pause: the reset is the provider\'s word');
+  clock.pass(1);
   await waitFor(() => bridge.of('host.ack').length === 2, 'released at the reset', 2000);
   await stopAll();
 });
 
 test('every mind a provider limit holds is told its end, not only the one refused', async () => {
-  const { bridge, claude, stopAll } = await setup({ cfg: { model_limit_pause_s: 0.1 }, minds: [info('alex'), info('bea')] });
+  const clock = handClock();
+  const { bridge, claude, stopAll } = await setup({ cfg: { model_limit_pause_s: 0.1 }, minds: [info('alex'), info('bea')], now: clock.now });
   bridge.push(line('alex', 'd1', 'one'));
   await waitFor(() => bridge.of('host.ack').length === 1, 'first');
-  const until = Date.now() + 600;
+  const until = clock.now() + 600;
   claude.last('alex').rateLimited(until);
   await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'model_limit'), 'model_limit told');
   bridge.push(line('bea', 'd2', 'two'));

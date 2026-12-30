@@ -114,9 +114,8 @@ public final class EffectDecisions {
 
     /** Why one of {@code lines} fakes the server's words or the GM as a speaker ({@link Forgery}), or null. */
     private String forged(List<ParseResults<CommandSourceStack>> lines) {
-        var dispatcher = CommandTree.of(server);
         for (var line : lines) {
-            String why = Forgery.refusal(dispatcher, line);
+            String why = Forgery.refusal(line);
             if (why != null) return why;
         }
         return null;
@@ -687,8 +686,7 @@ public final class EffectDecisions {
         var subject = gm.gate().subject(agent, requester);
         if (subject.role() == Role.OWNER) return null;
         try {
-            var dispatcher = CommandTree.of(server);
-            CommandContent.check(dispatcher, server, CommandWalk.parse(dispatcher, source, command), gm.effects().table())
+            CommandContent.check(server, CommandWalk.parse(CommandTree.of(server), source, command), gm.effects().table())
                     .within(gm.gate().contentLifted(subject));
             return null;
         } catch (RpcException e) {
@@ -732,9 +730,8 @@ public final class EffectDecisions {
 
     /** Whether a command stores its result ({@code execute store}), read on its parse (#591), not its text. */
     private boolean stores(String command) {
-        var dispatcher = CommandTree.of(server);
-        var parsed = dispatcher.parse(CommandWalk.unslash(command), server.createCommandSourceStack());
-        return CommandWalk.literals(dispatcher, parsed).contains("store");
+        var parsed = CommandTree.of(server).parse(CommandWalk.unslash(command), server.createCommandSourceStack());
+        return CommandWalk.literals(parsed).contains("store");
     }
 
     /** Lines of a function one question reads, on the server thread in one step (measured, 1.21.1: 0.05 ms a line, 0.14 before the JIT). */

@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * One command as vanilla parses it, walked part by part with the sources each part runs with: an
@@ -168,63 +169,54 @@ public final class CommandWalk {
         }
     }
 
-    /** One part of a parse read without resolving anything ({@link #read}): nothing runs, no selector is matched. */
-    public interface Reader {
-        /** A literal (aliases named by their target); {@code restarts}: the command that runs begins after it. */
-        default void literal(String literal, boolean inExecute, boolean restarts) {}
-
-        /** An argument as vanilla parsed it; {@code range} indexes the parsed text ({@code parsed.getReader().getString()}). */
-        default void argument(String name, Object value, StringRange range, boolean inExecute) {}
-    }
+    /**
+     * One part of a parse as {@link #parts} reads it: a literal (aliases named by their target; {@code restarts}: the command
+     * that runs begins after it) or an argument with its parsed value; {@code text}: the part as it was typed.
+     */
+    public record Part(boolean literal, String name, Object value, String text, boolean inExecute, boolean restarts) {}
 
     /**
-     * Read a parse part by part in order, resolving nothing: for checks that hold whoever runs the command and wherever
-     * (the deny list, the forgery guard), cheap enough for every GM command at run time.
+     * A parse part by part in order, resolving nothing: for checks that hold whoever runs the command and wherever
+     * (the deny list, the forgery guard), cheap enough for every GM command at run time. Of an incomplete parse, the parts
+     * vanilla read before it stopped.
      */
-    public static void read(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed, Reader r) {
+    public static List<Part> parts(ParseResults<CommandSourceStack> parsed) {
+        var dispatcher = parsed.getContext().getDispatcher();
+        String text = parsed.getReader().getString();
         Literals lits = new Literals();
+        List<Part> out = new ArrayList<>();
         for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
             for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
+                String typed = n.getRange().get(text);
                 if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) {
                     String lit = lits.add(dispatcher, l);
-                    r.literal(lit, lits.inExecute, l.getRedirect() == dispatcher.getRoot());
+                    out.add(new Part(true, lit, null, typed, lits.inExecute, l.getRedirect() == dispatcher.getRoot()));
                     continue;
                 }
                 ParsedArgument<CommandSourceStack, ?> a = c.getArguments().get(n.getNode().getName());
-                if (a != null) r.argument(n.getNode().getName(), a.getResult(), n.getRange(), lits.inExecute);
+                if (a != null) out.add(new Part(false, n.getNode().getName(), a.getResult(), typed, lits.inExecute, false));
             }
         }
+        return out;
     }
 
-    /**
-     * Every literal of a parse in order, {@code execute}'s modifiers included (aliases named by their target), resolving
-     * nothing; for an incomplete parse, those vanilla read before it stopped.
-     */
-    public static List<String> literals(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
-        List<String> out = new ArrayList<>();
-        read(dispatcher, parsed, new Reader() {
-            @Override
-            public void literal(String literal, boolean inExecute, boolean restarts) {
-                out.add(literal);
-            }
-        });
-        return out;
+    /** Every literal of a parse in order, {@code execute}'s modifiers included. */
+    public static List<String> literals(ParseResults<CommandSourceStack> parsed) {
+        return parts(parsed).stream().filter(Part::literal).map(Part::name).toList();
     }
 
     /**
      * The roots of the commands a parse runs: its first literal and each one after a redirect to the root ({@code
      * execute … run msg}), aliases named by their target ({@code tell}, {@code w}: {@code msg}).
      */
-    public static List<String> roots(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
+    public static List<String> roots(ParseResults<CommandSourceStack> parsed) {
         List<String> out = new ArrayList<>();
-        boolean[] next = {true};
-        read(dispatcher, parsed, new Reader() {
-            @Override
-            public void literal(String literal, boolean inExecute, boolean restarts) {
-                if (next[0]) out.add(literal);
-                next[0] = restarts;
-            }
-        });
+        boolean next = true;
+        for (Part p : parts(parsed)) {
+            if (!p.literal()) continue;
+            if (next) out.add(p.name());
+            next = p.restarts();
+        }
         return out;
     }
 
@@ -234,24 +226,13 @@ public final class CommandWalk {
      * {@code time set 1000} and {@code /minecraft:time set 1000} are one, and nothing is read as text. Null when vanilla
      * does not parse it whole.
      */
-    public static String signature(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
+    public static String signature(ParseResults<CommandSourceStack> parsed) {
         if (!complete(parsed)) return null;
-        String text = parsed.getReader().getString();
-        StringBuilder out = new StringBuilder();
-        read(dispatcher, parsed, new Reader() {
-            @Override
-            public void literal(String literal, boolean inExecute, boolean restarts) {
-                out.append(literal).append(' ');
-            }
-
-            @Override
-            public void argument(String name, Object value, StringRange range, boolean inExecute) {
-                Object v = value instanceof Number || value instanceof Boolean || value instanceof Enum<?> || value instanceof String
-                        ? value : range.get(text);
-                out.append(name).append('=').append(v).append(' ');
-            }
-        });
-        return out.toString().strip();
+        return parts(parsed).stream().map(p -> {
+            if (p.literal()) return p.name();
+            Object v = p.value();
+            return p.name() + "=" + (v instanceof Number || v instanceof Boolean || v instanceof Enum<?> || v instanceof String ? v : p.text());
+        }).collect(Collectors.joining(" "));
     }
 
     /**
@@ -274,25 +255,27 @@ public final class CommandWalk {
     }
 
     /** The literals of the command that finally runs in a parse ({@link Walked#path}), without resolving anything. */
-    public static List<String> path(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
+    public static List<String> path(ParseResults<CommandSourceStack> parsed) {
         List<String> out = new ArrayList<>();
-        read(dispatcher, parsed, new Reader() {
-            @Override
-            public void literal(String literal, boolean inExecute, boolean restarts) {
-                out.add(literal);
-                if (restarts) out.clear();
-            }
-        });
+        for (Part p : parts(parsed)) {
+            if (p.restarts()) out.clear();
+            else if (p.literal()) out.add(p.name());
+        }
         return out;
+    }
+
+    /** {@link #path} of a whole command that is its line's own, never behind {@code execute} or {@code return run}; else empty. */
+    public static List<String> own(ParseResults<CommandSourceStack> parsed) {
+        return complete(parsed) && parsed.getContext().getChild() == null ? path(parsed) : List.of();
     }
 
     /**
      * Walk {@code parsed} ({@link #parse}), each part shown to every one of {@code visitors} in turn; null when it is not a
      * whole command (vanilla refuses it when it runs). An execute that would fork past {@link #MAX_FORKS} is refused.
      */
-    public static Walked walk(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed, Visitor... visitors)
-            throws RpcException {
+    public static Walked walk(ParseResults<CommandSourceStack> parsed, Visitor... visitors) throws RpcException {
         if (!complete(parsed)) return null;
+        var dispatcher = parsed.getContext().getDispatcher();
         String text = parsed.getReader().getString();
         Literals lits = new Literals();
         List<CommandSourceStack> sources = List.of(parsed.getContext().getSource());

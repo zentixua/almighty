@@ -1,11 +1,6 @@
 package ua.zentix.almighty.policy;
 
-import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
-import com.mojang.brigadier.context.CommandContextBuilder;
-import com.mojang.brigadier.context.ParsedArgument;
-import com.mojang.brigadier.context.ParsedCommandNode;
-import com.mojang.brigadier.tree.LiteralCommandNode;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.coordinates.Coordinates;
 import net.minecraft.world.phys.Vec3;
@@ -73,41 +68,30 @@ public final class CommandZones {
      * A parsed command's shape, from where its source stands; {@code table} decides what it holds and whether it is a shared
      * setting (an empty table: neither).
      */
-    public static Shape shape(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed,
-                              EffectTable table) {
-        CommandSourceStack source = parsed.getContext().getSource();
-        String text = parsed.getReader().getString();
-        Vec3 at = source.getPosition();
-        int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
+    public static Shape shape(ParseResults<CommandSourceStack> parsed, EffectTable table) {
         if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return null;
+        CommandSourceStack source = parsed.getContext().getSource();
+        int[] here = block(source.getPosition());
         List<String> literals = new ArrayList<>();
         List<int[]> points = new ArrayList<>();
-        // The command that finally runs (after execute … run), aliases named by what they redirect to, as the effect
-        // reader names it (CommandWalk), and how many nodes it has: a setting command names the value it sets.
+        // The command that finally runs (after execute … run) and the text of each of its nodes: a setting command names
+        // the value it sets.
         List<String> path = new ArrayList<>();
         List<String> runText = new ArrayList<>();
-        boolean inExecute = false, moved = false;
-        for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
-            for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
-                runText.add(n.getRange().get(text));
-                if (!(n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l)) continue;
-                String lit = l.getLiteral();
-                if (lit.equals("execute")) inExecute = true;
-                else if (lit.equals("run")) inExecute = false;
-                else if (inExecute && MOVES.contains(lit)) moved = true;
-                literals.add(lit);
-                if (l.getRedirect() == dispatcher.getRoot()) {
-                    path.clear();
-                    runText.clear();
-                } else {
-                    path.add(l.getRedirect() instanceof LiteralCommandNode<CommandSourceStack> to && !inExecute ? to.getLiteral() : lit);
-                }
+        boolean moved = false;
+        for (CommandWalk.Part p : CommandWalk.parts(parsed)) {
+            if (p.literal()) literals.add(p.name());
+            if (p.restarts()) {
+                path.clear();
+                runText.clear();
+                continue;
             }
-            for (ParsedArgument<CommandSourceStack, ?> a : c.getArguments().values()) {
-                if (a.getResult() instanceof Coordinates co) {
-                    Vec3 p = co.getPosition(source);
-                    points.add(new int[]{(int) Math.floor(p.x), (int) Math.floor(p.y), (int) Math.floor(p.z)});
-                }
+            runText.add(p.text());
+            if (p.literal()) {
+                path.add(p.name());
+                moved |= p.inExecute() && MOVES.contains(p.name());
+            } else if (p.value() instanceof Coordinates co) {
+                points.add(block(co.getPosition(source)));
             }
         }
         int[] lo = null, hi = null;
@@ -154,25 +138,23 @@ public final class CommandZones {
     }
 
     /** Check one line ({@link CommandWalk#parse}). One that does not parse passes: vanilla refuses it when it runs. */
-    public static void check(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed, Check check)
-            throws RpcException {
+    public static void check(ParseResults<CommandSourceStack> parsed, Check check) throws RpcException {
         CommandSourceStack source = parsed.getContext().getSource();
-        Shape shape = shape(dispatcher, parsed, EffectTable.EMPTY);
         String dim = Dims.id(source.getLevel());
-        Vec3 at = source.getPosition();
-        int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
+        int[] here = block(source.getPosition());
         check.zone(Node.COMMAND, dim, here, here);
+        Shape shape = shape(parsed, EffectTable.EMPTY);
         if (shape == null) return;
-        List<String> literals = new ArrayList<>();
-        boolean inExecute = false, cloning = false;
-        for (String lit : shape.literals()) {
-            if (lit.equals("execute")) inExecute = true;
-            else if (lit.equals("run")) inExecute = false;
-            else if (inExecute && MOVES.contains(lit)) {
+        boolean first = true, cloning = false;
+        for (CommandWalk.Part p : CommandWalk.parts(parsed)) {
+            if (!p.literal()) continue;
+            String lit = p.name();
+            if (p.inExecute() && MOVES.contains(lit)) {
                 throw new RpcException(403, "policy", "Not run: execute " + lit + " moves where the command runs, and zones "
                         + "or claims protect places on this server; run it without execute " + lit);
             }
-            if (literals.isEmpty() && UNSEEN.contains(lit)) {
+            // The command itself, or execute's condition (execute if function).
+            if ((first || p.inExecute()) && UNSEEN.contains(lit)) {
                 throw new RpcException(403, "policy", "Not run: " + lit + " runs commands that cannot be checked first, and zones or"
                         + " claims protect places on this server");
             }
@@ -181,14 +163,14 @@ public final class CommandZones {
             else if (cloning && (lit.equals("from") || lit.equals("to"))) {
                 throw new RpcException(403, "policy", "Not run: clone across dimensions, while zones or claims protect places on this server");
             }
-            if (!literals.isEmpty() && UNSEEN.contains(lit) && literals.get(literals.size() - 1).equals("run")) {
-                throw new RpcException(403, "policy", "Not run: " + lit + " runs commands that cannot be checked first, and zones or"
-                        + " claims protect places on this server");
-            }
-            literals.add(lit);
+            first = p.restarts();
         }
         for (int[] p : shape.points()) check.zone(Node.COMMAND, dim, p, p);
         if (shape.lo() != null) check.zone(Node.BUILD, dim, shape.lo(), shape.hi());
+    }
+
+    private static int[] block(Vec3 at) {
+        return new int[]{(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
     }
 
     private static void grow(int[] lo, int[] hi, int[] p) {

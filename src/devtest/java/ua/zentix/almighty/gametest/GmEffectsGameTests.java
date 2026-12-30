@@ -141,14 +141,31 @@ public final class GmEffectsGameTests {
         var server = h.getLevel().getServer();
         var tree = ua.zentix.almighty.platform.CommandTree.of(server);
         for (String word : new String[] {"replace", "fill", "override"}) {
-            var shape = ua.zentix.almighty.policy.CommandZones.shape(tree, tree.parse("item " + word + " block 1 2 3 container.0 with minecraft:stone",
+            var shape = ua.zentix.almighty.policy.CommandZones.shape(tree.parse("item " + word + " block 1 2 3 container.0 with minecraft:stone",
                     server.createCommandSourceStack()), gm(h).effects().table());
             check(shape != null && java.util.Arrays.equals(shape.lo(), new int[] {1, 2, 3}), "item " + word + " block edits that block");
-            var held = ua.zentix.almighty.policy.CommandZones.shape(tree, tree.parse("item " + word + " entity @a hotbar.0 with minecraft:stone",
+            var held = ua.zentix.almighty.policy.CommandZones.shape(tree.parse("item " + word + " entity @a hotbar.0 with minecraft:stone",
                     server.createCommandSourceStack()), gm(h).effects().table());
             check(held != null && held.lo() == null, "item " + word + " entity edits no block");
         }
         *///?}
+        h.succeed();
+    }
+
+    /** Where places are protected, a function runs nowhere: its lines cannot be read first, whoever starts it, execute's condition too. */
+    @GameTest(template = "floor", batch = "gm_effects_read")
+    public static void aFunctionIsRefusedWherePlacesAreProtected(GameTestHelper h) {
+        var server = h.getLevel().getServer();
+        var tree = ua.zentix.almighty.platform.CommandTree.of(server);
+        for (String c : List.of("function minecraft:fx_none", "execute if function minecraft:fx_none", "execute unless function minecraft:fx_none run say hi",
+                "execute if block 1 2 3 stone run function minecraft:fx_none", "return run function minecraft:fx_none", "schedule function minecraft:fx_none 1t")) {
+            try {
+                ua.zentix.almighty.policy.CommandZones.check(ua.zentix.almighty.policy.CommandWalk.parse(tree, server.createCommandSourceStack(), c), (node, dim, lo, hi) -> {});
+                check(false, "not refused: " + c);
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                check(e.getMessage().contains("runs commands that cannot be checked first"), c + ": " + e.getMessage());
+            }
+        }
         h.succeed();
     }
 
@@ -173,9 +190,9 @@ public final class GmEffectsGameTests {
         ServerPlayer alex = player(h, "fx-alex1", UUID.randomUUID());
         try {
             Effect e = read(gm, alex, "data get entity @s LastDeathLocation");
-            check(e.kind().equals("read") && e.matched().equals("data.get"), "data get: " + e.json());
+            check(e.kind().equals("read") && e.matched().equals("data.get"), "data get: " + e);
             Effect b = read(gm, alex, "data get block " + xyz(h.absolutePos(new BlockPos(1, 1, 1))));
-            check(b.kind().equals("read"), "data get block: " + b.json());
+            check(b.kind().equals("read"), "data get block: " + b);
             check(read(gm, alex, "locate structure #minecraft:village").kind().equals("read"), "locate");
         } finally {
             h.getLevel().getServer().getPlayerList().remove(alex);
@@ -189,9 +206,9 @@ public final class GmEffectsGameTests {
         ServerPlayer alex = player(h, "fx-alex2", UUID.randomUUID());
         try {
             Effect e = read(gm, alex, "tp @s 0 100 0");
-            check(e.kind().equals("self.move") && e.target() == EffectTable.Target.SELF && e.others().isEmpty(), "tp @s: " + e.json());
+            check(e.kind().equals("self.move") && e.target() == EffectTable.Target.SELF && e.others().isEmpty(), "tp @s: " + e);
             Effect s = read(gm, alex, "spreadplayers 2500 1500 0 100 false fx-alex2");
-            check(s.kind().equals("self.move") && s.target() == EffectTable.Target.SELF, "spreadplayers self (R28): " + s.json());
+            check(s.kind().equals("self.move") && s.target() == EffectTable.Target.SELF, "spreadplayers self (R28): " + s);
             check(read(gm, alex, "effect give @s minecraft:slow_falling 30").kind().equals("self.state"), "an effect on oneself");
             check(read(gm, alex, "give @s minecraft:elytra").kind().equals("self.items"), "give oneself");
             check(read(gm, alex, "gamemode creative @s").kind().equals("self.creative"), "creative is its own kind: the mode is an argument");
@@ -214,16 +231,16 @@ public final class GmEffectsGameTests {
         }
         try {
             Effect e = read(gm, alex, "tp fx-bob3 " + xyz(h.absolutePos(new BlockPos(4, 2, 4))));
-            check(e.kind().equals("others.move") && e.others().containsValue("fx-bob3"), "tp Bob: " + e.json());
+            check(e.kind().equals("others.move") && e.others().containsValue("fx-bob3"), "tp Bob: " + e);
             // Going to Bob moves only Alex, but it is about Bob (a visit): others.move.
             Effect visit = read(gm, alex, "tp @s fx-bob3");
-            check(visit.kind().equals("others.move") && visit.others().containsKey(bob.getUUID()), "tp @s Bob: " + visit.json());
+            check(visit.kind().equals("others.move") && visit.others().containsKey(bob.getUUID()), "tp @s Bob: " + visit);
             check(read(gm, alex, "give fx-bob3 minecraft:bread").kind().equals("others.give"), "give Bob");
             check(read(gm, alex, "kill fx-bob3").kind().equals("others.harm"), "kill Bob");
             check(read(gm, alex, "clear fx-bob3").kind().equals("others.take"), "clear Bob");
             // Bob into the void is harm undo cannot bring back; lowering his experience takes from him.
             Effect drop = read(gm, alex, "tp fx-bob3 0 -200 0");
-            check(drop.kind().equals("others.harm") && "none".equals(drop.undoable()), "tp Bob below the world: " + drop.json());
+            check(drop.kind().equals("others.harm") && "none".equals(drop.undoable()), "tp Bob below the world: " + drop);
             // A long fall, or levitation that lifts him to one, kills Bob as surely as the void.
             BlockPos sky = h.absolutePos(new BlockPos(3, 60, 3));
             check(read(gm, alex, "tp fx-bob3 " + xyz(sky)).kind().equals("others.harm"), "tp Bob into the sky");
@@ -234,7 +251,7 @@ public final class GmEffectsGameTests {
             String flame = "particle minecraft:flame " + xyz(h.absolutePos(new BlockPos(3, 3, 3))) + " 0 0 0 0 ";
             check(read(gm, alex, flame + "5 force fx-alex3").kind().equals("chat.reply"), "particles for oneself");
             Effect shown = read(gm, alex, flame + "5 force fx-bob3");
-            check(shown.kind().equals("chat.all") && shown.refusal() == null, "particles Bob sees: " + shown.json());
+            check(shown.kind().equals("chat.all") && shown.refusal() == null, "particles Bob sees: " + shown);
             check(read(gm, alex, flame + "2147483647 force fx-bob3").refusal() != null, "a count that freezes Bob's client");
             check(read(gm, alex, "effect give fx-bob3 minecraft:levitation 30 0").kind().equals("others.harm"), "30 s of levitation");
             check(read(gm, alex, "effect give fx-bob3 minecraft:levitation 5 0").kind().equals("others.prank"), "5 s of levitation");
@@ -246,7 +263,7 @@ public final class GmEffectsGameTests {
             check(read(gm, alex, "msg fx-bob3 hi").kind().equals("chat.all"), "whispering to Bob");
             // Review of #519: forks over every player running a command with its own targets act on those targets only.
             Effect clear = read(gm, alex, "execute as @a at @s run kill @e[type=minecraft:item,distance=..3]");
-            check(!clear.kind().startsWith("others.") && clear.others().isEmpty(), "an item clear around everyone: " + clear.json());
+            check(!clear.kind().startsWith("others.") && clear.others().isEmpty(), "an item clear around everyone: " + clear);
             // A function an execute condition runs is the function command (mods).
             check(read(gm, alex, "execute if function minecraft:fx_none").kinds().contains("mods"), "execute if function");
             check(read(gm, alex, "experience set fx-bob3 0 levels").kind().equals("others.take"), "Bob's levels set to 0");
@@ -306,7 +323,7 @@ public final class GmEffectsGameTests {
         ServerPlayer alex = player(h, "fx-alex4", UUID.randomUUID());
         try {
             Effect tp = read(gm, alex, "tp @s 0 100 0");
-            check(tp.dotted().equals("teleport") && "teleport".equals(tp.matched()), "tp is teleport: " + tp.json());
+            check(tp.dotted().equals("teleport") && "teleport".equals(tp.matched()), "tp is teleport: " + tp);
             check(read(gm, alex, "xp add @s 5").dotted().startsWith("experience"), "xp is experience");
             check(read(gm, alex, "w fx-alex4 hi").dotted().equals("msg"), "w is msg");
         } finally {
@@ -329,34 +346,34 @@ public final class GmEffectsGameTests {
             int online = h.getLevel().getServer().getPlayerList().getPlayerCount();
             Effect e = read(gm, alex, "execute as @a run tp @s ~ ~1 ~");
             // @s is each player in turn: Bob too, so it moves others.
-            check(e.forks() == online && e.kind().equals("others.move") && e.others().containsKey(bob.getUUID()), "execute as @a: " + e.json());
+            check(e.forks() == online && e.kind().equals("others.move") && e.others().containsKey(bob.getUUID()), "execute as @a: " + e);
             // "as" after another subcommand is still execute's own: @s is each player, not the requester.
             Effect chained = read(gm, alex, "execute at @s as @a run kill @s");
-            check(chained.kind().equals("others.harm") && chained.others().containsKey(bob.getUUID()), "execute at @s as @a: " + chained.json());
+            check(chained.kind().equals("others.harm") && chained.others().containsKey(bob.getUUID()), "execute at @s as @a: " + chained);
             Effect afterIf = read(gm, alex, "execute if entity @a as @a run tp @s ~ ~1 ~");
             // A condition never multiplies the forks: as @a alone decides them.
-            check(afterIf.kind().equals("others.move") && afterIf.forks() == online, "execute if … as @a: " + afterIf.json());
+            check(afterIf.kind().equals("others.move") && afterIf.forks() == online, "execute if … as @a: " + afterIf);
             for (String c : new String[] {"execute positioned ~ ~ ~ as @a run kill @s", "execute rotated ~ ~ as @a run kill @s",
                     "execute in minecraft:overworld as @a run kill @s", "execute anchored eyes as @a run kill @s"}) {
                 Effect after = read(gm, alex, c);
-                check(after.kind().equals("others.harm") && after.others().containsKey(bob.getUUID()), c + ": " + after.json());
+                check(after.kind().equals("others.harm") && after.others().containsKey(bob.getUUID()), c + ": " + after);
             }
             // positioned as / rotated as move or turn the source: @s stays the requester.
             Effect posAs = read(gm, alex, "execute positioned as fx-bob5 run tp @s ~ ~1 ~");
-            check(posAs.kind().equals("self.move"), "positioned as: " + posAs.json());
+            check(posAs.kind().equals("self.move"), "positioned as: " + posAs);
             // on <relation> runs as the related entity: Bob, who last hit Alex.
             alex.setLastHurtByMob(bob);
             Effect onAttacker = read(gm, alex, "execute on attacker run kill @s");
-            check(onAttacker.kind().equals("others.harm") && onAttacker.others().containsKey(bob.getUUID()), "on attacker: " + onAttacker.json());
+            check(onAttacker.kind().equals("others.harm") && onAttacker.others().containsKey(bob.getUUID()), "on attacker: " + onAttacker);
             // No target argument: the command acts on each fork's entity (kill, clear, gamemode).
             Effect implicit = read(gm, alex, "execute as fx-bob5 run kill");
-            check(implicit.kind().equals("others.harm") && implicit.others().containsKey(bob.getUUID()), "execute as Bob run kill: " + implicit.json());
+            check(implicit.kind().equals("others.harm") && implicit.others().containsKey(bob.getUUID()), "execute as Bob run kill: " + implicit);
             Effect ret = read(gm, alex, "return run kill fx-bob5");
-            check(ret.dotted().equals("kill") && ret.kind().equals("others.harm"), "return run is the command it runs: " + ret.json());
+            check(ret.dotted().equals("kill") && ret.kind().equals("others.harm"), "return run is the command it runs: " + ret);
             Effect summon = read(gm, alex, "execute summon minecraft:wither run say hi");
-            check(summon.kinds().contains("spawn") && summon.content().containsKey("summon.never_summon"), "execute summon is a summon: " + summon.json());
+            check(summon.kinds().contains("spawn") && summon.content().containsKey("summon.never_summon"), "execute summon is a summon: " + summon);
             Effect own = read(gm, alex, "execute as fx-alex5 run tp @s ~ ~1 ~");
-            check(own.forks() == 1 && own.kind().equals("self.move"), "execute as oneself: " + own.json());
+            check(own.forks() == 1 && own.kind().equals("self.move"), "execute as oneself: " + own);
         } finally {
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(bob);
@@ -371,38 +388,38 @@ public final class GmEffectsGameTests {
         BlockPos a = h.absolutePos(new BlockPos(1, 2, 1));
         try {
             Effect e = read(gm, alex, "fill " + xyz(a) + " " + xyz(a.offset(2, 2, 2)) + " minecraft:stone");
-            check(e.kind().equals("blocks") && e.amounts().blocks() == 27 && e.places().size() == 2, "fill 3x3x3: " + e.json());
+            check(e.kind().equals("blocks") && e.amounts().blocks() == 27 && e.places().size() == 2, "fill 3x3x3: " + e);
             Effect tnt = read(gm, alex, "summon minecraft:tnt " + xyz(a));
-            check(tnt.kind().equals("world.explosive") && tnt.explosives() == 1 && tnt.amounts().summons() == 1 && "none".equals(tnt.undoable()), "primed TNT: " + tnt.json());
+            check(tnt.kind().equals("world.explosive") && tnt.explosives() == 1 && tnt.amounts().summons() == 1 && "none".equals(tnt.undoable()), "primed TNT: " + tnt);
             // Lightning sets fire after the call: an explosion's kind, not undoable.
             Effect bolt = read(gm, alex, "summon minecraft:lightning_bolt " + xyz(a));
-            check(bolt.kind().equals("world.explosive") && "none".equals(bolt.undoable()), "lightning: " + bolt.json());
+            check(bolt.kind().equals("world.explosive") && "none".equals(bolt.undoable()), "lightning: " + bolt);
             // What spreads, flows, falls or explodes on later ticks is not the command's own write: not undoable.
             Effect stone = read(gm, alex, "setblock " + xyz(a) + " minecraft:stone");
-            check("journal".equals(stone.undoable()) && !stone.spreads() && !stone.unrestorable(), "stone is undoable: " + stone.json());
+            check("journal".equals(stone.undoable()) && !stone.spreads() && !stone.unrestorable(), "stone is undoable: " + stone);
             Effect sand = read(gm, alex, "setblock " + xyz(a) + " minecraft:sand");
-            check("journal".equals(sand.undoable()) && !sand.spreads(), "building with sand stays ordinary: " + sand.json());
+            check("journal".equals(sand.undoable()) && !sand.spreads(), "building with sand stays ordinary: " + sand);
             for (String b : List.of("minecraft:tnt", "minecraft:fire", "minecraft:lava", "minecraft:water",
                     "minecraft:oak_slab[waterlogged=true]")) {
                 Effect placed = read(gm, alex, "setblock " + xyz(a) + " " + b);
                 // It lands on the world, though the requester runs it: below the owner it asks the owner (undoable.none).
-                check("none".equals(placed.undoable()) && placed.spreads() && placed.unrestorable(), b + " is not undoable and asks the owner: " + placed.json());
+                check("none".equals(placed.undoable()) && placed.spreads() && placed.unrestorable(), b + " is not undoable and asks the owner: " + placed);
             }
             // fill|setblock … destroy drop the blocks' loot for anyone to pick up: undo would make it twice, so it is not
             // undoable; the box still counts against the volume bound and the quota. On unclaimed ground the blocks are
             // the requester's own (target self): no owner is asked (Effect.unrestorable), only another's are.
             Effect destroy = read(gm, alex, "fill " + xyz(a) + " " + xyz(a.offset(2, 2, 2)) + " minecraft:stone destroy");
             check("fill.destroy".equals(destroy.matched()) && "none".equals(destroy.undoable())
-                    && destroy.amounts().blocks() == 27, "a member's fill … destroy is not undoable and keeps its volume: " + destroy.json());
+                    && destroy.amounts().blocks() == 27, "a member's fill … destroy is not undoable and keeps its volume: " + destroy);
             Effect broken = read(gm, alex, "setblock " + xyz(a) + " minecraft:air destroy");
-            check("none".equals(broken.undoable()), "setblock … destroy is not undoable: " + broken.json());
+            check("none".equals(broken.undoable()), "setblock … destroy is not undoable: " + broken);
             //? if >=26.1 {
             /*// 26.x also takes destroy after replace <filter>.
             Effect filtered = read(gm, alex, "fill " + xyz(a) + " " + xyz(a.offset(2, 2, 2)) + " minecraft:stone replace minecraft:dirt destroy");
-            check("none".equals(filtered.undoable()), "fill … replace <filter> destroy is not undoable: " + filtered.json());
+            check("none".equals(filtered.undoable()), "fill … replace <filter> destroy is not undoable: " + filtered);
             *///?}
             Effect spawner = read(gm, alex, "setblock " + xyz(a) + " minecraft:spawner");
-            check(spawner.content().containsKey("blocks.never_build"), "a content limit is named: " + spawner.json());
+            check(spawner.content().containsKey("blocks.never_build"), "a content limit is named: " + spawner);
         } finally {
             h.getLevel().getServer().getPlayerList().remove(alex);
         }
@@ -417,7 +434,7 @@ public final class GmEffectsGameTests {
         ServerPlayer alex = player(h, "fx-alex7", UUID.randomUUID());
         try {
             Effect e = read(gm, alex, "almightytestmod status");
-            check(e.kind().equals(Effect.MODS) && e.matched() == null && !e.unknownTargets(), "a mod command: " + e.json());
+            check(e.kind().equals(Effect.MODS) && e.matched() == null && !e.unknownTargets(), "a mod command: " + e);
         } finally {
             h.getLevel().getServer().getPlayerList().remove(alex);
         }
@@ -432,7 +449,7 @@ public final class GmEffectsGameTests {
         ServerPlayer alex = player(h, "fx-alex8", UUID.randomUUID());
         try {
             Effect e = read(gm, alex, "almightytestnuke at fx-bob somewhere");
-            check(e.kind().equals(Effect.MODS) && e.unknownTargets(), "greedy string: " + e.json());
+            check(e.kind().equals(Effect.MODS) && e.unknownTargets(), "greedy string: " + e);
             // A classified command's message is words, not hidden targets.
             check(!read(gm, alex, "say hello fx-bob").unknownTargets(), "say");
         } finally {
@@ -456,25 +473,25 @@ public final class GmEffectsGameTests {
             check(wolves.size() == 1, "one wolf");
             String select = "@e[type=minecraft:wolf,x=" + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..3]";
             Effect wild = read(gm, alex, "kill " + select);
-            check(wild.kind().equals("spawn") && wild.target() == EffectTable.Target.ENTITIES, "a wild wolf: " + wild.json());
+            check(wild.kind().equals("spawn") && wild.target() == EffectTable.Target.ENTITIES, "a wild wolf: " + wild);
             ((net.minecraft.world.entity.TamableAnimal) wolves.get(0)).tame(bob);
             Effect owned = read(gm, alex, "kill " + select);
-            check(owned.kind().equals("others.harm") && owned.others().containsKey(bob.getUUID()), "Bob's wolf: " + owned.json());
+            check(owned.kind().equals("others.harm") && owned.others().containsKey(bob.getUUID()), "Bob's wolf: " + owned);
             // Storing a read's result into Bob's wolf writes the wolf: taking from Bob, whatever runs after run.
             Effect stored = read(gm, alex, "execute store result entity " + select.replace("]", ",limit=1]") + " Health float 0 run time query gametime");
-            check(stored.kind().equals("others.take") && stored.others().containsKey(bob.getUUID()), "a store into Bob's wolf: " + stored.json());
+            check(stored.kind().equals("others.take") && stored.others().containsKey(bob.getUUID()), "a store into Bob's wolf: " + stored);
             // Review of #519: an if entity selector under a store is counted, not written; the store into a
             // score or storage is the write it is (scoreboard players set, data modify storage), whatever runs after run.
             Effect counted = read(gm, alex, "execute store result score @s n if entity " + select);
-            check(counted.kind().equals("world.rules") && counted.kinds().contains("others.observe"), "counting Bob's wolf into a score: " + counted.json());
+            check(counted.kind().equals("world.rules") && counted.kinds().contains("others.observe"), "counting Bob's wolf into a score: " + counted);
             // A condition on an entity reads it as data get does: Bob's wolf is Bob's to be looked at.
             Effect counting = read(gm, alex, "execute if entity " + select);
-            check(counting.kind().equals("others.observe") && counting.others().containsKey(bob.getUUID()), "counting Bob's wolf: " + counting.json());
+            check(counting.kind().equals("others.observe") && counting.others().containsKey(bob.getUUID()), "counting Bob's wolf: " + counting);
             check(read(gm, bob, "execute if entity " + select).kind().equals("read"), "Bob counting his own wolf");
             check(read(gm, alex, "execute store result storage almighty_test:s v int 1 run time query gametime").kind().equals("world.rules"), "a store into storage");
             // An entity destination standing high in the air is a fall for whoever is moved there.
             Effect toWolf = read(gm, alex, "tp fx-bob9 " + select.replace("]", ",limit=1]"));
-            check(toWolf.kind().equals("others.move"), "Bob to a wolf on the floor: " + toWolf.json());
+            check(toWolf.kind().equals("others.move"), "Bob to a wolf on the floor: " + toWolf);
             wolves.get(0).teleportTo(at.getX() + 0.5, at.getY() + 40, at.getZ() + 0.5);
             String high = "@e[type=minecraft:wolf,x=" + at.getX() + ",y=" + (at.getY() + 40) + ",z=" + at.getZ() + ",distance=..3,limit=1]";
             check(read(gm, alex, "tp fx-bob9 " + high).kind().equals("others.harm"), "Bob to a wolf high in the air");
@@ -484,7 +501,7 @@ public final class GmEffectsGameTests {
             bob.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
             check(Math.abs(bob.getX() - h.getLevel().getWorldBorder().getCenterX()) > 100, "Bob is far from the centre");
             Effect border = read(gm, alex, "worldborder set 10");
-            check(border.kind().equals("others.harm") && border.others().containsKey(bob.getUUID()), "a border around Bob: " + border.json());
+            check(border.kind().equals("others.harm") && border.others().containsKey(bob.getUUID()), "a border around Bob: " + border);
             check(read(gm, alex, "worldborder set 59999968").kind().equals("world.rules"), "the world's full size");
             // Lava written where Bob stands kills him; the same block six blocks off is building.
             check(read(gm, alex, "setblock " + xyz(bob.blockPosition()) + " minecraft:lava").kind().equals("others.harm"), "lava on Bob");
@@ -514,7 +531,7 @@ public final class GmEffectsGameTests {
             check(!ua.zentix.almighty.Almighty.gmDamageRefused(alex, bite), "the member's own zombie may bite the member");
             zombies.get(0).discard();
             Effect mine = read(gm, bob, "kill " + select);
-            check(mine.target() == EffectTable.Target.SELF, "Bob's own wolf for Bob: " + mine.json());
+            check(mine.target() == EffectTable.Target.SELF, "Bob's own wolf for Bob: " + mine);
             wolves.get(0).discard();
         } finally {
             server.getPlayerList().remove(alex);

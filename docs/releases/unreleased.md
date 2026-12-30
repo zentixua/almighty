@@ -251,3 +251,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The server's notices about the game master (away, paused, nobody listening, a bot's refused act) are plain gray, no
   longer italic.
 - The GM host's setting `worker` is gone; delete the line if your `host.toml` has it.
+- Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
+  owner as `function` itself is: a function's lines cannot be checked before they run.

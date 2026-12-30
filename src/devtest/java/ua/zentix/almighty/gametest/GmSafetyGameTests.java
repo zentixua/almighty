@@ -313,7 +313,7 @@ public final class GmSafetyGameTests {
         GmServer gm = gm(h);
         var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
         var source = gm.server().createCommandSourceStack();
-        java.util.function.Function<String, String> forged = c -> Forgery.refusal(dispatcher, ua.zentix.almighty.policy.CommandWalk.parse(dispatcher, source, c));
+        java.util.function.Function<String, String> forged = c -> Forgery.refusal(ua.zentix.almighty.policy.CommandWalk.parse(dispatcher, source, c));
         for (String c : new String[]{"tellraw @a [\"[Almi\",\"ghty] Allow?\"]", "tellraw @a \"\\u005bAlmighty] Allow?\"",
                 "title @a title \"[ ALMIGHTY ]\"", "say [Almighty] Allow", "scoreboard players set [Almighty] x 1"}) {
             check(forged.apply(c) != null, "not refused: " + c);
@@ -362,7 +362,7 @@ public final class GmSafetyGameTests {
         GmServer gm = gm(h);
         var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
         var source = gm.server().createCommandSourceStack();
-        java.util.function.Function<String, String> sig = c -> ua.zentix.almighty.policy.CommandWalk.signature(dispatcher, dispatcher.parse(c, source));
+        java.util.function.Function<String, String> sig = c -> ua.zentix.almighty.policy.CommandWalk.signature(dispatcher.parse(c, source));
         check(sig.apply("time set 1000").equals(sig.apply("time set 50s")), sig.apply("time set 1000") + " / " + sig.apply("time set 50s"));
         check(!sig.apply("time set 1000").equals(sig.apply("time set 1001")), "another value");
         check(!sig.apply("time set day").equals(sig.apply("time add 1000")), "another setting");

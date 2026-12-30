@@ -103,7 +103,7 @@ public final class BotActs {
             String mind = ScopePaths.mind(programs.isEmpty() ? bot.scope : programs.values().iterator().next());
             why = gm.consistency().heldAgainst(Holds.owner(mind, requester, agent), dim, pos);
         }
-        if (why == null) why = gm.claimRefusal(gm.gate().subject(agent, requester), requester, level, at[0], at[2], at[0], at[2]);
+        if (why == null) why = gm.claimRights().refusal(gm.gate().subject(agent, requester), requester, level, at[0], at[2], at[0], at[2]);
         if (why == null && !owner) why = charge(agent, requester, act, kind, held);
         if (why != null) refused(bot, act.name().toLowerCase(Locale.ROOT) + " at " + at[0] + " " + at[1] + " " + at[2], why, requester);
         return why;

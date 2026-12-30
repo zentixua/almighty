@@ -839,7 +839,7 @@ public final class GmJournalGameTests {
         GmServer gm = gm(h);
         BlockPos p = h.absolutePos(new BlockPos(4, 2, 4));
         long since = System.currentTimeMillis() - 1;
-        var change = gm.ruleChange(new ua.zentix.almighty.rules.Declarative.Creator("since-c", null, null), "since-rule");
+        var change = gm.ruleChanges().of(new ua.zentix.almighty.rules.Declarative.Creator("since-c", null, null), "since-rule");
         within(h, change, "setblock " + p.getX() + " " + p.getY() + " " + p.getZ() + " minecraft:gold_block");
         check(gm.journal().describe(change.id) instanceof JsonObject d && d.has("open"), "the rule's change is open");
         java.util.concurrent.CompletableFuture<JsonObject> undone = gm.undo().undoSince(since, "since-c", false);

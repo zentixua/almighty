@@ -50,10 +50,10 @@ public final class RoleChanges {
         }
         if (a.has("duration") && a.has("until")) throw RpcException.badRequest("duration or until, not both");
         long until = RoleCalls.end(a, gm.policies().current().timezone(), Instant.now());
-        GameProfile profile = gm.person(name);
+        GameProfile profile = gm.people().person(name);
         // The cache lookup which may ask Mojang ran on the bridge thread: `looked`. A login mod's players are none of it.
         if (profile == null && Logins.check() == Logins.Check.NONE) profile = looked;
-        if (profile == null) throw RpcException.notFound(gm.nobody(name));
+        if (profile == null) throw RpcException.notFound(gm.people().nobody(name));
         UUID id = Mc.id(profile);
         Roles.Grant before = gm.roles().grant(id);
         Role granter;

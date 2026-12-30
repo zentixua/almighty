@@ -44,7 +44,7 @@ The levers that act on the server as a whole.
   a rule's command is that rule's error. A script's line on the server thread (`gm.command` in a rule's script or
   `gm.sync`) is in the middle of its work: it answers with a job of kind `command` that runs it once its names are
   known, unless the rule or the script may no longer act. Our own lookups on the server thread (`Mc.cachedProfile`,
-  `GmServer.knownPlayer`) read the cache's map and never ask. Not covered: a pack's function (level 2 by default, too
+  `People.knownPlayer`) read the cache's map and never ask. Not covered: a pack's function (level 2 by default, too
   low for these commands), a bot's or a player's own typed command, which vanilla runs (`GmProfileNamesGameTests`).
 
 - Teleports (`act/Landings`): on NeoForge an entity moved into a chunk that is not loaded loads it there and then

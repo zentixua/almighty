@@ -35,18 +35,18 @@ final class ApiCommands {
             var searches = gm.searches().call(gm);
             return ProfileNames.known(gm, a.strings("commands"), () -> {
                 java.util.List<String> cmds = ua.zentix.almighty.policy.Confirmations.commands("command", a.raw());
-                // E6.1: stop alone runs through the restart wrapper, decided as any command (kind server.restart, the
+                // Stop alone runs through the restart wrapper, decided as any command (kind server.restart, the
                 // owner's by default); the deny list lets it through only as a call of its own.
                 List<String> typed = a.strings("commands");
                 if (typed.size() == 1 && ua.zentix.almighty.policy.DenyList.plainStop(typed.get(0))) {
-                    // Decided on the fixed line, never on the agent's text (kind server.restart, review of E6.1).
+                    // Decided on the fixed line, never on the agent's text (kind server.restart).
                     if (r != null) gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), List.of("stop"), true);
                     return gm.stopServer();
                 }
-                // An agent's call is decided by effect here (one path, E1.6); a chat button's own tp too, as the clicker's
-                // own request (kind self.move, E0.7).
+                // An agent's call is decided by effect here (one path); a chat button's own tp too, as the clicker's
+                // own request (kind self.move).
                 if (r != null) {
-                    // F5: decided by effect in this task, then run; no question but a map reset's.
+                    // Decided by effect in this task, then run; no question but a map reset's.
                     var decided = gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), cmds, true);
                     gm.effectDecisions().places().call(a, decided);
                     // Box holds and the global lane (VISION V22), as on the path below: claimed before anything is charged.
@@ -84,7 +84,7 @@ final class ApiCommands {
                 CommandRunner.As as = CommandRunner.As.GM;
                 // Box holds (VISION V22): lines whose edit box is known before they run (no macro, no moving execute).
                 var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), a.strings("lines"), true);
-                // E3.2: the global settings its lines change go into its change.
+                // The global settings its lines change go into its change.
                 return gm.consistency().recordAround(shapes, () -> functionRecorded(gm, a, as));
             });
         });
@@ -128,7 +128,7 @@ final class ApiCommands {
     }
 
     /**
-     * E3.8 (ADR-2): each command's result says what an undo of its change can bring back, its effect's table value
+     * Each command's result says what an undo of its change can bring back, its effect's table value
      * ({@code journal|partial|none}); a result that is not one per command (the owner's function) gets the weakest.
      */
     private static JsonElement undoable(List<ua.zentix.almighty.policy.effect.Effect> effects, JsonElement out) {
@@ -155,7 +155,7 @@ final class ApiCommands {
     }
 
     /**
-     * G59: a call that ran an effect undo does not fully bring back (its table entry's {@code undoable} is none or partial)
+     * A call that ran an effect undo does not fully bring back (its table entry's {@code undoable} is none or partial)
      * marks its change partial, so the receipt and the result say "not fully undoable" beside [Undo]. Reads and chat are
      * not counted: nothing of theirs needs bringing back.
      */
@@ -185,7 +185,7 @@ final class ApiCommands {
     }
 
     /**
-     * F5 (design 2.4): a function by effect. The owner's runs as a real function at level 4. Below the owner its lines
+     * A function by effect. The owner's runs as a real function at level 4. Below the owner its lines
      * (macros filled in, continuations joined) run as a sequence of commands, each decided by effect at its turn in
      * this one task, since a line's targets depend on the lines before it. A refusal of the first line is the call's
      * (403); a later refused line stops the rest, and the call answers with what ran ({@code ok: false},
@@ -207,7 +207,7 @@ final class ApiCommands {
             // Box holds (VISION V22): the owner's own work holds its boxes too (it is not refused by them).
             var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines, true);
             gm.effectDecisions().record(decided);
-            // E3.2: the global settings its lines change go into its change (one go: vanilla runs the function).
+            // The global settings its lines change go into its change (one go: vanilla runs the function).
             return undoable(decided.effects(), gm.consistency().recordAround(shapes, () -> functionRecorded(gm, a, decided.as())));
         }
         JsonArray results = new JsonArray();
@@ -220,7 +220,7 @@ final class ApiCommands {
             List<ua.zentix.almighty.policy.CommandZones.Shape> shapes;
             try {
                 decided = gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), java.util.List.of(line), ran == 0);
-                // The call's volume bound over its lines so far (E2.10): a line that would pass it stops here.
+                // The call's volume bound over its lines so far: a line that would pass it stops here.
                 volume += CommandVolume.of(decided.effects());
                 CommandVolume.check(volume);
                 // Box holds (VISION V22): a line meeting another request's held box stops here as a refusal would.
@@ -245,7 +245,7 @@ final class ApiCommands {
             gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
             gm.effectDecisions().record(decided);
             final ua.zentix.almighty.policy.effect.EffectDecisions.ByEffect lineDecided = decided;
-            // The lane and the journal (E3.2): the line's global setting is numbered and recorded once it ran.
+            // The lane and the journal: the line's global setting is numbered and recorded once it ran.
             for (JsonElement res : undoable(lineDecided.effects(), gm.consistency().runRecorded(a.caller(), a.raw(), shapes, java.util.List.of(line),
                     i -> CommandRunner.commands(server, lineArgs, lineDecided.as()).getAsJsonArray())).getAsJsonArray()) {
                 results.add(res);

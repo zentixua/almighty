@@ -493,7 +493,8 @@ public final class GmLadderGameTests {
     public static void whatAPluginLeavesUnsetIsNoRefusal(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        boolean[] fails = {false};
+        // The questions about bob: asked for by turn, as 26.4 hands the handler the player's ParseContext, which does not say whose it is.
+        boolean[] ofBob = {false}, fails = {false};
         ServerPlayer ann = player(h, "unset-ann", UUID.randomUUID()), bob = player(h, "unset-bob", UUID.randomUUID());
         var active = ua.zentix.almighty.platform.Reflect.field(net.neoforged.neoforge.server.permission.PermissionAPI.class, "activeHandler");
         Object real = active.get(null);
@@ -505,7 +506,7 @@ public final class GmLadderGameTests {
             active.set(null, java.lang.reflect.Proxy.newProxyInstance(api.getClassLoader(), new Class<?>[] {api}, (proxy, method, args) -> {
                 if (Thread.currentThread() == here) {
                     if (method.getName().equals("getIdentifier")) return net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("almighty_test", "unset");
-                    if (method.getName().equals("getPermission") && args[0] == bob
+                    if (method.getName().equals("getPermission") && ofBob[0]
                             && ((net.neoforged.neoforge.server.permission.nodes.PermissionNode<?>) args[1]).getNodeName().equals(Node.BOTS_ADMIN.key())) {
                         if (fails[0]) throw new IllegalStateException("not loaded");
                         method.invoke(real, args);
@@ -525,9 +526,12 @@ public final class GmLadderGameTests {
             check(rights.table().holds(gm.gate().subject("gm", ann.getUUID()), "server.admin", null, rights.now()), "and of an effect kind");
             // An explicit refusal is what a person's consent never reaches past (EffectDecisions.consented): here there is none.
             check(rights.table().deniedBy(gm.gate().subject("gm", ann.getUUID()), "others.harm", null, rights.now()) == null, "no refusal where the plugin says nothing");
+            check(gm.gate().holds("gm", bob.getUUID(), Node.BOTS_ADMIN), "the same grant reaches him while the plugin says nothing");
+            ofBob[0] = true;
             check(!gm.gate().holds("gm", bob.getUUID(), Node.BOTS_ADMIN), "the plugin's own no stands above it");
             fails[0] = true;
             check(!gm.gate().holds("gm", bob.getUUID(), Node.BOTS_ADMIN), "nor does the grant reach one it fails to answer for");
+            ofBob[0] = false;
             check(!rights.table().holds(gm.gate().subject("other", ann.getUUID()), "others.take", null, rights.now()), "a member has no such right");
             check(gm.roles().grantEffect("others.take", Role.MEMBER, 0, "test") == null, "given to members");
             check(rights.table().holds(gm.gate().subject("other", ann.getUUID()), "others.take", null, rights.now()), "and theirs beside a plugin");

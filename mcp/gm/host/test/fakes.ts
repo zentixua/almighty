@@ -8,16 +8,21 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Item, MindInfo } from '../src/protocol.js';
 
-// Every temp folder of a test file goes into one, removed with the process (a short name: sockets live in it).
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-t-'));
-process.env.TMPDIR = process.env.TEMP = process.env.TMP = temp;
+const temps: string[] = [];
 process.on('exit', () => {
-  try {
-    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  for (const dir of temps) try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   } catch (e) {
-    console.error(`left behind: ${temp}: ${e}`);   // a folder still in use is no fault of what was tested
+    console.error(`left behind: ${dir}: ${e}`);   // a folder still in use is no fault of what was tested
   }
 });
+
+/** A new temp folder, removed when the test process ends. */
+export function tempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  temps.push(dir);
+  return dir;
+}
 
 /** `token`: the bearer the call came with (`host-token`, or a mind's own). */
 export interface Call { method: string; params: any; token?: string }

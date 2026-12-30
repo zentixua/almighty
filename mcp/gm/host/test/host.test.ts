@@ -5,7 +5,6 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import { Bridge } from '../src/bridge.js';
 import { serveControl } from '../src/control.js';
@@ -16,7 +15,7 @@ import type { BoxStart, Egress } from '../src/box.js';
 import type { Delivery, MindInfo, Stop } from '../src/protocol.js';
 import { Relay } from '../src/relay.js';
 import { Store } from '../src/state.js';
-import { FakeBridge, FakeClaude, lostSessions, waitFor } from './fakes.js';
+import { FakeBridge, FakeClaude, lostSessions, waitFor, tempDir } from './fakes.js';
 
 const T = Date.UTC(2026, 11, 5, 10, 2, 15);
 const info = (name: string, extra: Partial<MindInfo> = {}): MindInfo =>
@@ -41,7 +40,7 @@ async function setup(o: { cfg?: Partial<Config>; minds?: MindInfo[]; dir?: strin
   const bridge = o.bridge ?? await new FakeBridge().start();
   if (o.minds) bridge.minds = o.minds;
   else if (!o.bridge) bridge.minds = [info('alex')];
-  const dir = o.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'gm-host-'));
+  const dir = o.dir ?? tempDir('gm-host-');
   const cfg: Config = { ...defaults(), url: bridge.url, state_dir: dir, poll_wait_s: 1, time_zone: 'UTC', plugin_dir: '/opt/plugin', ...o.cfg };
   const claude = o.claude ?? new FakeClaude();
   const store = new Store(dir);
@@ -1068,7 +1067,7 @@ test('the control socket asks a live mind for /compact, after what it holds; onl
 });
 
 test('the control socket replaces only an old socket and refuses a path Linux would cut', UNIX, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alm-ctl-'));
+  const dir = tempDir('alm-ctl-');
   const host = { compact: () => true };
   const file = path.join(dir, 'state.json');
   fs.writeFileSync(file, '{}');
@@ -1236,7 +1235,7 @@ test('new powers restart the mind once idle in its new shape; egress is reported
 });
 
 test('a closed mind\'s transcripts go after 30 days', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gmhost-'));
+  const dir = tempDir('gmhost-');
   const at = (name: string, days: number) => {
     const d = path.join(dir, 'transcripts', name);
     fs.mkdirSync(d, { recursive: true });

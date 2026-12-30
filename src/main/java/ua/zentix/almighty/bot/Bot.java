@@ -1,6 +1,7 @@
 package ua.zentix.almighty.bot;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
@@ -37,9 +38,15 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.feed.Inbox;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.platform.Platform;
+import ua.zentix.almighty.platform.Reflect;
 import ua.zentix.almighty.script.Json;
+import ua.zentix.almighty.stream.Words;
 import ua.zentix.almighty.world.Observe;
 
 import java.lang.reflect.Field;
@@ -48,8 +55,12 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * A bot is a player whose client lives in server memory: a networkless connection ({@link BotSink} instead of a
@@ -143,7 +154,7 @@ public final class Bot {
         // Register the channel immediately: Connection receives channelActive with the "embedded" address.
         this.channel = new EmbeddedChannel(sink, connection);
         // Like the loader's GameTest: both ends speak the loader with all mod channels; otherwise the bot cannot receive mod packets.
-        ua.zentix.almighty.platform.Platform.get().configureMockConnection(connection);
+        Platform.get().configureMockConnection(connection);
     }
 
     BotConnection connection() {
@@ -182,14 +193,14 @@ public final class Bot {
 
     /** The same; {@code replace} removes running and queued programs (like {@code replace} in {@code bot.act}). */
     public long act(Object steps, boolean replace) throws RpcException {
-        com.google.gson.JsonElement given;
+        JsonElement given;
         try {
             // A rule's or gm.sync's program is converted on the server thread: within a size, refused past it.
             given = Json.exact(steps, Json.ON_MAIN_SIZE);
         } catch (IllegalArgumentException e) {
             throw RpcException.badRequest("act: steps " + e.getMessage());
         }
-        if (!(given instanceof com.google.gson.JsonArray array)) throw RpcException.badRequest("act: expected a list of steps");
+        if (!(given instanceof JsonArray array)) throw RpcException.badRequest("act: expected a list of steps");
         List<Steps.Step> parsed = Steps.parse(array);
         driven();
         return start(parsed, replace).id;
@@ -209,10 +220,6 @@ public final class Bot {
     }
 
     /** The agent whose call gave this bot its last program ({@code internal} for scripts and rules). */
-    public String spawner() {
-        return spawner;
-    }
-
     public String controller() {
         return controller;
     }
@@ -230,84 +237,55 @@ public final class Bot {
      * this method from a script's {@code act(list, true)}, passing a list of maps instead of steps.
      */
     Program start(List<Steps.Step> steps, boolean replace) {
-        ua.zentix.almighty.bridge.Caller caller = ua.zentix.almighty.bridge.Dispatch.current();
+        Caller caller = Dispatch.current();
         String by = caller.name();
         // Paused (including a rule started inside a paused agent's call): no new program for the bot.
         if (bots.paused(by)) throw new IllegalStateException("paused by the owner (/almighty resume)");
         controller = by;
-        // G88: replace takes back only what this same request's player (or the agent unasked) started; another player's
-        // program goes on and the new one waits its turn.
-        if (replace) cancelFor(caller.requester(), "replaced by a new program");
-        Program program = new Program(++programIds, steps, caller.requester());
-        program.agent = by;
-        program.scope = bots.scopeHere();
+        // Replace takes back only what this same request's player (or the agent unasked) started; another player's program
+        // goes on and the new one waits its turn.
+        if (replace) cancel(p -> Objects.equals(caller.requester(), p.requester), "replaced by a new program");
+        Program program = new Program(++programIds, steps, caller.requester(), by, bots.scopeHere());
         programs.add(program);
         return program;
     }
 
     /** A scope's stop: cancel the running and queued programs whose scope {@code in} accepts; their ids. Server thread. */
-    java.util.List<String> cancelIn(java.util.function.Predicate<String> in, String why) {
-        java.util.List<String> ids = new java.util.ArrayList<>();
-        if (current != null && in.test(current.scope)) {
-            ids.add(name + "#" + current.id);
-            current.cancel(this, why);
-            finished(current);
+    List<String> cancelIn(Predicate<String> in, String why) {
+        return cancel(p -> in.test(p.scope), why);
+    }
+
+    /** Cancels those of the running and queued programs, keys up if the running one was; their ids as {@code <bot>#<id>}. */
+    private List<String> cancel(Predicate<Program> which, String why) {
+        List<String> ids = new ArrayList<>();
+        if (current != null && which.test(current)) {
+            end(current, why, ids);
             current = null;
             if (online()) controls.releaseAll(player());
         }
-        for (java.util.Iterator<Program> it = programs.iterator(); it.hasNext(); ) {
-            Program p = it.next();
-            if (!in.test(p.scope)) continue;
-            it.remove();
-            ids.add(name + "#" + p.id);
-            p.cancel(this, why);
-            finished(p);
-        }
+        for (Program p : List.copyOf(programs)) if (which.test(p) && programs.remove(p)) end(p, why, ids);
         return ids;
     }
 
+    private void end(Program program, String why, List<String> ids) {
+        ids.add(name + "#" + program.id);
+        program.cancel(this, why);
+        finished(program);
+    }
+
     /** Its running and queued programs by {@code <bot>#<id>}, with the scope each joined. */
-    void programs(java.util.Map<String, String> out) {
+    void programs(Map<String, String> out) {
         if (current != null && current.scope != null) out.put(name + "#" + current.id, current.scope);
         for (Program p : programs) if (p.scope != null) out.put(name + "#" + p.id, p.scope);
     }
 
-    /** Cancel the running and queued programs made for {@code requester} (null: the agent's own). Server thread. */
-    private void cancelFor(java.util.UUID requester, String why) {
-        if (current != null && java.util.Objects.equals(requester, current.requester)) {
-            current.cancel(this, why);
-            finished(current);
-            current = null;
-            if (online()) controls.releaseAll(player());
-        }
-        programs.removeIf(p -> {
-            if (!java.util.Objects.equals(requester, p.requester)) return false;
-            p.cancel(this, why);
-            finished(p);
-            return true;
-        });
-    }
-
-    void cancelAll(String why) {
-        if (current != null) {
-            current.cancel(this, why);
-            finished(current);
-            current = null;
-        }
-        for (Program p; (p = programs.poll()) != null; ) {
-            p.cancel(this, why);
-            finished(p);
-        }
-        if (online()) controls.releaseAll(player());
-    }
-
-    /** The player whose request the running (or next) program serves, or null: its acts are decided as theirs (ADR-15). */
-    java.util.UUID requester() {
+    /** The player whose request the running (or next) program serves, or null: its acts are decided as theirs. */
+    UUID requester() {
         Program p = current != null ? current : programs.peek();
         return p == null ? null : p.requester;
     }
 
-    /** The agent whose call gave the running (or next) program (ADR-15). */
+    /** The agent whose call gave the running (or next) program. */
     String agent() {
         Program p = current != null ? current : programs.peek();
         return p == null ? controller : p.agent;
@@ -335,7 +313,8 @@ public final class Bot {
             if (stopReason != null) {
                 String why = stopReason;
                 stopReason = null;
-                cancelAll(why);
+                cancel(any -> true, why);
+                controls.releaseAll(player());
                 JsonObject d = new JsonObject();
                 d.addProperty("bot", name);
                 d.addProperty("reason", why);
@@ -373,15 +352,15 @@ public final class Bot {
                 //? if >=26.1 {
                 /*// 26.x: the counters are TickThrottlers; their tick() is the same decrement.
                 if (chat == null) {
-                    chat = ua.zentix.almighty.platform.Reflect.field(ServerGamePacketListenerImpl.class, "chatSpamThrottler");
-                    drop = ua.zentix.almighty.platform.Reflect.field(ServerGamePacketListenerImpl.class, "dropSpamThrottler");
+                    chat = Reflect.field(ServerGamePacketListenerImpl.class, "chatSpamThrottler");
+                    drop = Reflect.field(ServerGamePacketListenerImpl.class, "dropSpamThrottler");
                 }
                 ((net.minecraft.util.TickThrottler) chat.get(listener)).tick();
                 ((net.minecraft.util.TickThrottler) drop.get(listener)).tick();
                 *///?} else {
                 if (chat == null) {
-                    chat = ua.zentix.almighty.platform.Reflect.field(ServerGamePacketListenerImpl.class, "chatSpamTickCount");
-                    drop = ua.zentix.almighty.platform.Reflect.field(ServerGamePacketListenerImpl.class, "dropSpamTickCount");
+                    chat = Reflect.field(ServerGamePacketListenerImpl.class, "chatSpamTickCount");
+                    drop = Reflect.field(ServerGamePacketListenerImpl.class, "dropSpamTickCount");
                 }
                 int c = chat.getInt(listener), d = drop.getInt(listener);
                 if (c > 0) chat.setInt(listener, c - 1);
@@ -423,7 +402,7 @@ public final class Bot {
             JsonObject d = program.describe();
             d.addProperty("bot", name);
             // What its steps saw and answered may quote anybody.
-            bots.feed("bot_done", ua.zentix.almighty.stream.Words.unknown(d, "error", "results"));
+            bots.feed("bot_done", Words.unknown(d, "error", "results"));
         }
     }
 
@@ -440,7 +419,7 @@ public final class Bot {
     void closed() {
         // Whoever kicked it may have written why.
         if (leftReason == null && connection.getDisconnectionDetails() != null) left(connection.getDisconnectionDetails().reason(), false);
-        cancelAll("the bot left the server");
+        cancel(any -> true, "the bot left the server");
         if (connection.getPacketListener() instanceof ServerGamePacketListenerImpl listener && listener.player.hasDisconnected()) return;
         connection.handleDisconnection();
     }
@@ -459,7 +438,7 @@ public final class Bot {
 
     private void left(Component reason, boolean own) {
         leftReason = reason.getString();
-        ownReason = own || ua.zentix.almighty.stream.Words.fixed(reason);
+        ownReason = own || Words.fixed(reason);
     }
 
     /** Immediately after login or teleport: acknowledge the teleport without waiting for a tick. */
@@ -573,7 +552,7 @@ public final class Bot {
         teleportPending = false;
         // A client in a new place looks for the ground anew. The server's player still names the block it stood on before,
         // and the next step of its physics would read that place, whose chunk nothing keeps here (#778).
-        p.mainSupportingBlockPos = java.util.Optional.empty();
+        p.mainSupportingBlockPos = Optional.empty();
         //? if >=26.3 {
         /*// 26.3: the client confirms with the position it now has (the server's teleport target), and the server moves the
         // player there as a movement packet, checked against the position at its listener's last tick start. The bot's
@@ -589,7 +568,7 @@ public final class Bot {
      * A chat line the bot received. The sender's UUID goes with it, so an agent reads it only if that player may reach
      * the agent (its trust floor: {@code Api} filters the feed and the bot's inbox the same way).
      */
-    private void chat(ChatType.Bound type, String text, java.util.UUID sender) {
+    private void chat(ChatType.Bound type, String text, UUID sender) {
         String kind = type.chatType().unwrapKey().map(k -> Mc.id(k).getPath()).orElse("chat");
         JsonObject m = mail(kind.startsWith("msg_command") || kind.startsWith("team_msg") ? "whisper" : "chat", text, type.name().getString());
         m.addProperty("chat_type", kind);
@@ -616,31 +595,30 @@ public final class Bot {
         return why;
     }
 
-    /** A world act the rights refused (E2.12): cancelled at its event, told in the inbox as the server's own line. */
+    /** A world act the rights refused: cancelled at its event, told in the inbox as the server's own line. */
     void refused(String act, String why) {
         refusal = why;
         String text = act + ": " + why;
         // Holding a key repeats the act every few ticks: one line per refusal, not per repeat.
         if (!inbox.isEmpty() && "refused".equals(inbox.peekLast().get("kind").getAsString())
                 && text.equals(inbox.peekLast().get("text").getAsString())) return;
-        JsonObject m = new JsonObject();
-        m.addProperty("n", ++inboxSeq);
-        m.addProperty("tick", bots.tickNow());
-        m.addProperty("kind", "refused");
-        m.addProperty("text", text);
-        inbox.addLast(m);
-        while (inbox.size() > INBOX) inbox.removeFirst();
+        line("refused", text, null);
     }
 
+    /** What a bot hears was written by players or by whatever sent it (tellraw, titles, signs): data. */
     private JsonObject mail(String kind, String text, String from) {
+        JsonObject m = line(kind, text, from);
+        if (!text.isEmpty()) m.add("untrusted", from != null ? Inbox.untrusted("text", "from") : Inbox.untrusted("text"));
+        return m;
+    }
+
+    private JsonObject line(String kind, String text, String from) {
         JsonObject m = new JsonObject();
         m.addProperty("n", ++inboxSeq);
         m.addProperty("tick", bots.tickNow());
         m.addProperty("kind", kind);
         if (from != null) m.addProperty("from", from);
         m.addProperty("text", text);
-        // What a bot hears was written by players or by whatever sent it (tellraw, titles, signs): data (plan 4.11, P4).
-        if (!text.isEmpty()) m.add("untrusted", from != null ? ua.zentix.almighty.feed.Inbox.untrusted("text", "from") : ua.zentix.almighty.feed.Inbox.untrusted("text"));
         inbox.addLast(m);
         while (inbox.size() > INBOX) inbox.removeFirst();
         return m;
@@ -689,9 +667,7 @@ public final class Bot {
         }
         o.addProperty("marked", marked);
         if (scope != null) o.addProperty("scope", scope);
-        JsonArray keys = new JsonArray();
-        controls.held().forEach(k -> keys.add(k.id()));
-        o.add("keys", keys);
+        o.add("keys", keys());
         o.addProperty("programs_queued", programs.size() + (current != null ? 1 : 0));
         return o;
     }
@@ -702,14 +678,12 @@ public final class Bot {
     }
 
     /** The bot's state; chat in its inbox only from players {@code heard} lets the reading agent hear. */
-    public JsonObject describe(long after, java.util.function.Predicate<java.util.UUID> heard) {
+    public JsonObject describe(long after, Predicate<UUID> heard) {
         JsonObject o = Observe.details(Mc.server(player()), player(), true);
         o.addProperty("bot", true);
         o.addProperty("marked", marked);
         o.addProperty("auto_respawn", autoRespawn);
-        JsonArray keys = new JsonArray();
-        controls.held().forEach(k -> keys.add(k.id()));
-        o.add("keys", keys);
+        o.add("keys", keys());
         JsonObject leases = new JsonObject();
         controls.leases().forEach((k, left) -> leases.addProperty(k.id(), left));
         if (!leases.isEmpty()) o.add("keys_ticks_left", leases);
@@ -723,12 +697,18 @@ public final class Bot {
         JsonArray mail = new JsonArray();
         for (JsonObject m : inbox) {
             if (m.get("n").getAsLong() <= after) continue;
-            if (m.has("uuid") && !heard.test(java.util.UUID.fromString(m.get("uuid").getAsString()))) continue;
+            if (m.has("uuid") && !heard.test(UUID.fromString(m.get("uuid").getAsString()))) continue;
             mail.add(m.deepCopy());
         }
         o.add("inbox", mail);
         o.addProperty("inbox_next", inboxSeq);
         return o;
+    }
+
+    private JsonArray keys() {
+        JsonArray keys = new JsonArray();
+        controls.held().forEach(k -> keys.add(k.id()));
+        return keys;
     }
 
     /** Open menu: type, id, nonempty slots by index for the {@code menu} step, and item held by the mouse. */

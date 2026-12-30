@@ -122,7 +122,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (`GmRuleGameTests.scriptRuleWritesAreJournaled`; about 0.1 µs per fire). A GM bot acts as a player does: what it
   mines, places or moves between containers and itself opens no change and is not undoable (undo reverts only what
   the GM's own operations recorded; `GmBotGameTests.aBotsWorkIsNotJournaled`); its acts that touch others' things or
-  spread (explosives, fire, emptying a bucket) ask the owner at the act (`Bots.refusal`, `Bots.useSpreads`), its own
+  spread (explosives, fire, emptying a bucket) ask the owner at the act (`BotActs.refusal`, `BotActs.useSpreads`), its own
   block work does not. A command's `setblock|fill … destroy` is not undoable either (`fill.destroy`,
   `fill.replace.destroy` on 26.x and `setblock.destroy` read `undoable: none`, keeping their `box` for the volume bound
   and the quota; the call's change is partial, and below the owner it asks the owner where it breaks others' blocks): its loot lies for anyone to pick up, so its box is not copied
@@ -179,7 +179,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `undoable: none`, so no box is copied), so an undo cannot put a chest back full beside its drops
   (`GmJournalGameTests.aBlastInsideACallIsNotUndoneAndDuplicatesNothing`). A falling block is ordinary building: undoable, and where it lands is kept
   (a conflict, never a duplicate; `fallenSandIsKeptAndNothingDuplicated`). A GM bot that lights or places an
-  explosive, sets fire or empties a full bucket meets the same row at its act (`Bots.useSpreads`).
+  explosive, sets fire or empties a full bucket meets the same row at its act (`BotActs.useSpreads`).
   Entities the GM kills, moves or rewrites are not recorded and do not come back (undo reverts only what the GM's own
   operations recorded): `kill`, `damage`, `data … entity`, `attribute`,
   `enchant`, `item|loot replace entity` and `tag` of entities read `undoable: none`; whatever the table says, a command

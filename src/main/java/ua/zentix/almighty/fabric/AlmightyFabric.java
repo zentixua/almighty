@@ -69,28 +69,28 @@ public final class AlmightyFabric implements ModInitializer {
         net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
             // E2.12 (ADR-15): a GM bot's use decided first; Fabric API has no place event, so a block in hand is also decided
             // as a placement where it would land (the clicked block, or the one beside it when that is not replaceable).
-            if (Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.USE_BLOCK, level, hit.getBlockPos(), null)) {
+            if (Almighty.botActRefused(player, ua.zentix.almighty.bot.BotActs.Act.USE_BLOCK, level, hit.getBlockPos(), null)) {
                 return net.minecraft.world.InteractionResult.FAIL;
             }
             if (player.getItemInHand(hand).getItem() instanceof net.minecraft.world.item.BlockItem) {
                 net.minecraft.core.BlockPos lands = new net.minecraft.world.item.context.BlockPlaceContext(player, hand, player.getItemInHand(hand), hit).getClickedPos();
-                if (Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.PLACE, level, lands, null)) return net.minecraft.world.InteractionResult.FAIL;
+                if (Almighty.botActRefused(player, ua.zentix.almighty.bot.BotActs.Act.PLACE, level, lands, null)) return net.minecraft.world.InteractionResult.FAIL;
             }
             return net.minecraft.world.InteractionResult.PASS;
         });
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, be) ->
-                !Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.BREAK, level, pos, null));
+                !Almighty.botActRefused(player, ua.zentix.almighty.bot.BotActs.Act.BREAK, level, pos, null));
         // G62: what a GM bot shot, threw or lit hurts someone: decided as its own blow on them would be.
         net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
                 !Almighty.gmDamageRefused(entity, source));
         net.fabricmc.fabric.api.event.player.AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) ->
-                Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.ATTACK, level, entity.blockPosition(), entity)
+                Almighty.botActRefused(player, ua.zentix.almighty.bot.BotActs.Act.ATTACK, level, entity.blockPosition(), entity)
                         ? net.minecraft.world.InteractionResult.FAIL : net.minecraft.world.InteractionResult.PASS);
         net.fabricmc.fabric.api.event.player.UseItemCallback.EVENT.register((player, level, hand) ->
-                Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.USE_ITEM, level, player.blockPosition(), null)
+                Almighty.botActRefused(player, ua.zentix.almighty.bot.BotActs.Act.USE_ITEM, level, player.blockPosition(), null)
                         ? net.minecraft.world.InteractionResult.FAIL : net.minecraft.world.InteractionResult.PASS);
         net.fabricmc.fabric.api.event.player.UseEntityCallback.EVENT.register((player, level, hand, entity, hit) ->
-                Almighty.botActRefused(player, ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, level, entity.blockPosition(), entity)
+                Almighty.botActRefused(player, ua.zentix.almighty.bot.BotActs.Act.USE_ENTITY, level, entity.blockPosition(), entity)
                         ? net.minecraft.world.InteractionResult.FAIL : net.minecraft.world.InteractionResult.PASS);
         // Before other mods' stopping listeners (NeoForge: normal priority, before LOWEST): GM tickets go first, so a
         // mod waiting for generation at shutdown does not wait on them.

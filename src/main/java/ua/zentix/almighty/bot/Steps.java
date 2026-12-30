@@ -35,7 +35,6 @@ import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -174,24 +173,7 @@ final class Steps {
             }
             return new PlayerCommand(action, a.integer("data", 0, 0, 100));
         }
-        if (a.has("walk_to")) {
-            boolean follow = a.bool("follow", false);
-            boolean sprint = a.bool("sprint", false);
-            int maxTicks = a.integer("max_ticks", 1200, 1, MAX_WAIT);
-            JsonElement goal = a.raw().get("walk_to");
-            if (goal.isJsonPrimitive() && goal.getAsJsonPrimitive().isString()) {
-                Target whom = new Target(null, null, goal.getAsString());
-                double within = a.number("within", 2, 1, 8);
-                return new FlyTo(whom, follow, sprint, within, maxTicks).orWalk(new Walk(whom, follow, sprint, within, maxTicks));
-            }
-            if (follow) throw RpcException.badRequest("follow: walk_to names whom, a player's name or an entity's UUID");
-            JsonArray to = a.array("walk_to");
-            if (to.size() != 2 && to.size() != 3) throw RpcException.badRequest("walk_to: [x, z], [x, y, z], a player's name or an entity's UUID");
-            double[] v = numbers(a, "walk_to", to.size());
-            double within = a.number("within", 0.6, 0.1, 8);
-            // Decided as the step starts: in creative flight, on foot, else (riding) straight.
-            return new FlyTo(v, sprint, within, maxTicks).orWalk(new WalkTo(v, sprint, within, maxTicks).orOnFoot(new Walk(v, sprint, within, maxTicks)));
-        }
+        if (a.has("walk_to")) return WalkTo.parse(a);
         throw RpcException.badRequest("unknown step " + a.raw().keySet() + "; steps: wait, hold, release, look, turn, look_at, click, pick, slot, drop, swap_hands, menu, menu_button, close, chat, sign, respawn, press, payload, fly, player_command, walk_to");
     }
 
@@ -505,9 +487,9 @@ final class Steps {
                 }
                 if (denied != null) {
                     out.addProperty("refused", denied);
-                    // As every refused act (G64): who can allow it in the bot's inbox, and the requester told.
+                    // As every refused act: who can allow it in the bot's inbox, and the requester told.
                     if (ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
-                        gm.bots().refused(bot, "chat /" + command, denied, bot.requester());
+                        gm.bots().acts().refused(bot, "chat /" + command, denied, bot.requester());
                     }
                     return true;
                 }
@@ -556,96 +538,6 @@ final class Steps {
             out.addProperty("do", "player_command");
             bot.send(new ServerboundPlayerCommandPacket(p, action, data));
             return true;
-        }
-    }
-
-    /**
-     * {@code walk_to} on a mount or a vehicle: straight to a point: face it, move forward (and sprint), jump against a
-     * block when grounded, move upward in water. No way round obstacles: {@link Walk} knows only a body on foot.
-     * Less than 0.1 blocks closer in 60 ticks means stuck.
-     */
-    private static final class WalkTo implements Walking {
-        private final double x, z, within;
-        private final boolean sprint;
-        private final int maxTicks;
-        private final Set<Controls.Key> pressed = EnumSet.noneOf(Controls.Key.class);
-        private Level level;
-        private int ticks, sinceBetter;
-        private double best = Double.MAX_VALUE;
-
-        /** {@code to}: [x, z] or [x, y, z]; all whole numbers name a block, its middle is meant. The mount keeps its own height. */
-        WalkTo(double[] to, boolean sprint, double within, int maxTicks) {
-            boolean block = java.util.Arrays.stream(to).allMatch(v -> v == Math.rint(v));
-            this.x = to[0] + (block ? 0.5 : 0);
-            this.z = to[to.length - 1] + (block ? 0.5 : 0);
-            this.sprint = sprint;
-            this.within = within;
-            this.maxTicks = maxTicks;
-        }
-
-        /** {@code walk_to}: this on a mount or a vehicle, {@code walk} otherwise, chosen when the step starts. */
-        Step orOnFoot(Step walk) {
-            return new Walking() {
-                private Step chosen;
-
-                @Override
-                public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
-                    if (chosen == null) chosen = p.isPassenger() ? WalkTo.this : walk;
-                    return chosen.tick(bot, p, out);
-                }
-
-                @Override
-                public void cancel(Bot bot, ServerPlayer p) {
-                    if (chosen != null) chosen.cancel(bot, p);
-                }
-            };
-        }
-
-        @Override
-        public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
-            double dx = x - p.getX(), dz = z - p.getZ();
-            double dist = Math.sqrt(dx * dx + dz * dz);
-            if (level == null) level = p.level();
-            String reason = null;
-            if (p.level() != level) reason = "the bot is in another dimension";
-            else if (dist <= within) reason = "";
-            else if (p.isDeadOrDying()) reason = "the bot died";
-            else if (ticks >= maxTicks) reason = "did not arrive within " + maxTicks + " ticks";
-            else if (sinceBetter >= 60) reason = "stuck";
-            if (reason != null) {
-                cancel(bot, p);
-                out.addProperty("do", "walk_to");
-                out.addProperty("reached", reason.isEmpty());
-                if (!reason.isEmpty()) out.addProperty("reason", reason);
-                out.addProperty("distance_left", Math.round(dist * 10) / 10.0);
-                out.add("pos", Observe.vec(p.position()));
-                out.addProperty("ticks", ticks);
-                return true;
-            }
-            ticks++;
-            if (dist < best - 0.1) {
-                best = dist;
-                sinceBetter = 0;
-            } else if (!bot.loading()) sinceBetter++;
-            Steps.rotate(p, (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90.0F, p.getXRot());
-            press(bot, p, Controls.Key.FORWARD);
-            if (sprint) press(bot, p, Controls.Key.SPRINT);
-            boolean jump = p.isInWater() || p.isInLava() || (p.horizontalCollision && p.onGround());
-            if (jump) press(bot, p, Controls.Key.JUMP);
-            else if (pressed.remove(Controls.Key.JUMP)) bot.controls.release(p, Controls.Key.JUMP);
-            return false;
-        }
-
-        private void press(Bot bot, ServerPlayer p, Controls.Key key) {
-            if (bot.controls.held().contains(key)) return;
-            pressed.add(key);
-            bot.controls.press(p, key, new JsonObject());
-        }
-
-        @Override
-        public void cancel(Bot bot, ServerPlayer p) {
-            for (Controls.Key key : pressed) bot.controls.release(p, key);
-            pressed.clear();
         }
     }
 

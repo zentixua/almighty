@@ -9,7 +9,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
 import ua.zentix.almighty.bot.Bot;
-import ua.zentix.almighty.bot.Bots;
+import ua.zentix.almighty.bot.BotLogin;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Method;
 import ua.zentix.almighty.bridge.RpcException;
@@ -288,7 +288,7 @@ public final class Api {
             return gm.onMain(() -> gm.bots().get(name).describe(after, heard));
         });
         m.put("bot.spawn", a -> {
-            Bots.Spec spec = Bots.Spec.parse(a);
+            BotLogin.Spec spec = BotLogin.Spec.parse(a);
             if (spec.pos() == null && a.raw().has(ua.zentix.almighty.policy.Gate.ZONE_ONLY)) {
                 throw new RpcException(403, "policy", "A bot spawned on the agent's own initiative needs pos inside its zone");
             }

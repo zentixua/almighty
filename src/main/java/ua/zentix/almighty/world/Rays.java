@@ -134,5 +134,10 @@ public final class Rays {
             }
             return section == null ? AIR : section.getBlockState(x & 15, y & 15, z & 15);
         }
+
+        /** Whether the whole section {@link #state} last read is air. */
+        public boolean empty() {
+            return loaded && section == null;
+        }
     }
 }

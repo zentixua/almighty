@@ -20,6 +20,8 @@ public final class MixinPlugin implements IMixinConfigPlugin {
         // 26.4's own ticket tracker keeps the record on the server thread.
         all.add("PlayerTicketTrackerMixin");
         //?}
+        //? if <26.1
+        all.add("ChunkMapMixin");
         //? if >=26.3
         /*if (MixinEnvironment.getCurrentEnvironment().getSide() == MixinEnvironment.Side.CLIENT) all.add("client.PageWorldMixin");*/
         return all;

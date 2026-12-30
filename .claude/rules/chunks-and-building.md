@@ -10,7 +10,8 @@ paths:
 
 # Chunks, building, jobs and views
 
-Jobs run within the tick budget at tick end and in the server's idle time (a job may step many times a tick: count waits with `Job.ticks`, say in `Job.working` when a step has nothing to do); world access only on the server thread. Details:
+Jobs run within the tick budget at tick end and in the server's idle time (a job may step many times a tick: count waits
+with `Job.ticks`, say in `Job.working` when a step has nothing to do); world access only on the server thread. Details:
 [core.md](../../contributing/architecture/core.md) and, for undo, [journal.md](../../contributing/architecture/journal.md).
 
 ## Pitfalls

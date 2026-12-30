@@ -1716,8 +1716,8 @@ public final class GmServer {
 
     /**
      * Call on the server thread; errors complete the future exceptionally. From another thread the call is queued and
-     * runs between ticks while this tick's GM budget (shared with jobs) lasts, else at tick end (at least one call per
-     * tick); on the server thread itself (GameTest, rules, commands) it runs at once.
+     * runs between ticks while this tick's GM budget (shared with jobs) lasts or the server is idle, else at tick end (at
+     * least one call per tick); on the server thread itself (GameTest, rules, commands) it runs at once.
      */
     public <T> CompletableFuture<T> onMain(MainCall<T> call) {
         CompletableFuture<T> out = new CompletableFuture<>();

@@ -9,12 +9,12 @@ changes, and lets players and owners put it back.
 
 ### Build
 
-A build changes blocks in portions, in the time the server would otherwise sleep until its next tick, so the world keeps
-running however large the build is. On a server too busy to sleep it still gets the game master's share of each tick
-(`work.ms_per_tick`, 3 ms by default). It goes on while an empty server pauses itself (Minecraft 26.x). It loads the
-chunks it needs by itself in the background: no player has to be there. A build whose chunks are not ready within 2
-minutes fails and says how many were ready. The game master can also prepare a distant place before it starts, so the
-build begins at once.
+A build changes blocks in portions, in the time the server would otherwise sleep until its next tick, so the world
+keeps running however large the build is. On a server too busy to sleep it still gets the game master's share of each
+tick (`work.ms_per_tick`, 3 ms by default). It goes on while an empty server pauses itself (Minecraft 26.x). It loads
+the chunks it needs by itself in the background: no player has to be there. A build whose chunks are not ready within
+2 minutes fails and says how many were ready. The game master can also prepare a distant place before it starts, so
+the build begins at once.
 
 Another request's block work holds its place while it runs and `consistency.hold_seconds` (60) after it ends. A build
 there for another request is refused as busy and writes nothing; the game master tells its player whose work is there,

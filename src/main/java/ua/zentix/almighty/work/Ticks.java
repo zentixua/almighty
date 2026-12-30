@@ -12,10 +12,11 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * The GM's share of the server thread: the tick budget ({@code work.ms_per_tick}) that queued world calls and jobs spend
- * together however busy the server is, the time the server would otherwise sleep ({@link #idle}), the queue of world calls from bridge threads ({@code GmServer.onMain}), the pacing that waits out a call
- * that ran past the tick length (BUG-329), the {@code lag} feed event, the measured tick rate (status {@code tps}) and
- * the jobs' clock. Nothing here reacts to lag: the budget is fixed, and idle time is only what the tick schedule leaves (Artem, 07.12 and 20.12.2026: an automatic slow-down
- * or pause on lag is abusable, a laggy server switching Almighty off). {@code GmServer} runs the tick's other work
+ * together however busy the server is, the time the server would otherwise sleep ({@link #idle}), the queue of world
+ * calls from bridge threads ({@code GmServer.onMain}), the pacing that waits out a call that ran past the tick length
+ * (BUG-329), the {@code lag} feed event, the measured tick rate (status {@code tps}) and the jobs' clock. Nothing here
+ * reacts to lag: the budget is fixed, and idle time is only what the tick schedule leaves (Artem, 07.12 and 20.12.2026:
+ * an automatic slow-down or pause on lag is abusable, a laggy server switching Almighty off). {@code GmServer} runs the tick's other work
  * around it. Server thread, except {@link #queue} and the jobs' clock.
  */
 public final class Ticks {
@@ -32,7 +33,7 @@ public final class Ticks {
     private final java.util.concurrent.atomic.AtomicBoolean drainQueued = new java.util.concurrent.atomic.AtomicBoolean();
     /** World-call time spent since this tick started (server thread only). */
     private long usedThisTick;
-    /** The GM's own count of ticks: the server's, and those an empty 26.x server passes over while it pauses itself ({@link #passed}). */
+    /** The GM's own count of ticks: the server's, and those an empty 26.x server passes over once it paused itself ({@link #passed}). */
     private volatile int count;
     /** When the next server tick was due as the GM last worked at a tick's end: another time means that a tick passed without one. */
     private long nextTickAt;
@@ -211,8 +212,8 @@ public final class Ticks {
     // ---- world calls ----
 
     /**
-     * A world call from another thread: it runs between ticks while this tick's budget lasts or the server is idle, else at tick end. When
-     * {@code stopped} (the server stopping meanwhile: the drain at stop may have missed it), it runs at once and fails fast.
+     * A world call from another thread: it runs between ticks while this tick's budget lasts or the server is idle, else
+     * at tick end. When {@code stopped} (the server stopping meanwhile: the drain at stop may have missed it), it runs at once and fails fast.
      */
     public void queue(Runnable call, java.util.function.BooleanSupplier stopped) {
         worldCalls.add(call);

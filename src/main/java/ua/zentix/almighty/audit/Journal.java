@@ -355,7 +355,10 @@ public final class Journal {
         private int callTick = Integer.MIN_VALUE;
         private long callTickNanos, callTickMax, callMax;
 
-        /** A joined call's world work took {@code nanos} on the server thread in {@code tick} ({@code shared}: of the tick's own time, not idle time). Server thread. */
+        /**
+         * A joined call's world work took {@code nanos} on the server thread in {@code tick} ({@code shared}: of the tick's
+         * own time, not of idle time). Server thread.
+         */
         public void onServer(int tick, long nanos, boolean shared) {
             callMax = Math.max(callMax, nanos);
             if (!shared) return;

@@ -106,8 +106,9 @@ All nodes: [Permission nodes](../reference/permission-nodes.md).
 ## Limits
 
 - At most `max_files` (2000) files, the server's and this world's together.
-- A file holds at most 1,000,000 bytes: as many Latin letters, half as many Cyrillic ones. The game master and its rules
-  add to a log or a list at its end, and no copy of the whole is kept for each line; when the file is full, the addition is refused and says so.
+- A file holds at most 1,000,000 bytes: as many Latin letters, half as many Cyrillic ones. The game master and its
+  rules add to a log or a list at its end, and no copy of the whole is kept for each line; when the file is full, the
+  addition is refused and says so.
 - 50 earlier versions kept per file.
 - A path: lowercase, at most 8 folders deep and 200 characters, each part at most 64 characters, and a file name
   needs an extension.

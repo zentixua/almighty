@@ -1030,9 +1030,9 @@ public final class GmDecideGameTests {
         String zone = "[zones.spawn]\ndim = \"" + dim + "\"\nfrom = [" + (in.getX() - 2) + ", " + (in.getY() - 2) + ", " + (in.getZ() - 2)
                 + "]\nto = [" + (in.getX() + 2) + ", " + (in.getY() + 2) + ", " + (in.getZ() + 2) + "]\ndeny = ";
         // A bot placing TNT is decided as world.explosive at the placement event, as a setblock of it (G65).
-        check(ua.zentix.almighty.bot.Bots.explosivePlacement(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.TNT),
+        check(ua.zentix.almighty.bot.BotActs.explosivePlacement(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.TNT),
                 net.minecraft.world.level.block.Blocks.AIR.defaultBlockState()), "TNT in a bot's hand is an explosive placement");
-        check(!ua.zentix.almighty.bot.Bots.explosivePlacement(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE),
+        check(!ua.zentix.almighty.bot.BotActs.explosivePlacement(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE),
                 net.minecraft.world.level.block.Blocks.STONE.defaultBlockState()), "stone is not");
         try {
             byEffect(h, gm, "creative-friends", UUID.randomUUID(), zone + "[\"world.explosive\"]\n");

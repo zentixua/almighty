@@ -246,14 +246,26 @@ public final class Profiles {
         return out;
     }
 
-    /** The owner's copies in {@code config/almighty/profiles/} win over data. */
-    public static Map<String, Profile> withOwnerCopies(Map<String, Profile> data, Path dir, List<String> errors) {
+    /**
+     * The owner's copies in {@code config/almighty/profiles/} win over data: one that is broken or cannot be read takes its
+     * profile away, since the template under it may give more than the owner's copy did. {@code unread}: told when a file
+     * could not be read, which may pass without the file changing.
+     */
+    static Map<String, Profile> withOwnerCopies(Map<String, Profile> data, Path dir, List<String> errors, Runnable unread) {
         Map<String, Profile> out = new TreeMap<>(data);
-        for (var f : DataFiles.owners(dir, EXT, (file, e) -> errors.add(file.source() + ": " + e.getMessage()))) {
+        var files = DataFiles.owners(dir, EXT, (file, e) -> {
+            errors.add(file.source() + ": " + e);
+            // The folder itself (no name): any of them may have a copy there.
+            if (file.name().isEmpty()) out.clear();
+            else out.remove(file.name());
+            unread.run();
+        });
+        for (var f : files) {
             try {
                 out.put(f.name(), parse(f.name(), "config", f.text()));
             } catch (Invalid e) {
                 errors.add("config/almighty/profiles/" + f.name() + EXT + ": " + e.getMessage());
+                out.remove(f.name());
             }
         }
         return out;
@@ -277,9 +289,11 @@ public final class Profiles {
         private final Path serverToml;
         private final Path worldToml;
         private Object seen;
+        private Map<String, Profile> data = Map.of();
+        private List<String> dataErrors = List.of();
         private DataFiles.Watch watch = new DataFiles.Watch(EXT);
-        /** What is wrong with the profiles as last read. */
-        private List<String> broken = List.of();
+        /** What is wrong with the owner's copies as last read. */
+        private List<String> ownerErrors = List.of();
         private long readAt = Long.MIN_VALUE;
         private volatile Map<String, Profile> all = Map.of();
         private volatile Profile active = LOCKED;
@@ -349,16 +363,22 @@ public final class Profiles {
             if (resources == seen && readAt != Long.MIN_VALUE && now >= readAt && now - readAt < REREAD_MS) return;
             // A clock that went back: the watch would wait until it is where it was.
             if (now < readAt) watch = new DataFiles.Watch(EXT);
-            seen = resources;
+            if (resources != seen) {
+                List<String> bad = new ArrayList<>();
+                data = fromData(resources, bad);
+                dataErrors = bad;
+                seen = resources;
+            }
             readAt = now;
             // Parsed only when a file changed: a new object of the active profile makes the whole rights table anew.
             watch.ifChanged(resources, ownerDir, now, () -> {
                 List<String> bad = new ArrayList<>();
-                all = Map.copyOf(withOwnerCopies(fromData(resources, bad), ownerDir, bad));
-                broken = bad;
+                all = Map.copyOf(withOwnerCopies(data, ownerDir, bad, () -> watch = new DataFiles.Watch(EXT)));
+                ownerErrors = bad;
                 return all;
             });
-            List<String> errs = new ArrayList<>(broken);
+            List<String> errs = new ArrayList<>(dataErrors);
+            errs.addAll(ownerErrors);
             String name;
             try {
                 name = read().profile();

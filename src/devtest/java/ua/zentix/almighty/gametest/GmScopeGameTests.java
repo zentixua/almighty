@@ -29,6 +29,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.loadNow;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
  * The ownership tree (gm-sessions C2, the scope tool's description): a stop removes the subtree's rule, job, bot and
@@ -45,10 +48,6 @@ public final class GmScopeGameTests {
     private static final Agents AGENTS = Agents.of(Map.of("scope-a", "a".repeat(32), "scope-f", "f".repeat(32), "scope-p", "p".repeat(32),
             "scope-u", "u".repeat(32), "scope-i", "i".repeat(32), "gm", "g".repeat(32)));
 
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
     private static CompletableFuture<JsonElement> as(GmServer gm, Caller c, String method, String json, Object... args) {
         try {
             return gm.dispatch().invoke(c, method, params(json, args));
@@ -64,15 +63,6 @@ public final class GmScopeGameTests {
     private static String at(GameTestHelper h, int x, int y, int z) {
         BlockPos p = h.absolutePos(new BlockPos(x, y, z));
         return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
-    }
-
-    private static void loadNow(GameTestHelper h, int x1, int z1, int x2, int z2) {
-        BlockPos a = h.absolutePos(new BlockPos(x1, 0, z1)), b = h.absolutePos(new BlockPos(x2, 0, z2));
-        for (int cx = (Math.min(a.getX(), b.getX()) >> 4) - 1; cx <= (Math.max(a.getX(), b.getX()) >> 4) + 1; cx++) {
-            for (int cz = (Math.min(a.getZ(), b.getZ()) >> 4) - 1; cz <= (Math.max(a.getZ(), b.getZ()) >> 4) + 1; cz++) {
-                h.getLevel().getChunk(cx, cz);
-            }
-        }
     }
 
     /** The newest build job of {@code agent}. */
@@ -545,19 +535,6 @@ public final class GmScopeGameTests {
             h.getLevel().getServer().getPlayerList().remove(bob);
         }
         h.succeed();
-    }
-
-    /** A /gm line's ticket, as the agent reads it from player/<p>. */
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
-        }
-        throw new GameTestAssertException("no /gm event");
     }
 
     /**

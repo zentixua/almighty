@@ -29,6 +29,8 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.xyz;
 
 /**
  * Rights by effect (feedback F5): a request within the player's rights runs at
@@ -42,10 +44,6 @@ public final class GmDecideGameTests {
     private GmDecideGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     /** The world on {@code profile} (world.toml), with friends, verified players and one owner. */
     static void byEffect(GameTestHelper h, GmServer gm, String profile, UUID owner) throws Exception {
@@ -111,10 +109,6 @@ public final class GmDecideGameTests {
     static boolean allOk(JsonElement result) {
         for (JsonElement r : result.getAsJsonArray()) if (!r.getAsJsonObject().get("ok").getAsBoolean()) return false;
         return true;
-    }
-
-    private static String xyz(BlockPos p) {
-        return p.getX() + " " + p.getY() + " " + p.getZ();
     }
 
     private static void remove(GameTestHelper h, ServerPlayer... players) {

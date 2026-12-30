@@ -3,7 +3,6 @@ package ua.zentix.almighty.gametest;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.common.ServerboundResourcePackPacket;
 import net.minecraft.server.level.ServerPlayer;
@@ -25,6 +24,9 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.newest;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
  * Resource packs (E6.6): the state "active for whom" is a document, pushed to the players it names, popped by an undo of
@@ -41,16 +43,8 @@ public final class GmPacksGameTests {
     private static final String FILES = "{\"pack.mcmeta\":\"{\\\"pack\\\":{\\\"pack_format\\\":34,\\\"description\\\":\\\"%s\\\"}}\","
             + "\"assets/minecraft/lang/en_us.json\":\"{}\"}";
 
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
     private static String last(List<String> l) {
         return l.isEmpty() ? "" : l.get(l.size() - 1);
-    }
-
-    private static long newest(GmServer gm) {
-        return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
     }
 
     /** A pack for one player: pushed to them alone; its call's undo pops it; on join it goes again; remove pops it. */
@@ -154,18 +148,6 @@ public final class GmPacksGameTests {
             h.getLevel().getServer().getPlayerList().remove(bob);
         }
         h.succeed();
-    }
-
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
-        }
-        throw new GameTestAssertException("no /gm event for " + Mc.name(p.getGameProfile()));
     }
 
     /** The call's refusal, thrown at once (the gate) or by the method (a failed future); null when it ran. */

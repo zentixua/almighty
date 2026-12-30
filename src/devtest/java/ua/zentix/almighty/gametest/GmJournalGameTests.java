@@ -24,6 +24,9 @@ import java.util.Map;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.within;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.newest;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
  * The change journal (plan step 8): block writes of any GM call — a command, a script — are recorded on disk as
@@ -35,27 +38,6 @@ public final class GmJournalGameTests {
     private GmJournalGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
-    /** The newest change: each test runs in its own batch, so no other test's change is newer. */
-    private static long newest(GmServer gm) {
-        return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
-    }
-
-    private static String ticket(GameTestHelper h, GmServer gm, net.minecraft.server.level.ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (var e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(ua.zentix.almighty.platform.Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
-        }
-        throw new GameTestAssertException("no /gm event");
-    }
 
     /** Two players' requests each set a block (owners, so they apply at once); returns {ticket a, ticket b}. */
     private static String[] twoRequests(GameTestHelper h, GmServer gm, net.minecraft.server.level.ServerPlayer a,

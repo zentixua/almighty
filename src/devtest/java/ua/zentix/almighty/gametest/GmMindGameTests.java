@@ -26,6 +26,7 @@ import java.util.concurrent.CompletionException;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * Minds on a real server (gm-sessions WP3; the mind tool's description, C1, C4, C5): a mind's token acts with its
@@ -41,10 +42,6 @@ public final class GmMindGameTests {
 
     private static final Agents AGENTS = Agents.of(Map.of("gm", "g".repeat(32), "mind-a", "m".repeat(32)));
     private static final Caller GM = new Caller(AGENTS.get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static CompletableFuture<JsonElement> as(GmServer gm, Caller c, String method, String json, Object... args) {
         try {

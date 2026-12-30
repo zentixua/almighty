@@ -5,7 +5,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.commands.Commands;
 import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -27,6 +26,7 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * C3 streams and C6 say on a live server: deliveries to different audiences in one tick, a line kept for an offline
@@ -41,10 +41,6 @@ public final class GmStreamsGameTests {
     private static final Agents AGENTS = Agents.of(Map.of("gm", "g".repeat(32), "spy", "s".repeat(32)));
     private static final Caller GM = new Caller(AGENTS.get("gm"), "test");
     private static final Caller SPY = new Caller(AGENTS.get("spy"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static boolean heard(List<Component> lines, String text) {
         for (Component c : lines) if (c.getString().contains(text)) return true;

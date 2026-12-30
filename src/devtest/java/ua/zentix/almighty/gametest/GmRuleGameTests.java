@@ -986,4 +986,36 @@ public final class GmRuleGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * #774: a rule that stops an act tells its player so; one that ran a command of its own in its place (an item's rule)
+     * says that instead, and one whose command or script failed is a stop like any other.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_instead")
+    public static void aRuleThatActsInsteadSaysSo(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        java.util.List<String> heard = new java.util.ArrayList<>();
+        ServerPlayer p = player(h, "rule-wand", UUID.randomUUID(), c -> heard.add(GmConfirmGameTests.fallbacks(c)));
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3)), mark = at.above(2);
+        String[] names = {"stop-only", "stop-wand", "stop-broken", "stop-missed"};
+        String[] then = {"\"cancel\"", String.format(Locale.ROOT, "\"cancel\", {\"command\": \"setblock %d %d %d minecraft:ice\"}", mark.getX(), mark.getY(), mark.getZ()),
+                "\"cancel\", {\"script\": \"throw new IllegalStateException('broken')\"}", "\"cancel\", {\"command\": \"kill @e[type=minecraft:wither,distance=..1]\"}"};
+        try {
+            for (int i = 0; i < names.length; i++) {
+                heard.clear();
+                try {
+                    gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\": \"" + Gt.BREAK_EVENT + "\", \"name\": \"" + names[i] + "\", \"then\": [" + then[i] + "]}")).join();
+                    check(!breaks(h, at, p), "stopped by " + names[i]);
+                } finally {
+                    gm.dispatch().invoke(Caller.INTERNAL, "rule.remove", params("{\"name\": \"" + names[i] + "\"}")).join();
+                }
+                String start = i == 1 ? "Instead of that, the rule " + names[i] + " ran" : "A rule stopped that: " + names[i];
+                check(heard.size() == 1 && heard.getFirst().startsWith(start), names[i] + " says what it did: " + heard);
+            }
+            check(h.getLevel().getBlockState(mark).is(Blocks.ICE), "the wand's own command ran");
+        } finally {
+            h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
 }

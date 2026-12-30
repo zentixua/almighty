@@ -50,9 +50,12 @@ public final class RuleActions implements Guard {
         return canceledTold.containsKey(player + "\u0000" + rule);
     }
 
-    /** G22 (principle 7): the player a rule stopped hears which rule and whose, at most once a minute per rule. */
+    /**
+     * G22 (principle 7): the player a rule stopped hears which rule and whose, at most once a minute per rule; when the
+     * rule did something else in place of their act, that it did ({@code instead}).
+     */
     @Override
-    public void canceled(Declarative.Creator c, Object event, String rule) {
+    public void canceled(Declarative.Creator c, Object event, String rule, boolean instead) {
         if (!ua.zentix.almighty.platform.Platform.present()) return;
         var who = ua.zentix.almighty.platform.Platform.get().events().player(event);
         if (!(who instanceof net.minecraft.server.level.ServerPlayer p) || gm.bots().of(p) != null) return;
@@ -62,7 +65,7 @@ public final class RuleActions implements Guard {
         if (last != null && now - last < 60_000) return;
         canceledTold.put(key, now);
         if (canceledTold.size() > 4096) canceledTold.entrySet().removeIf(e -> now - e.getValue() >= 60_000);
-        p.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get("almighty.rule.canceled",
+        p.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get(instead ? "almighty.rule.instead" : "almighty.rule.canceled",
                 ua.zentix.almighty.feed.GmMessages.language(p), rule, c.describe()));
     }
 
@@ -300,7 +303,7 @@ public final class RuleActions implements Guard {
     }
 
     @Override
-    public void command(Declarative.Creator c, Object e, JsonObject fields, String command, String rule) throws RpcException {
+    public boolean command(Declarative.Creator c, Object e, JsonObject fields, String command, String rule) throws RpcException {
         Object[] at = place(e);
         if (at == null && e != null) {
             // A player event's commands run where the player stands (checked there); only a cancel ignores it.
@@ -336,18 +339,13 @@ public final class RuleActions implements Guard {
             gm.effectDecisions().liveCaps(c.player(), c.agent(), d.effects(), source);
             gm.gate().charge(c.agent(), c.player(), d.takes(), d.explosions(), d.size());
             final ua.zentix.almighty.act.CommandRunner.As decided = d.as();
-            Journal.with(gm.ruleChange(c, rule), () -> {
-                ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), decided);
-                return null;
-            });
-            return;
+            return Journal.with(gm.ruleChange(c, rule), () -> ua.zentix.almighty.policy.Decisions.ranAny(
+                    ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), decided)));
         }
         // Stability M9: the rule's block writes are journaled like a call's, so `changes` lists them and
         // `undo {change}` reverts them. A change collects one rule's writes for up to a minute (a rule may
         // fire every tick; one change per fire would push agents' own changes out of the index).
-        Journal.with(gm.ruleChange(c, rule), () -> {
-            ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), as);
-            return null;
-        });
+        return Journal.with(gm.ruleChange(c, rule), () -> ua.zentix.almighty.policy.Decisions.ranAny(
+                ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), as)));
     }
 }

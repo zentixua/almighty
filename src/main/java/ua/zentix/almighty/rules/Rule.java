@@ -298,6 +298,7 @@ final class Rule {
         Declarative.Creator c = spec.creator();
         Guard guard = rules.guard;
         Declarative.Action current = null;
+        boolean canceled = false, instead = false;
         try {
             for (Declarative.Action a : spec.decl().then()) {
                 current = a;
@@ -307,10 +308,10 @@ final class Rule {
                         String why = guard.cancel(c, event);
                         if (why != null) throw new IllegalStateException("not canceled: " + why);
                         rules.bus.cancel(event);
-                        guard.canceled(c, event, label());
+                        canceled = true;
                     }
                     case "say" -> guard.say(c, label(), filled(a.deliveries(), fields), fields);
-                    case "command" -> guard.command(c, event, fields, Declarative.fill(a.text(), fields, true), label());
+                    case "command" -> instead |= guard.command(c, event, fields, Declarative.fill(a.text(), fields, true), label());
                     case "deliver" -> {
                         String mind = Declarative.fill(a.target(), fields, true).substring(5).toLowerCase(Locale.ROOT);
                         if (line != null) mind = guard.taker(mind, line.person(), line.name());
@@ -330,6 +331,7 @@ final class Rule {
                         if (ran != null) ran.scripted();
                         // A failed run is the rule's error (its line, a timeout); the actions after it do not run.
                         if (!script(a.script(), event != null ? event : fields, tick)) return false;
+                        instead = true;
                     }
                     default -> throw new IllegalStateException("unknown action " + a.kind());
                 }
@@ -354,6 +356,9 @@ final class Rule {
         } catch (Declarative.Unsafe | RuntimeException e) {
             failure = e.getMessage();
             error(e.getMessage(), 0, false, tick);
+        } finally {
+            // Told once its actions ended: whether something came in place of what it stopped.
+            if (canceled) guard.canceled(c, event, label(), instead);
         }
         return false;
     }

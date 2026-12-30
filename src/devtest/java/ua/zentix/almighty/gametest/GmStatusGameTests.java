@@ -532,4 +532,74 @@ public final class GmStatusGameTests {
         check(concise < 2_000 && concise * 2 < detail, "status concise " + concise + " characters, detail " + detail);
         h.succeed();
     }
+
+    /**
+     * #774: a request that only looked gives no receipt, whatever looked: a command that reads, a script that reads through
+     * its tools or in {@code gm.sync}. One that changed what
+     * the journal does not record does: a script of which another command failed, a boss bar.
+     */
+    @GameTest(template = "floor", batch = "gm_status_look", timeoutTicks = 1200)
+    public static void aRequestThatOnlyLookedGivesNoReceipt(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        UUID id = UUID.randomUUID();
+        List<String> heard = new java.util.ArrayList<>();
+        ServerPlayer alex = player(h, "status-look", id, c -> heard.add(GmConfirmGameTests.fallbacks(c)));
+        Policy before = gm.policies().current();
+        Runnable cleanup = () -> {
+            gm.policies().set(before);
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "scoreboard objectives remove gm_look");
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "bossbar remove almighty:gm_look");
+            server.getPlayerList().remove(alex);
+        };
+        List<java.util.concurrent.CompletableFuture<JsonElement>> calls = new java.util.ArrayList<>();
+        List<String> tickets = new java.util.ArrayList<>();
+        String[][] all = {
+                {"command", "{\"commands\": [\"data get entity @s Pos\"]}"},
+                {"script", "{\"code\": \"gm.command('data get entity @s Pos')\"}"},
+                {"script", "{\"code\": \"gm.sync { it.overworld().players().size() }\"}"},
+                {"script", "{\"code\": \"gm.command('scoreboard objectives add gm_look dummy', 'kill @e[type=minecraft:wither,distance=..1]')\", \"summary\": \"start the score\"}"},
+                {"command", "{\"commands\": [\"bossbar set almighty:gm_look value 3\"], \"summary\": \"move the bar\"}"}};
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + id + "\"]\n[agents.gm]\nceiling = \"owner\"\n"));
+            ua.zentix.almighty.policy.Nodes.refresh(server);
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "bossbar add almighty:gm_look \"Look\"");
+            for (String[] one : all) {
+                String t = gm.tickets().mint(ua.zentix.almighty.policy.Tickets.newId(), id, "status-look", "gm", 0, true).id();
+                JsonObject p = com.google.gson.JsonParser.parseString(one[1]).getAsJsonObject();
+                p.addProperty("for", t);
+                tickets.add(t);
+                calls.add(gm.dispatch().invoke(GM, one[0], p));
+            }
+            heard.clear();
+        } catch (Exception | AssertionError e) {
+            cleanup.run();
+            throw e;
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(calls.stream().allMatch(java.util.concurrent.CompletableFuture::isDone), "the calls end"))
+                .thenExecuteAfter(2, () -> {
+                    try {
+                        for (var c : calls) {
+                            JsonElement r = c.join();
+                            check(!ua.zentix.almighty.policy.Decisions.failed(r), "each ran: " + r);
+                        }
+                        check(tickets.stream().allMatch(gm.receipts()::waiting), "each waits to be told or dropped");
+                        tickets.forEach(gm.receipts()::replied);
+                    } catch (RuntimeException | AssertionError e) {
+                        cleanup.run();
+                        throw e;
+                    }
+                })
+                .thenExecuteAfter(40, () -> {
+                    try {
+                        check(tickets.stream().noneMatch(gm.receipts()::waiting), "all are settled");
+                        List<String> done = heard.stream().filter(l -> l.contains("Done for you")).toList();
+                        check(done.size() == 2 && done.stream().anyMatch(l -> l.contains("start the score")) && done.stream().anyMatch(l -> l.contains("move the bar")), "only what did something is told: " + done);
+                    } finally {
+                        cleanup.run();
+                    }
+                })
+                .thenSucceed();
+    }
 }

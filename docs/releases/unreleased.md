@@ -75,6 +75,13 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   budget, by naming its scope: that needs `almighty.undo.any`, as removing one job, rule or bot does. Whoever a game
   was opened for still ends all of it, and so does the agent that opened it ([Who may use
   it](../features/games.md#who-may-use-it)).
+- A click on any button of the game master's is answered in chat, with the button's own words; an undo also says what
+  it had to leave. A question that only made it look something up no longer ends with "Done for you", also when it looked
+  with a command or a script ([Receipts](../features/chat.md#receipts)).
+- An item's rule that does something in place of the usual action no longer reads like a refusal: "Instead of that, the
+  rule \<rule> ran" ([Rules](../features/scripts-and-rules.md#rules)).
+- With several game masters, a private line names the one that speaks, also when it was kept for a player who was away.
+- When the game master is held by a limit for more than a minute, the player hears it in chat; it used to take two.
 - **A script can be a file.** The game master writes a script once and runs it by its path (`script {path, version,
   args}`) with other values each time, instead of sending the whole text again. A file somebody changed since that version
   does not run. The audit names the file and its version.

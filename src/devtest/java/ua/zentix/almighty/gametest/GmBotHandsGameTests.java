@@ -202,7 +202,7 @@ public final class GmBotHandsGameTests {
      * from aside, in both modes; points inside the face, on its edges and corners, and the block's whole numbers. A click
      * that can land lands, and one that cannot (out of reach, facing away, covered) says why.
      */
-    @GameTest(template = "floor", batch = "gm_bot_aim", timeoutTicks = 600, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_aim", timeoutTicks = 600, skyAccess = true)
     public static void clicksLandWhereTheyAreAimed(GameTestHelper h) {
         BlockPos rel = new BlockPos(20, 9, 20), abs = h.absolutePos(rel);
         List<Stand> stands = new ArrayList<>();
@@ -297,7 +297,7 @@ public final class GmBotHandsGameTests {
      * Moving: a bot sprinting on foot and one flying past a wall click a point of it every tick, and hit while the point
      * is within reach; past reach the click says so. On the wall the points lie where blocks meet, too.
      */
-    @GameTest(template = "floor", batch = "gm_bot_aim_moving", timeoutTicks = 600, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_aim_moving", timeoutTicks = 600, skyAccess = true)
     public static void aMovingBotsClicksLand(GameTestHelper h) {
         for (int x = 14; x <= 40; x++) for (int y = GROUND; y < GROUND + 4; y++) h.setBlock(new BlockPos(x, y, 23), Blocks.STONE);
         Bot bot = spawn(h, "GmTestRun", 12.5, 20.5, "survival");
@@ -358,7 +358,7 @@ public final class GmBotHandsGameTests {
      * has just placed. From the farthest to the nearest all are placed; from the nearest, blocks just placed hide the
      * points behind them: those clicks are not made and say what is in the way. Never a block anywhere else.
      */
-    @GameTest(template = "floor", batch = "gm_bot_aim_build", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_aim_build", timeoutTicks = 200, skyAccess = true)
     public static void clicksOfOneTickBuildOnEachOther(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestStack", 14.5, 14.5, "creative");
         List<BlockPos> cells = new ArrayList<>();
@@ -411,7 +411,7 @@ public final class GmBotHandsGameTests {
      * What callers mean by a cell: a point naming an empty cell (its whole numbers, or its middle) is clicked only when
      * the block a use there would place lands in that very cell; else the click is not made and says why.
      */
-    @GameTest(template = "floor", batch = "gm_bot_aim_cells", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_aim_cells", timeoutTicks = 200, skyAccess = true)
     public static void anEmptyCellIsNeverClickedElsewhere(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestCells", 14.5, 14.5, "creative");
         Map<String, List<BlockPos>> cells = new TreeMap<>();
@@ -474,7 +474,7 @@ public final class GmBotHandsGameTests {
      * #690: in creative a bot takes an item by name into its hotbar and picks the block or mob in front of it; asking again
      * for what it holds only selects it; more than one slot holds, and text after the item, are refused.
      */
-    @GameTest(template = "floor", batch = "gm_bot_pick_creative", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_pick_creative", timeoutTicks = 200, skyAccess = true)
     public static void aCreativeBotPicks(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestPick", 10.5, 10.5, "creative");
         BlockPos wall = new BlockPos(12, GROUND + 1, 10);
@@ -509,7 +509,7 @@ public final class GmBotHandsGameTests {
      * Beside a shape and beside a mob's own box: the middle of a door's cell clicks the door, a mob and an ender dragon
      * (hit only by its parts) are hit by name, and a bucket takes the very water cell named, not the one the ray enters first.
      */
-    @GameTest(template = "floor", batch = "gm_bot_aim_things", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_aim_things", timeoutTicks = 200, skyAccess = true)
     public static void clicksReachDoorsMobsAndWater(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestThings", 10.5, 10.5, "creative");
         BlockPos door = new BlockPos(12, GROUND, 10);
@@ -554,7 +554,7 @@ public final class GmBotHandsGameTests {
      * #690: outside creative the pick key only brings what the bot already carries (from the hotbar or the rest of its
      * inventory) and never makes an item; the creative inventory is refused.
      */
-    @GameTest(template = "floor", batch = "gm_bot_pick_survival", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_pick_survival", timeoutTicks = 200, skyAccess = true)
     public static void aSurvivalBotPicksOnlyWhatItCarries(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestPickS", 10.5, 10.5, "survival");
         BlockPos wall = new BlockPos(12, GROUND + 1, 10);
@@ -589,7 +589,7 @@ public final class GmBotHandsGameTests {
      * hand its bot it may also pick, and one {@code give} is refused (never-given, a spawn egg, components beyond survival,
      * past the hour's quota) is refused to the pick too, by name and off a block, with no item left behind.
      */
-    @GameTest(template = "floor", batch = "gm_bot_pick_rights", timeoutTicks = 600, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_pick_rights", timeoutTicks = 600, skyAccess = true)
     public static void aPickIsDecidedAsTheGiveOfTheItem(GameTestHelper h) throws Exception {
         ua.zentix.almighty.GmServer gm = gm(h);
         ua.zentix.almighty.policy.Policy before = gm.policies().current();

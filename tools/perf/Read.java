@@ -4,9 +4,13 @@ import jdk.jfr.consumer.RecordedThread;
 import jdk.jfr.consumer.RecordingFile;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -56,32 +60,28 @@ public class Read {
 
     public static void main(String[] args) throws Exception {
         Sum cpu = new Sum(), othersCpu = new Sum(), alloc = new Sum(), othersAlloc = new Sum();
-        Map<Long, long[]> allocated = new HashMap<>();   // by thread: the least and the most seen of its running total
-        long serverId = -1;
+        List<RecordedEvent> allocations = new ArrayList<>();
         double gcMs = 0;
         try (RecordingFile in = new RecordingFile(Path.of(args[0]))) {
             while (in.hasMoreEvents()) {
                 RecordedEvent e = in.readEvent();
                 switch (e.getEventType().getName()) {
                     case "jdk.ExecutionSample" -> (server(e.getThread("sampledThread")) ? cpu : othersCpu).add(e, 1);
-                    case "jdk.ObjectAllocationSample" -> (server(e.getThread()) ? alloc : othersAlloc).add(e, e.getLong("weight"));
-                    case "jdk.ThreadAllocationStatistics" -> {
-                        RecordedThread t = e.getThread("thread");
-                        if (t == null) break;
-                        if (server(t)) serverId = t.getId();
-                        long now = e.getLong("allocated");
-                        long[] seen = allocated.computeIfAbsent(t.getId(), k -> new long[]{now, now});
-                        seen[0] = Math.min(seen[0], now);
-                        seen[1] = Math.max(seen[1], now);
-                    }
+                    case "jdk.ObjectAllocationSample" -> allocations.add(e);
                     case "jdk.GarbageCollection" -> gcMs += e.getDuration("sumOfPauses").toNanos() / 1e6;
                     default -> { }
                 }
             }
         }
-        long[] server = allocated.getOrDefault(serverId, new long[2]);
+        // A sample weighs what its thread allocated since the one before; the first one all since the thread started.
+        allocations.sort(Comparator.comparing(RecordedEvent::getStartTime));
+        Set<Long> seen = new HashSet<>();
+        for (RecordedEvent e : allocations) {
+            RecordedThread t = e.getThread();
+            if (t != null && !seen.add(t.getId())) (server(t) ? alloc : othersAlloc).add(e, e.getLong("weight"));
+        }
         System.out.println("{\"cpu\":" + cpu.json() + ",\"others_cpu\":" + othersCpu.json() + ",\"alloc\":" + alloc.json()
-                + ",\"others_alloc\":" + othersAlloc.json() + ",\"server_allocated\":" + (server[1] - server[0]) + ",\"gc_ms\":" + gcMs + "}");
+                + ",\"others_alloc\":" + othersAlloc.json() + ",\"gc_ms\":" + gcMs + "}");
     }
 
     private static boolean server(RecordedThread t) {

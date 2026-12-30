@@ -3,7 +3,5 @@
 <configuration version="2.0" label="Almighty perf" provider="almighty">
   <event name="jdk.ExecutionSample"><setting name="enabled">true</setting><setting name="period">1 ms</setting></event>
   <event name="jdk.ObjectAllocationSample"><setting name="enabled">true</setting><setting name="throttle">3000/s</setting><setting name="stackTrace">true</setting></event>
-  <event name="jdk.ThreadAllocationStatistics"><setting name="enabled">true</setting><setting name="period">everyChunk</setting></event>
   <event name="jdk.GarbageCollection"><setting name="enabled">true</setting></event>
-  <event name="jdk.JavaMonitorEnter"><setting name="enabled">true</setting><setting name="threshold">5 ms</setting><setting name="stackTrace">true</setting></event>
 </configuration>

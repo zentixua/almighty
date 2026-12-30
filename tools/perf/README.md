@@ -33,8 +33,12 @@ Python 3.11+, Node 22, and a JDK 21 as `java` or in `LIVE_JAVA`. `--install-from
   run directory for a closer look (`jfr view hot-methods`, JDK Mission Control).
 - A moment belongs to the **innermost** Almighty method on the stack, with everything vanilla, Groovy or the JDK does
   for it. So `bot` holds the vanilla player tick a bot runs, and a package that only passes a call on holds nothing.
-- Shares of the samples are scaled by the tick time the server measured itself and by the bytes the JVM counted for its
-  thread. Almighty's share is on top of the tick where its work runs between ticks.
+- Shares of the samples are scaled by the tick time the server measured itself. Work done between ticks (a big build)
+  comes on top of the tick, so Almighty's part can be larger than the tick.
+- **How far two runs of one build are apart** (30.12.2026, a cloud machine with 4 cores): Almighty's time 3 % in `game` and
+  `bots`, 10 to 15 % in `calls`, `build` and between the ticks as a whole; a package below 0.02 ms is noise, and so
+  are all of `idle` and `walk` (0.03 ms in all). A call's p50 is within about 20 %, its p95 is not to be compared. Run both builds on one
+  machine, one after the other, with the same scenes.
 - "Other threads" are the bridge, scripts and writers: they cost a core, not the tick.
 - The pace of every scene is fixed, so a faster build shows a smaller number, not more work done.
 - `/mcp` calls are timed at the agent's end; characters are the text the model reads (about four to a token).

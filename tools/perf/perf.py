@@ -120,7 +120,8 @@ class Rig:
         self.bots.quit(online)
         self.common.close_minds(self.rpc)
         for r in self.listed("rules"):
-            self.rpc.call("rule.remove", {"name": r["name"]})
+            if r["name"].startswith("perf-"):      # never the server's own, which bring people's lines to their minds
+                self.rpc.call("rule.remove", {"name": r["name"]})
         for j in self.listed("jobs"):
             if j.get("state") in ("queued", "running"):
                 self.rpc.call("cancel", {"id": j["id"]})
@@ -132,9 +133,9 @@ class Rig:
 
 
 def summary(read, ticks, mspt, wall, times):
-    """Shares of the samples, scaled by the tick time the server measured and the bytes the JVM counted."""
+    """Shares of the samples, scaled by the tick time the server measured, and the bytes allocated, both per tick."""
     per_sample = mspt / read["cpu"]["ticking"] if read["cpu"]["ticking"] else 0
-    per_byte = read["server_allocated"] / read["alloc"]["all"] / ticks / 1024 if read["alloc"]["all"] else 0
+    per_byte = 1 / ticks / 1024
 
     def scale(d, by):
         return {k: v * by for k, v in d.items()}
@@ -142,10 +143,10 @@ def summary(read, ticks, mspt, wall, times):
     for label, ms, size in times:
         calls.setdefault(label, []).append((ms, size))
     return {
-        "ticks": ticks, "tps": ticks / wall, "mspt": mspt, "ms_per_sample": per_sample * ticks, "server_kb": read["server_allocated"] / ticks / 1024,
+        "ticks": ticks, "tps": ticks / wall, "mspt": mspt, "ms_per_sample": per_sample * ticks, "server_kb": read["alloc"]["all"] * per_byte,
         "ms": scale(read["cpu"]["packages"], per_sample), "kb": scale(read["alloc"]["packages"], per_byte),
         "others_ms": scale(read["others_cpu"]["packages"], per_sample),
-        "others_kb": scale(read["others_alloc"]["packages"], 1 / ticks / 1024),
+        "others_kb": scale(read["others_alloc"]["packages"], per_byte),
         "samples": sum(read["cpu"]["packages"].values()), "gc_ms": read["gc_ms"] / ticks,
         "hot_ms": scale(read["cpu"]["methods"], per_sample), "hot_kb": scale(read["alloc"]["methods"], per_byte),
         "calls": {k: {"n": len(v), "p50": statistics.median(m for m, _ in v), "p95": sorted(m for m, _ in v)[int(len(v) * .95)],
@@ -172,7 +173,10 @@ def minds(p):
             g.terminate()
             g.wait()
     import gate
-    s["gate"] = gate.headline(gate.analyze(run))
+    found = gate.analyze(run)
+    if gate.gate(found):
+        raise RuntimeError("the gate's run is void: " + "; ".join(gate.gate(found)))
+    s["gate"] = gate.headline(found)
     return s
 
 

@@ -121,6 +121,9 @@ public final class GmEffectsGameTests {
             var shape = ua.zentix.almighty.policy.CommandZones.shape(ua.zentix.almighty.platform.CommandTree.of(server), server.createCommandSourceStack(),
                     "item " + word + " block 1 2 3 container.0 with minecraft:stone", gm(h).effects().table());
             check(shape != null && java.util.Arrays.equals(shape.lo(), new int[] {1, 2, 3}), "item " + word + " block edits that block");
+            var held = ua.zentix.almighty.policy.CommandZones.shape(ua.zentix.almighty.platform.CommandTree.of(server), server.createCommandSourceStack(),
+                    "item " + word + " entity @a hotbar.0 with minecraft:stone", gm(h).effects().table());
+            check(held != null && held.lo() == null, "item " + word + " entity edits no block");
         }
         *///?}
         h.succeed();
@@ -132,6 +135,8 @@ public final class GmEffectsGameTests {
         List<String> path = new java.util.ArrayList<>(above);
         if (node instanceof com.mojang.brigadier.tree.LiteralCommandNode<CommandSourceStack> literal) path.add(literal.getLiteral());
         // A lambda's class is named after the class that wrote it.
+        // Sable (1.21.1's test server has it) puts its ships into the game's own /data: its way through it is not the game's.
+        if (path.contains("sub_level")) return;
         if (node.getRedirect() == null && node.getCommand() != null && node.getCommand().getClass().getName().startsWith("net.minecraft.")) {
             seen.add(String.join(".", path));
             if (table.lookup(path) == null) missing.add(String.join(".", path));

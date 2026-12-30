@@ -1142,16 +1142,17 @@ public final class Mc {
 
     /**
      * How many slots a parsed slot argument names: from 26.3 a range ({@code hotbar.*}) names several, and {@code item fill}
-     * puts its stack into each. {@code most} for a slot source, whose slots are known only when the command runs.
+     * puts its stack into each. 0 for a computed slot source (inline or a datapack's): it may name the slots of whoever runs the
+     * command instead of the target's, or of the containers in them without end. 1 for anything else.
      */
-    public static int slots(Object parsed, int most) {
+    public static int slots(Object parsed) {
         //? if >=26.4 {
         /*if (parsed instanceof net.minecraft.commands.arguments.SlotSourceArgument.SlotResult s) {
-            return s.originalSlotRange().map(net.minecraft.world.inventory.SlotRange::size).orElse(most);
+            return s.originalSlotRange().map(net.minecraft.world.inventory.SlotRange::size).orElse(0);
         }
         *///?} else if >=26.3 {
         /*if (parsed instanceof net.minecraft.commands.arguments.SlotSourceArgument.LiteralResult s) return s.slotRange().size();
-        if (parsed instanceof net.minecraft.commands.arguments.SlotSourceArgument.Result) return most;
+        if (parsed instanceof net.minecraft.commands.arguments.SlotSourceArgument.Result) return 0;
         *///?}
         return 1;
     }

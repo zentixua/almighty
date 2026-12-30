@@ -221,9 +221,11 @@ jobs:
           grep -E 'All [0-9]+ required tests passed' run/${{ matrix.node }}/gametest/logs/latest.log
 
       # GameTest runs another way (its own mods beside ours, no client), so it sees neither a development server that cannot
-      # start nor a client that cannot.
+      # start nor a client that cannot. The runner has Xvfb and GLX; the client's window from 26.3 on needs EGL too.
       - name: The development server and client start
-        run: scripts/check_dev_runs.sh ${{ matrix.node }}
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libegl1 libgl1-mesa-dri
+          scripts/check_dev_runs.sh ${{ matrix.node }}
 
       - uses: actions/upload-artifact@v6
         with:

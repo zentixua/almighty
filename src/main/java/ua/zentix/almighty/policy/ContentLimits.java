@@ -247,8 +247,6 @@ public final class ContentLimits {
         }
     }
 
-    /** Slots an {@code item fill} is charged for when only its run knows them: about a player's inventory and ender chest. */
-    private static final int MOST_SLOTS = 70;
     /** NBT keys of an entity's held, worn, carried or traded items: a data write there needs the owner (item duplication). */
     static final Set<String> ITEM_KEYS = Set.of("Item", "item", "Items", "Inventory", "EnderItems", "Offers", "HandItems", "ArmorItems",
             "equipment", "body_armor_item", "SaddleItem", "DecorItem", "FireworksItem", "Book", "RecordItem", "drop_chances");
@@ -407,6 +405,9 @@ public final class ContentLimits {
                     } catch (CommandSyntaxException e) {
                         refuse(UNCHECKED, raw + ": " + e.getMessage());
                     }
+                } else if (!at.inExecute() && Mc.slots(v) == 0) {
+                    // item's slots; a condition (execute if items) only reads them.
+                    refuse(UNCHECKED, raw + ": a slot source finds its slots only when it runs, another player's too: name a slot (hotbar.0) or a range (hotbar.*), or ask the owner");
                 } else if (v instanceof net.minecraft.network.chat.Component c) {
                     // tellraw, title, bossbar, team and scoreboard text: the parsed component, canonical (E2.10).
                     var json = json(server.registryAccess(), net.minecraft.network.chat.ComponentSerialization.CODEC, c);
@@ -492,7 +493,7 @@ public final class ContentLimits {
                 case "item" -> {
                     // From 26.3 the target is "target", a block's position too (one a fork), and fill repeats the stack in every slot.
                     if (lits.contains("with")) taken[0] += intArg(args, "count", 1) * targets(args, args.containsKey("target") ? "target" : "targets", w.sources())
-                            * (lits.contains("fill") ? Mc.slots(args.get("slots").getResult(), MOST_SLOTS) : 1);
+                            * (lits.contains("fill") ? Math.max(1, Mc.slots(args.get("slots").getResult())) : 1);
                 }
                 default -> {}
             }

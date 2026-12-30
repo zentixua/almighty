@@ -102,7 +102,8 @@ Below the owner, unless your own profile lifts a limit by name (see the end of t
   like), a spawn egg or an item with components (enchantments, attributes, bundles or shulker boxes
   with contents), `summon` never brings an entity in `#almighty:never_summon` (wither, ender dragon, command-block
   and spawner minecarts) nor NBT with such items, block-entity or spawner data; `data merge|modify block` and
-  `loot … loot|fish` need the owner;
+  `loot … loot|fish` need the owner, and so does `item` with a slot source in place of a slot or range
+  (`hotbar.0`, `hotbar.*`), since it can reach another player's slots;
 - the hourly quotas (`[quotas]`: `build_blocks`, `give_items`, `summons`) are charged whichever way the work is
   done: the `build` method, `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`, each counted
   once per entity an `execute as|at` runs it for. An item a creative bot picks or clones in a menu is checked and counted

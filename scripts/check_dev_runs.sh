@@ -53,5 +53,5 @@ screen=()
 # 26.4's window (SDL) asks for an sRGB framebuffer, which Xvfb offers through EGL only, not through GLX.
 [ -n "${DISPLAY:-}" ] || screen=(env SDL_VIDEO_FORCE_EGL=1 xvfb-run -a -s '-screen 0 854x480x24')
 start "$logs/client" "${screen[@]}" ./gradlew ":$node:runClient" -PquickPlay=127.0.0.1
-await 300 'joined the game' "$logs/server" "$!" "$logs/client" || fail "runClient did not join the server" "$logs/server" "$logs/client"
+await 300 'joined the game' "$logs/server" "$!" "$logs/client" || fail "runClient did not join the server ($server/server.properties needs online-mode=false and no whitelist)" "$logs/server" "$logs/client"
 echo "$node: the client starts and joins"

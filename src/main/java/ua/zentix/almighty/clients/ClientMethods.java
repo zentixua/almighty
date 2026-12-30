@@ -31,7 +31,7 @@ public final class ClientMethods {
         m.put("client", a -> client(gm, a));
         m.put("client.run", a -> {
             String player = a.string("player"), code = a.string("code");
-            if (code.length() > Program.MAX_CODE) throw RpcException.badRequest("code: at most " + Program.MAX_CODE / 1024 + " KB");
+            if (code.length() > Program.MAX_CODE) throw RpcException.badRequest("code: at most " + Program.MAX_CODE / 1024 + " KB; a picture or other large data goes by name: write it as a file under media/ (note client_programs)");
             Clients.Who who = who(gm, a);
             return gm.onMain(() -> {
                 ServerPlayer p = Logins.byName(gm.server(), player);

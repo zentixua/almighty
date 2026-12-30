@@ -128,6 +128,7 @@ public final class Facts {
         switch (method) {
             case "command", "function" -> commands(method, p, d, out);
             case "build" -> out.add(build(p));
+            case "picture" -> out.add(new Fact("almighty.fact.picture", word(JsonFields.string(p, "picture", "?"))));
             case "script" -> out.add(p.has("name") ? new Fact("almighty.fact.script_named", word(JsonFields.string(p, "name", "?")))
                     : new Fact("almighty.fact.script_code"));
             case "rule.add" -> out.add(new Fact("almighty.fact.rule_add", word(JsonFields.string(p, "on", "?"))));

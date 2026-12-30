@@ -140,6 +140,41 @@ public final class GmViewGameTests {
         }
     }
 
+    /**
+     * A picture hung on a wall is what a player there sees, the right way round, kept by the world, and gone with its
+     * undo; where a block would hide it nothing is hung and the answer says so.
+     */
+    @GameTest(template = "floor", batch = "gm_view_picture", timeoutTicks = 30_000, skyAccess = true)
+    public static void aPictureHangsAsItsViewerSeesIt(GameTestHelper h) {
+        ServerLevel level = h.getLevel();
+        for (int x = 4; x <= 8; x++) for (int y = 2; y <= 4; y++) h.setBlock(new BlockPos(x, y, 8), Blocks.STONE);
+        // Two maps of one colour each, red left and blue right for who looks south at it: the east is on their left.
+        Png picture = new Png(64, 32);
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 64; x++) picture.set(x, y, x < 32 ? 0xFF0000 : 0x0000FF);
+        CompletableFuture<JsonElement> file = GmGameTests.media(h, "media/test/halves.png", picture.encode());
+        CompletableFuture<JsonElement> hidden = file.thenCompose(v -> hang(h, new BlockPos(6, 3, 8))),
+                hung = file.thenCompose(v -> hang(h, new BlockPos(6, 3, 7)));
+        h.startSequence().thenWaitUntil(() -> inRealTime(hidden.isDone() && hung.isDone(), "the picture is hung")).thenExecute(() -> {
+            String refused = hidden.handle((v, e) -> e == null ? "hung" : String.valueOf(e.getCause() == null ? e : e.getCause())).join();
+            check(refused.contains("Not hung") && refused.contains("inside Stone"), "in a wall: " + refused);
+            JsonObject out = hung.join().getAsJsonObject();
+            check(out.get("hung").getAsInt() == 2 && !out.has("failed") && out.get("high").getAsInt() == 1, "two maps: " + out);
+            check(red(seen(h, 6)) && blue(seen(h, 5)), "red on the viewer's left, blue on the right: "
+                    + Integer.toHexString(seen(h, 6)) + " " + Integer.toHexString(seen(h, 5)));
+            int id = out.getAsJsonArray("maps").get(0).getAsJsonArray().get(0).getAsInt();
+            MapItemSavedData map = level.getMapData(new net.minecraft.world.level.saveddata.maps.MapId(id));
+            check(map != null && map.locked && map.isDirty(), "the world keeps the map, and no hand redraws it");
+            now(GmGameTests.call(h, "undo", params("{\"change\":%d}", out.get("change").getAsLong())));
+            check(level.getEntitiesOfClass(ItemFrame.class, new net.minecraft.world.phys.AABB(h.absolutePos(new BlockPos(6, 3, 7))).inflate(2)).isEmpty(),
+                    "its undo takes the frames down");
+        }).thenSucceed();
+    }
+
+    private static CompletableFuture<JsonElement> hang(GameTestHelper h, BlockPos at) {
+        return GmGameTests.call(h, "picture", params("{\"picture\":\"media/test/halves.png\",\"at\":%s,\"facing\":\"north\",\"wide\":2}",
+                GmGameTests.json(h.absolutePos(at))));
+    }
+
     private static CompletableFuture<JsonElement> blocks(GameTestHelper h, BlockPos a, BlockPos b, String more) {
         BlockPos lo = h.absolutePos(a), hi = h.absolutePos(b);
         return GmGameTests.call(h, "blocks", params("{\"from\":[%d,%d,%d],\"to\":[%d,%d,%d]%s}",

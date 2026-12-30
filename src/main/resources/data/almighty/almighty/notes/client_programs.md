@@ -13,6 +13,9 @@ answer lists them in `without`, and you reach them with `say`, dialogs, boss bar
   `without`, and `held` when it is on nobody's client now (its scope is paused, or a right is gone).
 - **Change what it shows:** write `data` alone. It is merged in (`null` takes a field out) and the program hears `on('data', fn)`; nothing
   restarts. Sending `code` starts it anew and keeps the data unless you send that too.
+- **A key** is often taken in a modpack: then its own action happens too, and a window of that mod may cover yours. See first what
+  holds it: `script {on: "Alex", code: "const held = []; for (const k of game.mc.options.keyMappings) if (String(k.saveString()).endsWith('.j')) held.push(k.getName()); return held"}`.
+  Or give a button in chat that writes `data`, and let the program hear `on('data', fn)`.
 - **Pictures and large data by name:** `file {action: "write", path: "media/map.png", text: {url: "https://..."}}`: the server reads
   the address and says what came (`{base64: "..."}` or a text works too; 8 MB). A page shows it as `media/map.png`; a program reads
   `await media.text("media/level.json")`, `media.json(...)` or `media.bytes(...)` (2 MB). Write it again and pages show the new one, no code sent.

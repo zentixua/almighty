@@ -137,6 +137,8 @@ public final class Api {
         ApiHistory history = new ApiHistory(gm);
         m.put("history", history::history);
         m.put("build", a -> ApiBuild.build(gm, a));
+        // A picture on a wall, as maps in frames: {picture: a media/ file, at, facing, wide}.
+        m.put("picture", a -> ApiPicture.hang(gm, a));
         // One file tree (memory, games, skills, notes, the manual, the catalog) beside the owner's tables.
         m.put("file", a -> gm.fileTree().call(a, gm.asker().of(a)));
         m.put("role", a -> {

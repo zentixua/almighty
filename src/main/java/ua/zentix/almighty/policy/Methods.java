@@ -85,6 +85,7 @@ public final class Methods {
         row("pending", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);
         // Building and undo.
         row("build", Node.BUILD, Trait.WAITS);
+        row("picture", Node.BUILD, Trait.WAITS);
         row("undo", Node.BUILD, Trait.WAITS, Trait.PASSES_FENCE);
         row("jobs", Node.OBSERVE_WORLD, Trait.READS);
         row("job", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);

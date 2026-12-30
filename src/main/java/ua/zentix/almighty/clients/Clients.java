@@ -488,7 +488,7 @@ public final class Clients implements UiChannel.Programs {
             if (before != null) own(who, before);
         }
         if (was == null && code == null) throw RpcException.notFound("No program client/" + name + ": a new one needs code");
-        if (code != null && code.length() > Program.MAX_CODE) throw RpcException.badRequest("code: at most " + Program.MAX_CODE / 1024 + " KB");
+        if (code != null && code.length() > Program.MAX_CODE) throw RpcException.badRequest("code: at most " + Program.MAX_CODE / 1024 + " KB; a picture or other large data goes by name: write it as a file under media/ (note client_programs)");
         List<Program.Person> to = all ? null : players != null ? players : was != null ? was.players() : null;
         if (!all && players == null && was == null) {
             if (me.player() == null) throw RpcException.badRequest("players: \"all\" or names (without a request there is no one asking)");
@@ -497,7 +497,7 @@ public final class Clients implements UiChannel.Programs {
         if (Program.deeper(data, Program.MAX_DEPTH)) throw RpcException.badRequest("data: nested deeper than " + Program.MAX_DEPTH + " levels");
         JsonObject now = data == null ? was == null ? new JsonObject() : was.data()
                 : MergePatch.apply(code != null || was == null ? new JsonObject() : was.data(), data);
-        if (now.toString().length() > Program.MAX_DATA) throw RpcException.badRequest("data: at most " + Program.MAX_DATA / 1024 + " KB together");
+        if (now.toString().length() > Program.MAX_DATA) throw RpcException.badRequest("data: at most " + Program.MAX_DATA / 1024 + " KB together; larger goes by name: write it as a file under media/ (note client_programs)");
         // Data alone leaves the program its maker's; new code or new players make it the writer's.
         Program next = new Program(name, to, code != null ? code : was.code(), now, was != null && code == null && !all && players == null ? was.maker() : me);
         allowed(who, next);

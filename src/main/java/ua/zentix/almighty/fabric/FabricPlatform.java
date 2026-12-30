@@ -119,16 +119,13 @@ final class FabricPlatform implements Platform {
     @Override
     public Boolean permission(UUID player, ServerPlayer online, Node node) {
         if (!permissionPlugin()) return null;
-        return value(player, online, Almighty.ID + "." + node.nodeName());
-    }
-
-    /** The plugin's own value of a permission; null: it has none (the API's DEFAULT). */
-    private static Boolean value(UUID player, ServerPlayer online, String name) {
+        String name = Almighty.ID + "." + node.nodeName();
         if (online == null) return explicit(loaded(me.lucko.fabric.api.permissions.v0.Permissions.getPermissionValue(player, name)));
         try {
             return explicit(me.lucko.fabric.api.permissions.v0.Permissions.getPermissionValue(online, name));
         } catch (RuntimeException | LinkageError e) {
-            return null;
+            // What it would have refused is unknown: the ladder's answer stands for its own, and no grant goes above it.
+            return Nodes.byDefault(player, node);
         }
     }
 
@@ -155,9 +152,16 @@ final class FabricPlatform implements Platform {
         }
     }
 
+    /** {@code almighty.kind.<kind>}: an explicit value only (the API's DEFAULT is unset: the profile decides). */
     @Override
     public Boolean kind(UUID player, ServerPlayer online, String kind) {
-        return permissionPlugin() ? value(player, online, "almighty.kind." + kind) : null;
+        if (!permissionPlugin()) return null;
+        if (online == null) return explicit(loaded(me.lucko.fabric.api.permissions.v0.Permissions.getPermissionValue(player, "almighty.kind." + kind)));
+        try {
+            return explicit(me.lucko.fabric.api.permissions.v0.Permissions.getPermissionValue(online, "almighty.kind." + kind));
+        } catch (RuntimeException | LinkageError e) {
+            return null;
+        }
     }
 
     private static Boolean explicit(net.fabricmc.fabric.api.util.TriState v) {

@@ -79,6 +79,8 @@ public final class Nodes {
 
     /** The plugin's last answer for a player who is away; its value null: none, or no plugin. Never waits. */
     private static OfflineAnswers.Answer<PluginValues> away(UUID id) {
+        PluginValues reading = PluginValues.reading(id);
+        if (reading != null) return new OfflineAnswers.Answer<>(reading, true);
         if (!plugin()) return new OfflineAnswers.Answer<>(null, true);
         return AWAY.get(id, Policies.CHANGES.get(), () -> PluginValues.ask(id, null));
     }

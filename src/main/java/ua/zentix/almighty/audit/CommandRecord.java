@@ -157,7 +157,9 @@ public final class CommandRecord implements CommandRunner.Recorder {
         /** Whose scores, by name, and in which objectives. */
         final Map<String, ScoreHolder> holders = new LinkedHashMap<>();
         final Set<String> objectives = new java.util.LinkedHashSet<>();
-        boolean everyObjective, stores;
+        boolean everyObjective;
+        /** {@code execute store}: it writes its target even when the command it runs fails. */
+        boolean stores;
         boolean allPlayers, unrecorded, unrestorable;
         long positions;
 
@@ -273,7 +275,8 @@ public final class CommandRecord implements CommandRunner.Recorder {
                     if (l.getLiteral().equals("score")) score = true;
                 }
             }
-            plan.stores |= store && score;
+            // A command that does not parse never runs, and stores nothing.
+            plan.stores |= store && CommandWalk.complete(parsed);
             if (store && score) scores(plan, c, b, sources, inFunction, moved);
             else if (store) plan.unrecorded = true;
             for (ParsedArgument<CommandSourceStack, ?> a : b.getArguments().values()) {
@@ -549,7 +552,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
         if (plan.empty()) {
             if (!plan.unrestorable && !plan.unrecorded) return null;
             return ran -> {
-                if (ran && plan.unrecorded) change.unrecorded();
+                if ((ran || plan.stores) && plan.unrecorded) change.unrecorded();
                 if (ran && plan.unrestorable) change.unrestorable();
             };
         }
@@ -567,7 +570,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
         WRITING.get().push(copied);
         return ran -> {
             WRITING.get().remove(copied);
-            if (ran && plan.unrecorded) change.unrecorded();
+            if ((ran || plan.stores) && plan.unrecorded) change.unrecorded();
             if (ran && plan.unrestorable) change.unrestorable();
             for (Copy c : copies) c.record(change);
             Set<UUID> seen = new java.util.HashSet<>();
@@ -580,7 +583,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
                 }
             });
             PlayerSnapshot.record(server, change, players);
-            // A store writes its score of a command that failed too, and forks before a failing one have written.
+            // Forks before a failing one have written.
             if (scores != null || !plan.holders.isEmpty() && (ran || plan.stores)) record(server, change, plan, scores);
         };
     }

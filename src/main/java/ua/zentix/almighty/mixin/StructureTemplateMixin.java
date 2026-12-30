@@ -13,10 +13,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import ua.zentix.almighty.audit.CommandRecord;
 
 /**
- * {@code place template} writes a block without data over a chest and lets the chest spill, where {@code setblock},
- * {@code fill} and {@code clone} empty it first ({@code Clearable.tryClear}). While the journal has a copy of the place
- * ({@link CommandRecord#recording}) it is emptied as they do: an undo brings the chest back full, and what it had spilled
- * would be there twice (#563). A mixin because no event of either loader comes between a template and the block it writes;
+ * {@code place template} writes a block without data over a lectern, a jukebox or a chest and lets it spill, where
+ * {@code setblock}, {@code fill} and {@code clone} empty it first ({@code Clearable.tryClear}). While the journal has a copy of the place
+ * ({@link CommandRecord#recording}) it is emptied as they do: an undo brings it back full, and what it had spilled
+ * would be there twice (#563; a chest's unrolled loot: {@link ContainersMixin}). A mixin because no event of either loader comes between a template and the block it writes;
  * the second of the method's {@code setBlock} calls is the template's own block, on every version.
  */
 @Mixin(StructureTemplate.class)

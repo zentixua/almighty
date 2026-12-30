@@ -190,8 +190,16 @@ public final class Globals {
         return score == null ? "absent" : String.valueOf(score.value());
     }
 
-    /** A holder's score as it stands: what sets it back, and whether that is not all of it (a name or number format of its own). */
-    public record Score(Recorded back, boolean more) {}
+    /**
+     * A holder's score as it stands: what sets it back, whether its trigger is open to them, and what nothing sets back: its own
+     * name and number format (null: none).
+     */
+    public record Score(Recorded back, boolean open, Object name, Object format) {
+        /** Whether a command that left {@code after} (null: no score) took a name or number format nothing brings back. */
+        public boolean loses(Score after) {
+            return name != null && (after == null || !name.equals(after.name)) || format != null && (after == null || !format.equals(after.format));
+        }
+    }
 
     /**
      * One score as it stands, null when there is none (#576). A score of a read-only criterion (health) is the game's to
@@ -202,18 +210,35 @@ public final class Globals {
         var info = board.getPlayerScoreInfo(holder, objective);
         if (info == null) return null;
         String name = holder.getScoreboardName(), kind = "score " + objective.getName() + " " + name, on = name + " " + objective.getName();
-        if (objective.getCriteria().isReadOnly()) return new Score(new Recorded(kind, String.valueOf(info.value()), List.of()), true);
+        if (objective.getCriteria().isReadOnly()) return new Score(new Recorded(kind, String.valueOf(info.value()), List.of()), false, null, null);
         List<String> back = new ArrayList<>(List.of("scoreboard players set " + on + " " + info.value()));
         // Only a trigger a player may still use is unlocked; a score set anew is not.
         if (!info.isLocked()) back.add("scoreboard players enable " + on);
-        boolean more = info.numberFormat() != null || board.getOrCreatePlayerScore(holder, objective).display() != null;
-        return new Score(new Recorded(kind, String.valueOf(info.value()), List.copyOf(back)), more);
+        return new Score(new Recorded(kind, String.valueOf(info.value()), List.copyOf(back)), !info.isLocked(),
+                board.getOrCreatePlayerScore(holder, objective).display(), info.numberFormat());
     }
 
     /** No score: undone by taking the one that is there away. */
     public static Recorded noScore(ScoreHolder holder, Objective objective) {
         String name = holder.getScoreboardName();
         return new Recorded("score " + objective.getName() + " " + name, "absent", List.of("scoreboard players reset " + name + " " + objective.getName()));
+    }
+
+    /**
+     * What an undo finds instead of what the change left: {@code NOTHING} to do, since what the change added is gone already
+     * (the change itself took it away again, or somebody did); a score whose objective is gone, which is {@code MISSED};
+     * else {@code KEPT}, as somebody changed it since.
+     */
+    public enum Found { RESTORED, NOTHING, MISSED, KEPT }
+
+    /** Puts a setting back while it holds what the change left, and says what came of it. */
+    public static Found revert(MinecraftServer server, Recorded g) {
+        if (holds(server, g.kind(), g.after()) && restore(server, g)) return Found.RESTORED;
+        if (!fingerprint(server, g.kind()).equals("absent")) return Found.KEPT;
+        boolean score = g.kind().startsWith("score ");
+        if (!score || g.restore().getFirst().startsWith("scoreboard players reset ")) return Found.NOTHING;
+        String of = g.kind().substring("score ".length());
+        return server.getScoreboard().getObjective(of.substring(0, of.indexOf(' '))) == null ? Found.MISSED : Found.KEPT;
     }
 
     /** Whether a trigger is open to the holder of a score now: vanilla fails to open it twice. */

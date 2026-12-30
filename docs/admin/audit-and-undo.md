@@ -26,7 +26,8 @@ See what the game master did and for whom, undo it, and stop it at once.
   `place template` comes back except for the template's entities; what the other `place` commands generated stays (each is
   said to be "not fully undoable"). Scores a command set, added to or reset come back, each while it still is what the
   change left; removing or changing an objective is not recorded, nor is
-  the name or number format of a single score. What a script changes
+  the name or number format of a single score, nor
+  a command that touches over 1000 scores at once. What a script changes
   through its own code (a `gm.sync` block) rather than the game master's methods, and what a game master's datapack's
   functions do on the tick, are not recorded either: such a change says it is not fully undoable, and below the owner a
   datapack whose functions change anything needs the owner's yes. Sand and gravel are ordinary building: an undo takes

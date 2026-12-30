@@ -23,7 +23,7 @@ class RevertReportTest {
                  "entities": {"removed": 3, "kept": 1, "missing": 1},
                  "players": [{"player": "a", "restored": 4, "conflicts": 1}, {"player": "b", "offline": true, "restored": 0}],
                  "incomplete": ["b"],
-                 "globals": {"restored": ["time", "weather"], "conflicts": ["gamerule"]},
+                 "globals": {"restored": ["time", "weather"], "conflicts": ["gamerule"], "missing": ["score a b"]},
                  "block_entities": {"restored": 1, "conflicts": 2, "unloaded": 3}}""");
         JsonObject r = RevertReport.of(result, List.of(json("{\"state\": \"done\", \"done\": 10, \"changed\": 7, \"unchanged\": 1, \"conflicts\": 2}")),
                 "unrecorded");
@@ -32,7 +32,7 @@ class RevertReportTest {
         assertEquals(json("""
                 {"blocks": 2, "summoned": 1, "player_parts": 1, "globals": 1, "block_entities": 2}"""), r.get("kept"));
         assertEquals(json("""
-                {"blocks_of_missing_mods": 2, "summoned": 1, "players_offline": 1, "block_entities": 3, "unrecorded": "unrecorded"}"""),
+                {"blocks_of_missing_mods": 2, "summoned": 1, "players_offline": 1, "globals": 1, "block_entities": 3, "unrecorded": "unrecorded"}"""),
                 r.get("missed"));
         assertFalse(r.has("pending"));
     }

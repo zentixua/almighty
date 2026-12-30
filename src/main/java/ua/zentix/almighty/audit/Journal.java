@@ -43,7 +43,8 @@ public final class Journal {
     public static final long MAX_POSITIONS = 4_000_000;
     /** Block entities one change saves before edits at most (E3.3); beyond, its undo is partial. */
     static final int EDITED_MAX = 4096;
-    /** Scores one change records at most ({@link Change#score}): an undo sets them back in one tick, each by a command. */
+    /** Scores one change records at most ({@link Change#score}): an undo sets them back in one tick, by a few commands
+     * each (GmUndoGameTests logs the time: about 35 ms for a thousand). */
     static final int SCORES_MAX = 1000;
     /** Written positions a change remembers for {@link Change#covers}; beyond, every position counts as covered. */
     static final int WRITTEN_MAX = 65_536;

@@ -604,6 +604,19 @@ public final class GmUndoGameTests {
             check(gm.journal().describe(reset).has("undo"), "the name does not come back: " + gm.journal().describe(reset));
             undoAs(gm, Caller.INTERNAL, reset);
             check(now.apply("u576bob").equals("1"), "the score does");
+            // The same where a function took the score away and set it anew in one go: the lock is seen, the lost name is said.
+            console.accept("scoreboard players display name #u576bank u576 \"Bank\"");
+            long again = mark(gm);
+            gm.dispatch().invoke(Caller.INTERNAL, "function", params("{\"lines\":[\"scoreboard players reset u576bob u576quiz\",\"scoreboard players set u576bob u576quiz 0\","
+                    + "\"scoreboard players reset #u576bank u576\",\"scoreboard players set #u576bank u576 7\"]}")).join();
+            var anew = gm.journal().list(Integer.MAX_VALUE, e -> e.get("id").getAsLong() > again && e.get("method").getAsString().equals("function")).get(0).getAsJsonObject();
+            check(anew.has("unrecorded"), "the name is lost: " + anew);
+            r = undoAs(gm, Caller.INTERNAL, anew.get("id").getAsLong());
+            check(!server.getScoreboard().getPlayerScoreInfo(bob, quiz).isLocked() && now.apply("#u576bank").equals("900"), "open again, the score back: " + r);
+            // An objective made and taken away again in one change: nobody changed anything, nothing is left to do.
+            long brief = commandAs(gm, Caller.INTERNAL, "scoreboard objectives add u576new dummy", "scoreboard players set #x u576new 5", "scoreboard objectives remove u576new");
+            r = undoAs(gm, Caller.INTERNAL, brief);
+            check(!r.getAsJsonObject("globals").has("conflicts") && !r.getAsJsonObject("globals").has("missing"), "no conflict: " + r);
             // The bound: more scores than one change records are left alone, and the change says so. The costs are logged.
             for (int k = 0; k < 990; k++) console.accept("scoreboard players set #u576n" + k + " u576 1");
             long start = System.nanoTime();
@@ -629,6 +642,48 @@ public final class GmUndoGameTests {
             leave(h, bob);
         }
         h.succeed();
+    }
+
+    /**
+     * A chest nobody opened still has its loot to roll: a command that replaces it, whichever it is, spills none of it, since
+     * the undo brings the chest back with its loot table.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_loot", timeoutTicks = 200)
+    public static void anUnopenedChestSpillsNoLoot(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var level = h.getLevel();
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        String xyz = at.getX() + " " + at.getY() + " " + at.getZ();
+        var id = net.minecraft.resources.ResourceLocation.parse("almighty_test:loot_" + at.asLong());
+        var file = Mc.templateFile(level.getServer(), id);
+        java.nio.file.Files.createDirectories(file.getParent());
+        // One block without data and, beside it, one with: vanilla replaces them in two ways.
+        net.minecraft.nbt.NbtIo.writeCompressed(net.minecraft.nbt.NbtUtils.addCurrentDataVersion(Mc.parseCompound("{size:[2,1,1],entities:[],"
+                + "palette:[{Name:\"minecraft:stone\",id:\"minecraft:stone\"},{Name:\"minecraft:barrel\",id:\"minecraft:barrel\"}],"
+                + "blocks:[{pos:[0,0,0],state:0},{pos:[1,0,0],state:1,nbt:{id:\"minecraft:barrel\"}}]}")), file);
+        var steps = h.startSequence();
+        for (String c : List.of("setblock " + xyz + " minecraft:stone", "fill " + xyz + " " + xyz + " minecraft:stone", "place template " + id + " " + xyz)) {
+            steps = steps.thenExecute(() -> {
+                for (BlockPos p : List.of(at, at.east())) {
+                    level.setBlock(p, net.minecraft.world.level.block.Blocks.CHEST.defaultBlockState(), 2);
+                    level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withLevel(level).withSuppressedOutput(),
+                            "data merge block " + p.getX() + " " + p.getY() + " " + p.getZ() + " {LootTable:\"minecraft:chests/simple_dungeon\",LootTableSeed:5L}");
+                }
+                try {
+                    undo(gm, command(gm, c));
+                } catch (Exception e) {
+                    throw new GameTestAssertException(c + ": " + e);
+                }
+                check(spilled(level, at, at) == 0, "no loot on the ground: " + c);
+            }).thenWaitUntil(() -> {
+                for (BlockPos p : List.of(at, at.east())) {
+                    var chest = level.getBlockEntity(p);
+                    check(chest != null && chest.saveWithFullMetadata(level.registryAccess()).contains("LootTable"), "unopened again after " + c);
+                }
+                check(spilled(level, at, at) == 0, "no loot after the undo: " + c);
+            });
+        }
+        steps.thenExecute(() -> Mc.templates(level.getServer()).remove(id)).thenSucceed();
     }
 
     /** {@code execute store … block} writes after its command, where no record follows it: the change says it is partial. */

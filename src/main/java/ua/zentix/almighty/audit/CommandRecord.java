@@ -437,11 +437,10 @@ public final class CommandRecord implements CommandRunner.Recorder {
     private static Map<ScoreAt, Globals.Score> scores(MinecraftServer server, Plan plan) {
         if (plan.holders.size() > Journal.SCORES_MAX) return null;
         var board = server.getScoreboard();
-        List<Objective> objectives = plan.everyObjective ? List.copyOf(board.getObjectives())
-                : plan.objectives.stream().map(board::getObjective).filter(java.util.Objects::nonNull).toList();
+        List<Objective> named = plan.objectives.stream().map(board::getObjective).filter(java.util.Objects::nonNull).toList();
         Map<ScoreAt, Globals.Score> out = new LinkedHashMap<>();
         for (var holder : plan.holders.values()) {
-            for (Objective o : objectives) {
+            for (Objective o : plan.everyObjective ? board.listPlayerScores(holder).keySet() : named) {
                 Globals.Score score = Globals.score(server, holder, o);
                 if (score != null) out.put(new ScoreAt(holder, o), score);
             }
@@ -465,10 +464,12 @@ public final class CommandRecord implements CommandRunner.Recorder {
         for (ScoreAt at : places) {
             Globals.Score was = before.get(at), is = now.get(at);
             Globals.Recorded back = was == null ? Globals.noScore(at.holder(), at.objective()) : was.back();
-            // A score taken away takes its own name and number format along; one that is the game's to write stays away.
-            if (is == null && was.more()) change.unrecorded();
             String after = is == null ? "absent" : is.back().after();
-            if (!back.restore().isEmpty() && !back.after().equals(after)) change.score(back, after);
+            // The game's own to write (health): no command brings it back.
+            boolean games = back.restore().isEmpty();
+            if (was != null && was.loses(is) || games && is == null) change.unrecorded();
+            boolean closed = was != null && was.open() && is != null && !is.open();
+            if (!games && (closed || !back.after().equals(after))) change.score(back, after);
         }
     }
 
@@ -545,9 +546,8 @@ public final class CommandRecord implements CommandRunner.Recorder {
         Collection<ServerPlayer> targets = plan.allPlayers ? server.getPlayerList().getPlayers() : plan.players.values();
         List<PlayerSnapshot.Live> players = PlayerSnapshot.capture(targets);
         Map<ScoreAt, Globals.Score> scores = plan.holders.isEmpty() ? null : scores(server, plan);
-        List<Box> boxes = List.copyOf(plan.boxes);
         java.util.function.BiPredicate<ServerLevel, BlockPos> copied = (level, pos) -> {
-            for (Box b : boxes) if (b.level() == level && b.contains(pos)) return true;
+            for (Copy c : copies) if (c.holds(level, pos)) return true;
             return false;
         };
         WRITING.get().push(copied);
@@ -566,7 +566,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
                 }
             });
             PlayerSnapshot.record(server, change, players);
-            if (!plan.holders.isEmpty()) record(server, change, plan, scores);
+            if (ran && !plan.holders.isEmpty()) record(server, change, plan, scores);
         };
     }
 
@@ -617,6 +617,11 @@ public final class CommandRecord implements CommandRunner.Recorder {
                     }
                 }
             }
+        }
+
+        /** Whether it was copied: what stood in a chunk that was not loaded was not. */
+        boolean holds(ServerLevel level, BlockPos p) {
+            return box.level() == level && box.contains(p) && states[index(p.getX(), p.getY(), p.getZ())] >= 0;
         }
 
         int index(int x, int y, int z) {

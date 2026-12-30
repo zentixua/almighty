@@ -67,6 +67,7 @@ public final class RevertReport {
         JsonObject g = object(result, "globals");
         add(restored, "globals", size(g, "restored"));
         add(kept, "globals", size(g, "conflicts"));
+        add(missed, "globals", size(g, "missing"));
         JsonObject files = object(result, "files"), rules = object(result, "rules");
         add(restored, "files", size(files, "restored"));
         add(kept, "files", size(files, "conflicts"));

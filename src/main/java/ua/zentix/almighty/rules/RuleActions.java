@@ -293,7 +293,7 @@ public final class RuleActions implements Guard {
     }
 
     @Override
-    public void command(Declarative.Creator c, Object e, JsonObject fields, String command, String rule) throws RpcException {
+    public boolean command(Declarative.Creator c, Object e, JsonObject fields, String command, String rule) throws RpcException {
         Object[] at = place(e);
         if (at == null && e != null) {
             // A player event's commands run where the player stands (checked there); only a cancel ignores it.
@@ -329,19 +329,14 @@ public final class RuleActions implements Guard {
             gm.effectDecisions().liveCaps(c.player(), c.agent(), d.effects(), source);
             gm.gate().charge(c.agent(), c.player(), d.takes(), d.explosions(), d.size());
             final ua.zentix.almighty.act.CommandRunner.As decided = d.as();
-            Journal.with(gm.ruleChange(c, rule), () -> {
-                ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), decided);
-                return null;
-            });
-            return;
+            return Journal.with(gm.ruleChange(c, rule), () -> ua.zentix.almighty.policy.Decisions.ranAny(
+                    ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), decided)));
         }
         // Stability M9: the rule's block writes are journaled like a call's, so `changes` lists them and
         // `undo {change}` reverts them. A change collects one rule's writes for up to a minute (a rule may
         // fire every tick; one change per fire would push agents' own changes out of the index).
         final ua.zentix.almighty.act.CommandRunner.As runAs = as;
-        Journal.with(gm.ruleChange(c, rule), () -> {
-            ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), runAs);
-            return null;
-        });
+        return Journal.with(gm.ruleChange(c, rule), () -> ua.zentix.almighty.policy.Decisions.ranAny(
+                ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), runAs)));
     }
 }

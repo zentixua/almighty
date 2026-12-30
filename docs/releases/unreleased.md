@@ -45,4 +45,4 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - An item's rule that does something in place of the usual action no longer reads like a refusal: "Instead of that, the
   rule \<rule> ran" ([Rules](../features/scripts-and-rules.md#rules)).
 - With several game masters, a private line names the one that speaks, also when it was kept for a player who was away.
-- A player hears in chat about any wait longer than a minute, not two.
+- When the game master is held by a limit for more than a minute, the player hears it in chat; it used to take two.

@@ -41,14 +41,14 @@ class DecidedCallsTest {
         assertEquals(1, d.size(), "no change, nothing kept");
     }
 
-    /** #774: reads and chat are no act; one line that does more is, and so are commands nobody decided and any other call. */
+    /** #774: looks are no act; one line that does more is, and so are commands nobody decided and any other call. */
     @Test
     void aCallActedOnlyWhenItDidMoreThanLook() {
         DecidedCalls d = new DecidedCalls();
-        d.record(1, List.of(fx("data", Effect.READ, EffectTable.Target.NONE), fx("tellraw", "chat.reply", EffectTable.Target.SELF)), "Alex");
+        d.record(1, List.of(fx("data", Effect.READ, EffectTable.Target.NONE), fx("data", "others.observe", EffectTable.Target.OTHERS)), "Alex");
         d.done(1, true);
         assertFalse(d.acted(1));
-        d.record(1, List.of(fx("playsound", "self.state", EffectTable.Target.SELF)), "Alex");
+        d.record(1, List.of(fx("bossbar", "chat.all", EffectTable.Target.NONE)), "Alex");
         assertFalse(d.acted(1), "decided, not yet run");
         d.done(1, true);
         assertTrue(d.acted(1));

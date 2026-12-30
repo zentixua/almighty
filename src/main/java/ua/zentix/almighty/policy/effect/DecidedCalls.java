@@ -51,7 +51,7 @@ public final class DecidedCalls {
         calls.computeIfAbsent(change, k -> new Call()).acted = true;
     }
 
-    /** Whether a call recorded under {@code change} did more than look or speak ({@link #done}). */
+    /** Whether a call recorded under {@code change} did more than look ({@link #done}). */
     public boolean acted(long change) {
         Call c = calls.get(change);
         return c != null && c.acted;

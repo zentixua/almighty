@@ -465,12 +465,12 @@ public final class GmServer {
                 });
             }
             boolean looked = Api.readOnly(method, params);
-            // What the call did, by its change (a script's calls: the script's), for the receipt of whoever asked.
-            if (error == null && !looked && !method.equals("script") && !ua.zentix.almighty.feed.Receipts.bookkeeping(method)
-                    && !ua.zentix.almighty.policy.Decisions.failed(result)) {
+            boolean bookkeeping = ua.zentix.almighty.feed.Receipts.bookkeeping(method);
+            if (caller.requester() == null) return;
+            // What the call did, by its change (a script's calls: the script's), for its receipt; of a list, any line that ran.
+            if (error == null && !looked && !bookkeeping && !method.equals("script") && ua.zentix.almighty.policy.Decisions.ranAny(result)) {
                 effectDecisions.decided().done(change, method.equals("command") || method.equals("function"));
             }
-            if (caller.requester() == null) return;
             // A click is the player's own request, apart from any line of theirs that waits for an answer.
             String clicked = click(caller, params);
             // A request is answered when one of its calls returns with no receipt left waiting (its agent closed it
@@ -504,7 +504,7 @@ public final class GmServer {
                     if (method.equals("file") && "write".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))
                             && ua.zentix.almighty.policy.Grants.isGrant(ua.zentix.almighty.platform.JsonFields.string(params, "path", ""))) return;
                 } else {
-                    if (looked || ua.zentix.almighty.feed.Receipts.bookkeeping(method)) return;
+                    if (looked || bookkeeping) return;
                     // Work for the player: a line still showing says "on it" (brief X5); only their reply or done ends it.
                     server.execute(() -> status.onIt(player));
                 }
@@ -513,7 +513,8 @@ public final class GmServer {
                 String ticket = ticket(caller, params);
                 if (ticket == null) return;
                 JsonObject kept = params.deepCopy();
-                JsonElement res = result instanceof JsonElement e ? e.deepCopy() : null;
+                // A job that a look or a cancel names is not one the call started: nothing to wait for.
+                JsonElement res = !looked && !bookkeeping && result instanceof JsonElement e ? e.deepCopy() : null;
                 long recorded = change;
                 server.execute(() -> {
                     if (clicked != null) receipts.clicked(ticket, player, method, kept, res, recorded);

@@ -386,7 +386,7 @@ public final class GmMarkupGameTests {
 
     /**
      * #774: a click on a button is answered. A mind's button that undoes a change says so once its work is done, in the
-     * words the person clicked, and so does one whose call changes nothing in the world; neither ends the line that says
+     * words the person clicked, and so does one whose call changes nothing in the world, one that stops a job and one an owner's rule or the server sent; none ends the line that says
      * the game master is thinking about something else they said.
      */
     @GameTest(template = "floor", batch = "gm_markup_answered", timeoutTicks = 600)
@@ -421,11 +421,18 @@ public final class GmMarkupGameTests {
             check(change > 0, "the change to undo");
             Caller c = GM.withMind(mind);
             List<String> ids = new ArrayList<>();
+            long job = GmGameTests.call(h, "build", params(String.format(java.util.Locale.ROOT, "{\"wait\": 0, \"ops\": [{\"op\": \"fill\", \"from\": [%d, %d, %d], \"to\": [%d, %d, %d], \"block\": \"stone\"}]}",
+                    at.getX() + 200_000, at.getY(), at.getZ(), at.getX() + 200_016, at.getY() + 3, at.getZ() + 16))).join().getAsJsonObject().get("id").getAsLong();
             for (String button : List.of("{\"label\": \"Take it back\", \"call\": {\"tool\": \"build\", \"args\": {\"undo_change\": " + change + "}}}",
-                    "{\"label\": \"Show my rules\", \"call\": {\"tool\": \"rule\", \"args\": {\"action\": \"list\"}}}")) {
+                    "{\"label\": \"Show my rules\", \"call\": {\"tool\": \"rule\", \"args\": {\"action\": \"list\"}}}",
+                    "{\"label\": \"How is it going\", \"call\": {\"tool\": \"job\", \"args\": {\"id\": " + job + "}}}",
+                    "{\"label\": \"Stop the build\", \"call\": {\"tool\": \"job\", \"args\": {\"id\": " + job + ", \"cancel\": true}}}")) {
                 gm.dispatch().invoke(c, "say", params("{\"deliveries\": [{\"to\": \"to/answer-ann\", \"text\": \"Well?\", \"buttons\": [" + button + "]}]}")).join();
                 ids.add(ChatActions.newest().id());
             }
+            gm.dispatch().invoke(Caller.INTERNAL, "say", params("{\"deliveries\": [{\"to\": \"to/answer-ann\", \"text\": \"Shine?\", \"buttons\": [{\"label\": \"Glow\","
+                    + " \"call\": {\"tool\": \"command\", \"args\": {\"commands\": [\"effect give answer-ann minecraft:glowing 5\"]}}}]}]}")).join();
+            ids.add(ChatActions.newest().id());
             // The request that made the change is not what this test hears.
             gm.receipts().forget(id);
             gm.status().heard(ann);
@@ -439,12 +446,14 @@ public final class GmMarkupGameTests {
             if (gm.minds().isLive(mind)) cleanup.run();
         });
         h.startSequence()
-                .thenWaitUntil(() -> GmGameTests.inRealTime(heard.stream().filter(l -> l.contains("Take it back") || l.contains("Show my rules")).count() >= 2,
-                        "both clicks are answered: " + heard))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(heard.stream().filter(l -> l.contains("Done for you")).count() >= 5,
+                        "every click is answered: " + heard))
                 .thenExecuteAfter(20, () -> {
                     try {
-                        check(heard.stream().filter(l -> l.contains("Done for you: \u201cTake it back\u201d")).count() == 1, "the undo, once: " + heard);
-                        check(heard.stream().filter(l -> l.contains("Done for you: \u201cShow my rules\u201d")).count() == 1, "the look, once: " + heard);
+                        for (String label : List.of("Take it back", "Show my rules", "How is it going", "Stop the build", "Glow")) {
+                            check(heard.stream().filter(l -> l.contains("Done for you: \u201c" + label + "\u201d")).count() == 1, label + ", once: " + heard);
+                        }
+                        check(heard.size() == 5, "and nothing else: " + heard);
                         check(h.getLevel().getBlockState(at).isAir(), "it was undone when the receipt said so");
                         check(gm.status().thinking(id), "their own line still waits for its answer");
                     } finally {

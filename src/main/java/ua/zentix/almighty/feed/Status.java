@@ -37,8 +37,8 @@ import java.util.function.LongSupplier;
 public final class Status {
     /**
      * The longest a line waits with the actionbar alone. Without a worker holding its request it lasts this long after
-     * its last change, then the player is told in chat; a hold the host named that lasts longer is told in chat at once, with how
-     * long (game 08.12: a weekly model limit showed only on the actionbar, then not at all, and the owner asked "are you
+     * its last change, then the player is told in chat; a hold whose named end is further away is told in chat at once, with
+     * how long (game 08.12: a weekly model limit showed only on the actionbar, then not at all, and the owner asked "are you
      * there?" three times). No setting (#697): a provider's per-minute limits end within it, and any longer wait needs words.
      */
     static final long HOLD_MS = 60_000;
@@ -132,8 +132,8 @@ public final class Status {
     }
 
     /**
-     * Whether this hold goes to chat now: a host's limit holds the line, and either the host named when it ends, at
-     * more than {@value #HOLD_MS} ms ahead, and this end was not told yet (a later end is a new hold), or no end is
+     * Whether this hold goes to chat now: a host's limit holds the line, and either the host named its end, more
+     * than {@value #HOLD_MS} ms ahead, and this end was not told yet (a later end is a new hold), or no end is
      * named and the hold has lasted {@value #HOLD_MS} ms (told once). Pure but for {@code s}.
      */
     static boolean tellHeld(Shown s, ua.zentix.almighty.mind.Host.Waiting w, long now) {

@@ -20,8 +20,8 @@ import java.util.function.LongSupplier;
  * whose job failed or was cancelled is left out, and so is one that turned out to only look (#774: a script that read
  * the biome); a request with nothing left gives no receipt. Bookkeeping ({@link #bookkeeping}) never makes one. A click
  * on a button ({@link #clicked}) is a request of one call that the player made themself: whatever it did is its answer,
- * so it always gives a receipt, as soon as its jobs are done, or an empty one when they failed. Server thread only; pure bookkeeping so unit tests drive
- * it with a clock.
+ * so it is always told, as soon as its jobs are done: with a receipt, or that it did not work when they failed. Server
+ * thread only; pure bookkeeping so unit tests drive it with a clock.
  */
 public final class Receipts {
     /** A request is done this long after its last call (when its jobs have finished). */

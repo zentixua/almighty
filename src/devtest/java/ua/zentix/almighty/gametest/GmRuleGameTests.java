@@ -986,7 +986,7 @@ public final class GmRuleGameTests {
 
     /**
      * #774: a rule that stops an act tells its player so; one that ran a command of its own in its place (an item's rule)
-     * says that instead, and one whose script failed is a stop like any other.
+     * says that instead, and one whose command or script failed is a stop like any other.
      */
     @GameTest(template = "floor", batch = "gm_rules_instead")
     public static void aRuleThatActsInsteadSaysSo(GameTestHelper h) throws Exception {
@@ -994,9 +994,9 @@ public final class GmRuleGameTests {
         java.util.List<String> heard = new java.util.ArrayList<>();
         ServerPlayer p = player(h, "rule-wand", UUID.randomUUID(), c -> heard.add(GmConfirmGameTests.fallbacks(c)));
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3)), mark = at.above(2);
-        String[] names = {"stop-only", "stop-wand", "stop-broken"};
+        String[] names = {"stop-only", "stop-wand", "stop-broken", "stop-missed"};
         String[] then = {"\"cancel\"", String.format(Locale.ROOT, "\"cancel\", {\"command\": \"setblock %d %d %d minecraft:ice\"}", mark.getX(), mark.getY(), mark.getZ()),
-                "\"cancel\", {\"script\": \"throw new IllegalStateException('broken')\"}"};
+                "\"cancel\", {\"script\": \"throw new IllegalStateException('broken')\"}", "\"cancel\", {\"command\": \"kill @e[type=minecraft:wither,distance=..1]\"}"};
         try {
             for (int i = 0; i < names.length; i++) {
                 heard.clear();

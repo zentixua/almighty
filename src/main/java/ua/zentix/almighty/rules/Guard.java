@@ -37,7 +37,7 @@ public interface Guard {
      * ({@code event} a loader event, or null: the place in {@code fields}, else the world's spawn). {@code rule} names
      * the rule: its block writes go to that rule's journal change, so they can be undone.
      */
-    void command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) throws RpcException;
+    boolean command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) throws RpcException;
 
     /**
      * Hand the event to mind {@code mind} (C4): a person's own line when {@code line} is the line this rule claimed
@@ -100,7 +100,9 @@ public interface Guard {
 
         public void say(Declarative.Creator c, String rule, JsonArray deliveries, JsonObject fields) {}
 
-        public void command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) {}
+        public boolean command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) {
+            return true;
+        }
 
         public boolean owner(Declarative.Creator c) {
             return true;

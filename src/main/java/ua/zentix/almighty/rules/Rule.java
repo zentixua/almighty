@@ -311,7 +311,7 @@ final class Rule {
                         canceled = true;
                     }
                     case "say" -> guard.say(c, label(), filled(a.deliveries(), fields), fields);
-                    case "command" -> guard.command(c, event, fields, Declarative.fill(a.text(), fields, true), label());
+                    case "command" -> instead |= guard.command(c, event, fields, Declarative.fill(a.text(), fields, true), label());
                     case "deliver" -> {
                         String mind = Declarative.fill(a.target(), fields, true).substring(5).toLowerCase(Locale.ROOT);
                         String note = a.text() == null ? null : Declarative.fill(a.text(), fields, false);
@@ -329,10 +329,10 @@ final class Rule {
                         if (ran != null) ran.scripted();
                         // A failed run is the rule's error (its line, a timeout); the actions after it do not run.
                         if (!script(a.script(), event != null ? event : fields, tick)) return false;
+                        instead = true;
                     }
                     default -> throw new IllegalStateException("unknown action " + a.kind());
                 }
-                instead |= a.kind().equals("command") || a.kind().equals("script");
                 if (off != null) return false;
             }
             errorsInRow = 0;

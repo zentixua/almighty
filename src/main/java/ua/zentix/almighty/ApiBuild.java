@@ -104,7 +104,7 @@ final class ApiBuild {
             // Charged only once nothing refuses it (a busy box charges nothing).
             if (limited) gm.gate().charge(a.caller().name(), requester,
                     new ContentLimits.Amounts(carriedTotal.items(), plan.size(), carriedTotal.summons()), explosiveBlocks, 0);
-            return BuildJob.build(level, gm.areas(), plan, cells.saves(), cells.entities(), Api.CHUNK_WAIT_TICKS);
+            return BuildJob.build(level, gm.areas(), plan, cells.saves(), cells.entities());
         }, Api.waitSeconds(a));
     }
 }

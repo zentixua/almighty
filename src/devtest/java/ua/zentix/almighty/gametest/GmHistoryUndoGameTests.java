@@ -378,6 +378,30 @@ public final class GmHistoryUndoGameTests {
         }).thenSucceed();
     }
 
+    /**
+     * #859: the pieces of one undo wait for each other. The vine is back with the first piece, the wall it hangs on with the
+     * last: it hears nothing of the block written beside it until the wall stands.
+     */
+    @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
+    public static void aVineWaitsForItsWallInALaterPiece(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        Log log = log(h);
+        BlockPos wall = h.absolutePos(new BlockPos(3, 3, 3)), vine = wall.west(), beside = vine.north(), far = wall.offset(300, 0, 0);
+        for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) level.getChunk((far.getX() >> 4) + i, (far.getZ() >> 4) + j);
+        BlockState air = Blocks.AIR.defaultBlockState(), planks = Blocks.OAK_PLANKS.defaultBlockState();
+        BlockState hung = Blocks.VINE.defaultBlockState().setValue(net.minecraft.world.level.block.VineBlock.EAST, true);
+        // Oldest first: the rollback goes from the last row back.
+        log.block(wall, planks, air, null);
+        log.block(far, planks, air, null);
+        log.block(beside, planks, air, null);
+        log.block(vine, hung, air, null);
+        CompletableFuture<JsonElement> back = rollback(gm, log.lo, new BlockPos(far.getX(), log.hi.getY(), log.hi.getZ()), 50);
+        h.startSequence().thenWaitUntil(() -> done(back)).thenExecute(() -> check(level.getBlockState(wall) == planks && level.getBlockState(beside) == planks
+                && level.getBlockState(far) == planks && level.getBlockState(vine) == hung, "the vine hangs on its wall: " + level.getBlockState(vine) + " " + back.join()))
+                .thenSucceed();
+    }
+
     /** Rule 7: the logger fills a double chest from its first slot, so the undo must know both halves. */
     @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
     public static void bothHalvesOfADoubleChestAreUndone(GameTestHelper h) {

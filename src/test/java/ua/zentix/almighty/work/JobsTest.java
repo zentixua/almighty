@@ -417,7 +417,9 @@ class JobsTest {
         assertEquals(0, frozen.done);
         assertTrue(jobs.goingOn(), "the script goes on");
         jobs.cancel(sleeping.id());
-        assertTrue(!jobs.goingOn(), "a frozen build keeps no server awake");
+        assertTrue(jobs.goingOn(), "so does a frozen build, whose chunks are held");
+        jobs.cancel(frozen.id());
+        assertTrue(!jobs.goingOn(), "nothing left");
         Units build = jobs.submit(new Units(t, 4), "a", null);
         assertTrue(jobs.work(2_000_000L));
         assertEquals(2, build.done);

@@ -494,7 +494,7 @@ public final class Undo {
                             net.minecraft.resources.ResourceLocation.parse(dim));
                     net.minecraft.server.level.ServerLevel level = server.getLevel(key);
                     if (level == null) throw RpcException.notFound("Change " + id + " touched dimension " + dim + ", which is not loaded");
-                    ua.zentix.almighty.building.BuildJob job = ua.zentix.almighty.building.BuildJob.revert(level, areas, id, part.blocks(), 2400);
+                    ua.zentix.almighty.building.BuildJob job = ua.zentix.almighty.building.BuildJob.revert(level, areas, id, part.blocks());
                     if (history != null) job.strict();
                     if (last != null) job.after(last);
                     started.add(last = jobs.submit(job));

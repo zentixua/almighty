@@ -44,8 +44,6 @@ public final class Api {
      * Every tool's {@code wait} in tools.json says this maximum ({@code WaitTest}).
      */
     static final int MAX_WAIT = 50;
-    /** How many ticks a build waits for its chunks to load: 2 minutes at 20 ticks per second. */
-    static final long CHUNK_WAIT_TICKS = 2400;
     /** The longest one-shot script: the server thread is blocked for that duration. */
     /** The longest a {@code gm.sync} block may hold the server thread, ms (an owner's own; below: script_ms_below_owner). */
     static final int MAX_SYNC_MS = 1_000;

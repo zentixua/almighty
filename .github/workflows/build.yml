@@ -54,9 +54,10 @@ jobs:
             # Paths the Gradle build never reads (it reads settings.gradle, stonecutter.gradle, build.*.gradle,
             # gradle*, gradle/, src/, versions/ and LICENSE, which goes into the jar). Any other path builds, so a new
             # build input is never skipped. Read after all, inside those paths: the reference pages, which tests hold
-            # against the code (ReferenceCoverageTest, GmReferenceGameTests), and NOTICE.md, which goes into the jar.
+            # against the code (ReferenceCoverageTest, GmReferenceGameTests), NOTICE.md, which goes into the jar, and the
+            # script that starts the development server in the node jobs.
             outside='^(docs/|contributing/|publish/|mcp/|plugin/|tools/|scripts/|\.claude/|\.github/scripts/|\.github/ISSUE_TEMPLATE/|\.github/PULL_REQUEST_TEMPLATE\.md$|\.github/workflows/(publish|docs)\.yml$|\.markdownlint-cli2\.jsonc$|lychee\.toml$|[^/]+\.md$)'
-            inside='^(docs/(ru/)?reference/|NOTICE\.md$)'
+            inside='^(docs/(ru/)?reference/|NOTICE\.md$|scripts/check_run_server\.sh$)'
             git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
             if [ -s "$RUNNER_TEMP/changed" ] && ! grep -Evq "$outside" "$RUNNER_TEMP/changed" \
               && ! grep -Eq "$inside" "$RUNNER_TEMP/changed"; then mod=false; fi
@@ -218,6 +219,10 @@ jobs:
           ./gradlew :${{ matrix.node }}:build :${{ matrix.node }}:runGameTestServer -Pdocs_ref="$ref" \
             --configuration-cache -Dorg.gradle.configureondemand=true --console=plain
           grep -E 'All [0-9]+ required tests passed' run/${{ matrix.node }}/gametest/logs/latest.log
+
+      # GameTest runs another way (its own mods beside ours), so it does not see a development server that cannot start.
+      - name: The development server starts
+        run: scripts/check_run_server.sh ${{ matrix.node }}
 
       - uses: actions/upload-artifact@v6
         with:

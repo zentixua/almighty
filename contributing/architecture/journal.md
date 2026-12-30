@@ -38,12 +38,17 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   redstone wire popping off) drops nothing where an undo would put
   it back (`CommandRecord.restores`: the open change covers it or a running command's copied box holds it; N9);
   elsewhere vanilla drops it (one thread-local read per `Block.dropResources` with no change open; NeoForge's `BlockDropsEvent` would serve
-  there, Fabric has no such event). `mixin/NeighborUpdaterMixin` (#817): a block a running revert has still to write
-  (`BuildJob.holdsBack`: in this piece or a later one, while the change's block stands there) hears neither shape updates
-  nor neighbour changes from the revert's writes, since between its first write and its last the revert's places stand
-  as they stood at no time: a torch popped off the floor that went first, and a logging mod recorded that as the
-  world's doing (Ledger's `gravity`), so the next rollback took the place for changed since. Its own write ends it as
-  recorded; where that write leaves it (a chest somebody filled), it hears then what it missed (`BuildJob.conflict`).
+  there, Fabric has no such event). `mixin/NeighborUpdaterMixin` (#817, #859): the places of a running revert
+  (`BuildJob.holdsBack`: every piece of it, while the change's block or what the revert put back stands there) hear neither
+  shape updates nor neighbour changes from the revert's writes, since between its first write and its last they stand
+  as they stood at no time. One still to be written popped off the floor that went first, and a logging mod recorded that as the
+  world's doing (Ledger's `gravity`), so the next rollback took the place for changed since; its own write ends it as
+  recorded. One already back came off because what holds it comes later at the same height (a vine beside its wall, a rail
+  on a slope). What a place missed is kept, a byte each, and told once everything is written (`BuildJob.settle`, a last pass of the last
+  piece, in portions like the writes), also to a place the revert left (a chest somebody filled, `BuildJob.conflict`). The pieces
+  before the last keep their places and chunks until then, so a wide undo counts against `work.max_chunks` in full to its end.
+  A revert cut off between its writes tells nothing, and the next one goes on from there; cut off in the last pass, the
+  places not yet told hear with the next change beside them.
   A place the change wrote more than once speaks only at its last write (`BuildJob.between`): the state in between breaks
   nothing already back. Blocks outside the revert hear everything else. It reaches as far as the portion being written:
   what the world does between two ticks of a long revert is the world's. One field read per neighbour update of the game while no revert writes. The journal has no

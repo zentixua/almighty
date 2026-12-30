@@ -90,6 +90,7 @@ class CeilingsTest {
             Map.entry("compat/sable/SableShips.MAX_CHUNKS", TICK + " (chunks one ship lookup visits)"),
             Map.entry("feed/Friction.MAX_EVENTS", HEAP + " (friction events kept)"),
             Map.entry("feed/Friction.MAX_OPEN", HEAP + " (requests watched for friction)"),
+            Map.entry("feed/GmCommand.MAX_DOING", OUTPUT + " (background tasks /gm who lists; past it their number)"),
             Map.entry("feed/Receipts.MAX_MS", HEAP + " (a request that never settles is forgotten)"),
             Map.entry("mind/Host.LIMIT_MS", "a guard: how long a host's limit holds a mind's lines without an ack or report"),
             Map.entry("mind/Host.LIMIT_UNTIL_MAX_MS", "a guard: a host's limit with an end holds a mind's lines at most this far ahead (a weekly provider limit fits)"),

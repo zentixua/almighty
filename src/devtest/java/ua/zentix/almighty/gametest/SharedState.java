@@ -27,18 +27,18 @@ import java.util.List;
  */
 final class SharedState implements GameTestBatchListener {
     private static final Logger LOG = LogUtils.getLogger();
+    /** The GameTest world's own. */
+    static final Difficulty DIFFICULTY = Difficulty.NORMAL;
     private static SharedState owner;
 
     private final MinecraftServer server;
     private final GmServer gm;
     private final Policy policy;
-    private final Difficulty difficulty;
 
     private SharedState(MinecraftServer server, GmServer gm) {
         this.server = server;
         this.gm = gm;
         this.policy = gm.policies().current();
-        this.difficulty = server.getWorldData().getDifficulty();
     }
 
     /** From the first test on, whose server is as it started. The runner has no other way in: the server keeps it to itself. */
@@ -79,7 +79,8 @@ final class SharedState implements GameTestBatchListener {
             left.add(job.kind() + " " + job.id());
             gm.jobs().cancel(job.id());
         }
-        gm.rules().removeIn(scope -> true, "its test ended").forEach(name -> left.add("rule " + name));
+        // The owner's own, from files (the default route), belong to no scope and stay.
+        gm.rules().removeIn(scope -> scope != null, "its test ended").forEach(name -> left.add("rule " + name));
         gm.bots().removeIn(scope -> true, "its test ended").forEach(name -> left.add("bot " + name));
         for (var player : List.copyOf(server.getPlayerList().getPlayers())) {
             left.add("player " + ua.zentix.almighty.platform.Mc.name(player.getGameProfile()));
@@ -90,8 +91,8 @@ final class SharedState implements GameTestBatchListener {
         if (!gm.profiles().active().name().equals(GmGameTests.DEFAULT_PROFILE)) left.add("profile " + gm.profiles().active().name());
         GmGameTests.useProfile(gm, GmGameTests.DEFAULT_PROFILE);
         Claims.testSource(null);
-        if (server.getWorldData().getDifficulty() != difficulty) left.add("difficulty " + server.getWorldData().getDifficulty());
-        server.setDifficulty(difficulty, true);
+        if (server.getWorldData().getDifficulty() != DIFFICULTY) left.add("difficulty " + server.getWorldData().getDifficulty());
+        server.setDifficulty(DIFFICULTY, true);
         Ticks.testClock(false);
         // Nearly every test calls as agent gm: on a fast machine they make more than its 1200 calls in one minute.
         gm.callRate().forget("gm");

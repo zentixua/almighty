@@ -908,8 +908,9 @@ public final class GmDecideGameTests {
             cleanup.run();
             throw e;
         }
+        // A node with a claim mod (Common Protection API) refuses any execute as (CommandZones): a plain read is measured there.
         try {
-            measure(h, gm, alex, t, cmd, at);
+            measure(h, gm, alex, t, gm.claims().active() ? "data get entity @s Pos" : cmd, at);
         } finally {
             cleanup.run();
         }

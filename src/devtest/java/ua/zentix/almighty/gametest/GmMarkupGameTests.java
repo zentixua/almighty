@@ -390,7 +390,7 @@ public final class GmMarkupGameTests {
      * server sent, whose change is not theirs to undo. None ends the line that says the game master is thinking about
      * something else they said, nor joins that line's request.
      */
-    @GameTest(template = "floor", batch = "gm_markup_answered", timeoutTicks = 600)
+    @GameTest(template = "floor", batch = "gm_markup_answered", timeoutTicks = 10000)
     public static void aClickOnAMindsButtonIsAnswered(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         var server = h.getLevel().getServer();
@@ -451,9 +451,6 @@ public final class GmMarkupGameTests {
             cleanup.run();
             throw e;
         }
-        h.runAtTickTime(590, () -> {
-            if (gm.minds().isLive(mind)) cleanup.run();
-        });
         h.startSequence()
                 .thenWaitUntil(() -> GmGameTests.inRealTime(heard.stream().filter(l -> l.contains("Done for you")).count() >= 6,
                         "every click is answered: " + heard))

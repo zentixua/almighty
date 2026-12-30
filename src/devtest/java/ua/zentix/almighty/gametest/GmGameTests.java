@@ -267,7 +267,6 @@ public final class GmGameTests {
         GmServer gm = gm(h);
         var server = h.getLevel().getServer();
         var policy = gm.policies().current();
-        var difficulty = server.getWorldData().getDifficulty();
         loadNow(h, 0, 0, 4, 4);
         ServerPlayer left = player(h, "left-behind", UUID.randomUUID());
         now(call(h, "bot.spawn", params("{\"name\":\"GmLeft\",\"pos\":%s}", at(h, 4, 2, 4))));
@@ -286,8 +285,9 @@ public final class GmGameTests {
         SharedState.putBackNow();
 
         check(gm.policies().current() == policy && gm.profiles().active().name().equals(DEFAULT_PROFILE), "policy and profile: " + gm.profiles().active().name());
-        check(server.getWorldData().getDifficulty() == difficulty, "difficulty: " + server.getWorldData().getDifficulty());
-        check(!gm.pause().all() && gm.jobs().running() == 0 && gm.rules().describe().isEmpty(), "at work: " + gm.jobs().active() + gm.rules().describe());
+        check(server.getWorldData().getDifficulty() == SharedState.DIFFICULTY, "difficulty: " + server.getWorldData().getDifficulty());
+        check(!gm.pause().all() && gm.jobs().running() == 0 && !gm.rules().describe().toString().contains("left-rule")
+                && gm.rules().describe().toString().contains("default-route"), "at work: " + gm.jobs().active() + gm.rules().describe());
         check(server.getPlayerList().getPlayers().isEmpty() && gm.bots().all().isEmpty(), "online: " + server.getPlayerList().getPlayers());
         // The clock tells real time again: two readings differ by no more than what passed around them.
         long from = System.nanoTime();

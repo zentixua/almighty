@@ -7,6 +7,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 - The game master knows where you stand and which block or creature you look at when you say "here" or "this", and sees
   the game you are in as one game instead of a list of its parts.
+- `/gm who` also shows what the game master is doing for you in the background ([/gm who](../reference/commands.md#gm-who)).
 - The GM host acks a line exactly when the game master has read it, and a request ends as soon as the work for it does,
   also after a restart of the host. Long work of a helper stays cheaper, as its conversation is shortened by itself.
 - The GM host tells people at the first refusal that the model provider is overloaded, limited or refuses the account, and
@@ -14,9 +15,14 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   restart no longer restarts the game master's conversations. With a subscription, boxed minds use its one-hour cache
   and know when its limit resets; Claude Code's own model settings reach boxes too
   ([Models](../reference/gm-host.md#models)).
+- A large box of blocks, a resource pack's items or a long file reaches a game master as the mod sent it. Claude Code used
+  to save results over 50,000 characters to a file and show only their start, which a game master without file tools could
+  not open. A datapack too long for one answer comes as the list of its files, and the game master reads them one by one.
+- When two conversations change one long file, the later one is told to read it again, so it no longer merges from a
+  text with its middle missing.
 - Before Minecraft 26.4, a bot sent to a place someone had just passed through could hang there for good, its
   chunks never loading, while the server was busy making chunks. Players who stood still in such a place were affected too.
-- A bot's first step after a teleport into another dimension no longer holds the server up to load a far chunk.
+- A bot's first moments after a teleport no longer hold the server up to load the chunks around it.
 - On Minecraft 26.x a bot's `walk_to` ends for its own reasons (`max_ticks`, another dimension) also while the bot's level
   is still loading.
 - An undo right after a call's answer is no longer refused now and then as "still running".
@@ -36,3 +42,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - **No text can disconnect the players who see it.** A title, sign, item name or other text with a string longer than the
   game can send (65,535 bytes) is refused to the game master whoever asked, the owner too, and one that is already in the
   world shows as an empty text or not at all ([Limits](../features/chat.md#limits)).
+- **A script can be a file.** The game master writes a script once and runs it by its path (`script {path, version,
+  args}`) with other values each time, instead of sending the whole text again. A file somebody changed since that version
+  does not run. The audit names the file and its version.
+- **Code a script loads while it runs is checked too.** Text run with `evaluate`, such as a skill's helpers, now passes
+  the same accident guard, has the same imports and stops when the script is stopped. `GroovyShell`, `GroovyClassLoader`,
+  `GroovyScriptEngine` and `Eval`, which go past the guard, are refused: use `evaluate(text)`.
+- **A script that waits no longer holds up the others.** `scripts.threads` now counts only scripts that compute when
+  another wants to start. A battle that sleeps between rounds, waits for its calls or is paused takes no place.

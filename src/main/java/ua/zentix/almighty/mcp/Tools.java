@@ -30,6 +30,18 @@ public final class Tools {
     /** The compact profile for small-context local models: the rest through files (the manual, skills). */
     public static final List<String> COMPACT = List.of("status", "events", "view", "act", "file");
 
+    /**
+     * The tools whose results may pass the 50,000 characters over which Claude Code saves a result to a file and shows
+     * its first 2 KB (an agent without file tools cannot read that): the longest they are, in characters. {@code view} by
+     * its largest budget, {@code file} by the longest file sent whole ({@link ResultBudget#WHOLE_FILE}), each with its
+     * summary line and note.
+     */
+    static final Map<String, Integer> LONG_RESULTS = Map.of("view", ResultBudget.budget("blocks") + ResultBudget.SPARE,
+            "file", ResultBudget.WHOLE_FILE + ResultBudget.SPARE);
+    /** Where a tool declares it (Claude Code's MCP docs, "Raise the limit for a specific tool"; at most 500,000). */
+    static final String RESULT_SIZE = "anthropic/maxResultSizeChars";
+
+    /** Last of the constants: loading reads those above. */
     private static final Map<String, JsonObject> FULL = load();
 
     private Tools() {}
@@ -53,6 +65,7 @@ public final class Tools {
                 JsonObject tool = e.getAsJsonObject();
                 if (!readOnlyTool(tool)) withFor(tool);
                 withScope(tool);
+                withResultSize(tool);
                 out.put(tool.get("name").getAsString(), tool);
             }
             return out;
@@ -103,6 +116,14 @@ public final class Tools {
         s.addProperty("type", "string");
         s.addProperty("description", SCOPE);
         props.add("scope", s);
+    }
+
+    private static void withResultSize(JsonObject tool) {
+        Integer chars = LONG_RESULTS.get(tool.get("name").getAsString());
+        if (chars == null) return;
+        JsonObject meta = new JsonObject();
+        meta.addProperty(RESULT_SIZE, chars);
+        tool.add("_meta", meta);
     }
 
     private static void withFor(JsonObject tool) {
@@ -234,9 +255,12 @@ public final class Tools {
                 yield call("say", "deliveries", a.get("deliveries"));
             }
             case "script" -> {
-                a.allow("code", "name", "args", "wait", "timeout_s", "sync_ms");
-                if (a.has("code") == a.has("name")) throw new ToolError("script: exactly one of code (Groovy) or name (a script the owner approved)");
-                yield call("script", "code", a.get("code"), "name", a.get("name"), "args", a.get("args"), "wait", a.get("wait"),
+                a.allow("code", "path", "version", "name", "args", "wait", "timeout_s", "sync_ms");
+                if (java.util.stream.Stream.of("code", "path", "name").filter(a::has).count() != 1) {
+                    throw new ToolError("script: exactly one of code (Groovy), path (a file with it) or name (a script the owner approved)");
+                }
+                if (a.has("path") != a.has("version")) throw new ToolError("script: path goes with version, the one file write or file read answered");
+                yield call("script", "code", a.get("code"), "path", a.get("path"), "version", a.get("version"), "name", a.get("name"), "args", a.get("args"), "wait", a.get("wait"),
                         "timeout_s", a.get("timeout_s"), "sync_ms", a.get("sync_ms"));
             }
             case "rule" -> rule(a);
@@ -295,7 +319,7 @@ public final class Tools {
                 // WP5: one tool over the file tree; each action takes only its own arguments.
                 a.allow("action", "path", "text", "base", "readers", "writers", "subject", "query", "offset");
                 String action = a.string("action", "list");
-                Map<String, List<String>> takes = Map.of("read", List.of("path"), "write", List.of("path", "text", "base", "readers", "writers", "subject"),
+                Map<String, List<String>> takes = Map.of("read", List.of("path", "offset"), "write", List.of("path", "text", "base", "readers", "writers", "subject"),
                         "list", List.of("path", "offset"), "search", List.of("path", "query", "offset"), "history", List.of("path"), "undo", List.of("path"),
                         "purge", List.of("path"));
                 if (!takes.containsKey(action)) throw new ToolError("file: action is read, write, list, search, history, undo or purge, not '" + action + "'");

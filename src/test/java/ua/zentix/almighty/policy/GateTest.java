@@ -151,6 +151,12 @@ class GateTest {
         assertEquals(Node.KNOWLEDGE, MethodNodes.node("file", json("{}"), n -> false));
         assertEquals(Node.POLICY, MethodNodes.node("file", json("{\"action\":\"write\",\"path\":\"rights/x.json\",\"text\":\"{}\"}"), n -> false));
         assertEquals(Node.POLICY, MethodNodes.node("file", json("{\"action\":\"read\",\"path\":\"/Policy.toml\"}"), n -> false));
+        // A file inside a datapack needs what the pack does, whatever its name: long, deep or a Windows device's.
+        for (String inside : List.of("", "/data/a/function/aux.mcfunction", "/data/a/function/" + "n".repeat(100) + ".mcfunction", "/data/a/function/a/b/c/d/e/f/g.mcfunction")) {
+            for (String action : List.of("read", "write", "undo")) {
+                assertEquals(Node.POLICY, MethodNodes.node("file", json("{\"action\":\"" + action + "\",\"path\":\"datapacks/arena" + inside + "\"}"), n -> false), action + inside);
+            }
+        }
         assertEquals(Node.SPEAK_ALL, MethodNodes.node("say", json("{\"deliveries\":[{\"to\":\"to/a\",\"style\":\"title\"}]}"), n -> false));
         assertEquals(Node.OBSERVE_PLAYERS, MethodNodes.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "players are entities");
         assertEquals(Node.OBSERVE_WORLD, MethodNodes.node("entities", json("{\"type\":\"zombie\"}"), n -> false));

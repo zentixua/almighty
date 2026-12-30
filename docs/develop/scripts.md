@@ -9,7 +9,7 @@ tools ([Tools](../reference/tools.md#script)); you call them on `/rpc` ([Methods
 
 | What | Node | Default |
 |---|---|---|
-| A script with code (`script {code}`), a rule with a script | `almighty.engine` | owner |
+| A script with code (`script {code}`, `script {path}`), a rule with a script | `almighty.engine` | owner |
 | A script the owner approved (`script {name}`) | `almighty.scripts.run` | builder |
 | A rule without a script (`when` and `then`) | `almighty.rules` | builder |
 
@@ -19,7 +19,8 @@ tools ([Tools](../reference/tools.md#script)); you call them on `/rpc` ([Methods
 ## Scripts
 
 A `script` call runs Groovy on a thread of its own, never the server's, so the world keeps ticking however long it
-runs. It is a job: it waits for a free script thread (`scripts.threads`, default 2) and joins the caller's scope.
+runs. It is a job and joins the caller's scope. It waits to start while `scripts.threads` (default 2) others compute; a
+script that sleeps, waits for a call's answer or is paused does not count, and a started one never waits for a slot.
 
 ```json
 {"method": "script", "params": {"code": "(1..5).each { i -> gm.command(\"summon minecraft:firework_rocket ${i * 2} 80 0\"); gm.sleep(500) }"}}
@@ -28,6 +29,8 @@ runs. It is a job: it waits for a free script thread (`scripts.threads`, default
 | Parameter | Default | Meaning |
 |---|---|---|
 | `code` | | Groovy source, up to 64 KB; the last expression is the result |
+| `path` | | Instead of `code`: a file of the [file tree](../reference/files.md) with the Groovy, read as the caller. The audit names its path and version, not its text |
+| `version` | | With `path`, required: the version a `file` write or read answered, whole. A file changed since is not run (409 `conflict`) |
 | `name` | | Instead of `code`: an approved script ([Approved scripts](#approved-scripts)) |
 | `args` | `{}` | Values the script reads as `args` |
 | `wait` | 30 | Seconds to wait for the result (at most 50); past it the call answers with the running job |
@@ -50,6 +53,7 @@ script that does not compile answers `ok: false` with the compiler's message. Pa
 | `gm.sync { server -> … }` | Runs a block on the server thread with the game's objects; the owner's code only ([Game objects](#game-objects)) |
 | `args` | The call's `args` |
 | `println` | Writes to the answer's `output` |
+| `evaluate(text)` | Compiles and runs more Groovy as part of the script: the same checks, imports, variables and stop. Another file's code: `evaluate(gm.call('file', [action: 'read', path: 'skills/x/lib.groovy']).text)`; compare the answer's `version` first, since others may write that file |
 | `requester` | In an approved script only: the UUID of the player whose request ran it, or null |
 
 Values in and out are maps, lists, strings, numbers and booleans. A refused call (rights, a wrong argument) throws an
@@ -105,6 +109,7 @@ refused (a comment or a string that names them is not):
 | Sleeping on the server thread (`sleep`, `wait()`) | The game freezes | `gm.sleep` in a script, `every` in a rule |
 | File reads and writes (`File`, `Files`, `Paths`, `NbtIo`, region files, streams, readers, `getWorldPath`) | They hold the server thread past any deadline | A script call without a `gm.sync` block, `view`, `blocks`, the `file` tool |
 | Writing the running world's region files (`region`, `entities`, `poi`), refused when the script gets there | The server writes them by a table it holds in memory: the save is corrupted | `build`, `undo`; reading them, and any use of a copy of a world elsewhere, is allowed. The arguments of a process a script starts are not checked |
+| Compiling text past the check (`GroovyShell`, `GroovyClassLoader`, `GroovyScriptEngine`, `Eval`) | It would run with no check, no stop and no imports | `evaluate(text)` |
 | JVM exit and processes (`System.exit`, `Runtime` `exec`/`exit`/`halt`, `ProcessBuilder`) | They stop or escape the server | None |
 
 A mod's class may name a client-only class in a method, and Java then lists none of that class's own methods on a

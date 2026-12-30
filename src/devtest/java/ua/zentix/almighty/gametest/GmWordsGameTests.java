@@ -205,6 +205,7 @@ public final class GmWordsGameTests {
         // Whom the other mind works for may speak on an outside stream; what that mind gave up stays given up.
         gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + guest + "\"]"));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        Gt.answered(guest);
         call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"%s\"}", file, SAID);
         open(gm, name);
         open(gm, emits);

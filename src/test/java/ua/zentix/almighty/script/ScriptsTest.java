@@ -90,10 +90,10 @@ class ScriptsTest {
     @Test
     void aPauseOfTheJvmDoesNotEndARun() throws Exception {
         // Long enough that the last collection, slow on a busy machine, still ends within the limit's second length.
-        long limit = 10 * TIMEOUT_MS;
+        long limit = 40 * TIMEOUT_MS;
         try (Scripts.Compiled script = Scripts.compile("test", """
                 long t = System.nanoTime()
-                while (System.nanoTime() - t < 600_000_000L) System.gc()
+                while (System.nanoTime() - t < 2_050_000_000L) System.gc()
                 for (int i = 0; i < 3; i++) {}
                 'done'""", limit)) {
             Scripts.Result result = Scripts.run(script, Map.of());

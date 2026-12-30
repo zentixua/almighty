@@ -342,7 +342,7 @@ class JobsTest {
 
     /** A job that only looks (a script waiting for its end, a build for its chunks) until {@code come}. */
     private static final class Looks extends Job {
-        boolean come;
+        boolean come, knows;
         int steps;
         long waited;
 
@@ -358,6 +358,11 @@ class JobsTest {
         @Override
         protected boolean working() {
             return false;
+        }
+
+        @Override
+        protected boolean due() {
+            return knows && come;
         }
 
         @Override
@@ -426,6 +431,22 @@ class JobsTest {
         assertTrue(jobs.work(2_000_000L));
         assertEquals(Job.State.DONE, build.state());
         assertTrue(!jobs.work(2_000_000L), "done: no work again");
+    }
+
+    /** What a job waited for and knows of is taken between ticks (a script's start and end), not at the next tick's end; a pause holds it. */
+    @Test
+    void whatHasComeIsTakenAtOnce() {
+        AtomicLong t = new AtomicLong();
+        Jobs jobs = jobs(t);
+        Looks script = jobs.submit(new Looks(), "a", null), paused = jobs.submit(new Looks(), "paused", null);
+        jobs.paused(j -> j.agent().equals("paused"));
+        script.knows = paused.knows = true;
+        assertTrue(!jobs.work(2_000_000L), "nothing has come");
+        script.come = paused.come = true;
+        assertTrue(jobs.work(2_000_000L));
+        assertEquals(Job.State.DONE, script.state());
+        assertEquals(0, paused.steps);
+        assertTrue(!jobs.work(2_000_000L), "taken once: the server may sleep");
     }
 
     /** A wait is limited in ticks: turns between ticks do not count, nor do ticks the job was held. */

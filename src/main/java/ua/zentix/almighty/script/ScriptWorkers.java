@@ -68,10 +68,15 @@ public final class ScriptWorkers {
         this.clock = clock;
     }
 
+    /** Whether a script may start now. */
+    synchronized boolean free() {
+        live.removeIf(w -> !w.isAlive());
+        return live.stream().filter(w -> !w.idle).count() < Math.max(1, slots.getAsInt());
+    }
+
     /** Start {@code job}'s thread when a slot is free; false: every slot is taken (the job waits). Server thread. */
     synchronized boolean start(ScriptJob job, Runnable body) {
-        live.removeIf(w -> !w.isAlive());
-        if (live.stream().filter(w -> !w.idle).count() >= Math.max(1, slots.getAsInt())) return false;
+        if (!free()) return false;
         Worker w = new Worker(job, body);
         w.workers = this;
         live.add(w);

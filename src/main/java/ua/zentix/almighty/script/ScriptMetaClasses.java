@@ -35,8 +35,13 @@ final class ScriptMetaClasses extends MetaClassRegistry.MetaClassCreationHandle 
         this.before = before;
     }
 
-    static void install() {
+    /**
+     * With the first compile, not as a class is loaded: a logger that prints a stack trace loads the classes in it by name, from
+     * whatever loader answers, and a second copy of ours would take the place of the one in use.
+     */
+    static synchronized void install() {
         MetaClassRegistry registry = GroovySystem.getMetaClassRegistry();
+        if (registry.getMetaClassCreationHandler() instanceof ScriptMetaClasses) return;
         registry.setMetaClassCreationHandle(new ScriptMetaClasses(registry.getMetaClassCreationHandler()));
     }
 

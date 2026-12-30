@@ -57,7 +57,7 @@ its folder over `disk_mb` (allocated blocks): the box stops, a note to the mind 
 cleared once back under the cap; a folder still over it stops the box again only after growing by a tenth of the cap).
 No per-box process limit (the kernel counts per user; the unit's `TasksMax` bounds all boxes). The workspace is
 removed once the box's last process has ended after the mind closes; Claude Code's transcripts move to
-`transcripts/<mind>-<closed at>` in `state_dir` first and go after 30 days. A line's `lacks`
+`transcripts/<mind>-<closed at>` in `state_dir` first and go after 30 days (the owner's `cleanupPeriodDays`). A line's `lacks`
 shows as `speaker lacks: …` in the envelope, with the mod's `allow` (who can give them) after it; a mind's own `allow`
 goes into its instruction where it lacks a power. The plugin is loaded by path without its own MCP server
 (`skipMcpDiscovery`), its skills and Claude Code's own, and its
@@ -97,9 +97,9 @@ three); a session Claude Code cannot resume starts fresh. `max_live` parks the l
 no task), else the new one waits (`host.limit limit`); `budget_usd_per_hour` over a sliding hour kept in the state
 file holds new turns and stops background tasks (`host.limit budget`); a provider rate limit or overload holds new turns from
 Claude Code's first retry (`api_retry`) until the reset it names, else `model_limit_pause_s` or the next answered turn
-(`host.limit model_limit`); a refused account is `host.limit failed` at once. Sonnet stands in for an overloaded or missing model
-(`fallbackModel`). A new model, effort or token goes into the running session (`Mind.apply`), and after a bridge gap it gets a
-new connection (`Mind.reconnect`); once no call to the bridge runs; only a new brief, base or powers, or a model after Sonnet (the stand-in is chosen at the start), restart it. Auth is Claude Code's own (API key, `setup-token`, `claude auth login`); boxes need a
+(`host.limit model_limit`); a refused account is `host.limit failed` at once. The owner's stand-ins answer for an overloaded or missing model
+(`fallbackModel` in `[claude_code]`, the owner's Claude Code settings: `claude-code.ts`). A new model, effort or token goes into the running session (`Mind.apply`), and after a bridge gap it gets a
+new connection (`Mind.reconnect`); once no call to the bridge runs; only a new brief, base or powers, or a cleared model, restart it. Auth is Claude Code's own (API key, `setup-token`, `claude auth login`); boxes need a
 credential in the host's environment for the relays to add (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `CLAUDE_CODE_OAUTH_TOKEN` from `setup-token`): a bare `claude auth login` or a cloud provider cannot be relayed, and boxes
 are then off. An optional local

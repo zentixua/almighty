@@ -79,9 +79,10 @@ The keys are in `config/almighty-common.toml` ([Configuration](../reference/conf
 
 The GM host keeps, in its `state_dir`: its log `host.jsonl`, which it does not trim, and each mind's folder, removed
 when the mind closes. Claude Code's transcripts of that mind, which hold what players said to it, stay in
-`transcripts/` for 30 days after it closed, then the host deletes them. Without a box (`isolation = "none"`, or where
-no box can be built), Claude Code keeps transcripts in the host user's own `~/.claude/`; the host does not remove
-them.
+`transcripts/` for 30 days after it closed, then the host deletes them
+([`cleanupPeriodDays`](../reference/gm-host.md#claude_code) sets another time). Without a box (`isolation = "none"`,
+or where no box can be built), Claude Code keeps transcripts in the host user's own `~/.claude/`; the host does not
+remove them.
 
 ## Deleting data
 

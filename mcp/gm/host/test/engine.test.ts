@@ -6,8 +6,9 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { query, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
+import { query, type Options, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { Bridge } from '../src/bridge.js';
+import { askClaudeCode, mindSettings, readable } from '../src/claude-code.js';
 import { defaults, type Config } from '../src/config.js';
 import { boxEnv, prepareDirs } from '../src/box.js';
 import { Host, type Boxes } from '../src/host.js';
@@ -200,7 +201,7 @@ test('while Sonnet stands in, the overload is told once, not with every line', a
   assert.equal(bridge.of('host.limit').filter(l => l.reason === 'model_limit').length, 1);
 });
 
-test('a mind moved from Sonnet to an overloaded model gets Sonnet as its stand-in', async () => {
+test('a mind moved from Sonnet to an overloaded model gets Sonnet as its stand-in, in the same process', async () => {
   const { bridge, dir, acked } = await setup(r => (r.model.includes('sonnet') ? undefined : { status: 529 }));
   bridge.minds[0].model = 'sonnet';
   bridge.push(line('d1', 'hello'));
@@ -208,6 +209,7 @@ test('a mind moved from Sonnet to an overloaded model gets Sonnet as its stand-i
   bridge.push({ kind: 'set', mind: 'alex', model: 'opus' }, line('d2', 'and now?'));
   await acked('d2');
   assert.ok(log(dir).some(e => e.kind === 'model_fallback' && /sonnet/.test(e.to)));
+  assert.equal(log(dir).filter(e => e.kind === 'mind_start').length, 1);
 });
 
 test('a new connection to the bridge waits for the calls that run, a subagent\'s too', async () => {
@@ -253,6 +255,120 @@ const unwalled = (env: NodeJS.ProcessEnv) => (model: FakeModel): Boxes => ({
     env: boxEnv(prepareDirs(b.cfg.state_dir, b.mind), b.relayPort, b.relayKey, b.credential, o.env) }) as unknown as SpawnedProcess,
 });
 
+test('the owner\'s chain of stand-ins is the one used, in its order, boxed or not; the mind\'s own model in it is passed over', async () => {
+  for (const boxes of [undefined, unwalled({ ANTHROPIC_API_KEY: 'k-1' })]) {
+    const { model, bridge, dir, acked } = await setup(r => (r.model.includes('haiku') ? undefined : { status: 529 }), {},
+      { claude_code: { fallbackModel: ['opus', 'claude-opus-5-5', 'haiku'] } }, [], { boxes });
+    bridge.push(line('d1', 'hello'));
+    await acked('d1');
+    const asked = model.requests.map(r => r.model).filter((m, i, all) => m !== all[i - 1]);
+    assert.equal(asked.length, 3, asked.join(', '));
+    assert.equal(asked[1], 'claude-opus-5-5');
+    assert.match(asked[2], /haiku/);
+    assert.equal(log(dir).find(e => e.kind === 'mind_start').boxed, !!boxes);
+  }
+});
+
+test('nothing set names no model; a family in the owner\'s settings is what a mind runs on, boxed or not', async () => {
+  const runsOn = async (claude_code: Record<string, unknown>, boxes?: (m: FakeModel) => Boxes) => {
+    const { model, bridge, dir, acked } = await setup(undefined, {}, { claude_code }, [], { boxes });
+    bridge.minds[0].model = undefined;
+    bridge.push(line('d1', 'hello'));
+    await acked('d1');
+    assert.equal(log(dir).find(e => e.kind === 'mind_start').model, null, 'the host names none');
+    return model.requests.at(-1)!.model;
+  };
+  const box = unwalled({ ANTHROPIC_API_KEY: 'k-1' });
+  assert.doesNotMatch(await runsOn({}), /haiku/, 'Claude Code\'s own default');
+  for (const boxes of [undefined, box]) assert.match(await runsOn({ model: 'haiku' }, boxes), /haiku/);
+});
+
+test('with the stand-in turned off no other model answers', async () => {
+  const { model, bridge, dir } = await setup(() => ({ status: 529 }), {}, { claude_code: { fallbackModel: [] } });
+  bridge.push(line('d1', 'hello'));
+  // A stand-in comes at the third refusal; without one Claude Code tries again or gives the turn up, as it sees fit.
+  await waitFor(() => model.requests.length > 3 || (model.requests.length === 3 && log(dir).some(e => e.kind === 'result' && e.is_error)), 'what follows the third refusal', SLOW);
+  assert.ok(model.requests.every(r => r.model.includes('opus')), model.requests.map(r => r.model).join(', '));
+  assert.deepEqual(bridge.of('host.ack'), []);
+});
+
+test('one unreadable key of the owner\'s is left out alone: the others and the host\'s own still hold', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-engine-'));
+  const env = { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: dir, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ANTHROPIC_API_KEY: 'fake' };
+  const owner = { cleanupPeriodDays: 0, model: 'haiku', fallbackModel: 'opus', keyOfNextYear: 1, permissions: 5 };
+  const read = await readable(query, owner, defaults().claude_code, { env });
+  assert.deepEqual(read.unreadable, [{ key: 'cleanupPeriodDays', value: 0, instead: undefined }, { key: 'fallbackModel', value: 'opus', instead: ['sonnet'] }]);
+  assert.deepEqual(mindSettings(read.owner).settings, { model: 'haiku', fallbackModel: ['sonnet'], keyOfNextYear: 1, crossSessionInbound: 'refuse' });
+  assert.ok(!('cleanupPeriodDays' in read.owner), 'the host keeps transcripts for its own time');
+  // Claude Code itself, started with what is left, has the owner's key and the host's.
+  const { model, bridge, acked } = await setup(undefined, {}, { claude_code: read.owner });
+  bridge.minds[0].model = undefined;
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  assert.match(model.requests.at(-1)!.model, /haiku/);
+  const flags = await askClaudeCode(query, async q => {
+    await q.initializationResult();
+    return (q as unknown as { getSettings(): Promise<{ effective: Record<string, unknown> }> }).getSettings();
+  }, { env, settings: mindSettings(read.owner).settings, settingsDelivery: 'initialize' });
+  assert.equal(flags.effective.crossSessionInbound, 'refuse');
+  assert.equal(flags.effective.model, 'haiku');
+});
+
+test('what the host asks Claude Code runs without the server\'s token and without the owner\'s connectors', async () => {
+  process.env.ALMIGHTY_TOKEN = 'server-token';
+  let given: Options | undefined;
+  try {
+    await askClaudeCode((p => { given = p.options; return query(p); }) as QueryFn, q => q.initializationResult());
+  } finally {
+    delete process.env.ALMIGHTY_TOKEN;
+  }
+  assert.equal(given!.env!.ALMIGHTY_TOKEN, undefined);
+  assert.equal(given!.strictMcpConfig, true);
+  assert.deepEqual(given!.settingSources, []);
+});
+
+test('the owner\'s variables for subagents decide the worker\'s model, boxed or not', async () => {
+  for (const boxes of [undefined, unwalled({ ANTHROPIC_API_KEY: 'k-1' })]) {
+    const { model, bridge, acked } = await setup(r => (said(r).includes('delivery d1') && !results(r).length
+      ? { tools: [{ name: 'Agent', input: { description: 'h', prompt: 'dig a moat', subagent_type: 'almighty:worker' } }] } : undefined),
+    { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }, {}, [], { boxes });
+    bridge.push(line('d1', 'a moat'));
+    await acked('d1');
+    const worker = () => model.requests.find(r => !said(r).includes('delivery d1') && said(r).includes('dig a moat'));
+    await waitFor(() => !!worker(), 'the worker', SLOW);
+    assert.match(worker()!.model, /haiku/);
+  }
+});
+
+test('a boxed mind\'s spend: each result\'s line says it, together they are the session\'s cost, and the hourly budget holds at it', async () => {
+  const { bridge, host, dir, acked } = await setup(undefined, {}, {}, [], { boxes: unwalled({ ANTHROPIC_API_KEY: 'k-1' }) });
+  for (const d of ['d1', 'd2', 'd3']) {
+    bridge.push(line(d, 'hello'));
+    await acked(d);
+  }
+  await waitFor(() => log(dir).filter(e => e.kind === 'result').length === 3, 'three results', SLOW);
+  const lines = log(dir).filter(e => e.kind === 'result');
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ${b}`);
+  let before = 0;
+  for (const l of lines) {
+    assert.ok(l.spend_usd > 0);
+    near(l.spend_usd, l.cost_total - before);
+    before = l.cost_total;
+  }
+  const window = JSON.parse(fs.readFileSync(path.join(dir, 'state', 'host-state.json'), 'utf8')).spend as [number, number][];
+  near(window.reduce((s, [, usd]) => s + usd, 0), before);
+  await waitFor(() => Math.abs(bridge.of('host.report').reduce((s, r) => s + r.spend_usd, 0) - before) < 1e-5, 'the mod counts the same', SLOW);
+  assert.ok(host.minds.get('alex')!.idle);
+
+  const capped = await setup(undefined, {}, { budget_usd_per_hour: before * 0.6 }, [], { boxes: unwalled({ ANTHROPIC_API_KEY: 'k-1' }) });
+  for (const d of ['d1', 'd2', 'd3']) {
+    capped.bridge.push(line(d, 'hello'));
+    if (d !== 'd3') await capped.acked(d);
+  }
+  await waitFor(() => capped.bridge.of('host.limit').some(l => l.reason === 'budget'), 'the budget', SLOW);
+  assert.equal(capped.model.requests.length, 2, 'the third turn does not start');
+});
+
 test('a boxed mind on a subscription: the one-hour cache, and a reached limit is known at once with its reset', async () => {
   let reached = false;
   const reset = Math.floor(Date.now() / 1000) + 3600;
@@ -291,6 +407,26 @@ test('no timer of its own: a mind with the full toolset has no cron tool and no 
   const tools = [...r.tools!.map(x => x.name), said(r)].join(' ');
   assert.match(tools, /\bBash\b/);
   assert.doesNotMatch(tools, /CronCreate|ScheduleWakeup|ListAgents|- loop:/);
+});
+
+test('a task list only when the owner turns Claude Code\'s on, for a mind with or without the full toolset, boxed or not', async () => {
+  const listed = async (env: Record<string, string>, powers: string[], boxes?: (m: FakeModel) => Boxes, cfg: Partial<Config> = {}) => {
+    const { model, bridge, acked } = await setup(undefined, env, cfg, powers, { boxes });
+    bridge.push(line('d1', 'hello'));
+    await acked('d1');
+    // With the full toolset Claude Code only names some tools, in the conversation, until they are looked up.
+    const r = model.requests.at(-1)!;
+    return [...new Set([...r.tools!.map(x => x.name), said(r)].join(' ').match(/(Task(Create|Get|Update|List)|TodoWrite)\b/g))].sort();
+  };
+  const all = ['TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate'];
+  const box = unwalled({ ANTHROPIC_API_KEY: 'k-1' });
+  for (const on of [false, true]) {
+    const env: Record<string, string> = on ? { CLAUDE_CODE_ENABLE_TODO_TOOLS: '1' } : {};
+    if (!on) delete process.env.CLAUDE_CODE_ENABLE_TODO_TOOLS;
+    assert.deepEqual(await listed(env, []), on ? all : [], `${on} no box`);
+    assert.deepEqual(await listed(env, [], box), on ? all : [], `${on} box`);
+    if (process.getuid?.() !== 0) assert.deepEqual(await listed(env, ['workspace'], box), on ? all : [], `${on} box, full toolset`);
+  }
 });
 
 test('a note is read as a scheduled run, also when the host was started from a Claude Code shell', async () => {

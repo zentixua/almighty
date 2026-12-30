@@ -155,7 +155,7 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
   assert.equal(o.env!.CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
   assert.equal(o.env!.CLAUDE_CODE_DISABLE_CRON, '1');
   assert.equal(o.title, 'judge');
-  assert.equal(o.fallbackModel, undefined, 'sonnet has no stand-in');
+  assert.deepEqual(o.settings, { fallbackModel: ['sonnet'], crossSessionInbound: 'refuse' });
   assert.equal(o.env!.ALMIGHTY_TOKEN, undefined, 'the host\'s own token never reaches a mind');
   assert.equal(o.env!.CLAUDE_CODE_EFFORT_LEVEL, undefined, 'the shell cannot override the mind\'s effort');
   assert.ok(claude.last('judge').seen[0].text.startsWith('[mind companion-alex · 10:02:15 · delivery d1]'));
@@ -167,7 +167,6 @@ test('a mind with no model gets no model option: Claude Code\'s default applies'
   bridge.push(line('alex', 'd1', 'hi'));
   await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
   assert.ok(!('model' in claude.last('alex').options), 'no model key at all');
-  assert.equal(claude.last('alex').options.fallbackModel, 'sonnet');
   await stopAll();
 });
 
@@ -1252,6 +1251,9 @@ test('a closed mind\'s transcripts go after 30 days', async () => {
   await waitFor(() => !fs.existsSync(old) && !fs.existsSync(shut), 'the old ones removed, whatever permissions a box left');
   assert.ok(fs.existsSync(young));
   await stopAll();
+  const again = await setup({ dir, cfg: { claude_code: { cleanupPeriodDays: 7 } } });
+  await waitFor(() => !fs.existsSync(young), 'after the owner\'s own time (Claude Code\'s `cleanupPeriodDays`)');
+  await again.stopAll();
 });
 
 test('a line says which of the mind\'s powers its speaker lacks, and who can allow them', async () => {

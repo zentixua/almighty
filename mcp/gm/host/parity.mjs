@@ -1,7 +1,7 @@
 // What the Agent SDK offers a host, against parity.toml, which holds one verdict for each name: `npm run parity`, after
 // `npm ci`; part of the weekly look (contributing/architecture/claude-code-parity.md). It reads the newest published
 // SDK, not the one installed here (`npm run parity -- <version>` reads another), and lists the names without a verdict
-// and the verdicts whose name is gone. It only reports: nothing runs it by itself, and nothing waits for it.
+// and the verdicts whose name is gone, then the tools a mind goes without, each with its reason. It only reports: nothing runs it by itself, and nothing waits for it.
 //
 // The names come from the SDK's type declarations through the TypeScript compiler: a type may be spelled in several
 // ways (a union of aliases, an intersection), and only the compiler says what is in it.
@@ -31,6 +31,7 @@ export function names(file) {
     return p ? parts(checker.getTypeOfSymbol(p)).filter(v => v.isStringLiteral()).map(v => v.value) : [];
   };
   return {
+    setting: members('Settings'),
     option: members('Options'),
     query: [...type('Query').symbol.members.keys()].map(String),
     message: parts(type('SDKMessage')).flatMap(t => literals(t, 'type').flatMap(kind => {
@@ -72,8 +73,12 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'parity-'));
   try {
     const { types, version } = download(process.argv[2] ?? 'latest', dir);
-    const sdk = names(types);
+    const { setting: settings, ...sdk } = names(types);
     const { missing, gone, twice } = compare(sdk, data);
+    // Settings need no verdict: an owner's pass through to a mind, but for those the host keeps (src/claude-code.ts). So
+    // only the ones that came since the last look are listed.
+    const known = new Set(version === data.sdk ? settings : names(download(data.sdk, fs.mkdtempSync(path.join(dir, 'last-'))).types).setting);
+    const fresh = settings.filter(s => !known.has(s));
     const print = (title, rows) => { if (rows.length) console.log(`\n${title}\n${rows.map(([kind, n]) => `  ${kind}: ${n}`).join('\n')}`); };
     console.log(`Agent SDK ${version}; verdicts written for ${data.sdk}. ${Object.entries(sdk).map(([k, v]) => `${k} ${new Set(v).size}`).join(', ')}.`);
     if (version.localeCompare(data.sdk, undefined, { numeric: true }) < 0)
@@ -81,6 +86,10 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
     print('Without a verdict:', missing);
     print('No longer in the SDK (take the verdict out):', gone);
     print('Judged twice:', twice);
+    // Judged, and still worth a look each week: a reason may have gone.
+    console.log('\nTools Claude Code has and a mind does not get by itself:');
+    for (const v of data.tool.filter(v => v.verdict !== 'on')) console.log(`  ${v.names.join(', ')}\n    ${v.verdict}: ${v.why}`);
+    print(`Settings new since ${data.sdk}. An owner's reach a mind: does one open what the rights table does not give, or hold a secret? Then it goes into HOST_KEYS:`, fresh.map(s => ['setting', s]));
     if (!missing.length && !gone.length && !twice.length) console.log('Every name has its verdict.');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

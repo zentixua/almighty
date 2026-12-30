@@ -3,8 +3,8 @@ package ua.zentix.almighty.work;
 /**
  * The tick rate as measured: ticks started per second of wall time over a window, from each tick's start. The
  * server's average tick time (mspt) counts only the work inside ticks; time between them (main-thread tasks, chunk IO,
- * other mods' work, autosave, calls drained between ticks) is invisible to it, so on 06.12 status read 16 TPS from
- * mspt 61 while the server ran 7 ticks a second (B3). Vanilla has no such reading on the server ({@code /tick query}
+ * other mods' work, autosave, calls drained between ticks) is invisible to it, so status once read 16 TPS from
+ * mspt 61 while the server ran 7 ticks a second. Vanilla has no such reading on the server ({@code /tick query}
  * shows mspt percentiles only), so it is counted here. Server thread for {@link #started}; readings from any thread.
  */
 public final class TickRate {

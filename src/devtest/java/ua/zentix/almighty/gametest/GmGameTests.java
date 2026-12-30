@@ -303,7 +303,7 @@ public final class GmGameTests {
      * placing positions as {@code /fill}: a chest is replaced without dropped items; undo restores blocks and chest
      * contents; a second undo of the same build is an error.
      */
-    @GameTest(template = "floor", batch = "gm_build", timeoutTicks = 400, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_build", timeoutTicks = 400, skyAccess = true)
     public static void buildRunsAcrossTicksAndUndoRestores(GameTestHelper h) {
         // 1 ms per job clock reading.
         Ticks.testClock(true);
@@ -373,7 +373,7 @@ public final class GmGameTests {
      * One building is one call (docs/features/building.md, Limits): a plan of more than 10,000 operations, each its own
      * position and laid over by the next ones, builds as one job into one change, and one undo takes all of it back.
      */
-    @GameTest(template = "floor", batch = "gm_build_many_ops", timeoutTicks = 30_000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_build_many_ops", timeoutTicks = 30_000, skyAccess = true)
     public static void aBuildOfManyOperationsIsOneUndo(GameTestHelper h) {
         BlockPos gold = new BlockPos(21, 2, 20);
         h.setBlock(gold, Blocks.GOLD_BLOCK);
@@ -550,7 +550,7 @@ public final class GmGameTests {
     }
 
     /** Unchanged positions (air over air) count toward a portion too: an empty 16×4×16 box cannot finish as one portion in one tick. */
-    @GameTest(template = "floor", batch = "gm_build_air", timeoutTicks = 400, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_build_air", timeoutTicks = 400, skyAccess = true)
     public static void unchangedPlacesCountTowardUnits(GameTestHelper h) {
         // 1 ms per job clock reading.
         Ticks.testClock(true);
@@ -575,7 +575,7 @@ public final class GmGameTests {
     }
 
     /** keep places only into air; hollow places a shell with air inside; outline leaves the interior unchanged. */
-    @GameTest(template = "floor", batch = "gm_modes", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_modes", timeoutTicks = 200, skyAccess = true)
     public static void fillModes(GameTestHelper h) {
         h.setBlock(new BlockPos(10, 3, 10), Blocks.DIRT);
         h.setBlock(new BlockPos(32, 4, 32), Blocks.DIRT);
@@ -603,7 +603,7 @@ public final class GmGameTests {
     }
 
     /** Blocks to text and back: {@code blocks} to a {@code layers} operation elsewhere yields the same text. */
-    @GameTest(template = "floor", batch = "gm_layers", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_layers", timeoutTicks = 200, skyAccess = true)
     public static void blocksRoundTripThroughLayers(GameTestHelper h) {
         h.setBlock(new BlockPos(8, 2, 8), Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.EAST));
         h.setBlock(new BlockPos(9, 2, 8), Blocks.STONE);
@@ -756,7 +756,7 @@ public final class GmGameTests {
      * unloaded chunks are a checkerboard. South-to-north view: column gold darkened by depth, empty ray sky-colored,
      * sky behind glass tinted. Deliver the image once; the job no longer retains it afterward.
      */
-    @GameTest(template = "floor", batch = "gm_view", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_view", timeoutTicks = 200, skyAccess = true)
     public static void mapAndLookViews(GameTestHelper h) {
         for (int y = 2; y <= 4; y++) h.setBlock(new BlockPos(32, y, 32), Blocks.GOLD_BLOCK);
         h.setBlock(new BlockPos(31, 3, 34), Blocks.GLASS);
@@ -888,7 +888,7 @@ public final class GmGameTests {
      * shutdown ({@code releaseAll}) immediately; a build releases its chunks on completion; exceeding the limit is an error;
      * a large release is spread at most 64 chunks per tick.
      */
-    @GameTest(template = "floor", batch = "gm_tickets", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_tickets", timeoutTicks = 200, skyAccess = true)
     public static void ticketsHeldAndReleased(GameTestHelper h) {
         GmServer gm = gm(h);
         ServerLevel level = h.getLevel();

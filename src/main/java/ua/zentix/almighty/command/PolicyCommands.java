@@ -216,7 +216,7 @@ final class PolicyCommands {
     static int script(CommandSourceStack source, String name, boolean approve) {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) return 0;
-        String why = gm.files().approve(name, approve);
+        String why = gm.files().scripts().approve(name, approve);
         gm.audit().owner(source.getTextName(), approve ? "script approve" : "script revoke", name + (why == null ? "" : ": " + why));
         if (why != null) {
             source.sendFailure(Component.literal(why));
@@ -231,7 +231,7 @@ final class PolicyCommands {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) return 0;
         try {
-            var list = gm.files().approvedList();
+            var list = gm.files().scripts().list();
             source.sendSuccess(() -> Component.literal(list.isEmpty() ? "No approved scripts" : "Approved scripts: " + list), false);
             return list.size();
         } catch (java.io.IOException e) {

@@ -1,7 +1,7 @@
 package ua.zentix.almighty.work;
 
 /**
- * Paces queued world calls after one that held the server thread longer than a tick (BUG-329). Vanilla's watchdog
+ * Paces queued world calls after one that held the server thread longer than a tick. Vanilla's watchdog
  * ({@code max-tick-time}, 60 s) does not time one tick: it measures how far the server is behind its tick schedule, and
  * the schedule catches up by itself only when a tick is shorter than the tick length (vanilla's "Can't keep up" jump
  * comes at most every 15 s of <em>scheduled</em> time, about 300 s of wall time at one-second ticks). So a stream of

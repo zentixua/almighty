@@ -409,4 +409,5 @@ sign-in state, the journal or histories, and not the machine's own settings.
 **Usage:** `/almighty import <file>`
 
 Read an export's `.zip` from the server folder. An export from a server whose players have the other kind of UUID
-(online or offline mode) is refused. Imported scripts wait for your approval; rules and memory need a restart.
+(online or offline mode), or made by another version's export format, is refused. Imported scripts wait for your
+approval; rules and memory need a restart.

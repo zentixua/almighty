@@ -313,7 +313,7 @@ public final class Undo {
                 }
                 throw e;
             }
-            // World files (WP5) come back only for a caller who may change each now: an undo never widens a file's
+            // The game masters' files (WP5) come back only for a caller who may change each now: an undo never widens a file's
             // readers, nor reverts a private file, for someone outside its writers (a mind included).
             java.util.Set<String> tree;
             try {

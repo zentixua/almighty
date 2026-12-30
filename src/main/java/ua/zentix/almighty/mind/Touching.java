@@ -2,6 +2,7 @@ package ua.zentix.almighty.mind;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import ua.zentix.almighty.scope.ScopePaths;
 
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,19 +25,20 @@ public final class Touching {
     /** A claiming rule on the person's lines: its name, the mind that made it (null: an agent or the owner), its priority. */
     public record Claim(String rule, String mind, int priority) {}
 
-    /** A live scope touching the person: its path and whether it (or a scope above it) is paused. */
+    /** A live scope touching the person, named as {@code Scopes#opened} does, and whether it (or a scope above it) is paused. */
     public record ScopeAt(String path, boolean paused) {}
 
     /**
      * The {@code touching} field for a line to {@code to} (that mind's own root scope is left out: it is the reader).
-     * Empty when nothing touches the person.
+     * Empty when nothing touches the person. A scope another entry already says is left out ({@link #said}).
      */
     public static JsonArray of(List<Claim> claims, List<ScopeAt> scopes, String to) {
         JsonArray out = new JsonArray();
         int more = 0;
-        Set<String> seen = new LinkedHashSet<>();
-        for (ScopeAt s : scopes) {
-            if (s.path() == null || s.path().equals("mind:" + to) || !seen.add(s.path())) continue;
+        Set<ScopeAt> named = new LinkedHashSet<>(scopes);
+        named.removeIf(s -> s.path() == null || s.path().equals("mind:" + to));
+        for (ScopeAt s : named) {
+            if (named.stream().anyMatch(o -> said(s, o))) continue;
             if (out.size() >= MAX) {
                 more++;
                 continue;
@@ -44,7 +46,7 @@ public final class Touching {
             JsonObject o = new JsonObject();
             o.addProperty("kind", "scope");
             o.addProperty("path", cut(s.path()));
-            String root = ua.zentix.almighty.scope.ScopePaths.root(s.path());
+            String root = ScopePaths.root(s.path());
             if (root.startsWith("mind:")) o.addProperty("mind", cut(root.substring(5)));
             o.addProperty("state", s.paused() ? "paused" : "live");
             out.add(o);
@@ -67,6 +69,16 @@ public final class Touching {
             out.add(o);
         }
         return out;
+    }
+
+    /**
+     * Whether {@code by} makes {@code s} needless: a scope below another in the same state goes with it (a pause or a stop of
+     * the upper one covers both). A bare mind is the other way round: a game of that mind names it already, while the
+     * mind alone would not say which game.
+     */
+    private static boolean said(ScopeAt s, ScopeAt by) {
+        if (s.paused() != by.paused() || s.path().equals(by.path()) || ScopePaths.isRoot(by.path())) return false;
+        return ScopePaths.isRoot(s.path()) ? ScopePaths.within(by.path(), s.path()) : ScopePaths.within(s.path(), by.path());
     }
 
     private static String cut(String s) {

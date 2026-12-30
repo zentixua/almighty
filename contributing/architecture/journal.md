@@ -125,7 +125,11 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   saved data would change by living (age, health, position, brain), and which keys do is each mob's own affair. Not seen: a
   trade, another player's command, a modded taming that ends ticks later without `OwnableEntity`, and on 1.21.1 what a modded mob does in `interactAt` (a
   packet of its own there) without its items changing. A bot's click counts as a
-  player's. `GmSummonGameTests` holds both sides. Undo
+  player's. `GmSummonGameTests` holds both sides. An entity summoned with a name for a requester is also listed in the
+  change's index entry (`named`: UUID → `held`), so the effect reader can tell whose it is without
+  reading the change's file (`Journal.summonedFor`); a player's click that changes it takes it off the list. The entity's tags
+  prove nothing there, since a command can write, remove or fill them up; nor does a UUID the command's NBT chose, or a
+  passenger's, so those are not listed. Undo
   (`Undo.revertOthers`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged
   entities nobody changed (`Fingerprints.changed`, #575; `missing`, `kept` for the rest) and
   restores players as one plan per change (`PlayerSnapshot.restore`): a slot goes back only where it still holds
@@ -231,7 +235,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   The containers put back are in the entry (`restored`, state `giving`) before the logger is asked, so an undo that did
   not reach everything, or whose marks failed, can be asked for again without taking its own work for a player's. A change
   the journal holds only in part, or undone while there is no logger, keeps all rows marked. The undo of the undo marks
-  them again, except where it put nothing back. Neither runs inside a script, whose own edits share the change. A rollback
+  them again, except where it put nothing back: those places are in its entry (`left`), and taking its query again for
+  another rollback's undo leaves them unmarked, unless a further standing rollback holds them. Neither runs inside a script, whose own edits share the change. A rollback
   has the method `undo` but is no undo (`Journal.isUndo`): its requester takes it back like any change. `beside`
   names the standing overlapping rollbacks, should the journal drop those first (no test: it takes a full journal). Rows
   already rolled back that no change of ours explains came from the logger's own command: refused, since our undo would

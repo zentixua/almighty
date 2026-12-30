@@ -1,5 +1,6 @@
 package ua.zentix.almighty.audit;
 
+import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.platform.Mc;
 
 /**
@@ -92,10 +93,16 @@ public final class Fingerprints {
      * tag, a dye, shears, a lead, a saddle, food, a pet told to sit, a mod's own item or mob.
      */
     public static <T> T touching(net.minecraft.world.entity.Entity e, java.util.function.Supplier<T> click) {
-        if (Mc.tags(e).stream().noneMatch(t -> t.startsWith(Journal.SUMMON_TAG)) || Mc.tags(e).contains(TOUCHED)) return click.get();
+        GmServer gm = e.level().getServer() == null ? null : GmServer.of(e.level().getServer());
+        // Whose a named summon is rests on the journal's list, not on tags a command can fill up, write or remove.
+        boolean listed = gm != null && gm.journal().lists(e.getUUID());
+        if (!listed && (Mc.tags(e).stream().noneMatch(t -> t.startsWith(Journal.SUMMON_TAG)) || Mc.tags(e).contains(TOUCHED))) return click.get();
         var before = Mc.savedData(e);
         T out = click.get();
-        if (!e.isRemoved() && !before.equals(Mc.savedData(e))) e.addTag(TOUCHED);
+        if (!e.isRemoved() && !before.equals(Mc.savedData(e))) {
+            e.addTag(TOUCHED);
+            if (listed) gm.journal().unlist(e.getUUID());
+        }
         return out;
     }
 }

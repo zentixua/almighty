@@ -11,7 +11,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.phys.AABB;
@@ -118,10 +117,7 @@ public final class Eye {
         Rays.Hit ray = Rays.clip(level, cam.eye(), end, ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, viewer);
         double blockDist = ray.hit() ? ray.block().getLocation().distanceTo(cam.eye()) : distance;
         Vec3 blockEnd = cam.eye().add(cam.forward().scale(blockDist));
-        AABB box = new AABB(cam.eye(), blockEnd).inflate(1.0);
-        EntityHitResult entity = viewer != null
-                ? ProjectileUtil.getEntityHitResult(viewer, cam.eye(), blockEnd, box, Controls.PICKABLE, blockDist * blockDist)
-                : ProjectileUtil.getEntityHitResult(level, null, cam.eye(), blockEnd, box, Controls.PICKABLE, 0.0F);
+        EntityHitResult entity = Rays.entity(level, viewer, cam.eye(), blockEnd);
         JsonObject o = new JsonObject();
         if (entity != null) {
             o.add("entity", entity(entity.getEntity()));

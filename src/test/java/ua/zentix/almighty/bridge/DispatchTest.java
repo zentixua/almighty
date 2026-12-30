@@ -1,5 +1,6 @@
 package ua.zentix.almighty.bridge;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
@@ -177,11 +178,15 @@ class DispatchTest {
         assertEquals(null, seen.get().requester());
     }
 
-    /** E0.11: a call whose change is not fully undoable says so in its result (on a copy: results can be shared). */
+    /**
+     * E0.11: a call whose change is not fully undoable says so in its result (on a copy: results can be shared). Either way
+     * it answers once its change is closed.
+     */
     @Test
     void aPartlyRecordedChangeIsSaidInTheResult() throws Exception {
         JsonObject shared = json("{\"done\":true}");
         java.util.concurrent.atomic.AtomicReference<String> why = new java.util.concurrent.atomic.AtomicReference<>("truncated");
+        CompletableFuture<Void> closed = new CompletableFuture<>();
         Dispatch d = new Dispatch(Map.of("fill", a -> CompletableFuture.completedFuture(shared)), List.of(), (m, p) -> false, clock::get);
         d.around(new Dispatch.Around() {
             public Object begin(Caller caller, String method, JsonObject params) {
@@ -192,7 +197,9 @@ class DispatchTest {
                 return work.get();
             }
 
-            public void end(Object token) {}
+            public CompletableFuture<?> end(Object token) {
+                return closed;
+            }
 
             public long id(Object token) {
                 return 7;
@@ -202,7 +209,10 @@ class DispatchTest {
                 return why.get();
             }
         });
-        JsonObject out = d.invoke(gm, "fill", json("{}")).get().getAsJsonObject();
+        CompletableFuture<JsonElement> answer = d.invoke(gm, "fill", json("{}"));
+        assertFalse(answer.isDone(), "no answer while the change is open: an undo right after it would be refused");
+        closed.complete(null);
+        JsonObject out = answer.get().getAsJsonObject();
         assertEquals("partial", out.get("undo").getAsString(), out.toString());
         assertTrue(out.get("undo_partial").getAsString().contains("only the first"), out.toString());
         assertFalse(shared.has("undo"), "the shared result is not changed");

@@ -67,7 +67,10 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 
 ## The weekly look
 
-1. See what is new since the version above:
+1. `cd mcp/gm/host && npm ci && npm run parity` reads the newest published SDK and lists each option, method, message,
+   field, hook, tool and function without a verdict in `parity.toml`, and each verdict whose name is gone. It only
+   reports: no build or update waits for it. Then see what changed in the names already judged, and in what the types do
+   not hold (environment variables, defaults), since the version above:
 
    ```sh
    old=0.3.358; new=$(npm view @anthropic-ai/claude-agent-sdk version); cd "$(mktemp -d)"
@@ -80,11 +83,12 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
    curl -sS $raw/claude-code/main/CHANGELOG.md | sed "/^## 2.1.${old##*.}\$/,\$d"
    ```
 
-2. Give each new option, method, message, field, tool, variable and default one verdict: **on**, **off** (a row above,
-   with its reason and evidence), **not relevant**, or **ours goes** (the host has code for it: delete that code).
+2. Give each new name one verdict in `parity.toml`: **on**, **off** (with a row above, its reason and evidence, when a
+   reader should know), **not relevant** or **planned**; a new variable or default needs only the row. Where the host has
+   code for what Claude Code now does, that code goes.
    Ask of each: does the host have to use it itself? Can a player gain a right through it?
 3. A new default tool reaches minds with the full toolset by itself. Decide whether the others get it (`BRIDGE_TOOLS`).
 4. When a text is unclear, run it: `ANTHROPIC_BASE_URL` pointed at a local fake endpoint shows the real tools
    (`system/init`), the prompt and the messages, and costs nothing.
-5. Do what is **on** or **ours goes** by an ordinary PR; ask Artem first when it changes how the game master behaves in
-   a large way. Update the version and the rows here in the same PR.
+5. Do what is **on**, or takes our code out, by an ordinary PR; ask Artem first when it changes how the game master
+   behaves in a large way. Update the version and the rows here and in `parity.toml` in the same PR.

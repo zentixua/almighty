@@ -18,7 +18,7 @@ import java.util.stream.Collectors;
  * current data, id {@code <namespace>:<name>}, served read-only by {@code file} as {@code notes/<namespace>/<name>.md}
  * (WP5; {@link Knowledge#manual}). A mod describes its use without depending on Almighty (without the mod the file simply
  * stays in data). A datapack overrides a mod note at the same path, like any data resource; an empty file removes it.
- * Refreshed after {@code /reload}. What the game masters write themselves are files of the world's tree.
+ * Refreshed after {@code /reload}. What the game masters write themselves are files of their own tree.
  * A note may begin with Agent Skills frontmatter ({@code name}, {@code description}); without it the first line is
  * the description (legacy notes). Resource paths allow only {@code [a-z0-9_./-]}, so the uppercase {@code SKILL.md}
  * of the standard cannot live in data; the plugin build exports our own notes as {@code SKILL.md} folders instead.

@@ -32,6 +32,7 @@ class BriefTest {
         String mixed = Brief.of("command", JsonParser.parseString("[{\"command\":\"a\",\"ok\":true,\"output\":[\"x\"]},{\"command\":\"b\",\"ok\":true}]"));
         assertEquals("All 2 commands ran; 1 said nothing back: check the effect before you call it done"
                 + " (a mod may answer the player later, in their own chat).", mixed);
+        assertEquals("The command ran.", Brief.of("command", JsonParser.parseString("[{\"command\":\"stop\",\"ok\":true,\"plain\":\"The server stops in 5 seconds.\"}]")));
         String idle = "{\"command\":\"execute if entity @e[type=cow] run say hi\",\"ok\":true,\"result\":0,\"ran\":false}";
         assertEquals("Nothing ran: the command's condition matched nothing.", Brief.of("command", JsonParser.parseString("[" + idle + "]")));
         assertEquals("1 of 2 commands ran (the others' conditions matched nothing).", Brief.of("command",

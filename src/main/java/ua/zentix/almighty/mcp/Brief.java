@@ -114,7 +114,7 @@ final class Brief {
                 failed++;
                 if (first == null) first = string(r, "command", "?");
             } else if (r.has("ran") && !r.get("ran").getAsBoolean()) idle++;
-            else if (!r.has("output")) silent++;
+            else if (!r.has("output") && !r.has("plain")) silent++;
         }
         if (failed == 0) {
             int all = results.size();

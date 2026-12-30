@@ -322,6 +322,8 @@ export class Host implements MindEvents {
     this.diskHeld.delete(name);
     this.refusedModels.delete(name);
     this.charged.delete(name);
+    // Delivery ids are counted per world: a line in the next one may carry the id of a line read here.
+    for (const k of [...this.recent]) if (k.startsWith(`${name}/`)) this.recent.delete(k);
     for (const k of [...this.told]) if (k.endsWith(`:${name}`)) this.told.delete(k);
     const relay = this.relays.get(name);
     this.relays.delete(name);

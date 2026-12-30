@@ -272,6 +272,15 @@ test('another world: a mind opened under the name of an earlier one does not go 
   await other.stopAll();
 });
 
+test('another world while the host runs: a line there is read though it carries the id of one read before', async () => {
+  const { bridge, claude, stopAll } = await setup({ minds: [info('alex', { opened: 1 })] });
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'read');
+  bridge.push({ kind: 'close', mind: 'alex' }, { kind: 'open', ...info('alex', { opened: 2 }) }, line('alex', 'd1', 'a new map'));
+  await waitFor(() => claude.last('alex')?.seen.some(s => s.text.includes('a new map')), 'read in the new world too');
+  await stopAll();
+});
+
 test('back in an earlier world: a mind resumes its session, and what that had cost is not spent again', async () => {
   const first = await setup({ minds: [info('alex', { opened: 1 })] });
   first.bridge.push(line('alex', 'd1', 'hi'));

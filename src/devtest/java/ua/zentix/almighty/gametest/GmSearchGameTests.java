@@ -272,7 +272,8 @@ public final class GmSearchGameTests {
 
     /**
      * A call that teleports somewhere nobody has been waits for the place while the server ticks on ({@code act/Landings}):
-     * NeoForge would generate the chunk inside the command, 1 to 3.5 s of the server thread. The lines after it still run after it.
+     * NeoForge would generate the chunk inside the command, 1 to 3.5 s of the server thread. The lines after it still run after it
+     * (as absolute places: where a node has a claims mod, a relative one after a move is refused).
      */
     @GameTest(template = "floor", batch = "gm_landing", timeoutTicks = LONG)
     public static void aTeleportWaitsForItsPlaceOffTheTick(GameTestHelper h) throws Exception {
@@ -286,7 +287,7 @@ public final class GmSearchGameTests {
         ServerLevel nether = searched(server);
         check(alex.level() == nether && nether.getChunkSource().getChunkNow(60_000 >> 4, 60_000 >> 4) == null, "a place nobody has been, in the player's own dimension");
         String t = GmDecideGameTests.ticket(h, gm, alex, "far away, please");
-        var answer = gm.dispatch().invoke(GmDecideGameTests.GM, "command", GmDecideGameTests.commands(t, "tp @s 60000 100 60000", "tp @s ~ 101 ~"));
+        var answer = gm.dispatch().invoke(GmDecideGameTests.GM, "command", GmDecideGameTests.commands(t, "tp @s 60000 100 60000", "tp @s 60000 101 60000"));
         check(!answer.isDone() && alex.getX() < 4000, "nothing ran in the call's tick");
         check(gm.areas().describe().toString().contains("\"owner\":\"teleport\""), "held as a counted lease, so letting go never takes another's chunk: " + gm.areas().describe());
         int asked = server.getTickCount();

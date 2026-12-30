@@ -251,9 +251,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The server's notices about the game master (away, paused, nobody listening, a bot's refused act) are plain gray, no
   longer italic.
 - The GM host's setting `worker` is gone; delete the line if your `host.toml` has it.
-- **A correction reaches the game master's helper at once.** When it passed your words on to a helper busy with long work,
-  the helper read them only when the command it was waiting on had ended, which could take minutes, and went on the old way
-  until then.
+- **A correction reaches a helper that waits.** When the game master passed your words on to a helper of its own that was
+  waiting on a long shell command, the helper read them only when the command had ended, which could take minutes, and went
+  on the old way until then. Now it reads them within seconds.
 - `forceload add` with no room left among the chunks the game master holds fails as any other command does, with the
   reason, and the commands after it in the same call run. Before, the whole call ended with an internal error.
 - The game master's look at what slows the server down, by mod, no longer misses code of classes that also have a client

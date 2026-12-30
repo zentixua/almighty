@@ -45,7 +45,7 @@ export class Subscopes {
   private readonly names: Map<string, string>;
 
   /** `names` are those a host before this one kept with `keepNames`, which gets them all when one is added; `wrote`
-   * hears of each message handed to a subagent, by its id. */
+   * hears of each message queued for a working subagent, by its id. */
   constructor(private call: MindCall, private log: (ev: string, data: Record<string, unknown>) => void,
     names: [string, string][] = [], private keepNames: (names: [string, string][]) => void = () => {},
     private wrote: (id: string) => void = () => {}) {
@@ -117,9 +117,10 @@ export class Subscopes {
     };
   }
 
-  /** A message to a subagent is in its queue: the host is told whose. */
+  /** A message waits in a working subagent's queue: the host is told whose. One at rest was woken by it and has read it. */
   private sent(input: HookInput) {
     if (input.hook_event_name !== 'PostToolUse') return;
+    if ((input.tool_response as { queuedForAgent?: unknown } | undefined)?.queuedForAgent !== true) return;
     const to = (input.tool_input as { to?: unknown } | undefined)?.to;
     if (typeof to === 'string') this.wrote(this.names.get(to) ?? to);
   }

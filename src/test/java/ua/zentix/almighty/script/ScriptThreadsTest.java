@@ -34,6 +34,8 @@ class ScriptThreadsTest {
         }
         String far = ScriptGuard.check("def n = 1\ndef b = Blocks.STONE\ngm.sync { server -> b }", true);
         assertTrue(far != null && far.startsWith("line 2: "), "the line is named, for the names inside the block are right: " + far);
+        String imported = ScriptGuard.check("def n = 1\nimport java.nio.file.Files as F");
+        assertTrue(imported != null && imported.startsWith("line 2: "), "an import's too: " + imported);
         for (String code : new String[] {"gm.sync { server -> Blocks.STONE }", "gm.sync { s, g -> new BlockPos(1, 2, 3) }",
                 "def n = gm.call('status', [:]); gm.command('say hi'); n", "def m = [x: 1]; m.x + 1"}) {
             assertNull(ScriptGuard.check(code, true), code);

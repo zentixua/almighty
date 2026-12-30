@@ -53,7 +53,7 @@ public final class Jobs {
     private ua.zentix.almighty.scope.Held held = new ua.zentix.almighty.scope.Held();
     private long ticks;
 
-    /** Live rights (06.12 P1): what a running build's requester lacks, and where held work is listed and told. */
+    /** Live rights: what a running build's requester lacks, and where held work is listed and told. */
     public void rights(Lacks lacks, ua.zentix.almighty.scope.Held held) {
         this.lacks = lacks;
         this.held = held;
@@ -84,7 +84,7 @@ public final class Jobs {
     }
 
     /**
-     * {@code /gm adopt} (06.12 P1): the held jobs in {@code path} and below act for {@code person} from now on, each only
+     * {@code /gm adopt}: the held jobs in {@code path} and below act for {@code person} from now on, each only
      * if they hold what it needs. Server thread. {@code adopted}: ids; {@code refused}: id and why.
      */
     public JsonObject adopt(String path, java.util.UUID person) {
@@ -125,15 +125,15 @@ public final class Jobs {
     }
 
     /**
-     * The most jobs one worker of an agent may have waiting or running (stability audit M5: a map loop queued images
+     * The most jobs one worker of an agent may have waiting or running (a map loop queued images
      * unbounded). Counted per worker, as the call rate is ({@code bridge/CallRate}): many workers share one token
-     * (VISION V21), and each holds one job while it waits; at 32 per token, 50 workers building at once got 429 (X4's
-     * E1 rerun). Calls that name no worker share one count, as before.
+     * (VISION V21), and each holds one job while it waits; at 32 per token, 50 workers building at once got 429.
+     * Calls that name no worker share one count.
      */
     public static final int MAX_PER_WORKER = 32;
     /** The most jobs all of one agent's workers may have together: 8 × the per-worker bound, still bounded memory. */
     public static final int MAX_PER_AGENT = 256;
-    /** The owner's bounds ({@code work.jobs_per_worker}, {@code work.jobs_per_agent}; E8.5): the defaults above until set. */
+    /** The owner's bounds ({@code work.jobs_per_worker}, {@code work.jobs_per_agent}): the defaults above until set. */
     private volatile int perWorker = MAX_PER_WORKER, perAgent = MAX_PER_AGENT;
 
     public void bounds(int perWorker, int perAgent) {
@@ -229,7 +229,7 @@ public final class Jobs {
 
     /**
      * The jobs that have work go on for no more than {@code nanos}; false: none has any. One agent: its jobs in submission
-     * order, the first at least one unit. Several agents (plan S6, F2): each gets an equal share and at least one unit for
+     * order, the first at least one unit. Several agents: each gets an equal share and at least one unit for
      * its first job, the first turn rotating, so one agent's huge build never starves another's; time a share leaves
      * unused goes to the jobs in order.
      */

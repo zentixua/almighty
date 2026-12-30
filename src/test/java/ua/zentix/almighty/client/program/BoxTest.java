@@ -404,9 +404,8 @@ final class BoxTest {
         assertTrue(late.box.ended().contains("let go"), late.box.ended());
         // An answer forged past the box's own words.
         for (String forged : new String[]{"{h: {}}", "{h: []}", "{i: {}}", "{i: [1, 2]}", "{f: null}", "{o: 1}"}) {
-            Run f = withProbe("probe.keep(() => 1); emit(1); setTimeout(() => { Object.prototype.toJSON = function () { return 'ret' in this ? {ret: " + forged + "} : this } }, 1)", p);
-            f.until(() -> !f.emitted.isEmpty());
-            for (int i = 0; i < 50; i++) f.box.serve(1_000_000);
+            Run f = withProbe("probe.keep(() => 1); emit(1); setTimeout(() => { Object.prototype.toJSON = function () { return 'ret' in this ? {ret: " + forged + "} : this }; emit(2) }, 1)", p);
+            f.until(() -> f.emitted.size() == 2);
             assertNull(((BoxFunction) p[0].kept.get(0)).call(), forged);
             assertTrue(f.box.ended() != null && f.box.ended().startsWith("error"), forged + ": " + f.box.ended());
         }

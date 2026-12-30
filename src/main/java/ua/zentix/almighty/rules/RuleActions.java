@@ -384,17 +384,13 @@ public final class RuleActions implements Guard {
         ua.zentix.almighty.act.CommandRunner.As as = gm.effectDecisions().who(c.player(), c.name(), java.util.List.of(command)).at(4);
         if (role == Role.OWNER) gm.effectDecisions().ownersLineOfRule(c, level, pos, command);
         if (role != Role.OWNER) {
-            // The filled command, not only the template: plain-name fills could still complete a forged prefix.
-            String forged = ua.zentix.almighty.policy.Forgery.refusal(ua.zentix.almighty.platform.CommandTree.of(gm.server()),
-                    ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, pos, as), command);
-            if (forged != null) throw new RpcException(403, "policy", forged);
             // By effect the filled command is decided as the creator's own request (allowance
             // by kind, the role's level under the ceiling, content limits), its zones and claims checked, its amounts
             // and owner limits charged; it runs at the decided level.
             ua.zentix.almighty.policy.effect.EffectDecisions.RuleDecision d = gm.effectDecisions().decideRule(c, role, level, pos, command, as);
             net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, pos, d.as());
-            gm.effectDecisions().ruleZones(c, role, source, command);
-            gm.effectDecisions().liveCaps(c.player(), c.agent(), d.effects(), source);
+            gm.effectDecisions().places().rule(c, role, source, command);
+            gm.effectDecisions().liveMobs().check(c.player(), c.agent(), d.effects(), source);
             gm.charges().charge(c.agent(), c.player(), d.takes(), d.explosions(), d.size());
             as = d.as();
         }

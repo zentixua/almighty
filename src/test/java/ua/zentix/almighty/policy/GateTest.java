@@ -21,7 +21,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The gate: floor without a ticket, requester's rights capped by the ceiling with one, deny by default. */
-class GateTest {
+public class GateTest {
+    /** A gate whose permission plugin says of every node what {@code holds} says. */
+    public static Gate gate(Policies policies, Tickets tickets, java.util.function.BiPredicate<UUID, Node> holds, java.util.function.Predicate<String> isBot) {
+        Gate g = new Gate(policies, tickets, isBot);
+        g.table(new ua.zentix.almighty.policy.rights.LiveTable(policies::current, () -> null, List::of, (player, kind) -> {
+            Node n = Node.byKind(kind);
+            return n == null ? null : (Boolean) holds.test(player, n);
+        }));
+        return g;
+    }
+
     /** Every method of Api (kept in step by GmGateGameTests, which checks the live table). */
     static final List<String> METHODS = List.of("status", "players", "player", "entities", "command", "function", "say",
             "blocks", "map", "look", "build", "undo", "jobs", "job", "cancel", "area.prepare", "area.release", "areas", "bots",
@@ -34,14 +44,14 @@ class GateTest {
     private final UUID guest = UUID.randomUUID();
     private final UUID admin = UUID.randomUUID();
     /** A fake permission handler: admin holds everything up to admin, guest only guest nodes. */
-    private final Gate.Holder holder = (id, node) -> (id.equals(admin) ? Role.ADMIN : Role.GUEST).atLeast(node.defaultRole());
+    private final java.util.function.BiPredicate<UUID, Node> holder = (id, node) -> (id.equals(admin) ? Role.ADMIN : Role.GUEST).atLeast(node.defaultRole());
 
     private static JsonObject json(String s) {
         return JsonParser.parseString(s).getAsJsonObject();
     }
 
     private Gate gate(String toml) throws Exception {
-        return new Gate(Policies.of(Policy.parse(toml)), tickets, holder, name -> name.equals("Robo"));
+        return gate(Policies.of(Policy.parse(toml)), tickets, holder, name -> name.equals("Robo"));
     }
 
     @Test
@@ -97,9 +107,9 @@ class GateTest {
         UUID asker = UUID.randomUUID();
         var role = new java.util.concurrent.atomic.AtomicReference<>(Role.ADMIN);
         String friends = "preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"%s\"";
-        Gate.Holder live = (id, node) -> (id.equals(asker) ? role.get() : id.equals(admin) ? Role.ADMIN : Role.GUEST).atLeast(node.defaultRole());
-        Gate g = new Gate(Policies.of(Policy.parse(friends.formatted("owner"))), tickets, live, name -> false);
-        Gate low = new Gate(Policies.of(Policy.parse(friends.formatted("member"))), tickets, live, name -> false);
+        java.util.function.BiPredicate<UUID, Node> live = (id, node) -> (id.equals(asker) ? role.get() : id.equals(admin) ? Role.ADMIN : Role.GUEST).atLeast(node.defaultRole());
+        Gate g = gate(Policies.of(Policy.parse(friends.formatted("owner"))), tickets, live, name -> false);
+        Gate low = gate(Policies.of(Policy.parse(friends.formatted("member"))), tickets, live, name -> false);
         Caller script = gm.withActs(List.of(new Gate.Actor(asker, "Olga")), asker);
         JsonObject pack = json("{\"action\":\"add\"}");
         g.check(script, "pack", pack);
@@ -240,7 +250,7 @@ class GateTest {
         try {
             Nodes.start(null, () -> friends);
             Nodes.snapshot(Map.of(artem, "Artem", carl, "Carl", guest, "Guest"), Map.of(carl, 3), true);
-            Gate g = new Gate(Policies.of(friends), tickets, holder, name -> false);
+            Gate g = gate(Policies.of(friends), tickets, holder, name -> false);
             Gate.MindCap guests = new Gate.MindCap(null, new Gate.Actor(guest, "Guest"), Set.of());
             assertEquals("Artem or Carl can allow it.", g.canAllow("gm", guests, "workspace"),
                     "a guest's mind: its powers are the guest's (P1), so whoever can give them to the guest");
@@ -269,7 +279,7 @@ class GateTest {
         try {
             Nodes.start(null, () -> denied);
             Nodes.snapshot(Map.of(artem, "Artem", carl, "Carl", guest, "Guest"), Map.of(carl, 3), true);
-            Gate g = new Gate(Policies.of(denied), tickets, holder, name -> false);
+            Gate g = gate(Policies.of(denied), tickets, holder, name -> false);
             Caller mod = new Caller(agents.get("mod"), "127.0.0.1");
             String t = Tickets.newId();
             tickets.mint(t, guest, "Guest", "mod", 1, true);
@@ -295,7 +305,7 @@ class GateTest {
         try {
             Nodes.start(null, () -> friends);
             Nodes.snapshot(Map.of(artem, "Artem", carl, "Carl", guest, "Guest"), Map.of(carl, 3), true);
-            Gate g = new Gate(Policies.of(friends), tickets, holder, name -> false);
+            Gate g = gate(Policies.of(friends), tickets, holder, name -> false);
             String t = Tickets.newId();
             tickets.mint(t, guest, "Guest", "gm", 1, true);
             RpcException e = assertThrows(RpcException.class, () -> g.check(gm, "build", json("{\"for\":\"" + t + "\"}")));
@@ -308,7 +318,7 @@ class GateTest {
             // The asker is never their own decider; an owner never seen since start is "the server owner".
             Policy two = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + guest + "\", \"" + ghost + "\"]");
             Nodes.start(null, () -> two);
-            Gate g2 = new Gate(Policies.of(two), tickets, (id, n) -> false, name -> false);
+            Gate g2 = gate(Policies.of(two), tickets, (id, n) -> false, name -> false);
             // The asker is an owner here; agent mod's ceiling (admin, unlisted) keeps engine out of its reach (an owner
             // under gm's owner ceiling holds everything: E2.2's table short-circuits owners as Nodes.holds does).
             Caller mod = new Caller(agents.get("mod"), "127.0.0.1");
@@ -393,7 +403,7 @@ class GateTest {
                 newcomer = new Gate.Actor(guest, "Newcomer"), ann = new Gate.Actor(UUID.randomUUID(), "Ann");
         final Policy friends = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner.person() + "\", \"" + second.person() + "\"]");
         /** Ann alone holds one node above a member's (a permission plugin's). */
-        final Gate g = new Gate(Policies.of(friends), tickets, (id, node) -> id.equals(owner.person()) || id.equals(second.person())
+        final Gate g = gate(Policies.of(friends), tickets, (id, node) -> id.equals(owner.person()) || id.equals(second.person())
                 || id.equals(ann.person()) && node == Node.AREA || Role.MEMBER.atLeast(node.defaultRole()), name -> false);
         List<Gate.Request> held = List.of();
         Gate.Actor worksFor = owner;

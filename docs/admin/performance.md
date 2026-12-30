@@ -6,7 +6,7 @@ How much of the server the game master takes, how it stays within that, and how 
 
 ## The server's tick
 
-Game master work (builds, undos, pictures, other world calls) runs in the time the server would otherwise sleep until
+Game master work (builds, undos, pictures, long functions, other world calls) runs in the time the server would otherwise sleep until
 its next tick: about 2 ms at a time, after the server's own tasks (packets, chunks), and it stops about 2 ms before
 the tick is due. So it is fast on a server with time to spare and takes nothing from the tick; the server's CPU use
 rises while there is work and only then. On a server with no time to spare it still gets a fixed share of each tick:

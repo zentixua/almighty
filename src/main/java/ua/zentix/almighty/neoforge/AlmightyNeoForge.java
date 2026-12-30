@@ -20,6 +20,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.server.permission.events.PermissionGatherEvent;
 import net.neoforged.neoforge.server.permission.nodes.PermissionNode;
 import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.bot.BotLabels;
 import ua.zentix.almighty.bot.Bots;
 import ua.zentix.almighty.command.AlmightyCommand;
 import ua.zentix.almighty.feed.FeedListeners;
@@ -84,7 +85,7 @@ public final class AlmightyNeoForge {
         bus.addListener((PermissionGatherEvent.Nodes e) -> e.addNodes(platform.nodes().toArray(new PermissionNode<?>[0])));
         // Bots: marker before the name in the tab list (in chat: BotPlayer), and a real player's login takes the name back.
         bus.addListener(EventPriority.LOW, (PlayerEvent.TabListNameFormat e) -> {
-            var name = Bots.tabName(e.getEntity(), e.getDisplayName());
+            var name = BotLabels.tabName(e.getEntity(), e.getDisplayName());
             if (name != null) e.setDisplayName(name);
         });
         bus.addListener(EventPriority.HIGHEST, (PlayerEvent.PlayerLoggedInEvent e) -> {
@@ -107,34 +108,34 @@ public final class AlmightyNeoForge {
         *///?} else {
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.level.BlockEvent.BreakEvent e) -> {
         //?}
-            if (Almighty.botActRefused(e.getPlayer(), ua.zentix.almighty.bot.Bots.Act.BREAK, e.getLevel(), e.getPos(), null)) e.setCanceled(true);
+            if (Almighty.botActRefused(e.getPlayer(), ua.zentix.almighty.bot.BotActs.Act.BREAK, e.getLevel(), e.getPos(), null)) e.setCanceled(true);
         });
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.level.BlockEvent.EntityPlaceEvent e) -> {
             if (e.getEntity() instanceof net.minecraft.world.entity.player.Player p
-                    && Almighty.botActRefused(p, ua.zentix.almighty.bot.Bots.Act.PLACE, e.getLevel(), e.getPos(), null)) e.setCanceled(true);
+                    && Almighty.botActRefused(p, ua.zentix.almighty.bot.BotActs.Act.PLACE, e.getLevel(), e.getPos(), null)) e.setCanceled(true);
         });
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock e) -> {
-            if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.Bots.Act.USE_BLOCK, e.getLevel(), e.getPos(), null)) {
+            if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.BotActs.Act.USE_BLOCK, e.getLevel(), e.getPos(), null)) {
                 // FAIL, not the default PASS: a PASS lets the click go on to use the held item (a bucket pours).
                 e.setCanceled(true);
                 e.setCancellationResult(net.minecraft.world.InteractionResult.FAIL);
             }
         });
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickItem e) -> {
-            if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.Bots.Act.USE_ITEM, e.getLevel(), e.getEntity().blockPosition(), null)) {
+            if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.BotActs.Act.USE_ITEM, e.getLevel(), e.getEntity().blockPosition(), null)) {
                 e.setCanceled(true);
                 e.setCancellationResult(net.minecraft.world.InteractionResult.FAIL);
             }
         });
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract e) -> {
-            if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, e.getLevel(), e.getTarget().blockPosition(), e.getTarget())) e.setCanceled(true);
+            if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.BotActs.Act.USE_ENTITY, e.getLevel(), e.getTarget().blockPosition(), e.getTarget())) e.setCanceled(true);
         });
         // What a GM bot shot, threw or lit hurts someone: decided as its own blow on them would be.
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent e) -> {
             if (Almighty.gmDamageRefused(e.getEntity(), e.getSource())) e.setCanceled(true);
         });
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.player.AttackEntityEvent e) -> {
-            if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.Bots.Act.ATTACK, e.getEntity().level(), e.getTarget().blockPosition(), e.getTarget())) e.setCanceled(true);
+            if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.BotActs.Act.ATTACK, e.getEntity().level(), e.getTarget().blockPosition(), e.getTarget())) e.setCanceled(true);
         });
         // Normal priority: GM tickets are removed before Incoming's StopDrain (LOWEST) waits for generation.
         bus.addListener((ServerStoppingEvent e) -> Almighty.stopping(e.getServer()));

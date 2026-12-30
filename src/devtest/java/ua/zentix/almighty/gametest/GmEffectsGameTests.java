@@ -89,6 +89,35 @@ public final class GmEffectsGameTests {
     }
 
     /**
+     * #609: what stands after {@code execute summon} acts on the new mob, never on who asked, and nothing appears while it is
+     * read; {@code positioned over} moves a place to the height of the world there.
+     */
+    @GameTest(template = "floor", batch = "gm_effects_moved")
+    public static void executeSummonAndOverAreReadAsTheyRun(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerPlayer alex = player(h, "fx-moved-a", UUID.randomUUID());
+        try {
+            BlockPos on = h.absolutePos(new BlockPos(2, 2, 2));
+            alex.teleportTo(on.getX() + 0.5, on.getY(), on.getZ() + 0.5);
+            Effect own = read(gm, alex, "kill @s"), mob = read(gm, alex, "execute summon minecraft:pig run kill @s");
+            check(own.target() == EffectTable.Target.SELF && mob.target() == EffectTable.Target.ENTITIES, "@s is the summoned mob: " + mob.plain());
+            check(mob.kinds().contains("spawn"), "the summon is the call's too: " + mob.plain());
+            check(mob.targetPlaces().size() == 1 && mob.targetPlaces().get(0).x() == on.getX() && mob.targetPlaces().get(0).z() == on.getZ(),
+                    "it stands where it would appear: " + mob.targetPlaces());
+            check(h.getLevel().getEntities(alex, alex.getBoundingBox().inflate(3), e -> net.minecraft.world.entity.EntityType.getKey(e.getType()).getPath().equals("pig")).isEmpty(),
+                    "reading summons nothing");
+            Effect rides = read(gm, alex, "execute summon minecraft:pig on vehicle run give @a minecraft:dirt 5");
+            check(rides.amounts().items() >= 5, "a mob may come mounted: what follows is still read: " + rides.plain());
+            int top = h.getLevel().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, on.getX(), on.getZ());
+            Effect over = read(gm, alex, "execute positioned ~ ~50 ~ positioned over motion_blocking run setblock ~ ~ ~ stone");
+            check(over.places().get(0)[1] == top, "over the heightmap is " + top + ": " + over.places().get(0)[1]);
+        } finally {
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    /**
      * Every command of this game version, a dedicated server's and a single-player world's, has its kind in a table: one that
      * is missing would count as an unknown mod's command, which no role may run. A command is the game's own when the
      * game's code runs it: the tree also holds this mod's, the loader's and other mods'.
@@ -496,7 +525,7 @@ public final class GmEffectsGameTests {
     /**
      * G111: a bot's block use is decided by what it does: a bed in the Nether or an anchor in the Overworld explodes
      * (world.explosive), axes, hoes, shovels and bone meal change blocks; a bed in the Overworld is play; fire set and a
-     * fluid poured spread on their own (Bots.useSpreads), so the owner decides them first.
+     * fluid poured spread on their own (BotActs.useSpreads), so the owner decides them first.
      */
     @GameTest(template = "floor", batch = "gm_effects_bot_use")
     public static void aBotsBlockUseIsDecidedByWhatItDoes(GameTestHelper h) {
@@ -512,24 +541,24 @@ public final class GmEffectsGameTests {
         var log = net.minecraft.world.level.block.Blocks.OAK_LOG.defaultBlockState();
         for (var tool : new net.minecraft.world.item.Item[] {net.minecraft.world.item.Items.IRON_AXE, net.minecraft.world.item.Items.IRON_HOE,
                 net.minecraft.world.item.Items.IRON_SHOVEL, net.minecraft.world.item.Items.BONE_MEAL}) {
-            check("blocks".equals(ua.zentix.almighty.bot.Bots.useKind(new net.minecraft.world.item.ItemStack(tool), log)), "changes blocks: " + tool);
+            check("blocks".equals(ua.zentix.almighty.bot.BotActs.useKind(new net.minecraft.world.item.ItemStack(tool), log)), "changes blocks: " + tool);
         }
-        check(ua.zentix.almighty.bot.Bots.useKind(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BREAD), log) == null, "bread is play");
+        check(ua.zentix.almighty.bot.BotActs.useKind(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BREAD), log) == null, "bread is play");
         // #592: the item tags decide: what sets down an explosive (#almighty:explosive), a lighter on TNT (#almighty:lighters).
         for (var boom : new net.minecraft.world.item.Item[] {net.minecraft.world.item.Items.END_CRYSTAL, net.minecraft.world.item.Items.TNT_MINECART}) {
-            check("world.explosive".equals(ua.zentix.almighty.bot.Bots.useKind(new net.minecraft.world.item.ItemStack(boom), log)), "explosive: " + boom);
+            check("world.explosive".equals(ua.zentix.almighty.bot.BotActs.useKind(new net.minecraft.world.item.ItemStack(boom), log)), "explosive: " + boom);
         }
-        check("world.explosive".equals(ua.zentix.almighty.bot.Bots.useKind(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.FIRE_CHARGE),
+        check("world.explosive".equals(ua.zentix.almighty.bot.BotActs.useKind(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.FIRE_CHARGE),
                 net.minecraft.world.level.block.Blocks.TNT.defaultBlockState())), "a fire charge on TNT");
         // Fire set and a fluid poured spread on their own, as a command placing them: the owner's row decides first.
         for (var spreads : new net.minecraft.world.item.Item[] {net.minecraft.world.item.Items.FLINT_AND_STEEL, net.minecraft.world.item.Items.FIRE_CHARGE,
                 net.minecraft.world.item.Items.LAVA_BUCKET, net.minecraft.world.item.Items.WATER_BUCKET}) {
             var held = new net.minecraft.world.item.ItemStack(spreads);
-            check("blocks".equals(ua.zentix.almighty.bot.Bots.useKind(held, log)) && ua.zentix.almighty.bot.Bots.useSpreads(held), "spreads: " + spreads);
+            check("blocks".equals(ua.zentix.almighty.bot.BotActs.useKind(held, log)) && ua.zentix.almighty.bot.BotActs.useSpreads(held), "spreads: " + spreads);
         }
         for (var plain : new net.minecraft.world.item.Item[] {net.minecraft.world.item.Items.BUCKET, net.minecraft.world.item.Items.IRON_AXE,
                 net.minecraft.world.item.Items.BONE_MEAL}) {
-            check(!ua.zentix.almighty.bot.Bots.useSpreads(new net.minecraft.world.item.ItemStack(plain)), "does not spread: " + plain);
+            check(!ua.zentix.almighty.bot.BotActs.useSpreads(new net.minecraft.world.item.ItemStack(plain)), "does not spread: " + plain);
         }
         h.succeed();
     }

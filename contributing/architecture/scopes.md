@@ -76,7 +76,7 @@ paused, stopped or undone as a whole. Package `scope/`.
   `Scopes.lift(path)` (the host's `host.stopped`, `MindMethods`), with the person's next line after their `/gm stop` (`Scopes.heard`, from
   `PersonLines.heard`), or at once for `scope stop` and `/almighty stop` (the stopper knows; the in-flight check stays);
   `Around.begin` reads the stop count before the acting scope, so a stop between the two fences the call. A bot's
-  login stages are futures with no current change: `Bots.spawn` captures scope and stop count itself and refuses (lease
+  login stages are futures with no current change: `BotLogin.spawn` captures scope and stop count itself and refuses (lease
   released) before preparing chunks and before placing when the scope was stopped since;
   on lift, those acting in a stopped scope move to the nearest live scope above, and a stopped root is live again.
 - **Pause** (`scope pause|resume`): rules of the subtree skip their fires (`Rules.fire`), jobs with effects freeze

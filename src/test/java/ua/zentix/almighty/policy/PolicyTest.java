@@ -30,7 +30,7 @@ class PolicyTest {
     }
 
     private static Gate gate(Tickets tickets) throws Exception {
-        Gate g = new Gate(Policies.of(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"")), tickets,
+        Gate g = GateTest.gate(Policies.of(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"")), tickets,
                 (id, node) -> Role.MEMBER.atLeast(node.defaultRole()), n -> false);
         g.confirmations(new Confirmations(System::currentTimeMillis), x -> {});
         return g;

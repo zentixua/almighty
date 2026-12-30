@@ -8,7 +8,6 @@ import ua.zentix.almighty.bridge.Bridge;
 import ua.zentix.almighty.bridge.Lanes;
 import ua.zentix.almighty.bridge.Tls;
 import ua.zentix.almighty.mcp.Mcp;
-import ua.zentix.almighty.mcp.signin.SignIn;
 
 import javax.net.ssl.SSLContext;
 import java.io.IOException;
@@ -36,7 +35,7 @@ final class BridgeStart {
         MinecraftServer server = gm.server();
         boolean integrated = !server.isDedicatedServer();
         String host = GmConfig.BRIDGE_HOST.get();
-        if (integrated && GmConfig.BRIDGE_INTEGRATED.get() && !SignIn.loopback(host)) {
+        if (integrated && GmConfig.BRIDGE_INTEGRATED.get() && !Bridge.loopback(host)) {
             LOG.error("Almighty bridge: bridge.integrated works only on loopback; bridge.host is {}", host);
             return null;
         }
@@ -49,7 +48,7 @@ final class BridgeStart {
                 LOG.error("Almighty bridge not started: {}", refusal);
                 return null;
             }
-            if (tls == null && !SignIn.loopback(host)) {
+            if (tls == null && !Bridge.loopback(host)) {
                 LOG.warn("Almighty bridge listens on {} without TLS (bridge.allow_plain_http_off_loopback): tokens and calls cross"
                         + " the network in plain text, so keep that address reachable only from this machine", host);
             }

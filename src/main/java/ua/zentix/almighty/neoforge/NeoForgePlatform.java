@@ -66,7 +66,7 @@ public final class NeoForgePlatform implements Platform {
     NeoForgePlatform() {
         for (Node n : Node.values()) {
             nodes.put(n, new PermissionNode<>(Almighty.ID, n.nodeName(), PermissionTypes.BOOLEAN,
-                    (player, id, context) -> Nodes.byDefault(id, n), ZONE));
+                    (player, id, context) -> byDefault(Nodes.byDefault(id, n)), ZONE));
         }
         for (String q : QUOTAS) {
             quotas.put(q, new PermissionNode<>(Almighty.ID, "quota." + q, PermissionTypes.INTEGER, (player, id, context) -> {
@@ -79,7 +79,7 @@ public final class NeoForgePlatform implements Platform {
             }));
         }
         for (String k : Nodes.KIND_NODES) {
-            kinds.put(k, new PermissionNode<>(Almighty.ID, "kind." + k, PermissionTypes.BOOLEAN, (player, id, context) -> Nodes.kindByDefault(id, k)));
+            kinds.put(k, new PermissionNode<>(Almighty.ID, "kind." + k, PermissionTypes.BOOLEAN, (player, id, context) -> byDefault(Nodes.kindByDefault(id, k))));
         }
     }
 
@@ -97,6 +97,24 @@ public final class NeoForgePlatform implements Platform {
         // Only a real permission plugin scopes grants; NeoForge's own handler is the ladder, which has no zones.
         if (!pluginActive()) return null;
         return answered(online, () -> Boolean.TRUE.equals(PermissionAPI.getPermission(online, nodes.get(node), ZONE.createContext(zone))));
+    }
+
+    /**
+     * The default resolvers' own instances of yes and no. The API answers a node the plugin leaves unset with the node's
+     * default and does not say so; a handler hands on the resolver's object (LuckPerms does), while a value of its own is
+     * another object. One that copies the default reads as a value of its own: then a grant of the owner's does not reach
+     * the player, never more than the plugin said.
+     */
+    @SuppressWarnings({"deprecation", "removal"})
+    private static final Boolean DEFAULT_YES = new Boolean(true), DEFAULT_NO = new Boolean(false);
+
+    private static Boolean byDefault(boolean holds) {
+        return holds ? DEFAULT_YES : DEFAULT_NO;
+    }
+
+    /** What the plugin itself set; null: nothing, the default resolver answered. */
+    private static Boolean own(Boolean answer) {
+        return answer == DEFAULT_YES || answer == DEFAULT_NO ? null : answer;
     }
 
     /** The handler's answer for a player, loaded from its storage when they are offline. */
@@ -170,8 +188,7 @@ public final class NeoForgePlatform implements Platform {
     @Override
     public Boolean kind(UUID player, ServerPlayer online, String kind) {
         PermissionNode<Boolean> pn = kinds.get(kind);
-        // Unset in the plugin, the node's default resolver answers: the profile's default, the same as no answer.
-        return pn == null || !pluginActive() ? null : answered(online, () -> ask(player, online, pn));
+        return pn == null || !pluginActive() ? null : own(answered(online, () -> ask(player, online, pn)));
     }
 
     @Override
@@ -262,7 +279,11 @@ public final class NeoForgePlatform implements Platform {
 
     @Override
     public Boolean permission(UUID player, ServerPlayer online, Node node) {
-        return answered(online, () -> Boolean.TRUE.equals(ask(player, online, nodes.get(node))));
+        if (!pluginActive()) return null;
+        Boolean answer = answered(online, () -> ask(player, online, nodes.get(node)));
+        // What a plugin that cannot answer would have refused is unknown, so the ladder's answer stands for its own and no
+        // grant of the owner's goes above it.
+        return answer == null ? Boolean.valueOf(Nodes.byDefault(player, node)) : own(answer);
     }
 
     @Override

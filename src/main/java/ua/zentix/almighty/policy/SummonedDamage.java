@@ -12,8 +12,7 @@ import net.minecraft.world.entity.TraceableEntity;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.Agents;
-import ua.zentix.almighty.policy.effect.EffectReader;
-import ua.zentix.almighty.policy.effect.EffectTable;
+import ua.zentix.almighty.policy.effect.Whose;
 import ua.zentix.almighty.world.Dims;
 
 import java.util.UUID;
@@ -59,8 +58,7 @@ public final class SummonedDamage {
         String agent = meta.get("agent").getAsString();
         if (Agents.RESERVED.equals(agent)) return null;
         UUID requester = meta.has("requester") ? UUID.fromString(meta.get("requester").getAsString()) : null;
-        if (EffectReader.whose(victim, requester, gm.bots()::isBotName)
-                != EffectTable.Target.OTHERS) return null;
+        if (!Whose.of(victim, requester, gm.bots()::isBotName).others()) return null;
         String dim = Dims.id((ServerLevel) victim.level());
         BlockPos p = victim.blockPosition();
         String why = gm.gate().actorRefusal(agent, requester, "others.harm", Node.COMMAND, dim, new int[]{p.getX(), p.getY(), p.getZ()});

@@ -28,7 +28,7 @@ class RightsTableSwitchTest {
 
     Gate gate(Policy policy, boolean wired) {
         Nodes.start(null, () -> policy);
-        Gate g = new Gate(Policies.of(policy), new Tickets(System::currentTimeMillis), (p, n) -> Nodes.roleHolds(Nodes.role(p), n), n -> false);
+        Gate g = new Gate(Policies.of(policy), new Tickets(System::currentTimeMillis), n -> false);
         if (wired) g.table(new LiveTable(() -> policy, () -> null, List::of, RightsTable.Live.NONE));
         return g;
     }
@@ -311,5 +311,43 @@ class RightsTableSwitchTest {
         assertTrue(sooner != null && sooner.contains("mind calm refuses for less time"), "an end to a refusal is a grant: " + sooner);
         assertTrue(org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> Policy.parse("[agents.gm.minds.Chaos-God]\ndeny = []\n"))
                 .getMessage().contains("a mind's name"), "a name no mind can have is refused");
+    }
+
+    /**
+     * A method right the owner gives a role through one agent ({@code [agents.<name>.grant]}) reaches the player who asks:
+     * what a permission plugin leaves unset is no refusal. Its own "no" stands above the grant. And without a grant the
+     * table answers every node for every role as the ladder and the plugin do.
+     */
+    @Test
+    void anAgentsGrantOfAMethodReachesWhoeverAsks() throws Exception {
+        java.util.UUID owner = java.util.UUID.randomUUID(), admin = java.util.UUID.randomUUID(), builder = java.util.UUID.randomUUID(),
+                member = java.util.UUID.randomUUID(), told = java.util.UUID.randomUUID();
+        Map<java.util.UUID, Role> given = Map.of(admin, Role.ADMIN, builder, Role.BUILDER);
+        Map<Node, Boolean> says = Map.of(Node.BUILD, false, Node.ENGINE, true, Node.BOTS_ADMIN, false);
+        Nodes.granted(given::get);
+        try {
+            for (boolean plugin : new boolean[] {false, true}) {
+                Nodes.handler(plugin ? (id, node) -> id.equals(told) ? says.get(node) : null : null);
+                for (String preset : List.of("private", "friends", "public")) {
+                    for (Role ceiling : Role.values()) {
+                        String toml = "preset = \"" + preset + "\"\nowners = [\"" + owner + "\"]\n[agents.gm]\nceiling = \"" + ceiling.id() + "\"\n";
+                        Gate g = gate(Policy.parse(toml), false);
+                        for (java.util.UUID who : List.of(owner, admin, builder, member, told)) {
+                            for (Node n : Node.values()) {
+                                assertEquals(Nodes.holds(who, n) && Nodes.roleHolds(ceiling, n), g.holds("gm", who, n),
+                                        n + " for " + Nodes.role(who) + " under " + ceiling + " on " + preset + ", plugin " + plugin);
+                            }
+                        }
+                    }
+                }
+                Gate g = gate(Policy.parse("preset = \"friends\"\n[agents.gm.grant]\nmember = [\"bots.admin\"]\n"), false);
+                assertTrue(g.holds("gm", member, Node.BOTS_ADMIN), "the owner's grant through gm, plugin " + plugin);
+                assertFalse(g.holds("other", member, Node.BOTS_ADMIN), "through gm only");
+                assertEquals(!plugin, g.holds("gm", told, Node.BOTS_ADMIN), "the plugin's own no stands above it");
+            }
+        } finally {
+            Nodes.handler(null);
+            Nodes.granted(id -> null);
+        }
     }
 }

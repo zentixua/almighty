@@ -67,6 +67,8 @@ final class Controls {
         }
     }
 
+    private static final Set<Key> MOVES = EnumSet.complementOf(EnumSet.of(Key.ATTACK, Key.USE));
+
     private final Bot bot;
     private final Set<Key> held = EnumSet.noneOf(Key.class);
     /**
@@ -112,7 +114,7 @@ final class Controls {
         return b;
     }
 
-    /** Where the blocks broken since the last take were (lead's F5: the aim may move while attack is held), at most 16. */
+    /** Where the blocks broken since the last take were (the aim may move while attack is held), at most 16. */
     private final java.util.List<BlockPos> brokenAt = new java.util.ArrayList<>();
 
     java.util.List<BlockPos> takeBrokenAt() {
@@ -166,6 +168,14 @@ final class Controls {
 
     void releaseAll(ServerPlayer p) {
         for (Key key : Key.values()) release(p, key);
+    }
+
+    /** Holds of the movement keys exactly those in {@code want}; the mouse buttons stay as they are. */
+    void steer(ServerPlayer p, Set<Key> want) {
+        for (Key key : MOVES) {
+            if (want.contains(key)) press(p, key, null);
+            else release(p, key);
+        }
     }
 
     /** Left click: attack an entity, start mining, or swing at air. */

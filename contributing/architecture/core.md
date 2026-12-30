@@ -4,7 +4,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
 
 - Common core and loaders: everything is vanilla Minecraft and plain Java except `neoforge/` (later `fabric/`), which
   holds the loader: `AlmightyNeoForge` (`@Mod` entry: sets the `Platform`, routes NeoForge events to the core's plain
-  methods `FeedListeners.on*`, `Bots.tabName|displayName|onLogin`, the commands' `register(dispatcher)` and the
+  methods `FeedListeners.on*`, `Bots.onLogin`, `BotLabels.tabName`, the commands' `register(dispatcher)` and the
   lifecycle hooks in `Almighty`), `NeoForgeConfig` (binds `GmConfig`'s declared `Setting`s to a `ModConfigSpec`),
   `NeoForgePlatform` (paths, mod list, mod config values, permission nodes, the bot connection hooks, a bot's pre-login step `preLogin`) and
   `NeoForgeEvents` + `EventTypes` (the rules' bus and FML scan data; a player event's place is its block, interaction
@@ -119,6 +119,6 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. The volume is read from the parse
   (E2.10): each box from its parsed corners per `execute` fork, summed over the forks (`CommandWalk.Walked.volume`
   of the two arguments the command's effect-table entry names as its `box`: fill, clone, fillbiome, setblock, a mod's by
-  its own table; `Amounts.volume`, set by `EffectReader`; the same box charges the blocks quota in `ContentLimits.check`), so a write repeated per entity counts once per entity it runs for; checked in `EffectDecisions.decide` for
+  its own table; `Amounts.volume`, set by `EffectReader`; the same box charges the blocks quota in `CommandContent`), so a write repeated per entity counts once per entity it runs for; checked in `EffectDecisions.decide` for
   the owner too, a function's lines cumulatively as they are decided, and a rule's command at each fire
   (`GmLimitsGameTests.fillVolumeCountsEveryFork`).

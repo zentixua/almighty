@@ -278,16 +278,4 @@ public final class GmSetupGameTests {
             throw e;
         }
     }
-
-    /**
-     * Refused or asked (202) on today's rules (a member: level 0; that night ENOT was a builder, and was asked): a
-     * question is cancelled at once, as by a player who moved on (at most 3 questions wait per player).
-     */
-    private static void askedAndCancelled(GmServer gm, ServerPlayer requester, Object answer, String what) {
-        check(answer instanceof RpcException e && (e.status() == 202 || e.status() == 403), what + " refused or asked on today's rules: " + answer);
-        if (((RpcException) answer).status() != 202) return;
-        Confirmations.Pending p = gm.decisions().confirmations().get(((RpcException) answer).details().get("id").getAsString());
-        gm.decisions().decide(p.nonce(), requester, false);
-    }
-
 }

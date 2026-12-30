@@ -329,27 +329,27 @@ public final class HistoryUndo {
     }
 
     /** Everything the jobs need, worked out off the server thread: a rollback may hold millions of rows. */
-    private record Ready(WorldHistory.Taken taken, HistoryPlan plan, List<Piece> blocks, List<List<Integer>> items, boolean spreads) {
+    private record Ready(WorldHistory.Taken taken, HistoryPlan plan, List<BuildJob.Snapshot> blocks, List<List<Integer>> items, boolean spreads) {
         static Ready of(WorldHistory.Taken t, boolean limited) {
             HistoryPlan plan = HistoryPlan.of(t, limited);
-            List<Piece> blocks = new ArrayList<>();
-            for (List<Integer> piece : plan.blockPieces()) blocks.add(Piece.of(plan.blocks(), piece));
+            List<BuildJob.Snapshot> blocks = new ArrayList<>();
+            for (List<Integer> piece : plan.blockPieces()) blocks.add(piece(plan.blocks(), piece));
             return new Ready(t, plan, blocks, HistoryItems.pieces(plan), plan.blocks().stream().anyMatch(s -> HistoryPlan.spreads(s.before())));
         }
-    }
 
-    private record Piece(long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] data) {
-        static Piece of(List<WorldHistory.BlockStep> steps, List<Integer> piece) {
+        private static BuildJob.Snapshot piece(List<WorldHistory.BlockStep> steps, List<Integer> piece) {
             int n = piece.size();
-            Piece p = new Piece(new long[n], new BlockState[n], new BlockState[n], new CompoundTag[n]);
+            long[] pos = new long[n];
+            BlockState[] before = new BlockState[n], after = new BlockState[n];
+            CompoundTag[] data = new CompoundTag[n];
             for (int k = 0; k < n; k++) {
                 WorldHistory.BlockStep s = steps.get(piece.get(k));
-                p.pos[k] = s.pos().asLong();
-                p.before[k] = s.before();
-                p.after[k] = s.after();
-                p.data[k] = s.data();
+                pos[k] = s.pos().asLong();
+                before[k] = s.before();
+                after[k] = s.after();
+                data[k] = s.data();
             }
-            return p;
+            return BuildJob.Snapshot.of(pos, before, after, data, n, null);
         }
     }
 
@@ -359,9 +359,8 @@ public final class HistoryUndo {
         List<BuildJob> pieces = new ArrayList<>();
         try {
             gm.jobs().admit();
-            for (Piece p : r.blocks()) {
-                BuildJob job = BuildJob.revert(level, gm.areas(), 0, p.pos(), p.before(), p.after(), p.data(), p.pos().length, null, CHUNK_WAIT_TICKS)
-                        .strict();
+            for (BuildJob.Snapshot p : r.blocks()) {
+                BuildJob job = BuildJob.revert(level, gm.areas(), 0, p, CHUNK_WAIT_TICKS).strict();
                 if (!pieces.isEmpty()) job.after(pieces.getLast());
                 pieces.add(gm.jobs().submit(job));
             }

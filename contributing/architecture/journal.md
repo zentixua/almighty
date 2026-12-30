@@ -58,7 +58,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   destination?]`: `fill`, `setblock`, `clone` with its destination and, in move mode, its source, `place template` by the
   template's size, turned and mirrored as the command says (#563;
   `mixin/StructureTemplateMixin` empties what it overwrites, as `setblock` does, and
-  `mixin/ContainersMixin` keeps a copied chest from spilling, unrolled loot included, so nothing lies there that the undo gives back), `data|item … block`,
+  `mixin/ContainersMixin` keeps a copied chest from spilling, unrolled loot included, so nothing lies there that the undo gives back; a build takes the unrolled loot off itself, `BuildJob.put`), `data|item … block`,
   `loot insert|replace block`; argument names that differ by game version as `"targetPos|target"`) before it runs,
   states and block entity data from loaded chunks only (`getChunkNow`), and compares after: a changed state is a write
   (types 2/3, and type 8 for a container it left full), an unchanged state with changed block entity data an edit

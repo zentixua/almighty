@@ -61,8 +61,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   changed since. `/almighty check` names the online players whose scores a command changes
   ([what undo puts back](../features/building.md#what-undo-puts-back-and-what-it-cannot)).
 - Undo takes back what `/place template` built, chests that stood there included. The template's entities stay.
-- A chest nobody has opened yet spills no loot when the game master's `fill`, `setblock` or `/place template` replaces
-  it, so after an undo its loot is there once, not twice.
+- A chest nobody has opened yet spills no loot when the game master's build, `fill`, `setblock` or `/place template`
+  replaces it, so after an undo its loot is there once, not twice.
 - **The owner's rules mean the same while the owner is away.** A rule made at an owner's request runs its commands as
   that owner from where they left, as everyone else's rules do; it used to run them as the game master at the event's
   place or the world spawn. Check your existing rules: one that counted on `~` being the event's place, which was so

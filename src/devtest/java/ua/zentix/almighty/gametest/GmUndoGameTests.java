@@ -669,6 +669,63 @@ public final class GmUndoGameTests {
     }
 
     /**
+     * A large change is made ready to go back off the server thread ({@code BuildJob.Snapshot.of}): what is left for the tick
+     * that starts the job is the lease of its chunks, not a walk over its positions.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_ready", timeoutTicks = 100)
+    public static void aLargeUndoIsMadeReadyOffTheTick(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos o = h.absolutePos(new BlockPos(0, 2, 0));
+        int n = 128 * 128 * 61, i = 0;
+        long[] pos = new long[n];
+        var before = new net.minecraft.world.level.block.state.BlockState[n];
+        var after = new net.minecraft.world.level.block.state.BlockState[n];
+        for (int y = 0; y < 61; y++) for (int z = 0; z < 128; z++) for (int x = 0; x < 128; x++, i++) {
+            pos[i] = BlockPos.asLong(o.getX() + x, o.getY() + y, o.getZ() + z);
+            before[i] = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+            after[i] = net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
+        }
+        long start = System.nanoTime();
+        var ready = java.util.concurrent.CompletableFuture.supplyAsync(() -> ua.zentix.almighty.building.BuildJob.Snapshot.of(pos, before, after,
+                new net.minecraft.nbt.CompoundTag[n], n, null)).join();
+        long made = System.nanoTime();
+        var job = gm.jobs().submit(ua.zentix.almighty.building.BuildJob.revert(h.getLevel(), gm.areas(), 0, ready, 100));
+        long submitted = System.nanoTime();
+        gm.jobs().cancel(job.id());
+        LogUtils.getLogger().info("Almighty: {} positions made ready in {} ms off the tick, started in {} ms on it", n, (made - start) / 1_000_000, (submitted - made) / 1_000_000);
+        check((submitted - made) * 4 < made - start, "started in " + (submitted - made) / 1000 + " us, made ready in " + (made - start) / 1000 + " us");
+        h.succeed();
+    }
+
+    /** The same for a build, which writes by itself and not through a command. */
+    @GameTest(template = "floor", batch = "gm_undo_loot_build", timeoutTicks = 30_000)
+    public static void aBuildOverAnUnopenedChestSpillsNoLoot(GameTestHelper h) {
+        var level = h.getLevel();
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        level.setBlock(at, net.minecraft.world.level.block.Blocks.CHEST.defaultBlockState(), 2);
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withLevel(level).withSuppressedOutput(),
+                "data merge block " + at.getX() + " " + at.getY() + " " + at.getZ() + " {LootTable:\"minecraft:chests/simple_dungeon\",LootTableSeed:5L}");
+        var build = GmGameTests.call(h, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[%d,%d,%d],\"block\":\"minecraft:stone\"}],\"wait\":50}", at.getX(), at.getY(), at.getZ()));
+        var undo = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>>();
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(build.isDone(), "the build is still running"))
+                .thenExecute(() -> {
+                    JsonObject r = build.join().getAsJsonObject();
+                    check(r.get("state").getAsString().equals("done"), "built: " + r);
+                    check(spilled(level, at, at) == 0, "loot on the ground after the build: " + spilled(level, at, at));
+                    undo.set(GmGameTests.call(h, "undo", params("{\"change\":%d,\"wait\":50}", r.get("change").getAsLong())));
+                })
+                .thenWaitUntil(() -> GmGameTests.inRealTime(undo.get() != null && undo.get().isDone(), "the undo is still running"))
+                .thenExecute(() -> {
+                    check(level.getBlockEntity(at) instanceof net.minecraft.world.Container chest && !chest.isEmpty(), "the chest is back with its loot");
+                    check(spilled(level, at, at) == 0, "loot on the ground after the undo");
+                    level.removeBlockEntity(at);
+                    level.setBlock(at, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+                })
+                .thenSucceed();
+    }
+
+    /**
      * A chest nobody opened still has its loot to roll: a command that replaces it, whichever it is, spills none of it, since
      * the undo brings the chest back with it.
      */

@@ -34,7 +34,8 @@ public final class Consistency {
     private final GlobalLane lane;
     /**
      * GameTest only: the owners ({@link Holds#owner}) whose work holds and meets holds; null in production (all). Tests
-     * share one agent and nearby places, so each test names its own owners ({@link #testHolds}); every other test's work neither holds nor is refused.
+     * share one agent and nearby places, so each test names its own owners ({@link #testHolds}); every
+     * other test's work neither holds nor is refused.
      */
     private final java.util.Set<String> testOwners;
 
@@ -61,7 +62,8 @@ public final class Consistency {
 
     /**
      * GameTest only: owners whose global changes stay out of the lane while a test names them (a test of something
-     * else that sets globals, such as undo, must not appear as a later change in the lane tests). The journal still records them. Null in production.
+     * else that sets globals, such as undo, must not appear as a later change in the lane tests). The journal still
+     * records them. Null in production.
      */
     private final java.util.Set<String> testQuiet;
 

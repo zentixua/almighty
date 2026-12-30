@@ -210,13 +210,22 @@ one `/almighty script approve <name>` pinned (`scripts/approved.json`); any edit
 gets `requester` (UUID or null) and runs as the owner's code: its calls with the owner's rights, `gm.sync` allowed.
 
 A rule disables itself (`rule.off` with a reason; stays in `rules`, listed once with `state: off`; `rules {detail: true}` returns its script text to fix and add
-again; who sees a rule is unchanged: its creator, and with `undo.any` every rule, script text included) on: average time above `budget_ms` per tick
-over the last 20 ticks; one run over 20×`budget_ms` (at least 50 ms; the first such abort emits only `rule.error`);
+again; who sees a rule is unchanged: its creator, and with `undo.any` every rule, script text included) on: its own work above `budget_ms` per tick on average
+over the last 20 ticks; one run over 20×`budget_ms` of it (at least 50 ms; the first such abort emits only `rule.error`);
+holding the tick past the window's budget without computing 10 times in a row;
 10 consecutive errors (`rule.error` at most once a second); over 200 events written in 20 ticks; an event off the
 server thread. Disabling stops bots its script controlled (`act`, `send`) at the start of their next tick:
 programs removed, keys released (`bot_stopped`, `bots_stopped` in `rule.off`). Otherwise a disabled autopilot's
 controls would stay held (nose-down control → aircraft into the sea). `limit` removes the rule permanently
 (does not stop bots: a planned end). Emergency switch: `scripts.enabled` in `config/almighty-common.toml`.
+Own work is the thread's CPU time (`work/CpuTime`), not the wall clock, which also counts a garbage collection or the
+thread waiting for a core: one such pause used to switch a rule off. What a fire held beyond its CPU time is a wait of its
+own or such a pause, which the JVM does not tell apart for every kind of wait; a wait repeats and a pause does not, so
+`TimeBudget` counts it only in a row. The deadline of one run (`Scripts.Deadline`: rules and `gm.sync` blocks) asks for CPU time once the wall
+clock passes it: a run that did not compute that long goes on until it has, for at most one deadline more by the
+wall clock, since it may as well be waiting; an abort then is an error (ten in a row), not a switch-off. Where the JVM has no CPU time, the wall clock
+counts as before. What shares out or reports the tick itself stays on the wall clock: jobs, bots, `Pacer`,
+`script_overrun`, a scope's tick time.
 The owner's declarative rule files (`config/almighty/rules/`, datapacks, the shipped default route; not those with a
 script, which is code that can hold the tick) are the exception to the average-time limit: past it they stay on and say `rule.slow` on `system` (and the log) at most once a minute. The
 default route carries every person's line to their companion, so one player's burst of lines must not switch the

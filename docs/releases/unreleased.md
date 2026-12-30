@@ -139,3 +139,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - After a crash that left the newest file of the server's log unreadable, new events no longer go into that file.
 - A rule that fills an event's place into its command works beyond ten million blocks too: `{entity.pos.0}` no longer
   comes out as `1.2E7`, which no command takes.
+- A rule is switched off for its own work only. Before, one pause of the whole server inside a rule's run, such as Java's
+  garbage collection, could switch it off with "147 ms over 20 ticks". A rule that keeps the server waiting is still
+  switched off, after 10 times in a row ([Automatic switch-off](../features/scripts-and-rules.md#automatic-switch-off)).

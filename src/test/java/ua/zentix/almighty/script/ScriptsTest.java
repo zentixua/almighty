@@ -57,9 +57,36 @@ class ScriptsTest {
             try (Scripts.Compiled script = compile(code)) {
                 Scripts.Result result = Scripts.run(script, Map.of());
                 assertTrue(result.timedOut(), code + " → " + result.message());
+                assertTrue(result.computedTooLong(), code + ": its own work");
             }
         }
         assertFalse(Scripts.expired(), "no deadline after the call");
+    }
+
+    /** Waiting holds the tick without computing: it ends too, at the latest one deadline later, and is told apart. */
+    @Test
+    void aRunThatOnlyWaitsIsInterrupted() throws Exception {
+        try (Scripts.Compiled script = compile("while (true) pause.run()")) {
+            Runnable pause = () -> java.util.concurrent.locks.LockSupport.parkNanos(5_000_000L);
+            Scripts.Result result = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(20),
+                    () -> Scripts.run(script, Map.of("pause", pause)));
+            assertTrue(result.timedOut(), result.message());
+            assertFalse(result.computedTooLong(), "it waited");
+        }
+    }
+
+    /** A pause of the whole JVM (a collection the script asks for: every thread stands, this one uses no CPU) is not the script's time. */
+    @Test
+    void aPauseOfTheJvmDoesNotEndARun() throws Exception {
+        try (Scripts.Compiled script = compile("""
+                long t = System.nanoTime()
+                while (System.nanoTime() - t < 60_000_000L) System.gc()
+                for (int i = 0; i < 3; i++) {}
+                'done'""")) {
+            Scripts.Result result = Scripts.run(script, Map.of());
+            assertTrue(result.ok(), result.message());
+            assertTrue(result.nanos() > TIMEOUT_MS * 1_000_000L, "the pause was longer than the deadline: " + result.nanos());
+        }
     }
 
     /** A rule triggered by a script command has its own deadline; afterward, the outer deadline applies again. */

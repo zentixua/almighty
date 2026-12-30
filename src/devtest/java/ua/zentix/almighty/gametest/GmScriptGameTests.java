@@ -586,6 +586,12 @@ public final class GmScriptGameTests {
                 .thenSucceed();
     }
 
+    /** A script that computes for {@code ms}, however busy the machine: a rule is charged for that, not for the time it held. */
+    private static String computes(int ms) {
+        String clock = ua.zentix.almighty.work.CpuTime.class.getName() + ".nanos()";
+        return "long t = " + clock + "; while (" + clock + " - t < " + ms + "_000_000L) {}";
+    }
+
     /**
      * A rule disables itself: a run beyond its deadline (20 budgets, at least 50 ms) is interrupted (the first is
      * only an error: Groovy call linking may consume its time; the second disables it); average time above
@@ -599,8 +605,8 @@ public final class GmScriptGameTests {
         long after = feedEnd(gm);
         JsonObject slow, heavy, failing;
         try {
-            slow = rule(h, "tick", "gm-test-slow", "long t = System.nanoTime(); while (System.nanoTime() - t < 200_000_000L) {}", "budget_ms", 1);
-            heavy = rule(h, "tick", "gm-test-heavy", "long t = System.nanoTime(); while (System.nanoTime() - t < 15_000_000L) {}", "budget_ms", 0.5);
+            slow = rule(h, "tick", "gm-test-slow", computes(200), "budget_ms", 1);
+            heavy = rule(h, "tick", "gm-test-heavy", computes(15), "budget_ms", 0.5);
             failing = rule(h, "tick", "gm-test-throw", "throw new IllegalStateException('intentional')");
         } catch (RuntimeException e) {
             drop(h, "gm-test-slow", "gm-test-heavy", "gm-test-throw");

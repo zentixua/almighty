@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { authMode, ConfigError, loadConfig, modelOption } from '../src/config.js';
+import { mindSettings } from '../src/claude-code.js';
 import { clock, deliveryText, noteMessage, onlyChanges, readHead } from '../src/envelope.js';
 import { Budget } from '../src/budget.js';
 
@@ -25,6 +26,23 @@ test('host.toml is read, the environment wins, an unknown key is an error', () =
   assert.throws(() => loadConfig(tmp('host.toml', 'max_live = "many"\n'), {}), ConfigError);
   assert.throws(() => loadConfig(tmp('host.toml', 'time_zone = "Mars/Base"\n'), {}), ConfigError);
   assert.equal(loadConfig(tmp('host.json', '{"budget_usd_per_hour": 2}'), {}).budget_usd_per_hour, 2);
+});
+
+test('the owner\'s Claude Code settings go to every mind, over the defaults key by key; the host\'s own keys stay its own', () => {
+  // As Claude Code gets them, in JSON.
+  const minds = (toml: string): ReturnType<typeof mindSettings> => JSON.parse(JSON.stringify(mindSettings(loadConfig(tmp('host.toml', toml), {}).claude_code)));
+  const own = { crossSessionInbound: 'refuse' };
+  assert.deepEqual(minds(''), { settings: { fallbackModel: ['sonnet'], ...own }, ignored: [] });
+  assert.deepEqual(minds('[claude_code]\nfallbackModel = []\n').settings, { fallbackModel: [], ...own }, 'no stand-in');
+  assert.deepEqual(minds('[claude_code]\nfallbackModel = ["haiku", "opus"]\nidleCompaction = false\nkeyOfNextYear = 1\n[claude_code.skillOverrides]\nx = "off"\n').settings,
+    { fallbackModel: ['haiku', 'opus'], idleCompaction: false, keyOfNextYear: 1, skillOverrides: { x: 'off' }, ...own });
+  const kept = minds('[claude_code]\nautoCompactWindow = 200000\ncrossSessionInbound = "accept"\napiKeyHelper = "x"\nawsAuthRefresh = "x"\neffortLevel = "max"\n'
+    + 'disableAllHooks = true\n[claude_code.env]\nANTHROPIC_BASE_URL = "x"\n[claude_code.permissions]\nallow = ["Bash"]\n[claude_code.sandbox]\nenabled = false\n');
+  assert.deepEqual(kept.settings, { fallbackModel: ['sonnet'], autoCompactWindow: 200_000, ...own });
+  assert.deepEqual(kept.ignored.map(i => i.key).sort(),
+    ['apiKeyHelper', 'awsAuthRefresh', 'crossSessionInbound', 'disableAllHooks', 'effortLevel', 'env', 'permissions', 'sandbox']);
+  assert.ok(kept.ignored.every(i => i.why), 'each says why');
+  assert.throws(() => loadConfig(tmp('host.toml', 'claude_code = "settings.json"\n'), {}), ConfigError);
 });
 
 test('a model passes to Claude Code as the mod names it; none: no option, so Claude Code\'s default', () => {

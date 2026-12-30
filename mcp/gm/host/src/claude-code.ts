@@ -1,0 +1,55 @@
+// The owner's Claude Code settings: `[claude_code]` in host.toml, under Claude Code's own key names, reaches every mind
+// through the Agent SDK's `settings`, boxed or not. A key Claude Code adds later works without a change here; the keys
+// below are the host's, each for its reason, and one the owner sets all the same is said at start.
+import type { Options, Query, Settings } from '@anthropic-ai/claude-agent-sdk';
+import type { QueryFn } from './mind.js';
+
+/** Keys the owner's table cannot set, and what holds in their place. */
+const HOST_KEYS: { keys: RegExp; why: string }[] = [
+  { keys: /^env$|Helper$|^(aws|gcp)[A-Z]/,
+    why: 'credentials stay with the host: set variables in its environment (a box gets those for models and limits, none that can hold a secret)' },
+  { keys: /^(permissions|sandbox)$/, why: 'the server\'s rights table says what a mind may do, and its box holds the whole process' },
+  { keys: /^(hooks|disableAllHooks)$/, why: 'the host\'s own hooks keep each subagent in its scope, and a command hook would run beside minds that have no shell' },
+  { keys: /^(crossSessionInbound|remoteControlAtStartup)$/, why: 'people and minds reach a mind through the server, where rights, audit and undo apply' },
+  { keys: /^(allowed|denied)McpServers$/, why: 'the bridge is a mind\'s only MCP server' },
+  { keys: /^(enabledPlugins|extraKnownMarketplaces|additionalMarketplaces)$/, why: 'the Almighty plugin is a mind\'s only one (plugin_dir)' },
+  { keys: /^agent$/, why: 'a mind\'s instruction is the server\'s' },
+  { keys: /^autoMemoryEnabled$/, why: 'what a mind keeps is in the server\'s notes, where the owner sees it and undo reaches it' },
+  { keys: /^effortLevel$/, why: 'the server names a mind\'s effort, else `effort` in host.toml' },
+];
+
+/** The settings every mind runs with, and the owner's keys that are not used. */
+export function mindSettings(owner: Record<string, unknown>): { settings: Settings; ignored: { key: string; why: string }[] } {
+  const settings: Record<string, unknown> = {};
+  const ignored: { key: string; why: string }[] = [];
+  for (const [key, value] of Object.entries(owner)) {
+    const why = HOST_KEYS.find(h => h.keys.test(key))?.why;
+    if (why) ignored.push({ key, why });
+    else settings[key] = value;
+  }
+  return { settings: { ...settings, crossSessionInbound: 'refuse' }, ignored };
+}
+
+/** How long Claude Code may take to start and answer a question about itself. */
+const ANSWER_MS = 30_000;
+
+/** Asks Claude Code something about itself: a session that is sent no message, so no model runs. */
+export async function askClaudeCode<T>(query: QueryFn, ask: (q: Query) => Promise<T>, options: Options = {}): Promise<T> {
+  const idle = async function* () { await new Promise<never>(() => {}); };
+  const q = query({ prompt: idle(), options: { settingSources: [], ...options } });
+  try {
+    return await Promise.race([ask(q),
+      new Promise<never>((_, no) => setTimeout(() => no(new Error('Claude Code did not answer')), ANSWER_MS).unref())]);
+  } finally {
+    q.close();
+  }
+}
+
+/** Why Claude Code refuses these settings, naming the keys, else undefined. Started with a value it cannot read, it says
+ * nothing and drops every setting given with it, the host's own too. */
+export async function refusedSettings(query: QueryFn, settings: Settings, options?: Options): Promise<string | undefined> {
+  return askClaudeCode(query, async q => {
+    await q.initializationResult();
+    return q.applyFlagSettings(settings).then(() => undefined, e => (e as Error).message);
+  }, options);
+}

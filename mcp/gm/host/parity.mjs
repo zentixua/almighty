@@ -1,7 +1,7 @@
 // What the Agent SDK offers a host, against parity.toml, which holds one verdict for each name: `npm run parity`, after
 // `npm ci`; part of the weekly look (contributing/architecture/claude-code-parity.md). It reads the newest published
 // SDK, not the one installed here (`npm run parity -- <version>` reads another), and lists the names without a verdict
-// and the verdicts whose name is gone. It only reports: nothing runs it by itself, and nothing waits for it.
+// and the verdicts whose name is gone, then the tools a mind goes without, each with its reason. It only reports: nothing runs it by itself, and nothing waits for it.
 //
 // The names come from the SDK's type declarations through the TypeScript compiler: a type may be spelled in several
 // ways (a union of aliases, an intersection), and only the compiler says what is in it.
@@ -81,6 +81,9 @@ if (import.meta.main ?? process.argv[1] === import.meta.filename) {
     print('Without a verdict:', missing);
     print('No longer in the SDK (take the verdict out):', gone);
     print('Judged twice:', twice);
+    // Judged, and still worth a look each week: a reason may have gone.
+    console.log('\nTools Claude Code has and a mind does not get by itself:');
+    for (const v of data.tool.filter(v => v.verdict !== 'on')) console.log(`  ${v.names.join(', ')}\n    ${v.verdict}: ${v.why}`);
     if (!missing.length && !gone.length && !twice.length) console.log('Every name has its verdict.');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

@@ -11,7 +11,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { boxDenyRead, boxEnv, boxMemoryFiles, boxReadOnly, boxProcesses, diskBytes, overMemory, prepareDirs, probe, startRunner } from '../src/box.js';
+import { boxDenyRead, boxEnv, boxMemoryFiles, boxPath, boxReadOnly, boxProcesses, diskBytes, overMemory, prepareDirs, probe, startRunner } from '../src/box.js';
 import { allowedBy, buildSpec, CLOSED_ROOT, closedCanary, hostTmp, mindDirs, programRoots, PROGRAM_ROOTS, quote, RUNTIME_SHARED_TMP, socketDir } from '../src/box-spec.js';
 import { defaults } from '../src/config.js';
 import { Meter, weight } from '../src/meter.js';
@@ -75,7 +75,7 @@ test('a box\'s environment holds no host secret: the relay\'s key, the relay, it
 test('a box gets the owner\'s settings for models, and nothing that may hold a secret; nothing else of the host\'s', () => {
   const set = { ANTHROPIC_MODEL: 'opus', ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-5', ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-5-5',
     CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_PROMPT_CACHE_TTL: '1h', ANTHROPIC_MODEL_KEY: 'not-a-pin', ANTHROPIC_CUSTOM_HEADERS: 'X-Key: s',
-    CLAUDE_CODE_EXTRA_BODY: '{}' };
+    CLAUDE_CODE_EXTRA_BODY: '{}', CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: '4', DISABLE_PROMPT_CACHING_OPUS: '1' };
   Object.assign(process.env, set);
   const env = boxEnv(mindDirs('/state', 'alex'), 4100, 'box-key', 'CLAUDE_CODE_OAUTH_TOKEN', {});
   for (const k of Object.keys(set)) delete process.env[k];
@@ -84,6 +84,8 @@ test('a box gets the owner\'s settings for models, and nothing that may hold a s
   assert.equal(env.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'claude-haiku-5-5');
   assert.equal(env.CLAUDE_CODE_SUBAGENT_MODEL, 'sonnet');
   assert.equal(env.CLAUDE_CODE_PROMPT_CACHE_TTL, '1h');
+  assert.equal(env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS, '4');
+  assert.equal(env.DISABLE_PROMPT_CACHING_OPUS, '1');
   for (const k of ['ANTHROPIC_MODEL_KEY', 'ANTHROPIC_CUSTOM_HEADERS', 'CLAUDE_CODE_EXTRA_BODY']) assert.equal(env[k], undefined, k);
   assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, 'box-key', 'the relay\'s key, under the name of the owner\'s credential');
   assert.equal(env.ANTHROPIC_API_KEY, undefined);
@@ -283,7 +285,7 @@ test('a real box, where this machine can build one: the canary holds, and ending
     assert.ok(p.ok, JSON.stringify(p.steps));
     const d = prepareDirs(cfg.state_dir, 'm');
     const spec = buildSpec({ dirs: d, stateDir: cfg.state_dir, relayPort: 9, web: { open: false, domains: [] }, command: 'sh',
-      args: ['-c', 'sleep 300 & sleep 300'], env: { PATH: '/usr/bin:/bin', TMPDIR: d.tmp }, denyRead: [], readOnly: boxReadOnly(cfg) });
+      args: ['-c', 'sleep 300 & sleep 300'], env: { PATH: boxPath(), TMPDIR: d.tmp }, denyRead: [], readOnly: boxReadOnly(cfg) });
     const file = path.join(d.root, 'box.json');
     fs.writeFileSync(file, JSON.stringify(spec));
     const child = startRunner(file, spec.cwd, () => {});
@@ -322,7 +324,7 @@ test('what a box must reach is made in the host\'s temp folder, or in /tmp when 
   assert.equal(hostTmp(RUNTIME_SHARED_TMP), '/tmp', 'closed to every box');
   assert.equal(hostTmp(`${RUNTIME_SHARED_TMP}/x`), '/tmp');
   assert.equal(hostTmp('/tmp/claude-1000'), '/tmp/claude-1000');
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-sock-'));
+  const base = fs.mkdtempSync('/tmp/gm-sock-');   // short, whatever this machine's own temp folder is
   try {
     const [a, b] = await withTmp(base, () => [socketDir(), socketDir()]);
     assert.equal(path.dirname(a), base);
@@ -345,7 +347,7 @@ async function inBox(t: TestContext, stateDir: string, script: string, read_only
   assert.ok(p.ok, JSON.stringify(p.steps));
   const d = prepareDirs(stateDir, 'm');
   const spec = buildSpec({ dirs: d, stateDir, relayPort: 9, web: { open: false, domains: [] }, command: 'sh', args: ['-c', script],
-    env: { PATH: '/usr/bin:/bin', TMPDIR: d.tmp }, denyRead: boxDenyRead(cfg, []), readOnly: boxReadOnly(cfg) });
+    env: { PATH: boxPath(), TMPDIR: d.tmp }, denyRead: boxDenyRead(cfg, []), readOnly: boxReadOnly(cfg) });
   const file = path.join(d.root, 'box.json');
   fs.writeFileSync(file, JSON.stringify(spec));
   const child = startRunner(file, spec.cwd, () => {}) as unknown as ChildProcess;
@@ -419,6 +421,19 @@ test('a real box works with the host\'s TMPDIR in the sandbox runtime\'s folder'
   }
 });
 
+test('a real box starts whatever the host\'s own PATH is: its tools are looked for where the probe finds them', LINUX, async t => {
+  const state = fs.mkdtempSync(path.join(os.homedir(), '.gm-box-'));
+  const before = process.env.PATH;
+  process.env.PATH = '/nowhere';
+  try {
+    const out = await inBox(t, state, 'echo here');
+    if (out !== undefined) assert.equal(out, 'here\n');
+  } finally {
+    process.env.PATH = before;
+    fs.rmSync(state, { recursive: true, force: true });
+  }
+});
+
 test('files in a box\'s own memory folders count as its memory; the machine\'s /tmp, opened by read_only, does not', LINUX, async t => {
   const state = fs.mkdtempSync(path.join(os.homedir(), '.gm-box-'));
   const planted = fs.mkdtempSync('/tmp/gm-planted-');
@@ -451,7 +466,7 @@ test('a memory folder shared with the machine is not a box\'s memory', LINUX, ()
 });
 
 test('the probe needs no more than the host\'s own temp folder, and says so when it has none', LINUX, async t => {
-  const tmp = fs.mkdtempSync(path.join(os.homedir(), '.gm-tmp-'));
+  const tmp = fs.mkdtempSync('/var/tmp/gm-tmp-');   // short, and not in /tmp
   const make = fs.mkdtempSync;
   let refused = '/tmp/';
   t.mock.method(fs, 'mkdtempSync', (p: string) => {

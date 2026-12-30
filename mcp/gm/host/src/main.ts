@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { query } from '@anthropic-ai/claude-agent-sdk';
+import { askClaudeCode, mindSettings, refusedSettings } from './claude-code.js';
 import os from 'node:os';
 import { boxDenyRead, probe } from './box.js';
 import { Bridge } from './bridge.js';
@@ -16,20 +17,13 @@ import { firstRun, settingsDir, terminal } from './setup.js';
 import { stubClaude } from './stub.js';
 import { Store } from './state.js';
 
-/** What Claude Code itself signs in with here, asked through the SDK; no message is sent, so no model runs. */
+/** What Claude Code itself signs in with here. */
 async function claudeSignIn(): Promise<string | undefined> {
-  const idle = async function* () { await new Promise<never>(() => {}); };
-  const q = query({ prompt: idle(), options: { settingSources: [] } });
-  try {
-    const a = await Promise.race([q.accountInfo(),
-      new Promise<never>((_, no) => setTimeout(() => no(new Error('Claude Code did not answer')), 30_000).unref())]);
-    if (a.apiProvider && a.apiProvider !== 'firstParty') return `a cloud provider (${a.apiProvider})`;
-    if (a.subscriptionType) return `this user's sign-in (${a.subscriptionType})`;
-    const source = [a.apiKeySource, a.tokenSource].find(s => s && s !== 'none');
-    return source ? `a credential (${source})` : undefined;
-  } finally {
-    q.close();
-  }
+  const a = await askClaudeCode(query, q => q.accountInfo());
+  if (a.apiProvider && a.apiProvider !== 'firstParty') return `a cloud provider (${a.apiProvider})`;
+  if (a.subscriptionType) return `this user's sign-in (${a.subscriptionType})`;
+  const source = [a.apiKeySource, a.tokenSource].find(s => s && s !== 'none');
+  return source ? `a credential (${source})` : undefined;
 }
 
 async function main() {
@@ -48,6 +42,7 @@ async function main() {
   const cfg = loadConfig(configFile);
   const bridge = new Bridge(cfg.url, readToken(cfg), cfg.worker);
   const auth = authMode();
+  const claudeCode = mindSettings(cfg.claude_code);
   // Files a box must never read: the canary tries each (box.ts, probe).
   const secrets = [cfg.token_file, configFile, path.join(settingsDir(), 'host.env'), path.join(cfg.state_dir, 'host-state.json'),
     path.join(os.homedir(), '.claude', '.credentials.json')].filter((f): f is string => !!f && fs.existsSync(f));
@@ -81,6 +76,13 @@ async function main() {
     }
     say(fs.existsSync(path.join(cfg.plugin_dir, '.claude-plugin', 'plugin.json')), `plugin ${cfg.plugin_dir}`);
     console.log(`     models are paid with ${auth}`);
+    for (const { key, why } of claudeCode.ignored) console.log(`     note: [claude_code] ${key} is not used: ${why}`);
+    try {
+      const refused = await refusedSettings(query, claudeCode.settings);
+      say(!refused, refused ? `[claude_code]: ${refused}` : 'Claude Code takes the [claude_code] settings');
+    } catch (e) {
+      say(false, `Claude Code does not start: ${(e as Error).message}`);
+    }
     const b = await boxes();
     // Without Linux there is nothing to repair here, and the host works without boxes: said, not failed.
     const boxless = cfg.isolation === 'box' && process.platform !== 'linux';
@@ -94,6 +96,11 @@ async function main() {
     return;
   }
 
+  if (cfg.stub_claude <= 0) {
+    // A Claude Code that does not start is each mind's to report.
+    const refused = await refusedSettings(query, claudeCode.settings).catch(() => undefined);
+    if (refused) throw new Error(`[claude_code]: ${refused}`);
+  }
   const store = new Store(cfg.state_dir);
   // Minds' processes a killed host left running would act beside the sessions this host resumes (leftovers.ts).
   const left = cfg.stub_claude > 0 ? [] : await endLeftovers(path.join(store.dir, 'minds'));
@@ -103,7 +110,9 @@ async function main() {
   const box: Boxes = cfg.stub_claude > 0 ? { ok: false, reason: 'stub minds' } : await boxes();
   const host = new Host(cfg, bridge, cfg.stub_claude > 0 ? stubClaude(cfg.stub_claude).fn : query, store, Date.now, box);
   store.ev('host_start', { pid: process.pid, url: cfg.url, max_live: cfg.max_live, budget: cfg.budget_usd_per_hour, auth,
-    stub_claude: cfg.stub_claude, isolation: cfg.isolation, boxes: box.ok, no_box: box.reason ?? null });
+    stub_claude: cfg.stub_claude, isolation: cfg.isolation, boxes: box.ok, no_box: box.reason ?? null,
+    claude_code: Object.keys(claudeCode.settings), claude_code_ignored: claudeCode.ignored.map(i => i.key) });
+  for (const { key, why } of claudeCode.ignored) console.log(`almighty-gm-host: [claude_code] ${key} is not used: ${why}`);
   const paid = cfg.stub_claude > 0 ? `STUB minds (no model, ${cfg.stub_claude} ms a turn)` : `models paid with ${auth}`;
   console.log(`almighty-gm-host: bridge ${cfg.url}, state ${cfg.state_dir}, max_live ${cfg.max_live}, ${paid}`);
   if (cfg.stub_claude <= 0) console.log(box.ok ? 'almighty-gm-host: each mind runs in a box of its own'

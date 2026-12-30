@@ -23,9 +23,8 @@ max_live = 8
 budget_usd_per_hour = 0
 
 # Effort for minds whose effort the mod leaves empty (measured: low keeps a conversation answering within seconds;
-# heavy work goes to background subagents). There is no model setting: a mind the mod names no model for runs on
-# Claude Code's default model. To pin models, set Claude Code's own ANTHROPIC_MODEL or ANTHROPIC_DEFAULT_OPUS_MODEL,
-# ANTHROPIC_DEFAULT_SONNET_MODEL, ANTHROPIC_DEFAULT_HAIKU_MODEL in the host's environment (README.md, "Models").
+# heavy work goes to background subagents). Models: [claude_code] below, and Claude Code's own variables in the host's
+# environment (ANTHROPIC_MODEL, ANTHROPIC_DEFAULT_OPUS_MODEL, ...; README.md, "Models").
 effort = "low"
 
 # Time zone of the clock in each message's envelope (IANA name); empty = this machine's.
@@ -72,3 +71,14 @@ domains = []
 deny_read = []
 # Folders a box may read outside what it is given (tools in /opt or /nix, a folder under this user's home); read-only.
 read_only = []
+
+# Claude Code's own settings for every mind, boxed or not, under Claude Code's key names
+# (https://code.claude.com/docs/en/settings-reference). The keys the host keeps to itself are named at start when set.
+[claude_code]
+# The models that answer, in this order, while a mind's own is overloaded or missing: up to three, [] = none. They act
+# with the mind's rights, so much weaker ones are a risk.
+fallbackModel = ["sonnet"]
+# The model of a mind the server names none for (default: Claude Code's own).
+# model = "opus"
+# Days a closed mind's transcripts are kept.
+# cleanupPeriodDays = 30

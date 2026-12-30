@@ -44,7 +44,7 @@ class McpEndpointTest {
                 "file", a -> CompletableFuture.completedFuture(JsonParser.parseString(
                         "{\"files\":[{\"path\":\"notes/almighty/game_master.md\",\"first\":\"How to run the server\"}]}")));
         bridge = new Bridge(new InetSocketAddress("127.0.0.1", 0), Agents.of(Map.of("gm", "secret-gm", "codex", "secret-codex")),
-                new Dispatch(methods), new ua.zentix.almighty.bridge.Lanes(Set.of("events"), Set.of()), Set.of());
+                new Dispatch(methods), new ua.zentix.almighty.bridge.Lanes(Set.of("events"), Set.of()), Set.of(), null);
         McpEndpoint endpoint = new McpEndpoint(bridge, "test", null);
         // policy.toml [agents.codex] profile = "compact": its own default, the URL still overrides it.
         endpoint.defaults(new McpEndpoint.Defaults() {

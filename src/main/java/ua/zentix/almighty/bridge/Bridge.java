@@ -10,23 +10,32 @@ import com.mojang.logging.LogUtils;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
 import org.slf4j.Logger;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.EnumMap;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
+import java.util.regex.Pattern;
+
+import javax.net.ssl.SSLContext;
 
 /**
  * HTTP bridge: {@code POST /rpc} with body {@code {"method": "...", "params": {...}, "key": "..."}} (key: optional
@@ -51,7 +60,7 @@ import java.util.function.LongSupplier;
  */
 public final class Bridge {
     private static final Logger LOG = LogUtils.getLogger();
-    private final java.util.concurrent.atomic.AtomicBoolean stopped = new java.util.concurrent.atomic.AtomicBoolean();
+    private final AtomicBoolean stopped = new AtomicBoolean();
     /** Maximum request body: a layered build plan for hundreds of thousands of positions takes a few MB. */
     private static final int MAX_BODY = 16 << 20;
     /**
@@ -62,7 +71,7 @@ public final class Bridge {
     static final int ACCEPT_THREADS = 4;
     /** The header naming the client's worker: one token may carry many workers, each with its own call rate. */
     public static final String WORKER_HEADER = "X-Almighty-Worker";
-    private static final java.util.regex.Pattern WORKER = java.util.regex.Pattern.compile("[A-Za-z0-9._:-]{1,64}");
+    private static final Pattern WORKER = Pattern.compile("[A-Za-z0-9._:-]{1,64}");
     /** The pool the current thread belongs to, so a call's failure is counted against its pool. */
     private static final ThreadLocal<Pool> CURRENT = new ThreadLocal<>();
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
@@ -77,31 +86,21 @@ public final class Bridge {
     private final HttpServer http;
     private final boolean tls;
     private final ExecutorService accept;
-    private final java.util.EnumMap<Lanes.Lane, Pool> pools = new java.util.EnumMap<>(Lanes.Lane.class);
+    private final EnumMap<Lanes.Lane, Pool> pools = new EnumMap<>(Lanes.Lane.class);
     private final Agents agents;
     private final Dispatch dispatch;
     private final Lanes lanes;
     private final Set<String> allowedOrigins;
     private final AuthGuard guard;
 
-    public Bridge(InetSocketAddress address, Agents agents, Dispatch dispatch, Lanes lanes, Set<String> allowedOrigins)
-            throws IOException {
-        this(address, agents, dispatch, lanes, allowedOrigins, System::currentTimeMillis);
-    }
-
-    Bridge(InetSocketAddress address, Agents agents, Dispatch dispatch, Lanes lanes, Set<String> allowedOrigins,
-           LongSupplier clockMillis) throws IOException {
-        this(address, agents, dispatch, lanes, allowedOrigins, clockMillis, null);
-    }
-
-    /** With {@code tls} (from {@link Tls#context}) the bridge speaks HTTPS only; null: plain HTTP, as before. */
+    /** With {@code tls} (from {@link Tls#context}) the bridge speaks HTTPS only; null: plain HTTP. */
     public Bridge(InetSocketAddress address, Agents agents, Dispatch dispatch, Lanes lanes, Set<String> allowedOrigins,
-                  javax.net.ssl.SSLContext tls) throws IOException {
-        this(address, agents, dispatch, lanes, allowedOrigins, System::currentTimeMillis, tls);
+                  SSLContext tls) throws IOException {
+        this(address, agents, dispatch, lanes, allowedOrigins, tls, System::currentTimeMillis);
     }
 
     Bridge(InetSocketAddress address, Agents agents, Dispatch dispatch, Lanes lanes, Set<String> allowedOrigins,
-           LongSupplier clockMillis, javax.net.ssl.SSLContext tls) throws IOException {
+           SSLContext tls, LongSupplier clockMillis) throws IOException {
         this.agents = agents;
         this.dispatch = dispatch;
         this.lanes = lanes;
@@ -110,8 +109,8 @@ public final class Bridge {
         if (tls == null) {
             this.http = HttpServer.create(address, 64);
         } else {
-            com.sun.net.httpserver.HttpsServer https = com.sun.net.httpserver.HttpsServer.create(address, 64);
-            https.setHttpsConfigurator(new com.sun.net.httpserver.HttpsConfigurator(tls));
+            HttpsServer https = HttpsServer.create(address, 64);
+            https.setHttpsConfigurator(new HttpsConfigurator(tls));
             this.http = https;
         }
         this.tls = tls != null;
@@ -124,7 +123,7 @@ public final class Bridge {
     private static ThreadPoolExecutor pool(String kind, int threads, int queue, Pool owner) {
         AtomicInteger n = new AtomicInteger();
         ThreadPoolExecutor executor = new ThreadPoolExecutor(threads, threads, 60, TimeUnit.SECONDS, queue == Integer.MAX_VALUE
-                ? new java.util.concurrent.LinkedBlockingQueue<>() : new ArrayBlockingQueue<>(queue), r -> {
+                ? new LinkedBlockingQueue<>() : new ArrayBlockingQueue<>(queue), r -> {
             Thread t = new Thread(() -> {
                 CURRENT.set(owner);
                 r.run();
@@ -142,9 +141,9 @@ public final class Bridge {
     private static final class Pool {
         final Lanes.Lane lane;
         final ThreadPoolExecutor executor;
-        final java.util.concurrent.atomic.AtomicLong unavailable = new java.util.concurrent.atomic.AtomicLong();
-        final java.util.concurrent.atomic.AtomicLong timeouts = new java.util.concurrent.atomic.AtomicLong();
-        final java.util.concurrent.atomic.AtomicLong limited = new java.util.concurrent.atomic.AtomicLong();
+        final AtomicLong unavailable = new AtomicLong();
+        final AtomicLong timeouts = new AtomicLong();
+        final AtomicLong limited = new AtomicLong();
 
         final Lanes.Size size;
 
@@ -212,7 +211,7 @@ public final class Bridge {
     }
 
     /** Answer queued work that never started; package-private for tests. */
-    static void drop(java.util.List<Runnable> queued) {
+    static void drop(List<Runnable> queued) {
         for (Runnable r : queued) {
             if (r instanceof Queued q) {
                 try {
@@ -382,7 +381,7 @@ public final class Bridge {
     private Request accept(HttpExchange exchange) throws RpcException, IOException {
         if (!"POST".equals(exchange.getRequestMethod())) throw new RpcException(405, "method_not_allowed", "Only POST /rpc");
         Caller caller = authenticate(exchange);
-        byte[] body = read(exchange.getRequestBody());
+        byte[] body = body(exchange);
         if (body == null) throw new RpcException(413, "too_large", "Request body larger than " + (MAX_BODY >> 20) + " MB");
         JsonObject request;
         try {
@@ -451,9 +450,9 @@ public final class Bridge {
         }
     }
 
-    /** The full body if no larger than {@link #MAX_BODY}; null otherwise. */
-    private static byte[] read(InputStream in) throws IOException {
-        byte[] body = in.readNBytes(MAX_BODY + 1);
+    /** The request's whole body if no larger than {@link #MAX_BODY}; null otherwise. */
+    public static byte[] body(HttpExchange exchange) throws IOException {
+        byte[] body = exchange.getRequestBody().readNBytes(MAX_BODY + 1);
         return body.length > MAX_BODY ? null : body;
     }
 
@@ -483,9 +482,10 @@ public final class Bridge {
         return out;
     }
 
+    /** Answer with JSON, on every endpoint of this port. */
     public static void send(HttpExchange exchange, int status, JsonObject body) throws IOException {
         byte[] bytes = GSON.toJson(body).getBytes(StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
         exchange.sendResponseHeaders(status, bytes.length);
         try (OutputStream out = exchange.getResponseBody()) {
             out.write(bytes);

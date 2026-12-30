@@ -66,7 +66,7 @@ class BridgeTest {
         methods.put("holdjob", methods.get("hold"));
         Agents agents = Agents.of(Map.of("gm", "secret-abc", "builder", "secret-builder"));
         bridge = new Bridge(new InetSocketAddress("127.0.0.1", 0), agents, new Dispatch(methods), new Lanes(Set.of("hold"), Set.of("jobwait", "holdjob")),
-                Set.of("https://allowed.example"), clock::get);
+                Set.of("https://allowed.example"), null, clock::get);
         bridge.start();
     }
 
@@ -262,7 +262,7 @@ class BridgeTest {
                         f.complete(new JsonPrimitive("released"));
                     });
                     return f;
-                })), new Lanes(Set.of("hold"), Set.of()).sized(Map.of(Lanes.Lane.POLL, new Lanes.Size(2, 3))), Set.of(), clock::get);
+                })), new Lanes(Set.of("hold"), Set.of()).sized(Map.of(Lanes.Lane.POLL, new Lanes.Size(2, 3))), Set.of(), null, clock::get);
         bridge.start();
         List<CompletableFuture<HttpResponse<String>>> held = holds("hold", 2 + 3 + 4);
         int busy = 0;

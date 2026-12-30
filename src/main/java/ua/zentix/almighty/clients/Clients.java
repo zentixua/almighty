@@ -368,9 +368,10 @@ public final class Clients implements UiChannel.Programs {
             if (!ended && !UiProtocol.STATE_RUNNING.equals(m.string("state"))) return;
             JsonObject page = PageSeen.read(m.object("page"));
             if (!ended && s.state == State.RUNNING) {
-                // Something new about its page, at an event's rate.
-                if (page == null || !rate(p).take(1)) return;
+                if (page == null) return;
+                // Kept whatever the rate, for read and list tell how it is now; on the stream at an event's rate.
                 s.page = PageSeen.with(s.page, page);
+                if (!rate(p).take(1)) return;
                 JsonObject e = new JsonObject();
                 e.add("page", page.deepCopy());
                 append(p, l, "page", e, "page");

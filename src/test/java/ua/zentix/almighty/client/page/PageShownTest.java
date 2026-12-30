@@ -51,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class PageShownTest {
     private final Set<String> painted = new LinkedHashSet<>();
     private final Map<String, String> failed = new HashMap<>();
+    private volatile InputStream later;
     PageTree tree;
     private boolean window = true;
 
@@ -92,6 +93,8 @@ final class PageShownTest {
     /** The engine's own files, and pictures by their name: {@code t:200x100.jpg}. */
     private InputStream file(String name) {
         if (!name.startsWith("t:")) return getClass().getResourceAsStream("/assets/almighty/" + name);
+        if (name.equals("t:memory")) throw new OutOfMemoryError("a test");
+        if (name.equals("t:later")) return later;
         String[] n = name.substring(2).split("[x.]");
         if (n.length != 3) return null;
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -156,7 +159,7 @@ final class PageShownTest {
             Thread.sleep(5);
             FrameScheduler.tick();
             box("p");
-        } while (Wanted.look(tree.document, failed::put) && System.currentTimeMillis() < until);
+        } while (Wanted.look(tree.document, true, failed::put) && System.currentTimeMillis() < until);
         FrameScheduler.tick();
         return List.of(box("p").get("width"), box("p").get("height"));
     }
@@ -185,6 +188,51 @@ final class PageShownTest {
         assertEquals(size(400, 225), picture("", none + ",'width':'400','height':'225'"));
         assertEquals(size(200, 112.5), picture("img{width:200px;height:auto}", none + ",'width':'400','height':'225'"));
         assertEquals(size(0, 0), picture("", none));
+    }
+
+    /** What is missing is what is missing now: one that comes after all, or is not asked for any more, is not. */
+    @Test
+    void aPictureThatComesLaterIsMissingNoMore() throws InterruptedException {
+        later = null;
+        picture("", "'src':'t:later'");
+        assertTrue(failed.get("t:later").contains("there is no t:later"), failed::toString);
+        later = file("t:20x10.png");
+        long until = System.currentTimeMillis() + 15_000;
+        do {
+            Thread.sleep(50);
+            FrameScheduler.tick();
+            failed.clear();
+            assertFalse(Wanted.look(tree.document, true, failed::put), "tried again, it is no news");
+        } while (!failed.isEmpty() && System.currentTimeMillis() < until);
+        assertEquals(20.0, box("p").get("width"));
+        picture("", "'src':'t:none'");
+        tree.apply("[[3,\"p\",\"src\",\"t:20x10.png\"]]", true);
+        until = System.currentTimeMillis() + 15_000;
+        do {
+            Thread.sleep(50);
+            FrameScheduler.tick();
+            failed.clear();
+            Wanted.look(tree.document, true, failed::put);
+        } while (!failed.isEmpty() && System.currentTimeMillis() < until);
+        assertEquals(Map.of(), failed, "another picture in its place");
+    }
+
+    /** Whatever goes wrong with one is said, and more pictures at once than are worked on wait their turn. */
+    @Test
+    void noPictureIsLeftWithoutAWord() throws InterruptedException {
+        picture("", "'src':'t:memory'");
+        assertEquals(Map.of("t:memory", "no memory for it"), failed);
+        StringBuilder many = new StringBuilder("[[0,\"body\",{\"id\":\"first\",\"type\":1,\"element\":\"img\",\"attributes\":{\"src\":\"t:2500x2500.jpg\"}},0]");
+        for (int i = 0; i < 600; i++) many.append(",[0,\"body\",{\"id\":\"m").append(i).append("\",\"type\":1,\"element\":\"img\",\"attributes\":{\"src\":\"t:").append(1 + i % 30).append("x").append(1 + i / 30).append(".png\"}},0]");
+        write("", "a");
+        tree.apply(many + "]", true);
+        failed.clear();
+        long until = System.currentTimeMillis() + 60_000;
+        do {
+            FrameScheduler.tick();
+            Thread.sleep(5);
+        } while (Wanted.look(tree.document, true, failed::put) && System.currentTimeMillis() < until);
+        assertEquals(Map.of(), failed);
     }
 
     /** A file of the server's comes later than one of a pack: until it is here or refused, the page waits for it (client/page/Seen). */
@@ -216,9 +264,9 @@ final class PageShownTest {
             write(".a{height:10px;background-image:url(media/earth.jpg)}", "a");
             assertFalse(Visible.any(tree.document));
             Thread.sleep(100);
-            assertTrue(Wanted.look(tree.document, failed::put), "on its way");
+            assertTrue(Wanted.look(tree.document, true, failed::put), "on its way");
             here.countDown();
-            while (Wanted.look(tree.document, failed::put)) {
+            while (Wanted.look(tree.document, true, failed::put)) {
                 Thread.sleep(5);
                 FrameScheduler.tick();
             }
@@ -231,7 +279,7 @@ final class PageShownTest {
 
     @Test
     void whyAPictureIsNotShown() throws InterruptedException, IOException {
-        for (String of : List.of("jpg", "png", "gif", "bmp")) {
+        for (String of : List.of("jpg", "png", "gif")) {
             picture("", "'src':'t:20x10." + of + "'");
             assertEquals(Map.of(), failed);
             assertTrue(Visible.any(tree.document), of);
@@ -251,12 +299,12 @@ final class PageShownTest {
                 Thread.sleep(5);
                 FrameScheduler.tick();
                 Visible.any(tree.document);
-            } while (Wanted.look(tree.document, failed::put));
+            } while (Wanted.look(tree.document, true, failed::put));
             assertEquals(new Size(800, 10), Visible.size(tree.document), url.substring(0, 5));
         }
         picture(".a{height:10px;background-image:url(t:none)}", "'alt':''");
         assertFalse(Visible.any(tree.document));
-        while (Wanted.look(tree.document, failed::put)) Thread.sleep(5);
+        while (Wanted.look(tree.document, true, failed::put)) Thread.sleep(5);
         assertEquals(Set.of("t:none"), failed.keySet(), "a style's picture too");
     }
 

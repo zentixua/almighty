@@ -26,6 +26,11 @@ public final class ImageFormatSniffer {
         return true;
     }
 
+    /** A pointer's file (.cur, .ico). */
+    static boolean isPointer(byte[] data) {
+        return data.length > 3 && data[0] == 0 && data[1] == 0 && (data[2] == 1 || data[2] == 2) && data[3] == 0;
+    }
+
     public static boolean isGif(byte[] data) {
         return data != null
                 && data.length >= 6

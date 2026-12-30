@@ -34,8 +34,9 @@ final class PageSeen {
             p.addProperty("reason", PlainText.clip(JsonFields.string(one, "reason"), MAX_REASON));
             pictures.add(p);
         }
-        if (!pictures.isEmpty()) o.add("pictures", pictures);
-        if (state == null || place == null || !STATES.contains(state) || !PLACES.contains(place)) return pictures.isEmpty() ? null : o;
+        // None at all is a word too: what was missing has come.
+        if (said.get("pictures") instanceof JsonArray) o.add("pictures", pictures);
+        if (state == null || place == null || !STATES.contains(state) || !PLACES.contains(place)) return o.has("pictures") ? o : null;
         o.addProperty("state", state);
         o.addProperty("place", place);
         for (String name : new String[]{"size", "visible", "body"}) {
@@ -48,14 +49,11 @@ final class PageSeen {
         return o;
     }
 
-    /** What is known of it once this is said too. */
+    /** What is known of it once this is said too: each field as it was said last. */
     static JsonObject with(JsonObject before, JsonObject now) {
         if (before == null) return now;
         JsonObject o = before.deepCopy();
-        JsonArray all = o.get("pictures") instanceof JsonArray a ? a : new JsonArray();
-        for (var e : now.entrySet()) if (!e.getKey().equals("pictures")) o.add(e.getKey(), e.getValue());
-        if (now.get("pictures") instanceof JsonArray more) for (JsonElement e : more) if (all.size() < MAX_PICTURES) all.add(e);
-        if (!all.isEmpty()) o.add("pictures", all);
+        for (var e : now.entrySet()) o.add(e.getKey(), e.getValue());
         return o;
     }
 

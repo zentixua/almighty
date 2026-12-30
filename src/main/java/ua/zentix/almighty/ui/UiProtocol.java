@@ -33,7 +33,7 @@ import java.util.List;
  * C→S program.event {name, event}                (what it emits; a console.log line is the event {log: "..."})
  * C→S program.state {name, rev, state: "running" | "ended", reason?,
  *                    page?: {state: "seen" | "empty" | "closed" | "hidden", place: "window" | "hud" | "world" | "hidden", size, visible, body: [w, h],
- *                    pictures?: [{picture, reason}]}}   (those not shown; alone when only they are new)
+ *                    pictures?: [{picture, reason}]}}   (all that are not shown now; alone when only they changed)
  *                    ("running" again: something new about its page; "closed": its window showed nothing)
  * C→S program.result {id, value | error, log?: [lines]}
  * C→S media.get {path, at, have?}                (a file under media/ from byte {@code at} on; {@code have}: its hash alone, to compare)

@@ -16,6 +16,7 @@ import ua.zentix.almighty.web.spi.AuiServices;
 import ua.zentix.almighty.web.style.Background;
 import ua.zentix.almighty.web.util.AuiLog;
 
+import java.io.IOException;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Map;
@@ -149,10 +150,7 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
         if (handle == null || !handle.tryEnterLoading()) return;
         submitWorker(
                 () -> decodeOnWorker(handle),
-                ex -> {
-                    ApricityUI.LOGGER.error("[AUI Image] decode worker rejected path={}", handle.path(), ex);
-                    handle.markFailed(ex, System.currentTimeMillis());
-                }
+                full -> handle.reset(handle.generation())
         );
     }
 
@@ -161,8 +159,8 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
         try {
             byte[] bytes = readResourceBytes(handle.path());
             decodedImage = Image.decode(handle.path(), bytes);
-        } catch (Exception exception) {
-            if (decodedImage != null) decodedImage.close();
+        } catch (Exception | Error thrown) {
+            Throwable exception = thrown instanceof IOException ? thrown : new IllegalStateException(thrown instanceof OutOfMemoryError ? "no memory for it" : "the file is broken: " + thrown);
             if (handle.unsaid()) ApricityUI.LOGGER.warn("[AUI Image] not shown: {}: {}", AuiLog.compact(handle.path()), exception.getMessage());
             handle.markFailed(exception, System.currentTimeMillis());
             return;
@@ -210,7 +208,7 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
         Image.ITexture texture;
         try {
             texture = Image.uploadDecoded(task.handle.path(), task.decodedImage);
-        } catch (Exception exception) {
+        } catch (Exception | Error exception) {
             ApricityUI.LOGGER.error("[AUI Image] texture apply failed path={}", task.handle.path(), exception);
             task.handle.markFailed(exception, System.currentTimeMillis());
             return;

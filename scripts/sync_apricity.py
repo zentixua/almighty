@@ -300,7 +300,7 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         return decoded;
 """, 1),
         ("            NativeImage image = NativeImage.read(bis);\n            return DecodedImage.ofStatic(image);\n", """            if (ImageFormatSniffer.isPng(data)) return DecodedImage.ofStatic(NativeImage.read(bis));
-            BufferedImage image = ImageIO.read(new MemoryCacheImageInputStream(bis));
+            BufferedImage image = Pictures.read(data);
             return image == null ? null : DecodedImage.ofStatic(convertToNative(image));
 """, 1),
         ("        } catch (IOException e) {\n            ApricityUI.LOGGER.error(\"[AUI Image] static image decode failed bytes={}\", data.length, e);\n", "        } catch (IOException | RuntimeException e) {\n", 1),
@@ -325,7 +325,29 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
             AuiServices.render().writeImagePixels(nativeImage, 0, y, w, lines, pixels);
         }
 """, 1),
-        ("import javax.imageio.stream.ImageInputStream;\n", "import javax.imageio.stream.ImageInputStream;\nimport javax.imageio.stream.MemoryCacheImageInputStream;\n", 1)],
+        # By its first bytes, as a browser: a name says nothing of what is in the file.
+        ("""fileName.endsWith(".svg") || ImageFormatSniffer.looksLikeSvg(data)""", "ImageFormatSniffer.looksLikeSvg(data)", 1),
+        ("""fileName.endsWith(".gif") || ImageFormatSniffer.isGif(data)""", "ImageFormatSniffer.isGif(data)", 1),
+        ("""fileName.endsWith(".cur")""", "ImageFormatSniffer.isPointer(data)", 1),
+        ("""fileName.endsWith(".ani") || ImageFormatSniffer.isAni(data)""", "ImageFormatSniffer.isAni(data)", 1),
+        ("""        String fileName = cacheKey == null ? "" : cacheKey.toLowerCase(Locale.ROOT).split("[?#]", 2)[0];\n""", "", 1),
+        ("""        try (InputStream bis = new ByteArrayInputStream(data);
+             ImageInputStream stream = ImageIO.createImageInputStream(bis)) {
+            var readers = ImageIO.getImageReadersBySuffix("gif");
+            if (!readers.hasNext()) {
+                ApricityUI.LOGGER.error("[AUI Image] no GIF ImageIO reader is installed");
+                return null;
+            }
+
+            ImageReader reader = readers.next();
+""", """        try (ImageInputStream stream = Pictures.input(data)) {
+            ImageReader reader = Pictures.reader("gif");
+""", 1),
+        # The size inside a pointer's file is its own word as well.
+        ("            try (InputStream input = new ByteArrayInputStream(imageData)) {\n                return NativeImage.read(input);\n", "            try (InputStream input = new ByteArrayInputStream(imageData)) {\n                Pictures.check(imageData);\n                return NativeImage.read(input);\n", 1),
+        ("        if (height <= 0) height = entryHeight;\n", "        if (height <= 0) height = entryHeight;\n        if ((long) width * height > Pictures.MOST) return null;\n", 1),
+        ("                frames.add(frame.image);\n", "                frames.add(frame.image);\n                pixels += (long) frame.image.getWidth() * frame.image.getHeight();\n                if (pixels > Pictures.MOST || frames.size() > Pictures.FRAMES) throw new IOException(\"too large\");\n", 1),
+        ("        int hotspotX = 0;\n        int hotspotY = 0;\n\n        try {\n", "        int hotspotX = 0;\n        int hotspotY = 0;\n        long pixels = 0;\n\n        try {\n", 1)],
     "resource/ImageFormatSniffer.java": [("    public static boolean isGif(byte[] data) {\n", """    public static boolean isPng(byte[] data) {
         return starts(data, 1, "PNG");
     }
@@ -335,6 +357,11 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         if (data.length < at + letters.length()) return false;
         for (int i = 0; i < letters.length(); i++) if (data[at + i] != letters.charAt(i)) return false;
         return true;
+    }
+
+    /** A pointer's file (.cur, .ico). */
+    static boolean isPointer(byte[] data) {
+        return data.length > 3 && data[0] == 0 && data[1] == 0 && (data[2] == 1 || data[2] == 2) && data[3] == 0;
     }
 
     public static boolean isGif(byte[] data) {
@@ -416,7 +443,14 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
             return readImageBytes(response.bytes());
         }
 """, "", 1), ("BufferedImage result = ImageIO.read(stream);", "BufferedImage result = readImageBytes(stream.readAllBytes());", 2),
-                                       ("        try (ByteArrayInputStream stream = new ByteArrayInputStream(bytes)) {", "        if (!com.sighs.apricityui.resource.Pictures.fits(bytes)) return null;\n        try (ByteArrayInputStream stream = new ByteArrayInputStream(bytes)) {", 1)],
+                                       ("""        try (ByteArrayInputStream stream = new ByteArrayInputStream(bytes)) {
+            return ImageIO.read(stream);
+        } catch (IOException exception) {
+            ApricityUI.LOGGER.error("[AUI Canvas] failed to decode image bytes size={}", bytes.length, exception);
+""", """        try {
+            return com.sighs.apricityui.resource.Pictures.read(bytes);
+        } catch (IOException | RuntimeException refused) {
+""", 1)],
     "spi/DeveloperTools.java": [("TOOLS = load()", "TOOLS = new DeveloperTools()", 1)],
     # A page's words are never code of the engine: scripts of a page, and what they would have been run by, are not here.
     "parser/HTML.java": [
@@ -502,6 +536,18 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
          "        long generation = currentGeneration();\n        long now = System.currentTimeMillis();\n        ImageHandle handle = HANDLES.compute(path, (key, existing) -> prepareHandle(existing, key, generation, now));\n        handle.asked(now, requester);\n", 1),
         ('            ApricityUI.LOGGER.error("[AUI Image] image load/decode failed path={}", handle.path(), exception);', '            if (handle.unsaid()) ApricityUI.LOGGER.warn("[AUI Image] not shown: {}: {}", AuiLog.compact(handle.path()), exception.getMessage());', 1),
         ("import com.sighs.apricityui.resource.Image;\n", "import com.sighs.apricityui.resource.Image;\nimport com.sighs.apricityui.resource.Pictures;\n", 1), ("上传纹理失败: ", "no texture for ", 1),
+        # An Error too: else it is on its way for ever, and nobody hears why. The page's own lack of memory is no end of the game.
+        ("        } catch (Exception exception) {\n            if (decodedImage != null) decodedImage.close();\n", """        } catch (Exception | Error thrown) {
+            Throwable exception = thrown instanceof IOException ? thrown : new IllegalStateException(thrown instanceof OutOfMemoryError ? "no memory for it" : "the file is broken: " + thrown);
+""", 1),
+        ("        } catch (Exception exception) {\n            ApricityUI.LOGGER.error(\"[AUI Image] texture apply failed", "        } catch (Exception | Error exception) {\n            ApricityUI.LOGGER.error(\"[AUI Image] texture apply failed", 1),
+        # No room in the queue is no fault of the picture's: it is asked for again in the next frame.
+        ("""                ex -> {
+                    ApricityUI.LOGGER.error("[AUI Image] decode worker rejected path={}", handle.path(), ex);
+                    handle.markFailed(ex, System.currentTimeMillis());
+                }
+""", "                full -> handle.reset(handle.generation())\n", 1),
+        ("import java.util.Collection;\n", "import java.io.IOException;\nimport java.util.Collection;\n", 1),
         # This runs on the client's thread already.
         ("            Minecraft.getInstance().execute(() -> {\n                for (ImageHandle.RequesterRef requesterRef : requesters) {\n", "            {\n                for (ImageHandle.RequesterRef requesterRef : requesters) {\n", 1),
         ("                    element.document.markDirty(element, dirtyMask);\n                }\n            });\n", "                    element.document.markDirty(element, dirtyMask);\n                }\n            }\n", 1),
@@ -511,6 +557,7 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
                 return;
             }
 """, "", 1)],
+    "task/AbstractAsyncHandler.java": [("            ApricityUI.LOGGER.error(\n                    \"[AUI Async] worker queue rejected task handler={} queued={}\",\n                    id,\n                    workers.getQueue().size(),\n                    ex\n            );\n", "", 1)],
     "resource/async/image/ImageHandle.java": [
         ("    private volatile long failedAtMs;\n", """    private volatile long failedAtMs;
     private volatile long asked;

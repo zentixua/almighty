@@ -19,7 +19,6 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -106,9 +105,54 @@ final class PageLoaderTest {
     }
 
     @Test
-    void hugePicturesAreRefused() {
-        assertTrue(Pictures.fits(png(64, 64)));
-        assertFalse(Pictures.fits(png(30_000, 30_000)));
+    void hugePicturesAreRefused() throws IOException {
+        Pictures.check(png(64, 64));
+        refused("too large", png(30_000, 30_000));
+    }
+
+    private static void refused(String why, byte[] data) {
+        String said = assertThrows(IOException.class, () -> Pictures.check(data)).getMessage();
+        assertTrue(said.contains(why), said);
+    }
+
+    private static byte[] picture(String format) throws IOException {
+        var out = new java.io.ByteArrayOutputStream();
+        assertTrue(javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_BYTE_BINARY), format, out), format);
+        return out.toByteArray();
+    }
+
+    /** What Java, or another mod, reads beside them goes by no limit of ours. */
+    @Test
+    void threeKindsAloneAreReadByJava() throws IOException {
+        for (String format : List.of("png", "jpg", "gif")) Pictures.check(picture(format));
+        for (String format : List.of("bmp", "tiff", "wbmp")) {
+            refused("PNG, JPEG, GIF or SVG", picture(format));
+            byte[] data = picture(format);
+            assertThrows(IOException.class, () -> Pictures.read(data));
+        }
+    }
+
+    /** Each frame of a GIF has a size of its own. */
+    @Test
+    void theFramesOfAGifAreReckonedTogether() throws IOException {
+        Pictures.check(gif(List.of(10, 200, 200)));
+        refused("3 frames", gif(List.of(1, 2_500, 2_500)));
+        refused("too long", gif(java.util.Collections.nCopies(1_001, 1)));
+        byte[] screen = gif(List.of(1));
+        java.util.Arrays.fill(screen, 6, 10, (byte) 0xff);
+        refused("too large", screen);
+    }
+
+    private static byte[] gif(List<Integer> sides) throws IOException {
+        var out = new java.io.ByteArrayOutputStream();
+        var writer = javax.imageio.ImageIO.getImageWritersByFormatName("gif").next();
+        try (var to = javax.imageio.ImageIO.createImageOutputStream(out)) {
+            writer.setOutput(to);
+            writer.prepareWriteSequence(null);
+            for (int side : sides) writer.writeToSequence(new javax.imageio.IIOImage(new java.awt.image.BufferedImage(side, side, java.awt.image.BufferedImage.TYPE_BYTE_BINARY), null, null), null);
+            writer.endWriteSequence();
+        }
+        return out.toByteArray();
     }
 
     /** Java's reader goes over the whole picture for every pass a JPEG names, and a pass may be ten bytes long. */
@@ -116,7 +160,7 @@ final class PageLoaderTest {
     void aJpegOfEndlessPassesIsRefused() throws IOException {
         var out = new java.io.ByteArrayOutputStream();
         javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpg", out);
-        assertTrue(Pictures.fits(out.toByteArray()));
+        Pictures.check(out.toByteArray());
         for (int i = 0; i < 40; i++) out.writeBytes(new byte[]{(byte) 0xff, (byte) 0xda});
         assertTrue(assertThrows(IOException.class, () -> Pictures.check(out.toByteArray())).getMessage().contains("passes"));
     }

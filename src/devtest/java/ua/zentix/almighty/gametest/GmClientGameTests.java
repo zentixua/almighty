@@ -380,7 +380,9 @@ public final class GmClientGameTests {
             r = done(tool(gm, GM, "file", "{'action':'read','path':'client/pages'}"));
             check(r.getAsJsonArray("not_shown").get(0).getAsJsonObject().get("reason").getAsString().equals("no picture a.webp: WebP"), "in the answer: " + r);
             for (int i = 0; i < 30; i++) w.says(ann, "program.state", of + "{'pictures':[{'picture':'" + "p".repeat(5000) + i + "','reason':'" + "r".repeat(1000) + "'}]}}");
-            check(done(tool(gm, GM, "file", "{'action':'read','path':'client/pages'}")).get("not_shown").toString().length() < 4000, "bounded");
+            check(done(tool(gm, GM, "file", "{'action':'read','path':'client/pages'}")).get("not_shown").toString().length() < 1000, "bounded, and the newest word alone");
+            w.says(ann, "program.state", of + "{'pictures':[]}}");
+            check(!done(tool(gm, GM, "file", "{'action':'read','path':'client/pages'}")).has("not_shown"), "they came after all");
 
             after = gm.streams().last();
             w.says(ann, "program.state", of + "{'state':'seen','place':'everywhere'}}");
@@ -388,6 +390,9 @@ public final class GmClientGameTests {
             check(stream(gm, "pages", after).isEmpty(), "no such place");
             for (int i = 0; i < 200; i++) w.says(ann, "program.state", of + "{'state':'empty','place':'hud'}}");
             check(stream(gm, "pages", after).size() < 100, "at an event's rate: " + stream(gm, "pages", after).size());
+            check(done(tool(gm, GM, "file", "{'action':'read','path':'client/pages'}")).has("not_shown"), "nothing is seen");
+            w.says(ann, "program.state", of + "{'state':'seen','place':'hud'}}");
+            check(!done(tool(gm, GM, "file", "{'action':'read','path':'client/pages'}")).has("not_shown"), "the last word is kept though the stream has no room for it");
         }
         h.succeed();
     }

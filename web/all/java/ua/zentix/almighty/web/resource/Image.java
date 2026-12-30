@@ -17,11 +17,9 @@ import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
-import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.metadata.IIOMetadata;
 import javax.imageio.stream.ImageInputStream;
-import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -30,24 +28,22 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 public class Image {
     public static DecodedImage decode(String cacheKey, byte[] data) throws IOException {
         Pictures.check(data);
-        String fileName = cacheKey == null ? "" : cacheKey.toLowerCase(Locale.ROOT).split("[?#]", 2)[0];
         DecodedImage decoded;
         String format;
-        if (fileName.endsWith(".svg") || ImageFormatSniffer.looksLikeSvg(data)) {
+        if (ImageFormatSniffer.looksLikeSvg(data)) {
             format = "svg";
             decoded = loadSvgTexture(data);
-        } else if (fileName.endsWith(".gif") || ImageFormatSniffer.isGif(data)) {
+        } else if (ImageFormatSniffer.isGif(data)) {
             format = "gif";
             decoded = loadGifTexture(data);
-        } else if (fileName.endsWith(".cur")) {
+        } else if (ImageFormatSniffer.isPointer(data)) {
             format = "cur";
             decoded = loadCurTexture(data);
-        } else if (fileName.endsWith(".ani") || ImageFormatSniffer.isAni(data)) {
+        } else if (ImageFormatSniffer.isAni(data)) {
             format = "ani";
             decoded = loadAniTexture(data);
         } else {
@@ -116,7 +112,7 @@ public class Image {
     private static DecodedImage loadStaticTexture(byte[] data) {
         try (InputStream bis = new ByteArrayInputStream(data)) {
             if (ImageFormatSniffer.isPng(data)) return DecodedImage.ofStatic(NativeImage.read(bis));
-            BufferedImage image = ImageIO.read(new MemoryCacheImageInputStream(bis));
+            BufferedImage image = Pictures.read(data);
             return image == null ? null : DecodedImage.ofStatic(convertToNative(image));
         } catch (IOException | RuntimeException e) {
             return null;
@@ -135,15 +131,8 @@ public class Image {
         List<NativeImage> frames = new ArrayList<>();
         List<Integer> delays = new ArrayList<>();
 
-        try (InputStream bis = new ByteArrayInputStream(data);
-             ImageInputStream stream = ImageIO.createImageInputStream(bis)) {
-            var readers = ImageIO.getImageReadersBySuffix("gif");
-            if (!readers.hasNext()) {
-                ApricityUI.LOGGER.error("[AUI Image] no GIF ImageIO reader is installed");
-                return null;
-            }
-
-            ImageReader reader = readers.next();
+        try (ImageInputStream stream = Pictures.input(data)) {
+            ImageReader reader = Pictures.reader("gif");
             try {
                 reader.setInput(stream);
                 int count = reader.getNumImages(true);
@@ -244,6 +233,7 @@ public class Image {
         ArrayList<Integer> delays = new ArrayList<>();
         int hotspotX = 0;
         int hotspotY = 0;
+        long pixels = 0;
 
         try {
             int steps = sequence.isEmpty() ? iconChunks.size() : sequence.size();
@@ -257,6 +247,8 @@ public class Image {
                     hotspotY = frame.hotspotY;
                 }
                 frames.add(frame.image);
+                pixels += (long) frame.image.getWidth() * frame.image.getHeight();
+                if (pixels > Pictures.MOST || frames.size() > Pictures.FRAMES) throw new IOException("too large");
                 int rate = i < rates.size() ? rates.get(i) : defaultRateJiffies;
                 delays.add(Math.max(20, Math.max(1, rate) * 1000 / 60));
             }
@@ -334,6 +326,7 @@ public class Image {
                 && imageData[2] == 0x4E
                 && imageData[3] == 0x47) {
             try (InputStream input = new ByteArrayInputStream(imageData)) {
+                Pictures.check(imageData);
                 return NativeImage.read(input);
             } catch (IOException e) {
                 ApricityUI.LOGGER.error(
@@ -367,6 +360,7 @@ public class Image {
         if (width <= 0) width = entryWidth;
         int height = storedHeight > 0 ? storedHeight / 2 : entryHeight;
         if (height <= 0) height = entryHeight;
+        if ((long) width * height > Pictures.MOST) return null;
 
         int xorOffset = headerSize;
         if (bitCount <= 8) {

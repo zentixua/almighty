@@ -74,7 +74,9 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   `missed: skip|once|all` for times that fell while the server was down (default: once for `at`, skip otherwise); or
   `tick:<n>` (every n ticks). A rule on a stream fires in the tick after the event.
 - `when`: conditions on the event's fields, `{"path": value}` or `{"path": {"ne"|"lt"|"gt"|"in"|"contains"|"exists": x}}`,
-  dotted paths (`entity.name`, `pos.1`); on a person's line also `from` and `text`.
+  dotted paths (`entity.name`, `pos.1`); on a person's line also `from` and `text`. A typed command (`game/command`, and
+  the one field of `CommandEvent`) is `command`: only one the server understood, its free text by the argument's name
+  (`login <password>`), since it may be a password. A script reads the event itself; pass on `gm.fields(event)`, not the line.
 - `files`: `{name: path}`, at most 8 of your files (never the owner's tables or the catalog) the rule reads at each
   firing, as whoever it acts for: `{"war": "games/war/score.json"}` gives `when` and `then` `{files.war.red}` from a
   `.json`, `{files.plan}` the whole text of any other. A path takes the event's fields too (`games/{g}/score.json` on

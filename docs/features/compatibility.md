@@ -17,6 +17,7 @@ does.
 | Common Protection API | The same, for every protection mod that registers with it | 26.1.2 Fabric; 26.3 Fabric; 26.4.1 Fabric |
 | [Immersive Aircraft](https://modrinth.com/mod/immersive-aircraft) | Bots fly its aircraft with the controls a player uses | 1.21.1 NeoForge; 26.1.2 NeoForge and Fabric |
 | Sable (the physics library behind Create Aeronautics) | The game master reads ships; building on a ship's plot is refused | 1.21.1 NeoForge |
+| [MixAuth](https://modrinth.com/mod/mixauth) | Players it lets in by password count as verified, nobody is here before their login, and bots join past it ([Login mods](../admin/permissions.md#login-mods)) | 1.21.1, 26.1.2 and 26.3 NeoForge, with MixAuth 1.4.0 (it has no build for 26.4.1); checked on a server on 1.21.1 |
 | [Ledger](https://modrinth.com/mod/ledger), or [Neo-Ledger](https://www.curseforge.com/projects/1848178), its NeoForge port | The game master answers who changed what in the world, and when ([World history](#world-history)) | Ledger: every Fabric version; Neo-Ledger: 1.21.1, 26.1.2 and 26.3 NeoForge |
 
 ## Permissions

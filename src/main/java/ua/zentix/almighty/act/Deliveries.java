@@ -281,7 +281,7 @@ public final class Deliveries {
                 // A character's name is never a game master's, the server's marker, or a player's (no one speaks as Steve).
                 String forged = ua.zentix.almighty.policy.Forgery.text(d.as() + ": .");
                 if (forged != null) throw new RpcException(403, "policy", "as: " + forged);
-                if (Mc.playerByName(server, d.as()) != null || gm.knownPlayer(d.as(), null) != null) {
+                if (gm.taken(d.as())) {
                     throw new RpcException(403, "policy", "as: " + d.as() + " is a player's name; a character speaks under its own");
                 }
             }
@@ -400,17 +400,18 @@ public final class Deliveries {
             case ToSelector s -> {
                 try {
                     players.addAll(s.selector().findPlayers(server.createCommandSourceStack()));
+                    players.removeIf(p -> !ua.zentix.almighty.policy.Logins.here(p));
                 } catch (CommandSyntaxException e) {
                     throw RpcException.badRequest("to: " + e.getMessage());
                 }
             }
             case ToNear n -> {
                 var level = ua.zentix.almighty.world.Dims.level(server, n.dimension());
-                for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+                for (ServerPlayer p : ua.zentix.almighty.policy.Logins.players(server)) {
                     if (p.level() == level && p.distanceToSqr(n.x(), n.y(), n.z()) <= n.r() * n.r()) players.add(p);
                 }
             }
-            case ToAll a -> players.addAll(server.getPlayerList().getPlayers());
+            case ToAll a -> players.addAll(ua.zentix.almighty.policy.Logins.players(server));
             default -> throw new IllegalStateException("not a person audience");
         }
         return new Reach(players, null, null);

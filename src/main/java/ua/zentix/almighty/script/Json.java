@@ -26,6 +26,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import ua.zentix.almighty.feed.TypedCommand;
+import ua.zentix.almighty.platform.GameEvents;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.platform.PlainText;
 import ua.zentix.almighty.platform.Platform;
@@ -202,6 +204,8 @@ public final class Json {
     /**
      * Event properties: public parameterless {@code getX()}/{@code isX()} methods declared by the event and its
      * ancestors (excluding the loader's event base class and {@link Object}), alphabetically. Skip methods that throw.
+     * A command event has one property, {@code command}, as {@link TypedCommand} lets it be read: its getters hand out the
+     * line as typed, passwords included.
      */
     public static JsonObject fields(Object event) {
         return fields(event, EVENT_DEPTH);
@@ -209,6 +213,12 @@ public final class Json {
 
     static JsonObject fields(Object event, int depth) {
         JsonObject out = new JsonObject();
+        GameEvents.Command command = Platform.present() ? Platform.get().events().command(event) : null;
+        if (command != null) {
+            String readable = TypedCommand.readable(command.source(), command.text());
+            if (readable != null) out.addProperty("command", readable);
+            return out;
+        }
         Method[] methods = event.getClass().getMethods();
         Arrays.sort(methods, Comparator.comparing(Method::getName));
         for (Method m : methods) {

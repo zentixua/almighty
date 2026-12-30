@@ -539,7 +539,7 @@ public final class GmServer {
         // E2.7, ADR-2: an ask with nobody online who could allow it: the player hears it at once.
         gate.asks().notOnline((ticket, names) -> {
             server.execute(() -> {
-                var player = server.getPlayerList().getPlayer(ticket.player());
+                var player = ua.zentix.almighty.policy.Logins.player(server, ticket.player());
                 if (player == null) return;
                 status.end(ticket.player(), true);
                 player.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get("almighty.ask.not_online",
@@ -563,6 +563,7 @@ public final class GmServer {
                     @Override
                     public java.util.UUID person(String name) {
                         com.mojang.authlib.GameProfile p = joined(name, null);
+                        if (LOGIN_MOD.getAsBoolean()) return p == null ? null : Mc.id(p);
                         // A bot of the game master's that joined under the name is nobody's name.
                         if (p == null || Mc.id(p).equals(ua.zentix.almighty.bot.Bots.uuid(Mc.name(p)))) p = Mc.cachedProfile(server, name);
                         return p == null ? null : Mc.id(p);
@@ -662,7 +663,7 @@ public final class GmServer {
             @Override
             public void unanswered(java.util.UUID person) {
                 server.execute(() -> {
-                    var p = server.getPlayerList().getPlayer(person);
+                    var p = ua.zentix.almighty.policy.Logins.player(server, person);
                     status.end(person, true);
                     if (p != null) inbox.noticeAlways(p, "almighty.gm.unanswered");
                 });
@@ -671,7 +672,7 @@ public final class GmServer {
             @Override
             public void unheard(java.util.UUID person) {
                 server.execute(() -> {
-                    var p = server.getPlayerList().getPlayer(person);
+                    var p = ua.zentix.almighty.policy.Logins.player(server, person);
                     status.end(person, true);
                     if (p != null) inbox.noticeAlways(p, "almighty.gm.unheard");
                 });
@@ -790,7 +791,8 @@ public final class GmServer {
      */
     public com.mojang.authlib.GameProfile knownPlayer(String name, java.util.UUID id) {
         com.mojang.authlib.GameProfile joined = joined(name, id);
-        if (joined != null) return joined;
+        // Beside a login mod the name cache holds whoever came last under a name, logged in or not: no proof of anybody.
+        if (joined != null || name != null && LOGIN_MOD.getAsBoolean()) return joined;
         com.mojang.authlib.GameProfile cached = null;
         if (name != null) cached = Mc.cachedProfile(server, name);
         else {
@@ -800,8 +802,54 @@ public final class GmServer {
         return cached != null && hasPlayerData(Mc.id(cached)) ? cached : null;
     }
 
+    private static final java.util.function.BooleanSupplier LOGIN_MOD =
+            () -> ua.zentix.almighty.policy.Logins.check() != ua.zentix.almighty.policy.Logins.Check.NONE;
+
+    /**
+     * Whom {@code text}, a name or a UUID, means where somebody is given a right by it: online, or known from before; null
+     * when that is nobody, or beside a login mod more than one. Server thread.
+     */
+    public com.mojang.authlib.GameProfile person(String text) {
+        java.util.UUID id = ua.zentix.almighty.platform.Uuids.parse(text);
+        if (id != null) {
+            com.mojang.authlib.GameProfile known = knownPlayer(null, id);
+            return known != null ? known : new com.mojang.authlib.GameProfile(id, text);
+        }
+        if (LOGIN_MOD.getAsBoolean()) return joined(text, null);
+        var online = Mc.playerByName(server, text);
+        return online != null ? online.getGameProfile() : Mc.cachedProfile(server, text);
+    }
+
+    /** Whether a name reads as that of somebody who plays here, in any case: nobody else speaks under it. */
+    public boolean taken(String name) {
+        for (var p : server.getPlayerList().getPlayers()) if (Mc.name(p.getGameProfile()).equalsIgnoreCase(name)) return true;
+        for (JsonObject j : streams.stream("game/join", 0)) if (name.equalsIgnoreCase(ua.zentix.almighty.platform.JsonFields.string(j, "player"))) return true;
+        return knownPlayer(name, null) != null;
+    }
+
+    /** What to answer when {@link #person} finds nobody. */
+    public String nobody(String text) {
+        return "No player " + text + " (they must have joined this server"
+                + (LOGIN_MOD.getAsBoolean() ? " and logged in; the name counts letter for letter, and one that two players have needs a UUID)" : ")");
+    }
+
+    /**
+     * The one player of exactly this name who has logged in here, as far as the server and the kept {@code game/join} events know: beside a
+     * login mod {@code Ann} and {@code ann} are two people, and even {@code Ann} may be two (a licence and a password).
+     */
+    private com.mojang.authlib.GameProfile only(String name) {
+        java.util.Set<java.util.UUID> ids = new java.util.HashSet<>(Nodes.seenAs(name));
+        for (JsonObject j : streams.stream("game/join", 0)) {
+            java.util.UUID u = ua.zentix.almighty.platform.Uuids.parse(ua.zentix.almighty.platform.JsonFields.string(j, "uuid"));
+            if (u != null && name.equals(ua.zentix.almighty.platform.JsonFields.string(j, "player"))) ids.add(u);
+        }
+        ids.remove(ua.zentix.almighty.bot.Bots.uuid(name));
+        return ids.size() == 1 ? new com.mojang.authlib.GameProfile(ids.iterator().next(), name) : null;
+    }
+
     /** The newest kept {@code game/join} of a player by name or by id (the other null), or null. Any thread. */
     private com.mojang.authlib.GameProfile joined(String name, java.util.UUID id) {
+        if (name != null && LOGIN_MOD.getAsBoolean()) return only(name);
         List<JsonObject> joins = streams.stream("game/join", 0);
         for (int i = joins.size() - 1; i >= 0; i--) {
             JsonObject j = joins.get(i);
@@ -834,6 +882,9 @@ public final class GmServer {
         events.sort(java.util.Comparator.comparingLong(e -> e.get("seq").getAsLong()));
         List<JsonObject> kept = new java.util.ArrayList<>();
         for (JsonObject e : events) {
+            // Two people may have one name (a login mod lets a password player use a licensed account's): each reads their own.
+            String whose = ua.zentix.almighty.platform.JsonFields.string(e, "uuid");
+            if (whose != null && !whose.equals(p.getUUID().toString())) continue;
             if ("shown_at_join".equals(ua.zentix.almighty.platform.JsonFields.string(e, "type"))) kept.clear();
             else if (e.get("kept") instanceof com.google.gson.JsonPrimitive k && k.isBoolean() && k.getAsBoolean()) kept.add(e);
         }
@@ -953,6 +1004,7 @@ public final class GmServer {
         gm.setupFresh();
         Nodes.refresh(server);
         ua.zentix.almighty.policy.Identity.onlineMode(server.usesAuthentication());
+        ua.zentix.almighty.policy.Logins.start(server);
         gm.rules.load();
         // The owner's rules as files (the default route of people's lines among them), the mod's, datapacks', then config's.
         gm.rules.files(server.getResourceManager(), gm.rulesDir, System.currentTimeMillis());
@@ -1040,6 +1092,8 @@ public final class GmServer {
         ticks.runGmWork(jobs);
         scriptWorkers.tick();
         areas.tick(server.getTickCount());
+        // Before the rules: a join they greet on is one whose login is done.
+        ua.zentix.almighty.policy.Logins.tick(server, ua.zentix.almighty.feed.FeedListeners::arrived);
         // Rules on streams (the events appended since the last tick), times and tick counts (gm-sessions WP4).
         rules.tick();
         closeRuleChanges(false);
@@ -1065,7 +1119,7 @@ public final class GmServer {
         receiptSender.tick();
         decisions.tick(server.getTickCount());
         if (server.getTickCount() % 20 == 0) {
-            lifted.tick(this, server.getPlayerList().getPlayers());
+            lifted.tick(this, ua.zentix.almighty.policy.Logins.players(server));
             Nodes.refresh(server);
             ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), rightsDir, System.currentTimeMillis());
             rules.files(server.getResourceManager(), rulesDir, System.currentTimeMillis());
@@ -1198,7 +1252,7 @@ public final class GmServer {
                     rules.joined(after.grantorId(), after.grantor(), c -> after.reaches(ua.zentix.almighty.policy.Grants.LINES,
                             ua.zentix.almighty.policy.Grants.acting(c.mind(), c.scope(), scoped::get)) && after.sameMind(minds::openedAt));
                 }
-                var p = server.getPlayerList().getPlayer(after.grantorId());
+                var p = ua.zentix.almighty.policy.Logins.player(server, after.grantorId());
                 if (p == null) return;
                 String lang = ua.zentix.almighty.feed.GmMessages.language(p);
                 net.minecraft.network.chat.MutableComponent what = net.minecraft.network.chat.Component.empty();
@@ -1275,7 +1329,7 @@ public final class GmServer {
         if (!gate.holds(minds.hostAgent(), line.person(), ua.zentix.almighty.policy.Node.OBSERVE_SELF, to)) return null;
         JsonObject out = new JsonObject();
         for (String k : new String[]{"dimension", "x", "y", "z"}) if (line.where().has(k)) out.add(k, line.where().get(k));
-        net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(line.person());
+        net.minecraft.server.level.ServerPlayer p = ua.zentix.almighty.policy.Logins.player(server, line.person());
         net.minecraft.world.phys.HitResult hit = p == null ? null : ua.zentix.almighty.world.Observe.crosshair(p,
                 gate.holds(minds.hostAgent(), line.person(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS, to));
         if (hit == null) return out;
@@ -1555,7 +1609,7 @@ public final class GmServer {
                 return;
             }
         }
-        net.minecraft.server.level.ServerPlayer hostPlayer = server.getPlayerList().getPlayer(host);
+        net.minecraft.server.level.ServerPlayer hostPlayer = ua.zentix.almighty.policy.Logins.player(server, host);
         JsonObject e = new JsonObject();
         e.addProperty("kind", "lan_guest");
         e.addProperty("host", hostPlayer == null ? host.toString() : ua.zentix.almighty.platform.Mc.name(hostPlayer.getGameProfile()));

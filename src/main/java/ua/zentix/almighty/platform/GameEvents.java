@@ -56,8 +56,11 @@ public interface GameEvents {
     /** Whether a value is an event of this bus (scripts and the feed turn it into its properties). */
     boolean isEvent(Object value);
 
-    /** The command line of a command event (a player's or the server's), or null for any other event. */
-    default String command(Object event) {
+    /** A command about to run, as its source gave it. */
+    record Command(net.minecraft.commands.CommandSourceStack source, String text) {}
+
+    /** The command of a command event (a player's or the server's), or null for any other event. */
+    default Command command(Object event) {
         return null;
     }
 
@@ -88,6 +91,40 @@ public interface GameEvents {
     /** The player who acts in an event (a player event's, a break's, a placement's), or null (G22: told of a cancel). */
     default net.minecraft.world.entity.player.Player player(Object event) {
         return null;
+    }
+
+    /** Every player an event has in it: who gave a command, and whatever its getters hand out (another mod's event too). */
+    default java.util.List<net.minecraft.server.level.ServerPlayer> people(Object event) {
+        java.util.List<net.minecraft.server.level.ServerPlayer> out = new java.util.ArrayList<>(2);
+        Command command = command(event);
+        if (command != null && command.source().getEntity() instanceof net.minecraft.server.level.ServerPlayer p) out.add(p);
+        for (var m : People.GETTERS.get(event.getClass())) {
+            try {
+                if (m.invoke(event) instanceof net.minecraft.server.level.ServerPlayer p) out.add(p);
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                // Unreadable without context: nobody in it.
+            }
+        }
+        return out;
+    }
+
+    /** The getters of an event's class that may hand out a player. */
+    final class People {
+        private static final ClassValue<java.util.List<java.lang.reflect.Method>> GETTERS = new ClassValue<>() {
+            @Override
+            protected java.util.List<java.lang.reflect.Method> computeValue(Class<?> type) {
+                return java.util.Arrays.stream(type.getMethods()).filter(m -> m.getParameterCount() == 0 && m.getName().startsWith("get")
+                        && !java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                        && net.minecraft.world.entity.Entity.class.isAssignableFrom(m.getReturnType()) && m.trySetAccessible()).toList();
+            }
+        };
+
+        private People() {}
+    }
+
+    /** Whether the event tells of a player's join: a rule on it runs once they have logged in ({@code policy/Logins}). */
+    default boolean joins(Object event) {
+        return false;
     }
 
     /** Whether events of this type have a place ({@link #place}): a block's or an entity's. */

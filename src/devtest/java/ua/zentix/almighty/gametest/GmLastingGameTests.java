@@ -333,6 +333,35 @@ public final class GmLastingGameTests {
         h.succeed();
     }
 
+    //? if neoforge {
+    /** A rule that protects a place while a file says so holds for somebody who has not logged in too ({@code policy/Logins}). */
+    @GameTest(template = "floor", batch = "gm_lasting_pending", timeoutTicks = 100)
+    public static void aFilesConditionHoldsBeforeTheLogin(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        UUID id = UUID.randomUUID();
+        String file = "games/ls/guard.json";
+        net.minecraft.core.BlockPos at = h.absolutePos(new net.minecraft.core.BlockPos(3, 2, 3));
+        ServerPlayer stranger = null;
+        Gt.loginMod();
+        try {
+            call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"%s\",\"name\":\"ls-guard\",\"files\":{\"g\":\"%s\"},\"when\":{\"pos.0\":%d,\"pos.2\":%d,\"files.g.on\":true},"
+                    + "\"then\":[\"cancel\"]}", Gt.BREAK_EVENT, file, at.getX(), at.getZ());
+            Gt.LOGIN_PENDING.add(id);
+            stranger = player(h, "ls-stranger", id);
+            call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"on\\\":false}\"}", file);
+            check(Gt.breaks(h.getLevel(), at, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), stranger), "nothing is guarded yet");
+            call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"on\\\":true}\"}", file);
+            check(!Gt.breaks(h.getLevel(), at, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), stranger), "guarded, whoever breaks");
+        } finally {
+            Gt.LOGIN_PENDING.remove(id);
+            if (stranger != null) h.getLevel().getServer().getPlayerList().remove(stranger);
+            remove(gm, "ls-guard");
+            purge(gm, file);
+        }
+        h.succeed();
+    }
+    //?}
+
     /** The refusal's status, 0 when delivered. */
     private static int deliver(GmServer gm, Declarative.Creator c, String mind, JsonObject event) {
         try {

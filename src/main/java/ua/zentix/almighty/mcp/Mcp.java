@@ -118,7 +118,7 @@ public final class Mcp {
         // At most one in-game notice every 30 s: a flood of sign-in attempts cannot flood the operators' chat.
         if (now - last < 30_000 || !lastNotice.compareAndSet(last, now)) return;
         server.execute(() -> {
-            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            for (ServerPlayer player : ua.zentix.almighty.policy.Logins.players(server)) {
                 if (Mc.opLevel(server, player.getGameProfile()) >= 4) {
                     // The server's own marked line (lead's P24), in the operator's language; the code is never in it.
                     player.sendSystemMessage(ua.zentix.almighty.policy.Prompts.line("almighty.signin.notice",

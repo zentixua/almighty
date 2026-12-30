@@ -152,6 +152,17 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   that works.
 - Work for a player who has never joined the current map runs from its spawn instead of waiting for them (with a permission
   plugin their commands still wait until they join once).
+- **Almighty works beside the login mod MixAuth** (NeoForge, `online-mode=false`): bots join, and with
+  `identity = "auto"` everyone it lets in counts as verified, owners with a password included. Until a player has logged
+  in, nothing they send is taken, no rule hears them and nothing meant for that name is shown to them
+  ([Login mods](../admin/permissions.md#login-mods)).
+- **A password typed in a command never reaches the game master**, whatever the command is called. Of what players type
+  it reads only commands the server understood, with the name of each free-text argument in place of its text
+  (`/login <password>`); a rule on `CommandEvent` reads the same in its field `command`
+  ([Privacy](../admin/privacy.md#what-the-game-master-reads)).
+- Beside a login mod a name means one player: `/almighty owner add`, `/almighty role` and lines for an absent player
+  take it letter for letter, never for somebody who did not log in, and ask for a UUID when two players have it. Each
+  of two players with one name is shown only the lines kept for them.
 - A rule is switched off for its own work only. Before, one pause of the whole server inside a rule's run, such as
   Java's garbage collection, could switch it off with "147 ms over 20 ticks". A rule that keeps the server waiting is
   still switched off, after 10 times. `sync_ms` of a script counts the same way: a `gm.sync` block that waits may now

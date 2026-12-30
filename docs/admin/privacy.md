@@ -22,7 +22,9 @@ can read:
 - public chat, the commands players type, joins and leaves, deaths and advancements;
 - what players say to it: `/gm`, its name in chat, a conversation after it answers, and voice messages as text.
 
-Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) and `/almighty` commands never reach it. An agent
+Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) and `/almighty` commands never reach it. Of any other
+command it reads what the server understood, without free text: `/login <password>` in place of the password, `/sethome
+<name>` in place of the name. A mistyped command does not reach it at all. A password typed in public chat does. An agent
 with owner rights and scripts can still read anything the server holds ([Safety](safety.md#what-an-agent-can-do)).
 
 ## What goes to the model provider

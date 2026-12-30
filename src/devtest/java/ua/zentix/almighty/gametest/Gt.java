@@ -18,6 +18,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.entity.vehicle.Boat;
 //?}
 
+import java.util.List;
+
 /**
  * GameTest helpers for what the game reshaped between versions (the tests' own needs; the mod's are in
  * {@code platform/Mc}). Each keeps the meaning of the 1.21.1 call it replaces.
@@ -37,6 +39,17 @@ final class Gt {
         *///?} else {
         server.getCommands().getDispatcher().register(root);
         //?}
+    }
+
+    /** Another name for the command {@code root}, as mods make them: a literal that redirects to it. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    static void alias(MinecraftServer server, String name, String root) {
+        List<com.mojang.brigadier.CommandDispatcher> trees = new java.util.ArrayList<>(List.of(ua.zentix.almighty.platform.CommandTree.of(server)));
+        //? if >=26.4
+        /*trees.add(((ua.zentix.almighty.mixin.CommandBoxAccess) server.getCommands().parseBox()).almighty$dispatcher());*/
+        for (var tree : trees) {
+            tree.getRoot().addChild(com.mojang.brigadier.builder.LiteralArgumentBuilder.literal(name).redirect(tree.getRoot().getChild(root)).build());
+        }
     }
 
     /** Entity types the tests spawn: an oak boat (26.x: one entity type per wood); 26.3 keeps the constants in EntityTypes. */
@@ -444,6 +457,28 @@ final class Gt {
             if (reason != null && (Player) e.getEntity() instanceof ServerPlayer p) p.connection.disconnect(net.minecraft.network.chat.Component.literal(reason));
         });
         //?}
+    }
+
+    /** A login mod of the tests' own: whom it still waits for, and by whose name the server vouched for a bot. */
+    static final java.util.Set<java.util.UUID> LOGIN_PENDING = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    static final java.util.Map<String, java.util.UUID> LOGIN_VOUCHED = new java.util.concurrent.ConcurrentHashMap<>();
+    private static boolean loginMod;
+
+    /** At work from the first test that needs it: tests run side by side on 26.x, and it lets everyone else in. */
+    static void loginMod() {
+        if (loginMod) return;
+        loginMod = true;
+        ua.zentix.almighty.policy.Logins.use(new ua.zentix.almighty.policy.Logins.Mod() {
+            @Override
+            public void vouch(net.minecraft.network.Connection connection, GameProfile profile) {
+                LOGIN_VOUCHED.put(ua.zentix.almighty.platform.Mc.name(profile), ua.zentix.almighty.platform.Mc.id(profile));
+            }
+
+            @Override
+            public boolean pending(ServerPlayer player) {
+                return LOGIN_PENDING.contains(player.getUUID());
+            }
+        });
     }
 
     /** The dimension searches look in: with biomes and structures as in any world, unlike the flat ones. */

@@ -11,7 +11,10 @@ import java.util.UUID;
  */
 public final class Identity {
     public enum Mode {
-        /** Version 4 and Floodgate verified, the rest not. */
+        /**
+         * As the server really checks: version 4 and Floodgate; with {@code online-mode=false} everyone a login mod lets in
+         * ({@link Logins}), and without one nobody.
+         */
         AUTO,
         /** Only version-4 (Mojang) UUIDs verified. */
         MOJANG,
@@ -29,8 +32,15 @@ public final class Identity {
     /** Whether the server checks accounts with Mojang ({@code online-mode}); without it a client can claim any UUID. */
     private static volatile boolean onlineMode = true;
 
+    /** Whether a login mod checks who the players are where the server does not ({@link Logins}). */
+    private static volatile boolean loginMod;
+
     public static void onlineMode(boolean on) {
         onlineMode = on;
+    }
+
+    public static void loginMod(boolean on) {
+        loginMod = on;
     }
 
     private Identity() {}
@@ -49,12 +59,13 @@ public final class Identity {
     }
 
     /**
-     * Verified as the server runs: in {@code auto} and {@code mojang} only when the server itself authenticates
-     * ({@code online-mode=true}); behind a proxy the owner says {@code proxy} (modern forwarding signs the UUIDs).
+     * Verified as the server runs: in {@code mojang} only when the server itself authenticates
+     * ({@code online-mode=true}), in {@code auto} also when a login mod does; behind a proxy the owner says {@code proxy} (modern forwarding signs the UUIDs).
      */
     public static boolean verified(UUID id) {
         Mode m = mode;
-        if (!onlineMode && (m == Mode.AUTO || m == Mode.MOJANG)) return false;
+        if (!onlineMode && m == Mode.AUTO) return loginMod;
+        if (!onlineMode && m == Mode.MOJANG) return false;
         return verified(id, m);
     }
 

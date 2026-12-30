@@ -69,12 +69,18 @@ public final class Mc {
     }
 
     /**
-     * G133: the online player of this name: an exact match, else the only one matching in another case; null if none or
+     * G133: the player of this name who is online and logged in ({@link ua.zentix.almighty.policy.Logins}): an exact match, else the only one matching in another case; null if none or
      * several. Checks that must weigh every case twin a name may mean ({@code Nodes.isSelf}, {@code Nodes.online},
      * {@code EffectReader}'s targets, {@code Bots.known}, which skips bots) loop over the players themselves.
      */
     public static ServerPlayer playerByName(MinecraftServer server, String name) {
-        return playerByName(server.getPlayerList().getPlayers(), name);
+        var here = ua.zentix.almighty.policy.Logins.players(server);
+        // Beside a login mod names in another case, or even the same, are other people: only one of exactly this name.
+        if (ua.zentix.almighty.policy.Logins.check() != ua.zentix.almighty.policy.Logins.Check.NONE) {
+            here.removeIf(p -> !name(p.getGameProfile()).equals(name));
+            return here.size() == 1 ? here.get(0) : null;
+        }
+        return playerByName(here, name);
     }
 
     public static ServerPlayer playerByName(java.util.Collection<ServerPlayer> players, String name) {
@@ -265,6 +271,18 @@ public final class Mc {
         *///?} else {
         return source.source instanceof ServerPlayer p ? p : null;
         //?}
+    }
+
+    /**
+     * Whether the server has begun to disconnect a player: vanilla stops reading from them at once and closes the connection
+     * when the reason is sent. Fabric: vanilla keeps the channel to itself; no login mod is supported there.
+     */
+    public static boolean closing(net.minecraft.server.network.ServerGamePacketListenerImpl listener) {
+        //? if neoforge {
+        return !listener.getConnection().channel().config().isAutoRead();
+        //?} else {
+        /*return !listener.isAcceptingMessages();
+        *///?}
     }
 
     /** Selected hotbar slot. */

@@ -535,7 +535,8 @@ public final class GmServer {
                     @Override
                     public java.util.UUID person(String name) {
                         com.mojang.authlib.GameProfile p = joined(name, null);
-                        if (p == null) p = ua.zentix.almighty.bot.Bots.cachedProfile(server, name);
+                        // A bot of the game master's that joined under the name is nobody's name.
+                        if (p == null || Mc.id(p).equals(ua.zentix.almighty.bot.Bots.uuid(Mc.name(p)))) p = ua.zentix.almighty.bot.Bots.cachedProfile(server, name);
                         return p == null ? null : Mc.id(p);
                     }
                 });
@@ -688,8 +689,15 @@ public final class GmServer {
                 own = tickets.isOwn(r.ticket().id(), a.raw());
             }
         }
+        // An admin's yes lends the call their rights; the words stay whoever's who asked.
+        String acting = gate.as(c, a.raw());
+        var approved = ua.zentix.almighty.policy.Confirmations.running();
+        if (approved != null && approved.kind == ua.zentix.almighty.policy.Confirmations.Kind.ADMIN) {
+            acting = approved.requester == null ? "nobody (agent " + c.name() + ", unasked)"
+                    : approved.requesterName + " (" + ua.zentix.almighty.policy.Nodes.role(approved.requester).id() + ")";
+        }
         return new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent() == null ? null : c.agent().name(), person, owner,
-                personId, own, minds.identity(c.mind()), gate.as(c, a.raw()));
+                personId, own, minds.identity(c.mind()), acting);
     }
 
     /** The same for a rule's creator: its mind or agent, and the person it was made for. */

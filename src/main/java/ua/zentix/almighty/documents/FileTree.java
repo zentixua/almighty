@@ -652,9 +652,12 @@ public final class FileTree {
                                 + written.grantor().toLowerCase(Locale.ROOT) + "/<name>.json (or " + ua.zentix.almighty.policy.Grants.DIR + "<name>.json)");
                     }
                     text = written.text();
-                    readBy = named(List.of(written.grantor(), ua.zentix.almighty.scope.ScopePaths.root(written.grantee()), FileAccess.OWNER), who);
-                    writtenBy = named(List.of(written.grantor(), FileAccess.OWNER), who);
-                    about = FileAccess.Name.person(written.grantor(), known, who);
+                    // The grantor by the id the grant itself carries, also when the console writes it for them.
+                    FileAccess.Who grantor = new FileAccess.Who(false, null, null, written.grantor(), false,
+                            ua.zentix.almighty.policy.Grants.parse(path, text).grantorId(), false);
+                    readBy = named(List.of(written.grantor(), ua.zentix.almighty.scope.ScopePaths.root(written.grantee()), FileAccess.OWNER), grantor);
+                    writtenBy = named(List.of(written.grantor(), FileAccess.OWNER), grantor);
+                    about = FileAccess.Name.person(written.grantor(), known, grantor);
                 }
             } else if (was != null && !FileAccess.mayWrite(who, was) || !mayRead(who, path, was)) {
                 throw new RpcException(403, "policy", path + " is not yours to write (its readers and writers say who may)")
@@ -664,7 +667,8 @@ public final class FileTree {
                 String have = version(now);
                 boolean same = base.equals(NEW) ? !exists : exists && base.length() >= 6 && DocumentStore.sha(now).startsWith(base);
                 if (!same) {
-                    throw changed(path, base, now);
+                    // A grant may be written over by a later holder of the name, who does not read it.
+                    throw mayRead(who, path, was) ? changed(path, base, now) : RpcException.conflict(path + " changed since version " + base + ": not written");
                 }
             }
             if (!exists && !text.isEmpty() && files >= maxFiles.getAsInt()) {

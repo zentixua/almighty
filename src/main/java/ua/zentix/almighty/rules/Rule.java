@@ -314,6 +314,7 @@ final class Rule {
                     case "deliver" -> {
                         String mind = Declarative.fill(a.target(), fields, true).substring(5).toLowerCase(Locale.ROOT);
                         if (line != null) mind = guard.taker(mind, line.person(), line.name());
+                        else mind = guard.taker(mind, fields);
                         String note = a.text() == null ? null : Declarative.fill(a.text(), fields, false);
                         String d = guard.deliver(c, label(), mind, note, fields, line);
                         if (line != null && delivery == null) {

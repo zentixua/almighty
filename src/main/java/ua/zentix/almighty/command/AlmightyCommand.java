@@ -512,7 +512,7 @@ public final class AlmightyCommand {
         // An agent's name, or a player's (the calls made for their requests).
         UUID player = null;
         if (who != null) {
-            var online = Mc.playerByName(source.getServer(), who);
+            var online = ua.zentix.almighty.policy.Logins.byName(source.getServer(), who);
             if (online != null) {
                 player = online.getUUID();
             } else if (gm.audit().recent(1, e -> e.get("agent").getAsString().equals(who)).isEmpty()) {

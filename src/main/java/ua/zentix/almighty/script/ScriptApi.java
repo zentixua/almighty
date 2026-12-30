@@ -1,6 +1,5 @@
 package ua.zentix.almighty.script;
 
-import com.google.gson.JsonElement;
 import net.minecraft.ResourceLocationException;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -72,7 +71,7 @@ public final class ScriptApi {
 
     /** Online player by name; null if absent. */
     public ServerPlayer player(String name) {
-        return Mc.playerByName(server, name);
+        return ua.zentix.almighty.policy.Logins.byName(server, name);
     }
 
     /**

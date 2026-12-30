@@ -230,7 +230,7 @@ public final class GmVoiceGameTests {
             UiChannel.receive(p, UiProtocol.hello(List.of("voice", UiProtocol.FEATURE_COMPOSE)));
             h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm");
             JsonObject compose = rec.last(UiProtocol.COMPOSE);
-            if (ua.zentix.almighty.platform.Mc.hasDialogs()) check(compose == null, "26.x: the vanilla dialog, not the client's box");
+            if (ua.zentix.almighty.platform.Dialogs.present()) check(compose == null, "26.x: the vanilla dialog, not the client's box");
             else check(compose != null && compose.get("max").getAsInt() == UiProtocol.MAX_ASK, "1.21.1: the client's box opens: " + compose);
 
             long after = gm.streams().last();

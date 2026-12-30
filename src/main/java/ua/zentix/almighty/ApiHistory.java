@@ -191,7 +191,7 @@ final class ApiHistory {
         UUID id = Uuids.parse(by);
         if (id != null) return id;
         UUID online = main(() -> {
-            ServerPlayer p = Mc.playerByName(gm.server(), by);
+            ServerPlayer p = ua.zentix.almighty.policy.Logins.byName(gm.server(), by);
             return p == null ? null : p.getUUID();
         });
         if (online != null) return online;

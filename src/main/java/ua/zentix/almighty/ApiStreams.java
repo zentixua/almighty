@@ -61,8 +61,7 @@ final class ApiStreams {
         for (String s : streams) {
             if (!Streams.validName(s.replace("*", "x"))) throw RpcException.badRequest("streams: " + s + " is no stream name or pattern");
         }
-        Map<JsonObject, String> moved = new java.util.IdentityHashMap<>();
-        Streams.Reader reader = reader(gm, a, moved);
+        Streams.Reader reader = reader(gm, a);
         JsonObject page;
         try {
             page = gm.streams().read(streams, after, latest ? Integer.MAX_VALUE : limit, wait * 1000L, reader);
@@ -74,16 +73,6 @@ final class ApiStreams {
         if (latest) {
             page.addProperty("earlier", 0);
             ResultBudget.leaveOutEarlier(page, events, Math.max(0, events.size() - limit));
-        }
-        // A kept message shows the agent it belongs to now; kept_for names the agent it first went to.
-        for (int i = 0; i < events.size(); i++) {
-            JsonObject e = events.get(i).getAsJsonObject();
-            String holder = moved.get(e);
-            if (holder == null) continue;
-            JsonObject copy = e.deepCopy();
-            copy.addProperty("kept_for", e.get("agent").getAsString());
-            copy.addProperty("agent", holder);
-            events.set(i, copy);
         }
         // The away timer reads how far the agent has read people's lines: only a read that covers them counts.
         // The page's next as read, before an MCP result budget may cut it (mcp/ResultBudget): a cut page counts as read
@@ -105,15 +94,14 @@ final class ApiStreams {
      * What this caller may read of each event (the class comment), redacted where it may read the event but not
      * where another player is. Runs for every event a read examines (outside the streams' lock): nothing here waits
      * on a permission plugin.
-     * {@code moved}: kept messages that belong to another agent now, by event.
      */
-    static Streams.Reader reader(GmServer gm, Args a, Map<JsonObject, String> moved) throws RpcException {
+    static Streams.Reader reader(GmServer gm, Args a) throws RpcException {
         if (a.caller().agent() == null) return Streams.ALL;
         String me = a.caller().agent().name();
         String mind = a.caller().mind();
         UUID self = a.caller().requester();
         java.util.function.Predicate<UUID> heard = heardBy(gm, a.caller());
-        java.util.function.Predicate<JsonObject> mine = holders(gm, me, moved);
+        java.util.function.Predicate<JsonObject> mine = mine(gm, me);
         boolean lines = gm.gate().holds(a.caller(), a.raw(), Node.OBSERVE_LINES);
         // Asked once, before the read.
         boolean players = Api.seesPlayers(gm, a, "where other players are in the streams");
@@ -132,7 +120,15 @@ final class ApiStreams {
                     && source.get("name").getAsString().equals(mind != null ? mind : me);
             switch (kind) {
                 case "player" -> {
-                    if (!lines && e.has("agent") && !mine.test(e)) return null;
+                    if (!lines && e.has("agent")) {
+                        if (!mine.test(e)) return null;
+                        // A kept message shows the agent it belongs to now; kept_for names the agent it first went to.
+                        String first = e.get("agent").getAsString();
+                        if (!first.equals(me)) {
+                            e.addProperty("kept_for", first);
+                            e.addProperty("agent", me);
+                        }
+                    }
                     // A line to the host's agent is its mind's: another mind of the same host does not read it.
                     if (!lines && mind != null && e.has("agent") && !(e.get("mind") instanceof com.google.gson.JsonPrimitive to
                             && to.getAsString().equals(mind))) return null;
@@ -151,10 +147,7 @@ final class ApiStreams {
                             ? ua.zentix.almighty.documents.FileAccess.Meta.parse(m.toString()) : null;
                     if (!gm.fileTree().mayRead(files, stream.substring(5), meta)) return null;
                     // Whom the names stand for is the check's; a reader is told names, as by a read.
-                    if (meta != null) {
-                        e = e.deepCopy();
-                        e.getAsJsonObject("meta").remove("ids");
-                    }
+                    if (meta != null) e.getAsJsonObject("meta").remove("ids");
                 }
                 case "client" -> {
                     // What a program on a client reported: whoever made the program, and whom its player's lines reach.
@@ -164,60 +157,39 @@ final class ApiStreams {
                 default -> {
                 }
             }
-            JsonObject placed = placeHidden(e, self, me, moved, players), shown = ua.zentix.almighty.stream.Words.shown(placed);
-            if (shown != placed && moved.containsKey(placed)) moved.put(shown, moved.get(placed));
-            return shown;
+            if (!players) hidePlace(e, self, me);
+            return ua.zentix.almighty.stream.Words.shown(e);
         };
     }
 
     /**
-     * Where another player is (their join, leave, death, chat or /gm place) only for a caller who may observe
-     * players; the requester's own events keep their place, and so does a message addressed to this caller (its player
+     * Takes out of {@code e} where another player is, for a caller who may not observe players (their join, leave, death, chat or
+     * /gm place); the requester's own events keep their place, and so does a message addressed to this caller (its player
      * chose to ask this agent, observe.self). Rules' and scripts' emits carry what their creator could observe: their
      * data is hidden too (a caller that cannot observe players could not have made a rule that reports them).
-     * {@code players}: whether the caller may observe players.
      */
-    private static JsonObject placeHidden(JsonObject e, UUID self, String me, Map<JsonObject, String> moved, boolean players) {
-        boolean emit = "emit".equals(ua.zentix.almighty.platform.JsonFields.string(e, "type"));
-        boolean placed = e.has("uuid") && e.has("x");
-        if (!emit && !placed || players) return e;
-        if (emit) {
-            if (!e.has("data")) return e;
-            JsonObject copy = e.deepCopy();
-            copy.remove("data");
-            copy.addProperty("data_hidden", true);
-            return copy;
+    private static void hidePlace(JsonObject e, UUID self, String me) {
+        if ("emit".equals(ua.zentix.almighty.platform.JsonFields.string(e, "type"))) {
+            if (e.remove("data") != null) e.addProperty("data_hidden", true);
+            return;
         }
-        if (self != null && self.toString().equals(e.get("uuid").getAsString())) return e;
-        String to = moved.containsKey(e) ? moved.get(e) : e.get("agent") == null ? null : e.get("agent").getAsString();
-        if (me != null && e.has("ticket") && me.equals(to)) return e;
-        JsonObject copy = e.deepCopy();
-        for (String k : new String[]{"dimension", "x", "y", "z", "looking_at"}) copy.remove(k);
-        copy.addProperty("place_hidden", true);
-        if (moved.containsKey(e)) moved.put(copy, moved.get(e));
-        return copy;
+        if (!e.has("uuid") || !e.has("x") || self != null && self.toString().equals(e.get("uuid").getAsString())) return;
+        if (e.has("ticket") && me.equals(ua.zentix.almighty.platform.JsonFields.string(e, "agent"))) return;
+        for (String k : new String[]{"dimension", "x", "y", "z", "looking_at"}) e.remove(k);
+        e.addProperty("place_hidden", true);
     }
 
     /**
-     * For agent {@code me}: whether an event is for it (no agent, or the agent it belongs to now is {@code me}),
-     * recording in {@code moved} each event that belongs to another agent than it was first sent to: the one its live
-     * ticket is bound to now, or {@code me} if a message routed by default would move to it
+     * Whether a line to an agent belongs to {@code me} now: the agent it was sent to, the one its live ticket is bound to now, or {@code me} if a message routed by default would move to it
      * ({@link ua.zentix.almighty.feed.Inbox#handsOver}, asked once per original agent and player per read).
      */
-    static java.util.function.Predicate<JsonObject> holders(GmServer gm, String me, Map<JsonObject, String> moved) {
+    private static java.util.function.Predicate<JsonObject> mine(GmServer gm, String me) {
         Map<String, Boolean> asked = new java.util.HashMap<>();
         return e -> {
-            if (!e.has("agent")) return true;
-            String first = e.get("agent").getAsString();
             ua.zentix.almighty.policy.Tickets.Ticket t = e.has("ticket") ? gm.tickets().peek(e.get("ticket").getAsString()) : null;
-            String holder = first;
-            if (t != null) {
-                holder = t.agent();
-                if (!holder.equals(me) && !t.named() && asked.computeIfAbsent(t.agent() + " " + t.player(),
-                        k -> gm.inbox().handsOver(t.agent(), me, t.player()))) holder = me;
-            }
-            if (!holder.equals(first)) moved.put(e, holder);
-            return holder.equals(me);
+            if (t == null) return e.get("agent").getAsString().equals(me);
+            return t.agent().equals(me) || !t.named()
+                    && asked.computeIfAbsent(t.agent() + " " + t.player(), k -> gm.inbox().handsOver(t.agent(), me, t.player()));
         };
     }
 

@@ -213,7 +213,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (`item replace block`, `data merge|modify block`, `loot insert`) keeps the entity's data before the change's first
   edit there (record type 10, `Change.beforeEdit`; a loot chest before its loot rolls, since the copy saves it whole), and
   what it holds when the change ends (type 11); an undo
-  replaces the entity with the data before (`Mc.replaceBlockEntity`: loading merges, so a name added since would survive;
+  replaces the entity with the data before (`Journal.replaceBlockEntity`: loading merges, so a name added since would survive;
   `BuildJob`'s own restore replaces too) only while it still holds exactly what the change left, so nothing taken or put in
   since is duplicated or lost; a block the change also wrote keeps the pre-edit data in its write's record; an edit in an
   unloaded chunk leaves the change revertible (`GmJournalGameTests.blockEntityEditsAreUndone`). Not recorded: a

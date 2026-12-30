@@ -732,7 +732,7 @@ public final class Api {
                     ids = gm.onMain(() -> {
                         java.util.Set<java.util.UUID> out = new java.util.LinkedHashSet<>();
                         for (String n : wanted) {
-                            ServerPlayer p = Mc.playerByName(gm.server(), n);
+                            ServerPlayer p = ua.zentix.almighty.policy.Logins.byName(gm.server(), n);
                             if (p == null) throw RpcException.notFound("No player " + n + " online");
                             out.add(p.getUUID());
                         }

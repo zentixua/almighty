@@ -550,7 +550,7 @@ public final class BuildJob extends Job {
             BlockEntity restored = tag != null ? level.getBlockEntity(pos) : null;
             if (restored != null) {
                 // Replaced, not loaded into the live entity: loading merges, so a name or item added since would stay.
-                if (!Mc.replaceBlockEntity(level, pos, tag)) {
+                if (!ua.zentix.almighty.audit.Journal.replaceBlockEntity(level, pos, tag)) {
                     Mc.loadBlockEntity(restored, tag, level.registryAccess());
                     restored.setChanged();
                     level.sendBlockUpdated(pos, target, target, Block.UPDATE_CLIENTS);

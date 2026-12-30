@@ -3,6 +3,7 @@ package ua.zentix.almighty.world;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.state.BlockState;
@@ -10,6 +11,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -61,6 +63,16 @@ public final class Rays {
             return BlockHitResult.miss(to, Mc.nearest(back.x, back.y, back.z), BlockPos.containing(to));
         });
         return new Hit(result, unloaded[0]);
+    }
+
+    /** What the client crosshair can pick ({@code GameRenderer.pick}): nonspectators that are pickable by a ray. */
+    public static final java.util.function.Predicate<Entity> PICKABLE = e -> !e.isSpectator() && e.isPickable();
+
+    /** The nearest entity a crosshair picks between the points, or null; {@code viewer} is whose eyes they are (null: a free camera). */
+    public static EntityHitResult entity(ServerLevel level, Entity viewer, Vec3 from, Vec3 to) {
+        AABB box = new AABB(from, to).inflate(1.0);
+        return viewer != null ? ProjectileUtil.getEntityHitResult(viewer, from, to, box, PICKABLE, from.distanceToSqr(to))
+                : ProjectileUtil.getEntityHitResult(level, null, from, to, box, PICKABLE, 0.0F);
     }
 
     /** Nothing between the points blocks vision (visual block shape; glass and other blocks without one are transparent). */

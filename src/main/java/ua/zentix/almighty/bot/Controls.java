@@ -66,9 +66,6 @@ final class Controls {
         }
     }
 
-    /** What the client crosshair can pick ({@code GameRenderer.pick}): nonspectators that are pickable by a ray. */
-    static final java.util.function.Predicate<Entity> PICKABLE = e -> !e.isSpectator() && e.isPickable();
-
     private final Bot bot;
     private final Set<Key> held = EnumSet.noneOf(Key.class);
     /**
@@ -545,7 +542,7 @@ final class Controls {
         }
         Vec3 end = eye.add(look.scale(range));
         AABB box = p.getBoundingBox().expandTowards(look.scale(range)).inflate(1.0);
-        EntityHitResult entity = ProjectileUtil.getEntityHitResult(p, eye, end, box, PICKABLE, rangeSqr);
+        EntityHitResult entity = ProjectileUtil.getEntityHitResult(p, eye, end, box, Rays.PICKABLE, rangeSqr);
         if (entity != null && entity.getLocation().distanceToSqr(eye) < blockDistSqr) return within(entity, eye, entityRange);
         return within(hit, eye, blockRange);
     }

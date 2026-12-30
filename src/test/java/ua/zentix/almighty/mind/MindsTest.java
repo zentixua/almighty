@@ -310,6 +310,24 @@ class MindsTest {
         assertEquals("stop the fight", kind(poll(m, null), "line").getFirst().get("text").getAsString());
     }
 
+    /** Where a person stood and looked is part of what they said ("here", "this"): a redelivery says it again. */
+    @Test
+    void aRedeliveredLineKeepsItsPlace() throws Exception {
+        Minds m = minds(null);
+        m.open(opening("judge", List.of(), 0));
+        JsonObject where = com.google.gson.JsonParser.parseString("{\"dimension\":\"minecraft:overworld\",\"x\":1,\"y\":2,\"z\":3,"
+                + "\"looking_at\":{\"block\":\"minecraft:chest\",\"pos\":[1,2,4]},\"lang\":\"en_us\"}").getAsJsonObject();
+        m.line("judge", alex, "Alex", 1, Tickets.newId(), "open this", null, where);
+        for (int i = 0; i < 2; i++) {
+            JsonObject item = kind(poll(m, null), "line").getFirst();
+            assertEquals(i == 1, item.has("redelivered"));
+            assertEquals(3, item.get("z").getAsInt());
+            assertEquals(where.get("looking_at"), item.get("looking_at"));
+            assertFalse(item.has("lang"), "only the place");
+            m.host().minds();
+        }
+    }
+
     /** Budgets: past a mind's budget its lines wait, the system stream says so once, and the person reads why. */
     @Test
     void overBudgetHoldsDeliveriesAndIsTold() throws Exception {

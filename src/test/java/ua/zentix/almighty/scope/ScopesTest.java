@@ -361,6 +361,34 @@ class ScopesTest {
         assertEquals(a, s.callScope(m, a, true), "the other worker's scope goes on");
     }
 
+    /**
+     * What a person's line names ({@code in:}): scopes somebody opened. A subagent's own and the for- children are told as
+     * the scope above them, unless one is paused and the other not; an opened scope whose name only looks alike stays.
+     */
+    @Test
+    void whatTheServerMadeIsNamedByTheOpenedScopeAbove() throws RpcException {
+        Scopes s = scopes();
+        UUID bob = UUID.randomUUID(), nameless = UUID.randomUUID();
+        s.names(u -> u.equals(bob) ? "Bob" : null);
+        Caller m = GM.withMind("host");
+        s.open(m, "mind:host/war", null, null);
+        String worker = s.callScope(m, "mind:host/war/worker-aaaaaaaa", true);
+        String forBob = s.acting(m.withScope(worker).withRequester(bob));
+        assertEquals(worker + "/for-Bob", forBob);
+        assertEquals("mind:host/war", s.opened(forBob));
+        assertEquals("mind:host/war", s.opened(s.acting(m.withRequester(nameless))), "a person without a known name too");
+        assertEquals("mind:host/war", s.opened("mind:host/war"));
+        assertEquals("mind:host", s.opened(s.callScope(m, "mind:host/worker-bbbbbbbb", true)), "no game: the mind");
+        s.open(m, "mind:host/for-fun", bob, "Bob");
+        assertEquals("mind:host/for-fun", s.opened("mind:host/for-fun"));
+        s.open(m, "mind:host/for-Bob", bob, "Bob");
+        assertEquals("mind:host/for-Bob", s.opened("mind:host/for-Bob"), "opened by name: a game like any other");
+        s.pause(forBob);
+        assertEquals(forBob, s.opened(forBob), "paused in a live game: told by itself");
+        s.pause("mind:host/war");
+        assertEquals("mind:host/war", s.opened(forBob));
+    }
+
     /** An implicit scope that is idle, empty, a leaf and nobody's current is pruned; a used one or one with a child stays. */
     @Test
     void anIdleImplicitLeafIsPruned() throws RpcException {

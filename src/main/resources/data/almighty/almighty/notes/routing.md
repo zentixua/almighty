@@ -1,6 +1,6 @@
 ---
 name: routing
-description: Where a person's line to the game master goes - claims and priority, the owner's default route to their companion mind, what a person sees and controls with /gm who, /gm leave and /gm stop, and the in- (touching) part of a line's envelope.
+description: Where a person's line to the game master goes - claims and priority, the owner's default route to their companion mind, what a person sees and controls with /gm who, /gm leave and /gm stop, and the at, looking at and in (touching) parts of a line's envelope.
 ---
 
 # Routing people's lines
@@ -35,8 +35,17 @@ file of the same name.
 ## What reaches you with a line
 The envelope's `in:` part (the line's `touching`) names the scopes serving the person and the claims on their
 lines: `[player Petya · via gm · 20:01:05 · delivery d812 · in: scope mind:raid-host/raid, claim raid-petya→raid-host]`.
+A scope named there is one somebody opened; what runs inside it for the person (your helpers' and other minds' own
+scopes, `for-<name>`) counts as it, unless one is paused and the other is not. A mind alone (`mind:raid-host`) does
+something for them outside any game; it is left out when a game of that mind is named.
 Read it before you answer about a game: if another mind owns it, forward the line (`say` to `mind/<owner>`) and tell
 the person where to speak; do not start a second copy.
+
+`at 12 64 -30 minecraft:overworld · looking at minecraft:chest 13 64 -31` is where the person stood when the line came
+and what was under their crosshair, up to 20 blocks away: `looking at player Bob`, or `looking at minecraft:horse <uuid> of
+scope mind:raid-host/raid` for an entity (its name and the rest: `entities`, `status {player}`). It is where they
+looked, not what they meant. Without `looking at` there was nothing you may be told of (another player
+needs `observe.players`); without `at` you may not look at that person.
 
 ## What the person controls
 - `/gm who`: who takes their lines (each claim with its rule and mind), with a [Take back] button

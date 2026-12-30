@@ -55,6 +55,7 @@ final class Scope {
     boolean personal;
     /** Epoch ms a call last acted here or its work last ran (an implicit scope's idleness). */
     long used;
+
     Scope(String path, long opened) {
         this.path = path;
         this.opened = opened;

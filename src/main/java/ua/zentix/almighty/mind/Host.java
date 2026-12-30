@@ -539,7 +539,7 @@ public final class Host {
         if (cleared) e.addProperty("cleared", true);
         if (mind != null) e.addProperty("mind", mind);
         if (!cleared && detail != null) e.addProperty("detail", detail);
-        if (ends > 0) e.addProperty("until", ends);
+        if (!cleared && ends > 0) e.addProperty("until", ends);
         minds.streams.append("system", new Streams.Source("agent", minds.hostAgent()), e);
         if (!cleared) minds.told.limits();
     }

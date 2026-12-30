@@ -856,7 +856,7 @@ public final class Minds {
         }
     }
 
-    /** The live minds by the scope they were opened in ({@code Scopes.Holder.live}); a default-route mind by its root. */
+    /** The live minds by the scope they were opened in ({@code Scopes.Holder.live}); one the default route opened is in none. */
     public Map<String, String> scoped() {
         Map<String, String> out = new LinkedHashMap<>();
         synchronized (lock) {

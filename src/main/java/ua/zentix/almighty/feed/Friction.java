@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -186,7 +187,7 @@ public final class Friction {
             for (String k : new String[] {"first_reply_ms", "done_ms"}) {
                 if (!p.has(k)) continue;
                 JsonObject l = p.getAsJsonObject(k);
-                b.append(String.format(java.util.Locale.ROOT, "; %s median %.1f s (max %.1f s, %d)",
+                b.append(String.format(Locale.ROOT, "; %s median %.1f s (max %.1f s, %d)",
                         k.equals("first_reply_ms") ? "first reply" : "done", l.get("median").getAsLong() / 1000.0,
                         l.get("max").getAsLong() / 1000.0, l.get("n").getAsInt()));
             }

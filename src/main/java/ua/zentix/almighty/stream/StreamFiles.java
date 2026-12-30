@@ -5,16 +5,23 @@ import org.slf4j.Logger;
 
 import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -80,7 +87,7 @@ final class StreamFiles {
             Path f = segment.getValue();
             int before = events.size();
             // Not Files.newBufferedReader: it throws at a damaged byte, and the rest of the segment would go with it.
-            try (BufferedReader in = new BufferedReader(new java.io.InputStreamReader(Files.newInputStream(f), StandardCharsets.UTF_8))) {
+            try (BufferedReader in = new BufferedReader(new InputStreamReader(Files.newInputStream(f), StandardCharsets.UTF_8))) {
                 for (String line; (line = in.readLine()) != null; ) {
                     if (line.isBlank()) continue;
                     try {
@@ -101,7 +108,7 @@ final class StreamFiles {
             }
         }
         // In seq order, each seq once (segments are named by their first seq; a restart may continue the newest).
-        events.sort(java.util.Comparator.comparingLong(Event::seq));
+        events.sort(Comparator.comparingLong(Event::seq));
         List<Event> unique = new ArrayList<>();
         for (Event e : events) {
             if (unique.isEmpty() || unique.getLast().seq() < e.seq()) unique.add(e);
@@ -174,7 +181,7 @@ final class StreamFiles {
                             lines = had;
                         }
                     }
-                    out = new BufferedOutputStream(new java.io.FileOutputStream(file(segment).toFile(), true));
+                    out = new BufferedOutputStream(new FileOutputStream(file(segment).toFile(), true));
                     compact();
                 }
                 out.write(line.line());
@@ -240,7 +247,7 @@ final class StreamFiles {
     /** Write a segment again, whole or not at all: forced to disk before it takes the old one's place, so a crash or a power loss leaves one of them. */
     private static void replace(Path f, List<Event> events) throws IOException {
         Path tmp = f.resolveSibling("segment.tmp");
-        try (java.io.FileOutputStream file = new java.io.FileOutputStream(tmp.toFile());
+        try (FileOutputStream file = new FileOutputStream(tmp.toFile());
              OutputStream out = new BufferedOutputStream(file)) {
             for (Event e : events) {
                 out.write(e.line());
@@ -249,7 +256,7 @@ final class StreamFiles {
             out.flush();
             file.getFD().sync();
         }
-        Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
     /**
@@ -261,7 +268,7 @@ final class StreamFiles {
         int end = bytes.length;
         while (end > 0 && bytes[end - 1] != '\n') end--;
         if (end != bytes.length) {
-            try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(f, java.nio.file.StandardOpenOption.WRITE)) {
+            try (FileChannel ch = FileChannel.open(f, StandardOpenOption.WRITE)) {
                 ch.truncate(end);
             }
             LOG.warn("Almighty streams: cut a torn last line ({} bytes) from {}", bytes.length - end, f);
@@ -272,7 +279,7 @@ final class StreamFiles {
     }
 
     private Path file(long first) {
-        return dir.resolve(String.format(java.util.Locale.ROOT, "%016d.jsonl", first));
+        return dir.resolve(String.format(Locale.ROOT, "%016d.jsonl", first));
     }
 
     /** The segment files by their first seq. */
@@ -308,7 +315,7 @@ final class StreamFiles {
             Files.createDirectories(dir);
             Path tmp = dir.resolve("seq.tmp");
             Files.writeString(tmp, Long.toString(Math.max(seq, readSeq())), StandardCharsets.UTF_8);
-            Files.move(tmp, dir.resolve("seq"), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            Files.move(tmp, dir.resolve("seq"), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
             LOG.warn("Almighty streams: cannot write {}: {}", dir.resolve("seq"), e.toString());
         }

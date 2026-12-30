@@ -18,7 +18,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The letters half of the forgery guard (plan 4.8): text that passes for the server's own {@code [Almighty]}
+ * The letters half of the forgery guard: text that passes for the server's own {@code [Almighty]}
  * prompts, or writes the game master's name as a speaker. A forged "[Almighty] … [Allow]" in tellraw, a sign, a book
  * or a dialog would talk an admin into clicking or typing an approval. These stay hard and are read on the letters of
  * each piece of text (a command's arguments as vanilla parses them, {@link #refusal}; a bot's chat or sign
@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
  * case, accents and look-alike letters: no spelling, split or quoting inside a piece hides the name.
  * Everything that depends on a component's structure (clicks that act as whoever clicks, now the liftable kind
  * {@code speak.clicks}; parts that show the world's own text; translation format codes; what the parts show once
- * keys are taken out) is read on vanilla's parse of the command, {@link ComponentCheck} (E2.10). Pure but for
+ * keys are taken out) is read on vanilla's parse of the command, {@link ComponentCheck}. Pure but for
  * {@link #refusal}, which parses on the server thread.
  */
 public final class Forgery {
@@ -41,13 +41,13 @@ public final class Forgery {
             "аa еe оo рp сc уy хx іi јj һh ԁd ӏl мm тt гr үy ӯy ԛq ԝw ѕs ꙇi "
             + "αa οo ιi τt νv κk ρp εe ηn υu χx "
             + "ɑa ɡg ıi ℓl ɩi ʜh ɢg ʟl ʀr ʏy ɴn ɪi ᴀa ʙb ᴄc ᴅd ᴇe ғf ᴊj ᴋk ᴍm ᴏo ᴘp ǫq ꜱs ᴛt ᴜu ᴠv ᴡw ᴢz ցg "
-            // Cherokee, Coptic and Lisu capitals that read as Latin (final audit m1).
+            // Cherokee, Coptic and Lisu capitals that read as Latin.
             + "Ꭺa Ꮪs Ꭹy Ꮋh Ꮇm Ꮐg Ꭵi Ꮃw Ꮮl Ꭲt Ꭼe Ꮤw Ꮯc Ꮲp Ꮩv Ꮶk Ꭻj Ꭱr Ᏼb ⲁa ⲅr ⲉe ⲓi ⲕk ⲙm ⲛn ⲟo ⲣp ⲥc ⲧt ⲩy ⲭx ⲏh ⲗl "
-            // Review of B12: capitals that lower-case to unlisted or other-looking letters, and ħ (no decomposition).
+            // Capitals that lower-case to unlisted or other-looking letters, and ħ (no decomposition).
             + "Нh нh Μm μm Ӏi ħh "
             + "ꓮa ꓐb ꓚc ꓓd ꓰe ꓝf ꓖg ꓧh ꓲi ꓙj ꓗk ꓡl ꓟm ꓠn ꓳo ꓑp ꓣr ꓢs ꓔt ꓴu ꓦv ꓪw ꓫx ꓬy ꓜz");
 
-    /** Capitals read before lower-casing (review of B12): their small letters look like other Latin ones. */
+    /** Capitals read before lower-casing: their small letters look like other Latin ones. */
     private static final Map<Character, Character> CAPITALS = Map.of('\u0397', 'h', '\u03a5', 'y');
 
     private Forgery() {}
@@ -99,7 +99,7 @@ public final class Forgery {
      * (any case), standing between whole words with a space, or inside a path ("feedback/almighty-bugs.md"): never
      * opening a line, after a bracket, quote, lone comma or one-letter word, glued to a look-alike letter, or before a
      * colon, arrow or closing bracket. Neighbours are read on the raw characters, ASCII and Cyrillic letters and digits
-     * only, since folding turns bracket-shaped letters (Г, Ꞁ, Ӏ, Ⅰ) into words (06.12 session B12 and its review: the
+     * only, since folding turns bracket-shaped letters (Г, Ꞁ, Ӏ, Ⅰ) into words (the
      * word inside a sentence or a path is no prompt).
      */
     static boolean marker(String raw, String folded) {
@@ -187,7 +187,7 @@ public final class Forgery {
      * As {@link #text}; {@code strict}: the marker's letters anywhere refuse ({@link #spellsMarker}), for text that is
      * never running prose: a command's arguments (a tellraw, a sign, a book), a bot's marker label. Text with a {@code §}
      * is read strictly too: the client hides a {@code §} with the raw character after it, which folding has already
-     * changed, so the neighbours the shape check reads are not the ones shown (review of B12).
+     * changed, so the neighbours the shape check reads are not the ones shown.
      */
     public static String text(String shown, boolean strict) {
         String decoded = decode(shown);
@@ -212,7 +212,7 @@ public final class Forgery {
         return speakerAny(fold(decode(shown)));
     }
 
-    /** Whether folded text writes any game master's display name as a speaker (E7.3: every agent's own name too). */
+    /** Whether folded text writes any game master's display name as a speaker (every agent's own name too). */
     static boolean speakerAny(String folded) {
         for (String name : GmConfig.displayNames()) if (speaker(folded, name)) return true;
         return false;

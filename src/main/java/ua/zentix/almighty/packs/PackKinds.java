@@ -49,9 +49,6 @@ public final class PackKinds {
             "set_stew_effect", "set_instrument", "set_ominous_bottle_amplifier", "set_banner_pattern", "set_firework_explosion",
             "set_fireworks", "toggle_tooltips");
 
-    /** How far an exploration map may search below the owner, in the structure's own spacings: vanilla's default, which its loot uses. */
-    static final int MAX_MAP_SEARCH = 50;
-
     /**
      * Classify a pack's {@code files} (paths to texts, as the document holds them): {@code kinds} (every kind any file
      * has), {@code files} (path → its kinds), {@code runs} ({@code tick}/{@code load}/{@code reward} → functions the pack runs there).
@@ -70,8 +67,8 @@ public final class PackKinds {
             Set<String> kinds = new LinkedHashSet<>();
             String folder = seg[2];
             JsonElement json = path.endsWith(".json") ? json(text) : null;
-            // #890: a number or predicate a command may name by its id rolls as an inline one does.
-            if (CommandContent.rolls(json) > CommandContent.MAX_ROLLS) kinds.add(ContentLimits.UNCHECKED);
+            // #890: what a command may name by its id holds the tick as the same written inline does.
+            if (CommandContent.rolls(json) > CommandContent.MAX_ROLLS || searches(json)) kinds.add(ContentLimits.UNCHECKED);
             // Start-up data acts at the next start, where a bad one stops it: the owner's code (G99).
             if (DataPacks.startUp(path)) kinds.add("code");
             if (folder.equals("recipe") || folder.equals("recipes")) {
@@ -168,6 +165,22 @@ public final class PackKinds {
         return at != null && at.getNamespace().equals("minecraft") ? at.getPath() : "";
     }
 
+    /**
+     * Whether {@code e} makes an explorer map, anywhere in it (#890): it searches ring by ring on the tick until it finds
+     * its structure. Measured on 1.21.1 for one that is not there (spacing 32): 0.6 s at a search_radius of 2, 4 s at 10,
+     * 16 s at 20, and past the watchdog's minute at 50, the game's default; so no radius is safe.
+     */
+    public static boolean searches(JsonElement e) {
+        if (e instanceof JsonArray a) {
+            for (JsonElement x : a) if (searches(x)) return true;
+            return false;
+        }
+        if (!(e instanceof JsonObject o)) return false;
+        if (vanilla(o, "function").equals("exploration_map") || vanilla(o, "type").equals("exploration_map")) return true;
+        for (var x : o.entrySet()) if (searches(x.getValue())) return true;
+        return false;
+    }
+
     private static void loot(MinecraftServer server, JsonElement e, Set<String> kinds, int depth) {
         if (e == null || depth > 64) return;
         if (e instanceof JsonArray a) {
@@ -178,11 +191,6 @@ public final class PackKinds {
         // A function is named by "function" (up to 26.1.2) or "type" (from 26.3); the game ignores the other key.
         String type = vanilla(o, "type"), function = vanilla(o, "function");
         if (CUSTOM_FUNCTIONS.contains(function) || CUSTOM_FUNCTIONS.contains(type)) kinds.add(ContentLimits.ITEMS_CUSTOM);
-        // #890: it searches ring by ring on the tick until it finds the structure.
-        if ((function.equals("exploration_map") || type.equals("exploration_map"))
-                && !(o.get("search_radius") == null || o.get("search_radius") instanceof JsonPrimitive r && r.isNumber() && r.getAsDouble() <= MAX_MAP_SEARCH)) {
-            kinds.add(ContentLimits.UNCHECKED);
-        }
         // set_item turns the stack into another item: that item is checked as an entry's is.
         if ((function.equals("set_item") || type.equals("set_item")) && ua.zentix.almighty.platform.JsonFields.string(o, "item") instanceof String it) {
             JsonObject stack = new JsonObject();
@@ -259,7 +267,8 @@ public final class PackKinds {
             }
             Effect e = effects.read(source, List.of(line), null).get(0);
             kinds.addAll(e.content().keySet());
-            // A hard bound stopped the reading (text the server never sends, too many forks): the rest is unchecked.
+            // Refused below the owner whatever rights there are (text the server never sends, too many forks, an argument
+            // past its table's cap): only the owner's to install.
             if (e.refusal() != null) kinds.add(ContentLimits.UNCHECKED);
             if (e.kind() != null) kinds.add(e.kind());
             kinds.addAll(e.also());

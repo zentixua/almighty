@@ -106,7 +106,11 @@ Below the owner, unless your own profile lifts a limit by name (see the end of t
   (`hotbar.0`, `hotbar.*`), since it can reach another player's slots;
 - a command whose inline value makes the game roll a number more than 1,000,000 times (`minecraft:binomial`, random
   dyes) needs the owner: the server stands still while it rolls. Every entity and slot it runs for counts, and a
-  number known only when it runs, such as a score, counts as the largest there is;
+  number known only when it runs, such as a score, counts as the largest there is. The same holds for a data pack's
+  file that a command could name;
+- an item function that makes an explorer map (`minecraft:exploration_map`) needs the owner, in a command and in a data
+  pack: the server stands still while it searches, for minutes if the structure is not there. `locate structure` in a
+  command finds the place without that;
 - the hourly quotas (`[quotas]`: `build_blocks`, `give_items`, `summons`) are charged whichever way the work is
   done: the `build` method, `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`, each counted
   once per entity an `execute as|at` runs it for. An item a creative bot picks or clones in a menu is checked and counted

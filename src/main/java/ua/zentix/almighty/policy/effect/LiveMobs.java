@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/** The mobs the game master summoned that are alive now, and the owner's caps on them (F9). Server thread. */
+/** The mobs the game master summoned that are alive now, and the owner's caps on them. Server thread. */
 public final class LiveMobs {
     private final GmServer gm;
     private final MinecraftServer server;
@@ -62,11 +62,11 @@ public final class LiveMobs {
     }
 
     /**
-     * F9 (design 3.5): the caps on live mobs the GM summoned, counted from the summon tags (loaded mobs with AI):
+     * The caps on live mobs the GM summoned, counted from the summon tags (loaded mobs with AI):
      * {@code live_mobs} for one requester's requests (the agent's own, unasked, count as its), and
      * {@code live_mobs_area} for anyone's within the 4×4 chunks around where each command summons (its own place and
      * dimension, not the caller's). Over: 429 {@code limit} with the alternative ({@code try}: fewer, or NoAI ones,
-     * which do not count). The caps are the rights table's {@code live} rows for this subject (E2.5: the profile's
+     * which do not count). The caps are the rights table's {@code live} rows for this subject (the profile's
      * {@code [limits]}, the most specific {@code who}). Server thread; only for calls that summon mobs below the owner.
      */
     public void check(UUID requester, String agent, List<Effect> effects, CommandSourceStack source) throws RpcException {

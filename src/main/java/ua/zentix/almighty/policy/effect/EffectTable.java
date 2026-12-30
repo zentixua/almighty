@@ -17,16 +17,16 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * Effect kinds of commands as data (feedback F4, design 2.3): {@code data/<namespace>/almighty/effects/<name>.json},
+ * Effect kinds of commands as data: {@code data/<namespace>/almighty/effects/<name>.json},
  * {@code {"commands": {"<dotted literal path>": "<kind>" | {"self"|"others"|"entities"|"none": "<kind>"}
  * | {"kind": "<kind>", "size": "<argument name>", "reach": <blocks>, "undoable": "<value>"}},
  * "undoable": {"<kind>": "journal|partial|none"}}}: {@code size} names the numeric argument
- * that is an explosion's size (a mod strike's yield), summed against the profile's {@code explosive_size} limit (F9);
+ * that is an explosion's size (a mod strike's yield), summed against the profile's {@code explosive_size} limit;
  * {@code reach} is how far from the places the command names it can change blocks (a mod's strike): the box it holds for
  * its request ({@code world/Holds}) is widened by it (none when absent; at most {@link #MAX_REACH}); {@code "caps": {"<argument>": <max>}} (in either
  * form) bounds a numeric argument, summed over the forks, past which the command is refused below the owner as a content
- * limit (G101: a particle count that freezes every client that sees it); {@code "as_others": "<kind>"} is the kind when
- * an {@code execute} makes another player run it (G109: speaking or spending as them); {@code "box": ["<corner>",
+ * limit (a particle count that freezes every client that sees it); {@code "as_others": "<kind>"} is the kind when
+ * an {@code execute} makes another player run it (speaking or spending as them); {@code "box": ["<corner>",
  * "<corner>"]} names the two coordinate arguments of the box the command writes, counted per fork for the tick's volume
  * bound ({@code CommandVolume}) and charged as blocks (with what each placed block carries), and copied by the journal
  * before and after it runs ({@code audit/CommandRecord}); a third element names the destination corner of a copy
@@ -39,23 +39,23 @@ import java.util.TreeMap;
  * Files apply in id order, so a later file's path replaces an earlier one's. The longest path prefix decides
  * ({@code data.get.entity} → {@code data.get}); a command no entry names is {@code mods}.
  *
- * <p>{@code undoable} (E3.8, ADR-2) says what an undo of the command's change can bring back: {@code journal} (all of
+ * <p>{@code undoable} says what an undo of the command's change can bring back: {@code journal} (all of
  * it, while nothing changed since), {@code partial} (some of it: say what is left), {@code none} (nothing). The
  * top-level object gives each kind's default (later files override per kind; a kind no file names is {@code none});
  * an entry overrides it with {@code "undoable"}: one value, or by target ({@code {"self": "none", "entities":
  * "journal"}}) beside the kinds by target. Every kind some entry or default marks {@code journal} is backed by a GameTest
  * that performs it and reverts it ({@code GmUndoKindGameTests.everyJournalKindHasATest}); {@code read} changes nothing.
  *
- * <p>Conflicts are settled from kinds (E8.6, ADR-12), so a mod's or datapack's command joins by its table alone:
+ * <p>Conflicts are settled from kinds, so a mod's or datapack's command joins by its table alone:
  * {@code "lane": {"<kind>": true}} names the kinds whose commands change a setting the whole server shares (the global
  * lane, {@code world/GlobalLane}); {@code "holds": {"<kind>": true}} the kinds whose commands hold the box they act in
  * for their request ({@code world/Holds}). An entry overrides its kind's: {@code "lane": false} keeps it out (scores and
  * teams are many settings, not one), {@code "lane": <n>} puts it in with its first {@code n} parsed nodes (literals or
  * arguments, as typed) naming the setting ({@code gamerule <rule>}; else the root); {@code "holds": true|false}.
  * {@code "claims": {"<kind>": true}} names the kinds that change what is at a place (summon, kill or rewrite entities,
- * explode, take, harm): claims guard the entities their commands target and where they summon or set off (G95).
+ * explode, take, harm): claims guard the entities their commands target and where they summon or set off.
  *
- * <p>{@code "consent": false} (gm-sessions WP8) keeps an entry's act on another player out of what a person's grant
+ * <p>{@code "consent": false} keeps an entry's act on another player out of what a person's grant
  * covers ({@code policy/Grants}): a grant lets a game do to someone what they may do to themselves, but never what
  * undo cannot give back to them however it is named (kill, damage, a lethal attribute); default true.
  *
@@ -76,7 +76,7 @@ public final class EffectTable {
         }
     }
 
-    /** What an undo of a command's change can bring back (E3.8), weakest first. */
+    /** What an undo of a command's change can bring back, weakest first. */
     public enum Undoable {
         NONE, PARTIAL, JOURNAL;
 
@@ -172,7 +172,7 @@ public final class EffectTable {
     }
 
     /**
-     * Whether claims guard what a command of one of {@code kinds} acts on beyond blocks (G95: the entities it targets,
+     * Whether claims guard what a command of one of {@code kinds} acts on beyond blocks (the entities it targets,
      * where it summons or sets off): the kinds that change what is at a place, the tables' top-level {@code claims}.
      */
     public boolean claimed(java.util.Collection<String> kinds) {
@@ -180,7 +180,7 @@ public final class EffectTable {
         return false;
     }
 
-    /** How a command (its literal path, after {@code execute … run}) takes part in settling conflicts (E8.6). */
+    /** How a command (its literal path, after {@code execute … run}) takes part in settling conflicts. */
     public record Conflicts(int laneDepth, boolean holds, int reach) {
         static final Conflicts NONE = new Conflicts(0, false, 0);
     }

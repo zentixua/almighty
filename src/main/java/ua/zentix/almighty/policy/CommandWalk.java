@@ -33,7 +33,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * One command as vanilla parses it, walked part by part with the sources each part runs with (feedback F2/F4): an
+ * One command as vanilla parses it, walked part by part with the sources each part runs with: an
  * {@code execute as|at|positioned as|rotated as|facing entity <selector>} forks the rest once per matched entity,
  * resolved from the source of that step (so {@code @s} and {@code distance} mean what they will mean when it runs),
  * {@code positioned <pos>} moves each source. The walk is the one place content limits ({@link ContentLimits}) and the
@@ -297,6 +297,7 @@ public final class CommandWalk {
         Literals lits = new Literals();
         List<CommandSourceStack> sources = List.of(parsed.getContext().getSource());
         CommandContextBuilder<CommandSourceStack> last = null;
+        boolean standIns = false;
         for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
             last = c;
             String sub = null;
@@ -314,9 +315,16 @@ public final class CommandWalk {
                 for (Visitor v : visitors) v.argument(n.getNode().getName(), a.getResult(), n.getRange(), step);
             }
             if (sub == null || !lits.inExecute || c.getChild() == null) continue;
-            if (sub.equals("summon")) sources = summoned(c, sources);
+            if (sub.equals("summon")) {
+                sources = summoned(c, sources);
+                standIns = true;
+            }
             else if (literalIn(c, "over")) sources = over(c, sources);
-            else if (SOURCE_ONLY.contains(sub)) sources = redirect(c, text, sources);
+            else if (SOURCE_ONLY.contains(sub)) {
+                List<CommandSourceStack> next = redirect(c, text, sources);
+                // A new mob may come with a rider or a mount its stand-in does not have: what follows is still read.
+                if (!standIns || !next.isEmpty() || !sub.equals("on")) sources = next;
+            }
         }
         return new Walked(text, parsed, List.copyOf(lits.list), lits.start, last, sources);
     }
@@ -325,7 +333,7 @@ public final class CommandWalk {
      * Execute subcommands that only move, turn or switch the source (or read an entity's relation): the walk applies
      * vanilla's own redirect modifier for them, so the forks are exactly the sources the command would run with
      * ({@code execute at @s as @a}, {@code positioned ~ ~ ~ as @a}, {@code on attacker}). Conditions ({@code if},
-     * {@code unless}) keep the sources (a condition never adds a target; G122 reads its selector), and {@code store} or
+     * {@code unless}) keep the sources (a condition never adds a target; the effect reader reads its selector), and {@code store} or
      * {@code if function} are never applied: they would act.
      */
     private static final Set<String> SOURCE_ONLY = Set.of("as", "at", "positioned", "rotated", "facing", "on",
@@ -344,7 +352,10 @@ public final class CommandWalk {
         return null;
     }
 
-    /** At most this many forks of an {@code execute summon} get a stand-in of their own: more places than one command's claims are asked about. */
+    /**
+     * This many forks of an {@code execute summon}, the first and the last, get a stand-in of their own: the reader looks at
+     * no more places (claims are asked about the first, a fall about the last). The others share one. Measured, 1.21.1: 4 µs a pig.
+     */
     private static final int STAND_INS = 256;
 
     /**
@@ -356,7 +367,7 @@ public final class CommandWalk {
         List<CommandSourceStack> out = new ArrayList<>(sources.size());
         Entity mob = null;
         for (CommandSourceStack src : sources) {
-            if (out.size() < STAND_INS) {
+            if (out.size() < STAND_INS || out.size() >= sources.size() - STAND_INS) {
                 //? if >=26.1 {
                 /*mob = type.create(src.getLevel(), net.minecraft.world.entity.EntitySpawnReason.COMMAND);
                 *///?} else {

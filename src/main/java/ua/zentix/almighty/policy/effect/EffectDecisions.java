@@ -90,7 +90,7 @@ public final class EffectDecisions {
 
     /**
      * Why {@code sender} (an agent speaking for its requester, or unasked at its floor) could not run {@code command}
-     * itself, or null (E2.15: a run button is never more than its sender may do). The same layers its own call would
+     * itself, or null (a run button is never more than its sender may do). The same layers its own call would
      * meet, without asking anyone: the forgery guard, then the decision by effect (content limits, kinds, the command
      * level, mod commands only at the player's own level, what undo cannot restore); the sender's rights as they are now. Server thread.
      */
@@ -146,7 +146,7 @@ public final class EffectDecisions {
     }
 
     /**
-     * The allowance {@code s} has in {@code profile} for what {@code list} does (E2.2: from the rights table; the kinds
+     * The allowance {@code s} has in {@code profile} for what {@code list} does (from the rights table; the kinds
      * nothing in the call has are not asked), with the level its commands need.
      */
     public Decide.Allowance allowance(Profiles.Profile profile, RightsTable.Subject s, List<Effect> list, int needed) {
@@ -163,7 +163,7 @@ public final class EffectDecisions {
                         List<Effect> effects, long explosions, double size) {}
 
     /**
-     * E1.2: a rule's (filled) command decided by effect as its creator below the owner, at add time and at each fire: the
+     * A rule's (filled) command decided by effect as its creator below the owner, at add time and at each fire: the
      * creator's own source (the agent at its floor unasked), the allowance by kind in the world's profile (with the
      * owner's kind grants), the role's level under the ceiling, content limits; what undo cannot restore and the owner's {@code
      * confirm_first} kinds are refused (nobody is there to ask when a rule fires). A refusal for rights (allowance,
@@ -180,14 +180,14 @@ public final class EffectDecisions {
         String forged = forged(lines);
         if (forged != null) throw new RpcException(403, "policy", forged);
         var read = new ArrayList<>(gm.effects().read(lines, c.player()));
-        // G126: a rule's change never records players, so what it does to another player undo cannot bring back.
+        // A rule's change never records players, so what it does to another player undo cannot bring back.
         read.replaceAll(e -> e.target() == EffectTable.Target.OTHERS && e.kind() != null
                 && e.kind().startsWith("others.") && !e.kind().equals("others.observe") ? e.withUndoable("none") : e);
-        // WP8: what it does to people who granted it to the rule's mind or scope is decided as their own act (after G126:
+        // What it does to people who granted it to the rule's mind or scope is decided as their own act (after the line above:
         // a consented act on someone keeps undoable none, since the rule's change does not record them).
         var list = new ArrayList<>(consented(acting(c.mind(), c.scope()), read, role, c.player(), gm.policies().current().ceiling(c.agent()),
                 c.agent(), c.mind()));
-        // A rule's fill runs in one go each fire, as a command call's: the same volume bound, from the parse (E2.10).
+        // A rule's fill runs in one go each fire, as a command call's: the same volume bound, from the parse.
         CommandVolume.check(CommandVolume.of(list));
         // The owner's [safety] confirm_first: nobody is there to confirm when a rule fires.
         String listed = Effects.listed(gm.gate().asks().confirmFirst(), list);
@@ -223,7 +223,7 @@ public final class EffectDecisions {
     }
 
     /**
-     * E1.2: a new rule's command templates decided by effect as its creator at add time, where the creator stands (or at
+     * A new rule's command templates decided by effect as its creator at add time, where the creator stands (or at
      * the world spawn): a template without {@code {fields}} is the command that will run, so a kind the creator lacks is
      * refused now; one with fields is decided at each fire, once filled. Only below the owner. Server thread.
      */
@@ -264,12 +264,12 @@ public final class EffectDecisions {
                            Decide.Decision decision, long explosions, double size,
                            String requesterName) {}
 
-    /** Kinds that act only on a person's own request, never on the agent's initiative (hard-limits proposal). */
+    /** Kinds that act only on a person's own request, never on the agent's initiative. */
     public static final Set<String> OWNERS_LINE = Set.of("world.rules", "server.admin", "code");
 
     /**
      * The owner's kinds (game rules, server administration, code) act on a person's line, never on the agent's own
-     * initiative (hard-limits proposal; the same rule {@code ConfigFiles.owner} keeps for the owner's files): an agent
+     * initiative (the same rule {@code ConfigFiles.owner} keeps for the owner's files): an agent
      * unasked at an owner floor the preset gave it is refused them, since what it read could be anyone's words. A
      * request ({@code for} a person's ticket, a rule its creator asked for), the console, and an agent whose floor the
      * owner set to owner in the policy (their own word that the app speaks for them) keep them.
@@ -334,18 +334,18 @@ public final class EffectDecisions {
     }
 
     /**
-     * Feedback F5 (design 3.1): {@code commands} decided by effect on the server thread, in the task that then runs
+     * {@code commands} decided by effect on the server thread, in the task that then runs
      * them (selectors are resolved once; nothing changes between the check and the run). Content limits, the allowance
      * by kind in the world's profile, the command level (the role's {@code max_level}, never below the player's own op
      * level, under the ceiling; an unclassified mod command only at the player's own level), then what undo cannot
-     * restore on others or the world asks an owner first (principle 5, E3.9); everything else runs at once as the requester's own source, or the agent at its floor unasked.
+     * restore on others or the world asks an owner first (principle 5); everything else runs at once as the requester's own source, or the agent at its floor unasked.
      * Refused: 403 {@code policy} with the deciding layer and the missing kinds.
      */
     public ByEffect decide(Caller caller, Gate.Rights r, String method, JsonObject params,
                            List<String> commands, boolean mayAsk) throws RpcException {
         Role role = r.effective();
         UUID requester = r.ticket() == null ? null : r.ticket().player();
-        // F10: the one call an owner or admin allowed ([Allow] on an ask) is decided with the decider's role and level,
+        // The one call an owner or admin allowed ([Allow] on an ask) is decided with the decider's role and level,
         // but it is the asker's request: their effects, their own source.
         Confirmations.Pending approved = Confirmations.running();
         int deciderOp = -1;
@@ -366,10 +366,10 @@ public final class EffectDecisions {
         var lines = gm.effects().parse(source, commands);
         if (role != Role.OWNER && forged(lines) instanceof String forged) throw new RpcException(403, "policy", forged);
         var read = gm.effects().read(lines, requester);
-        // WP8: what it does to people who granted it to this caller is decided as their own act (their self kind).
+        // What it does to people who granted it to this caller is decided as their own act (their self kind).
         var list = consented(acting(caller.mind(), gm.scopes().here()), read, role, requester, r.ceiling(), r.agent(), r.mind());
         ownersLine(asked(r), r.agent(), role, list);
-        // E2.10: one call's fill/clone volume from the parse, every fork counted (the owner's too: the bound is the tick's).
+        // One call's fill/clone volume from the parse, every fork counted (the owner's too: the bound is the tick's).
         CommandVolume.check(CommandVolume.of(list));
         int op = deciderOp >= 0 ? deciderOp : requester == null ? 0 : op(requester);
         var profile = gm.profile();
@@ -403,7 +403,7 @@ public final class EffectDecisions {
         long explosions = 0, live = 0;
         double size = 0;
         if (role != Role.OWNER) {
-            // Every command runs at the decided level (E0.6): one it does not reach refused the call above.
+            // Every command runs at the decided level: one it does not reach refused the call above.
             for (var e : list) {
                 takes = takes.plus(e.amounts());
                 explosions += e.explosions();
@@ -422,7 +422,7 @@ public final class EffectDecisions {
     private RpcException refusal(Caller caller, Gate.Rights r, String method, JsonObject params, Decide.Decision d, List<Effect> list,
                                  Profiles.Profile profile, int levelNeeded, boolean asks) throws RpcException {
         boolean allowance = d.layer().equals(Decide.ALLOWANCE), level = d.layer().equals(Decide.LEVEL);
-        // [safety] ask_admin (E1.6): a listed kind beyond the requester's rights or level waits for an admin, who
+        // [safety] ask_admin: a listed kind beyond the requester's rights or level waits for an admin, who
         // decides with their own rights for that one call.
         if (asks && r.ticket() != null && Confirmations.running() == null && (allowance || level)
                 && Effects.listed(gm.gate().asks().askAdmin(), list) != null) {
@@ -431,7 +431,7 @@ public final class EffectDecisions {
         RpcException e = kindRefusal(d, r, "Not allowed");
         if (!d.missing().isEmpty()) {
             grantors(e, list, d.missing(), caller.mind());
-            // F10: the owner's one line for these kinds; [Members, tonight/always] give them to the asker's role
+            // The owner's one line for these kinds; [Members, tonight/always] give them to the asker's role
             // only where a role up to a builder holds every one of them here, and never the kinds no click gives.
             // The bound is the world's profile (Roles.grantEffects), not live grants: a grant left from an
             // earlier profile never makes a kind grantable again (review of #602).
@@ -450,7 +450,7 @@ public final class EffectDecisions {
     }
 
     /**
-     * The scope paths a caller acts in, for grants (WP8): the scope its call runs in ({@code here}), and for a mind its own
+     * The scope paths a caller acts in, for grants: the scope its call runs in ({@code here}), and for a mind its own
      * tree and the scope it was opened in (a game's mind acts for that game).
      */
     private List<String> acting(String mind, String here) {
@@ -458,7 +458,7 @@ public final class EffectDecisions {
     }
 
     /**
-     * WP8 (consent as rights, X4): each effect that acts on other players, every one of whom granted its self kind to
+     * Consent as rights: each effect that acts on other players, every one of whom granted its self kind to
      * this caller ({@code policy/Grants}: a live grant whose grantee the caller acts in, to the mind it was written for,
      * the person standing in its zone) and may do that kind to themselves (their own allowance, under this agent's
      * ceiling), is decided as that self kind on the caller's own allowance ({@code role} for {@code requester}): what
@@ -468,10 +468,7 @@ public final class EffectDecisions {
      * entry's plain {@code others} kind: one the reader raised for what undo cannot bring back (a deadly move, a burial,
      * a harmful effect, a shrinking border) keeps its kind. Server thread.
      */
-    List<Effect> consented(List<String> acting,
-                                                                       List<Effect> list,
-                                                                       Role role, UUID requester,
-                                                                       Role ceiling, String agent, String mind) {
+    List<Effect> consented(List<String> acting, List<Effect> list, Role role, UUID requester, Role ceiling, String agent, String mind) {
         var grants = gm.grants();
         if (grants == null || agent == null || acting.isEmpty() || role == Role.OWNER) return list;
         boolean others = false;
@@ -531,7 +528,7 @@ public final class EffectDecisions {
     }
 
     /**
-     * WP8: a refusal of an act on other players who could allow it themselves (its self kind is one a person grants)
+     * A refusal of an act on other players who could allow it themselves (its self kind is one a person grants)
      * names them: {@code grant_from} and the plain line say a grant of theirs to this mind would allow it.
      */
     private void grantors(RpcException e, List<Effect> list, Set<String> missing, String mind) {
@@ -567,10 +564,10 @@ public final class EffectDecisions {
     }
 
     /**
-     * G66: a build below the owner decided by kind as a command's block writes are (one mechanism, the allowance by
+     * A build below the owner decided by kind as a command's block writes are (one mechanism, the allowance by
      * kind and its zones): {@code blocks} over the plan's box in the world's profile, the owner's kind grants, agent
-     * rows and a permission plugin's {@code almighty.kind.blocks}; a plan placing an explosive block (G65,
-     * {@code #almighty:explosive}) also {@code world.explosive}, charged to the owner's {@code explosives} limit by the
+     * rows and a permission plugin's {@code almighty.kind.blocks}; a plan placing an explosive block
+     * ({@code #almighty:explosive}) also {@code world.explosive}, charged to the owner's {@code explosives} limit by the
      * caller. Refused: 403 {@code policy} with the layer, the missing kinds and who could allow it. Server thread.
      */
     public void decideBuild(Gate.Rights r, JsonObject params, ServerLevel level, Effect effect) throws RpcException {
@@ -594,7 +591,7 @@ public final class EffectDecisions {
     }
 
     /**
-     * G91: kinds something defines (a GM datapack's classified kinds), decided with these rights as a command call's are:
+     * Kinds something defines (a GM datapack's classified kinds), decided with these rights as a command call's are:
      * content kinds unless a row lifts them, effect kinds by the allowance in the world's profile (the owner's grants,
      * agent rows, a permission plugin). The owner passes. Server thread.
      */
@@ -607,7 +604,7 @@ public final class EffectDecisions {
                 throw ContentLimits.refusal(k, verb + ": it holds " + k + ", which no right of " + role.id() + " here lifts");
             }
         }
-        // G121: what undo cannot restore (or explodes without bound) is the owner's first, as a command's would be.
+        // What undo cannot restore (or explodes without bound) is the owner's first, as a command's would be.
         if (kinds.contains(Effect.UNRESTORABLE)) {
             String named = kinds.stream().filter(k -> k.startsWith("others.") || k.startsWith("world.")).findFirst().orElse("world.rules");
             String why = gm.gate().unrestorableRefusal(r.agent(), r.ticket() == null ? null : r.ticket().player(), named);
@@ -627,7 +624,7 @@ public final class EffectDecisions {
         if (d.outcome() == Decide.Outcome.REFUSE) throw kindRefusal(d, r, verb);
     }
 
-    /** A refusal by kind: the layer, the missing kinds in plain words and who could allow them (F10, G18). */
+    /** A refusal by kind: the layer, the missing kinds in plain words and who could allow them. */
     private RpcException kindRefusal(Decide.Decision d, Gate.Rights r, String verb) {
         RpcException e = new RpcException(403, "policy", verb + ": " + d.reason()).detail("layer", d.layer());
         if (d.missing().isEmpty()) return e;
@@ -750,8 +747,7 @@ public final class EffectDecisions {
      * as written, never as whom they match now. Past {@link #MAX_READ} lines, or where the server does not answer in time
      * or the requester cannot be read, the rest is left out and the question says so.
      */
-    public List<Effect> effects(Caller caller, String method, JsonObject params,
-                                          List<Effect> known) {
+    public List<Effect> effects(Caller caller, String method, JsonObject params, List<Effect> known) {
         if (!method.equals("command") && !method.equals("function")) return known;
         List<String> lines = Confirmations.commands(method, params).stream()
                 .filter(l -> FunctionLines.command(l) != null).toList();
@@ -781,7 +777,7 @@ public final class EffectDecisions {
         }
     }
 
-    /** Put a question to whoever decides it; one waiting for a player's answer chimes so it is not lost in busy chat (P25). */
+    /** Put a question to whoever decides it; one waiting for a player's answer chimes so it is not lost in busy chat. */
     public void prompt(Confirmations.Pending p) {
         gm.decisions().prompt(p);
         if (p.kind == Confirmations.Kind.REQUESTER) server.execute(() -> {
@@ -791,7 +787,7 @@ public final class EffectDecisions {
     }
 
     /**
-     * The owner's {@code [safety] confirm_first} (ADR-4, E1.5): a request whose effects include a listed kind (or, as
+     * The owner's {@code [safety] confirm_first}: a request whose effects include a listed kind (or, as
      * written before kinds, a listed command name) waits for its requester's yes to the exact call; owners and unasked
      * calls are not asked, and the confirmed call itself runs. Server thread, in the task that then runs it.
      */
@@ -822,7 +818,7 @@ public final class EffectDecisions {
     }
 
     /**
-     * Principle 5 (E3.9, ADR-2): what undo cannot restore on others or the world is the owner's to decide. One question
+     * Principle 5: what undo cannot restore on others or the world is the owner's to decide. One question
      * to the first owner online, whose yes runs this very call; with no owner online, a refusal that names them and says
      * they are not online now, the ask kept in their inbox and the player told ({@link OwnerAsks#ownerDecidesOffline}).
      */

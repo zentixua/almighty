@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The forgery guard on parsed text components (plan 4.8, E2.10: "parse, do not pattern-match"). A command's text
+ * The forgery guard on parsed text components ("parse, do not pattern-match"). A command's text
  * reaches here only after vanilla parsed it (a {@code Component} argument, an item's components, NBT whose strings
  * hold component JSON), re-encoded by {@code ComponentSerialization} into its canonical form, so escapes, quoting,
  * SNBT and splits are already undone by the game's own reader. What is read, below the owner:
@@ -30,7 +30,7 @@ import java.util.Set;
  * </ul>
  * Shown text is every {@code text}, {@code translate}, {@code fallback} and their arguments, in order, hover text
  * included; a string value that is itself component JSON (a sign's lines, a name stored as text) is read the same
- * way. Pure over JSON: unit-tested ({@code ComponentCheckTest}); {@code ContentLimits.check} feeds it.
+ * way. Pure over JSON: unit-tested ({@code ComponentCheckTest}); {@link CommandContent} feeds it.
  */
 public final class ComponentCheck {
     /** Click actions that never act as whoever clicks. */
@@ -68,7 +68,7 @@ public final class ComponentCheck {
         if (e.isJsonPrimitive()) {
             if (!e.getAsJsonPrimitive().isString()) return;
             // Component JSON stored as a string (1.21.1 names and sign lines, book pages): read as a component too, with
-            // the same lenient reader the game uses (comments and a ")]}'" prefix before the JSON; review of E2.10).
+            // the same lenient reader the game uses (comments and a ")]}'" prefix before the JSON).
             String s = e.getAsString().strip();
             if (!s.isEmpty()) {
                 JsonElement inner = null;

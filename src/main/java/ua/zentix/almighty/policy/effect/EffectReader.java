@@ -60,7 +60,7 @@ import java.util.UUID;
 import java.util.function.Predicate;
 
 /**
- * Reads one command's {@link Effect} from vanilla's parse (feedback F4, design 2.3), on the server thread, with the
+ * Reads one command's {@link Effect} from vanilla's parse, on the server thread, with the
  * source the command will run with: the literal path of the command that runs (aliases resolved), every entity
  * selector and game-profile argument resolved per {@code execute} fork ({@link CommandWalk}) and sorted by whose each
  * entity is ({@link Whose}); the kind from the {@link EffectTable}; and what the table cannot know from a path, read from
@@ -70,18 +70,18 @@ import java.util.function.Predicate;
  * reader per command.
  */
 public final class EffectReader implements CommandWalk.Visitor {
-    /** Harmful effects that are harm on another player whatever their length (design 2.2: not a prank; instant damage). */
+    /** Harmful effects that are harm on another player whatever their length (not a prank; instant damage). */
     public static final TagKey<MobEffect> HARM = TagKey.create(Registries.MOB_EFFECT, ResourceLocation.fromNamespaceAndPath(Almighty.ID, "harm"));
     /** Harmful effects that are harm on another player above level I (wither, poison). */
     public static final TagKey<MobEffect> HARM_ABOVE_ONE = TagKey.create(Registries.MOB_EFFECT,
             ResourceLocation.fromNamespaceAndPath(Almighty.ID, "harm_above_one"));
-    /** Effects that lift their target, harm when long and strong enough for a deadly fall (G94; levitation). */
+    /** Effects that lift their target, harm when long and strong enough for a deadly fall (levitation). */
     public static final TagKey<MobEffect> LIFTS = TagKey.create(Registries.MOB_EFFECT, ResourceLocation.fromNamespaceAndPath(Almighty.ID, "lifts"));
     /** Living entity types that are no mob: never counted toward the live-mob limits (armor stands). */
     public static final TagKey<EntityType<?>> NOT_A_MOB = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath(Almighty.ID, "not_a_mob"));
-    /** A harmful effect on another player lasting longer than this is harm, not a prank (design 2.2). */
+    /** A harmful effect on another player lasting longer than this is harm, not a prank. */
     static final int PRANK_SECONDS = 30;
-    /** Blocks of levitation lift (level × seconds) that make a deadly fall (G94). */
+    /** Blocks of levitation lift (level × seconds) that make a deadly fall. */
     static final int LETHAL_LIFT = 20;
     /** At most this many entity targets' places per command (the rest are judged by those). */
     static final int MAX_TARGET_PLACES = 256;
@@ -120,7 +120,7 @@ public final class EffectReader implements CommandWalk.Visitor {
     private final List<String> segments = new ArrayList<>();
     /** Kinds beside its own: what an execute summons or writes on the way, an explosion. */
     private final Set<String> also = new LinkedHashSet<>();
-    /** What its execute's stores and conditions do, each as the command that does the same (G102, G106, G107, G122). */
+    /** What its execute's stores and conditions do, each as the command that does the same. */
     private final List<Stored> stored = new ArrayList<>();
     private boolean targeted, strings, mayHitPlayers;
     /**
@@ -134,14 +134,14 @@ public final class EffectReader implements CommandWalk.Visitor {
      * @s Bob). Undo cannot restore a visit either, but it lands on the requester, not on Bob.
      */
     private boolean othersChanged;
-    /** A slot outside a player's own inventory (the ender chest), which the journal does not record (E3.8), and a player it is of. */
+    /** A slot outside a player's own inventory (the ender chest), which the journal does not record, and a player it is of. */
     private boolean oddSlot, playerTarget;
-    /** G74: where it puts its target kills whoever comes there. */
+    /** Where it puts its target kills whoever comes there. */
     private boolean deadlyPlace;
     private long explosives, live;
     /** How often the last summoned type is summoned while it is a mob with AI, until its data says otherwise. */
     private long summoned;
-    /** G65: a summoned explosive is counted by its type; its NBT then only names the size (review of #476). */
+    /** A summoned explosive is counted by its type; its NBT then only names the size (review of #476). */
     private boolean explosiveSummon;
     private double nbtSize;
     private boolean tnt;
@@ -258,7 +258,7 @@ public final class EffectReader implements CommandWalk.Visitor {
     }
 
     private void writes(BlockState state, String written, CommandWalk.Step at) {
-        // G65: an explosive block (TNT) a setblock or fill places is an explosion waiting for a spark.
+        // An explosive block (TNT) a setblock or fill places is an explosion waiting for a spark.
         if (state.is(Hazards.EXPLOSIVE_BLOCK)) {
             explode(times(at));
             tnt = true;
@@ -279,7 +279,7 @@ public final class EffectReader implements CommandWalk.Visitor {
     }
 
     private void entityData(CompoundTag tag, CommandWalk.Step at) {
-        // G65: an entity's NBT that explodes (explosive passengers, an ignited creeper, a radius or power).
+        // An entity's NBT that explodes (explosive passengers, an ignited creeper, a radius or power).
         double blast = Hazards.explosiveNbt(server, tag, 0);
         if (blast >= 0) {
             explode(explosiveSummon ? 0 : times(at));
@@ -302,7 +302,7 @@ public final class EffectReader implements CommandWalk.Visitor {
     private void execute(String name, Object v, StringRange range, CommandWalk.Step at) {
         String sub = at.last(), before = at.beforeLast();
         List<String> literals = at.literals();
-        // G102, G106: execute store result|success <entity|score|storage|bossbar> <its target>: a write there whatever runs
+        // Execute store result|success <entity|score|storage|bossbar> <its target>: a write there whatever runs
         // after run, read as the command that writes it (data modify entity on that entity, with its owner, place and
         // claim; scoreboard players set; data modify storage; bossbar set). Only the store's own first argument.
         String into = storeInto(name, literals);
@@ -314,7 +314,7 @@ public final class EffectReader implements CommandWalk.Visitor {
             }, Set.of(Target.NONE));
             for (Whose w : holders(v, at)) if (w.others()) others.put(w.id(), w.name());
         }
-        // G107: execute if|unless function <f> runs that function as its condition: read as the function command it is
+        // Execute if|unless function <f> runs that function as its condition: read as the function command it is
         // (mods: never above the player's own level).
         if ("function".equals(sub) && ("if".equals(before) || "unless".equals(before))) stores(List.of("function"), Set.of(Target.NONE));
         if (!(v instanceof EntitySelector s)) return;
@@ -338,7 +338,7 @@ public final class EffectReader implements CommandWalk.Visitor {
             }
             stores(List.of("data", "modify", "entity"), written);
         } else if ("entity".equals(sub) && (literals.contains("if") || literals.contains("unless"))) {
-            // G122: an execute condition on an entity (if|unless entity, items entity, data entity) reads it as data get
+            // An execute condition on an entity (if|unless entity, items entity, data entity) reads it as data get
             // entity does: another player's whereabouts or things are others.observe.
             Set<Target> read = EnumSet.noneOf(Target.class);
             for (CommandSourceStack src : at.sources()) for (Entity e : matches(s, src)) read.add(names(whose(e)));
@@ -359,14 +359,14 @@ public final class EffectReader implements CommandWalk.Visitor {
         for (CommandSourceStack src : at.sources()) {
             if (away && self(s, src)) {
                 seen.add(Target.SELF);
-                // As a destination (tp Bob @s) they are where they left (G105 below).
+                // As a destination (tp Bob @s) they are where they left (below).
                 if (lands && Hazards.deadly(src.getLevel(), BlockPos.containing(src.getPosition()), true)) deadlyPlace = true;
             }
             for (Entity e : matches(s, src)) {
                 Whose w = whose(e);
                 words.add(e, w);
                 meets(w);
-                // G105: an entity as the destination (tp Bob <a strider in lava>, ride Bob mount <it>) is where the target
+                // An entity as the destination (tp Bob <a strider in lava>, ride Bob mount <it>) is where the target
                 // lands (and still whom the move is about).
                 if (lands && Hazards.deadly((ServerLevel) e.level(), e.blockPosition(), false)) deadlyPlace = true;
                 if (changes && w.others()) othersChanged = true;
@@ -379,7 +379,7 @@ public final class EffectReader implements CommandWalk.Visitor {
         args.put(name, new Effect.Arg(range.get(text), false, words.who()));
     }
 
-    /** G95: where it acts on an entity is a place of the command (claims, zones). */
+    /** Where it acts on an entity is a place of the command (claims, zones). */
     private void stands(Entity e) {
         if (targetPlaces.size() >= MAX_TARGET_PLACES) return;
         BlockPos p = e.blockPosition();
@@ -398,7 +398,7 @@ public final class EffectReader implements CommandWalk.Visitor {
         boolean byName = !(r instanceof GameProfileArgument.SelectorResult);
         if (byName) {
             String given = range.get(text).strip();
-            // Vanilla's name cache matches any case: with case twins online, each one the name may mean counts (G133).
+            // Vanilla's name cache matches any case: with case twins online, each one the name may mean counts.
             for (ServerPlayer online : server.getPlayerList().getPlayers()) {
                 if (Mc.name(online.getGameProfile()).equalsIgnoreCase(given)) named.add(whose(online));
             }
@@ -429,10 +429,10 @@ public final class EffectReader implements CommandWalk.Visitor {
         places.add(new int[]{p.getX(), p.getY(), p.getZ()});
         args.put(name, Effect.Arg.place(p.getX(), p.getY(), p.getZ()));
         // A teleport's destination only (vanilla names it location; a rotation is no place), for every fork: the target ends
-        // up at the last one's (G105). At most MAX_TARGET_PLACES forks are looked at (the last always): a bound on reads.
+        // up at the last one's. At most MAX_TARGET_PLACES forks are looked at (the last always): a bound on reads.
         if (!name.equals("location")) return;
         for (CommandSourceStack src : forks.subList(Math.max(0, forks.size() - MAX_TARGET_PLACES), forks.size())) {
-            // G116: an absolute place may be unknown; a relative one (~, ^) starts where an online entity stands, whose
+            // An absolute place may be unknown; a relative one (~, ^) starts where an online entity stands, whose
             // chunk is loaded, or where its player left (#693): unknown too.
             boolean unknownIsDeadly = !c.isXRelative() && !c.isYRelative() && !c.isZRelative() || away && src.getEntity() == null;
             if (deadlyPlace) return;
@@ -453,7 +453,7 @@ public final class EffectReader implements CommandWalk.Visitor {
         EffectTable.Match match = table.lookup(path);
         // A classified command's strings are messages and names the parse already resolved, not hidden targets.
         boolean unknownTargets = match == null && strings;
-        // E2.10: the box its entry names (fill, clone, fillbiome, setblock; a mod's by its own table), read from this
+        // The box its entry names (fill, clone, fillbiome, setblock; a mod's by its own table), read from this
         // parse over every fork (whatever the level).
         ContentLimits.Amounts amounts = held.value().withVolume(w.volume(match == null ? null : match.entry().box()));
         // A fill of TNT is as many explosives as blocks it writes (as a build of it is), not one per fork.
@@ -475,12 +475,12 @@ public final class EffectReader implements CommandWalk.Visitor {
             if (match != null && path.get(0).equals("worldborder") && path.size() > 1) border(w, path.get(1), level);
             burial(w, path, level);
         }
-        // G77: lowering another player's experience takes from them (set to any value, or add a negative amount).
+        // Lowering another player's experience takes from them (set to any value, or add a negative amount).
         if (match != null && target == Target.OTHERS && kind.equals("others.give") && path.size() > 1 && path.get(0).equals("experience")
                 && (path.get(1).equals("set") || path.get(1).equals("add") && value(w, "amount") instanceof Integer n && n < 0)) {
             kind = "others.take";
         }
-        // G101: an argument past its table cap (summed over the forks) is a content limit below the owner.
+        // An argument past its table cap (summed over the forks) is a content limit below the owner.
         if (match != null && refusal == null) refusal = overCap(w, match);
         EffectTable.Undoable undo = undone(match, path);
         also.remove(kind);
@@ -503,7 +503,7 @@ public final class EffectReader implements CommandWalk.Visitor {
 
     /**
      * Who runs it. Without a target argument it acts on them (kill, clear, gamemode creative): each fork's entity. Returns
-     * the other players an execute made run it (G109: execute as Bob run say|msg|trigger …), speaking or acting as them.
+     * the other players an execute made run it (execute as Bob run say|msg|trigger …), speaking or acting as them.
      */
     private Map<UUID, String> runners(CommandWalk.Walked w) {
         Map<UUID, String> made = new LinkedHashMap<>();
@@ -553,13 +553,13 @@ public final class EffectReader implements CommandWalk.Visitor {
                 // Strong ones (level III and up: levitation 255 kills) are harm whatever their length.
                 boolean harm = infinite || seconds > PRANK_SECONDS || amplifier >= 2 || mob.is(HARM)
                         || mob.is(HARM_ABOVE_ONE) && amplifier >= 1
-                        // G94: levitation long enough to lift someone to a deadly fall (about a block a second per level).
+                        // Levitation long enough to lift someone to a deadly fall (about a block a second per level).
                         || mob.is(LIFTS) && (amplifier + 1) * seconds >= LETHAL_LIFT;
                 kind = harm ? HARMS : "others.prank";
                 if (harm) break;
             }
         }
-        // G74: moving another player below the world's floor kills them and loses what they carry: harm undo cannot bring
+        // Moving another player below the world's floor kills them and loses what they carry: harm undo cannot bring
         // back, whatever the table says of a move.
         if (deadlyPlace && (match.prefix().startsWith("teleport") || match.prefix().startsWith("spreadplayers") || match.prefix().startsWith("ride"))) {
             kind = HARMS;
@@ -575,7 +575,7 @@ public final class EffectReader implements CommandWalk.Visitor {
     }
 
     /**
-     * G110: a world border set, grown less or moved so another player stands outside it kills them by degrees, harm undo
+     * A world border set, grown less or moved so another player stands outside it kills them by degrees, harm undo
      * cannot bring back. Only the border command shrinks the world around players, so it is read here.
      */
     private void border(CommandWalk.Walked w, String verb, ServerLevel level) {
@@ -597,8 +597,8 @@ public final class EffectReader implements CommandWalk.Visitor {
     }
 
     /**
-     * G114, G117: a write that puts lava, fire or a solid block where another player's feet or head are (execute at Bob run
-     * fill ~-1 ~ ~-1 ~1 ~1 ~1 lava, a clone of stone over him) kills them as surely as moving them there (G74): harm undo
+     * A write that puts lava, fire or a solid block where another player's feet or head are (execute at Bob run
+     * fill ~-1 ~ ~-1 ~1 ~1 ~1 lava, a clone of stone over him) kills them as surely as moving them there: harm undo
      * cannot bring back. What lands at a position: setblock and fill by their mode, clone what its source holds there.
      */
     private void burial(CommandWalk.Walked w, List<String> path, ServerLevel level) {
@@ -677,7 +677,7 @@ public final class EffectReader implements CommandWalk.Visitor {
     }
 
     /**
-     * G121: whether a selector may match a player, whoever is online: any but one limited to a non-player entity type
+     * Whether a selector may match a player, whoever is online: any but one limited to a non-player entity type
      * ({@code @e[type=item]}); {@code @s} may (a pack's function runs as whoever calls it). Read from the parsed
      * selector (its type test has no getter: {@code mixin/EntitySelectorAccess}).
      */
@@ -732,7 +732,7 @@ public final class EffectReader implements CommandWalk.Visitor {
     private record Stored(EffectTable.Match match, Target target) {}
 
     /**
-     * G102, G106: what an {@code execute store result|success} writes into, when {@code name} is that store's own first
+     * What an {@code execute store result|success} writes into, when {@code name} is that store's own first
      * argument ({@code target} for entity and storage, {@code targets} for score, {@code id} for bossbar), else null.
      */
     static String storeInto(String name, List<String> literals) {
@@ -749,7 +749,7 @@ public final class EffectReader implements CommandWalk.Visitor {
     }
 
     /**
-     * What an undo of this command brings back (E3.8): the table's value; when the reader raised the kind (a harmful
+     * What an undo of this command brings back: the table's value; when the reader raised the kind (a harmful
      * effect, a summoned explosive) no more than the raised kind's default; and journal becomes partial when the command
      * reaches what the journal does not record ({@code unrecorded}).
      */
@@ -771,7 +771,7 @@ public final class EffectReader implements CommandWalk.Visitor {
     /**
      * Whom one selector matched, in words ({@link Effect.Who}): the requester's own; another player (or what is theirs)
      * by name only when the command named them ({@code byName}: a player name or UUID, not a selector), else counted,
-     * so a question or receipt never tells a requester who stands where (others.observe, G122); other entities counted.
+     * so a question or receipt never tells a requester who stands where (others.observe); other entities counted.
      */
     private static final class Words {
         private final boolean byName;

@@ -32,7 +32,7 @@ import java.util.function.Predicate;
  */
 public final class Hazards {
     public static final TagKey<EntityType<?>> EXPLOSIVE = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath(Almighty.ID, "explosive"));
-    /** Blocks that are an explosion waiting for a spark (G65: TNT a command, a build or a bot places). */
+    /** Blocks that are an explosion waiting for a spark (TNT a command, a build or a bot places). */
     public static final TagKey<Block> EXPLOSIVE_BLOCK = TagKey.create(Registries.BLOCK,
             ResourceLocation.fromNamespaceAndPath(Almighty.ID, "explosive"));
     /** A creeper's own radius when NBT ignites it without naming one. */
@@ -40,14 +40,14 @@ public final class Hazards {
 
     private Hazards() {}
 
-    /** G114: a block that kills whoever stands in it: lava, fire, or one that suffocates. */
+    /** A block that kills whoever stands in it: lava, fire, or one that suffocates. */
     public static boolean kills(BlockState s, ServerLevel level, BlockPos at) {
         return s.getFluidState().is(FluidTags.LAVA) || s.getBlock() instanceof BaseFireBlock
                 || s.isSuffocating(level, at);
     }
 
     /**
-     * G114, G117: the players other than the requester (bots aside) whose feet or head lie in the box {@code lo..hi}
+     * The players other than the requester (bots aside) whose feet or head lie in the box {@code lo..hi}
      * at a position {@code kills} says the write fills with what kills them: setblock, fill, clone and build share it.
      */
     public static Map<UUID, String> buried(ServerLevel level, UUID requester, Predicate<String> isBot,
@@ -126,20 +126,18 @@ public final class Hazards {
         return found;
     }
 
-    /** Blocks of levitation lift (level × seconds) that make a deadly fall (G94). */
-    static final int LETHAL_LIFT = 20;
-    /** A fall from this high is deadly without armour (G94). */
+    /** A fall from this high is deadly without armour. */
     static final int LETHAL_FALL = 20;
 
     /**
-     * G74, G94: whether being put at {@code p} kills: below the world's floor; inside lava, fire or a solid block (feet or
+     * Whether being put at {@code p} kills: below the world's floor; inside lava, fire or a solid block (feet or
      * head); or with no block to stand on within {@link #LETHAL_FALL} below. Read only through loaded chunks
-     * ({@code getChunkNow}); a place in an unloaded chunk is not known safe and counts as deadly (G116).
+     * ({@code getChunkNow}); a place in an unloaded chunk is not known safe and counts as deadly.
      */
     static boolean deadly(ServerLevel level, BlockPos p, boolean unknownIsDeadly) {
         if (p.getY() < Mc.minBuildHeight(level)) return true;
         var chunk = level.getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4);
-        // G116: an unloaded place is not known safe (no read loads a chunk): a move of someone else there waits for area.prepare.
+        // An unloaded place is not known safe (no read loads a chunk): a move of someone else there waits for area.prepare.
         if (chunk == null) return unknownIsDeadly;
         for (BlockPos at : new BlockPos[] {p, p.above()}) {
             if (kills(chunk.getBlockState(at), level, at)) return true;
@@ -154,7 +152,7 @@ public final class Hazards {
     }
 
     /**
-     * G65: the largest explosion an entity's NBT sets up, -1 for none: {@code ExplosionRadius} (creepers) and
+     * The largest explosion an entity's NBT sets up, -1 for none: {@code ExplosionRadius} (creepers) and
      * {@code ExplosionPower} (fireballs) as named, an ignited creeper at its default radius, an explosive passenger
      * ({@code #almighty:explosive}) without a size of its own (0, as a summoned one), passengers' own NBT read the same
      * way (depth 16 at most).

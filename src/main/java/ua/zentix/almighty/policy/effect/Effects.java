@@ -34,9 +34,9 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * The effect reader on one server (feedback F4): the effect tables (re-read when {@code /reload} replaces the data),
+ * The effect reader on one server: the effect tables (re-read when {@code /reload} replaces the data),
  * the effects of a call's commands and the allowance a call runs with in a profile. Every world decides by effect on
- * one path (ADR-4). Server thread.
+ * one path. Server thread.
  */
 public final class Effects {
     private static final Logger LOG = LogUtils.getLogger();
@@ -140,8 +140,8 @@ public final class Effects {
     }
 
     /**
-     * The allowance from the rights table (E2.2, ADR-1): which of the {@code asked} kinds the subject holds (its rows, a
-     * permission plugin's values for its player, capped by the agent's ceiling; a content kind when a row lifts it, E2.6),
+     * The allowance from the rights table: which of the {@code asked} kinds the subject holds (its rows, a
+     * permission plugin's values for its player, capped by the agent's ceiling; a content kind when a row lifts it),
      * the role's {@code max_level} or the plugin's, and whether what undo cannot restore asks an owner first (principle 5's
      * ask row). A role the profile gives every kind ({@code *}, singleplayer's player) acts as the owner. {@code s}'s player
      * is null where nobody asked (the agent at its floor).
@@ -161,14 +161,14 @@ public final class Effects {
             var level = t.limits(s, Set.of("*"), null, now).get("level");
             max = level == null ? 0 : (int) level.n();
         }
-        // Principle 5's row (E3.9): whether what undo cannot restore asks an owner first for this subject.
+        // Principle 5's row: whether what undo cannot restore asks an owner first for this subject.
         boolean reset = t.asks(s, Effect.UNRESTORABLE, RightsTable.Ask.ON_ALLOW, null, now).contains("owner");
         return new Decide.Allowance(profile.name(), s.role().id(), owner, kinds, max, s.opLevel(), s.ceiling().commandLevel(), levelNeeded,
                 reset);
     }
 
     /**
-     * The owner's {@code [safety] confirm_first} or {@code ask_admin} entry a call's effects meet, or null (ADR-4, E1.5): an effect kind it
+     * The owner's {@code [safety] confirm_first} or {@code ask_admin} entry a call's effects meet, or null: an effect kind it
      * has (its kind or one beside it), or, as owners wrote it before kinds, the name of a command it runs (the literal
      * path's first word with aliases resolved, or any command of the line as typed, under {@code execute} too). {@code Policy} warns about such names.
      */

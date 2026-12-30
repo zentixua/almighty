@@ -14,7 +14,7 @@ import java.util.function.Predicate;
  * Whose an entity is to whoever asks: {@code SELF}, the requester's own (themself, a pet of theirs, a vehicle they ride);
  * {@code OTHERS}, another player's (another player, their pet or vehicle, or a named mob: someone cared for it); or {@code
  * ENTITIES}, nobody's (mobs, items, the GM's bots, and a named mob summoned for the requester, {@link
- * ua.zentix.almighty.audit.Journal#summonedFor}). A command's targets and a bot's attack or use (G33) are read alike.
+ * ua.zentix.almighty.audit.Journal#summonedFor}). A command's targets and a bot's attack or use are read alike.
  *
  * @param id   of others: the player's, or the named mob's; else null
  * @param name of others: the player's, or the named mob's; else null
@@ -43,7 +43,7 @@ public record Whose(EffectTable.Target target, UUID id, String name) {
         // Their own summon is a mob like an unnamed one, not SELF: claims and zones guard where it stands and goes.
         GmServer gm = e.level().getServer() == null ? null : GmServer.of(e.level().getServer());
         if (gm != null && gm.journal().summonedFor(e, requester)) return NOBODY;
-        // A named mob is someone's (design 2.3): its owner is unknown, so it counts as another player's.
+        // A named mob is someone's: its owner is unknown, so it counts as another player's.
         return new Whose(EffectTable.Target.OTHERS, e.getUUID(), e.getCustomName().getString());
     }
 

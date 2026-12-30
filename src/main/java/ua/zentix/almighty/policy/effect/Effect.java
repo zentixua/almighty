@@ -15,7 +15,7 @@ import java.util.SortedSet;
 import java.util.UUID;
 
 /**
- * What one command does, read from vanilla's parse by the server (feedback F4, design 2.1-2.3), never from the agent's
+ * What one command does, read from vanilla's parse by the server, never from the agent's
  * words: the literal {@code path} of the command that runs, its {@code kind} (the effect table's entry for that path
  * and whom it targets), the targets ({@code target}: none, entities, the requester's own, or other players' with their
  * names), where it acts, what it takes from the quotas, explosives, how many times an {@code execute} runs it, and the
@@ -23,16 +23,16 @@ import java.util.UUID;
  *
  * @param parsed   false when the command does not parse even at level 4: vanilla refuses it when it runs
  * @param matched  the table path that decided the kind; null for an unclassified (mod) command
- * @param undoable what an undo of its change can bring back (E3.8, the table's {@code journal|partial|none}); null when
+ * @param undoable what an undo of its change can bring back (the table's {@code journal|partial|none}); null when
  *                 not read from a table
  * @param mayHitPlayers whether a selector in it (its execute's too) may match players, whoever is online now, @s included
- *                 (G121: a pack's line runs later, for whoever is there and as whoever calls it)
- * @param targetPlaces where the non-player entities it acts on stand (G95: the claims they are in); never a place of
+ *                 (a pack's line runs later, for whoever is there and as whoever calls it)
+ * @param targetPlaces where the non-player entities it acts on stand (the claims they are in); never a place of
  *                 the command itself, so zones' boxes and area caps leave them out
  * @param spreads  whether what it sets off changes the world on later ticks by itself (an explosive it summons or
  *                 places; fire or a fluid it places): that lands on the world, whoever runs it
  * @param content  the content kinds it names ({@code RightsTable.CONTENT}), each with the line that says what: the
- *                 decision's first layer refuses one the subject does not hold (one decision path, E2.6)
+ *                 decision's first layer refuses one the subject does not hold (one decision path)
  * @param visit    whether its other players are only named as where it lands, what it faces or rides, or a source
  *                 (tp @s Bob): it is about them ({@code target} others) but changes nothing of theirs
  * @param args     its arguments in plain words by vanilla's names ({@link Arg}): what a question, a receipt and the
@@ -109,7 +109,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
                 size, liveSummons, undoable, List.of(), true, false, Map.of());
     }
 
-    /** Without a size, live mobs (F9's fields) or undoable: what tests and simple callers build. */
+    /** Without a size, live mobs or undoable: what tests and simple callers build. */
     public Effect(String command, boolean parsed, List<String> path, String matched, String kind, Set<String> also,
                   EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                   ContentLimits.Amounts amounts, long explosives, int forks, String refusal) {
@@ -118,7 +118,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     }
 
     /**
-     * G126: as read, but with what an undo of it brings back set: a rule's or pack's change never records players (their
+     * As read, but with what an undo of it brings back set: a rule's or pack's change never records players (their
      * snapshot is taken only around a bridge call), so what it does to another player is none.
      */
     public Effect withUndoable(String u) {
@@ -139,7 +139,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     }
 
     /**
-     * WP8: as read, but decided as {@code selfKind} on its targets' own behalf: every other player it acts on granted
+     * As read, but decided as {@code selfKind} on its targets' own behalf: every other player it acts on granted
      * that kind to the caller ({@code policy/Grants}), so it is what they may do to themselves (target self).
      */
     public Effect withConsent(String selfKind) {
@@ -148,7 +148,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     }
 
     /**
-     * Explosions this command makes (F9's limit {@code explosives}): summoned explosives (each fork's), or, for a
+     * Explosions this command makes (the owner's limit {@code explosives}): summoned explosives (each fork's), or, for a
      * command its table calls {@code world.explosive} without summoning one (a mod's strike), one per fork.
      */
     public long explosions() {
@@ -157,22 +157,22 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     }
 
     public static final String READ = "read";
-    /** A command no effect table names: never run above what the player could type themselves (design 2.5). */
+    /** A command no effect table names: never run above what the player could type themselves. */
     public static final String MODS = "mods";
     /** Deleting or regenerating a world or dimension (map tools a table classifies so); undo cannot bring it back. */
     public static final String RESET = "world.reset";
-    /** Stopping the server through the restart wrapper ({@code stop}, E6.1): the owner's by default, liftable by a row. */
+    /** Stopping the server through the restart wrapper ({@code stop}): the owner's by default, liftable by a row. */
     public static final String RESTART = "server.restart";
-    /** Making someone a vanilla operator (G100): level 4 for good, beyond any role; the owner's by default. */
+    /** Making someone a vanilla operator: level 4 for good, beyond any role; the owner's by default. */
     public static final String OP = "server.op";
     /**
-     * The rights table's key for principle 5's default row (E3.9, ADR-2): an effect undo cannot restore
+     * The rights table's key for principle 5's default row: an effect undo cannot restore
      * ({@link #unrestorable()}) asks the owner first, unless the profile lifts it.
      */
     public static final String UNRESTORABLE = "undoable.none";
 
     /**
-     * Principle 5 (E3.9, ADR-2): what an undo of its change cannot bring back ({@code undoable = none}) and lands on
+     * Principle 5: what an undo of its change cannot bring back ({@code undoable = none}) and lands on
      * another player or the world itself: targets another player (or what they own; not a {@link #visit}, which
      * changes nothing of theirs), or a world kind (blocks, {@code world.*}, server administration, code) with no entity
      * target, or what spreads on its own ({@link #spreads}: a blast, fire, a fluid, a falling block reach past the
@@ -181,7 +181,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      */
     public boolean unrestorable() {
         if (!parsed || !"none".equals(undoable) || kind == null) return false;
-        // Words said to a player are no harm undo must repair (G57): a message, a title or a sound to another player, or
+        // Words said to a player are no harm undo must repair: a message, a title or a sound to another player, or
         // a rule's nightly omen to everyone, runs within the speaker's rights at once.
         if (kind.startsWith("chat.")) return false;
         if (target == EffectTable.Target.OTHERS && !visit || spreads) return true;

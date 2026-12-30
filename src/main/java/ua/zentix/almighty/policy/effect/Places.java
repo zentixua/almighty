@@ -49,7 +49,7 @@ public final class Places {
     }
 
     /**
-     * E2.4, the {@code where} column by kind: below the owner, a zone denying a kind the command has where it acts (its
+     * The {@code where} column by kind: below the owner, a zone denying a kind the command has where it acts (its
      * named coordinates, else its source's place) refuses it (403 {@code policy}, layer {@code zone}); unasked, a kind
      * the agent lacks is held for this call when every place of every effect with it lies wholly inside a zone whose
      * {@code agent_may} lists it. Commands that move where they run are refused before this while a zone denies a kind
@@ -133,10 +133,10 @@ public final class Places {
     private static final Set<String> MOVES = Set.of("teleport", "spreadplayers", "ride", "spectate");
 
     /**
-     * Zones and claims for a call's decided commands (plan 4.7), server thread, before anything runs: below owner, each
+     * Zones and claims for a call's decided commands, server thread, before anything runs: below owner, each
      * is checked where it runs and, while any zone denies build or command, at every coordinate it names
      * ({@link CommandZones}). A command's block edits go only where the requester may build
-     * (unasked: unclaimed only), as a build's do (rights audit M6); a row lifting others.claims for these rights (G30)
+     * (unasked: unclaimed only), as a build's do; a row lifting others.claims for these rights
      * leaves claims out of it.
      */
     public void call(Args a, EffectDecisions.ByEffect decided) throws RpcException {
@@ -191,9 +191,9 @@ public final class Places {
     }
 
     /**
-     * G95: what a command acts on beyond blocks, checked against claims too for the kinds that change what is there (the
+     * What a command acts on beyond blocks, checked against claims too for the kinds that change what is there (the
      * effect tables' claims), as a GM bot's act on the same entity is: its own places (where it summons, sets off) in the
-     * dimension it runs in, its targets where they stand. Going somewhere is not (claim mods let people in). G122: one
+     * dimension it runs in, its targets where they stand. Going somewhere is not (claim mods let people in). One
      * that only reads still meets the claim where it names a container (data get block; an execute condition's place is
      * not among its places): what someone keeps in a claimed chest is theirs to show.
      */

@@ -61,7 +61,7 @@ public final class CommandContent implements CommandWalk.Visitor {
     private long rolls, modifier;
     /** What one placed block's data holds (where {@code blocks.data} is lifted): charged per block. */
     private Amounts perBlock = Amounts.NONE;
-    /** Every text the command carries, checked once the walk is done ({@link ComponentCheck}, E2.10). */
+    /** Every text the command carries, checked once the walk is done ({@link ComponentCheck}). */
     private final List<JsonElement> components = new ArrayList<>();
 
     /** For a walk of {@code text}, the parsed line; {@code table} names the box a command writes. */
@@ -93,7 +93,7 @@ public final class CommandContent implements CommandWalk.Visitor {
         // place puts down features and structures (dungeons with spawners, trial chambers): nothing to check first.
         // These literal checks stay Java: each reads where the literal stands in the parse (the command that runs,
         // not an execute subcommand) and pairs it with vanilla's own arguments, a parse rule rather than data.
-        // A dialog (26.x) acts as whoever clicks its buttons (E2.10: the parsed literal, not the text).
+        // A dialog (26.x) acts as whoever clicks its buttons (the parsed literal, not the text).
         if (lit.equals("dialog") && (!at.inExecute() || at.literals().size() == 1 || "run".equals(at.beforeLast()))) {
             ContentLimits.refuse(ContentLimits.CLICKS, "Below owner, commands may not show dialogs (dialog): their buttons act as whoever clicks");
         }
@@ -129,7 +129,7 @@ public final class CommandContent implements CommandWalk.Visitor {
             // item's slots; a condition (execute if items) only reads them.
             ContentLimits.refuse(ContentLimits.UNCHECKED, raw + ": a slot source finds its slots only when it runs, another player's too: name a slot (hotbar.0) or a range (hotbar.*), or ask the owner");
         } else if (v instanceof Component c) {
-            // tellraw, title, bossbar, team and scoreboard text: the parsed component, canonical (E2.10).
+            // tellraw, title, bossbar, team and scoreboard text: the parsed component, canonical.
             var json = ContentLimits.json(server.registryAccess(), ComponentSerialization.CODEC, c);
             if (json.isPresent()) components.add(json.get());
             else ContentLimits.refuse(ContentLimits.UNCHECKED, "text that cannot be read back to check: needs the owner");
@@ -141,7 +141,7 @@ public final class CommandContent implements CommandWalk.Visitor {
             ContentLimits.entity(type);
             summons += at.sources().size();
         } else if (name.equals("modifier") && at.literals().contains("modify") && !ContentLimits.inlineText(raw)) {
-            // G127: an item modifier named by id (a datapack's, a GM pack's) is loot functions no item argument
+            // An item modifier named by id (a datapack's, a GM pack's) is loot functions no item argument
             // shows: what it writes cannot be read here, so below the owner it is unchecked. Decided by the
             // argument and its text, not the value's class: 1.21.1 hands a Holder, 26.x a ResourceOrIdArgument
             // result record (review of #542).
@@ -153,12 +153,15 @@ public final class CommandContent implements CommandWalk.Visitor {
                 Tag inline = Mc.parseCompound(raw);
                 JsonElement json = ContentLimits.asJson(inline);
                 components.add(json);
-                // G104: a loot function written inline is read as a pack's loot is: any function writing what
+                // A loot function written inline is read as a pack's loot is: any function writing what
                 // a plain item does not carry (enchantments, components, potions …) is items.custom, and
                 // set_item's item is checked as an item; names and lore stay plain.
                 for (String kind : PackKinds.lootKinds(server, json)) {
-                    ContentLimits.refuse(kind, raw + (kind.equals(ContentLimits.UNCHECKED) ? ": an inline loot function whose item or search cannot be checked first"
-                            : ": an inline loot function that writes what survival items do not carry"));
+                    ContentLimits.refuse(kind, raw + ": an inline loot function that writes what survival items do not carry");
+                }
+                if (PackKinds.searches(json)) {
+                    ContentLimits.refuse(ContentLimits.UNCHECKED, "exploration_map holds the server while it searches for its structure, and needs the owner: locate structure, as a line"
+                            + " of a command call, finds it off the tick");
                 }
                 if (name.equals("modifier")) modifier = rolls(json);
                 else rolls += times(rolls(json), at.sources().size());
@@ -184,7 +187,7 @@ public final class CommandContent implements CommandWalk.Visitor {
         for (JsonElement json : components) ComponentCheck.check(json);
         blockData(w.literals());
         List<String> lits = w.literals();
-        // Items made by a roll or a copy are never an item argument the checks read (G103): loot from any source (a
+        // Items made by a roll or a copy are never an item argument the checks read: loot from any source (a
         // table, fishing, mining a block such as someone's shulker box, a kill) and item … from (a copy of any slot).
         if (lits.contains("loot")) {
             ContentLimits.refuse(ContentLimits.LOOT, "loot gives items that cannot be checked first (a table's roll, a mined block's or a kill's drops): needs the owner");

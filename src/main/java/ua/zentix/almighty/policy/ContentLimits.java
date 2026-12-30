@@ -48,7 +48,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 /**
- * Content limits below owner (plan 4.3, step 7; feedback F2: on every path). Builds take block states only — no NBT,
+ * Content limits below owner (on every path). Builds take block states only — no NBT,
  * so no command blocks with commands, signs with click events or spawner data — and never blocks in the datapack tag
  * {@code #almighty:never_build} (command, structure and jigsaw blocks, spawners); items are plain, never one in
  * {@code #almighty:never_give} nor a spawn egg; summons are never an entity in {@code #almighty:never_summon} (wither,
@@ -60,7 +60,7 @@ import java.util.function.Predicate;
  */
 public final class ContentLimits {
     /**
-     * The content kinds (E2.6, principle 2: limits are liftable defaults). Every refusal here names one; no row of the
+     * The content kinds (principle 2: limits are liftable defaults). Every refusal here names one; no row of the
      * rights table grants them by default, so below the owner they are refused as before. An owner's row (a profile
      * role's {@code kinds}) that names one lifts it for that role and up; a profile's {@code
      * "*"} never does ({@link RightsTable#CONTENT}). The {@code never_*} tags stay the
@@ -70,9 +70,9 @@ public final class ContentLimits {
             NEVER_GIVEN = "items.never_give", SPAWN_EGG = "items.spawn_egg", NEVER_SUMMONED = "summon.never_summon",
             PLACE = "world.place", LOOT = "loot.table", ENTITY_ITEMS = "entities.items", PASSENGERS = "execute.passengers",
             UNCHECKED = "content.unchecked", CLICKS = "speak.clicks",
-            /** G92: a resource pack whose language files redefine the server's own lines ({@code almighty.*} keys). */
+            /** A resource pack whose language files redefine the server's own lines ({@code almighty.*} keys). */
             SERVER_TEXT = "packs.server_text",
-            /** G30: building in a claim the requester may not build in (unasked: any claim), {@code world/Claims}. */
+            /** Building in a claim the requester may not build in (unasked: any claim), {@code world/Claims}. */
             CLAIMS = "others.claims";
 
     /** A content refusal: 403 {@code policy} naming its kind ({@code content_kind}). */
@@ -89,7 +89,7 @@ public final class ContentLimits {
     }
 
     /**
-     * What a check returned and every content kind it found (E2.6, one decision path): the checks classify, the rights
+     * What a check returned and every content kind it found (one decision path): the checks classify, the rights
      * table decides ({@link #within}, or {@code Decide}'s content layer for a command's effects).
      */
     public record Collected<T>(T value, Map<String, String> found) {
@@ -135,8 +135,8 @@ public final class ContentLimits {
     /** NBT keys of a block state written into an entity (falling blocks, displays, minecart contents). */
     static final Set<String> BLOCK_STATE_KEYS = Set.of("BlockState", "block_state", "DisplayState");
     /**
-     * Item components a player could have in survival or on a crafting table (feedback F2: "fully enchanted" tools and
-     * firework rockets are ordinary asks, R48): names, lore, colours, damage, enchantments up to their maximum level,
+     * Item components a player could have in survival or on a crafting table ("fully enchanted" tools and
+     * firework rockets are ordinary asks): names, lore, colours, damage, enchantments up to their maximum level,
      * potions without custom effects, fireworks, trims, banners, books, heads, and containers whose contents pass the
      * same check. Anything else (attribute modifiers, unbreakable, entity, block or custom data, tool and food
      * overrides, removed components) needs the owner.
@@ -339,9 +339,9 @@ public final class ContentLimits {
     static void itemWithText(MinecraftServer server, String raw, ItemStack stack, List<JsonElement> components) throws RpcException {
         item(server, raw, stack);
         if (stack.isEmpty()) return;
-        // E2.10: the text an item carries (a name, lore, a book's pages), read as the game encodes it.
+        // The text an item carries (a name, lore, a book's pages), read as the game encodes it.
         var json = json(server.registryAccess(), ItemStack.CODEC, stack);
-        // An item the game cannot write back is text nobody can read first (review of E2.10).
+        // An item the game cannot write back is text nobody can read first.
         if (json.isPresent()) components.add(json.get());
         else refuse(UNCHECKED, raw + ": its components cannot be read back to check: needs the owner");
     }
@@ -361,8 +361,7 @@ public final class ContentLimits {
         return NbtOps.INSTANCE.convertTo(JsonOps.INSTANCE, t);
     }
 
-    static <T> Optional<JsonElement> json(RegistryAccess registries,
-                                                                            Codec<T> codec, T value) {
+    static <T> Optional<JsonElement> json(RegistryAccess registries, Codec<T> codec, T value) {
         return codec.encodeStart(registries.createSerializationContext(JsonOps.INSTANCE), value).result();
     }
 

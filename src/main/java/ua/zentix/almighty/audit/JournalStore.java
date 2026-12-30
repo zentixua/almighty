@@ -28,8 +28,8 @@ import java.util.function.Consumer;
  * The journal's folder: {@code <id>.bin}, a change's records ({@link JournalFiles}), appended as it records, and
  * {@code index.jsonl}, one line for each time a change's index entry was written: the last line of a change counts, and
  * {@code {"id": …, "gone": true}} takes it off the list. One thread does every write in the order they were handed over, so
- * nobody waits for the disk, and a change is in the index before its records reach its file: after a crash whatever file the
- * index does not name holds nothing the world has.
+ * nobody waits for the disk, and a change is in the index before its records reach its file, unless the disk refuses the index
+ * and takes the records: after a crash whatever file the index does not name holds nothing the world has.
  *
  * <p>Why our own: vanilla's region files and saved data are kept by chunk or rewritten whole, and a database would be one more
  * library in the jar for two kinds of appended files.
@@ -80,12 +80,15 @@ final class JournalStore {
                     String name = f.getFileName().toString();
                     long id = Long.parseLong(name.substring(0, name.indexOf('.')));
                     if (entries.containsKey(id)) continue;
-                    if (!read) {
-                        last = Math.max(last, id);
-                        continue;
-                    }
+                    // Never given out again: a file that stays would become part of the new change.
+                    last = Math.max(last, id);
+                    if (!read) continue;
                     if (name.endsWith(".bin") && Files.size(f) > 0) LOG.warn("Almighty journal: change {} is not in the index: what its file holds cannot be undone", id);
-                    Files.deleteIfExists(f);
+                    try {
+                        Files.deleteIfExists(f);
+                    } catch (IOException e) {
+                        LOG.warn("Almighty journal: cannot delete {}: {}", f, e.toString());
+                    }
                 }
                 // The index of versions before this one; its changes went with the files above.
                 if (read) Files.deleteIfExists(dir.resolve("index.json"));

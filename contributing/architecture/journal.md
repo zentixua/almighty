@@ -105,7 +105,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (so could the index put in order, below, while records wait behind it), and what waits for such a disk stays in memory, at most half of
   `journal.max_mb` for each change. The index (`index.jsonl`) is appended to: one line when a change
   first records past a tick, one when it ends, one for each later mark, the last line of a change counts; it is put back to one line for each change at
-  the start, and after 80 000 lines. A change is in the index before its records are in its file, so at the start a change that was open is
+  the start, and after 80 000 lines. A change is in the index before its records are in its file (unless the disk refuses the index and takes the records), so at the start a change that was open is
   `interrupted` with what it holds, and a file no change names is deleted (`JournalRecoveryTest`). A change that recorded nothing but is
   kept (documents) has no `.bin`; with the change its `<id>.files.json` goes too. Kept by age and bytes (E3.7, owner settings `journal.max_days` 30 and
   `journal.max_mb` 256: change files plus index entries; a safety cap of 20 000 changes, since restore lists walk the index

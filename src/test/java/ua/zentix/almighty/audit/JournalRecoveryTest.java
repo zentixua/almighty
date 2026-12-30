@@ -127,6 +127,8 @@ class JournalRecoveryTest {
         j.undone(1, 2);
         j.written();
         Files.writeString(dir.resolve("index.jsonl"), "{\"id\":3,\"agent\":\"g", StandardOpenOption.APPEND);
+        // A dropped change's file that could not be deleted: its id is not given out again, or the new change would hold it too.
+        Files.writeString(dir.resolve("9.bin"), "x");
         java.io.File folder = dir.toFile();
         org.junit.jupiter.api.Assumptions.assumeTrue(folder.setWritable(false) && !Files.isWritable(dir), "root writes anywhere");
         Journal full;
@@ -140,6 +142,7 @@ class JournalRecoveryTest {
         c.keep();
         c.release();
         full.written();
+        assertEquals(10, c.id);
         assertEquals(3, new Journal(dir).list(10).size());
     }
 
@@ -153,7 +156,10 @@ class JournalRecoveryTest {
         j.written();
         Files.writeString(dir.resolve("index.jsonl"), "{}\n{\"id\":7}\n[]\n{\"id\":8,\"time\":1,\"named\":{\"nobody\":1}}\n", StandardOpenOption.APPEND);
         Files.writeString(dir.resolve("index.json"), "[]");
-        assertEquals(1, new Journal(dir).list(10).size());
+        Journal after = new Journal(dir);
+        assertEquals(1, after.list(10).size());
+        after.written();
+        assertFalse(Files.readString(dir.resolve("index.jsonl")).lines().reduce((a, b) -> b).orElseThrow().contains("named"), "and it is taken off the list");
         assertFalse(Files.exists(dir.resolve("index.json")), "the index of earlier versions goes");
     }
 

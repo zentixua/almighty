@@ -231,7 +231,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   The containers put back are in the entry (`restored`, state `giving`) before the logger is asked, so an undo that did
   not reach everything, or whose marks failed, can be asked for again without taking its own work for a player's. A change
   the journal holds only in part, or undone while there is no logger, keeps all rows marked. The undo of the undo marks
-  them again, except where it put nothing back. Neither runs inside a script, whose own edits share the change. A rollback
+  them again, except where it put nothing back: those places are in its entry (`left`), and taking its query again for
+  another rollback's undo leaves them unmarked, unless a further standing rollback holds them. Neither runs inside a script, whose own edits share the change. A rollback
   has the method `undo` but is no undo (`Journal.isUndo`): its requester takes it back like any change. `beside`
   names the standing overlapping rollbacks, should the journal drop those first (no test: it takes a full journal). Rows
   already rolled back that no change of ours explains came from the logger's own command: refused, since our undo would

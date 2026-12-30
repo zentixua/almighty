@@ -427,10 +427,10 @@ final class Controls {
             strafe *= 0.2F;
         }
         //? if >=26.1 {
-        /*// The client sends its keys whenever they change (LocalPlayer.tick); sneaking and vehicle input come from them.
+        /*// The client sends its keys whenever they change, once its level is loaded (LocalPlayer.tick); sneaking and vehicle input come from them.
         net.minecraft.world.entity.player.Input keys = new net.minecraft.world.entity.player.Input(held.contains(Key.FORWARD),
                 held.contains(Key.BACK), held.contains(Key.LEFT), held.contains(Key.RIGHT), jump, sneak, held.contains(Key.SPRINT));
-        if (!keys.equals(inputSent)) {
+        if (!bot.loading() && !keys.equals(inputSent)) {
             bot.send(new ServerboundPlayerInputPacket(keys));
             inputSent = keys;
         }

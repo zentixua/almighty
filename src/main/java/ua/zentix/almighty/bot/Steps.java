@@ -35,6 +35,7 @@ import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -72,6 +73,13 @@ final class Steps {
         /** Program removed mid-step: release what the step holds itself. */
         default void cancel(Bot bot, ServerPlayer p) {}
     }
+
+    /**
+     * A step on its way somewhere. It has reasons of its own to end ({@code max_ticks}, another dimension, whom it follows
+     * is gone), so it goes on while the bot's level loads ({@link Bot#loading}), when every other step waits: its keys
+     * would do nothing.
+     */
+    interface Walking extends Step {}
 
     static final class Failed extends RuntimeException {
         Failed(String message) {
@@ -554,11 +562,12 @@ final class Steps {
      * block when grounded, move upward in water. No way round obstacles: {@link Walk} knows only a body on foot.
      * Less than 0.1 blocks closer in 60 ticks means stuck.
      */
-    private static final class WalkTo implements Step {
+    private static final class WalkTo implements Walking {
         private final double x, z, within;
         private final boolean sprint;
         private final int maxTicks;
         private final Set<Controls.Key> pressed = EnumSet.noneOf(Controls.Key.class);
+        private Level level;
         private int ticks, sinceBetter;
         private double best = Double.MAX_VALUE;
 
@@ -574,7 +583,7 @@ final class Steps {
 
         /** {@code walk_to}: this on a mount or a vehicle, {@code walk} otherwise, chosen when the step starts. */
         Step orOnFoot(Step walk) {
-            return new Step() {
+            return new Walking() {
                 private Step chosen;
 
                 @Override
@@ -594,8 +603,10 @@ final class Steps {
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             double dx = x - p.getX(), dz = z - p.getZ();
             double dist = Math.sqrt(dx * dx + dz * dz);
+            if (level == null) level = p.level();
             String reason = null;
-            if (dist <= within) reason = "";
+            if (p.level() != level) reason = "the bot is in another dimension";
+            else if (dist <= within) reason = "";
             else if (p.isDeadOrDying()) reason = "the bot died";
             else if (ticks >= maxTicks) reason = "did not arrive within " + maxTicks + " ticks";
             else if (sinceBetter >= 60) reason = "stuck";
@@ -613,7 +624,7 @@ final class Steps {
             if (dist < best - 0.1) {
                 best = dist;
                 sinceBetter = 0;
-            } else sinceBetter++;
+            } else if (!bot.loading()) sinceBetter++;
             Steps.rotate(p, (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90.0F, p.getXRot());
             press(bot, p, Controls.Key.FORWARD);
             if (sprint) press(bot, p, Controls.Key.SPRINT);

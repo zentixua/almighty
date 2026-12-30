@@ -14,7 +14,8 @@ public final class MixinPlugin implements IMixinConfigPlugin {
         //? if >=26.4 {
         /*return List.of("CommandBoxAccess", "ParseResultAccess");
         *///?} else {
-        return List.of();
+        // 26.4's own ticket tracker keeps the record on the server thread.
+        return List.of("PlayerTicketTrackerMixin");
         //?}
     }
 

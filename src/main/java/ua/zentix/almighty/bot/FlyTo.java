@@ -18,7 +18,7 @@ import java.util.Set;
  * One press moves a bot 0.54 blocks across and 0.375 up or down, so it comes to rest up to half of that off.
  * No way round obstacles: less than 0.1 blocks closer in 60 ticks means stuck.
  */
-final class FlyTo implements Steps.Step {
+final class FlyTo implements Steps.Walking {
     /**
      * Vanilla's flight ({@code LivingEntity.travel}, {@code Player.travel}): the speed kept each tick, across and up or down.
      * 26.4 scales the first by the attribute {@code air_drag_modifier}, which nothing in vanilla gives a player.
@@ -60,7 +60,7 @@ final class FlyTo implements Steps.Step {
 
     /** {@code walk_to}: this in flight, {@code walk} otherwise, chosen when the step starts. */
     Steps.Step orWalk(Steps.Step walk) {
-        return new Steps.Step() {
+        return new Steps.Walking() {
             private Steps.Step chosen;
 
             @Override

@@ -340,11 +340,6 @@ public final class Bot {
                 bots.feed("bot_stopped", d);
             }
             controls.begin(player());
-            //? if >=26.1 {
-            /*// 26.x ignores a player's input until the client reports its level loaded (after login and respawn): the
-            // bot's programs wait for that, as its keys would do nothing before.
-            if (!levelLoading) runPrograms();
-            *///?} else
             runPrograms();
             if (channel.isOpen()) controls.end(player());
             drain();
@@ -461,6 +456,14 @@ public final class Bot {
         /*reportLoaded();*/
     }
 
+    /** 26.x: the server ignores its keys until its level is loaded, after login, respawn and a change of dimension. */
+    boolean loading() {
+        //? if >=26.1 {
+        /*return levelLoading;
+        *///?} else
+        return false;
+    }
+
     //? if >=26.1 {
     /*// As the client: loaded once the chunks around the player are there (a bot waits for them on the server).
     private void reportLoaded() {
@@ -554,6 +557,9 @@ public final class Bot {
         ServerPlayer p = player();
         if (Mc.level(p).getChunkSource().getChunkNow(p.getBlockX() >> 4, p.getBlockZ() >> 4) == null) return;
         teleportPending = false;
+        // A client in a new place looks for the ground anew. The server's player still names the block it stood on before,
+        // and the next step of its physics would read that place, whose chunk nothing keeps here (#778).
+        p.mainSupportingBlockPos = java.util.Optional.empty();
         //? if >=26.3 {
         /*// 26.3: the client confirms with the position it now has (the server's teleport target), and the server moves the
         // player there as a movement packet, checked against the position at its listener's last tick start. The bot's

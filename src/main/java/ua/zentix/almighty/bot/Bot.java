@@ -338,37 +338,30 @@ public final class Bot {
     }
 
     /**
-     * Handler spam counters (chat, commands, creative dropping): vanilla decrements them once per handler tick,
-     * which bots lack; otherwise their 11th message over their lifetime would disconnect them for spam.
-     * No public API, so use reflection; on failure, log a warning and leave the bot running as is.
+     * The packet listener's spam counters (chat, commands, creative dropping): vanilla lowers them once per listener tick,
+     * which a bot's never has; its 11th message in a lifetime would get it kicked for spamming. No public way to them.
      */
     private static final class Spam {
-        private static Field chat, drop;
-        private static boolean broken;
+        //? if >=26.1 {
+        /*private static final Field CHAT = Reflect.field(ServerGamePacketListenerImpl.class, "chatSpamThrottler");
+        private static final Field DROP = Reflect.field(ServerGamePacketListenerImpl.class, "dropSpamThrottler");
+        *///?} else {
+        private static final Field CHAT = Reflect.field(ServerGamePacketListenerImpl.class, "chatSpamTickCount");
+        private static final Field DROP = Reflect.field(ServerGamePacketListenerImpl.class, "dropSpamTickCount");
+        //?}
 
         static void decay(ServerGamePacketListenerImpl listener) {
-            if (broken) return;
             try {
-                //? if >=26.1 {
-                /*// 26.x: the counters are TickThrottlers; their tick() is the same decrement.
-                if (chat == null) {
-                    chat = Reflect.field(ServerGamePacketListenerImpl.class, "chatSpamThrottler");
-                    drop = Reflect.field(ServerGamePacketListenerImpl.class, "dropSpamThrottler");
+                for (Field counter : List.of(CHAT, DROP)) {
+                    //? if >=26.1 {
+                    /*((net.minecraft.util.TickThrottler) counter.get(listener)).tick();
+                    *///?} else {
+                    int left = counter.getInt(listener);
+                    if (left > 0) counter.setInt(listener, left - 1);
+                    //?}
                 }
-                ((net.minecraft.util.TickThrottler) chat.get(listener)).tick();
-                ((net.minecraft.util.TickThrottler) drop.get(listener)).tick();
-                *///?} else {
-                if (chat == null) {
-                    chat = Reflect.field(ServerGamePacketListenerImpl.class, "chatSpamTickCount");
-                    drop = Reflect.field(ServerGamePacketListenerImpl.class, "dropSpamTickCount");
-                }
-                int c = chat.getInt(listener), d = drop.getInt(listener);
-                if (c > 0) chat.setInt(listener, c - 1);
-                if (d > 0) drop.setInt(listener, d - 1);
-                //?}
-            } catch (RuntimeException | IllegalAccessException e) {
-                broken = true;
-                LOG.warn("Bots: spam counters of the packet listener are unavailable ({}): frequent chat from a bot will get it kicked for spamming", e.toString());
+            } catch (IllegalAccessException e) {
+                throw new IllegalStateException(e);
             }
         }
     }

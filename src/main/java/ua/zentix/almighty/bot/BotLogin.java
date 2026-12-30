@@ -25,9 +25,9 @@ import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.engine.behavior.PathingBehavior;
+import ua.zentix.almighty.mixin.ProfilesAccess;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.platform.Platform;
-import ua.zentix.almighty.platform.Reflect;
 import ua.zentix.almighty.policy.ConfigFiles;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.policy.Node;
@@ -35,7 +35,6 @@ import ua.zentix.almighty.scope.Scopes;
 import ua.zentix.almighty.world.Areas;
 import ua.zentix.almighty.world.Dims;
 
-import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -382,7 +381,7 @@ public final class BotLogin {
         bot.meter = spec.meter();
         // Before login: the tab name is computed during login, and the event must already know the bot.
         bots.add(bot);
-        ProfileCache.Snapshot cache = ProfileCache.snapshot(Mc.profileCache(server), spec.name(), Mc.id(profile));
+        Runnable cache = remembered(server, bot);
         // Before login too: the join line and the name the loader caches at login already see the team's marker.
         BotLabels.overHead(server, bot);
         try {
@@ -406,7 +405,7 @@ public final class BotLogin {
             throw e;
         } finally {
             // Login wrote the bot to the profile cache: name to UUID; commands by name (/op, /whitelist) would find the bot.
-            cache.restore();
+            cache.run();
         }
         if (!bot.online()) {
             // Refused by a join listener: the server took the player off its list, then login went on and put it back.
@@ -486,61 +485,28 @@ public final class BotLogin {
     }
 
     /**
-     * Server profile cache ({@code usercache.json}): player login writes "name to UUID", and commands by name
-     * ({@code /op}, {@code /whitelist add}, {@code /ban}) read the UUID there. A bot removes its entry afterward,
-     * restoring the previous entry for that name. No public API, so reflect cache fields; on failure, log a warning
-     * and let the bot log in as is.
+     * Takes the server's profile cache ({@code usercache.json}) as it is about this bot; the answer puts it back. A login
+     * writes "name to UUID" there, where commands by name ({@code /op}, {@code /whitelist add}, {@code /ban}) look.
      */
-    static final class ProfileCache {
-        /** Set last, once the others are: read from any thread. */
-        private static volatile Field byNameField;
-        private static Field byUuidField;
-        private static volatile boolean broken;
+    private static Runnable remembered(MinecraftServer server, Bot bot) {
+        GameProfileCache cache = Mc.profileCache(server);
+        if (cache == null) return () -> {};
+        Map<String, ?> names = ((ProfilesAccess) cache).almighty$byName();
+        Map<UUID, ?> uuids = ((ProfilesAccess) cache).almighty$byUuid();
+        String name = Bots.key(bot.name);
+        Runnable byName = remembered(names, name), byUuid = remembered(uuids, bot.uuid);
+        return () -> {
+            byName.run();
+            byUuid.run();
+            cache.save();
+        };
+    }
 
-        record Snapshot(GameProfileCache cache, String name, UUID uuid, Object byName, Object byUuid) {
-            @SuppressWarnings("unchecked")
-            void restore() {
-                if (cache == null) return;
-                try {
-                    Map<String, Object> names = (Map<String, Object>) byNameField.get(cache);
-                    Map<UUID, Object> uuids = (Map<UUID, Object>) byUuidField.get(cache);
-                    if (byName != null) names.put(name, byName);
-                    else names.remove(name);
-                    if (byUuid != null) uuids.put(uuid, byUuid);
-                    else uuids.remove(uuid);
-                    cache.save();
-                } catch (ReflectiveOperationException | RuntimeException e) {
-                    LOG.warn("Profile cache: the entry of bot {} was not removed", name, e);
-                }
-            }
-        }
-
-        private static boolean ready() {
-            if (broken) return false;
-            if (byNameField != null) return true;
-            try {
-                byUuidField = Reflect.field(GameProfileCache.class, "profilesByUUID");
-                byNameField = Reflect.field(GameProfileCache.class, "profilesByName");
-                return true;
-            } catch (RuntimeException e) {
-                broken = true;
-                byNameField = null;
-                LOG.warn("Profile cache unavailable: bots will stay in usercache.json", e);
-                return false;
-            }
-        }
-
-        @SuppressWarnings("unchecked")
-        static Snapshot snapshot(GameProfileCache cache, String name, UUID uuid) {
-            if (cache == null || !ready()) return new Snapshot(null, name, uuid, null, null);
-            try {
-                String key = name.toLowerCase(Locale.ROOT);
-                Object n = ((Map<String, Object>) byNameField.get(cache)).get(key);
-                Object u = ((Map<UUID, Object>) byUuidField.get(cache)).get(uuid);
-                return new Snapshot(cache, key, uuid, n, u);
-            } catch (ReflectiveOperationException e) {
-                return new Snapshot(null, name, uuid, null, null);
-            }
-        }
+    private static <K, V> Runnable remembered(Map<K, V> map, K key) {
+        V was = map.get(key);
+        return () -> {
+            if (was != null) map.put(key, was);
+            else map.remove(key);
+        };
     }
 }

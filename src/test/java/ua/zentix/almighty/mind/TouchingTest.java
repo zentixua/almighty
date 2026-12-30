@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * gm-sessions WP4 (the base instruction's envelope: "in: scope …, claim …"): each line handed to a mind carries what
+* The instruction's envelope: "in: scope …, claim …"): each line handed to a mind carries what
  * touches its person, the receiving mind's own scope left out, bounded in entries and characters.
  */
 class TouchingTest {

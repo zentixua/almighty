@@ -93,6 +93,14 @@ public final class Json {
         return from(value, EXACT_DEPTH, new Size(size));
     }
 
+    /** A value as {@link #from(Object)} gives it, and whether it holds free text anybody may have written ({@code stream/Words}). */
+    public record Read(JsonElement json, boolean words) {}
+
+    public static Read read(Object value) {
+        Size size = new Size(0);
+        return new Read(from(value, MAX_DEPTH, size), size.words);
+    }
+
     static JsonElement from(Object v, int depth) {
         return from(v, depth, new Size(0));
     }
@@ -177,8 +185,7 @@ public final class Json {
                     break;
                 }
                 size.take(1);
-                // A key is somebody's text as a value is.
-                size.words |= e.getKey() instanceof CharSequence;
+                size.words |= e.getKey() instanceof CharSequence k && !KEY.matcher(k).matches();
                 out.add(String.valueOf(e.getKey()), from(e.getValue(), depth - 1, size));
             }
             return out;
@@ -221,10 +228,23 @@ public final class Json {
         return unknown(v, size);
     }
 
-    /** A value of a type nothing here knows, by its {@code toString()}; only one that says no more than which object it is holds nobody's text. */
+    /** Of the game's own types events hand out, those whose text is ids, numbers, places and what a datapack says. */
+    private static final java.util.Set<Class<?>> PLAIN = java.util.Set.of(net.minecraft.world.effect.MobEffectInstance.class,
+            net.minecraft.world.phys.AABB.class, net.minecraft.core.SectionPos.class, net.minecraft.world.entity.EntityDimensions.class,
+            net.minecraft.world.level.material.FluidState.class, net.minecraft.stats.Stat.class,
+            net.minecraft.advancements.Advancement.class, net.minecraft.advancements.AdvancementHolder.class, net.minecraft.advancements.AdvancementProgress.class);
+
+    private static boolean plain(Object v) {
+        return PLAIN.contains(v.getClass()) || Platform.present() && Platform.get().events().plain(v);
+    }
+
+    /** A key as code names things; a longer or freer one may be somebody's text. */
+    private static final java.util.regex.Pattern KEY = java.util.regex.Pattern.compile("[A-Za-z0-9_]{1,32}");
+
+    /** A value of a type nothing here knows, by its {@code toString()}: free text, unless it says no more than which object it is or the type is known for it. */
     private static JsonPrimitive unknown(Object v, Size size) {
         String s = String.valueOf(v);
-        return s.equals(v.getClass().getName() + "@" + Integer.toHexString(v.hashCode())) ? text(s, size) : size.words(s);
+        return plain(v) || s.equals(v.getClass().getName() + "@" + Integer.toHexString(v.hashCode())) ? text(s, size) : size.words(s);
     }
 
     /**
@@ -270,7 +290,7 @@ public final class Json {
     private static void property(JsonObject out, String name, Object v, int depth, Size size, List<String> words) {
         Size own = new Size(0);
         out.add(name, from(v, depth - 1, own));
-        if (!own.words) return;
+        if (!own.words || Platform.present() && Platform.get().events().names(name)) return;
         size.words = true;
         if (words != null) words.add(name);
     }

@@ -240,6 +240,11 @@ final class FabricEvents implements GameEvents {
     }
 
     @Override
+    public boolean names(String property) {
+        return property.equals("callback");
+    }
+
+    @Override
     public Map<String, Object> properties(Object event) {
         return event instanceof FabricEvent e ? e.getArguments() : Map.of();
     }

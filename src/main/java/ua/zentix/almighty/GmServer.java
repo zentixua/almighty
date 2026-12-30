@@ -576,7 +576,7 @@ public final class GmServer {
         grants.onLeave(rules::left);
         // C3: every change to a file is an event on file/<path> (its readers then: events shows it only to them).
         fileTree.listen((path, action, version, by, meta) -> {
-            ruleActions.filesChanged();
+            ruleActions.fileChanged(path);
             if (ua.zentix.almighty.policy.Grants.isGrant(path)) granted(path);
             JsonObject d = new JsonObject();
             d.addProperty("path", path);

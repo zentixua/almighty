@@ -34,8 +34,8 @@ public interface Guard {
         return java.util.List.of();
     }
 
-    /** Counts the changes to the files {@link #read} gives: while it stands, a file reads as it did. */
-    default long filesVersion() {
+    /** Counts the changes to a file {@link #read} gives (its path as {@code FileTree#clean} writes it): while it stands, the file reads as it did. */
+    default long fileVersion(String path) {
         return 0;
     }
 

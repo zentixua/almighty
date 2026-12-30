@@ -132,6 +132,11 @@ public final class GmWordsGameTests {
             call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"%s\",\"name\":\"wd-break\",\"then\":[{\"deliver\":\"mind/%s\"}]}", Gt.BREAK_EVENT, name);
             Gt.breaks(h.getLevel(), h.absolutePos(new BlockPos(3, 2, 3)), Blocks.STONE.defaultBlockState(), p);
             check(polled(gm).toString().contains("wd-break") && bound(gm, name).isEmpty(), "a broken block quotes nobody: " + gm.minds().work(name));
+            check(!ua.zentix.almighty.script.Json.fields(new Plain(h)).has("untrusted"), "nor do an effect, an advancement and the like: " + ua.zentix.almighty.script.Json.fields(new Plain(h)));
+            //? if neoforge {
+            var snapshot = net.neoforged.neoforge.common.util.BlockSnapshot.create(h.getLevel().dimension(), h.getLevel(), h.absolutePos(new BlockPos(1, 1, 1)));
+            check(ua.zentix.almighty.platform.Platform.get().events().plain(snapshot), "nor a placed block: " + snapshot);
+            //?}
             var pig = h.spawn(Gt.PIG, new BlockPos(3, 2, 3));
             pig.setCustomName(Component.literal(SAID));
             Gt.hurt(pig, h.getLevel().damageSources().generic(), 1);
@@ -143,6 +148,25 @@ public final class GmWordsGameTests {
             h.getLevel().getServer().getPlayerList().remove(p);
         }
         h.succeed();
+    }
+
+    /** What events of the game hand out beside entities, blocks and items. */
+    public record Plain(GameTestHelper h) {
+        public Object getEffect() {
+            return new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.GLOWING, 20);
+        }
+
+        public Object getAdvancement() {
+            return h.getLevel().getServer().getAdvancements().getAllAdvancements().iterator().next();
+        }
+
+        public Object getBox() {
+            return new net.minecraft.world.phys.AABB(0, 0, 0, 1, 1, 1);
+        }
+
+        public Object getScores() {
+            return Map.of("red", 3);
+        }
     }
 
     /** A death message is not its victim's words: a rule that hands it to a mind lends the mind none of the victim's rights. */
@@ -213,7 +237,7 @@ public final class GmWordsGameTests {
                 .thenExecute(() -> {
                     List<Gate.Actor> by = bound(gm, name);
                     check(by.size() == 1 && guest.equals(by.getFirst().person()) && by.getFirst().drop().equals(Set.of("command")), "the guest's, with that mind's limits: " + by);
-                    check(!notes(gm, name, from).getLast().getAsJsonObject("event").has("authors"), "the record is the server's: " + notes(gm, name, from));
+                    check(!notes(gm, name, from).getLast().getAsJsonObject("event").has(ua.zentix.almighty.stream.Words.AUTHORS), "the record is the server's: " + notes(gm, name, from));
                     try {
                         call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"tick:1\",\"name\":\"wd-emit\",\"limit\":1,\"script\":\"gm.emit('%s')\"}", SAID);
                     } catch (RpcException e) {
@@ -237,9 +261,8 @@ public final class GmWordsGameTests {
     }
 
     /**
-     * A guard stays in force under load: past its budget it says so and goes on, and what it
-     * reads from its files is read once a second (a file as long as one can be), again as soon as the file changes. The
-     * log says what a fire costs.
+     * A guard stays in force under load: past its budget it says so and goes on, reading its files (here one as long as one
+     * can be) once a second. The log says what a fire costs.
      */
     @GameTest(template = "floor", batch = "gm_words_guard", timeoutTicks = 200)
     public static void aGuardHoldsUnderLoad(GameTestHelper h) throws Exception {
@@ -260,7 +283,7 @@ public final class GmWordsGameTests {
             check(gm.streams().stream("system", from).stream().anyMatch(e -> e.get("type").getAsString().equals("rule.slow") && e.toString().contains("wd-guard")),
                     "past its budget it says so: " + gm.streams().stream("system", from));
             call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"on\\\":false}\"}", file);
-            check(Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), p), "a change of the file holds within its tick");
+            check(!Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), p), "past its budget it reads no more this second");
         } finally {
             remove(gm, "wd-plain", "wd-guard");
             call(gm, Caller.INTERNAL, "file", "{\"action\":\"purge\",\"path\":\"%s\"}", file);
@@ -277,6 +300,31 @@ public final class GmWordsGameTests {
             for (int i = 0; i < n; i++) check(!Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), p), what + ": try " + i + " got through");
             com.mojang.logging.LogUtils.getLogger().info("a guard {}: {} us an event", what, (System.nanoTime() - t) / 1000 / n);
         }
+    }
+
+    /** What a rule read is kept while those files stand, whatever else is written, and a change of one of them holds from the next event on. */
+    @GameTest(template = "floor", batch = "gm_words_files", timeoutTicks = 100)
+    public static void aRuleReadsAgainWhatChanged(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        ServerPlayer p = player(h, "wd-files", UUID.randomUUID());
+        String file = "games/wd/kept.json", other = "games/wd/other.md";
+        java.util.function.BooleanSupplier stopped = () -> !Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), p);
+        try {
+            call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"on\\\":true}\"}", file);
+            call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"%s\",\"name\":\"wd-files\",\"budget_ms\":1000,\"files\":{\"g\":\"%s\"},\"when\":{\"files.g.on\":true},\"then\":[\"cancel\"]}", Gt.BREAK_EVENT, file);
+            check(stopped.getAsBoolean(), "it guards");
+            java.nio.file.Files.writeString(gm.fileTree().dir().resolve(file), "{\"on\":false}");
+            call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"x\"}", other);
+            check(stopped.getAsBoolean(), "another file's change costs it no read");
+            call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"on\\\":0}\"}", file);
+            check(!stopped.getAsBoolean(), "its own does, at once");
+        } finally {
+            remove(gm, "wd-files");
+            for (String f : new String[] {file, other}) call(gm, Caller.INTERNAL, "file", "{\"action\":\"purge\",\"path\":\"%s\"}", f);
+            h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
     }
 
     /** Errors do not turn a guard off either: it still stops what it can read. */

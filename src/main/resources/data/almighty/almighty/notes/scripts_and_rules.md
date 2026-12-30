@@ -124,7 +124,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   server thread. A pause of the whole server now and then does not count. Bots it drove stop. A turned-off rule keeps its
   text: `rule {action: "list", query, detail: true}`; fix it and add it again under the same name.
   The owner's rule files without a script (the default route) only say `rule.slow` past their budget and stay on. So does a
-  rule that only cancels, and errors do not turn it off either: if it says so, narrow its `on` or `when`.
+  rule that only cancels, and errors do not turn it off either: if it says so, narrow its `on` or `when`
+  (at 50 ms a tick of its own it does turn off).
 
 ## Displays that come back
 A text a player should be able to read again and keep is no display but a written book: `give <player>

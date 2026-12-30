@@ -215,8 +215,11 @@ public final class GmMarkupGameTests {
             String say = String.format(java.util.Locale.ROOT, "{\"deliveries\": [{\"to\": \"to/markup-ann\", \"text\": \"<coords:%d %d %d>\"}]}",
                     target.getX(), target.getY(), target.getZ());
             gm.dispatch().invoke(c, "say", params(say)).join();
+            long clicked = gm.streams().last();
             click(h, ann, ChatActions.newest().id());
             check(at(ann, target), "the mind's button runs for its one person: " + ann.position());
+            check(gm.streams().stream("player/markup-ann", clicked).stream().allMatch(e -> !e.get("type").getAsString().equals("click")
+                    || e.has(ua.zentix.almighty.stream.Words.AUTHORS)), "a click says whose words the button is: " + gm.streams().stream("player/markup-ann", clicked));
             ann.teleportTo(start.getX() + 0.5, start.getY(), start.getZ() + 0.5);
             gm.dispatch().invoke(c, "say", params(say)).join();
             String old = ChatActions.newest().id();

@@ -187,16 +187,17 @@ public final class RuleActions implements Guard {
         return java.util.List.copyOf(by);
     }
 
-    private final java.util.concurrent.atomic.AtomicLong filesVersion = new java.util.concurrent.atomic.AtomicLong();
+    /** How often each file was changed since the server started. */
+    private final java.util.Map<String, Long> fileVersions = new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** A file was written, undone or purged (any thread). */
-    public void filesChanged() {
-        filesVersion.incrementAndGet();
+    /** A file was written, undone or purged through the file tree (any thread). */
+    public void fileChanged(String path) {
+        fileVersions.merge(path, 1L, Long::sum);
     }
 
     @Override
-    public long filesVersion() {
-        return filesVersion.get();
+    public long fileVersion(String path) {
+        return fileVersions.getOrDefault(path, 0L);
     }
 
     @Override

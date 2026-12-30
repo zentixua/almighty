@@ -69,13 +69,7 @@ public final class ScriptJob extends Job {
             JsonObject d = new JsonObject();
             d.addProperty("script", true);
             d.addProperty("job", id());
-            d.add("data", data);
-            Words.unknown(d, "data");
-            // A script reads what anybody wrote: bound by its caller, as whatever the call says, and by an unknown author.
-            java.util.List<Gate.Actor> by = new java.util.ArrayList<>(gm.actors(calls));
-            by.add(Gate.Actor.FLOOR);
-            Words.by(d, by);
-            gm.streams().append("game/emit", ua.zentix.almighty.stream.Streams.Source.of(calls), GmServer.typed("emit", d));
+            gm.streams().append("game/emit", ua.zentix.almighty.stream.Streams.Source.of(calls), GmServer.typed("emit", Words.emitted(d, data, gm.actors(calls))));
         });
     }
 

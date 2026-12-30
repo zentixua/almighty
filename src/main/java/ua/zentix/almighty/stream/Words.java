@@ -20,7 +20,7 @@ import java.util.UUID;
  * <ul>
  * <li>{@code untrusted}: the fields that hold free text somebody wrote; alone, their author is the event's player
  * ({@code player}, {@code uuid}), and nobody known without one;</li>
- * <li>{@code authors}: who wrote them when that is not the event's player ({@link #by}, {@link #unknown}). Without
+ * <li>{@code @authors}: who wrote them when that is not the event's player ({@link #by}, {@link #unknown}). Without
  * {@code untrusted} it is said of the whole event. The server's own record: readers are not shown it.</li>
  * </ul>
  * Plain tokens (ids, names of accounts, files and rules, numbers, places) are nobody's words, as a command filled from an
@@ -29,7 +29,9 @@ import java.util.UUID;
 public final class Words {
     private Words() {}
 
-    public static final String UNTRUSTED = "untrusted", AUTHORS = "authors";
+    public static final String UNTRUSTED = "untrusted";
+    /** Not a name a rule's {@code when} or {@code {path}} can spell: what a rule does with an event never reads or shows it. */
+    public static final String AUTHORS = "@authors";
 
     /** {@code event} holds the words of {@code authors} (none: nobody's, nothing is said). Returns it. */
     public static JsonObject by(JsonObject event, List<Actor> authors) {
@@ -41,6 +43,17 @@ public final class Words {
     public static JsonObject unknown(JsonObject event, String... fields) {
         event.add(UNTRUSTED, ua.zentix.almighty.feed.Inbox.untrusted(fields));
         return by(event, List.of(Actor.FLOOR));
+    }
+
+    /** What a script emits: the words of {@code by}, whose script it is, and, when it holds free text, of whoever the script read it from. */
+    public static JsonObject emitted(JsonObject event, ua.zentix.almighty.script.Json.Read data, List<Actor> by) {
+        event.add("data", data.json());
+        List<Actor> authors = new ArrayList<>(by);
+        if (data.words()) {
+            event.add(UNTRUSTED, ua.zentix.almighty.feed.Inbox.untrusted("data"));
+            authors.add(Actor.FLOOR);
+        }
+        return by(event, authors);
     }
 
     /** Whose words {@code event} holds now, a marked field that was taken out counting no more; an unknown author is {@link Actor#FLOOR}. */

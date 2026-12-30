@@ -85,15 +85,16 @@ records who asked; what those people may do is read live at each check, from the
   acted as; the server's own change to the mind's work: nobody). A writer's limits travel with its words (`Gate.Actor.via`, `drop`: another agent's ceiling and floor, a
   writing mind's opener agent and drops). An actor's identity is `(person, via, drop)`; its name is only a label, so
   one person under two name strings (a confirmation's label) is one actor. A note nobody wrote (a timer, the server's own rule) carries nobody: the mind's owner.
-- Whose words an event holds is said where the event is made and read in one place (`stream/Words`): `untrusted` lists its fields
-  of free text, `authors` whoever wrote them when that is not the event's own player. A loader event's text (`script/Json` marks
-  the properties that hold a string, a given name or an item's data), a death message, what a script emits, returns or prints, a
-  command's output, a kick's reason and a file's text have an unknown author, `Gate.Actor.FLOOR`; a line on `out/`, `to/` or
-  `mind/` its writer, with the writer's limits. So words handed on through a second stream keep their author. Ids, places, numbers
-  and the names of accounts, files and rules are nobody's words. `authors` is the server's record: neither `events` nor a note
-  shows it. A note reaches a mind only through `Minds.note`, which keeps them on the event too. A new kind of event that can hold
-  free text marks it (`Words.unknown`, `Words.by`). Tests: `WordsTest`, `GmWordsGameTests`. What a mind or its script writes
-  itself after reading somebody's text is its own line, bound by whom that call acts for.
+- Whose words an event holds is said where the event is made and read in one place (`stream/Words`): `untrusted` lists its
+  fields of free text, `@authors` whoever wrote them when that is not the event's own player. A loader event's text
+  (`script/Json` marks the properties that hold a string, a given name or an item's data), a death message, what a script
+  emits, returns or prints, a command's output, a kick's reason and a file's text have an unknown author,
+  `Gate.Actor.FLOOR`; a line on `out/`, `to/` or `mind/` its writer, with the writer's limits. So words handed on through
+  a second stream keep their author. Ids, places, numbers and the names of accounts, files and rules are nobody's words.
+  `@authors` is the server's record: neither `events` nor a note shows it, and no rule can name it. A note reaches a mind
+  only through `Minds.note`, which keeps them on the event too. A new kind of event that can hold free text marks it
+  (`Words.unknown`, `Words.by`). A type of the game or loader whose `toString()` is only ids and numbers is named in
+  `Json.PLAIN` or `GameEvents.plain`; any other counts as text. Tests: `WordsTest`, `GmWordsGameTests`.
 - A mind's owner (`Mind.person`) is the principal of the call that opened it (a companion's: the person it serves);
   no person (an agent at its floor opened it): `Gate.Actor.FLOOR`.
 - Its current work holds requests side by side (`Mind.work`, `Gate.Request`: a delivery's authority, and whether it is a

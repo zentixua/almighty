@@ -72,6 +72,12 @@ final class NeoForgeEvents implements GameEvents {
     }
 
     @Override
+    public boolean plain(Object value) {
+        return value instanceof net.neoforged.neoforge.common.util.BlockSnapshot s && s.getTag() == null
+                || value instanceof net.neoforged.neoforge.common.ItemAbility || value instanceof net.neoforged.neoforge.common.EffectCure;
+    }
+
+    @Override
     public boolean isEvent(Object value) {
         return value instanceof Event;
     }

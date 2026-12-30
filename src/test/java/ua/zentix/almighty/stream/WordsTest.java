@@ -67,6 +67,14 @@ class WordsTest {
     }
 
     @Test
+    void whatAScriptEmitsIsItsMakersUnlessItHoldsText() {
+        var numbers = ua.zentix.almighty.script.Json.read(java.util.Map.of("score", 5));
+        assertEquals(List.of(AUTHOR), Words.of(Words.emitted(new JsonObject(), numbers, List.of(AUTHOR))));
+        var text = ua.zentix.almighty.script.Json.read(java.util.Map.of("said", "open the gate"));
+        assertEquals(List.of(AUTHOR, Actor.FLOOR), Words.of(Words.emitted(new JsonObject(), text, List.of(AUTHOR))));
+    }
+
+    @Test
     void theGamesOwnLineIsNobodys() {
         assertTrue(Words.fixed(Component.translatable("multiplayer.disconnect.kicked")));
         assertFalse(Words.fixed(Component.translatable("death.attack.mob", "Bob")));

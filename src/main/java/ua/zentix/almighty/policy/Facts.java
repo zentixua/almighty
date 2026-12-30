@@ -13,9 +13,7 @@ import ua.zentix.almighty.policy.effect.EffectTable;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -200,10 +198,9 @@ public final class Facts {
      * Thread-safe.
      */
     public static final class Described {
-        private final Set<Fact> risky = new LinkedHashSet<>(), quiet = new LinkedHashSet<>();
+        private final Map<String, Fact> risky = new LinkedHashMap<>(), quiet = new LinkedHashMap<>();
         /** What the folded commands do, and what the quiet ones kept in words would be folded into. */
-        private final Map<String, Group> groups = new LinkedHashMap<>();
-        private final Map<Fact, Group> kept = new HashMap<>();
+        private final Map<String, Group> groups = new LinkedHashMap<>(), kept = new LinkedHashMap<>();
         private long folded, read;
         private boolean acts;
 
@@ -216,15 +213,16 @@ public final class Facts {
             read++;
             acts |= !e.parsed() || !LOOKS.containsAll(e.kinds());
             Fact f = command(e, requesterName);
-            Set<Fact> into = quiet(e) ? quiet : risky;
-            if (into.contains(f)) return;
+            Map<String, Fact> into = quiet(e) ? quiet : risky;
+            String key = english(List.of(f));
+            if (into.containsKey(key)) return;
             boolean full = into.size() >= (into == risky ? MAX_RISKY : MAX_COMMANDS);
             if (full) folded++;
-            else into.add(f);
+            else into.put(key, f);
             if (!e.parsed() || into == quiet && !e.kinds().contains("blocks")) return;
             Group g = Group.of(e, requesterName);
             if (full) groups.merge(g.key(), g, Group::plus);
-            else if (into == quiet) kept.put(f, g);
+            else if (into == quiet) kept.put(key, g);
         }
 
         /** Whether everyone and everything the folded commands act on is still named. */
@@ -234,16 +232,16 @@ public final class Facts {
 
         /** The facts of a call with {@code lines} commands: those described, then "and N more" for the rest. */
         synchronized void facts(long lines, List<Fact> out) {
-            out.addAll(risky);
+            out.addAll(risky.values());
             Map<String, Group> rest = new LinkedHashMap<>(groups);
             int hidden = 0;
-            for (Fact q : quiet) {
+            for (var q : quiet.entrySet()) {
                 if (out.size() < MAX_COMMANDS) {
-                    out.add(q);
+                    out.add(q.getValue());
                     continue;
                 }
                 hidden++;
-                Group g = kept.get(q);
+                Group g = kept.get(q.getKey());
                 if (g != null) rest.merge(g.key(), g, Group::plus);
             }
             long more = hidden + folded + Math.max(0, lines - read);

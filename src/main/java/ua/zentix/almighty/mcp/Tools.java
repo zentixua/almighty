@@ -42,7 +42,7 @@ public final class Tools {
     /** Where a tool declares it (Claude Code's MCP docs, "Raise the limit for a specific tool"; at most 500,000). */
     static final String RESULT_SIZE = "anthropic/maxResultSizeChars";
 
-    /** Last of the constants: loading reads those above. */
+    /** After the constants that loading reads; the tables of actions further down are read by calls only. */
     private static final Map<String, JsonObject> FULL = load();
 
     private Tools() {}

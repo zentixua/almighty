@@ -112,7 +112,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   server restarts. The answer's `kept` says which it is: promise no more than that, and below the owner no more than
   `expires`. A rule kept for the server acts for the person it was made for, not for you: your scope's stop leaves it (remove it by
   name; the owner's `/almighty stop` ends it), `readers` that name only a mind keep a file from it, and it waits while that
-  person lacks a right it needs. On a map they have never joined its commands start from the spawn. In single-player each world is
+  person lacks a right it needs. On a map they have never joined its commands start from the spawn;
+  with a permission plugin its commands wait after every start until they join once. In single-player each world is
   another game: keep a rule for the server only when the player means all their worlds. A file `rules/<name>.json` of yours is no rule.
   To change a rule kept for the server, add it again with `persist: "server"`; without it the call is refused.
 - A rule turns itself off (`rule.off` on `system`, with the reason) when its own computing goes over

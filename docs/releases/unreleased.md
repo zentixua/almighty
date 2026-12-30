@@ -150,7 +150,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   the player the event is about.
 - The game master no longer writes a rule into a file where it would never run: such a write is refused with the way
   that works.
-- Work for a player who has never joined the current map runs from its spawn instead of waiting for them.
+- Work for a player who has never joined the current map runs from its spawn instead of waiting for them (with a permission
+  plugin their commands still wait until they join once).
 - A rule is switched off for its own work only. Before, one pause of the whole server inside a rule's run, such as
   Java's garbage collection, could switch it off with "147 ms over 20 ticks". A rule that keeps the server waiting is
   still switched off, after 10 times. `sync_ms` of a script counts the same way: a `gm.sync` block that waits may now

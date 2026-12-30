@@ -89,9 +89,24 @@ public final class GmLastingGameTests {
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
     }
 
-    /** {@code owner} owns the server; everybody else is a member through the game master. */
-    private static void owning(GmServer gm, GameTestHelper h, UUID owner) throws Exception {
+    /** {@code owner} owns the server; everybody else is a member through the game master. {@code away}: who acts without ever having joined. */
+    private static void owning(GmServer gm, GameTestHelper h, UUID owner, UUID... away) throws Exception {
         policy(gm, h, Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]"));
+        for (UUID p : away) Gt.answered(p);
+    }
+
+    /** The platform with a permission plugin whose storage does not answer for who is offline. */
+    private static ua.zentix.almighty.platform.Platform silentPlugin(ua.zentix.almighty.platform.Platform real) {
+        return (ua.zentix.almighty.platform.Platform) java.lang.reflect.Proxy.newProxyInstance(real.getClass().getClassLoader(),
+                new Class<?>[] {ua.zentix.almighty.platform.Platform.class}, (self, m, args) -> {
+            if (m.getName().equals("permissionPlugin")) return true;
+            if (java.util.Set.of("option", "permission", "kind", "quota").contains(m.getName()) && args[1] == null) throw new IllegalStateException("storage");
+            try {
+                return m.invoke(real, args);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                throw e.getCause();
+            }
+        });
     }
 
     private static JsonObject rule(Rules rules, String name) {
@@ -127,7 +142,7 @@ public final class GmLastingGameTests {
         String mind = Minds.companionName("ls-ann"), file = "games/ls/score.json";
         Rules next = null;
         try {
-            owning(gm, h, id);
+            owning(gm, h, id, id);
             gm.minds().companion(id, "ls-ann");
             Caller ann = GM.withMind(mind);
             JsonObject made = call(gm, ann, "rule.add", "{\"on\":\"tick:1\",\"name\":\"ls-always\",\"persist\":\"server\",\"budget_ms\":50,\"files\":{\"s\":\"%s\"},"
@@ -146,14 +161,15 @@ public final class GmLastingGameTests {
             check(now != null && now.get("state").getAsString().equals("on") && now.get("fired").getAsInt() == 1 && now.get("errors").getAsInt() == 0,
                     "it acts on the next map: " + now);
             var board = h.getLevel().getServer().getScoreboard();
-            check(board.getObjective("ls_score") != null && board.listPlayerScores(board.getObjective("ls_score")).stream()
-                    .anyMatch(s -> s.owner().equals("ls-red") && s.value() == 7), "with what the file holds");
+            boolean set = board.listPlayerScores(board.getObjective("ls_score")).stream().anyMatch(s -> s.owner().equals("ls-red") && s.value() == 7);
+            // With a permission plugin (Ledger brings one on Fabric) their commands wait until they join once, as after any restart (act/Absent).
+            check(set != ua.zentix.almighty.platform.Platform.get().permissionPlugin(), "with what the file holds, or, with a plugin, not yet: " + set);
             // Whoever it acts for is no owner any more: it waits.
-            owning(gm, h, UUID.randomUUID());
+            owning(gm, h, UUID.randomUUID(), id);
             next.tick();
             now = rule(next, "ls-always");
             check(now.get("state").getAsString().equals("held") && now.get("fired").getAsInt() == 1, "held without the right: " + now);
-            owning(gm, h, id);
+            owning(gm, h, id, id);
             next.tick();
             check(rule(next, "ls-always").get("state").getAsString().equals("on") && rule(next, "ls-always").get("fired").getAsInt() == 2, "and on again: " + rule(next, "ls-always"));
         } finally {
@@ -181,7 +197,7 @@ public final class GmLastingGameTests {
         String rule = "{\"on\":\"clock:every 1h\",\"name\":\"ls-right\",\"persist\":%s,\"then\":[{\"say\":[{\"to\":\"to/ls-bob\",\"text\":\"hi\"}]}]}";
         ServerPlayer b = player(h, "ls-bob", bob);
         try {
-            owning(gm, h, owner);
+            owning(gm, h, owner, owner);
             GmGameTests.call(h, "role", params("{\"player\":\"ls-bob\",\"role\":\"admin\"}")).join();
             gm.minds().companion(bob, "ls-bob");
             call(gm, GM.withMind(admins), "rule.add", rule, "true");
@@ -270,7 +286,7 @@ public final class GmLastingGameTests {
         JsonObject join = params("{\"type\":\"join\",\"stream\":\"game/join\",\"player\":\"ls-bob\",\"uuid\":\"" + bob + "\"}");
         Declarative.Creator byOwner = new Declarative.Creator("gm", owner, "ls-owner"), byCat = new Declarative.Creator("gm", cat, "ls-cat");
         try {
-            owning(gm, h, owner);
+            owning(gm, h, owner, owner, bob, cat);
             gm.ruleActions().hostPresent(() -> false);
             check(deliver(gm, byOwner, bobs, join) == 503 && !gm.minds().isLive(bobs), "no host: nobody would answer");
             gm.ruleActions().hostPresent(null);
@@ -295,7 +311,20 @@ public final class GmLastingGameTests {
             check(gm.minds().work(cats).getLast().by().getFirst().drop().equals(java.util.Set.of("command")), "with its limits: " + gm.minds().work(cats));
             close(gm, bobs);
             policy(gm, h, Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]"));
+            Gt.answered(bob);
             check(deliver(gm, byOwner, bobs, join) == 403 && !gm.minds().isLive(bobs), "a game master that does not hear Bob is not woken for him");
+            // Not known yet is no "no": the fire is skipped, which ten in a row do not turn a rule off for.
+            UUID dan = UUID.randomUUID();
+            var real = ua.zentix.almighty.platform.Platform.get();
+            ua.zentix.almighty.platform.Platform.set(silentPlugin(real));
+            try {
+                gm.ruleActions().deliver(byOwner, "ls-rule", Minds.companionName("ls-dan"), null, params("{\"player\":\"ls-dan\",\"uuid\":\"" + dan + "\"}"), null);
+                throw new GameTestAssertException("opened for somebody nothing is known of");
+            } catch (RpcException e) {
+                check(e.status() == 409 && e.details().has(ua.zentix.almighty.act.Absent.AWAY), "asked again later: " + e.getMessage());
+            } finally {
+                ua.zentix.almighty.platform.Platform.set(real);
+            }
         } finally {
             gm.ruleActions().hostPresent(null);
             for (String m : new String[] {bobs, cats, bots, "ls-less"}) close(gm, m);

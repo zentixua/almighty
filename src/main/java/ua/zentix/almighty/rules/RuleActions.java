@@ -155,6 +155,10 @@ public final class RuleActions implements Guard {
         if (person == null) throw RpcException.notFound("No live mind " + mind + " (mind list shows them)");
         if (!hostPresent()) throw RpcException.unavailable("No game master host is connected to open " + mind);
         if (!ua.zentix.almighty.policy.Nodes.covers(person, ua.zentix.almighty.policy.Nodes.policy().floor(gm.minds().hostAgent()))) {
+            // Away, and the permission plugin has not answered for them yet (#693): this fire is skipped, no error of the rule's.
+            if (!ua.zentix.almighty.policy.Nodes.known(person)) {
+                throw ua.zentix.almighty.act.Absent.away(name, "the permission plugin has not answered for them yet, so no companion opens for them");
+            }
             throw new RpcException(403, "policy", "The game master does not hear " + name + " (its trust floor in policy.toml), so no companion opens for them");
         }
         gm.minds().companion(person, name);

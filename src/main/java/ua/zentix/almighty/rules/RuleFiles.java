@@ -31,14 +31,14 @@ final class RuleFiles {
 
     /** The rules by name when the sources changed since the last read (checked at most every 2 s), else null. */
     Map<String, JsonObject> changed(ResourceManager resources, Path ownerDir, long now) {
-        return watch.changed(resources, ownerDir, now) ? read(resources, ownerDir) : null;
+        return watch.ifChanged(resources, ownerDir, now, () -> read(resources, ownerDir));
     }
 
     /** Every source now: by file name, a later source replacing an earlier one; the rules by name. */
     static Map<String, JsonObject> read(ResourceManager resources, Path ownerDir) {
         Map<String, String> files = new LinkedHashMap<>();
         Map<String, String> sources = new LinkedHashMap<>();
-        java.util.function.BiConsumer<String, IOException> failed = (source, e) -> LOG.warn("Almighty rules: {}: {}", source, e.getMessage());
+        java.util.function.BiConsumer<DataFiles.DataFile, IOException> failed = (f, e) -> LOG.warn("Almighty rules: {}: {}", f.source(), e.getMessage());
         if (resources != null) {
             var packs = DataFiles.packs(resources, DIR, ".json", failed);
             packs.sort(java.util.Comparator.comparing(DataFiles.DataFile::source));

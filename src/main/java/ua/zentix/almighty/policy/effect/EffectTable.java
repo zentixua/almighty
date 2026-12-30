@@ -535,7 +535,7 @@ public final class EffectTable {
      */
     public static EffectTable fromDataAndOwner(ResourceManager resources, java.nio.file.Path ownerDir, List<String> errors) {
         Map<String, String> texts = new LinkedHashMap<>();
-        java.util.function.BiConsumer<String, IOException> failed = (source, e) -> errors.add(source + ": " + e.getMessage());
+        java.util.function.BiConsumer<DataFiles.DataFile, IOException> failed = (f, e) -> errors.add(f.source() + ": " + e.getMessage());
         for (var f : DataFiles.packs(resources, DIR, ".json", failed)) texts.put(f.source(), f.text());
         for (var f : DataFiles.owners(ownerDir, ".json", failed)) texts.put(f.source(), f.text());
         return parse(texts, errors);

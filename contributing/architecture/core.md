@@ -15,7 +15,8 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   (lenient JSON field reads), `AtomicFiles` (every saved file, replaced whole), `PlainText` (code-point-safe clips,
   formatting and control characters out), `PacketText` (a string too long to send does not disconnect its readers: a
   packet of the game that fails in its codec for it alone is encoded again with vanilla's own `StringFallbackDataOutput`,
-  the string empty, and dropped where the client could not read that; other mods' packets are left alone), `Uuids` (a UUID or null). Only `neoforge/`, `fabric/` and `compat/` import a loader or another mod.
+  the string empty, and dropped where the client could not read that; other mods' packets are left alone), `Uuids` (a UUID or null), `DataFiles` (one folder in every pack and
+  the owner's beside it: effects, rights defaults, profiles, rules, notes; read again when they change). Only `neoforge/`, `fabric/` and `compat/` import a loader or another mod.
   `fabric/` is the same seam on Fabric: `AlmightyFabric` (Fabric API callbacks to the core; `SERVER_STOPPING` in an
   early phase, so GM tickets go first), `FabricConfig` (the same `almighty-common.toml` through NightConfig, bundled
   with Groovy as jar-in-jar; reloaded when the file changes, checked every 40 ticks), `FabricPlatform` (permission

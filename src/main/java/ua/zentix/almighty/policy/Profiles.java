@@ -235,7 +235,7 @@ public final class Profiles {
     /** Profiles in server data, one per name, the top pack wins; a broken one is reported, not served. */
     public static Map<String, Profile> fromData(ResourceManager resources, List<String> errors) {
         Map<String, Profile> out = new TreeMap<>();
-        for (var f : DataFiles.packs(resources, DIR, EXT, (source, e) -> errors.add(source + ": " + e.getMessage()))) {
+        for (var f : DataFiles.packs(resources, DIR, EXT, (file, e) -> errors.add(file.source() + ": " + e.getMessage()))) {
             try {
                 // Namespaces may each ship a profile of one name: the first namespace in order wins (almighty sorts first).
                 out.putIfAbsent(f.name(), parse(f.name(), ua.zentix.almighty.knowledge.Notes.source(f.pack()), f.text()));
@@ -249,7 +249,7 @@ public final class Profiles {
     /** The owner's copies in {@code config/almighty/profiles/} win over data. */
     public static Map<String, Profile> withOwnerCopies(Map<String, Profile> data, Path dir, List<String> errors) {
         Map<String, Profile> out = new TreeMap<>(data);
-        for (var f : DataFiles.owners(dir, EXT, (source, e) -> errors.add(source + ": " + e.getMessage()))) {
+        for (var f : DataFiles.owners(dir, EXT, (file, e) -> errors.add(file.source() + ": " + e.getMessage()))) {
             try {
                 out.put(f.name(), parse(f.name(), "config", f.text()));
             } catch (Invalid e) {

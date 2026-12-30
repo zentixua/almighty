@@ -52,18 +52,27 @@ public final class Notes {
     /** Notes in server data: one per path, the top pack wins; an empty file removes the note; mod notes need their mod. */
     public static List<Note> fromData(ResourceManager resources, java.util.function.Predicate<String> modLoaded) {
         List<Note> out = new ArrayList<>();
-        for (var f : DataFiles.packs(resources, DIR, EXT, (file, e) -> out.add(new Note(file, "data", null, e.toString())))) {
-            String mod = requiredMod(f.name());
-            if (mod != null && !modLoaded.test(mod) || f.text().isBlank()) continue;
-            String id = f.source().substring(0, f.source().indexOf(':') + 1) + f.name(), source = source(f.pack());
+        // One unreadable note must not hide the others.
+        for (var f : DataFiles.packs(resources, DIR, EXT, (bad, e) -> {
+            if (served(bad, modLoaded)) out.add(new Note(id(bad), source(bad.pack()), null, e.toString()));
+        })) {
+            if (!served(f, modLoaded) || f.text().isBlank()) continue;
             try {
-                out.add(new Note(id, source, Frontmatter.parse(f.text()), null));
+                out.add(new Note(id(f), source(f.pack()), Frontmatter.parse(f.text()), null));
             } catch (RuntimeException e) {
-                // One unreadable note must not hide the others.
-                out.add(new Note(id, source, null, e.toString()));
+                out.add(new Note(id(f), source(f.pack()), null, e.toString()));
             }
         }
         return out;
+    }
+
+    private static String id(DataFiles.DataFile f) {
+        return f.source().substring(0, f.source().indexOf(':') + 1) + f.name();
+    }
+
+    private static boolean served(DataFiles.DataFile f, java.util.function.Predicate<String> modLoaded) {
+        String mod = requiredMod(f.name());
+        return mod == null || modLoaded.test(mod);
     }
 
     /** NeoForge pack ids: {@code mod/<id>} or {@code mod:<id>} for mods, {@code file/<name>} for world datapacks. */

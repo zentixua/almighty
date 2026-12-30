@@ -41,12 +41,14 @@ public final class Effects {
     /** The tables of the server's current data and the owner's files (read again after {@code /reload} or an edit). */
     public EffectTable table() {
         var resources = server.getResourceManager();
-        if (watch.changed(resources, ownerDir, System.currentTimeMillis())) {
+        EffectTable read = watch.ifChanged(resources, ownerDir, System.currentTimeMillis(), () -> {
             List<String> errs = new ArrayList<>();
-            table = EffectTable.fromDataAndOwner(resources, ownerDir, errs);
+            EffectTable t = EffectTable.fromDataAndOwner(resources, ownerDir, errs);
             errors = List.copyOf(errs);
             errs.forEach(e -> LOG.warn("Almighty effects: {}", e));
-        }
+            return t;
+        });
+        if (read != null) table = read;
         return table;
     }
 

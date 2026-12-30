@@ -130,7 +130,10 @@ public final class MethodDefaults {
      * 2 s). Server thread.
      */
     public static synchronized void refresh(ResourceManager resources, Path ownerDir, long now) {
-        if (watch.changed(resources, ownerDir, now)) load(resources, ownerDir);
+        watch.ifChanged(resources, ownerDir, now, () -> {
+            load(resources, ownerDir);
+            return true;
+        });
     }
 
     /** Read every source now (tests; {@link #refresh} otherwise). */
@@ -140,11 +143,11 @@ public final class MethodDefaults {
         if (resources != null) {
             // The mod's own file first (a datapack at its path replaces it), then the rest by id, namespace first (packs orders
             // by path first).
-            var files = DataFiles.packs(resources, DIR, ".json", (source, e) -> errs.add(source + ": " + e.getMessage()));
+            var files = DataFiles.packs(resources, DIR, ".json", (f, e) -> errs.add(f.source() + ": " + e.getMessage()));
             files.sort(java.util.Comparator.comparing((DataFiles.DataFile f) -> !f.source().equals(MOD_ID)).thenComparing(DataFiles.DataFile::source));
             for (var f : files) apply(out, MOD, f.source(), f.text(), false, errs);
         }
-        for (var f : DataFiles.owners(ownerDir, ".json", (source, e) -> errs.add(source + ": " + e.getMessage()))) {
+        for (var f : DataFiles.owners(ownerDir, ".json", (f, e) -> errs.add(f.source() + ": " + e.getMessage()))) {
             apply(out, MOD, f.source(), f.text(), true, errs);
         }
         set(out, errs);

@@ -3,6 +3,7 @@ package ua.zentix.almighty.gametest;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.minecraft.commands.Commands;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -14,6 +15,7 @@ import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.stream.Streams;
 
@@ -375,6 +377,64 @@ public final class GmStreamsGameTests {
         } finally {
             gm.policies().set(before);
             if (server.getPlayerList().getPlayer(id) != null) server.getPlayerList().remove(server.getPlayerList().getPlayer(id));
+        }
+        h.succeed();
+    }
+
+    /**
+     * What players type is read by the game master without its free text, whatever the command is called: a login mod's
+     * password reaches no stream, by any way of typing it, and what a typed argument read stays. The same for a rule on the
+     * loader's command event, whose fields and script data come from the same function (NeoForge: Fabric has no such event).
+     */
+    @GameTest(template = "floor", batch = "gm_streams_typed")
+    public static void aPasswordIsNeverReadWhateverItsCommand(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        String secret = "hunter2-" + UUID.randomUUID();
+        var string = com.mojang.brigadier.arguments.StringArgumentType.string();
+        var word = com.mojang.brigadier.arguments.StringArgumentType.word();
+        Gt.command(server, Commands.literal("gmt_enter").then(CommandTree.argument("password", com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes(c -> 1)));
+        Gt.alias(server, "gmt_e", "gmt_enter");
+        Gt.command(server, Commands.literal("gmt_account")
+                .then(Commands.literal("change").then(CommandTree.argument("old", word).then(CommandTree.argument("new", string).executes(c -> 1))))
+                .then(Commands.literal("pay").then(CommandTree.argument("sum", com.mojang.brigadier.arguments.IntegerArgumentType.integer())
+                        .then(CommandTree.argument("note", word).executes(c -> 1)))));
+        ServerPlayer p = player(h, "typed-ann", UUID.randomUUID());
+        try {
+            long after = gm.streams().last();
+            //? if neoforge {
+            gm.dispatch().invoke(GM, "rule.add", params("{\"on\":\"CommandEvent\",\"name\":\"typed-fields\",\"then\":[{\"say\":[{\"to\":\"out/typed\",\"text\":\"{command}\"}]}]}")).join();
+            gm.dispatch().invoke(GM, "rule.add", params("{\"on\":\"CommandEvent\",\"name\":\"typed-script\",\"script\":\"gm.emit([typed: event])\"}")).join();
+            //?}
+            for (String typed : List.of(
+                    // Understood whole: known by its shape.
+                    "gmt_enter " + secret, "gmt_enter " + secret + " " + secret, "gmt_e " + secret, "execute as @s run gmt_enter " + secret,
+                    "gmt_account change " + secret + " \"" + secret + " and more\"", "gmt_account pay 12 " + secret,
+                    "give @s minecraft:dirt 3", "setblock ~ ~10 ~ minecraft:air",
+                    // Mistyped, one argument short, one too many: whatever stands there may be the password.
+                    "gmt_entre " + secret, "gmt_account change " + secret, "gmt_account change a b " + secret, "gmt_account pay " + secret,
+                    // A player's private words, as ever.
+                    "msg typed-ann " + secret)) {
+                server.getCommands().performPrefixedCommand(ua.zentix.almighty.platform.Mc.withLevel(p.createCommandSourceStack(), 2), typed);
+            }
+            List<String> seen = new ArrayList<>();
+            for (JsonElement e : read(gm, after, "game/command")) seen.add(e.getAsJsonObject().get("command").getAsString());
+            List<String> shown = List.of("gmt_enter <password>", "gmt_enter <password>", "gmt_e <password>", "execute as @s run gmt_enter <password>",
+                    "gmt_account change <old> <new>", "gmt_account pay 12 <note>", "give @s minecraft:dirt 3", "setblock ~ ~10 ~ minecraft:air");
+            check(seen.equals(shown), "commands as the game master reads them: " + seen);
+            //? if neoforge {
+            List<String> filled = new ArrayList<>();
+            for (JsonElement e : read(gm, after, "out/typed")) filled.add(e.getAsJsonObject().get("text").getAsString());
+            check(filled.equals(shown), "a rule's fields: " + filled);
+            check(read(gm, after, "game/emit").toString().contains("gmt_enter <password>"), "an event a script passes on: " + read(gm, after, "game/emit"));
+            //?}
+            String all = gm.streams().read(after, 1000, 0).toString();
+            check(!all.contains(secret), "the password is in a stream: " + all);
+        } finally {
+            //? if neoforge {
+            for (String rule : List.of("typed-fields", "typed-script")) gm.dispatch().invoke(GM, "rule.remove", params("{\"name\":\"" + rule + "\"}")).join();
+            //?}
+            server.getPlayerList().remove(p);
         }
         h.succeed();
     }

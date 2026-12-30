@@ -79,6 +79,23 @@ public final class Compat {
         return out;
     }
 
+    /**
+     * The server vouches for a player who joins without a client (a bot): a login mod that checks everybody who comes hears
+     * from us who is on {@code connection}, since no login packet will tell it. Just before the join; what a login mod
+     * decides after that stands.
+     */
+    public static void vouch(net.minecraft.network.Connection connection, com.mojang.authlib.GameProfile profile) {
+        //? if mixauth {
+        if (!Platform.get().isModLoaded(ua.zentix.almighty.compat.mixauth.MixAuthLogin.MOD_ID)) return;
+        try {
+            ua.zentix.almighty.compat.mixauth.MixAuthLogin.vouch(connection, profile);
+        } catch (LinkageError e) {
+            // Another MixAuth than ours was built against: it refuses the bot itself, and the spawn says so.
+            com.mojang.logging.LogUtils.getLogger().warn("Almighty: this version of MixAuth is not supported, bots cannot join past it", e);
+        }
+        //?}
+    }
+
     /** Physics-mod ships: Sable (Create Aeronautics); null without the mod (or on a game version Sable has no build for). */
     public static Ships.Source ships() {
         //? if sable {

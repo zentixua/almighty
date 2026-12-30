@@ -384,6 +384,7 @@ public final class Bots {
         // Before login too (G76): the join line and the name the loader caches at login already see the team's marker.
         labelOverHead(bot, spec.name());
         try {
+            ua.zentix.almighty.compat.Compat.vouch(bot.connection(), profile);
             server.getPlayerList().placeNewPlayer(bot.connection(), player, cookie);
             //? if >=26.1 {
             /*// As PrepareSpawnTask after placeNewPlayer: the vehicle and ender pearls saved with the player come back

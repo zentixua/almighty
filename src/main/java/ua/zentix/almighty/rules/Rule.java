@@ -123,10 +123,10 @@ final class Rule {
             if (event == null && fields != null && fields.has("stream") && !rules.guard.reads(creator, fields, spec.claim())) return Fired.SKIPPED;
         }
         if (event != null && (spec.scripts() ? spec.decl().needsFields() : true)) {
-            // Players' private messages (and /gm, /almighty) never reach a rule through a loader's command event: its
-            // actions could carry the text out (FeedListeners.privateCommand); a script alone is the owner's code.
-            String command = rules.bus.command(event);
-            if (command != null && ua.zentix.almighty.feed.FeedListeners.privateCommand(rules.server, command)) return Fired.SKIPPED;
+            // A command the game master may not know of (TypedCommand) never reaches a rule through a loader's command
+            // event; a script alone is the owner's code. What the rule reads of any other is Json.fields.
+            var command = rules.bus.command(event);
+            if (command != null && ua.zentix.almighty.feed.TypedCommand.readable(command.source(), command.text()) == null) return Fired.SKIPPED;
         }
         JsonObject f = fields;
         if (!spec.decl().when().isEmpty()) {

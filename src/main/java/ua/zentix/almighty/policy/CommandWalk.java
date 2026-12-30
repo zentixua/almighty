@@ -7,10 +7,12 @@ import com.mojang.brigadier.context.ParsedArgument;
 import com.mojang.brigadier.context.ParsedCommandNode;
 import com.mojang.brigadier.context.StringRange;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.tree.ArgumentCommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.coordinates.Coordinates;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
 
 import java.util.ArrayList;
@@ -216,6 +218,25 @@ public final class CommandWalk {
             }
         });
         return out.toString().strip();
+    }
+
+    /**
+     * A whole command ({@link #complete}) as it was typed, with the name of each free-text argument in place of its text:
+     * {@code login <password>}. Free text is any argument of Brigadier's string type, a home's name as well as a password:
+     * nothing tells them apart. Everything a typed argument read (a player, a position, an item, a number) stays.
+     */
+    public static String withoutText(ParseResults<CommandSourceStack> parsed) {
+        String text = parsed.getReader().getString();
+        StringBuilder out = new StringBuilder();
+        int from = 0;
+        for (CommandContextBuilder<CommandSourceStack> c = parsed.getContext(); c != null; c = c.getChild()) {
+            for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
+                if (!(n.getNode() instanceof ArgumentCommandNode<CommandSourceStack, ?> a) || !CommandTree.isText(a)) continue;
+                out.append(text, from, n.getRange().getStart()).append('<').append(a.getName()).append('>');
+                from = n.getRange().getEnd();
+            }
+        }
+        return out.append(text, from, text.length()).toString();
     }
 
     /** The literals of the command that finally runs in a parse ({@link Walked#path}), without resolving anything. */

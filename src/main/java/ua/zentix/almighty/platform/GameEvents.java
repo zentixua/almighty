@@ -56,8 +56,11 @@ public interface GameEvents {
     /** Whether a value is an event of this bus (scripts and the feed turn it into its properties). */
     boolean isEvent(Object value);
 
-    /** The command line of a command event (a player's or the server's), or null for any other event. */
-    default String command(Object event) {
+    /** A command about to run, as its source gave it. */
+    record Command(net.minecraft.commands.CommandSourceStack source, String text) {}
+
+    /** The command of a command event (a player's or the server's), or null for any other event. */
+    default Command command(Object event) {
         return null;
     }
 

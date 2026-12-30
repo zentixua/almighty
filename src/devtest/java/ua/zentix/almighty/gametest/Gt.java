@@ -18,6 +18,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.entity.vehicle.Boat;
 //?}
 
+import java.util.List;
+
 /**
  * GameTest helpers for what the game reshaped between versions (the tests' own needs; the mod's are in
  * {@code platform/Mc}). Each keeps the meaning of the 1.21.1 call it replaces.
@@ -37,6 +39,17 @@ final class Gt {
         *///?} else {
         server.getCommands().getDispatcher().register(root);
         //?}
+    }
+
+    /** Another name for the command {@code root}, as mods make them: a literal that redirects to it. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    static void alias(MinecraftServer server, String name, String root) {
+        List<com.mojang.brigadier.CommandDispatcher> trees = new java.util.ArrayList<>(List.of(ua.zentix.almighty.platform.CommandTree.of(server)));
+        //? if >=26.4
+        /*trees.add(((ua.zentix.almighty.mixin.CommandBoxAccess) server.getCommands().parseBox()).almighty$dispatcher());*/
+        for (var tree : trees) {
+            tree.getRoot().addChild(com.mojang.brigadier.builder.LiteralArgumentBuilder.literal(name).redirect(tree.getRoot().getChild(root)).build());
+        }
     }
 
     /** Entity types the tests spawn: an oak boat (26.x: one entity type per wood); 26.3 keeps the constants in EntityTypes. */

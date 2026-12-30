@@ -166,6 +166,15 @@ public final class CommandTree {
         return type instanceof BoolArgumentType;
     }
 
+    /** Whether an argument node takes any text (Brigadier's word, string or the rest of the line). */
+    public static boolean isText(ArgumentCommandNode<CommandSourceStack, ?> node) {
+        Object type = type(node);
+        //? if >=26.4 {
+        /*if (type instanceof net.minecraft.commands.arguments.StringArgument) return true;
+        *///?}
+        return type instanceof com.mojang.brigadier.arguments.StringArgumentType;
+    }
+
     //? if >=26.4 {
     /*// Vanilla keeps the very check object of a node through its conversions, so what it asks beside the level is found by
     // identity (weak keys compare so).

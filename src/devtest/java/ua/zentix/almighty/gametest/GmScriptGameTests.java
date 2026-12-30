@@ -290,7 +290,7 @@ public final class GmScriptGameTests {
      * world calls, the server keeps ticking, and the calls' time on the server thread stays within the tick budget
      * ({@code work.ms_per_tick}) in every tick ({@code tick_ms_max}: past the budget run only the call running when it ran out and the one call
      * tick end always runs, {@code call_ms_max} each).
-     * Measured per script: on 26.x other tests' jobs share the same ticks.
+     * Measured per script.
      */
     // GameTest ticks do not wait out 50 ms: the timeout is generous, the check counts ticks while the spin lasts.
     @GameTest(template = "floor", batch = "gm_script_budget", timeoutTicks = 40_000, skyAccess = true)

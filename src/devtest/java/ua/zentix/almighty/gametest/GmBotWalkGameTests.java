@@ -95,7 +95,9 @@ public final class GmBotWalkGameTests {
         for (int i = 0; i < 6; i++) box(h, Blocks.DIRT, 22 + i, 2, 6, 34 - i, 2 + i, 14);
     }
 
+    /** A bot whose ways are searched for on a thread of their own: every tick waits for them, as empty ticks would not. */
     private static Bot spawn(GameTestHelper h, String name, double x, double y, double z, String mode) {
+        h.onEachTick(PathingBehavior::awaitSearches);
         Vec3 v = h.absoluteVec(new Vec3(x, y, z));
         now(call(h, "bot.spawn", params("{\"name\":\"%s\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"%s\"}", name, pos(v), mode)));
         Bot bot = gm(h).bots().find(name);
@@ -196,8 +198,6 @@ public final class GmBotWalkGameTests {
         double[] most = {0};
         int[] ticks = {0};
         h.onEachTick(() -> {
-            // The way after them is searched for on a thread of its own, and empty ticks do not wait for it as a server's do.
-            PathingBehavior.awaitSearches();
             if (ticks[0]++ > 60 && lead.online() && friend.online()) most[0] = Math.max(most[0], lead.player().distanceTo(friend.player()));
         });
         walk(h, "follow", friend, "{\"walk_to\":\"GmWalkLead\",\"follow\":true,\"sprint\":true,\"max_ticks\":700}", r -> {
@@ -230,7 +230,6 @@ public final class GmBotWalkGameTests {
         Vec3[] was = {null};
         h.onEachTick(() -> {
             if (!lead.online() || !friend.online() || way.isDone()) return;
-            PathingBehavior.awaitSearches();
             if (met.isDone() && n[3] == 0) n[3] = n[0];
             Vec3 at = friend.player().position();
             if (++n[0] > 200) {

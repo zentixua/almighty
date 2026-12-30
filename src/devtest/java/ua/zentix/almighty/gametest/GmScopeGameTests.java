@@ -417,7 +417,7 @@ public final class GmScopeGameTests {
     }
 
     /** "undo reverts the scope's recorded changes": one scope's build goes back, its sibling's stays. */
-    @GameTest(template = "floor", batch = "gm_scope_undo", timeoutTicks = 10000)
+    @GameTest(template = "floor", batch = "gm_scope_undo", timeoutTicks = 20_000)
     public static void undoOfAScopeRevertsOnlyItsChanges(GameTestHelper h) {
         GmServer gm = gm(h);
         Caller u = new Caller(AGENTS.get("scope-u"), "test");

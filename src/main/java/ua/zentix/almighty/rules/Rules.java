@@ -64,7 +64,6 @@ public final class Rules {
     private final List<JsonObject> unloaded = new ArrayList<>();
     private long next = 1;
     private boolean loading;
-    private RuleUndo undoLog;
     private final RuleState worldState, serverState;
     private final RuleFiles files = new RuleFiles();
     private final LineClaims claims = new LineClaims(this);
@@ -95,11 +94,6 @@ public final class Rules {
     public void guard(Guard guard, java.util.function.LongSupplier clockMillis) {
         this.guard = guard;
         this.clockMillis = clockMillis;
-    }
-
-    /** Where rule actions are recorded for undo: the server's own rules only, never a test's copy. */
-    public void undoLog(RuleUndo undoLog) {
-        this.undoLog = undoLog;
     }
 
     public void paused(java.util.function.BooleanSupplier paused) {
@@ -346,8 +340,8 @@ public final class Rules {
         rules.put(rule.id, rule);
         reorder();
         LOG.info("GM: rule {} on {}", rule.label(), spec.on());
-        if (undoLog != null && !loading && spec.file() == null) {
-            undoLog.record("added", rule.id, spec.name(), spec.params(), old != null ? old.spec.params() : null, savedBefore);
+        if (!loading && spec.file() == null) {
+            RuleUndo.record("added", rule.id, spec.name(), spec.params(), old != null ? old.spec.params() : null, savedBefore);
         }
         if (spec.persist() || old != null && old.spec.persist() || replacedSaved) save();
         JsonObject out = rule.describe(false);
@@ -391,7 +385,7 @@ public final class Rules {
         }
         if (saved != null) {
             unloaded.remove(saved);
-            if (undoLog != null && saved.get("spec").isJsonObject()) undoLog.record("removed", 0, name, saved.getAsJsonObject("spec"), null, saved);
+            if (saved.get("spec").isJsonObject()) RuleUndo.record("removed", 0, name, saved.getAsJsonObject("spec"), null, saved);
             save();
             JsonObject out = new JsonObject();
             out.addProperty("removed", name);
@@ -429,7 +423,7 @@ public final class Rules {
     /** Drops a rule by somebody's act, which an undo brings back. */
     private void takenOut(Rule rule) {
         drop(rule);
-        if (undoLog != null && rule.spec.file() == null) undoLog.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null);
+        if (rule.spec.file() == null) RuleUndo.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null);
         if (rule.spec.persist()) save();
     }
 

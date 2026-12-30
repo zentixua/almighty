@@ -107,7 +107,6 @@ public final class GmServer {
     private final ua.zentix.almighty.audit.HistoryUndo historyUndo;
     private final ua.zentix.almighty.audit.Undo undo;
     private final ua.zentix.almighty.documents.DocumentChanges documents;
-    private final ua.zentix.almighty.rules.RuleUndo ruleUndo;
     /** Box holds and the global lane (VISION V22): requests never silently overwrite each other. */
     private final ua.zentix.almighty.world.Consistency consistency;
     private final Policies policies;
@@ -230,10 +229,6 @@ public final class GmServer {
             // A grant's file put back by a journal undo (not the file tree's own write): read the grants again.
             if (grants != null && path.contains(ua.zentix.almighty.policy.Grants.DIR)) grants.stale();
         });
-        // Rules added or removed by a change are undone by the action's inverse.
-        this.ruleUndo = new ua.zentix.almighty.rules.RuleUndo(journal, worldAlmighty.resolve("changes"));
-        rules.undoLog(ruleUndo);
-
         // Which chunks a change wrote in were claimed then (only those can be a victim's claim later).
         journal.claims((dim, key) -> {
             if (!claims.active()) return false;
@@ -589,7 +584,7 @@ public final class GmServer {
             streams.append("file/" + path, source, typed(action, d));
         });
         this.historyUndo = new ua.zentix.almighty.audit.HistoryUndo(this);
-        this.undo = new ua.zentix.almighty.audit.Undo(this, server, journal, jobs, areas, gate, documents, ruleUndo, rules);
+        this.undo = new ua.zentix.almighty.audit.Undo(this, server, journal, jobs, gate, documents);
         this.clients = new ua.zentix.almighty.clients.Clients(this, worldAlmighty);
         ua.zentix.almighty.ui.UiChannel.programs(clients);
         // A mind's drop: file:<path> hides that file or folder from it, beyond the file's own readers.

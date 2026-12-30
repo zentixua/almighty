@@ -33,6 +33,8 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
 - **Windows and keys.** A screen opened during a program's call is that program's (`Box.active`; later work of a call runs in
   `Box.as`). Esc closes it by the key's state, not by the screen's word, and for 2 s the program can open none, unless the
   player presses one of its keys. A program hears only the keys it named, and only while no screen is open.
+  A key that a mapping of the game or a mod has is the player's own (`Keys`, `ClientMc.takes`): the program does not hear it, and its `running` carries a
+  `note` with the mapping and free keys near it, sent again when the player binds keys anew.
 - **The player's say**: `programs.from_servers` in `almighty-client.toml`. Off, the client's `hello` leaves out `program` and
   everything ends. The pause menu lists what runs, each with a Stop (`ProgramsScreen`).
 - **Messages in pieces.** A payload holds 8192 characters; a longer message travels in several (`UiProtocol.pieces`,
@@ -109,7 +111,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   documents or what is held, then runs this step. Every `program.put` has a `rev` of its own, so a late word about an earlier one is not
   taken for this one. A program's message is made once for all its clients, and at most 2M characters of them go out in a tick; the rest
   follow in the next ones (`Clients.tick`). A client gets its programs once in a connection: a repeated `hello` is sent nothing again.
-- **The answer is honest** (`Clients.report`): a write waits up to 5 s for its clients, then says who runs it (`running`), on
+- **The answer is honest** (`Clients.report`): a write waits up to 5 s for its clients, then says who runs it (`running`, with the client's `notes`), on
   whom not and why (`failed`: the client's error, no answer, not online: it starts when they join) and who has no client part
   (`without`), with `held` when it is on no client now. `read` and `list` say the same at any time.
 - **A client is never believed** (`Clients.receive`): an event counts only from a player the program was sent to and while it

@@ -285,7 +285,7 @@
       "default": 30,
       "minimum": 0,
       "maximum": 50,
-      "description": "Seconds to wait for the result; past it the running job comes back (it goes on)"
+      "description": "Seconds to wait for the result; past it the running job comes back (it goes on); with on: until the code is done, 35 at most"
      },
      "timeout_s": {
       "type": "integer",
@@ -1036,7 +1036,7 @@
        "string",
        "object"
       ],
-      "description": "write: the whole new text (JSON as text for data); empty removes the file (its versions stay until purge). append: what to add at the end, as it is (its own line break included), so a log is never sent whole again; no file yet: it begins one. Under client/<name> an object {players: \"all\" or names, code, data}: a program kept running on those players' clients, again at each join, in the game of whoever has Almighty installed too. The answer: running, failed (with the reason), without (no client part: reach them with say, dialogs, commands). code is JavaScript and starts it anew; data alone is merged into its live data (null takes a field out) and nothing restarts. The program has data, on('data' | 'frame' | 'tick' | 'close' | 'key:<KEY>', fn), emit(value) (an event on the stream client/<name>, for a rule or events), setTimeout, setInterval, console.log. An empty text ends it and the client goes back to how it was, so a setting a player wants kept is a program that sets it. Example: {\"players\": [\"Alex\"], \"code\": \"on('key:B', () => emit({buy: data.item}))\", \"data\": {\"item\": \"bread\"}}"
+      "description": "write: the whole new text (JSON as text for data); empty removes the file (its versions stay until purge). append: what to add at the end, as it is (its own line break included), so a log is never sent whole again; no file yet: it begins one. Under client/<name> an object {players: \"all\" or names, code, data}: a program kept running on those players' clients, again at each join, in the game of whoever has Almighty installed too. The answer: running, notes (a key the player's own game has, which the program does not hear, and free ones), failed (with the reason), without (no client part: reach them with say, dialogs, commands). code is JavaScript and starts it anew; data alone is merged into its live data (null takes a field out) and nothing restarts. The program has data, on('data' | 'frame' | 'tick' | 'close' | 'key:<KEY>', fn), emit(value) (an event on the stream client/<name>, for a rule or events), setTimeout, setInterval, console.log. An empty text ends it and the client goes back to how it was, so a setting a player wants kept is a program that sets it. Example: {\"players\": [\"Alex\"], \"code\": \"on('key:F8', () => emit({buy: data.item}))\", \"data\": {\"item\": \"bread\"}}"
      },
      "base": {
       "type": "string",

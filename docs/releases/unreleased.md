@@ -209,6 +209,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Players stop such a program from the pause menu or turn "Programs from servers" off; you switch all of them off with
   `clients.enabled`, without a restart. By default members ask for their own client (`almighty.client.self`), admins for
   everyone's (`almighty.client`).
+- A key that a player's game or another mod uses stays the player's when a program names it too, and the game master
+  learns which keys are free. A program that hears every frame no longer ends after some seconds with `error: null`.
 - **Menus, HUDs and cutscenes for players without the mod too.** Rules now hear a click in a chest window on every
   version, a dialog's button on Fabric as on NeoForge, and whether a player's resource pack has loaded.
 - **The game master's calls take less than half of the server time they did**, and a script's answer and a picture come

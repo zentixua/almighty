@@ -18,7 +18,7 @@ All of it is there as globals; there is nothing to import.
         <button disabled=\${gold < g.price} onClick=\${() => emit({ buy: g.id })}>\${g.price} g</button></div>\`)}</div>\`;
     }
     render(html\`<\${Shop} />\`, document.body);
-    on('key:B', () => page.window());`}}
+    on('key:F8', () => page.window());`}}
 
 - **Where:** `page.window()` takes the mouse and the keys; Esc closes it (`on('close', fn)`). `page.hud()` lies over the game.
   `page.world({at: [x, y, z], yaw, width: 320, height: 200, scale: 0.01})` stands in the world, before anything is rendered:

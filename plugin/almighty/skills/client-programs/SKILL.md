@@ -12,6 +12,7 @@ answer lists them in `without`, and you reach them with `say`, dialogs, boss bar
 
 - **Keep one running:** `file {action: "write", path: "client/shop", text: {players: ["Alex"], code: "...", data: {...}}}`. It
   starts again at each join. Read the answer: `running`, `failed` (each with its reason: fix the code and write it again),
+  `notes` (a key that is the player's own for the game or a mod: your program does not hear it there; take one of the free keys it names),
   `without`, and `held` when it is on nobody's client now (its scope is paused, or a right is gone).
 - **Change what it shows:** write `data` alone. It is merged in (`null` takes a field out) and the program hears `on('data', fn)`; nothing
   restarts. Sending `code` starts it anew and keeps the data unless you send that too.
@@ -24,12 +25,12 @@ The program shows and reports, the server decides, and a rule joins the two. The
 prices, balances and scores on the server and let the rule check them there.
 
     file {action: "write", path: "client/till", text: {players: "all", data: {sold: 0},
-          code: "on('key:B', () => emit({buy: 'bread'}))"}}
+          code: "on('key:F8', () => emit({buy: 'bread'}))"}}
     rule {action: "add", name: "till", on: "client/till", when: {type: "event", "event.buy": "bread"},
           then: [{command: "execute as {player} run function shop:buy_bread"},
                  {file: {path: "client/till", set: {data: {last: "{player}"}}}}]}
 
-Events on `client/<name>` (read them with `events`): `running`, `event` (your `emit`, in `event`), `log` (`console.log`, in `text`),
+Events on `client/<name>` (read them with `events`): `running` (again with another `note` when the player binds keys anew), `event` (your `emit`, in `event`), `log` (`console.log`, in `text`),
 `ended` (`reason`), each with `player`. In a rule's `set`, a text that is one `{path}` keeps the field's type. Report what
 happened, not every frame: past 20 events a second a client's events are dropped, and the next one says how many.
 

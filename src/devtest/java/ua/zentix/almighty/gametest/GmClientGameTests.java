@@ -244,6 +244,18 @@ public final class GmClientGameTests {
             w.state(cid, w.one(cid, "program.put"), "running", null);
             check(done(asked).get("running").getAsJsonArray().size() == 2, "a new start is a new chance");
 
+            // A key that is the player's own: said in the answer and on the stream, again only when it is another.
+            after = gm.streams().last();
+            String runs = "{'name':'shop','state':'running','rev':" + put.get("rev");
+            w.says(ann, "program.state", runs + "}");
+            for (int i = 0; i < 2; i++) w.says(ann, "program.state", runs + ",'note':'key:J is not heard'}");
+            told = stream(gm, "shop", after);
+            check(told.size() == 1 && told.get(0).get("note").getAsString().equals("key:J is not heard") && told.get(0).get("untrusted").toString().equals("[\"note\"]"), "told once: " + told);
+            r = done(tool(gm, GM, "file", "{'action':'read','path':'client/shop'}"));
+            check(r.get("notes").toString().equals("[{\"player\":\"cl-ann\",\"note\":\"key:J is not heard\"}]") && r.get("running").getAsJsonArray().size() == 2, "beside running: " + r);
+            w.says(ann, "program.state", runs + "}");
+            check(!done(tool(gm, GM, "file", "{'action':'read','path':'client/shop'}")).has("notes"), "free again");
+
             JsonObject read = done(tool(gm, GM, "file", "{'action':'read','path':'client/shop'}"));
             check(read.get("code").getAsString().equals("emit(1)") && read.get("data").equals(put.get("data")) && read.get("players").getAsJsonArray().size() == 3, "read: " + read);
             check(done(tool(gm, GM, "file", "{'path':'client'}")).toString().contains("\"name\":\"shop\""), "listed");

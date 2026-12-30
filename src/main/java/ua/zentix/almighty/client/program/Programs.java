@@ -13,7 +13,6 @@ import ua.zentix.almighty.client.ClientMc;
 import ua.zentix.almighty.ui.UiProtocol;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,9 +46,11 @@ public final class Programs {
         final JsonElement id;
         final long since = System.currentTimeMillis();
         final JsonArray lines = new JsonArray();
-        final Map<String, Key> keys = new HashMap<>();
+        final Map<String, Key> keys = new LinkedHashMap<>();
         Box box;
-        boolean told, tick;
+        /** {@code rebound}: whose its keys are is to be looked up again ({@link Keys}). */
+        boolean told, tick, rebound;
+        String note;
         long frame = System.nanoTime(), shutUntil;
 
         Running(String name, JsonElement rev, JsonElement id) {
@@ -87,7 +88,21 @@ public final class Programs {
         /** A key is looked up once, as the program names it. */
         @Override
         public void hears(String event) {
-            if (event.startsWith("key:")) keys.put(event, new Key(code(event.substring(4))));
+            if (event.startsWith("key:")) {
+                keys.put(event, new Key(Keys.named(event.substring(4))));
+                rebound = true;
+                if (id != null && Keys.note(List.of(event), Programs::heard) instanceof String taken) log(taken);
+            }
+        }
+
+        /** Tells the server that it runs, and which of its keys it does not hear; again when those are others. */
+        void runs() {
+            String now = Keys.note(keys.keySet(), Programs::heard);
+            rebound = false;
+            if (told && java.util.Objects.equals(now, note)) return;
+            told = true;
+            note = now;
+            state(UiProtocol.STATE_RUNNING, null);
         }
 
         void state(String state, String reason) {
@@ -96,6 +111,7 @@ public final class Programs {
             o.add("rev", rev);
             o.addProperty("state", state);
             if (reason != null) o.addProperty("reason", reason);
+            else if (note != null) o.addProperty("note", note);
             send.accept(UiProtocol.emit(UiProtocol.PROGRAM_STATE, o));
         }
 
@@ -114,11 +130,11 @@ public final class Programs {
     }
 
     private static final class Key {
-        final int code;
+        final InputConstants.Key key;
         boolean down;
 
-        Key(int code) {
-            this.code = code;
+        Key(InputConstants.Key key) {
+            this.key = key;
         }
     }
 
@@ -129,7 +145,7 @@ public final class Programs {
     private static Consumer<String> send = m -> { };
     /** The window of a program that was open at the last frame. */
     private static Screen window;
-    private static boolean escape, escaped, framing;
+    private static boolean escape, escaped, framing, inWorld;
     private static long lastFrame = System.nanoTime();
     private static int turn;
 
@@ -249,6 +265,12 @@ public final class Programs {
         escaped = true;
     }
 
+    /** Whether some program here listens to this event. */
+    private static boolean heard(String event) {
+        for (Running r : ALL.values()) if (r.keys.containsKey(event)) return true;
+        return false;
+    }
+
     private static Running of(Box box) {
         for (Running r : ALL.values()) if (r.box == box) return r;
         return null;
@@ -275,6 +297,10 @@ public final class Programs {
         escaped = false;
         if (ALL.isEmpty()) return;
         windows(pressed);
+        boolean world = ClientMc.screen(Minecraft.getInstance()) == null;
+        // Keys are bound anew in a screen.
+        if (world && !inWorld) for (Running r : ALL.values()) r.rebound = true;
+        inWorld = world;
         List<Running> all = new ArrayList<>(ALL.values());
         long left = Math.clamp(took / SHARE, MIN_NS, MAX_NS);
         turn++;
@@ -321,8 +347,9 @@ public final class Programs {
         for (Map.Entry<String, Key> e : r.keys.entrySet()) {
             Key k = e.getValue();
             boolean was = k.down;
-            k.down = world && ClientMc.keyDown(k.code);
-            if (was || !k.down) continue;
+            k.down = world && ClientMc.keyDown(k.key.getValue());
+            // A key of the player's own does what they gave it to.
+            if (was || !k.down || Keys.owner(k.key, true) != null) continue;
             // The player's own hand asks for it: it may open a window again.
             r.shutUntil = 0;
             r.box.event(e.getKey());
@@ -332,21 +359,6 @@ public final class Programs {
         r.tick = false;
         if (r.box.hears("frame")) r.box.event("frame", (now - r.frame) / 1e6);
         r.frame = now;
-    }
-
-    /** The key of this name: {@code G}, {@code F6}, {@code SPACE}, {@code LEFT_SHIFT}, {@code KEYPAD_1}, as the game names its keys. */
-    private static int code(String key) {
-        if (key.equals("ESCAPE")) throw new IllegalArgumentException("Esc is the player's: it closes your window; on('close') tells you");
-        // A name, never a number: the game takes any number for a key, there or not.
-        if (key.matches("[A-Z0-9]|[A-Z][A-Z0-9_]{1,30}")) {
-            try {
-                int code = InputConstants.getKey("key.keyboard." + key.toLowerCase(java.util.Locale.ROOT).replace('_', '.')).getValue();
-                if (code > 0) return code;
-            } catch (IllegalArgumentException e) {
-                // Said below.
-            }
-        }
-        throw new IllegalArgumentException("no key " + key + ": name it as G, F6, SPACE, LEFT_SHIFT or KEYPAD_1");
     }
 
     private static void report(Running r) {
@@ -359,9 +371,8 @@ public final class Programs {
             else ended(r, r.box.ended());
         } else if (r.box.ended() != null) {
             stop(r.name, r.box.ended());
-        } else if (!r.told && r.box.running()) {
-            r.told = true;
-            r.state(UiProtocol.STATE_RUNNING, null);
+        } else if (r.box.running() && (!r.told || r.rebound)) {
+            r.runs();
         }
     }
 }

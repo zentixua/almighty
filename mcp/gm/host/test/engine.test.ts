@@ -258,9 +258,10 @@ test('the owner\'s chain of stand-ins is the one used, in its order, boxed or no
 });
 
 test('with the stand-in turned off no other model answers', async () => {
-  const { model, bridge } = await setup(() => ({ status: 529 }), {}, { claude_code: { fallbackModel: [] } });
+  const { model, bridge, dir } = await setup(() => ({ status: 529 }), {}, { claude_code: { fallbackModel: [] } });
   bridge.push(line('d1', 'hello'));
-  await waitFor(() => model.requests.length > 3, 'more tries than a stand-in waits for', SLOW);
+  // A stand-in comes at the third refusal; without one Claude Code tries again or gives the turn up, as it sees fit.
+  await waitFor(() => model.requests.length > 3 || (model.requests.length === 3 && log(dir).some(e => e.kind === 'result' && e.is_error)), 'what follows the third refusal', SLOW);
   assert.ok(model.requests.every(r => r.model.includes('opus')), model.requests.map(r => r.model).join(', '));
   assert.deepEqual(bridge.of('host.ack'), []);
 });

@@ -14,6 +14,8 @@
     "NeighborUpdaterMixin",
     "PlayerListMixin",
     "PlayerMixin",
+    "ProfileEntryAccess",
+    "ProfilesAccess",
     "StoredUserEntryAccess",
     "StructureCheckMixin",
     "StructureManagerMixin",

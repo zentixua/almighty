@@ -41,7 +41,7 @@ public final class GmConfirmGameTests {
         if (!ok) throw new GameTestAssertException(what);
     }
 
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
+    static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
         long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
         for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {

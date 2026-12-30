@@ -329,11 +329,19 @@ public final class CommandRunner {
                     continue;
                 }
             }
-            if (quiet) LOG.debug("GM: /{}", text);
-            else LOG.info("GM: /{}", text);
             CommandSourceStack from = source.withCallback(capture.callback());
             // Parsed once: the journal's recorder reads this parse before it runs (where it writes, whom it gives to).
             var parsed = ua.zentix.almighty.platform.CommandTree.of(server).parse(text, from);
+            // A player name the server would have to ask Mojang for: a call has it by now (ProfileNames.known), a rule or gm.sync may not.
+            java.util.Set<String> names = ProfileNames.unknown(server, parsed);
+            if (!names.isEmpty() && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
+                LOG.info("GM: /{} (looking up {} first)", text, names);
+                results.add(ProfileNames.later(gm, command, names,
+                        () -> run(server, level, pos, as, List.of(command), quiet, who, false, records, null).get(0)));
+                continue;
+            }
+            if (quiet) LOG.debug("GM: /{}", text);
+            else LOG.info("GM: /{}", text);
             Recorder rec = recorder;
             Recording recording = records && rec != null && ua.zentix.almighty.audit.Journal.current() != null ? rec.before(parsed) : null;
             JsonObject result;

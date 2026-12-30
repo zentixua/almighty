@@ -196,7 +196,7 @@ final class ApiHistory {
             return p == null ? null : p.getUUID();
         });
         if (online != null) return online;
-        GameProfile known = Mc.cachedProfile(gm.server(), by);
+        GameProfile known = Mc.findProfile(gm.server(), by);
         if (known == null) throw RpcException.notFound("No player " + by + " is known here (a cause that is no player starts with @: @tnt)");
         return Mc.id(known);
     }

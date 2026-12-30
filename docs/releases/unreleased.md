@@ -50,6 +50,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - **No text can disconnect the players who see it.** A title, sign, item name or other text with a string longer than the
   game can send (65,535 bytes) is refused to the game master whoever asked, the owner too, and one that is already in the
   world shows as an empty text or not at all ([Limits](../features/chat.md#limits)).
+- When the game master whitelists, ops, bans or pardons a player the server does not know yet, the server no longer
+  stands still while Mojang is asked who that is (16 seconds when Mojang does not answer). A name nobody has is said
+  before anything of the call runs. A line to a stranger, `/almighty role` and `/almighty owner` no longer ask Mojang
+  at all: they take players who have joined, as their messages say.
 - **A script can be a file.** The game master writes a script once and runs it by its path (`script {path, version,
   args}`) with other values each time, instead of sending the whole text again. A file somebody changed since that version
   does not run. The audit names the file and its version.

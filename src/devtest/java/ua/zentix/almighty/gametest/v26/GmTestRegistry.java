@@ -40,6 +40,7 @@ import ua.zentix.almighty.gametest.GmEffectsGameTests;
 import ua.zentix.almighty.gametest.GmDecideGameTests;
 import ua.zentix.almighty.gametest.GmCapsGameTests;
 import ua.zentix.almighty.gametest.GmMarkupGameTests;
+import ua.zentix.almighty.gametest.GmProfileNamesGameTests;
 import ua.zentix.almighty.gametest.GmReferenceGameTests;
 import ua.zentix.almighty.gametest.GmRuleGameTests;
 import ua.zentix.almighty.gametest.GmSafetyGameTests;
@@ -90,7 +91,7 @@ public final class GmTestRegistry {
             GmLadderGameTests.class, GmLimitsGameTests.class, GmMarkupGameTests.class, GmRuleGameTests.class, GmSafetyGameTests.class, GmSearchGameTests.class, GmTemplateGameTests.class,
             GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmDecideGameTests.class, GmCapsGameTests.class, GmVoiceGameTests.class,
             GmMindGameTests.class, GmScopeGameTests.class, GmStreamsGameTests.class, GmClaimGameTests.class, GmConsentGameTests.class, GmViewGameTests.class,
-            GmReferenceGameTests.class, GmOwnerCommandGameTests.class, GmHistoryGameTests.class,
+            GmProfileNamesGameTests.class, GmReferenceGameTests.class, GmOwnerCommandGameTests.class, GmHistoryGameTests.class,
             GmHistoryUndoGameTests.class);
 
     // One test: its id, method, 1.21.1 attributes and namespace.

@@ -80,7 +80,8 @@ Task → branch → code → build and tests → PR → CI → one review round 
 - **Docs and changelog in the same PR.** A change that alters what an owner, a player or an agent sees (a command, a
   setting, a default, a message, a right, a requirement, a limit) updates the page that explains it and its reference
   row, in English and Russian, and adds one line to `docs/releases/unreleased.md` and its Russian twin; a PR with no
-  visible change says `Changelog: none` in its body. The reviewer reads the docs diff against the code diff: a visible
+  visible change says `Changelog: none` in its body, and one into a branch other than `main` writes its line in its body, for the
+  PR that brings the branch into `main`. The reviewer reads the docs diff against the code diff: a visible
   change with no docs change, or a page that now states something false, blocks. How to write a page:
   [contributing/docs-style.md](contributing/docs-style.md).
 - **Manual checks only where CI cannot reach** (the nested Groovy jar: the `trial-server` skill). Cover an escaped bug

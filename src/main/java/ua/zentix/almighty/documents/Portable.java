@@ -23,7 +23,7 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Moving Almighty to another server (VISION principle 6, ADR-7, E4.4): one zip of the owner's documents
+ * Moving Almighty to another server: one zip of the owner's documents
  * ({@code config/almighty}, the server's part of the file tree included) and the world's ({@code <world>/almighty}: house
  * norms, profile, rules, its part of the file tree), never
  * a secret (agent tokens, the voice key, sign-in state) nor the journal (block records mean nothing elsewhere) nor
@@ -53,25 +53,25 @@ public final class Portable {
                     Pattern.compile("profiles/[^/]+\\.toml"), Pattern.compile("effects/[^/]+\\.json"), Pattern.compile("roles/[^/]+\\.md"),
                     // The server's own norms, profile choice and rules; a world's own travel with the world.
                     Pattern.compile("world\\.toml"), Pattern.compile("norms\\.md"), Pattern.compile("rules\\.json"),
-                    // G15: the owner's method defaults travel with the rest of the rights.
+                    // The owner's method defaults travel with the rest of the rights.
                     Pattern.compile("rights/[^/]+\\.json"),
                     // The server's part of the file tree, each file's readers and writers with it.
                     Pattern.compile(FileTree.DIR + "/.+"), Pattern.compile(Pattern.quote(FileTree.META) + "/.+\\.json")),
             "world", List.of(Pattern.compile("world\\.toml"), Pattern.compile("norms\\.md"), Pattern.compile("rules\\.json"),
-                    // WP5: this world's part of it.
+                    // This world's part of it.
                     Pattern.compile(FileTree.DIR + "/.+"), Pattern.compile(Pattern.quote(FileTree.META) + "/.+\\.json"), Pattern.compile("mutes\\.json"),
-                    // G6: the GM's datapacks (documents; written out and left disabled on the new server until its owner
+                    // The GM's datapacks (documents; written out and left disabled on the new server until its owner
                     // enables them) and resource packs (the state and its content-addressed files).
                     DATAPACK, Pattern.compile("packs\\.json"), BINARY,
                     // Programs on clients; they run after the restart an import asks for.
                     Pattern.compile("client/[a-z0-9_-]{1,40}\\.json")),
-            // G16: the mod's own settings file beside the other mods' (config/), its machine-bound keys stripped.
+            // The mod's own settings file beside the other mods' (config/), its machine-bound keys stripped.
             "settings", List.of(Pattern.compile("almighty-common\\.toml")));
-    /** The mod's settings file under {@code config/} (G16). */
+    /** The mod's settings file under {@code config/}. */
     public static final String COMMON = "almighty-common.toml";
     /**
      * Keys of {@link #COMMON} that belong to the machine or to the target owner's own switches, not the server's
-     * character (G16): where the bridge listens, its certificate and key files, the public addresses, whether a
+     * character: where the bridge listens, its certificate and key files, the public addresses, whether a
      * supervisor restarts the process (else the restart lever would promise a return that never comes), and the switches
      * an owner turns off on purpose (the bridge, scripts, pack hosting). Never exported; an import keeps the target's own.
      */
@@ -141,7 +141,7 @@ public final class Portable {
                     JsonObject f = new JsonObject();
                     f.addProperty("root", root.getKey());
                     f.addProperty("path", rel);
-                    f.addProperty("sha", BINARY.matcher(rel).matches() ? sha1(bytes) : DocumentStore.sha(new String(bytes, StandardCharsets.UTF_8)));
+                    f.addProperty("sha", BINARY.matcher(rel).matches() ? ua.zentix.almighty.packs.Packs.sha1(bytes) : DocumentStore.sha(new String(bytes, StandardCharsets.UTF_8)));
                     files.add(f);
                 }
             }
@@ -226,7 +226,7 @@ public final class Portable {
             if (bytes == null) continue;
             if (BINARY.matcher(rel).matches()) {
                 // Content-addressed: the bytes must be the pack the name says, or a hand-made archive could swap one in.
-                if (!rel.equals("packs/" + sha1(bytes) + ".zip")) throw new Refused(root + "/" + rel + " in the export does not match its SHA-1; nothing was imported");
+                if (!rel.equals("packs/" + ua.zentix.almighty.packs.Packs.sha1(bytes) + ".zip")) throw new Refused(root + "/" + rel + " in the export does not match its SHA-1; nothing was imported");
                 binaries.add(new Object[] {roots.get(root).resolve(rel), bytes, root + "/" + rel});
                 continue;
             }
@@ -305,14 +305,6 @@ public final class Portable {
             return write.run();
         } catch (DocumentStore.Invalid | DocumentStore.Conflict e) {
             throw new IOException(label + ": " + e.getMessage());
-        }
-    }
-
-    static String sha1(byte[] bytes) {
-        try {
-            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-1").digest(bytes));
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
         }
     }
 

@@ -42,7 +42,7 @@ public abstract class Job {
     private String agent = "internal";
     /** The change its writes belong to (the call's), or null. */
     ua.zentix.almighty.audit.Journal.Change change;
-    /** The id of that change, kept after the job ends: {@code undo {change}} reverts it (the one undo, E3.1); 0: none. */
+    /** The id of that change, kept after the job ends: {@code undo {change}} reverts it (the one undo); 0: none. */
     long changeId;
 
     /** The change of the call or rule fire that started it, whether or not it writes into it, while it is in the queue; null: none. */
@@ -53,7 +53,7 @@ public abstract class Job {
     public long changeId() {
         return changeId;
     }
-    /** Why its change is not fully undoable, kept once the change is released ({@code truncated}, {@code failed}; E0.11). */
+    /** Why its change is not fully undoable, kept once the change is released ({@code truncated}, {@code failed}). */
     String partial;
     private java.util.UUID requester;
     /** The worker the submitting client named ({@code X-Almighty-Worker}), or null. */
@@ -79,7 +79,7 @@ public abstract class Job {
     }
 
     /**
-     * The right its requester must keep while it runs (06.12 P1): re-checked about once a second and at every policy
+     * The right its requester must keep while it runs: re-checked about once a second and at every policy
      * or role change ({@link Jobs}); while they lack it the job is held in place. Null: nothing is re-checked (views,
      * area preparation, undo of what was recorded).
      */
@@ -200,11 +200,19 @@ public abstract class Job {
 
     /**
      * Whether a step now has work to do. False: it can only look whether what it waits for has come (its chunks, a
-     * script's end), so it steps once every tick, whatever the budget, and never in between ({@link Jobs}). Asked often:
+     * script's end), so it steps once every tick, whatever the budget, and in between only when {@link #due} ({@link Jobs}). Asked often:
      * cheap, and without effects.
      */
     protected boolean working() {
         return true;
+    }
+
+    /**
+     * Of a job that only looks ({@link #working} false): whether what it waits for has come, so its next step need not wait
+     * for the tick's end. After that step it is due no more: it is asked again at once.
+     */
+    protected boolean due() {
+        return false;
     }
 
     /** Work while time remains (at least one work unit). State changes use {@link #running}, {@link #finish}, {@link #fail}. */
@@ -303,7 +311,9 @@ public abstract class Job {
     final void run(Budget budget) {
         try {
             step(budget);
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
+            // Never into the tick loop (GmServer.onMain does the same): a mod's broken command ends the job, not the server.
+            if (e instanceof VirtualMachineError fatal && !(e instanceof StackOverflowError)) throw fatal;
             LOG.warn("GM job {} #{} failed", kind, id, e);
             fail(e.getClass().getSimpleName(), e.getClass().getSimpleName() + ": " + e.getMessage());
         }

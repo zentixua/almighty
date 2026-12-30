@@ -3,7 +3,7 @@ name: every-client
 description: "What a game master can put on any player's screen with no mod on their client - a HUD, menus with buttons, a text field, a cutscene camera, screen effects, held keys, sounds, animated models, a clickable board - with the exact form for 1.21.1 and 26.x, and what replaces a client program for the players named in \"without\"."
 ---
 
-<!-- Generated from src/main/resources/data/almighty/almighty/notes/every_client.md by scripts/export_skills.py; edit the note, not this file. -->
+<!-- The same text as the file notes/almighty/every_client.md on the server. Generated: scripts/export_skills.py. -->
 
 # What every client can do
 

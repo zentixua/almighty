@@ -3,11 +3,9 @@ package ua.zentix.almighty.policy.effect;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
+import ua.zentix.almighty.platform.DataFiles;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -17,16 +15,16 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * Effect kinds of commands as data (feedback F4, design 2.3): {@code data/<namespace>/almighty/effects/<name>.json},
+ * Effect kinds of commands as data: {@code data/<namespace>/almighty/effects/<name>.json},
  * {@code {"commands": {"<dotted literal path>": "<kind>" | {"self"|"others"|"entities"|"none": "<kind>"}
  * | {"kind": "<kind>", "size": "<argument name>", "reach": <blocks>, "undoable": "<value>"}},
  * "undoable": {"<kind>": "journal|partial|none"}}}: {@code size} names the numeric argument
- * that is an explosion's size (a mod strike's yield), summed against the profile's {@code explosive_size} limit (F9);
+ * that is an explosion's size (a mod strike's yield), summed against the profile's {@code explosive_size} limit;
  * {@code reach} is how far from the places the command names it can change blocks (a mod's strike): the box it holds for
  * its request ({@code world/Holds}) is widened by it (none when absent; at most {@link #MAX_REACH}); {@code "caps": {"<argument>": <max>}} (in either
  * form) bounds a numeric argument, summed over the forks, past which the command is refused below the owner as a content
- * limit (G101: a particle count that freezes every client that sees it); {@code "as_others": "<kind>"} is the kind when
- * an {@code execute} makes another player run it (G109: speaking or spending as them); {@code "box": ["<corner>",
+ * limit (a particle count that freezes every client that sees it); {@code "as_others": "<kind>"} is the kind when
+ * an {@code execute} makes another player run it (speaking or spending as them); {@code "box": ["<corner>",
  * "<corner>"]} names the two coordinate arguments of the box the command writes, counted per fork for the tick's volume
  * bound ({@code CommandVolume}) and charged as blocks (with what each placed block carries), and copied by the journal
  * before and after it runs ({@code audit/CommandRecord}); a third element names the destination corner of a copy
@@ -39,23 +37,23 @@ import java.util.TreeMap;
  * Files apply in id order, so a later file's path replaces an earlier one's. The longest path prefix decides
  * ({@code data.get.entity} → {@code data.get}); a command no entry names is {@code mods}.
  *
- * <p>{@code undoable} (E3.8, ADR-2) says what an undo of the command's change can bring back: {@code journal} (all of
+ * <p>{@code undoable} says what an undo of the command's change can bring back: {@code journal} (all of
  * it, while nothing changed since), {@code partial} (some of it: say what is left), {@code none} (nothing). The
  * top-level object gives each kind's default (later files override per kind; a kind no file names is {@code none});
  * an entry overrides it with {@code "undoable"}: one value, or by target ({@code {"self": "none", "entities":
  * "journal"}}) beside the kinds by target. Every kind some entry or default marks {@code journal} is backed by a GameTest
  * that performs it and reverts it ({@code GmUndoKindGameTests.everyJournalKindHasATest}); {@code read} changes nothing.
  *
- * <p>Conflicts are settled from kinds (E8.6, ADR-12), so a mod's or datapack's command joins by its table alone:
+ * <p>Conflicts are settled from kinds, so a mod's or datapack's command joins by its table alone:
  * {@code "lane": {"<kind>": true}} names the kinds whose commands change a setting the whole server shares (the global
  * lane, {@code world/GlobalLane}); {@code "holds": {"<kind>": true}} the kinds whose commands hold the box they act in
  * for their request ({@code world/Holds}). An entry overrides its kind's: {@code "lane": false} keeps it out (scores and
  * teams are many settings, not one), {@code "lane": <n>} puts it in with its first {@code n} parsed nodes (literals or
  * arguments, as typed) naming the setting ({@code gamerule <rule>}; else the root); {@code "holds": true|false}.
  * {@code "claims": {"<kind>": true}} names the kinds that change what is at a place (summon, kill or rewrite entities,
- * explode, take, harm): claims guard the entities their commands target and where they summon or set off (G95).
+ * explode, take, harm): claims guard the entities their commands target and where they summon or set off.
  *
- * <p>{@code "consent": false} (gm-sessions WP8) keeps an entry's act on another player out of what a person's grant
+ * <p>{@code "consent": false} keeps an entry's act on another player out of what a person's grant
  * covers ({@code policy/Grants}): a grant lets a game do to someone what they may do to themselves, but never what
  * undo cannot give back to them however it is named (kill, damage, a lethal attribute); default true.
  *
@@ -76,7 +74,7 @@ public final class EffectTable {
         }
     }
 
-    /** What an undo of a command's change can bring back (E3.8), weakest first. */
+    /** What an undo of a command's change can bring back, weakest first. */
     public enum Undoable {
         NONE, PARTIAL, JOURNAL;
 
@@ -172,7 +170,7 @@ public final class EffectTable {
     }
 
     /**
-     * Whether claims guard what a command of one of {@code kinds} acts on beyond blocks (G95: the entities it targets,
+     * Whether claims guard what a command of one of {@code kinds} acts on beyond blocks (the entities it targets,
      * where it summons or sets off): the kinds that change what is at a place, the tables' top-level {@code claims}.
      */
     public boolean claimed(java.util.Collection<String> kinds) {
@@ -180,7 +178,7 @@ public final class EffectTable {
         return false;
     }
 
-    /** How a command (its literal path, after {@code execute … run}) takes part in settling conflicts (E8.6). */
+    /** How a command (its literal path, after {@code execute … run}) takes part in settling conflicts. */
     public record Conflicts(int laneDepth, boolean holds, int reach) {
         static final Conflicts NONE = new Conflicts(0, false, 0);
     }
@@ -399,82 +397,57 @@ public final class EffectTable {
         }
     }
 
+    /** What an entry of either form may name beside its kinds. */
+    private static final String KEYS = "kind, size, reach, undoable, lane, holds, caps, as_others, box, at, consent";
+
     private static Entry entry(JsonElement v) {
         if (v.isJsonPrimitive()) return new Entry(kind(v.getAsString()), Map.of());
-        if (!v.isJsonObject()) throw new IllegalArgumentException("a kind or an object of kinds by target");
-        if (v.getAsJsonObject().has("kind")) {
-            JsonObject o = v.getAsJsonObject();
-            for (String k : o.keySet()) {
-                if (!Set.of("kind", "size", "reach", "undoable", "lane", "holds", "caps", "as_others", "box", "at", "consent").contains(k)) {
-                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable, lane, holds, caps, as_others, box, at, consent)");
-                }
-            }
-            if (!o.get("kind").isJsonPrimitive()) throw new IllegalArgumentException("kind: a kind");
-            String size = null;
-            if (o.has("size")) {
-                if (!o.get("size").isJsonPrimitive()) throw new IllegalArgumentException("size: an argument name");
-                size = o.get("size").getAsString();
-            }
-            int reach = 0;
-            if (o.has("reach")) {
-                if (!(o.get("reach") instanceof com.google.gson.JsonPrimitive r) || !r.isNumber() || r.getAsInt() < 1 || r.getAsInt() > MAX_REACH) {
-                    throw new IllegalArgumentException("reach: blocks, 1 to " + MAX_REACH);
-                }
-                reach = o.get("reach").getAsInt();
-            }
-            return new Entry(kind(o.get("kind").getAsString()), Map.of(), size, reach, o.has("undoable") ? undoable(o.get("undoable")) : Map.of(),
-                    o.has("lane") ? lane(o.get("lane")) : null, o.has("holds") ? holds(o.get("holds")) : null,
-                    o.has("caps") ? caps(o.get("caps")) : Map.of(), o.has("as_others") ? asOthers(o.get("as_others")) : null,
-                    o.has("box") ? box(o.get("box")) : null, o.has("at") ? at(o.get("at")) : null, !o.has("consent") || consent(o.get("consent")));
-        }
+        if (!(v instanceof JsonObject o)) throw new IllegalArgumentException("a kind or an object of kinds by target");
+        // One kind for every target ("kind"), or kinds by target.
+        boolean one = o.has("kind");
+        String kind = null, size = null, asOthers = null, at = null;
+        int reach = 0;
         Map<Target, String> by = new java.util.EnumMap<>(Target.class);
         Map<Target, Undoable> undo = Map.of();
         Integer lane = null;
         Boolean holds = null;
         Map<String, Double> caps = Map.of();
-        String asOthers = null;
         List<String> box = null;
-        String at = null;
         boolean consent = true;
-        for (Map.Entry<String, JsonElement> t : v.getAsJsonObject().entrySet()) {
-            if (t.getKey().equals("consent")) {
-                consent = consent(t.getValue());
-                continue;
+        for (Map.Entry<String, JsonElement> f : o.entrySet()) {
+            JsonElement x = f.getValue();
+            switch (f.getKey()) {
+                case "undoable" -> undo = undoable(x);
+                case "lane" -> lane = lane(x);
+                case "holds" -> holds = holds(x);
+                case "caps" -> caps = caps(x);
+                case "as_others" -> asOthers = kind("as_others", x);
+                case "box" -> box = box(x);
+                case "at" -> at = argumentNames("at", x);
+                case "consent" -> consent = consent(x);
+                default -> {
+                    if (!one) by.put(target(f.getKey()), kind(f.getKey(), x));
+                    else if (f.getKey().equals("kind")) kind = kind("kind", x);
+                    else if (f.getKey().equals("size")) size = size(x);
+                    else if (f.getKey().equals("reach")) reach = reach(x);
+                    else throw new IllegalArgumentException("unknown key " + f.getKey() + " (" + KEYS + ")");
+                }
             }
-            if (t.getKey().equals("box")) {
-                box = box(t.getValue());
-                continue;
-            }
-            if (t.getKey().equals("at")) {
-                at = at(t.getValue());
-                continue;
-            }
-            if (t.getKey().equals("as_others")) {
-                asOthers = asOthers(t.getValue());
-                continue;
-            }
-            if (t.getKey().equals("caps")) {
-                caps = caps(t.getValue());
-                continue;
-            }
-            if (t.getKey().equals("undoable")) {
-                undo = undoable(t.getValue());
-                continue;
-            }
-            if (t.getKey().equals("lane")) {
-                lane = lane(t.getValue());
-                continue;
-            }
-            if (t.getKey().equals("holds")) {
-                holds = holds(t.getValue());
-                continue;
-            }
-            Target target = target(t.getKey());
-            if (!t.getValue().isJsonPrimitive()) throw new IllegalArgumentException(t.getKey() + ": a kind");
-            by.put(target, kind(t.getValue().getAsString()));
         }
-        if (by.isEmpty()) throw new IllegalArgumentException("no kinds");
-        return new Entry(null, by, null, 0, undo, lane, holds, caps, asOthers, box, at, consent);
+        if (!one && by.isEmpty()) throw new IllegalArgumentException("no kinds");
+        return new Entry(kind, by, size, reach, undo, lane, holds, caps, asOthers, box, at, consent);
+    }
+
+    private static String size(JsonElement v) {
+        if (!v.isJsonPrimitive()) throw new IllegalArgumentException("size: an argument name");
+        return v.getAsString();
+    }
+
+    private static int reach(JsonElement v) {
+        if (!(v instanceof com.google.gson.JsonPrimitive r) || !r.isNumber() || r.getAsInt() < 1 || r.getAsInt() > MAX_REACH) {
+            throw new IllegalArgumentException("reach: blocks, 1 to " + MAX_REACH);
+        }
+        return r.getAsInt();
     }
 
     private static boolean consent(JsonElement v) {
@@ -495,11 +468,6 @@ public final class EffectTable {
         return List.copyOf(out);
     }
 
-    /** {@code "<coordinate argument>"}: where a command spawns entities ({@code summon}'s {@code pos}). */
-    private static String at(JsonElement v) {
-        return argumentNames("at", v);
-    }
-
     /** An argument name, or alternatives by {@code |} (one game version's name and another's). */
     private static String argumentNames(String key, JsonElement v) {
         if (!(v instanceof com.google.gson.JsonPrimitive p) || !p.isString() || p.getAsString().isBlank()
@@ -509,8 +477,8 @@ public final class EffectTable {
         return p.getAsString();
     }
 
-    private static String asOthers(JsonElement v) {
-        if (!v.isJsonPrimitive()) throw new IllegalArgumentException("as_others: a kind");
+    private static String kind(String key, JsonElement v) {
+        if (!v.isJsonPrimitive()) throw new IllegalArgumentException(key + ": a kind");
         return kind(v.getAsString());
     }
 
@@ -536,37 +504,10 @@ public final class EffectTable {
      * an owner classifies a mod's commands without a datapack ("Incoming strikes are explosive").
      */
     public static EffectTable fromDataAndOwner(ResourceManager resources, java.nio.file.Path ownerDir, List<String> errors) {
-        Map<String, String> texts = dataTexts(resources, errors);
-        for (java.nio.file.Path f : ownerFiles(ownerDir)) {
-            try {
-                texts.put("config:" + f.getFileName(), java.nio.file.Files.readString(f, java.nio.charset.StandardCharsets.UTF_8));
-            } catch (IOException e) {
-                errors.add("config/almighty/effects/" + f.getFileName() + ": " + e.getMessage());
-            }
-        }
-        return parse(texts, errors);
-    }
-
-    /** The owner's effect files, by name; none when the folder is absent or unreadable. */
-    public static List<java.nio.file.Path> ownerFiles(java.nio.file.Path dir) {
-        if (dir == null || !java.nio.file.Files.isDirectory(dir)) return List.of();
-        try (var s = java.nio.file.Files.list(dir)) {
-            return s.filter(f -> f.getFileName().toString().endsWith(".json") && java.nio.file.Files.isRegularFile(f)).sorted().toList();
-        } catch (IOException e) {
-            return List.of();
-        }
-    }
-
-    private static Map<String, String> dataTexts(ResourceManager resources, List<String> errors) {
-        Map<ResourceLocation, Resource> found = new TreeMap<>(resources.listResources(DIR, f -> f.getPath().endsWith(".json")));
         Map<String, String> texts = new LinkedHashMap<>();
-        found.forEach((id, r) -> {
-            try (BufferedReader reader = r.openAsReader()) {
-                texts.put(id.toString(), reader.lines().collect(java.util.stream.Collectors.joining("\n")));
-            } catch (IOException e) {
-                errors.add(id + ": " + e.getMessage());
-            }
-        });
-        return texts;
+        java.util.function.BiConsumer<DataFiles.DataFile, IOException> failed = (f, e) -> errors.add(f.source() + ": " + e.getMessage());
+        for (var f : DataFiles.packs(resources, DIR, ".json", failed)) texts.put(f.source(), f.text());
+        for (var f : DataFiles.owners(ownerDir, ".json", failed)) texts.put(f.source(), f.text());
+        return parse(texts, errors);
     }
 }

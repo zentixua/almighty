@@ -14,10 +14,10 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 /**
  * The GM's share of the server thread: the tick budget ({@code work.ms_per_tick}) that queued world calls and jobs spend
  * together however busy the server is, the time the server would otherwise sleep ({@link #idle}), the queue of world
- * calls from bridge threads ({@code GmServer.onMain}), the pacing that waits out a call that ran past the tick length
- * (BUG-329), the {@code lag} feed event, the measured tick rate (status {@code tps}) and the jobs' clock. Nothing here
- * reacts to lag: the budget is fixed, and idle time is only what the tick schedule leaves (Artem, 07.12 and 20.12.2026:
- * an automatic slow-down or pause on lag is abusable, a laggy server switching Almighty off). {@code GmServer} runs the tick's other work
+ * calls from bridge threads ({@code GmServer.onMain}), the pacing that waits out a call that ran past the tick length,
+ * the {@code lag} feed event, the measured tick rate (status {@code tps}) and the jobs' clock. Nothing here
+ * reacts to lag: the budget is fixed, and idle time is only what the tick schedule leaves:
+ * an automatic slow-down or pause on lag is abusable, a laggy server switching Almighty off. {@code GmServer} runs the tick's other work
  * around it. Server thread, except {@link #queue} and the jobs' clock.
  */
 public final class Ticks {
@@ -28,7 +28,7 @@ public final class Ticks {
     private long lastTick;
     /** World calls from bridge threads, run at tick end under the GM budget ({@link #runWorldCalls}). */
     private final Queue<Runnable> worldCalls = new ConcurrentLinkedQueue<>();
-    /** Ticks started per second of wall time: status {@code tps} reads it (06.12 session, B3). */
+    /** Ticks started per second of wall time: status {@code tps} reads it. */
     private final TickRate rate = new TickRate();
     /** A drain of world calls is queued with the server's task queue (runs between ticks). */
     private final java.util.concurrent.atomic.AtomicBoolean drainQueued = new java.util.concurrent.atomic.AtomicBoolean();
@@ -48,12 +48,12 @@ public final class Ticks {
     public long budgetNanos() {
         return GmConfig.workNanosPerTick();
     }
-    /** Server thread: waits out a world call that ran past the tick length (BUG-329). */
+    /** Server thread: waits out a world call that ran past the tick length. */
     private final Pacer pacer = new Pacer();
     /**
      * Whether queued calls are paced: only where vanilla's watchdog runs, a dedicated server (Fabric's GameTest server
      * reports itself dedicated, so it is named). GameTest and single-player have no watchdog, and in GameTest the server's
-     * own heavy ticks would hold the queue far past a test's timeout (BUG-329's CI run).
+     * own heavy ticks would hold the queue far past a test's timeout.
      */
     private final boolean paced;
     /** When this tick started (server thread): the server's own work in it ends where ours begins. */
@@ -196,7 +196,7 @@ public final class Ticks {
     /**
      * Run queued world calls while {@code nanos} last; {@code atLeastOne} at tick end, so the queue always progresses,
      * except while it waits out a call that ran past the tick length ({@link Pacer}: the server catches up meanwhile,
-     * so back-to-back heavy calls cannot push it behind its tick schedule until vanilla's watchdog stops it, BUG-329).
+     * so back-to-back heavy calls cannot push it behind its tick schedule until vanilla's watchdog stops it).
      * Time used counts against this tick's GM budget. True: at least one ran.
      */
     private boolean runWorldCalls(long nanos, boolean atLeastOne) {

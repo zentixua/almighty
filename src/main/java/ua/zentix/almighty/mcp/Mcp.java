@@ -86,7 +86,7 @@ public final class Mcp {
         bridge.context("/mcp", endpoint);
         bridge.context("/.well-known/", endpoints);
         bridge.context("/oauth/", endpoints);
-        String base = publicUrl != null && !publicUrl.isBlank() ? stripSlash(publicUrl.strip())
+        String base = publicUrl != null && !publicUrl.isBlank() ? SignIn.stripSlash(publicUrl.strip())
                 : (bridge.tls() ? "https://" : "http://") + (host.equals("0.0.0.0") || host.equals("::") ? "127.0.0.1" : host.contains(":") ? "[" + host + "]" : host) + ":" + port;
         Mcp mcp = new Mcp(signIn, base + "/mcp", base.startsWith("https://"));
         LOG.info("Almighty ready - tell your AI agent: \"connect to my Minecraft server at {}\" (all ways: /almighty connect)", mcp.mcpUrl);
@@ -120,7 +120,7 @@ public final class Mcp {
         server.execute(() -> {
             for (ServerPlayer player : ua.zentix.almighty.policy.Logins.players(server)) {
                 if (Mc.opLevel(server, player.getGameProfile()) >= 4) {
-                    // The server's own marked line (lead's P24), in the operator's language; the code is never in it.
+                    // The server's own marked line, in the operator's language; the code is never in it.
                     player.sendSystemMessage(ua.zentix.almighty.policy.Prompts.line("almighty.signin.notice",
                             ua.zentix.almighty.feed.GmMessages.language(player), p.client().name(), p.address()));
                 }
@@ -132,10 +132,6 @@ public final class Mcp {
     public static String notice(SignIn.Pending p) {
         return p.client().name() + " (from " + p.address() + ") asks to connect to this server as an agent. If you started it, "
                 + "type the code shown on its sign-in page: /almighty approve <code>";
-    }
-
-    static String stripSlash(String s) {
-        return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
     }
 
 }

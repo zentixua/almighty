@@ -149,7 +149,7 @@ public final class Agents {
     }
 
     /**
-     * Who gets players' messages (lead's F7): the configured agent ({@code feed.default_agent}) while it is present
+     * Who gets players' messages: the configured agent ({@code feed.default_agent}) while it is present
      * (a call within {@code presentMs}); else the present {@code eligible} agent seen last (the owner's own app: an
      * owner ceiling, so a player's message never goes to someone else's agent they did not address), so a freshly
      * signed-in owner app hears players without a config step; with none present, the configured agent if it
@@ -169,7 +169,7 @@ public final class Agents {
     }
 
     /**
-     * Whether a message routed by default to {@code from} now belongs to {@code to} (lead's N6): {@code to} is where
+     * Whether a message routed by default to {@code from} now belongs to {@code to}: {@code to} is where
      * players are routed now ({@code routed}, {@link #route}) and {@code from} is away (no call within
      * {@code presentMs}) or gone.
      */

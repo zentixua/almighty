@@ -12,7 +12,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -289,7 +288,7 @@ class FileTreeTest {
         call(t, HOST, "{\"action\":\"write\",\"path\":\"world/vault.md\",\"text\":\"The vault is at 0 0 0.\",\"readers\":[\"owner\"]}");
         assertTrue(call(t, OWNER, "{\"action\":\"read\",\"path\":\"world/vault.md\"}").has("text"));
         assertEquals(404, refused(t, BOB, "{\"action\":\"read\",\"path\":\"world/vault.md\"}").status());
-        // WP3's drop (file:<path>) hides a path beyond its readers.
+        // A mind's drop (file:<path>) hides a path beyond its readers.
         t.hide((who, path) -> "raid-host".equals(who.mind()) && path.startsWith("games/raid/roles/"));
         assertEquals(404, refused(t, HOST, "{\"action\":\"read\",\"path\":\"games/raid/roles/bob.md\"}").status(), "dropped: hidden from its own reader");
         // A drop of an owner's table hides this world's own copy of it, before its writer is asked.
@@ -359,9 +358,9 @@ class FileTreeTest {
 
     @Test
     void theManualIsReadOnlyAndListedBesideTheTree() throws Exception {
-        FileTree t = tree().manual(() -> CompletableFuture.completedFuture(List.of(
+        FileTree t = tree().manual(() -> List.of(
                 new FileTree.Manual("notes/almighty/building.md", "---\ndescription: How to build\n---\nUse build."),
-                new FileTree.Manual("notes/create/trains.md", "Trains: the Create mod's."))));
+                new FileTree.Manual("notes/create/trains.md", "Trains: the Create mod's.")));
         assertEquals("Use build.", call(t, OTHER, "{\"action\":\"read\",\"path\":\"notes/almighty/building.md\"}").get("text").getAsString()
                 .substring("---\ndescription: How to build\n---\n".length()));
         call(t, OTHER, "{\"action\":\"list\",\"path\":\"notes/\"}");
@@ -382,7 +381,7 @@ class FileTreeTest {
     }
 
     /**
-     * Review of WP5: {@code plan} and {@code plan.txt} would share one history folder (a bare name is {@code .txt} to the
+     * {@code plan} and {@code plan.txt} would share one history folder (a bare name is {@code .txt} to the
      * store), so one's undo or purge would reach the other's text. A file needs an extension; twins by extension
      * ({@code plan.md}, {@code plan.json}) keep their own history and purge leaves the other whole.
      */
@@ -442,6 +441,12 @@ class FileTreeTest {
         call(t, HOST, "{\"action\":\"write\",\"path\":\"b.md\",\"text\":\"b\"}");
         assertEquals(429, refused(t, HOST, "{\"action\":\"write\",\"path\":\"c.md\",\"text\":\"c\"}").status());
         call(t, HOST, "{\"action\":\"write\",\"path\":\"a.md\",\"text\":\"a2\"}");
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"b.md\",\"text\":\"\"}");
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"c.md\",\"text\":\"c\"}");
+        assertEquals(429, refused(t, HOST, "{\"action\":\"write\",\"path\":\"d.md\",\"text\":\"d\"}").status(), "a removed file made room for one");
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"c.md\",\"text\":\"\"}");
+        call(t, HOST, "{\"action\":\"undo\",\"path\":\"b.md\"}");
+        assertEquals(429, refused(t, HOST, "{\"action\":\"write\",\"path\":\"d.md\",\"text\":\"d\"}").status(), "a file an undo brought back counts");
     }
 
     /**
@@ -781,24 +786,20 @@ class FileTreeTest {
         assertEquals("ONE\ntwo\n", Files.readString(f), "nothing written");
     }
 
-    /** list and search read every file: not on the thread that completes the manual, which is the server's. */
+    /** list and search read every file: not on the caller's thread, which may be the server's (a rule). */
     @Test
     void theServerThreadNeverWalksTheTree() throws Exception {
         for (String json : List.of("{\"action\":\"list\"}", "{\"action\":\"search\",\"query\":\"zebra\"}")) {
             var walkers = java.util.concurrent.ConcurrentHashMap.<Thread>newKeySet();
-            CompletableFuture<List<FileTree.Manual>> manual = new CompletableFuture<>();
-            FileTree t = tree().manual(() -> manual);
+            FileTree t = tree();
             write(t, HOST, "games/raid/log.jsonl", "zebra");
             t.hide((who, path) -> {
                 walkers.add(Thread.currentThread());
                 return false;
             });
             var answer = t.call(new Args(JsonParser.parseString(json).getAsJsonObject(), Caller.INTERNAL), HOST);
-            Thread server = new Thread(() -> manual.complete(List.of()));
-            server.start();
             assertTrue(answer.get(10, java.util.concurrent.TimeUnit.SECONDS).toString().contains("games/raid/log.jsonl"));
-            server.join();
-            assertFalse(walkers.isEmpty() || walkers.contains(server), json + ": " + walkers);
+            assertFalse(walkers.isEmpty() || walkers.contains(Thread.currentThread()), json + ": " + walkers);
         }
     }
 }

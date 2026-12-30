@@ -30,7 +30,7 @@ class PolicyTest {
     }
 
     private static Gate gate(Tickets tickets) throws Exception {
-        Gate g = new Gate(Policies.of(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"")), tickets,
+        Gate g = GateTest.gate(Policies.of(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"")), tickets,
                 (id, node) -> Role.MEMBER.atLeast(node.defaultRole()), n -> false);
         g.confirmations(new Confirmations(System::currentTimeMillis), x -> {});
         return g;
@@ -144,7 +144,7 @@ class PolicyTest {
         assertThrows(Policy.Invalid.class, () -> Policy.parse("[agents.x]\nimages = \"no\""));
     }
 
-    /** E2.8: [defaults] reads each owner default with today's value when absent; mistakes are named; larger is wider. */
+    /** [defaults] reads each owner default with today's value when absent; mistakes are named; larger is wider. */
     @Test
     void defaultsParse() throws Exception {
         assertEquals(Policy.Defaults.DEFAULT, Policy.parse("").numbers(), "absent: today's values");
@@ -160,7 +160,7 @@ class PolicyTest {
         assertTrue(d.wider(Policy.Defaults.DEFAULT), "longer scripts are wider");
         assertFalse(Policy.parse("[defaults]\nmax_rules = 10").numbers().wider(Policy.Defaults.DEFAULT), "fewer rules narrow");
         assertTrue(Policy.parse("[defaults]\ndigest_minutes = 1").numbers().wider(Policy.Defaults.DEFAULT), "a more frequent digest asks more");
-        // G56: the norms' length and the world notes are owner defaults; more is a grant, less narrows.
+        // The norms' length and the world notes are owner defaults; more is a grant, less narrows.
         Policy.Defaults caps = Policy.parse("[defaults]\nnorms_max_chars = 2000\nmax_files = 50").numbers();
         assertEquals(2000, caps.normsMaxChars());
         assertEquals(50, caps.maxFiles());

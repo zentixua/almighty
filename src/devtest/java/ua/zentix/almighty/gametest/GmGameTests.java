@@ -37,6 +37,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.script.ScriptApi;
 import ua.zentix.almighty.view.Png;
 import ua.zentix.almighty.world.Areas;
+import ua.zentix.almighty.policy.Policy;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -52,7 +53,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.LongSupplier;
 
 /**
  * GM mod in the world: bridge methods as the bridge calls them (JSON parameters), but on the server thread
@@ -71,7 +71,7 @@ public final class GmGameTests {
     }
 
     /**
-     * The profile every test runs on unless it picks another (E1.1). A test that needs another profile writes it and
+     * The profile every test runs on unless it picks another. A test that needs another profile writes it and
      * puts this one back with {@link #restoreProfile}.
      */
     static final String DEFAULT_PROFILE = "survival-friends";
@@ -119,7 +119,7 @@ public final class GmGameTests {
     }
 
     /**
-     * A live mind for a test, opened by the gm agent unless it is live already (gm-sessions WP3: only a live mind acts;
+     * A live mind for a test, opened by the gm agent unless it is live already (only a live mind acts;
      * its rights are the host agent's).
      */
     static void mind(GmServer gm, String name) {
@@ -136,9 +136,13 @@ public final class GmGameTests {
         return JsonParser.parseString(String.format(Locale.ROOT, json, args)).getAsJsonObject();
     }
 
-    private static String at(GameTestHelper h, int x, int y, int z) {
-        BlockPos p = h.absolutePos(new BlockPos(x, y, z));
+    /** A place as calls and answers write it. */
+    static String json(BlockPos p) {
         return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
+    }
+
+    static String at(GameTestHelper h, int x, int y, int z) {
+        return json(h.absolutePos(new BlockPos(x, y, z)));
     }
 
     private static void ready(CompletableFuture<JsonElement> f) {
@@ -174,7 +178,7 @@ public final class GmGameTests {
      * runs ticks without pauses, so the test tick timeout would expire before that thread finishes. Await the job
      * by ticks ({@link #viewsEnded}), then this tail here with a generous wall-clock timeout: it does not await the server thread.
      */
-    private static JsonObject settled(CompletableFuture<JsonElement> f) {
+    static JsonObject settled(CompletableFuture<JsonElement> f) {
         try {
             return f.get(30, TimeUnit.SECONDS).getAsJsonObject();
         } catch (TimeoutException e) {
@@ -194,6 +198,33 @@ public final class GmGameTests {
             String kind = job.get("kind").getAsString(), state = job.get("state").getAsString();
             boolean view = kind.equals("map") || kind.equals("look");
             check(!view || !(state.equals("waiting") || state.equals("running")), "snapshot is still running: " + job);
+        }
+    }
+
+    /** The newest change: each test runs in its own batch, so no other test's change is newer. */
+    static long newest(GmServer gm) {
+        return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
+    }
+
+    static int count(ServerPlayer p, net.minecraft.world.item.Item item) {
+        int n = 0;
+        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+            if (p.getInventory().getItem(i).is(item)) n += p.getInventory().getItem(i).getCount();
+        }
+        return n;
+    }
+
+    static String xyz(BlockPos p) {
+        return p.getX() + " " + p.getY() + " " + p.getZ();
+    }
+
+    static Policy owners(UUID... ids) {
+        StringBuilder s = new StringBuilder("preset = \"private\"\nidentity = \"proxy\"\nowners = [");
+        for (int i = 0; i < ids.length; i++) s.append(i > 0 ? ", " : "").append('"').append(ids[i]).append('"');
+        try {
+            return Policy.parse(s.append("]").toString());
+        } catch (Policy.Invalid e) {
+            throw new GameTestAssertException("policy: " + e.getMessage());
         }
     }
 
@@ -233,7 +264,7 @@ public final class GmGameTests {
     }
 
     /** Make the box chunks and neighbor ring full immediately: background loading cannot keep up with GameTest ticks. */
-    private static void loadNow(GameTestHelper h, int x1, int z1, int x2, int z2) {
+    static void loadNow(GameTestHelper h, int x1, int z1, int x2, int z2) {
         BlockPos a = h.absolutePos(new BlockPos(x1, 0, z1)), b = h.absolutePos(new BlockPos(x2, 0, z2));
         for (int cx = (Math.min(a.getX(), b.getX()) >> 4) - 1; cx <= (Math.max(a.getX(), b.getX()) >> 4) + 1; cx++) {
             for (int cz = (Math.min(a.getZ(), b.getZ()) >> 4) - 1; cz <= (Math.max(a.getZ(), b.getZ()) >> 4) + 1; cz++) {
@@ -303,7 +334,7 @@ public final class GmGameTests {
      * placing positions as {@code /fill}: a chest is replaced without dropped items; undo restores blocks and chest
      * contents; a second undo of the same build is an error.
      */
-    @GameTest(template = "floor", batch = "gm_build", timeoutTicks = 400, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_build", timeoutTicks = 400, skyAccess = true)
     public static void buildRunsAcrossTicksAndUndoRestores(GameTestHelper h) {
         // 1 ms per job clock reading.
         Ticks.testClock(true);
@@ -373,7 +404,7 @@ public final class GmGameTests {
      * One building is one call (docs/features/building.md, Limits): a plan of more than 10,000 operations, each its own
      * position and laid over by the next ones, builds as one job into one change, and one undo takes all of it back.
      */
-    @GameTest(template = "floor", batch = "gm_build_many_ops", timeoutTicks = 30_000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_build_many_ops", timeoutTicks = 30_000, skyAccess = true)
     public static void aBuildOfManyOperationsIsOneUndo(GameTestHelper h) {
         BlockPos gold = new BlockPos(21, 2, 20);
         h.setBlock(gold, Blocks.GOLD_BLOCK);
@@ -409,7 +440,7 @@ public final class GmGameTests {
                 .thenSucceed();
     }
 
-    /** Lead's F4: undoing a build with a door leaves no door item (a door's other half broken by a write drops nothing). */
+    /** Undoing a build with a door leaves no door item (a door's other half broken by a write drops nothing). */
     @GameTest(template = "floor", batch = "gm_undo_door", timeoutTicks = 400, skyAccess = true)
     public static void undoOfADoorDropsNothing(GameTestHelper h) {
         loadNow(h, 0, 0, 8, 8);
@@ -439,7 +470,7 @@ public final class GmGameTests {
     }
 
     /**
-     * Undo never destroys what others did since (plan 4.9, critique S3): a build's undo leaves a block a player put
+     * Undo never destroys what others did since (critique S3): a build's undo leaves a block a player put
      * there since, and a chest the build placed that someone filled since; the rest goes back.
      */
     @GameTest(template = "floor", batch = "gm_undo_conflicts", timeoutTicks = 400, skyAccess = true)
@@ -550,7 +581,7 @@ public final class GmGameTests {
     }
 
     /** Unchanged positions (air over air) count toward a portion too: an empty 16×4×16 box cannot finish as one portion in one tick. */
-    @GameTest(template = "floor", batch = "gm_build_air", timeoutTicks = 400, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_build_air", timeoutTicks = 400, skyAccess = true)
     public static void unchangedPlacesCountTowardUnits(GameTestHelper h) {
         // 1 ms per job clock reading.
         Ticks.testClock(true);
@@ -575,7 +606,7 @@ public final class GmGameTests {
     }
 
     /** keep places only into air; hollow places a shell with air inside; outline leaves the interior unchanged. */
-    @GameTest(template = "floor", batch = "gm_modes", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_modes", timeoutTicks = 200, skyAccess = true)
     public static void fillModes(GameTestHelper h) {
         h.setBlock(new BlockPos(10, 3, 10), Blocks.DIRT);
         h.setBlock(new BlockPos(32, 4, 32), Blocks.DIRT);
@@ -603,7 +634,7 @@ public final class GmGameTests {
     }
 
     /** Blocks to text and back: {@code blocks} to a {@code layers} operation elsewhere yields the same text. */
-    @GameTest(template = "floor", batch = "gm_layers", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_layers", timeoutTicks = 200, skyAccess = true)
     public static void blocksRoundTripThroughLayers(GameTestHelper h) {
         h.setBlock(new BlockPos(8, 2, 8), Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.EAST));
         h.setBlock(new BlockPos(9, 2, 8), Blocks.STONE);
@@ -756,7 +787,7 @@ public final class GmGameTests {
      * unloaded chunks are a checkerboard. South-to-north view: column gold darkened by depth, empty ray sky-colored,
      * sky behind glass tinted. Deliver the image once; the job no longer retains it afterward.
      */
-    @GameTest(template = "floor", batch = "gm_view", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_view", timeoutTicks = 200, skyAccess = true)
     public static void mapAndLookViews(GameTestHelper h) {
         for (int y = 2; y <= 4; y++) h.setBlock(new BlockPos(32, y, 32), Blocks.GOLD_BLOCK);
         h.setBlock(new BlockPos(31, 3, 34), Blocks.GLASS);
@@ -871,7 +902,7 @@ public final class GmGameTests {
         for (JsonElement e : events) {
             JsonObject o = e.getAsJsonObject();
             if (!o.has("player") || !o.get("player").getAsString().equals("gm-feed-player")) continue;
-            // gm-sessions C4: the /gm line's copy on its mind's inbox (mind/<m>) is the mind's, not the feed's.
+            // The /gm line's copy on its mind's inbox (mind/<m>) is the mind's, not the feed's.
             if (o.get("stream").getAsString().startsWith("mind/")) continue;
             types.append(o.get("type").getAsString()).append(' ');
             if (o.get("type").getAsString().equals("death")) death = o.get("message").getAsString().contains("gm-feed-player");
@@ -888,7 +919,7 @@ public final class GmGameTests {
      * shutdown ({@code releaseAll}) immediately; a build releases its chunks on completion; exceeding the limit is an error;
      * a large release is spread at most 64 chunks per tick.
      */
-    @GameTest(template = "floor", batch = "gm_tickets", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_tickets", timeoutTicks = 200, skyAccess = true)
     public static void ticketsHeldAndReleased(GameTestHelper h) {
         GmServer gm = gm(h);
         ServerLevel level = h.getLevel();

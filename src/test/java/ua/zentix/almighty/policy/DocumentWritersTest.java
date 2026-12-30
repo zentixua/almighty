@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * E4.2: every writer of Almighty's documents goes through the store: each write leaves a history entry and
+ * Every writer of Almighty's documents goes through the store: each write leaves a history entry and
  * {@code file {action: "undo", path}} puts the earlier text back and the live state follows (owner only).
  */
 class DocumentWritersTest {
@@ -35,7 +35,7 @@ class DocumentWritersTest {
         Files.writeString(dir.resolve("policy.toml"), "preset = \"friends\"\nowners = [\"" + OWNER + "\"]\n");
         Policies p = new Policies(dir.resolve("policy.toml"));
         assertNull(p.reload());
-        Gate gate = new Gate(p, new ua.zentix.almighty.policy.Tickets(System::currentTimeMillis), (id, node) -> false, name -> false);
+        Gate gate = GateTest.gate(p, new ua.zentix.almighty.policy.Tickets(System::currentTimeMillis), (id, node) -> false, name -> false);
         return new ConfigFiles(dir, p, gate, (a, grants) -> new RpcException(202, "pending", grants));
     }
 
@@ -71,32 +71,33 @@ class DocumentWritersTest {
     void scriptApprovalsAreADocument(@TempDir Path dir) throws Exception {
         ConfigFiles f = files(dir);
         call(f, console, "write", "scripts/hello.groovy", "return 1");
-        assertNull(f.approve("hello", true));
-        assertEquals("return 1", f.approvedScript("hello"));
-        assertNull(f.approve("hello", false));
-        assertEquals(403, assertThrows(RpcException.class, () -> f.approvedScript("hello")).status());
+        assertNull(f.scripts().approve("hello", true));
+        assertEquals("return 1", f.scripts().code("hello"));
+        assertNull(f.scripts().approve("hello", false));
+        assertEquals(403, assertThrows(RpcException.class, () -> f.scripts().code("hello")).status());
+        assertEquals(403, assertThrows(RpcException.class, () -> call(f, gm, "undo", "scripts/approved.json", null)).status(), "a step back may grant");
+        assertEquals(400, assertThrows(RpcException.class, () -> call(f, console, "write", "scripts/approved.json", "{}")).status());
         call(f, console, "undo", "scripts/approved.json", null);
-        assertEquals("return 1", f.approvedScript("hello"), "the revoke walked back: the SHA pin still binds the file");
+        assertEquals("return 1", f.scripts().code("hello"), "the revoke walked back: the SHA pin still binds the file");
         call(f, console, "write", "scripts/hello.groovy", "return 2");
-        assertEquals(403, assertThrows(RpcException.class, () -> f.approvedScript("hello")).status(), "an edit still needs a new approval");
+        assertEquals(403, assertThrows(RpcException.class, () -> f.scripts().code("hello")).status(), "an edit still needs a new approval");
     }
 
     @Test
     void rolesAndGrantsUndoAndTheLiveStateFollows(@TempDir Path dir) throws Exception {
-        ConfigFiles f = files(dir);
+        var store = ua.zentix.almighty.documents.DocumentStore.at(dir);
         Roles roles = new Roles(dir.resolve("roles.json"), now::get);
         UUID bob = UUID.randomUUID();
         assertNull(roles.set(bob, "Bob", Role.BUILDER, Duration.ofHours(2), Role.OWNER, "Artem"));
         assertNull(roles.set(bob, "Bob", Role.MEMBER, Duration.ofHours(2), Role.OWNER, "Artem"));
         assertEquals(Role.MEMBER, roles.of(bob));
-        call(f, console, "undo", "roles.json", null);
+        store.undo("roles.json");
         assertEquals(Role.BUILDER, roles.of(bob), "the earlier role is back and live");
 
         assertNull(roles.grantKind(Node.AREA, Role.MEMBER, now.get() + 3_600_000, "Artem"));
         assertTrue(roles.kindHeld(Node.AREA, Role.MEMBER));
-        call(f, console, "undo", "kind-grants.json", null);
+        store.undo("kind-grants.json");
         assertFalse(roles.kindHeld(Node.AREA, Role.MEMBER), "the grant walked back is gone live");
-        assertEquals(403, assertThrows(RpcException.class, () -> call(f, gm, "undo", "roles.json", null)).status());
     }
 
     @Test
@@ -110,7 +111,7 @@ class DocumentWritersTest {
         Setup.store(toml).undo("world.toml");
         assertEquals("survival-friends", Setup.world(toml).profile());
 
-        // WP5: the game masters' files go through the same store (history beside each file, never listed as a file).
+        // The game masters' files go through the same store (history beside each file, never listed as a file).
         var tree = new ua.zentix.almighty.documents.FileTree(world.resolve("config"), world, "world");
         com.google.gson.JsonObject w = new com.google.gson.JsonObject();
         w.addProperty("action", "write");

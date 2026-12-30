@@ -2,6 +2,7 @@ package ua.zentix.almighty.knowledge;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.tree.CommandNode;
 import net.minecraft.commands.CommandSourceStack;
@@ -56,9 +57,10 @@ public final class Catalog {
 
     /** One catalog entry: what a query matches on ({@code id} and {@code text}) and how it is shown. */
     record Entry(String kind, String id, String text, Supplier<JsonObject> detail) {
-        JsonObject show() {
+        /** {@code named}: with its kind, which a search of one kind need not repeat on every line. */
+        JsonObject show(boolean named) {
             JsonObject out = new JsonObject();
-            out.addProperty("kind", kind);
+            if (named) out.addProperty("kind", kind);
             out.addProperty("id", id);
             try {
                 detail.get().entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
@@ -90,11 +92,16 @@ public final class Catalog {
         return server;
     }
 
-    /** Server thread: refresh what a {@code /reload} replaced; cheap when nothing changed. */
-    void refresh() {
-        Object key = server.getResourceManager();
+    /** Whether nothing was reloaded since {@link #refresh}; any thread. */
+    boolean fresh() {
         Snapshot s = reloadable;
-        if (s != null && s.key() == key) return;
+        return s != null && s.key() == server.getResourceManager();
+    }
+
+    /** Server thread: takes what a {@code /reload} replaced. */
+    void refresh() {
+        if (fresh()) return;
+        Object key = server.getResourceManager();
         Map<String, List<Entry>> kinds = new ConcurrentHashMap<>();
         kinds.put("tags", tags(server.registryAccess()));
         kinds.put("commands", commands(ua.zentix.almighty.platform.CommandTree.of(server), server.createCommandSourceStack()));
@@ -134,7 +141,7 @@ public final class Catalog {
         for (String k : kind == null ? KINDS : List.of(kind)) {
             for (Entry e : entries(k)) {
                 if (!e.matches(words)) continue;
-                if (total >= offset && shown.size() < limit) shown.add(e.show());
+                if (total >= offset && shown.size() < limit) shown.add(e.show(kind == null));
                 total++;
             }
         }
@@ -150,57 +157,47 @@ public final class Catalog {
         return switch (kind) {
             case "mods" -> mods();
             case "blocks" -> registry(kind, BuiltInRegistries.BLOCK, Catalog::block);
-            case "items" -> registry(kind, BuiltInRegistries.ITEM, item -> {
-                JsonObject d = new JsonObject();
-                d.addProperty("max_stack", item.getDefaultMaxStackSize());
-                return d;
-            });
-            case "entities" -> registry(kind, BuiltInRegistries.ENTITY_TYPE, type -> {
-                JsonObject d = new JsonObject();
-                d.addProperty("category", type.getCategory().getName());
-                return d;
-            });
-            case "effects" -> registry(kind, BuiltInRegistries.MOB_EFFECT, effect -> {
-                JsonObject d = new JsonObject();
-                d.addProperty("category", effect.getCategory().name().toLowerCase(Locale.ROOT));
-                return d;
-            });
-            case "enchantments" -> registry(kind, Mc.registry(access, Registries.ENCHANTMENT), e -> {
-                JsonObject d = new JsonObject();
-                d.addProperty("max_level", e.getMaxLevel());
-                return d;
-            });
+            case "items" -> registry(kind, BuiltInRegistries.ITEM, item -> fields("max_stack", item.getDefaultMaxStackSize()));
+            case "entities" -> registry(kind, BuiltInRegistries.ENTITY_TYPE, type -> fields("category", type.getCategory().getName()));
+            case "effects" -> registry(kind, BuiltInRegistries.MOB_EFFECT, effect -> fields("category", effect.getCategory().name().toLowerCase(Locale.ROOT)));
+            case "enchantments" -> registry(kind, Mc.registry(access, Registries.ENCHANTMENT), e -> fields("max_level", e.getMaxLevel()));
             case "biomes" -> registry(kind, Mc.registry(access, Registries.BIOME), b -> new JsonObject());
             case "recipe_types" -> registry(kind, BuiltInRegistries.RECIPE_TYPE, t -> new JsonObject());
             case "events" -> {
                 List<Entry> out = new ArrayList<>();
-                Platform.get().events().all().forEach((className, mod) -> {
-                    String name = GameEvents.shortName(className);
-                    out.add(new Entry(kind, name, className + " " + mod, () -> {
-                        JsonObject d = new JsonObject();
-                        d.addProperty("class", className);
-                        d.addProperty("mod", mod);
-                        return d;
-                    }));
-                });
+                Platform.get().events().all().forEach((className, mod) -> out.add(new Entry(kind, GameEvents.shortName(className),
+                        className + " " + mod, () -> fields("class", className, "mod", mod))));
                 yield List.copyOf(out);
             }
             default -> List.of();
         };
     }
 
+    /** An entry's details: names and values (strings and numbers) in turn; a null value leaves its name out. */
+    private static JsonObject fields(Object... namesAndValues) {
+        JsonObject out = new JsonObject();
+        for (int i = 0; i < namesAndValues.length; i += 2) {
+            Object v = namesAndValues[i + 1];
+            if (v != null) out.add((String) namesAndValues[i], v instanceof Number n ? new JsonPrimitive(n) : new JsonPrimitive((String) v));
+        }
+        return out;
+    }
+
+    private static List<Entry> sorted(List<Entry> entries) {
+        entries.sort((a, b) -> a.id().compareTo(b.id()));
+        return List.copyOf(entries);
+    }
+
+    private static String some(String text) {
+        return text.isEmpty() ? null : text;
+    }
+
     private static List<Entry> mods() {
         List<Entry> out = new ArrayList<>();
         for (Platform.ModInfo mod : Platform.get().mods()) {
             String description = Notes.shorten(mod.description(), MAX_TEXT);
-            out.add(new Entry("mods", mod.id(), mod.name() + " " + description, () -> {
-                JsonObject d = new JsonObject();
-                d.addProperty("name", mod.name());
-                d.addProperty("version", mod.version());
-                if (!description.isEmpty()) d.addProperty("description", description);
-                if (mod.url() != null) d.addProperty("url", mod.url());
-                return d;
-            }));
+            out.add(new Entry("mods", mod.id(), mod.name() + " " + description,
+                    () -> fields("name", mod.name(), "version", mod.version(), "description", some(description), "url", mod.url())));
         }
         return List.copyOf(out);
     }
@@ -211,19 +208,16 @@ public final class Catalog {
             T value = e.getValue();
             out.add(new Entry(kind, Mc.id(e.getKey()).toString(), "", () -> detail.apply(value)));
         }
-        out.sort((a, b) -> a.id().compareTo(b.id()));
-        return List.copyOf(out);
+        return sorted(out);
     }
 
     private static JsonObject block(Block block) {
-        JsonObject d = new JsonObject();
         StringBuilder states = new StringBuilder();
         for (Property<?> p : block.getStateDefinition().getProperties()) {
             if (!states.isEmpty()) states.append(", ");
             states.append(p.getName()).append('=').append(String.join("|", p.getPossibleValues().stream().map(v -> name(p, v)).toList()));
         }
-        if (!states.isEmpty()) d.addProperty("states", Notes.shorten(states.toString(), MAX_TEXT));
-        return d;
+        return fields("states", some(Notes.shorten(states.toString(), MAX_TEXT)));
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -231,40 +225,29 @@ public final class Catalog {
         return p.getName((Comparable) value);
     }
 
-    /** Tags of the main registries with their sizes: taken on the server thread (a reload rebinds them). */
     /** Loot table ids (chests, entities, blocks, archaeology …); server thread, at a reload. */
     private static List<Entry> lootTables(MinecraftServer server) {
         List<Entry> out = new ArrayList<>();
         for (ResourceLocation id : Mc.lootTableIds(server)) {
             String path = id.getPath();
             String group = path.contains("/") ? path.substring(0, path.indexOf('/')) : "";
-            out.add(new Entry("loot_tables", id.toString(), group, () -> {
-                JsonObject d = new JsonObject();
-                if (!group.isEmpty()) d.addProperty("group", group);
-                return d;
-            }));
+            out.add(new Entry("loot_tables", id.toString(), group, () -> fields("group", some(group))));
         }
-        out.sort((a, b) -> a.id().compareTo(b.id()));
-        return List.copyOf(out);
+        return sorted(out);
     }
 
     /** Advancement ids with their title and parent, if any; server thread, at a reload. */
     private static List<Entry> advancements(MinecraftServer server) {
         List<Entry> out = new ArrayList<>();
         for (net.minecraft.advancements.AdvancementHolder a : server.getAdvancements().getAllAdvancements()) {
-            String title = a.value().display().map(Mc::advancementTitle).orElse("");
+            String title = a.value().display().map(d -> Mc.title(d).getString()).orElse("");
             String parent = a.value().parent().map(Object::toString).orElse(null);
-            out.add(new Entry("advancements", a.id().toString(), title, () -> {
-                JsonObject d = new JsonObject();
-                if (!title.isEmpty()) d.addProperty("title", title);
-                if (parent != null) d.addProperty("parent", parent);
-                return d;
-            }));
+            out.add(new Entry("advancements", a.id().toString(), title, () -> fields("title", some(title), "parent", parent)));
         }
-        out.sort((a, b) -> a.id().compareTo(b.id()));
-        return List.copyOf(out);
+        return sorted(out);
     }
 
+    /** Tags of the main registries with their sizes: taken on the server thread (a reload rebinds them). */
     private static List<Entry> tags(RegistryAccess access) {
         List<Entry> out = new ArrayList<>();
         for (ResourceKey<? extends Registry<?>> key : List.of(Registries.BLOCK, Registries.ITEM, Registries.ENTITY_TYPE,
@@ -273,16 +256,10 @@ public final class Catalog {
                 int size = tag.getValue();
                 String registry = Mc.id(key).getPath();
                 String id = "#" + tag.getKey();
-                out.add(new Entry("tags", id, registry, () -> {
-                    JsonObject d = new JsonObject();
-                    d.addProperty("registry", registry);
-                    d.addProperty("size", size);
-                    return d;
-                }));
+                out.add(new Entry("tags", id, registry, () -> fields("registry", registry, "size", size)));
             }
         }
-        out.sort((a, b) -> a.id().compareTo(b.id()));
-        return List.copyOf(out);
+        return sorted(out);
     }
 
     /** Root commands with the usage of their direct children; taken on the server thread. */
@@ -296,14 +273,9 @@ public final class Catalog {
                 usage.add("(usage unavailable: " + e.getClass().getSimpleName() + ")");
             }
             String text = Notes.shorten(String.join(" | ", usage), MAX_TEXT);
-            out.add(new Entry("commands", root.getName(), text, () -> {
-                JsonObject d = new JsonObject();
-                if (!text.isEmpty()) d.addProperty("usage", text);
-                return d;
-            }));
+            out.add(new Entry("commands", root.getName(), text, () -> fields("usage", some(text))));
         }
-        out.sort((a, b) -> a.id().compareTo(b.id()));
-        return List.copyOf(out);
+        return sorted(out);
     }
 
     /** Recipes from the reload's recipe manager; details are computed only for the entries shown. */
@@ -321,9 +293,7 @@ public final class Catalog {
             }
             String shownResult = result;
             out.add(new Entry("recipes", Mc.recipeId(holder).toString(), type + " " + result, () -> {
-                JsonObject d = new JsonObject();
-                d.addProperty("type", type);
-                if (!shownResult.isEmpty()) d.addProperty("result", shownResult);
+                JsonObject d = fields("type", type, "result", some(shownResult));
                 JsonArray ingredients = new JsonArray();
                 for (List<net.minecraft.world.item.Item> ingredient : Mc.ingredients(recipe)) {
                     Set<String> items = new LinkedHashSet<>();
@@ -335,8 +305,7 @@ public final class Catalog {
                 return d;
             }));
         }
-        out.sort((a, b) -> a.id().compareTo(b.id()));
-        return List.copyOf(out);
+        return sorted(out);
     }
 
     /** Mods' loaded common and server config values, without keys that look like secrets. */
@@ -350,12 +319,7 @@ public final class Catalog {
             String key = v.key(), file = v.file();
             boolean secret = SECRET.matcher(key).matches();
             String shown = secret ? "(hidden: looks like a secret)" : Notes.shorten(String.valueOf(v.value()), MAX_TEXT);
-            out.add(new Entry("config", v.mod() + ":" + key, file, () -> {
-                JsonObject d = new JsonObject();
-                d.addProperty("file", file);
-                d.addProperty("value", shown);
-                return d;
-            }));
+            out.add(new Entry("config", v.mod() + ":" + key, file, () -> fields("file", file, "value", shown)));
         }
         return List.copyOf(out);
     }

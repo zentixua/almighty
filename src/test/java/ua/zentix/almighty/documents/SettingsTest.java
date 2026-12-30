@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** G63: the settings file written in words is checked against the declared settings, and the machine's keys stay. */
+/** The settings file written in words is checked against the declared settings, and the machine's keys stay. */
 class SettingsTest {
     @Test
     void knownSettingsInRangePassOthersAreNamed() {
@@ -18,7 +18,7 @@ class SettingsTest {
         String bad = Settings.error("[journal]\nmax_mb = \"many\"\n[scripts]\nnonsense = 1\n", declared);
         assertTrue(bad.contains("journal.max_mb") && bad.contains("scripts.nonsense: no such setting"), bad);
         assertTrue(Settings.error("[journal]\nmax_days = -5\n", declared).contains("journal.max_days"));
-        // G96: the bot marker stays readable and never the server's own.
+        // The bot marker stays readable and never the server's own.
         assertNull(Settings.error("[bots]\nmarker = \"[npc]\"\n", declared));
         for (String m : new String[] {"\\u00a70", "\\u200b", "[Almighty]", "[\\u0410lmighty]", "[A.l.m.i.g.h.t.y]", "[Almíghty]"}) {
             assertTrue(Settings.error("[bots]\nmarker = \"" + m + "\"\n", declared) != null, "refused: " + m);
@@ -47,5 +47,12 @@ class SettingsTest {
         assertEquals(java.util.List.of("feed.x: (unset) -> \"a\""), Settings.changes("", "[feed]\nx = \"a\"\n"));
         assertEquals(java.util.List.of("bridge.host"), Settings.machineKeys("[bridge]\nhost = \"0.0.0.0\"\n[journal]\nmax_days = 9\n"),
                 "a text naming the machine's keys is told they were kept");
+    }
+
+    /** A dot inside a quoted key makes no section: the loader reads no setting from it, so it is refused, not taken for one. */
+    @Test
+    void aQuotedDotIsNoSection() {
+        assertTrue(Settings.error("\"journal.max_days\" = 60\n", GmConfig.ALL).contains("sections"));
+        assertTrue(Settings.applied("\"journal.max_days\" = 60\n", null).contains("\"journal.max_days\""));
     }
 }

@@ -83,7 +83,7 @@ class AgentsTest {
         assertSame(film, agents.get("film"), "unchanged token keeps the agent (and its presence)");
     }
 
-    /** Lead's F7: a freshly signed-in app hears players while the token-only gm is not running. */
+    /** A freshly signed-in app hears players while the token-only gm is not running. */
     @Test
     void playersReachTheAgentThatRuns() {
         Agents a = Agents.of(java.util.Map.of("gm", "g".repeat(32), "claude-code", "c".repeat(32)));
@@ -96,7 +96,7 @@ class AgentsTest {
         assertEquals("gm", a.route("gm", 60_000, owners), "the configured agent while it runs");
     }
 
-    /** Lead's N6: a message routed to an absent agent belongs to the agent players are routed to now. */
+    /** A message routed to an absent agent belongs to the agent players are routed to now. */
     @Test
     void aKeptMessageMovesOnlyFromAnAbsentAgent() {
         Agents a = Agents.of(java.util.Map.of("gm", "g".repeat(32), "claude-code", "c".repeat(32), "film", "f".repeat(32)));

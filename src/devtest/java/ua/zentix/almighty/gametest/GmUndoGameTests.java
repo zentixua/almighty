@@ -31,9 +31,11 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.count;
 
 /**
- * Undo made true (feedback F6): a change records what its call did to players (slots, effects, experience, game
+ * Undo made true: a change records what its call did to players (slots, effects, experience, game
  * mode, place) and the entities it summoned (tagged {@code almighty.c<change>}); undo puts players back where nothing
  * changed since and discards the summoned entities that are loaded.
  */
@@ -43,10 +45,6 @@ public final class GmUndoGameTests {
     private GmUndoGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     /** The newest change id now (0: none); a call's own change comes after it. */
     private static long mark(GmServer gm) {
@@ -92,14 +90,6 @@ public final class GmUndoGameTests {
 
     private static JsonObject undoAs(GmServer gm, Caller by, long id) throws Exception {
         return gm.dispatch().invoke(by, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
-    }
-
-    private static int count(ServerPlayer p, net.minecraft.world.item.Item item) {
-        int n = 0;
-        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
-            if (p.getInventory().getItem(i).is(item)) n += p.getInventory().getItem(i).getCount();
-        }
-        return n;
     }
 
     private static void leave(GameTestHelper h, ServerPlayer... players) {
@@ -668,7 +658,7 @@ public final class GmUndoGameTests {
     }
 
     /**
-     * A large change is made ready to go back off the server thread ({@code BuildJob.Snapshot.of}): what is left for the tick
+     * A large change is made ready to go back off the server thread ({@code RevertPlan}): what is left for the tick
      * that starts the job is the lease of its chunks, not a walk over its positions.
      */
     @GameTest(template = "floor", batch = "gm_undo_ready", timeoutTicks = 100)
@@ -685,7 +675,7 @@ public final class GmUndoGameTests {
             after[i] = net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
         }
         long start = System.nanoTime();
-        var ready = java.util.concurrent.CompletableFuture.supplyAsync(() -> ua.zentix.almighty.building.BuildJob.Snapshot.of(pos, before, after,
+        var ready = java.util.concurrent.CompletableFuture.supplyAsync(() -> new ua.zentix.almighty.building.RevertPlan(pos, before, after,
                 new net.minecraft.nbt.CompoundTag[n], n, null)).join();
         long made = System.nanoTime();
         var job = gm.jobs().submit(ua.zentix.almighty.building.BuildJob.revert(h.getLevel(), gm.areas(), 0, ready));
@@ -794,7 +784,7 @@ public final class GmUndoGameTests {
         try {
             long mark = mark(gm);
             undoAs(gm, Caller.INTERNAL, change);
-            return gm.journal().entries().stream().mapToLong(e -> e.get("id").getAsLong()).filter(i -> i > mark).max().orElseThrow();
+            return gm.journal().entries(e -> true).stream().mapToLong(e -> e.get("id").getAsLong()).filter(i -> i > mark).max().orElseThrow();
         } catch (Exception e) {
             throw new GameTestAssertException("undo of " + change + ": " + e);
         }

@@ -16,10 +16,10 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The owner's red button (plan 4.11, A3): {@code /almighty pause [agent]} and {@code /almighty stop [agent]}. A paused
+ * The owner's red button (A3): {@code /almighty pause [agent]} and {@code /almighty stop [agent]}. A paused
  * agent (or every agent) is refused any call with effects (reading stays allowed, so it can still look and explain),
  * its jobs freeze in the queue and its bots stop. Lasts until {@code /almighty resume}, across restarts: the state is
- * kept in {@code config/almighty/pause.json} (hard rule 2, E0.9; a missing file is not paused; no file in GameTest).
+ * kept in {@code config/almighty/pause.json} (a missing file is not paused; no file in GameTest).
  * Thread-safe.
  */
 public final class Pause {
@@ -69,7 +69,7 @@ public final class Pause {
     /**
      * Whether this agent's calls with effects are refused and its jobs frozen. The console, internal callers and the
      * owner's own commands ({@code internal}, {@link ua.zentix.almighty.bridge.Caller#INTERNAL}) are never paused: the
-     * owner's undo during a pause of all must run (hard rule 2, E0.8).
+     * owner's undo during a pause of all must run.
      */
     public boolean paused(String agent) {
         if (agent == null || agent.equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())) return false;

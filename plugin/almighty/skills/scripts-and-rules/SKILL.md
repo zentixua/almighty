@@ -3,7 +3,7 @@ name: scripts-and-rules
 description: "Groovy scripts and event rules in Almighty - what the script variables are, the rules that keep the server alive (no closures handed to the game, no chunk loads, no sleeping on the server thread), budgets, and when a rule turns itself off."
 ---
 
-<!-- Generated from src/main/resources/data/almighty/almighty/notes/scripts_and_rules.md by scripts/export_skills.py; edit the note, not this file. -->
+<!-- The same text as the file notes/almighty/scripts_and_rules.md on the server. Generated: scripts/export_skills.py. -->
 
 # Scripts and rules
 

@@ -120,12 +120,12 @@ final class FabricPlatform implements Platform {
     public Boolean permission(UUID player, ServerPlayer online, Node node) {
         if (!permissionPlugin()) return null;
         String name = Almighty.ID + "." + node.nodeName();
-        boolean fallback = Nodes.byDefault(player, node);
-        if (online == null) return loaded(me.lucko.fabric.api.permissions.v0.Permissions.check(player, name, fallback));
+        if (online == null) return explicit(loaded(me.lucko.fabric.api.permissions.v0.Permissions.getPermissionValue(player, name)));
         try {
-            return me.lucko.fabric.api.permissions.v0.Permissions.check(online, name, fallback);
+            return explicit(me.lucko.fabric.api.permissions.v0.Permissions.getPermissionValue(online, name));
         } catch (RuntimeException | LinkageError e) {
-            return null;
+            // What it would have refused is unknown: the ladder's answer stands for its own, and no grant goes above it.
+            return Nodes.byDefault(player, node);
         }
     }
 
@@ -140,7 +140,7 @@ final class FabricPlatform implements Platform {
         }
     }
 
-    /** LuckPerms meta {@code almighty.<key>} (F15: role, max_level). */
+    /** LuckPerms meta {@code almighty.<key>} (role, max_level). */
     @Override
     public String option(UUID player, ServerPlayer online, String key) {
         if (!permissionPlugin()) return null;

@@ -34,9 +34,12 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.newest;
+import static ua.zentix.almighty.gametest.GmGameTests.count;
 
 /**
- * E3.8 (ADR-2): {@code undoable} in the effect tables is tested data. Every kind some entry or default marks
+ * {@code undoable} in the effect tables is tested data. Every kind some entry or default marks
  * {@code journal} has a GameTest that performs a command of that kind and reverts it ({@link UndoCase} on the test;
  * the kinds the older undo tests already cover are marked there), and {@link #everyJournalKindHasATest} fails when one
  * is missing or a marked command is not that kind. The tests here cover the kinds no older test did. Each runs its
@@ -53,10 +56,6 @@ public final class GmUndoKindGameTests {
     /** The test classes whose methods may carry {@link UndoCase}. */
     private static final List<Class<?>> CLASSES = List.of(GmUndoKindGameTests.class, GmUndoGameTests.class, GmJournalGameTests.class);
 
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
     /** A GM command call, run at once on the server thread: its result and its change id. */
     private static JsonArray command(GmServer gm, String... commands) throws Exception {
         JsonArray a = new JsonArray();
@@ -68,22 +67,10 @@ public final class GmUndoKindGameTests {
         return r;
     }
 
-    private static long newest(GmServer gm) {
-        return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
-    }
-
     private static JsonObject undo(GmServer gm, long id) throws Exception {
         JsonObject r = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
         check(r.has("report"), "the revert says what it restored, kept and missed: " + r);
         return r;
-    }
-
-    private static int count(ServerPlayer p, net.minecraft.world.item.Item item) {
-        int n = 0;
-        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
-            if (p.getInventory().getItem(i).is(item)) n += p.getInventory().getItem(i).getCount();
-        }
-        return n;
     }
 
     private static void leave(GameTestHelper h, ServerPlayer... players) {
@@ -96,7 +83,7 @@ public final class GmUndoKindGameTests {
     }
 
     /**
-     * The check CI runs (ADR-2): every kind the live effect tables mark journal (but {@code read}, which changes
+     * The check CI runs: every kind the live effect tables mark journal (but {@code read}, which changes
      * nothing) has a marked GameTest, and every marked command is read as its kind with {@code undoable: journal}.
      */
     @GameTest(template = "floor", batch = "gm_undo_kinds_covered")
@@ -104,7 +91,7 @@ public final class GmUndoKindGameTests {
         GmServer gm = gm(h);
         Set<String> journal = new TreeSet<>(gm.effects().table().journalKinds().keySet());
         journal.remove(Effect.READ);
-        journal.remove("others.observe");   // a read of another player: nothing to undo (G78)
+        journal.remove("others.observe");   // a read of another player: nothing to undo
         check(journal.contains("blocks") && journal.size() > 5, "the shipped table marks kinds journal: " + journal);
         String name = "e38cover";
         ServerPlayer p = player(h, name, UUID.randomUUID());
@@ -291,7 +278,7 @@ public final class GmUndoKindGameTests {
     }
 
     /**
-     * Results say it (ADR-2): each command's result names its {@code undoable}, and a revert's {@code report} counts what
+     * Results say it: each command's result names its {@code undoable}, and a revert's {@code report} counts what
      * it put back, what it left because it changed since ({@code kept}), and blocks still {@code pending} at wait 0.
      */
     @GameTest(template = "floor", batch = "gm_undo_kind_report", timeoutTicks = 200)

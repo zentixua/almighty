@@ -44,7 +44,7 @@ class Text(unittest.TestCase):
         self.assertEqual(R.iso_ms(""), 0)
 
     def test_mind_of_reads_the_box_workspace(self):
-        self.assertEqual(R.mind_of("/s/minds/alex/work"), "alex")
+        self.assertEqual(R.mind_of("/s/minds/alex.1f2e3d4c/work"), "alex")
         self.assertEqual(R.mind_of("/s/minds/alex"), "alex")
 
     def test_project_key_is_claude_codes_folder_name(self):

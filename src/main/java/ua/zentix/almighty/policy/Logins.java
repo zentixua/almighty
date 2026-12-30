@@ -12,6 +12,7 @@ import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.platform.Platform;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -84,7 +85,7 @@ public final class Logins {
         return mod != null;
     }
 
-    /** What checks who this server's players are, and with it what a name says ({@code GmServer#person}). */
+    /** What checks who this server's players are, and with it what a name says ({@code People#person}). */
     public static Check check() {
         return check;
     }
@@ -151,5 +152,35 @@ public final class Logins {
     public static void tick(MinecraftServer server, Consumer<ServerPlayer> arrived) {
         if (mod == null) return;
         for (ServerPlayer p : List.copyOf(server.getPlayerList().getPlayers())) if (!here(p) && !waits(p)) arrived.accept(p);
+    }
+
+    /**
+     * The player of this name who is online and logged in: an exact match, else the only one matching in another case;
+     * null if none or several. Checks that must weigh every case twin a name may mean ({@code Nodes.isSelf}, {@code Nodes.online},
+     * {@code EffectReader}'s targets, {@code Bots.known}, which skips bots) loop over the players themselves.
+     */
+    public static ServerPlayer byName(MinecraftServer server, String name) {
+        var here = players(server);
+        // Beside a login mod names in another case, or even the same, are other people: only one of exactly this name.
+        if (check() != Check.NONE) {
+            here.removeIf(p -> !Mc.name(p.getGameProfile()).equals(name));
+            return here.size() == 1 ? here.get(0) : null;
+        }
+        return byName(here, name);
+    }
+
+    public static ServerPlayer byName(Collection<ServerPlayer> players, String name) {
+        if (name == null) return null;
+        ServerPlayer folded = null;
+        int foldedCount = 0;
+        for (ServerPlayer p : players) {
+            String n = Mc.name(p.getGameProfile());
+            if (n.equals(name)) return p;
+            if (n.equalsIgnoreCase(name)) {
+                folded = p;
+                foldedCount++;
+            }
+        }
+        return foldedCount == 1 ? folded : null;
     }
 }

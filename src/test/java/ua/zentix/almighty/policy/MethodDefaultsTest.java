@@ -11,7 +11,7 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** E2.3: method defaults are data; the owner's files change them; engine and policy.approve stay the owner's. */
+/** Method defaults are data; the owner's files change them; engine and policy.approve stay the owner's. */
 class MethodDefaultsTest {
     @TempDir
     Path dir;
@@ -59,7 +59,7 @@ class MethodDefaultsTest {
         assertEquals(3, errs.size(), "engine, policy.approve, observe.players: " + errs);
     }
 
-    /** E4.5: who may change which of Almighty's files is a row, the owner's by default; only the owner's files lower it. */
+    /** Who may change which of Almighty's files is a row, the owner's by default; only the owner's files lower it. */
     @Test
     void fileAreasAreTheOwnersRows() {
         for (Node n : Node.values()) if (n.id().startsWith("file.")) assertEquals(Role.OWNER, n.defaultRole(), n.id());

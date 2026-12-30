@@ -25,6 +25,9 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.xyz;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
  * Content limits (plan step 7): below owner a build takes block states only and never a command, structure or jigsaw
@@ -37,8 +40,9 @@ public final class GmLimitsGameTests {
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
 
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
+    /** What {@code command} takes from the quotas, asked by nobody. */
+    private static ua.zentix.almighty.policy.ContentLimits.Amounts takes(GameTestHelper h, String command) {
+        return GmGameTests.gm(h).effects().read(h.getLevel().getServer().createCommandSourceStack(), java.util.List.of(command), null).get(0).amounts();
     }
 
     /** A refusal (at once, or a future already failed): never joins a call that would need another tick. */
@@ -130,7 +134,7 @@ public final class GmLimitsGameTests {
     }
 
     /**
-     * E2.16: there is no give method; an item for the requester is {@code command give @s} with their ticket, decided
+     * There is no give method; an item for the requester is {@code command give @s} with their ticket, decided
      * by effect like any command: plain bread is given (self.items), a never_give item and a spawn egg are refused
      * (content limits; components: commandGiveWithComponentsRefused), a creative bot at the member floor is refused, and the hourly item quota
      * (128) holds: 3 + 64 + 61 given, one more refused.
@@ -193,7 +197,7 @@ public final class GmLimitsGameTests {
     }
 
     /**
-     * Per-agent limits (plan 4.11, S6, F2, F12): calls a minute, bot minutes for bots spawned below owner, and a
+     * Per-agent limits (S6): calls a minute, bot minutes for bots spawned below owner, and a
      * script run below owner capped at 50 ms whatever it asks.
      */
     @GameTest(template = "floor", batch = "gm_limits_agent", timeoutTicks = 200)
@@ -216,7 +220,7 @@ public final class GmLimitsGameTests {
             check(over.status() == 429, "calls a minute: " + over.getMessage());
             // Another agent is not limited by the first one's calls.
             gm.dispatch().invoke(new Caller(Agents.of(Map.of("ratetest2", "s".repeat(32))).get("ratetest2"), "test"), "jobs", new JsonObject()).join();
-            // VISION V21: the limit is per worker; another worker on the same token goes on.
+            // The limit is per worker; another worker on the same token goes on.
             gm.dispatch().invoke(rate.withWorker("w2"), "jobs", new JsonObject()).join();
             // Game 08.12: without a worker name the window is the scope's, so a mind's subagent acting in a scope of its
             // own goes on while a sibling loops; and cleaning up is never counted, so the looping caller can still cancel.
@@ -239,7 +243,7 @@ public final class GmLimitsGameTests {
                 }
             }
 
-            // At most 16 prepared areas per agent (stability audit M5): a loop of area.prepare is refused, not piled up.
+            // At most 16 prepared areas per agent: a loop of area.prepare is refused, not piled up.
             Caller areas = new Caller(Agents.of(Map.of("areatest", "a".repeat(32))).get("areatest"), "test");
             gm.policies().set(Policy.parse("preset = \"private\"\n[agents.areatest]\nceiling = \"owner\""));
             java.util.List<Long> held = new java.util.ArrayList<>();
@@ -262,7 +266,7 @@ public final class GmLimitsGameTests {
             check(gm.bots().find("MinutesBot") == null, "no bot spawned");
 
             // A player granted engine (the LuckPerms path) asks for a script: it runs below owner, so it reaches the world only
-            // through bridge methods; gm.sync (game objects on the server thread) is the owner's (P2, 06.12 review).
+            // through bridge methods; gm.sync (game objects on the server thread) is the owner's (06.12 review).
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\""));
             Nodes.handler((player, node) -> player.equals(alex.getUUID()) && node == Node.ENGINE ? Boolean.TRUE : null);
             long after = gm.streams().last();
@@ -288,18 +292,8 @@ public final class GmLimitsGameTests {
         h.succeed();
     }
 
-    // Feedback F2: the same content limits and quotas on the command path (commands, function lines), read from
+    // The same content limits and quotas on the command path (commands, function lines), read from
     // vanilla's own parse; a request is refused before anyone is asked to allow it.
-
-    /** A ticket from the player's own /gm message (friends, identity proxy: a verified member). */
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            if (e.getAsJsonObject().get("type").getAsString().equals("gm")) return e.getAsJsonObject().get("ticket").getAsString();
-        }
-        throw new GameTestAssertException("no ticket for " + text);
-    }
 
     private static JsonObject commands(String ticket, String... commands) {
         JsonObject p = new JsonObject();
@@ -328,10 +322,6 @@ public final class GmLimitsGameTests {
         *///?} else {
         return "enchantments={levels:{" + levels + "}}";
         //?}
-    }
-
-    private static String xyz(BlockPos p) {
-        return p.getX() + " " + p.getY() + " " + p.getZ();
     }
 
     /** Runs a call to its answer (refusals throw), with the server-thread path a GameTest takes. */
@@ -424,6 +414,16 @@ public final class GmLimitsGameTests {
                 RpcException e = refused(gm, "command", commands(t, c));
                 check(e.status() == 403 && e.getMessage().contains("may roll 1000000 times"), c + ": " + e.getMessage());
             }
+            // #890: an explorer map searches ring by ring until it finds its structure, however far it is told to.
+            String map = "item modify entity @s weapon.mainhand {" + LOOT_FUNCTION + ":\"minecraft:exploration_map\","
+                    //? if >=26.3 {
+                    /*+ "destination:\"#minecraft:on_treasure_maps\","
+                    *///?}
+                    + "search_radius:";
+            for (String radius : new String[] {"2147483647}", "50}"}) {
+                RpcException far = refused(gm, "command", commands(t, map + radius));
+                check(far.status() == 403 && far.getMessage().contains("locate structure"), "a search on the tick: " + far.getMessage());
+            }
             for (String c : fine) run(GM, gm, "command", commands(t, c));
         } finally {
             gm.roles().set(id, "f2-rolls", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
@@ -443,7 +443,7 @@ public final class GmLimitsGameTests {
     }
 
     /**
-     * E2.10: the forgery guard reads the game's own parse of the command. A click that acts as the clicker is refused
+     * The forgery guard reads the game's own parse of the command. A click that acts as the clicker is refused
      * below owner however its action is escaped; the name split across parts or carried in translation arguments is
      * refused though the command's letters never spell it; an open_url click runs.
      */
@@ -464,7 +464,7 @@ public final class GmLimitsGameTests {
             RpcException args = refused(gm, "command", commands(t, "tellraw @s {\"translate\":\"chat.square_brackets\",\"with\":[\"Almi\",{\"text\":\"ghty\"}]}"));
             check(args.status() == 403 && args.getMessage().contains("[Almighty]"), "translation arguments: " + args.getMessage());
             run(GM, gm, "command", commands(t, "tellraw @s " + clicked("site", "open_url")));
-            // An inline loot function carries text too (review of E2.10): item modify's set_name with a click.
+            // An inline loot function carries text too: item modify's set_name with a click.
             RpcException inline = refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand {" + LOOT_FUNCTION + ":\"minecraft:set_name\",target:\"custom_name\",name:"
                     + clicked("x", "run_command") + "}"));
             check(inline.status() == 403, "an inline loot function's click: " + inline.getMessage());
@@ -476,7 +476,7 @@ public final class GmLimitsGameTests {
     }
 
     /**
-     * E2.10: one call's fill volume is read from the parse with every execute fork counted: a fill repeated for five
+     * One call's fill volume is read from the parse with every execute fork counted: a fill repeated for five
      * entities is refused as over the bound (use build), for three it runs; the owner's calls are bounded the same way.
      */
     @GameTest(template = "floor", batch = "gm_limits_e210_volume")
@@ -606,17 +606,17 @@ public final class GmLimitsGameTests {
             check(refused(gm, "command", commands(t, "summon item ~ ~ ~ {Item:{id:\"minecraft:diamond_sword\",count:1,components:{\"minecraft:enchantments\":{levels:{sharpness:255}}}}}"))
                     .status() == 403, "an item entity with components");
             check(refused(gm, "command", commands(t, "loot give @s loot minecraft:chests/end_city_treasure")).status() == 403, "loot table");
-            // G103: items from a mined block or a copied slot are never checked first: needs the owner.
+            // Items from a mined block or a copied slot are never checked first: needs the owner.
             check(refused(gm, "command", commands(t, "loot give @s mine " + xyz(h.absolutePos(new BlockPos(1, 1, 1))))).status() == 403, "loot … mine");
             check(refused(gm, "command", commands(t, "item replace entity @s hotbar.1 from entity @s hotbar.0")).status() == 403, "item … from");
-            // G104: an inline loot function is read as a pack's loot is.
+            // An inline loot function is read as a pack's loot is.
             check(refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand " + sharpen())).status() == 403, "inline set_enchantments");
             check(refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand " + sharpen().replace("minecraft:set_enchantments", ":set_enchantments")))
                     .status() == 403, "an id without its namespace is vanilla's");
             check(refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand " + sharpen().replaceFirst("\\{", "{" + (LOOT_FUNCTION.equals("type") ? "function" : "type")
                     + ":\"x\","))).status() == 403, "a key the game ignores hides nothing");
             check(alex.getInventory().countItem(Items.DIAMOND_SWORD) == 0, "no sword");
-            // G127: a named item modifier (a pack's set_enchantments) cannot be read first, on every node (review of
+            // A named item modifier (a pack's set_enchantments) cannot be read first, on every node (review of
             // #542: 26.x hands a result record, not a Holder).
             RpcException named = refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand e127:god"));
             check(named.status() == 403 && named.getMessage().contains("named item modifier"), "named modifier: " + named.getMessage());
@@ -634,7 +634,7 @@ public final class GmLimitsGameTests {
     }
 
     /**
-     * E2.6: content limits are liftable defaults. The owner's own profile names {@code items.custom} for builders: a
+     * Content limits are liftable defaults. The owner's own profile names {@code items.custom} for builders: a
      * builder's enchanted-beyond-survival sword is given, a member's is still refused, and a never-given item stays
      * refused for the builder (only the named kind is lifted).
      */
@@ -658,7 +658,7 @@ public final class GmLimitsGameTests {
             check(alex.getInventory().countItem(Items.DIAMOND_SWORD) == 1, "the builder's sharpness 255 sword given");
             RpcException never = refused(gm, "command", commands(t, "give e26-builder command_block"));
             check(never.status() == 403 && never.getMessage().contains("never given"), "never_give still refused: " + never.getMessage());
-            // Block data lifted: what it holds is still checked by its own kinds (review of E2.6).
+            // Block data lifted: what it holds is still checked by its own kinds.
             BlockPos at = h.absolutePos(new BlockPos(1, 2, 1));
             String xyz = at.getX() + " " + at.getY() + " " + at.getZ();
             RpcException egg = refused(gm, "command", commands(t, "setblock " + xyz + " chest{Items:[{Slot:0b,id:\"minecraft:wither_spawn_egg\",count:1}]}"));
@@ -680,7 +680,7 @@ public final class GmLimitsGameTests {
     }
 
     /**
-     * G30 (principle 2): others' claims are the content kind others.claims: a member's command writing into a claim they
+     * Others' claims are the content kind others.claims: a member's command writing into a claim they
      * may not build in is refused naming it, and a row lifting it for members (here the agent's own grant) lets it run.
      */
     @GameTest(template = "floor", batch = "gm_limits_g30_claims")
@@ -707,7 +707,7 @@ public final class GmLimitsGameTests {
                     && claimed.details().get("content_kind").getAsString().equals("others.claims"), "refused naming the kind: " + claimed.getMessage()
                     + " " + claimed.details());
             check(!h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.STONE), "nothing written in the claim");
-            // G95: a summon in the claim (and so a kill of what stands there) meets the same claim.
+            // A summon in the claim (and so a kill of what stands there) meets the same claim.
             String summon = String.format(java.util.Locale.ROOT, "summon minecraft:pig %d %d %d", at.getX(), at.getY(), at.getZ());
             RpcException pig = refused(gm, "command", commands(t, summon));
             check(pig.details() != null && pig.details().has("content_kind") && pig.details().get("content_kind").getAsString().equals("others.claims"),
@@ -732,7 +732,7 @@ public final class GmLimitsGameTests {
             //?}
 
     /**
-     * G36 (principle 2): say strips clicks that act as whoever clicks below the owner (speak.clicks), and keeps them
+     * Say strips clicks that act as whoever clicks below the owner (speak.clicks), and keeps them
      * where a row lifts speak.clicks for the speaker, as a command's components are.
      */
     @GameTest(template = "floor", batch = "gm_limits_g36_say_clicks")
@@ -888,31 +888,25 @@ public final class GmLimitsGameTests {
             // Two armor stands, so "as every armor stand here" summons two more: 4 > 3.
             String fan = "execute as @e[type=minecraft:armor_stand,x=" + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ()
                     + ",distance=..2] run summon minecraft:armor_stand " + xyz(at);
-            var takes = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
-                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), fan, gm.effects().table()).value();
+            var takes = takes(h, fan);
             check(takes.summons() == 2, "the fan-out counts each armor stand: " + takes);
             // Each fork's own @s and position (the agent's source has no entity): at @s, then relative coordinates.
-            var relative = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
-                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "execute as @e[type=minecraft:armor_stand,x="
-                            + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] at @s run summon minecraft:armor_stand ~ ~ ~", gm.effects().table()).value();
+            var relative = takes(h, "execute as @e[type=minecraft:armor_stand,x="
+                            + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] at @s run summon minecraft:armor_stand ~ ~ ~");
             check(relative.summons() == 2, "at @s per fork: " + relative);
             // Passengers are summons too, and an item entity carries its count.
-            var riders = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
-                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "summon minecraft:armor_stand " + xyz(at)
-                            + " {Passengers:[{id:\"minecraft:armor_stand\"},{id:\"minecraft:armor_stand\",Passengers:[{id:\"minecraft:pig\"}]}]}", gm.effects().table()).value();
+            var riders = takes(h, "summon minecraft:armor_stand " + xyz(at)
+                            + " {Passengers:[{id:\"minecraft:armor_stand\"},{id:\"minecraft:armor_stand\",Passengers:[{id:\"minecraft:pig\"}]}]}");
             check(riders.summons() == 4, "three passengers and the stand: " + riders);
-            var diamonds = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
-                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "summon minecraft:item " + xyz(at)
-                            + " {Item:{id:\"minecraft:diamond\",count:99}}", gm.effects().table()).value();
+            var diamonds = takes(h, "summon minecraft:item " + xyz(at)
+                            + " {Item:{id:\"minecraft:diamond\",count:99}}");
             check(diamonds.items() == 99 && diamonds.summons() == 1, "99 diamonds on the ground are 99 items: " + diamonds);
             // The box each command writes is the effect table's: fillbiome's 3x3x3 is 27 blocks, a setblock per fork 1.
-            var biome = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
-                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "fillbiome " + xyz(at) + " "
-                            + xyz(at.offset(2, 2, 2)) + " minecraft:plains", gm.effects().table()).value();
+            var biome = takes(h, "fillbiome " + xyz(at) + " "
+                            + xyz(at.offset(2, 2, 2)) + " minecraft:plains");
             check(biome.blocks() == 27, "fillbiome charges its box: " + biome);
-            var placed = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
-                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "execute as @e[type=minecraft:armor_stand,x="
-                            + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] at @s run setblock ~ ~3 ~ minecraft:stone", gm.effects().table()).value();
+            var placed = takes(h, "execute as @e[type=minecraft:armor_stand,x="
+                            + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] at @s run setblock ~ ~3 ~ minecraft:stone");
             check(placed.blocks() == 2, "a setblock per fork: " + placed);
             // Through the call (Fabric's claim guard refuses execute as/at for the agent's own calls): a stand with two
             // passengers is 3 summons, 2 + 3 > 3.

@@ -36,6 +36,7 @@ import java.util.UUID;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * The optional client part's channel (ui/UiProtocol) on a server: a player whose client lacks the channel is never
@@ -49,10 +50,6 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 @PrefixGameTestTemplate(false)
 public final class GmVoiceGameTests {
     private GmVoiceGameTests() {}
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     /** Records what the server would send to the listed players (the others: the loader's own answer). */
     private static final class Recording implements UiChannel.Transport {
@@ -210,7 +207,7 @@ public final class GmVoiceGameTests {
     }
 
     /**
-     * 06.12 P3: a message written in the long-text box is the player's own /gm message, whole up to 2000 characters,
+     * A message written in the long-text box is the player's own /gm message, whole up to 2000 characters,
      * line breaks kept, marked input box: the 26.x dialog's submit (its custom click action, handled with the player)
      * and the 1.21.1 client's ask {via: box}. /gm alone opens the client's box only for a client that offers it, and
      * never on 26.x (the vanilla dialog is the box there). Not covered: the dialog and the client screen themselves
@@ -233,7 +230,7 @@ public final class GmVoiceGameTests {
             UiChannel.receive(p, UiProtocol.hello(List.of("voice", UiProtocol.FEATURE_COMPOSE)));
             h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm");
             JsonObject compose = rec.last(UiProtocol.COMPOSE);
-            if (ua.zentix.almighty.platform.Mc.hasDialogs()) check(compose == null, "26.x: the vanilla dialog, not the client's box");
+            if (ua.zentix.almighty.platform.Dialogs.present()) check(compose == null, "26.x: the vanilla dialog, not the client's box");
             else check(compose != null && compose.get("max").getAsInt() == UiProtocol.MAX_ASK, "1.21.1: the client's box opens: " + compose);
 
             long after = gm.streams().last();

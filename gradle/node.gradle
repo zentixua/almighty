@@ -1,0 +1,46 @@
+// What every node says the same way, whatever its loader: names, Java, the tests, the jar's licences. Applied by
+// build.neoforge.gradle and build.fabric.gradle right after their plugins.
+group = 'ua.zentix.almighty'
+base { archivesName = "almighty" }
+// almighty-<mod version>+<game version>-<loader>.jar: one jar per node.
+version = "${mod_version}+${project.name}"
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(java_version as int)
+apply from: rootProject.file('gradle/adventure.gradle')
+apply from: rootProject.file('gradle/web.gradle')
+
+repositories {
+    mavenCentral()
+    // Mods this one is compatible with (compat/<mod>): compilation and GameTest, absent from the jar.
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+    // FTB Chunks and its libraries: claims (compat/ftbchunks), compile only.
+    exclusiveContent {
+        forRepository { maven { url = 'https://maven.ftb.dev/releases' } }
+        filter { includeGroupAndSubgroups 'dev.ftb.mods' }
+    }
+}
+
+dependencies {
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+}
+tasks.named('test', Test) {
+    // -Pshort (CI's "Other nodes"): without the slow tests of plain Java that say the same on every node.
+    def without = project.hasProperty('short') ? ['same-everywhere'] : []
+    useJUnitPlatform { excludeTags(*without) }
+}
+
+// GPL: include a license copy in every jar shipped to servers.
+tasks.named('jar', Jar) {
+    // LICENSE is the mod's (GPL-3.0), the others are for Baritone's walking core in engine/ (LGPL-3.0) and for ApricityUI in web/ (LGPL-2.1).
+    from(rootProject.files('LICENSE', 'LICENSE.LGPL-3.0', 'LICENSE.LGPL-2.1', 'NOTICE.md'))
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    // The web engine is upstream's (gradle/web.gradle).
+    if (name != 'compileWebJava') options.compilerArgs += ['-Xlint:all,-processing,-serial,-classfile,-this-escape', '-Xmaxerrs', '1000']
+}

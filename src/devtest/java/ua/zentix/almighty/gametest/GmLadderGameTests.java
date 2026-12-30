@@ -29,6 +29,7 @@ import java.util.concurrent.CompletableFuture;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * Presets, zones, roles, quotas and claims (plan step 9): a zone that denies building, an arena the agent may build in
@@ -40,10 +41,6 @@ public final class GmLadderGameTests {
     private GmLadderGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p) throws InterruptedException {
         long after = gm.streams().last();
@@ -114,7 +111,7 @@ public final class GmLadderGameTests {
             }
             check(wait.status() == 202, "an unasked grant waits for the owner: " + wait.status() + " " + wait.getMessage());
             check(Nodes.role(bob.getUUID()) == Role.BUILDER, "nothing granted while waiting");
-            // G128 (principle 3): an admin approving it (a delegated almighty.policy.approve) cannot give admin.
+            // An admin approving it (a delegated almighty.policy.approve) cannot give admin.
             var asked = gm.decisions().confirmations().waitingForAdmins().stream().filter(p -> p.method.equals("role")).findFirst().orElseThrow();
             check(asked.needed == Role.OWNER, "a grant of admin needs an owner to approve: " + asked.needed);
             UUID adminId = admin.getUUID();
@@ -168,7 +165,7 @@ public final class GmLadderGameTests {
      * Plan 4.3 with a permission plugin: a grant scoped by the context almighty:zone lets a guest build inside that
      * zone only; the integer node almighty.quota.build_blocks sets that player's hourly limit.
      */
-    @GameTest(template = "floor", batch = "gm_ladder_lp")
+    @GameTest(template = "field", batch = "gm_ladder_lp")
     public static void zoneScopedGrantsAndQuotaNodes(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
@@ -199,7 +196,7 @@ public final class GmLadderGameTests {
             String two = String.format(Locale.ROOT, "{\"ops\":[{\"op\":\"fill\",\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"block\":\"minecraft:stone\"}],\"wait\":0,\"for\":\"%s\"}",
                     in.getX(), in.getY() + 1, in.getZ(), in.getX() + 1, in.getY() + 1, in.getZ(), t);
             check(refused(gm, "build", params(two)).status() == 429, "the quota node limits this player");
-            // confirm_first applies to zone-scoped grants as to any (review of #98): the requester confirms first.
+            // confirm_first applies to zone-scoped grants as to any: the requester confirms first.
             gm.policies().set(Policy.parse(String.format(Locale.ROOT, "preset = \"public\"\nidentity = \"proxy\"\n[safety]\nconfirm_first = [\"build\"]\n"
                     + "[zones.arena]\nfrom = [%d, %d, %d]\nto = [%d, %d, %d]\n", in.getX() - 2, in.getY() - 2, in.getZ() - 2, in.getX() + 2, in.getY() + 4, in.getZ() + 2)));
             check(refused(gm, "build", params(set(in.east(), ",\"for\":\"" + t + "\""))).status() == 202, "confirm_first waits for the requester");
@@ -212,7 +209,7 @@ public final class GmLadderGameTests {
     }
 
     /**
-     * F15: on a world deciding by effect, a permission plugin's explicit kind node wins over the profile (false takes
+     * On a world deciding by effect, a permission plugin's explicit kind node wins over the profile (false takes
      * gifts away from a member; true lets a member hurt, which undo cannot bring back, so an owner decides first), and its almighty.role sets the role (the LuckPerms path through
      * the {@code Nodes.handler} stand-in).
      */
@@ -245,7 +242,7 @@ public final class GmLadderGameTests {
             });
             RpcException no = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(t, "give lk-bob minecraft:bread 1"));
             check(no.status() == 403 && no.getMessage().contains("others.give"), "the plugin's false wins: " + no.getMessage());
-            // The plugin's true gives the kind; a kill undo cannot bring back still goes to the owner first (E3.9), who is offline.
+            // The plugin's true gives the kind; a kill undo cannot bring back still goes to the owner first, who is offline.
             RpcException hurt = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(t, "kill lk-bob"));
             check(hurt.details().get("layer").getAsString().equals(ua.zentix.almighty.policy.effect.Decide.UNRESTORABLE),
                     "the plugin's true lets a member hurt, past the allowance: " + hurt.getMessage() + " " + hurt.details());
@@ -374,7 +371,7 @@ public final class GmLadderGameTests {
     *///?}
 
     /**
-     * Rights audit M6: below owner a command's block edits are checked against claims as a build's are. An agent
+     * Below owner a command's block edits are checked against claims as a build's are. An agent
      * at builder floor (level 2) may setblock outside a claimed chunk, not inside it; a box too large to check is refused.
      */
     @GameTest(template = "floor", batch = "gm_ladder_command_claims")
@@ -451,7 +448,7 @@ public final class GmLadderGameTests {
                     in.getX(), in.getY(), in.getZ(), t);
             check(refused(gm, "command", params(moved)).getMessage().contains("execute positioned"), "execute relocation refused");
             // By effect a function runs line by line, each macro line filled in first: the filled line is checked like
-            // any other (E1.1; legacy refused every macro line, which it could not check).
+            // any other (legacy refused every macro line, which it could not check).
             String macro = String.format(Locale.ROOT, "{\"lines\":[\"$setblock $(x) %d %d minecraft:stone\"],\"args\":{\"x\":%d},\"for\":\"%s\"}",
                     in.getY(), in.getZ(), in.getX(), t);
             RpcException m = refused(gm, "function", params(macro));
@@ -486,6 +483,69 @@ public final class GmLadderGameTests {
     }
 
     //? if neoforge {
+    /**
+     * What a permission plugin leaves unset is no answer of its own, though NeoForge's API then gives the node's default:
+     * a right the owner gives members through this agent reaches a member, for a method and for an effect kind, and the
+     * plugin's own "no" stands above it, also when the handler asks for the default first; so does a failure to answer. A right
+     * given to a role ([Tonight]) is no refusal's either. The handler asks the real one and sets a single node.
+     */
+    @GameTest(template = "floor", batch = "gm_ladder_unset_plugin")
+    public static void whatAPluginLeavesUnsetIsNoRefusal(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        // The questions about bob: asked for by turn, as 26.4 hands the handler the player's ParseContext, which does not say whose it is.
+        boolean[] ofBob = {false}, fails = {false};
+        ServerPlayer ann = player(h, "unset-ann", UUID.randomUUID()), bob = player(h, "unset-bob", UUID.randomUUID());
+        var active = ua.zentix.almighty.platform.Reflect.field(net.neoforged.neoforge.server.permission.PermissionAPI.class, "activeHandler");
+        Object real = active.get(null);
+        Thread here = Thread.currentThread();
+        var api = net.neoforged.neoforge.server.permission.handler.IPermissionHandler.class;
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm.grant]\nmember = [\"bots.admin\", \"server.admin\"]"));
+            Nodes.refresh(h.getLevel().getServer());
+            active.set(null, java.lang.reflect.Proxy.newProxyInstance(api.getClassLoader(), new Class<?>[] {api}, (proxy, method, args) -> {
+                if (Thread.currentThread() == here) {
+                    if (method.getName().equals("getIdentifier")) return net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("almighty_test", "unset");
+                    if (method.getName().equals("getPermission") && ofBob[0]
+                            && ((net.neoforged.neoforge.server.permission.nodes.PermissionNode<?>) args[1]).getNodeName().equals(Node.BOTS_ADMIN.key())) {
+                        if (fails[0]) throw new IllegalStateException("not loaded");
+                        method.invoke(real, args);
+                        return false;
+                    }
+                }
+                try {
+                    return method.invoke(real, args);
+                } catch (java.lang.reflect.InvocationTargetException e) {
+                    throw e.getCause();
+                }
+            }));
+            check(Nodes.kindValue(ann.getUUID(), "server.admin") == null, "the plugin says nothing of her");
+            check(Nodes.holds(ann.getUUID(), Node.BUILD) && !Nodes.holds(ann.getUUID(), Node.BOTS_ADMIN), "the ladder answers for herself");
+            check(gm.gate().holds("gm", ann.getUUID(), Node.BOTS_ADMIN), "the owner's grant of a method through gm");
+            var rights = gm.rights();
+            check(rights.table().holds(gm.gate().subject("gm", ann.getUUID()), "server.admin", null, rights.now()), "and of an effect kind");
+            // An explicit refusal is what a person's consent never reaches past (EffectDecisions.consented): here there is none.
+            check(rights.table().deniedBy(gm.gate().subject("gm", ann.getUUID()), "others.harm", null, rights.now()) == null, "no refusal where the plugin says nothing");
+            check(gm.gate().holds("gm", bob.getUUID(), Node.BOTS_ADMIN), "the same grant reaches him while the plugin says nothing");
+            ofBob[0] = true;
+            check(!gm.gate().holds("gm", bob.getUUID(), Node.BOTS_ADMIN), "the plugin's own no stands above it");
+            fails[0] = true;
+            check(!gm.gate().holds("gm", bob.getUUID(), Node.BOTS_ADMIN), "nor does the grant reach one it fails to answer for");
+            ofBob[0] = false;
+            check(!rights.table().holds(gm.gate().subject("other", ann.getUUID()), "others.take", null, rights.now()), "a member has no such right");
+            check(gm.roles().grantEffect("others.take", Role.MEMBER, 0, "test") == null, "given to members");
+            check(rights.table().holds(gm.gate().subject("other", ann.getUUID()), "others.take", null, rights.now()), "and theirs beside a plugin");
+        } finally {
+            active.set(null, real);
+            gm.roles().clearKey(ua.zentix.almighty.policy.Roles.EFFECT + "others.take");
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(ann);
+            h.getLevel().getServer().getPlayerList().remove(bob);
+            Nodes.refresh(h.getLevel().getServer());
+        }
+        h.succeed();
+    }
+
     /**
      * A permission plugin built for another version of NeoForge's permission API (LuckPerms 5.5.95 on 26.4.1) throws a
      * {@link LinkageError} on every question: the server goes on, a player who is not an owner has a guest's rights

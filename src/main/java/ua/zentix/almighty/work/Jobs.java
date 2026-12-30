@@ -12,7 +12,7 @@ import java.util.function.LongSupplier;
 /**
  * GM job queue: jobs that have work ({@link Job#working}) run in submission order while time remains, at server tick end
  * and in the time the server would sleep ({@link Ticks}); the first gets at least one work unit, so the queue progresses
- * even in a heavy tick. The others only look whether what they wait for has come, once every tick, whatever the budget.
+ * even in a heavy tick. The others only look whether what they wait for has come, once every tick, whatever the budget, and at once when they know that it has.
  * Completed jobs enter history (last {@value #HISTORY}); what views retain (images) totals at most {@value #RETAINED}
  * pixels. Undo is the journal's: by the change a job wrote into, which outlives the job here. Server thread only.
  */
@@ -53,7 +53,7 @@ public final class Jobs {
     private ua.zentix.almighty.scope.Held held = new ua.zentix.almighty.scope.Held();
     private long ticks;
 
-    /** Live rights (06.12 P1): what a running build's requester lacks, and where held work is listed and told. */
+    /** Live rights: what a running build's requester lacks, and where held work is listed and told. */
     public void rights(Lacks lacks, ua.zentix.almighty.scope.Held held) {
         this.lacks = lacks;
         this.held = held;
@@ -84,7 +84,7 @@ public final class Jobs {
     }
 
     /**
-     * {@code /gm adopt} (06.12 P1): the held jobs in {@code path} and below act for {@code person} from now on, each only
+     * {@code /gm adopt}: the held jobs in {@code path} and below act for {@code person} from now on, each only
      * if they hold what it needs. Server thread. {@code adopted}: ids; {@code refused}: id and why.
      */
     public JsonObject adopt(String path, java.util.UUID person) {
@@ -125,15 +125,15 @@ public final class Jobs {
     }
 
     /**
-     * The most jobs one worker of an agent may have waiting or running (stability audit M5: a map loop queued images
+     * The most jobs one worker of an agent may have waiting or running (a map loop queued images
      * unbounded). Counted per worker, as the call rate is ({@code bridge/CallRate}): many workers share one token
-     * (VISION V21), and each holds one job while it waits; at 32 per token, 50 workers building at once got 429 (X4's
-     * E1 rerun). Calls that name no worker share one count, as before.
+     *, and each holds one job while it waits; at 32 per token, 50 workers building at once got 429.
+     * Calls that name no worker share one count.
      */
     public static final int MAX_PER_WORKER = 32;
     /** The most jobs all of one agent's workers may have together: 8 × the per-worker bound, still bounded memory. */
     public static final int MAX_PER_AGENT = 256;
-    /** The owner's bounds ({@code work.jobs_per_worker}, {@code work.jobs_per_agent}; E8.5): the defaults above until set. */
+    /** The owner's bounds ({@code work.jobs_per_worker}, {@code work.jobs_per_agent}): the defaults above until set. */
     private volatile int perWorker = MAX_PER_WORKER, perAgent = MAX_PER_AGENT;
 
     public void bounds(int perWorker, int perAgent) {
@@ -228,12 +228,22 @@ public final class Jobs {
     }
 
     /**
-     * The jobs that have work go on for no more than {@code nanos}; false: none has any. One agent: its jobs in submission
-     * order, the first at least one unit. Several agents (plan S6, F2): each gets an equal share and at least one unit for
+     * Those whose wait is over take their look ({@link Job#due}), then the jobs that have work go on for no more than
+     * {@code nanos}; false: there was neither. One agent: its jobs in submission
+     * order, the first at least one unit. Several agents: each gets an equal share and at least one unit for
      * its first job, the first turn rotating, so one agent's huge build never starves another's; time a share leaves
      * unused goes to the jobs in order.
      */
     public boolean work(long nanos) {
+        Budget budget = new Budget(clock, nanos);
+        boolean looked = false;
+        for (Job job : List.copyOf(active)) {
+            // Many scripts may end together: the rest have their turn next.
+            if (looked && !budget.left()) break;
+            if (job.state().finished() || frozen(job) || job.working() || !job.due()) continue;
+            run(job, new Budget(clock, 0));
+            looked = true;
+        }
         List<Job> working = new ArrayList<>();
         java.util.LinkedHashSet<String> agents = new java.util.LinkedHashSet<>();
         for (Job job : active) {
@@ -242,14 +252,12 @@ public final class Jobs {
             agents.add(job.agent());
         }
         if (agents.size() == 1) {
-            Budget budget = new Budget(clock, nanos);
             boolean first = true;
             for (Job job : working) {
                 if (first || budget.left()) run(job, budget);
                 first = false;
             }
         } else if (!working.isEmpty()) {
-            Budget all = new Budget(clock, nanos);
             List<String> order = new ArrayList<>(agents);
             java.util.Collections.rotate(order, -(int) (turn++ % order.size()));
             long share = nanos / order.size();
@@ -263,8 +271,8 @@ public final class Jobs {
                 }
             }
             for (Job job : working) {
-                if (!all.left()) break;
-                if (!job.state().finished() && job.working()) run(job, all);
+                if (!budget.left()) break;
+                if (!job.state().finished() && job.working()) run(job, budget);
             }
         }
         active.removeIf(job -> {
@@ -272,7 +280,7 @@ public final class Jobs {
             ended(job);
             return true;
         });
-        return !working.isEmpty();
+        return looked || !working.isEmpty();
     }
 
     /** Whether there is any job; a frozen build too, whose chunks are held all the while. */
@@ -356,7 +364,7 @@ public final class Jobs {
     }
 
     /**
-     * Whether a job's end is news to the mind it belongs to ({@code Minds.unasked}): no call was waiting for it, and it
+     * Whether a job's end is news to the mind it belongs to ({@code mind/News}): no call was waiting for it, and it
      * failed or is done (whoever cancels a job knows it). The job a call answered with is always told. A crowd is told
      * as one: of several such jobs (the pieces of an undo) the last to end speaks for all, and what a script started
      * speaks only when it outlives the script and the rest. Before that only the first that failed is told. What a

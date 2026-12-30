@@ -6,7 +6,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.building.BuildJob;
-import ua.zentix.almighty.platform.Mc;
 
 import java.util.HashSet;
 import java.util.List;
@@ -27,8 +26,8 @@ final class HistoryEdits extends LeasedRows {
     private int conflicts, notLoaded;
 
     HistoryEdits(GmServer gm, ServerLevel level, Journal.Change change, List<BuildJob> blocks, List<JournalFiles.Edited> edits,
-                 List<List<Integer>> pieces, Map<Long, Integer> left) {
-        super("revert", gm, level, blocks, pieces);
+                 Map<Long, Integer> left) {
+        super("revert", gm, level, blocks, RevertPieces.of(edits.size(), i -> edits.get(i).pos()));
         this.change = change;
         this.edits = edits;
         this.left = left == null ? Map.of() : left;
@@ -53,7 +52,7 @@ final class HistoryEdits extends LeasedRows {
         }
         if (!(level.getBlockEntity(pos) instanceof Container c)
                 || Fingerprints.contents(level.registryAccess(), c) != left.getOrDefault(pos.asLong(), 0)
-                || !Mc.replaceBlockEntity(level, pos, edits.get(row).before())) {
+                || !Journal.replaceBlockEntity(level, pos, edits.get(row).before())) {
             conflicts++;
             return;
         }

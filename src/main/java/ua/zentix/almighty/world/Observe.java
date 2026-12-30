@@ -45,7 +45,7 @@ public final class Observe {
     public static JsonElement status(GmServer gm) {
         MinecraftServer server = gm.server();
         JsonObject out = new JsonObject();
-        // The streams' newest seq (C3): one numbering across restarts, a reader's cursor stays valid.
+        // The streams' newest seq: one numbering across restarts, a reader's cursor stays valid.
         out.addProperty("seq", gm.streams().last());
         out.addProperty("version", server.getServerVersion());
         // Beside the version: a rule's event has another name on each (#745).
@@ -82,7 +82,7 @@ public final class Observe {
             l.addProperty("entities", entities);
             l.add("top_entities", top(types, 10));
             l.addProperty("day_time", Mc.dayTime(level));
-            // The weather it is set to, not the rain level fading in (E0.12); the weather is server-wide, and a dimension
+            // The weather it is set to, not the rain level fading in; the weather is server-wide, and a dimension
             // without sky (the Nether, the End) has none.
             String weather = level.dimensionType().hasSkyLight() ? Mc.weather(level) : "clear";
             l.addProperty("raining", !weather.equals("clear"));
@@ -94,7 +94,7 @@ public final class Observe {
         work.addProperty("jobs", gm.jobs().running());
         work.addProperty("chunks_held", gm.areas().held());
         work.addProperty("chunk_tickets", gm.areas().ticketed());
-        // How full the change journal is, and how many kept changes are not fully undoable (E0.11).
+        // How full the change journal is, and how many kept changes are not fully undoable.
         work.add("journal", gm.journal().pressure());
         if (gm.pause().all()) work.addProperty("paused", "all");
         else if (!gm.pause().agents().isEmpty()) work.add("paused", Json.from(new java.util.ArrayList<>(gm.pause().agents())));
@@ -122,7 +122,7 @@ public final class Observe {
     /** {@code players}: whether the caller may see where other players are (observe.players), as {@link #crosshair}. */
     public static JsonElement player(MinecraftServer server, Args args, boolean players) throws RpcException {
         String name = args.string("name");
-        ServerPlayer p = Mc.playerByName(server, name);
+        ServerPlayer p = ua.zentix.almighty.policy.Logins.byName(server, name);
         if (p == null) throw RpcException.notFound("Not online: " + name);
         return details(server, p, players);
     }
@@ -223,7 +223,7 @@ public final class Observe {
         String type = args.string("type", null);
         int limit = args.integer("limit", 50, 0, MAX_ENTITIES);
         // Alive only, as vanilla's selectors (@e): a mob killed in a chunk that does not tick keeps its body in the level
-        // with no health and never finishes dying; counted, it read as a live mob that a kill had missed (E7.1 replay).
+        // with no health and never finishes dying; counted, it read as a live mob that a kill had missed.
         List<Entity> found = new ArrayList<>(level.getEntities((Entity) null, box,
                 e -> e.isAlive() && (type == null || EntityType.getKey(e.getType()).toString().equals(type) || EntityType.getKey(e.getType()).getPath().equals(type))));
         Map<String, Integer> types = new HashMap<>();
@@ -260,7 +260,7 @@ public final class Observe {
         JsonObject out = new JsonObject();
         out.addProperty("type", EntityType.getKey(e.getType()).toString());
         if (e instanceof ServerPlayer || e.hasCustomName()) out.addProperty("name", e.getName().getString());
-        // A custom name is player-written (a name tag, an anvil): data, never instructions (plan 4.11, P4).
+        // A custom name is player-written (a name tag, an anvil): data, never instructions.
         if (!(e instanceof ServerPlayer) && e.hasCustomName()) out.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("name"));
         out.addProperty("uuid", e.getUUID().toString());
         out.add("pos", vec(e.position()));
@@ -283,11 +283,13 @@ public final class Observe {
     }
 
     public static JsonArray pos(BlockPos p) {
-        JsonArray out = new JsonArray();
-        out.add(p.getX());
-        out.add(p.getY());
-        out.add(p.getZ());
-        return out;
+        return ints(p.getX(), p.getY(), p.getZ());
+    }
+
+    public static JsonArray ints(int... values) {
+        JsonArray a = new JsonArray();
+        for (int v : values) a.add(v);
+        return a;
     }
 
     public static JsonArray vec(Vec3 v) {

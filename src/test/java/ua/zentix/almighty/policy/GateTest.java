@@ -21,7 +21,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The gate: floor without a ticket, requester's rights capped by the ceiling with one, deny by default. */
-class GateTest {
+public class GateTest {
+    /** A gate whose permission plugin says of every node what {@code holds} says. */
+    public static Gate gate(Policies policies, Tickets tickets, java.util.function.BiPredicate<UUID, Node> holds, java.util.function.Predicate<String> isBot) {
+        Gate g = new Gate(policies, tickets, isBot);
+        g.table(new ua.zentix.almighty.policy.rights.LiveTable(policies::current, () -> null, List::of, (player, kind) -> {
+            Node n = Node.byKind(kind);
+            return n == null ? null : (Boolean) holds.test(player, n);
+        }));
+        return g;
+    }
+
     /** Every method of Api (kept in step by GmGateGameTests, which checks the live table). */
     static final List<String> METHODS = List.of("status", "players", "player", "entities", "command", "function", "say",
             "blocks", "map", "look", "build", "undo", "jobs", "job", "cancel", "area.prepare", "area.release", "areas", "bots",
@@ -34,22 +44,22 @@ class GateTest {
     private final UUID guest = UUID.randomUUID();
     private final UUID admin = UUID.randomUUID();
     /** A fake permission handler: admin holds everything up to admin, guest only guest nodes. */
-    private final Gate.Holder holder = (id, node) -> (id.equals(admin) ? Role.ADMIN : Role.GUEST).atLeast(node.defaultRole());
+    private final java.util.function.BiPredicate<UUID, Node> holder = (id, node) -> (id.equals(admin) ? Role.ADMIN : Role.GUEST).atLeast(node.defaultRole());
 
     private static JsonObject json(String s) {
         return JsonParser.parseString(s).getAsJsonObject();
     }
 
     private Gate gate(String toml) throws Exception {
-        return new Gate(Policies.of(Policy.parse(toml)), tickets, holder, name -> name.equals("Robo"));
+        return gate(Policies.of(Policy.parse(toml)), tickets, holder, name -> name.equals("Robo"));
     }
 
     @Test
     void everyMethodDeclaresANode() throws Exception {
-        for (String m : METHODS) assertNotNull(MethodNodes.node(m, new JsonObject(), n -> false), m);
-        assertEquals(Node.SCRIPTS_RUN, MethodNodes.node("script", json("{\"name\":\"hello\"}"), n -> false), "an approved script by name");
-        assertEquals(Node.ENGINE, MethodNodes.node("script", json("{\"name\":\"hello\",\"code\":\"1\"}"), n -> false), "code is always the engine");
-        assertNull(MethodNodes.node("delete.world", new JsonObject(), n -> false), "unknown methods have none: refused");
+        for (String m : METHODS) assertNotNull(Methods.node(m, new JsonObject(), n -> false), m);
+        assertEquals(Node.SCRIPTS_RUN, Methods.node("script", json("{\"name\":\"hello\"}"), n -> false), "an approved script by name");
+        assertEquals(Node.ENGINE, Methods.node("script", json("{\"name\":\"hello\",\"code\":\"1\"}"), n -> false), "code is always the engine");
+        assertNull(Methods.node("delete.world", new JsonObject(), n -> false), "unknown methods have none: refused");
     }
 
     @Test
@@ -83,7 +93,7 @@ class GateTest {
             assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":" + bad + ",\"for\":\"" + t + "\"}")),
                     bad + ": not a private reply to the requester");
         }
-        // Review of WP1: a requester named All replies to to/All alone; everyone (to/@all) stays speak.all.
+        // A requester named All replies to to/All alone; everyone (to/@all) stays speak.all.
         String all = Tickets.newId();
         tickets.mint(all, UUID.randomUUID(), "All", "gm", 1, true);
         pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/All\",\"text\":\"hi\"}],\"for\":\"" + all + "\"}"));
@@ -97,9 +107,9 @@ class GateTest {
         UUID asker = UUID.randomUUID();
         var role = new java.util.concurrent.atomic.AtomicReference<>(Role.ADMIN);
         String friends = "preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"%s\"";
-        Gate.Holder live = (id, node) -> (id.equals(asker) ? role.get() : id.equals(admin) ? Role.ADMIN : Role.GUEST).atLeast(node.defaultRole());
-        Gate g = new Gate(Policies.of(Policy.parse(friends.formatted("owner"))), tickets, live, name -> false);
-        Gate low = new Gate(Policies.of(Policy.parse(friends.formatted("member"))), tickets, live, name -> false);
+        java.util.function.BiPredicate<UUID, Node> live = (id, node) -> (id.equals(asker) ? role.get() : id.equals(admin) ? Role.ADMIN : Role.GUEST).atLeast(node.defaultRole());
+        Gate g = gate(Policies.of(Policy.parse(friends.formatted("owner"))), tickets, live, name -> false);
+        Gate low = gate(Policies.of(Policy.parse(friends.formatted("member"))), tickets, live, name -> false);
         Caller script = gm.withActs(List.of(new Gate.Actor(asker, "Olga")), asker);
         JsonObject pack = json("{\"action\":\"add\"}");
         g.check(script, "pack", pack);
@@ -136,30 +146,30 @@ class GateTest {
 
     @Test
     void nodesFollowParameters() throws Exception {
-        assertEquals(Node.OBSERVE_WORLD, MethodNodes.node("see", json("{\"name\":\"Robo\"}"), n -> n.equals("Robo")), "a bot's eyes");
-        assertEquals(Node.OBSERVE_PLAYERS, MethodNodes.node("see", json("{\"name\":\"Bob\"}"), n -> false), "a player's eyes");
-        assertEquals(Node.ENGINE, MethodNodes.node("rule.add", json("{\"script\":\"x\"}"), n -> false));
-        assertEquals(Node.RULES, MethodNodes.node("rule.add", json("{\"event\":\"x\"}"), n -> false));
-        assertEquals(Node.BOTS_ADMIN, MethodNodes.node("bot.spawn", json("{\"gamemode\":\"creative\"}"), n -> false));
-        assertEquals(Node.BOTS_ADMIN, MethodNodes.node("bot.spawn", json("{\"marker\":false}"), n -> false));
-        assertEquals(Node.BOTS, MethodNodes.node("bot.spawn", json("{\"gamemode\":\"survival\"}"), n -> false));
-        assertEquals(Node.BOTS_ADMIN, MethodNodes.node("bot.act", json("{\"actions\":[{\"payload\":\"x:y\"}]}"), n -> false));
-        // WP5: the world's files are read with knowledge, changed with files.write; the owner's tables stay under policy.
-        assertEquals(Node.FILES_WRITE, MethodNodes.node("file", json("{\"action\":\"write\",\"path\":\"memory/ann/a.md\",\"text\":\"t\"}"), n -> false));
-        assertEquals(Node.FILES_WRITE, MethodNodes.node("file", json("{\"action\":\"purge\",\"path\":\"memory/ann/a.md\"}"), n -> false));
-        assertEquals(Node.KNOWLEDGE, MethodNodes.node("file", json("{\"action\":\"search\",\"query\":\"x\"}"), n -> false));
-        assertEquals(Node.KNOWLEDGE, MethodNodes.node("file", json("{}"), n -> false));
-        assertEquals(Node.POLICY, MethodNodes.node("file", json("{\"action\":\"write\",\"path\":\"rights/x.json\",\"text\":\"{}\"}"), n -> false));
-        assertEquals(Node.POLICY, MethodNodes.node("file", json("{\"action\":\"read\",\"path\":\"/Policy.toml\"}"), n -> false));
+        assertEquals(Node.OBSERVE_WORLD, Methods.node("see", json("{\"name\":\"Robo\"}"), n -> n.equals("Robo")), "a bot's eyes");
+        assertEquals(Node.OBSERVE_PLAYERS, Methods.node("see", json("{\"name\":\"Bob\"}"), n -> false), "a player's eyes");
+        assertEquals(Node.ENGINE, Methods.node("rule.add", json("{\"script\":\"x\"}"), n -> false));
+        assertEquals(Node.RULES, Methods.node("rule.add", json("{\"event\":\"x\"}"), n -> false));
+        assertEquals(Node.BOTS_ADMIN, Methods.node("bot.spawn", json("{\"gamemode\":\"creative\"}"), n -> false));
+        assertEquals(Node.BOTS_ADMIN, Methods.node("bot.spawn", json("{\"marker\":false}"), n -> false));
+        assertEquals(Node.BOTS, Methods.node("bot.spawn", json("{\"gamemode\":\"survival\"}"), n -> false));
+        assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"x:y\"}]}"), n -> false));
+        // The world's files are read with knowledge, changed with files.write; the owner's tables stay under policy.
+        assertEquals(Node.FILES_WRITE, Methods.node("file", json("{\"action\":\"write\",\"path\":\"memory/ann/a.md\",\"text\":\"t\"}"), n -> false));
+        assertEquals(Node.FILES_WRITE, Methods.node("file", json("{\"action\":\"purge\",\"path\":\"memory/ann/a.md\"}"), n -> false));
+        assertEquals(Node.KNOWLEDGE, Methods.node("file", json("{\"action\":\"search\",\"query\":\"x\"}"), n -> false));
+        assertEquals(Node.KNOWLEDGE, Methods.node("file", json("{}"), n -> false));
+        assertEquals(Node.POLICY, Methods.node("file", json("{\"action\":\"write\",\"path\":\"rights/x.json\",\"text\":\"{}\"}"), n -> false));
+        assertEquals(Node.POLICY, Methods.node("file", json("{\"action\":\"read\",\"path\":\"/Policy.toml\"}"), n -> false));
         // A file inside a datapack needs what the pack does, whatever its name: long, deep or a Windows device's.
         for (String inside : List.of("", "/data/a/function/aux.mcfunction", "/data/a/function/" + "n".repeat(100) + ".mcfunction", "/data/a/function/a/b/c/d/e/f/g.mcfunction")) {
             for (String action : List.of("read", "write", "undo")) {
-                assertEquals(Node.POLICY, MethodNodes.node("file", json("{\"action\":\"" + action + "\",\"path\":\"datapacks/arena" + inside + "\"}"), n -> false), action + inside);
+                assertEquals(Node.POLICY, Methods.node("file", json("{\"action\":\"" + action + "\",\"path\":\"datapacks/arena" + inside + "\"}"), n -> false), action + inside);
             }
         }
-        assertEquals(Node.SPEAK_ALL, MethodNodes.node("say", json("{\"deliveries\":[{\"to\":\"to/a\",\"style\":\"title\"}]}"), n -> false));
-        assertEquals(Node.OBSERVE_PLAYERS, MethodNodes.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "players are entities");
-        assertEquals(Node.OBSERVE_WORLD, MethodNodes.node("entities", json("{\"type\":\"zombie\"}"), n -> false));
+        assertEquals(Node.SPEAK_ALL, Methods.node("say", json("{\"deliveries\":[{\"to\":\"to/a\",\"style\":\"title\"}]}"), n -> false));
+        assertEquals(Node.OBSERVE_PLAYERS, Methods.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "players are entities");
+        assertEquals(Node.OBSERVE_WORLD, Methods.node("entities", json("{\"type\":\"zombie\"}"), n -> false));
         assertEquals(Set.of(), Set.of());
     }
 
@@ -186,7 +196,7 @@ class GateTest {
                 Node.OBSERVE_PLAYERS), "an admin's words beside a guest's lend the guest nothing");
     }
 
-    /** F3: a ticket reads its own player (observe.self, guest); never another player, never without a ticket. */
+    /** A ticket reads its own player (observe.self, guest); never another player, never without a ticket. */
     @Test
     void ticketReadsItsOwnPlayerOnly() throws Exception {
         Gate pub = gate("preset = \"public\"");
@@ -211,7 +221,7 @@ class GateTest {
      */
     @Test
     void aMindsPowersAreItsRights() throws Exception {
-        assertNull(MethodNodes.node("web.read", json("{\"url\":\"https://x.example/\"}"), n -> false), "web.read is gone");
+        assertNull(Methods.node("web.read", json("{\"url\":\"https://x.example/\"}"), n -> false), "web.read is gone");
         assertEquals(Role.MEMBER, Node.WEB.defaultRole());
         assertEquals(Role.MEMBER, Node.WORKSPACE.defaultRole());
         Gate.MindCap mine = new Gate.MindCap(null, Gate.Actor.FLOOR, Set.of());
@@ -240,7 +250,7 @@ class GateTest {
         try {
             Nodes.start(null, () -> friends);
             Nodes.snapshot(Map.of(artem, "Artem", carl, "Carl", guest, "Guest"), Map.of(carl, 3), true);
-            Gate g = new Gate(Policies.of(friends), tickets, holder, name -> false);
+            Gate g = gate(Policies.of(friends), tickets, holder, name -> false);
             Gate.MindCap guests = new Gate.MindCap(null, new Gate.Actor(guest, "Guest"), Set.of());
             assertEquals("Artem or Carl can allow it.", g.canAllow("gm", guests, "workspace"),
                     "a guest's mind: its powers are the guest's (P1), so whoever can give them to the guest");
@@ -269,7 +279,7 @@ class GateTest {
         try {
             Nodes.start(null, () -> denied);
             Nodes.snapshot(Map.of(artem, "Artem", carl, "Carl", guest, "Guest"), Map.of(carl, 3), true);
-            Gate g = new Gate(Policies.of(denied), tickets, holder, name -> false);
+            Gate g = gate(Policies.of(denied), tickets, holder, name -> false);
             Caller mod = new Caller(agents.get("mod"), "127.0.0.1");
             String t = Tickets.newId();
             tickets.mint(t, guest, "Guest", "mod", 1, true);
@@ -284,7 +294,7 @@ class GateTest {
     }
 
     /**
-     * F10: a "not yours" refusal says what is missing in plain words and who could allow it: the owners and the
+     * A "not yours" refusal says what is missing in plain words and who could allow it: the owners and the
      * admins online on a friends server (never the asker), the owners alone for the agent's ceiling or the owner's
      * engine, "staff" on a public server, nobody in single-player; and never a command that would grant it.
      */
@@ -295,7 +305,7 @@ class GateTest {
         try {
             Nodes.start(null, () -> friends);
             Nodes.snapshot(Map.of(artem, "Artem", carl, "Carl", guest, "Guest"), Map.of(carl, 3), true);
-            Gate g = new Gate(Policies.of(friends), tickets, holder, name -> false);
+            Gate g = gate(Policies.of(friends), tickets, holder, name -> false);
             String t = Tickets.newId();
             tickets.mint(t, guest, "Guest", "gm", 1, true);
             RpcException e = assertThrows(RpcException.class, () -> g.check(gm, "build", json("{\"for\":\"" + t + "\"}")));
@@ -308,9 +318,9 @@ class GateTest {
             // The asker is never their own decider; an owner never seen since start is "the server owner".
             Policy two = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + guest + "\", \"" + ghost + "\"]");
             Nodes.start(null, () -> two);
-            Gate g2 = new Gate(Policies.of(two), tickets, (id, n) -> false, name -> false);
+            Gate g2 = gate(Policies.of(two), tickets, (id, n) -> false, name -> false);
             // The asker is an owner here; agent mod's ceiling (admin, unlisted) keeps engine out of its reach (an owner
-            // under gm's owner ceiling holds everything: E2.2's table short-circuits owners as Nodes.holds does).
+            // under gm's owner ceiling holds everything: the table short-circuits owners as Nodes.holds does).
             Caller mod = new Caller(agents.get("mod"), "127.0.0.1");
             String tm = Tickets.newId();
             tickets.mint(tm, guest, "Guest", "mod", 1, true);
@@ -356,14 +366,14 @@ class GateTest {
     @Test
     void malformedParametersAre400() {
         for (String[] c : new String[][]{{"see", "{\"name\":{}}"}, {"entities", "{\"type\":[]}"}, {"bot.spawn", "{\"gamemode\":{}}"}}) {
-            RpcException e = assertThrows(RpcException.class, () -> MethodNodes.node(c[0], json(c[1]), n -> false));
+            RpcException e = assertThrows(RpcException.class, () -> Methods.node(c[0], json(c[1]), n -> false));
             assertEquals(400, e.status(), c[0] + " " + c[1]);
         }
-        assertDoesNotThrow(() -> MethodNodes.node("bot.spawn", json("{\"marker\":null}"), n -> false));
+        assertDoesNotThrow(() -> Methods.node("bot.spawn", json("{\"marker\":null}"), n -> false));
     }
 
     /**
-     * gm-sessions WP3 (the mind tool: "Its rights are yours (the opener's) minus drop"): a mind's call is decided as its
+     * A mind's call is decided as its
      * opener agent, that agent's own rows of the table included; a dropped node is refused with no ask; a closed mind
      * acts no more; what a mind made (a rule) is held to the same rights at each fire.
      */
@@ -393,7 +403,7 @@ class GateTest {
                 newcomer = new Gate.Actor(guest, "Newcomer"), ann = new Gate.Actor(UUID.randomUUID(), "Ann");
         final Policy friends = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner.person() + "\", \"" + second.person() + "\"]");
         /** Ann alone holds one node above a member's (a permission plugin's). */
-        final Gate g = new Gate(Policies.of(friends), tickets, (id, node) -> id.equals(owner.person()) || id.equals(second.person())
+        final Gate g = gate(Policies.of(friends), tickets, (id, node) -> id.equals(owner.person()) || id.equals(second.person())
                 || id.equals(ann.person()) && node == Node.AREA || Role.MEMBER.atLeast(node.defaultRole()), name -> false);
         List<Gate.Request> held = List.of();
         Gate.Actor worksFor = owner;
@@ -438,7 +448,7 @@ class GateTest {
 
     private static final String ENGINE = "{\"code\":\"1\"}", FOR_OWNER = "{\"code\":\"1\",\"for\":\"Artem\"}";
 
-    /** P1: a call serves whoever spoke to the mind; a note that arrives meanwhile, from anyone, changes nothing. */
+    /** A call serves whoever spoke to the mind; a note that arrives meanwhile, from anyone, changes nothing. */
     @Test
     void aNoteDuringAnOwnersWorkChangesNothing() throws Exception {
         try (Work w = new Work()) {
@@ -453,7 +463,7 @@ class GateTest {
         }
     }
 
-    /** P1, the confused deputy: a newcomer's words, spoken or as their mind's note, never lend them the owner's rights. */
+    /** The confused deputy: a newcomer's words, spoken or as their mind's note, never lend them the owner's rights. */
     @Test
     void aNewcomersWordsNeverLendThemTheOwnersRights() throws Exception {
         try (Work w = new Work()) {
@@ -481,7 +491,7 @@ class GateTest {
     }
 
     /**
-     * P1: several people spoke in one work. A call that names none of them holds only what all of them may, one role or
+     * Several people spoke in one work. A call that names none of them holds only what all of them may, one role or
      * not (nobody borrows a peer's own grant by leaving for out), and its refusal names who may and the way; for picks one.
      */
     @Test
@@ -506,7 +516,7 @@ class GateTest {
         }
     }
 
-    /** P1: a mind never does more than whoever it works for; an owner who asks in it is told whose it is and where to ask. */
+    /** A mind never does more than whoever it works for; an owner who asks in it is told whose it is and where to ask. */
     @Test
     void aMindNeverDoesMoreThanWhoeverItWorksFor() throws Exception {
         try (Work w = new Work()) {
@@ -521,7 +531,7 @@ class GateTest {
         }
     }
 
-    /** P1: whose request a call serves is fixed when it starts; what arrives while it runs changes nothing, a demotion does. */
+    /** Whose request a call serves is fixed when it starts; what arrives while it runs changes nothing, a demotion does. */
     @Test
     void startedWorkKeepsWhomItServes() throws Exception {
         try (Work w = new Work()) {
@@ -542,7 +552,7 @@ class GateTest {
         }
     }
 
-    /** P1: an admin's yes lends their rights to the one call; what it makes is recorded as whoever asked, a mind's and an agent's alike. */
+    /** An admin's yes lends their rights to the one call; what it makes is recorded as whoever asked, a mind's and an agent's alike. */
     @Test
     void anAdminsYesNeverMakesTheAskersWorkTheirs() throws Exception {
         try (Work w = new Work()) {
@@ -569,7 +579,7 @@ class GateTest {
         }
     }
 
-    /** P1: for takes the name as written first; two people who differ only in case are never guessed between. */
+    /** For takes the name as written first; two people who differ only in case are never guessed between. */
     @Test
     void forNeverGuessesBetweenNames() throws Exception {
         try (Work w = new Work()) {
@@ -581,7 +591,7 @@ class GateTest {
         }
     }
 
-    /** P1: a mind's call carries the mind's name into the table's subject, where its own rows ({@code ForMind}) match. */
+    /** A mind's call carries the mind's name into the table's subject, where its own rows ({@code ForMind}) match. */
     @Test
     void aMindsRightsNameTheMind() throws Exception {
         Gate g = gate("preset = \"private\"");

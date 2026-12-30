@@ -5,6 +5,7 @@ import net.minecraft.advancements.CriteriaTriggers;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
@@ -66,6 +67,8 @@ final class Controls {
         }
     }
 
+    private static final Set<Key> MOVES = EnumSet.complementOf(EnumSet.of(Key.ATTACK, Key.USE));
+
     private final Bot bot;
     private final Set<Key> held = EnumSet.noneOf(Key.class);
     /**
@@ -84,8 +87,8 @@ final class Controls {
     private boolean shiftSent, attackedThisTick;
     //? if >=26.1
     /*private net.minecraft.world.entity.player.Input inputSent = net.minecraft.world.entity.player.Input.EMPTY;*/
-    /** Movement packets the client would send after its ticks: the server recalculates visible entities for each. */
-    private final MovePackets movePackets = new MovePackets();
+    /** As of the last {@link #track}. */
+    private boolean spectator;
     /** Blocks finished by holding attack since the last read (step result). */
     private int broken;
 
@@ -111,7 +114,7 @@ final class Controls {
         return b;
     }
 
-    /** Where the blocks broken since the last take were (lead's F5: the aim may move while attack is held), at most 16. */
+    /** Where the blocks broken since the last take were (the aim may move while attack is held), at most 16. */
     private final java.util.List<BlockPos> brokenAt = new java.util.ArrayList<>();
 
     java.util.List<BlockPos> takeBrokenAt() {
@@ -165,6 +168,14 @@ final class Controls {
 
     void releaseAll(ServerPlayer p) {
         for (Key key : Key.values()) release(p, key);
+    }
+
+    /** Holds of the movement keys exactly those in {@code want}; the mouse buttons stay as they are. */
+    void steer(ServerPlayer p, Set<Key> want) {
+        for (Key key : MOVES) {
+            if (want.contains(key)) press(p, key, null);
+            else release(p, key);
+        }
     }
 
     /** Left click: attack an entity, start mining, or swing at air. */
@@ -406,8 +417,8 @@ final class Controls {
     /**
      * Walking as in {@code LocalPlayer.aiStep}: key impulses (sneaking and item use slow movement), sprinting,
      * sneaking, flying up/down; when riding, vehicle input packets and client-side vehicle actions ({@link Vehicles}).
-     * Then server player physics ({@code doTick}) and server movement-packet handling: surrounding chunks and visible
-     * entities when a client would send a packet ({@link MovePackets}), fall damage, player movement (used by
+     * Then server player physics ({@code doTick}) and what the server does on a movement packet: surrounding chunks and
+     * visible entities ({@link #track}), fall damage, player movement (used by
      * projectiles: {@code getKnownMovement}), walking statistics and hunger. Physics does not move a rider:
      * its position belongs to the vehicle.
      */
@@ -441,10 +452,8 @@ final class Controls {
         // A client does not tick the player until the chunk below arrives (LocalPlayer.tick); the bot waits for chunks
         // its tick will touch: player physics reads blocks and fluids underfoot, and an unready chunk would load synchronously.
         if (!p.isPassenger() && !ready(p)) {
-            // The server learns the teleported position from the first movement packet, then every 20 ticks, as on the client.
-            if (movePackets.tick(p.getX(), p.getY(), p.getZ(), p.getYRot(), p.getXRot(), p.onGround())) {
-                Mc.level(p).getChunkSource().move(p);
-            }
+            // Its tickets are what it waits for: named anew once a second, whatever took them (a game rule, another mod).
+            track(p, bot.ticks() % 20 == 0);
             return;
         }
         //? if >=26.1 {
@@ -477,11 +486,7 @@ final class Controls {
         if (p.isRemoved()) return;
         if (riding && p.isPassenger()) p.absMoveTo(before.x, before.y, before.z, p.getYRot(), p.getXRot());
         Vec3 d = p.position().subtract(before);
-        // A rider sends a packet every tick; a player on foot sends one after movement, rotation, landing or leaving ground,
-        // and every 20 ticks when stationary.
-        if (riding || movePackets.tick(p.getX(), p.getY(), p.getZ(), p.getYRot(), p.getXRot(), p.onGround())) {
-            Mc.level(p).getChunkSource().move(p);
-        }
+        track(p, false);
         if (!riding && !p.isPassenger()) {
             //? if >=26.4 {
             /*p.updateFallDistanceAndCheckFallDamageForClientControlledEntity(d, p.onGround());
@@ -491,6 +496,19 @@ final class Controls {
             p.setKnownMovement(d);
             p.checkMovementStatistics(d.x, d.y, d.z);
         }
+    }
+
+    /**
+     * Moves the player's chunk tickets and works out anew who sees whom, when the bot has come into another section or
+     * turned to or from a spectator. A real client's every movement packet does this, and each time it goes over every
+     * tracked entity of the world; tickets change only here, and at section borders vanilla sees to mobs too. In between a
+     * bot may be paired late with what came into its range: nothing reads that, since it hears by distance and sees the
+     * world itself.
+     */
+    private void track(ServerPlayer p, boolean anyway) {
+        if (!anyway && spectator == p.isSpectator() && SectionPos.of(p).equals(p.getLastSectionPos())) return;
+        spectator = p.isSpectator();
+        Mc.level(p).getChunkSource().move(p);
     }
 
     /**

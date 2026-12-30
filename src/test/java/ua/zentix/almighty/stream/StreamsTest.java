@@ -37,7 +37,7 @@ class StreamsTest {
         return out;
     }
 
-    /** C3: one global seq across every stream; the mod stamps seq, time, stream and source, and a caller cannot forge them. */
+    /** One global seq across every stream; the mod stamps seq, time, stream and source, and a caller cannot forge them. */
     @Test
     void oneSeqAndStampedFields() throws Exception {
         Streams s = memory(100, Long.MAX_VALUE);
@@ -344,7 +344,7 @@ class StreamsTest {
         bare.stop();
     }
 
-    /** Review of WP1: a seq file ahead of the log keeps numbering and keeps every event the log holds. */
+    /** A seq file ahead of the log keeps numbering and keeps every event the log holds. */
     @Test
     void seqAheadKeepsHistory(@TempDir Path dir) throws Exception {
         Streams s = new Streams(dir, () -> new Streams.Retention(100, Long.MAX_VALUE), now::get);
@@ -365,7 +365,7 @@ class StreamsTest {
         third.stop();
     }
 
-    /** Review of WP1: a torn last line (a crash mid-write) is cut before the segment is appended to; nothing else is lost. */
+    /** A torn last line (a crash mid-write) is cut before the segment is appended to; nothing else is lost. */
     @Test
     void aTornLastLineIsCut(@TempDir Path dir) throws Exception {
         Streams s = new Streams(dir, () -> new Streams.Retention(100, Long.MAX_VALUE), now::get);
@@ -388,7 +388,7 @@ class StreamsTest {
         third.stop();
     }
 
-    /** Review of WP1: a reader's view runs outside the lock: an append never waits on a slow reader. */
+    /** A reader's view runs outside the lock: an append never waits on a slow reader. */
     @Test
     void appendsNeverWaitOnAReader() throws Exception {
         Streams s = memory(100, Long.MAX_VALUE);
@@ -415,6 +415,23 @@ class StreamsTest {
         assertEquals(2, append.get(2, java.util.concurrent.TimeUnit.SECONDS), "the append went through while the view ran");
         release.countDown();
         assertEquals(List.of(1L), seqs(reading.get(5, java.util.concurrent.TimeUnit.SECONDS)).subList(0, 1));
+    }
+
+    /** What a reader gets is its own: changing it changes nothing kept, nulls and all. */
+    @Test
+    void aReadersEventIsItsOwn() throws Exception {
+        Streams s = memory(100, Long.MAX_VALUE);
+        JsonObject fields = typed("chat");
+        fields.add("nothing", com.google.gson.JsonNull.INSTANCE);
+        s.append("chat", Streams.Source.SERVER, fields);
+        s.read(List.of("chat"), 0, 10, 0, e -> {
+            e.remove("type");
+            return e;
+        });
+        assertEquals("chat", s.get(1).get("type").getAsString());
+        assertTrue(s.get(1).get("nothing").isJsonNull());
+        fields.addProperty("type", "changed");
+        assertEquals("chat", s.get(1).get("type").getAsString(), "nor does its writer");
     }
 
     /** A read past {@link Streams#HOLD} events (several holds of the lock) misses none and keeps order. */

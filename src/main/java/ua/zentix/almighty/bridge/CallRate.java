@@ -8,12 +8,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 /**
- * Call rate (plan S6, F2, F14; VISION V21): at most {@code perWorker} calls of one worker of an agent in any 60 s, and
+ * Call rate: at most {@code perWorker} calls of one worker of an agent in any 60 s, and
  * at most {@code perAgent} of all the agent's workers together; more get 429 with the seconds until a call is free
  * again. Refused calls are not counted, so a client that backs off recovers. In-process callers (GameTest, the server)
  * are never limited. Thread-safe; one agent's calls share one short lock.
  *
- * <p>Why per worker: one token may carry a dispatcher and dozens of workers (one per conversation). E1 (30.11.2026):
+ * <p>Why per worker: one token may carry a dispatcher and dozens of workers (one per conversation). Measured 30.11.2026:
  * 50 sessions on one token at 1200 calls a minute for the token got 12 calls through in a minute. A worker's own
  * limit keeps a runaway loop in one conversation from starving the others; the agent's ceiling keeps one token
  * from flooding the server however many worker names it makes up.

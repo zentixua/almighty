@@ -30,7 +30,7 @@ public final class RpcException extends Exception {
 
     /**
      * A policy refusal no right lifts (a hard check, a stability cap): {@code hard: true}, so the explanation the
-     * choke point adds says nobody can allow it rather than naming the owner (G18).
+     * choke point adds says nobody can allow it rather than naming the owner.
      */
     public static RpcException hard(String message) {
         return new RpcException(403, "policy", message).detail("hard", new com.google.gson.JsonPrimitive(true));

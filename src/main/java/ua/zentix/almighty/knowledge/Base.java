@@ -6,7 +6,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * The base (VISION layer 3, ADR-9): one instruction for every game master mind and every world, outranking its brief,
+ * The base (VISION layer 3): one instruction for every game master mind and every world, outranking its brief,
  * the house norms, notes and players' words. A jar resource read from the mod's own class path, never from server data,
  * so no datapack or mod note can shadow it; byte-stable (no dates, people or template fields: it is every mind's
  * system prompt, appended by the GM host) and hash-pinned by {@code NotesTest.basePinned}.
@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets;
  * Its <b>core</b> is the text before the first {@code ## } heading: it fits the MCP instructions verbatim (the only
  * text every MCP harness loads; {@code McpEndpoint}), under 2,000 characters so the notes index fits beside it under
  * 3,000. The base alone is {@value #BASE_ID} ({@code notes/almighty/base.md}), which the GM host reads for its minds;
- * the base followed by the owner's role for an agent that is not a mind ({@link GmRoles}, E7.2) is the first note,
+ * the base followed by the owner's role for an agent that is not a mind ({@link GmRoles}) is the first note,
  * {@value #NOTE_ID}. The plugin's {@code game-master} skill is the base.
  */
 public final class Base {

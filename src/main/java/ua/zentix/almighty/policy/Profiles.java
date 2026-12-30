@@ -2,15 +2,10 @@ package ua.zentix.almighty.policy;
 
 import com.electronwill.nightconfig.core.Config;
 import com.electronwill.nightconfig.toml.TomlParser;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
+import ua.zentix.almighty.platform.DataFiles;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -22,20 +17,19 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /**
- * Profiles (feedback F11, design 9.2): the rights frame per kind of server, as templates a datapack or modpack may
+ * Profiles: the rights frame per kind of server, as templates a datapack or modpack may
  * override ({@code data/<namespace>/almighty/profiles/<name>.toml}, the top pack wins, like notes) and the owner may
  * copy and edit ({@code config/almighty/profiles/<name>.toml}, which wins over data). A profile holds no people: no
  * UUIDs, names, tokens or coordinates; people live in {@code policy.toml}. The owner picks one for the server in
  * {@code config/almighty/world.toml} ({@code profile = "<name>"}), or for one world in
  * {@code <world>/almighty/world.toml}, which wins there ({@link Setup.World#over}); without either it is
- * {@link #DEFAULT} (the server writes setup's suggestion at start, {@code GmServer.setupFresh}).
+ * {@link #DEFAULT} (the server writes setup's suggestion at start, {@code WorldSetup.fresh}).
  * <p>
  * What a profile decides today: where replies belong ({@code [style]}, told to the agent in {@code status}: {@code say}
  * names every audience itself) and what {@code status} names.
- * The effect kinds per role are the vocabulary the rights-by-effect decision (F5) reads; until it lands they are
+ * The effect kinds per role are the vocabulary the rights-by-effect decision reads; until it lands they are
  * parsed and validated, not enforced. Each role adds its kinds to those of the roles below it.
  * <p>
  * Prior art: the same TOML (NightConfig, which the loader ships) and the same data-pack override as the notes; a
@@ -50,7 +44,7 @@ public final class Profiles {
     /** A world without a choice (its world.toml missing or unreadable). */
     public static final String DEFAULT = "survival-friends";
     /**
-     * The effect kinds (design 2.2) a role may hold, the whole vocabulary of what a request does
+     * The effect kinds a role may hold, the whole vocabulary of what a request does
      * ({@link ua.zentix.almighty.policy.effect.Kinds}, their one source). {@code *} in a role means every kind
      * (singleplayer's owner).
      */
@@ -86,7 +80,7 @@ public final class Profiles {
         }
     }
 
-    /** The reply place (design 9.3). Tone is the house norms' business, not a setting. */
+    /** The reply place. Tone is the house norms' business, not a setting. */
     public record Style(Replies replies, int publicFallbackAt) {
         /** Whether a reply to a request belongs to the requester alone, with {@code online} players on. */
         public boolean replyPrivately(int online) {
@@ -113,30 +107,6 @@ public final class Profiles {
                 if (k != null) out.addAll(k.kinds());
                 if (r.equals(role)) break;
             }
-            return out;
-        }
-
-        public JsonObject json() {
-            JsonObject out = new JsonObject();
-            out.addProperty("name", name);
-            out.addProperty("source", source);
-            out.addProperty("description", description);
-            JsonObject r = new JsonObject();
-            for (String role : ROLES) {
-                if (!roles.containsKey(role)) continue;
-                JsonObject one = new JsonObject();
-                JsonArray k = new JsonArray();
-                kinds(role).forEach(k::add);
-                one.add("kinds", k);
-                one.addProperty("max_level", roles.get(role).maxLevel());
-                r.add(role, one);
-            }
-            out.add("roles", r);
-            JsonObject l = new JsonObject();
-            limits.forEach(l::addProperty);
-            out.add("limits", l);
-            out.add("style", styleJson(style));
-            out.addProperty("owner_decides_unrestorable", ownerDecidesUnrestorable);
             return out;
         }
     }
@@ -180,7 +150,7 @@ public final class Profiles {
                 Object k = one.get("kinds");
                 if (!(k instanceof List<?> list)) throw new Invalid(name + ": roles." + role + ".kinds is a list");
                 for (Object kind : list) {
-                    // A content kind (E2.6) is named to lift that content limit for the role.
+                    // A content kind is named to lift that content limit for the role.
                     if (!(kind instanceof String s) || !(KINDS.contains(s) || s.equals("*") || ua.zentix.almighty.policy.rights.RightsTable.CONTENT.contains(s))) {
                         throw new Invalid(name + ": roles." + role + ": unknown kind " + kind + " (kinds: " + String.join(", ", KINDS)
                                 + "; content: " + String.join(", ", new java.util.TreeSet<>(ua.zentix.almighty.policy.rights.RightsTable.CONTENT)) + ")");
@@ -240,38 +210,38 @@ public final class Profiles {
     /** Profiles in server data, one per name, the top pack wins; a broken one is reported, not served. */
     public static Map<String, Profile> fromData(ResourceManager resources, List<String> errors) {
         Map<String, Profile> out = new TreeMap<>();
-        Map<ResourceLocation, Resource> found = new TreeMap<>(resources.listResources(DIR, f -> f.getPath().endsWith(EXT)));
-        found.forEach((file, resource) -> {
-            String path = file.getPath();
-            String name = path.substring(DIR.length() + 1, path.length() - EXT.length());
-            try (BufferedReader reader = resource.openAsReader()) {
-                String text = reader.lines().collect(Collectors.joining("\n"));
-                Profile p = parse(name, ua.zentix.almighty.knowledge.Notes.source(resource.sourcePackId()), text);
+        for (var f : DataFiles.packs(resources, DIR, EXT, (file, e) -> errors.add(file.source() + ": " + e.getMessage()))) {
+            try {
                 // Namespaces may each ship a profile of one name: the first namespace in order wins (almighty sorts first).
-                out.putIfAbsent(name, p);
-            } catch (IOException | Invalid | RuntimeException e) {
-                errors.add(file + ": " + e.getMessage());
+                out.putIfAbsent(f.name(), parse(f.name(), ua.zentix.almighty.knowledge.Notes.source(f.pack()), f.text()));
+            } catch (Invalid | RuntimeException e) {
+                errors.add(f.source() + ": " + e.getMessage());
             }
-        });
+        }
         return out;
     }
 
-    /** The owner's copies in {@code config/almighty/profiles/} win over data. */
-    public static Map<String, Profile> withOwnerCopies(Map<String, Profile> data, Path dir, List<String> errors) {
+    /**
+     * The owner's copies in {@code config/almighty/profiles/} win over data: one that is broken or cannot be read takes its
+     * profile away, since the template under it may give more than the owner's copy did. {@code unread}: told when a file
+     * could not be read, which may pass without the file changing.
+     */
+    static Map<String, Profile> withOwnerCopies(Map<String, Profile> data, Path dir, List<String> errors, Runnable unread) {
         Map<String, Profile> out = new TreeMap<>(data);
-        if (dir == null || !Files.isDirectory(dir)) return out;
-        try (var files = Files.list(dir)) {
-            for (Path f : files.filter(p -> p.getFileName().toString().endsWith(EXT)).sorted().toList()) {
-                String file = f.getFileName().toString();
-                String name = file.substring(0, file.length() - EXT.length());
-                try {
-                    out.put(name, parse(name, "config", Files.readString(f, StandardCharsets.UTF_8)));
-                } catch (IOException | Invalid e) {
-                    errors.add("config/almighty/profiles/" + file + ": " + e.getMessage());
-                }
+        var files = DataFiles.owners(dir, EXT, (file, e) -> {
+            errors.add(file.source() + ": " + e);
+            // The folder itself (no name): any of them may have a copy there.
+            if (file.name().isEmpty()) out.clear();
+            else out.remove(file.name());
+            unread.run();
+        });
+        for (var f : files) {
+            try {
+                out.put(f.name(), parse(f.name(), "config", f.text()));
+            } catch (Invalid e) {
+                errors.add("config/almighty/profiles/" + f.name() + EXT + ": " + e.getMessage());
+                out.remove(f.name());
             }
-        } catch (IOException e) {
-            errors.add("config/almighty/profiles: " + e.getMessage());
         }
         return out;
     }
@@ -295,6 +265,10 @@ public final class Profiles {
         private final Path worldToml;
         private Object seen;
         private Map<String, Profile> data = Map.of();
+        private List<String> dataErrors = List.of();
+        private DataFiles.Watch watch = new DataFiles.Watch(EXT);
+        /** What is wrong with the owner's copies as last read. */
+        private List<String> ownerErrors = List.of();
         private long readAt = Long.MIN_VALUE;
         private volatile Map<String, Profile> all = Map.of();
         private volatile Profile active = LOCKED;
@@ -306,7 +280,7 @@ public final class Profiles {
             this.ownerDir = ownerDir;
             this.serverToml = serverToml;
             this.worldToml = worldToml;
-            // A write or an undo of world.toml through the store is read at the next refresh (E4.2).
+            // A write or an undo of world.toml through the store is read at the next refresh.
             for (Path toml : List.of(serverToml, worldToml)) {
                 ua.zentix.almighty.documents.DocumentStore.at(toml.toAbsolutePath().getParent())
                         .register(toml.getFileName().toString(), Setup::invalid, () -> {
@@ -361,15 +335,25 @@ public final class Profiles {
 
         /** Re-reads what changed; server thread (the resource manager is replaced by {@code /reload} there). */
         public synchronized void refresh(ResourceManager resources, long now) {
-            List<String> errs = new ArrayList<>();
-            boolean reloaded = resources != seen;
-            if (reloaded) {
-                data = fromData(resources, errs);
+            if (resources == seen && readAt != Long.MIN_VALUE && now >= readAt && now - readAt < REREAD_MS) return;
+            // A clock that went back: the watch would wait until it is where it was.
+            if (now < readAt) watch = new DataFiles.Watch(EXT);
+            if (resources != seen) {
+                List<String> bad = new ArrayList<>();
+                data = fromData(resources, bad);
+                dataErrors = bad;
                 seen = resources;
             }
-            if (!reloaded && readAt != Long.MIN_VALUE && now >= readAt && now - readAt < REREAD_MS) return;
             readAt = now;
-            Map<String, Profile> merged = withOwnerCopies(data, ownerDir, errs);
+            // Parsed only when a file changed: a new object of the active profile makes the whole rights table anew.
+            watch.ifChanged(resources, ownerDir, now, () -> {
+                List<String> bad = new ArrayList<>();
+                all = Map.copyOf(withOwnerCopies(data, ownerDir, bad, () -> watch = new DataFiles.Watch(EXT)));
+                ownerErrors = bad;
+                return all;
+            });
+            List<String> errs = new ArrayList<>(dataErrors);
+            errs.addAll(ownerErrors);
             String name;
             try {
                 name = read().profile();
@@ -378,12 +362,11 @@ public final class Profiles {
                 errs.add(e.getMessage() + ": only the owner acts until world.toml reads");
                 name = null;
             }
-            Profile p = name == null ? LOCKED : merged.get(name);
+            Profile p = name == null ? LOCKED : all.get(name);
             if (p == null) {
                 errs.add("world.toml names profile " + name + ", which no pack or config provides: only the owner acts until it names one");
                 p = LOCKED;
             }
-            all = Map.copyOf(merged);
             active = p;
             errors = List.copyOf(errs);
         }
@@ -395,6 +378,7 @@ public final class Profiles {
         /** Read the files again at the next refresh (a write just changed world.toml). */
         public synchronized void reread() {
             readAt = Long.MIN_VALUE;
+            watch = new DataFiles.Watch(EXT);
         }
 
         /** What holds in this world now (profile, setup state, LAN question); a broken file reads as locked, done. */
@@ -407,7 +391,7 @@ public final class Profiles {
         }
 
         /**
-         * What a norms write answers while setup is open (G45): norms describe the server but choose no rights, so setup
+         * What a norms write answers while setup is open: norms describe the server but choose no rights, so setup
          * ends only with the profile choice (world.toml, the same profile too); null once setup is done.
          */
         public String setupAfterNorms() {

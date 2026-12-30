@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** G84: the owner's stop calls off a server stop still counting down; it never halts, and players hear it is off. */
+/** The owner's stop calls off a server stop still counting down; it never halts, and players hear it is off. */
 class RestartTest {
     @Test
     void aPendingStopIsCalledOff() throws Exception {

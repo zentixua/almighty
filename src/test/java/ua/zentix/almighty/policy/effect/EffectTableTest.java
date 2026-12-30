@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The effect tables as data (feedback F4): longest prefix, target-dependent kinds, later files override, named mistakes. */
+/** The effect tables as data: longest prefix, target-dependent kinds, later files override, named mistakes. */
 class EffectTableTest {
     @Test
     void longestPrefixAndDatapackOverride() {
@@ -40,7 +40,7 @@ class EffectTableTest {
         assertEquals("self.move", tp.kind(EffectTable.Target.NONE));
     }
 
-    /** F9: a mod's strike names its size argument, summed against the profile's explosive_size. */
+    /** A mod's strike names its size argument, summed against the profile's explosive_size. */
     @Test
     void sizeArgumentNamed() {
         List<String> errors = new ArrayList<>();
@@ -95,7 +95,7 @@ class EffectTableTest {
         org.junit.jupiter.api.Assertions.assertTrue(errors.stream().anyMatch(e -> e.contains("reach")), errors.toString());
     }
 
-    /** G101: caps are data in either form, numbers only. */
+    /** Caps are data in either form, numbers only. */
     @Test
     void capsReadInEitherForm() {
         java.util.List<String> errors = new java.util.ArrayList<>();
@@ -212,7 +212,7 @@ class EffectTableTest {
     }
 
     /**
-     * E3.8 (ADR-2): undoable is data. A kind's default comes from the top-level object (a later file overrides it per
+     * Undoable is data. A kind's default comes from the top-level object (a later file overrides it per
      * kind; an unnamed kind is none), an entry overrides it as one value or by target, and a kind the reader raises
      * (a harmful effect) keeps the entry's own value.
      */
@@ -325,7 +325,7 @@ class EffectTableTest {
         // Of players only items: no move, state, creative, prank or harm kind is journal anywhere.
         assertEquals(java.util.Set.of("read", "blocks", "self.items", "spawn", "world.shared", "others.give", "others.take", "others.observe",
                 "world.rules", "chat.all"), t.journalKinds().keySet());
-        // G17: a team or boss bar added is undone by removing it; other team and boss bar edits stay partial.
+        // A team or boss bar added is undone by removing it; other team and boss bar edits stay partial.
         assertEquals("journal", u(t, none, "team", "add"));
         assertEquals("journal", u(t, none, "bossbar", "add"));
         assertEquals("partial", u(t, none, "team", "join"));
@@ -338,7 +338,7 @@ class EffectTableTest {
     }
 
     /**
-     * E8.6 (ADR-12): conflicts come from the tables. The shipped table puts time, weather, a game rule (named by two
+     * Conflicts come from the tables. The shipped table puts time, weather, a game rule (named by two
      * nodes), the difficulty and the world border in the lane, keeps scores, teams, storage and forceloads out, and
      * holds what writes blocks; queries and unclassified commands do neither.
      */
@@ -403,7 +403,7 @@ class EffectTableTest {
     }
 
     /**
-     * G95: which kinds claims guard beyond blocks is the tables' {@code claims}: the shipped table guards summoning,
+     * Which kinds claims guard beyond blocks is the tables' {@code claims}: the shipped table guards summoning,
      * explosives, taking, harm and pranks, not moves or reads; a later file widens or narrows it per kind.
      */
     @Test

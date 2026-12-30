@@ -46,8 +46,6 @@ final class ApiHistory {
     static final long FOLD_SECONDS = 60;
     /** A call reads no further page after this long, and answers with {@code next}. */
     private static final long ENOUGH_NANOS = TimeUnit.SECONDS.toNanos(5);
-    /** The longest a call waits for the logger. */
-    private static final int LIMIT_SECONDS = 10;
     /** A read the logger never answers holds its agent's place this long, then another may be tried. */
     private static final long STUCK_NANOS = TimeUnit.MINUTES.toNanos(1);
     /** With more rows than this still to write the logger is behind, and the answer says so; fewer are the usual half second's. */
@@ -77,6 +75,7 @@ final class ApiHistory {
 
     CompletableFuture<JsonElement> history(Args a) throws RpcException {
         String logger = gm.history().name();
+        int seconds = gm.history().seconds();
         if (logger == null) throw RpcException.unavailable(ua.zentix.almighty.compat.Compat.noHistory(gm.server()));
         CompletableFuture<Integer> read = new CompletableFuture<>();
         String who = a.caller().principal();
@@ -95,22 +94,22 @@ final class ApiHistory {
             throw e;
         }
         Folded rows = new Folded(asked.placesOnly());
-        gm.history().unwritten(asked.query()).thenCompose(n -> {
+        gm.history().ask(l -> l.unwritten(asked.query())).thenCompose(n -> {
             rows.unwritten = n;
             return pages(asked, asked.page(), rows, mine.since());
         }).whenComplete((next, e) -> {
             if (e != null) read.completeExceptionally(e);
             else read.complete(next);
         });
-        return read.copy().orTimeout(LIMIT_SECONDS, TimeUnit.SECONDS).handle((next, e) -> {
-            if (e != null) throw new CompletionException(failure(logger, e));
+        return read.copy().orTimeout(seconds, TimeUnit.SECONDS).handle((next, e) -> {
+            if (e != null) throw new CompletionException(failure(logger, seconds, e));
             return answer(logger, asked, rows, next);
         });
     }
 
     /** Read pages into {@code rows} until the call has enough; the page to go on from, or 0 at the end. */
     private CompletableFuture<Integer> pages(Asked asked, int page, Folded rows, long started) {
-        return gm.history().read(asked.query(), page).thenCompose(p -> {
+        return gm.history().ask(l -> l.read(asked.query(), page)).thenCompose(p -> {
             rows.add(p.rows());
             if (p.page() >= p.pages() || p.rows().isEmpty()) return CompletableFuture.completedFuture(0);
             if (rows.read >= MAX_ROWS || rows.entries.size() >= MAX_ENTRIES || System.nanoTime() - started > ENOUGH_NANOS) {
@@ -120,12 +119,12 @@ final class ApiHistory {
         });
     }
 
-    private static RpcException failure(String logger, Throwable e) {
+    private static RpcException failure(String logger, int seconds, Throwable e) {
         Throwable why = e;
         while (why instanceof CompletionException && why.getCause() != null) why = why.getCause();
         if (why instanceof RpcException r) return r;
         return RpcException.unavailable(why instanceof TimeoutException
-                ? logger + " did not answer in " + LIMIT_SECONDS + " seconds: try a smaller box or a shorter time. While the world's saving is off"
+                ? logger + " did not answer in " + seconds + " seconds: try a smaller box or a shorter time. While the world's saving is off"
                         + " (save-off, a running backup) it may answer only once saving is on again"
                 : logger + " failed to answer: " + why);
     }
@@ -192,7 +191,7 @@ final class ApiHistory {
         UUID id = Uuids.parse(by);
         if (id != null) return id;
         UUID online = main(() -> {
-            ServerPlayer p = Mc.playerByName(gm.server(), by);
+            ServerPlayer p = ua.zentix.almighty.policy.Logins.byName(gm.server(), by);
             return p == null ? null : p.getUUID();
         });
         if (online != null) return online;

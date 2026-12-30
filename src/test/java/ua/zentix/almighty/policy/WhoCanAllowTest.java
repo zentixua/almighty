@@ -8,7 +8,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * Principle 4 (G18): every refusal says who can allow it in one wording, whoever raises it (a call's 403, a bot's
+ * Principle 4: every refusal says who can allow it in one wording, whoever raises it (a call's 403, a bot's
  * refused act, a quota): {@link OwnerAsks#whoCanAllow} and {@link OwnerAsks#plain}.
  */
 class WhoCanAllowTest {

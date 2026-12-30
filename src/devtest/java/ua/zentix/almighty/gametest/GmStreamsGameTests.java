@@ -5,7 +5,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.commands.Commands;
 import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -27,6 +26,7 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * C3 streams and C6 say on a live server: deliveries to different audiences in one tick, a line kept for an offline
@@ -42,10 +42,6 @@ public final class GmStreamsGameTests {
     private static final Caller GM = new Caller(AGENTS.get("gm"), "test");
     private static final Caller SPY = new Caller(AGENTS.get("spy"), "test");
 
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
     private static boolean heard(List<Component> lines, String text) {
         for (Component c : lines) if (c.getString().contains(text)) return true;
         return false;
@@ -56,7 +52,7 @@ public final class GmStreamsGameTests {
     }
 
     /**
-     * C6: one say, several audiences, all delivered in the same tick: each person hears only their own line, each
+     * One say, several audiences, all delivered in the same tick: each person hears only their own line, each
      * line is on that person's {@code to/} stream, and a mind's note lands on {@code mind/<m>} with its delivery id.
      */
     @GameTest(template = "floor", batch = "gm_streams_audiences")
@@ -105,7 +101,7 @@ public final class GmStreamsGameTests {
     }
 
     /**
-     * C6: a line to an offline player is kept on {@code to/<p>} (kept: true) and shown when they join next, once
+     * A line to an offline player is kept on {@code to/<p>} (kept: true) and shown when they join next, once
      * (replacing the receipts' kept lines and {@code kept_for_join}); a player the server never saw is a 404.
      */
     @GameTest(template = "floor", batch = "gm_streams_offline")
@@ -174,10 +170,10 @@ public final class GmStreamsGameTests {
                     + parts + "\"end\"]}}]}")).join();
             check(heard.size() == 2, "the longest line and a long component are said: " + heard.size());
             JsonObject notice = params("{\"key\": \"almighty.receipt.done\", \"args\": [\"" + most + most + "\"]}");
-            gm.keep(id, notice);
+            gm.kept().keep(id, notice);
             gm.streams().append("to/wp1-long", ua.zentix.almighty.stream.Streams.Source.SERVER,
-                    params("{\"type\": \"line\", \"kept\": true, \"text\": \"" + most + most + "\"}"));
-            gm.showKept(p);
+                    params("{\"type\": \"line\", \"uuid\": \"" + id + "\", \"kept\": true, \"text\": \"" + most + most + "\"}"));
+            gm.kept().showKept(p);
             check(heard.size() == 4, "both kept lines are shown: " + heard.size());
             for (Component line : heard) GmGameTests.encode(h, line);
         } finally {
@@ -187,7 +183,7 @@ public final class GmStreamsGameTests {
     }
 
     /**
-     * G69: a player the server knows only by the name resolver (no kept {@code game/join}) counts as known once this
+     * A player the server knows only by the name resolver (no kept {@code game/join}) counts as known once this
      * world holds their player data, never before: the resolver invents a profile for any name (26.x GameTest's mock
      * resolver, offline mode, a name Mojang knows). 1.21.1's GameTest server has no resolver: the name stays unknown.
      */
@@ -225,7 +221,7 @@ public final class GmStreamsGameTests {
         }
     }
 
-    /** C6: {@code to/@a[...]} is read by vanilla's selector parser; it reaches exactly the players it selects. */
+    /** {@code to/@a[...]} is read by vanilla's selector parser; it reaches exactly the players it selects. */
     @GameTest(template = "floor", batch = "gm_streams_selector")
     public static void aSelectorPicksItsAudience(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -254,7 +250,7 @@ public final class GmStreamsGameTests {
         h.succeed();
     }
 
-    /** C3: game events land on {@code game/<type>}, stamped with the player as their source. */
+    /** Game events land on {@code game/<type>}, stamped with the player as their source. */
     @GameTest(template = "floor", batch = "gm_streams_game")
     public static void aGameEventLandsOnItsStream(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -267,7 +263,7 @@ public final class GmStreamsGameTests {
         check(source.get("kind").getAsString().equals("player") && source.get("name").getAsString().equals("wp1-joiner"), "source: " + source);
         check(read(gm, after, "game/leave").size() == 1, "leave too");
         check(read(gm, after, "game/*").size() >= 2, "game/* reads both");
-        // C3, C5: the host's limits are on system, with who reported them.
+        // The host's limits are on system, with who reported them.
         long before = gm.streams().last();
         // One mind's limit (a global one would hold every person's status line).
         GmGameTests.mind(gm, "wp1-limited");
@@ -345,6 +341,28 @@ public final class GmStreamsGameTests {
             check(scoutFiles.equals(List.of("file/games/wp1-secret.md", "file/games/wp1-open.md")), "its reader sees both: " + scoutFiles);
             JsonObject page = gm.dispatch().invoke(SPY, "events", params(ask)).join().getAsJsonObject();
             check(page.get("next").getAsLong() == gm.streams().last(), "the cursor still passes what was hidden: " + page);
+            // Without a cursor: the latest events, the older ones counted (those the caller may read: both files above, for the scout);
+            // after 0 reads the log from its start.
+            JsonObject latest = gm.dispatch().invoke(scout, "events", params("{\"streams\": [\"file/*\"], \"limit\": 1}")).join().getAsJsonObject();
+            check(latest.getAsJsonArray("events").size() == 1 && latest.get("earlier").getAsInt() >= 1 && latest.get("next").getAsLong() == gm.streams().last()
+                    && latest.getAsJsonArray("events").get(0).getAsJsonObject().get("seq").getAsLong() > beforeFiles, "the latest: " + latest);
+            JsonObject first = gm.dispatch().invoke(scout, "events", params("{\"streams\": [\"file/*\"], \"after\": 0, \"limit\": 1}")).join().getAsJsonObject();
+            check(!first.has("earlier") && first.get("next").getAsLong() < latest.get("next").getAsLong(), "from the start: " + first);
+            // A line to the agent that the page leaves out is named, and does not count as read.
+            JsonObject addressed = line.deepCopy();
+            addressed.addProperty("addressed", true);
+            long mine = gm.streams().append("player/wp1-alice", Streams.Source.player("wp1-alice"), addressed);
+            gm.streams().append("player/wp1-alice", Streams.Source.player("wp1-alice"), line);
+            JsonObject cut = gm.dispatch().invoke(GM, "events", params("{\"streams\": [\"player/*\"], \"limit\": 1}")).join().getAsJsonObject();
+            check(cut.has("earlier_lines_after") && cut.get("earlier_lines_after").getAsLong() < mine, "the line is named: " + cut);
+            check(GM.agent().readUpTo() < mine, "and not read: " + GM.agent().readUpTo() + ", the line " + mine);
+            // The log is read a part at a time: more events than a part, and the page is still its end.
+            JsonObject tick = new JsonObject();
+            for (int i = 0; i < 2100; i++) gm.streams().append("game/wp1-many", Streams.Source.SERVER, tick);
+            JsonObject end = gm.dispatch().invoke(GM, "events", params("{\"streams\": [\"player/*\", \"game/wp1-many\"], \"limit\": 3}")).join().getAsJsonObject();
+            JsonArray last = end.getAsJsonArray("events");
+            check(last.size() == 3 && last.get(2).getAsJsonObject().get("seq").getAsLong() == gm.streams().last() && end.get("next").getAsLong() == gm.streams().last()
+                    && end.get("earlier").getAsInt() >= 2099 && end.get("earlier_lines_after").getAsLong() < mine, "the end of a long log: " + end);
         } finally {
             gm.policies().set(before);
             Nodes.refresh(server);
@@ -558,17 +576,17 @@ public final class GmStreamsGameTests {
             ua.zentix.almighty.policy.Logins.check(ua.zentix.almighty.policy.Logins.Check.WORKS);
             server.getPlayerList().remove(player(h, "Names-Ann", ann));
             server.getPlayerList().remove(player(h, "names-ann", twin));
-            check(ann.equals(ua.zentix.almighty.platform.Mc.id(gm.person("Names-Ann"))), "the one of this very name, though the other came last");
-            check(gm.person("NAMES-ANN") == null, "no one of a name in another case");
-            check(gm.knownPlayer("names-ann", null) != null && twin.equals(ua.zentix.almighty.platform.Mc.id(gm.knownPlayer("names-ann", null))), "a line is kept for whom it names");
-            check(gm.taken("NAMES-ANN"), "nobody speaks as somebody in another case");
+            check(ann.equals(ua.zentix.almighty.platform.Mc.id(gm.people().person("Names-Ann"))), "the one of this very name, though the other came last");
+            check(gm.people().person("NAMES-ANN") == null, "no one of a name in another case");
+            check(gm.people().knownPlayer("names-ann", null) != null && twin.equals(ua.zentix.almighty.platform.Mc.id(gm.people().knownPlayer("names-ann", null))), "a line is kept for whom it names");
+            check(gm.people().taken("NAMES-ANN"), "nobody speaks as somebody in another case");
             server.getPlayerList().remove(player(h, "Names-Ann", namesake));
-            check(gm.person("Names-Ann") == null && ann.equals(ua.zentix.almighty.platform.Mc.id(gm.person(ann.toString()))), "two of one name: only a UUID says who");
+            check(gm.people().person("Names-Ann") == null && ann.equals(ua.zentix.almighty.platform.Mc.id(gm.people().person(ann.toString()))), "two of one name: only a UUID says who");
             Gt.LOGIN_PENDING.add(late);
             ServerPlayer stranger = player(h, "Names-Late", late);
-            check(gm.person("Names-Late") == null, "a stranger who stands there is nobody");
+            check(gm.people().person("Names-Late") == null, "a stranger who stands there is nobody");
             server.getPlayerList().remove(stranger);
-            check(gm.person("Names-Late") == null, "nor is one who left without a login");
+            check(gm.people().person("Names-Late") == null, "nor is one who left without a login");
         } finally {
             ua.zentix.almighty.policy.Logins.check(ua.zentix.almighty.policy.Logins.Check.NONE);
             Gt.LOGIN_PENDING.remove(late);

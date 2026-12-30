@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 06.12 P4, the status and job tool descriptions: concise by default (what changes call to call, a setup or a
+ * The status and job tool descriptions: concise by default (what changes call to call, a setup or a
  * connection problem only when there is one), each section on request with detail, and a job without what its caller
  * already knows.
  */

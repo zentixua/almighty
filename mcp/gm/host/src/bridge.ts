@@ -1,5 +1,5 @@
 // The mod's bridge: `POST /rpc {method, params}` with the host agent's bearer token. Every call goes through the
-// mod's `Dispatch.invoke` like any agent's; the host protocol methods answer only the host agent (C5).
+// mod's `Dispatch.invoke` like any agent's; the host protocol methods answer only the host agent.
 import type { EgressCount, HostApi, LimitReason, MindInfo, PollResult, Task } from './protocol.js';
 
 export class BridgeError extends Error {
@@ -8,11 +8,14 @@ export class BridgeError extends Error {
   }
 }
 
-/** Path of the base instruction in the mod's file tree (WP5: the jar's notes served read-only under notes/almighty/). */
+/** The mod answered that the call itself is wrong (no such mind, say): sent again it gets the same answer. */
+export const refused = (e: unknown) => e instanceof BridgeError && (e.status === 400 || e.status === 404);
+
+/** Path of the base instruction in the mod's file tree (the jar's notes, served read-only under notes/almighty/). */
 export const BASE_PATH = 'notes/almighty/base.md';
 
 export class Bridge implements HostApi {
-  constructor(public url: string, private token: string, private worker = 'host') {}
+  constructor(public url: string, private token: string) {}
 
   async call(method: string, params: Record<string, unknown> = {}, timeoutMs = 70_000): Promise<any> {
     const r = await fetch(this.url + '/rpc', {
@@ -20,7 +23,7 @@ export class Bridge implements HostApi {
       headers: {
         authorization: `Bearer ${this.token}`,
         'content-type': 'application/json',
-        'x-almighty-worker': this.worker,
+        'x-almighty-worker': 'host',
       },
       body: JSON.stringify({ method, params }),
       signal: AbortSignal.timeout(timeoutMs),

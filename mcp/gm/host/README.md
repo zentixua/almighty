@@ -73,7 +73,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   mod then tells the person the mind did not answer). A delivery handed over twice (a redelivery while the mind still
   holds it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit,
   overload) acks nothing: Claude Code keeps what it read, so after a pause one short host note starts the turn again
-  and that note's turn takes the delivery (handing it over again added a copy per retry, game 08.12). A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
+  and that note's turn takes the delivery (handing it over again added a copy per retry). A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
   or comes back from the mod after a restart.
 - **Stop.** A `stop` item comes after the mod has fenced the mind's scopes and turned their work off. The host
   interrupts the running turn, calls `stopTask` for every live background task (a task stopped this way does not
@@ -84,17 +84,18 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   `host.stopped` retried until the mod accepts it; after a host restart an unread stop is handed over again. When
   Claude Code does not answer the interrupt or `stopTask` within 5 s, the host ends the process (its tasks end with
   it) and the resumed session reads the stop line. A mind that never ran is confirmed at once.
-- **Reports.** `host.report {mind, tasks, spend_usd}` after every change of the live background task set and after
-  every turn (`spend_usd`: what that turn added, from the session's running cost total; spend the mod has not
-  accepted yet is sent again with the next report).
+- **Reports.** `host.report {mind, tasks, spend_usd, busy}` when a mind starts to work and when it rests, after every
+  change of its live background tasks, and after a turn it works on from (`spend_usd`: what was spent since the last
+  report, from the session's running cost total). One report waits at a time; one the mod could not take is sent
+  again, with what is true by then.
 - **Leftovers.** A host that was killed cannot end its minds' processes, and Claude Code finishes what it holds
   after its input closes. Before it resumes anything, a host ends every process still working in one of its minds'
   directories (`state_dir/minds/`, `leftovers.ts`), so a resumed session never acts beside the one it continues. Under
   the systemd unit the service's control group ends them with the host anyway. One `state_dir` belongs to one
   host: a second host started on it would end the first one's minds.
 - **Restart.** After a restart (of the host, or of the server: the bridge was unreachable for a while) the host reads
-  `host.minds` again; after a server's restart each session gets a new connection to the bridge and goes on (it starts
-  again, once idle, only when the base instruction changed); the mod hands every unacked delivery back with `redelivered` and the effects already made for
+  `host.minds` again; after a server's restart each session goes on, with a new connection to the bridge once it is idle
+  (it starts again, once idle, only when the base instruction changed); the mod hands every unacked delivery back with `redelivered` and the effects already made for
   it, and the envelope says so. Each mind whose background tasks the restart ended is told which ones, as a host
   note, and resumes by its session id. A process that dies on its own is resumed the same way (after 1 s, doubling
   up to 5 min); the turn it had not answered goes again. After three failures in a row the mod hears
@@ -113,7 +114,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   (`api_retry`). A refused account (sign-in, key, billing) is told at the first refusal too, as `host.limit failed` with
   what the owner checks. The budget's hold is told with its free time the same way.
 - **What a mind may use.** Its shape follows its powers (`powers` in `open` and `set`, computed by the mod like
-  every right) and this machine (FINAL §5):
+  every right) and this machine:
 
   | This machine | Mind holds | Gets |
   |---|---|---|
@@ -140,7 +141,11 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   names who can allow it, as the bridge's refusals do.
 - **The plugin** (`plugin/almighty`, loaded by path; its own MCP server is skipped, the host connects the mind's):
   the skills, and the `worker` subagent (Opus at medium effort by default, background; a mind may pick another model
-  and effort per task) for long world work, so the conversation stays free to answer.
+  and effort per task).
+- **Long work** leaves the conversation, so that it stays free to answer: a line that comes while the model thinks or
+  writes is read only when that ends. The host tells each mind to hand such work over before planning it, to a fork of
+  itself (Claude Code's own background subagent with the whole conversation, on the mind's model and effort) or, for
+  another model or effort, to the `worker`.
 - **Models.** A mind the mod names no model for gets no `model` option: it runs on Claude Code's default model. A
   model the mod names (an alias such as `opus`, or a full id) reaches Claude Code as it is; when Claude Code refuses
   it (`model_not_found`), the mod hears `host.limit failed` once, with what to change, and the game master reads it
@@ -165,7 +170,7 @@ network namespace, same user, no root), started through the Agent SDK's `spawnCl
 `box-run.ts`). Every tool, subagent, hook, MCP client and shell command runs inside, as the Claude Code docs ask for
 unattended runs.
 
-- **Inside:** the mind's folder `state_dir/minds/<mind>/` holds `work` (its workspace and working directory), `home`,
+- **Inside:** the mind's folder `state_dir/minds/<mind>.<id>/` holds `work` (its workspace and working directory), `home`,
   `claude` (its own `CLAUDE_CONFIG_DIR`: its transcripts are its own) and `tmp`: the only writable paths. A box reads
   only what it is given: of `/` only the program roots (`/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/nix`,
   `/gnu`; the kernel's `/proc`, `/dev`, `/sys`), read-only; every other top-level folder (`/srv`, `/opt`, `/mnt`, `/media`, `/var`, `/run`, `/home`,
@@ -218,7 +223,7 @@ unattended runs.
   is closed to every box, `read_only` or not.
 - **Lifetime:** the workspace lives as long as the mind (park, resume and host restarts keep it) and is deleted when
   the mind closes. It is scratch space, not backed up: what must last goes into the world or the `file` tree.
-  Claude Code's transcripts move to `transcripts/<mind>-<closed at>-<random>` in `state_dir` (no box reads it) and are deleted
+  Claude Code's transcripts move to `transcripts/<mind>.<id>-<closed at>` in `state_dir` (no box reads it) and are deleted
   30 days after the mind closed (`cleanupPeriodDays` in `[claude_code]`).
 - **Fail closed:** at start and in `--check` the host probes: Linux, not root, bubblewrap, socat, ripgrep, a user
   namespace made by bubblewrap, a canary box with the very boundary a mind's box gets (it must not read the token file, the config, the
@@ -278,7 +283,7 @@ repository Dependabot proposes the same bumps daily, and the SDK's patch bumps m
 
 ## State
 
-`state_dir/host-state.json`, `state_dir/host.jsonl` and `state_dir/minds/<name>/`:
+`state_dir/host-state.json`, `state_dir/host.jsonl` and `state_dir/minds/<name>.<id>/`:
 [Files](https://github.com/zentixua/almighty/blob/main/docs/reference/files.md#the-gm-host). Keep it on a local disk.
 
 ## Tests

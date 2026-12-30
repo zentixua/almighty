@@ -1,10 +1,19 @@
 package ua.zentix.almighty.feed;
 
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.BossEvent;
+import ua.zentix.almighty.GmConfig;
+import ua.zentix.almighty.mind.Host;
+import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.work.Job;
 
 import java.util.HashMap;
@@ -20,7 +29,7 @@ import java.util.function.LongSupplier;
  * What a player sees of the game master's work for them, with vanilla's own UI only (server side, any client):
  * <ul>
  *   <li>one actionbar line per player from a line delivered to a mind ({@link #heard}) until the first real answer
- *       (VISION V2, V4; brief X5): "Almighty heard you · thinking…", then "Almighty is on it…" once work for them
+ *       (VISION V4): "Almighty heard you · thinking…", then "Almighty is on it…" once work for them
  *       starts ({@link #onIt}), "Almighty is busy · you are #2 in line" while the host reports it has no room, and
  *       "Almighty has used its budget for now · you are #2 in line" while a budget holds the mind's lines (the
  *       registry's {@code Host.waiting}: which limit, and the person's place). Sent again every {@value #REPEAT_MS} ms,
@@ -113,7 +122,7 @@ public final class Status {
      * host holding it keeps the line; a limit shows which and the place in line; a line no host took past the hold
      * ends with plain words. With no line to a mind it just lasts {@value #HOLD_MS} ms.
      */
-    static Outcome step(Shown s, ua.zentix.almighty.mind.Host.Waiting w, long now) {
+    static Outcome step(Shown s, Host.Waiting w, long now) {
         if (w == null) return now >= s.until ? Outcome.END : Outcome.KEEP;
         if (w.taken()) {
             if (s.line.queued()) s.set(Line.THINKING, now);
@@ -136,7 +145,7 @@ public final class Status {
      * than {@value #HOLD_MS} ms ahead, and this end was not told yet (a later end is a new hold), or no end is
      * named and the hold has lasted {@value #HOLD_MS} ms (told once). Pure but for {@code s}.
      */
-    static boolean tellHeld(Shown s, ua.zentix.almighty.mind.Host.Waiting w, long now) {
+    static boolean tellHeld(Shown s, Host.Waiting w, long now) {
         if (w == null || w.limit() == null || !s.line.queued()) {
             s.heldSince = 0;
             return false;
@@ -167,7 +176,7 @@ public final class Status {
 
     private final MinecraftServer server;
     private final LongSupplier clock;
-    private Function<UUID, ua.zentix.almighty.mind.Host.Waiting> waiting = p -> null;
+    private Function<UUID, Host.Waiting> waiting = p -> null;
     private final Map<UUID, Shown> lines = new HashMap<>();
     private final Map<UUID, Long> told = new HashMap<>();
     private final Map<UUID, Bar> bars = new HashMap<>();
@@ -179,8 +188,8 @@ public final class Status {
         this.clock = clock;
     }
 
-    /** Where the lines read the person's unacked line to a mind (gm-sessions WP3), set once the minds exist. */
-    public void waiting(Function<UUID, ua.zentix.almighty.mind.Host.Waiting> view) {
+    /** Where the lines read the person's unacked line to a mind, set once the minds exist. */
+    public void waiting(Function<UUID, Host.Waiting> view) {
         this.waiting = view;
     }
 
@@ -196,7 +205,7 @@ public final class Status {
 
     /** The game master's name as players read it. One place, so the configured display name can replace it. */
     static String name() {
-        return ua.zentix.almighty.GmConfig.name();
+        return GmConfig.name();
     }
 
     /** A line delivered to a mind: "Almighty heard you · thinking…" on the player's actionbar at once. */
@@ -213,7 +222,7 @@ public final class Status {
      */
     public void onIt(UUID player) {
         Shown s = lines.get(player);
-        ServerPlayer p = ua.zentix.almighty.policy.Logins.player(server, player);
+        ServerPlayer p = Logins.player(server, player);
         if (s == null || p == null) return;
         // Already "on it": more work renews the hold without sending the line again.
         if (s.line == Line.ON_IT) s.set(Line.ON_IT, now() + s.skew);
@@ -248,7 +257,7 @@ public final class Status {
     public void end(UUID player, boolean clear) {
         Shown s = lines.remove(player);
         if (s == null || !clear || now() - s.sent >= 3_000) return;
-        ServerPlayer p = ua.zentix.almighty.policy.Logins.player(server, player);
+        ServerPlayer p = Logins.player(server, player);
         if (p != null) p.sendSystemMessage(Component.empty(), true);
     }
 
@@ -286,17 +295,17 @@ public final class Status {
         long now = now();
         for (Iterator<Map.Entry<UUID, Shown>> it = lines.entrySet().iterator(); it.hasNext(); ) {
             var e = it.next();
-            ServerPlayer p = ua.zentix.almighty.policy.Logins.player(server, e.getKey());
+            ServerPlayer p = Logins.player(server, e.getKey());
             if (p == null) {
                 it.remove();
                 continue;
             }
             Shown s = e.getValue();
             long at = now + s.skew;
-            ua.zentix.almighty.mind.Host.Waiting w = waiting.apply(e.getKey());
+            Host.Waiting w = waiting.apply(e.getKey());
             Outcome o = step(s, w, at);
             if (o == Outcome.KEEP) {
-                if (tellHeld(s, w, at)) p.sendSystemMessage(held(s.line, s.toldUntil < 0 ? 0 : w.leftMs(), GmMessages.language(p)).copy().withStyle(net.minecraft.ChatFormatting.GRAY));
+                if (tellHeld(s, w, at)) p.sendSystemMessage(held(s.line, s.toldUntil < 0 ? 0 : w.leftMs(), GmMessages.language(p)).copy().withStyle(ChatFormatting.GRAY));
                 if (s.dirty || now - s.sent >= REPEAT_MS) send(p, s, now);
                 continue;
             }
@@ -306,11 +315,11 @@ public final class Status {
                 continue;
             }
             // Never silence: a line no host took in time is told plainly.
-            Component words = GmMessages.get("almighty.status.waiting", GmMessages.language(p), name());
+            Component words = GmMessages.get("almighty.status.waiting", p, name());
             boolean chat = now - told.getOrDefault(e.getKey(), Long.MIN_VALUE / 2) >= TELL_EVERY_MS;
             if (chat) {
                 told.put(e.getKey(), now);
-                p.sendSystemMessage(words.copy().withStyle(net.minecraft.ChatFormatting.GRAY));
+                p.sendSystemMessage(words.copy().withStyle(ChatFormatting.GRAY));
                 p.sendSystemMessage(Component.empty(), true);
             } else {
                 p.sendSystemMessage(words, true);
@@ -325,19 +334,19 @@ public final class Status {
         }
         for (Iterator<Map.Entry<UUID, Bar>> it = bars.entrySet().iterator(); it.hasNext(); ) {
             var e = it.next();
-            if (newest.containsKey(e.getKey()) && ua.zentix.almighty.policy.Logins.player(server, e.getKey()) != null) continue;
+            if (newest.containsKey(e.getKey()) && Logins.player(server, e.getKey()) != null) continue;
             e.getValue().event.removeAllPlayers();
             it.remove();
         }
         for (var e : newest.entrySet()) {
-            ServerPlayer p = ua.zentix.almighty.policy.Logins.player(server, e.getKey());
+            ServerPlayer p = Logins.player(server, e.getKey());
             if (p == null) continue;
             Job job = e.getValue();
             String key = job.kind().equals("build") ? "almighty.status.building" : "almighty.status.undoing";
             Bar bar = bars.get(e.getKey());
             if (bar == null || bar.job != job.id() || !bar.key.equals(key)) {
                 if (bar != null) bar.event.removeAllPlayers();
-                bar = new Bar(ua.zentix.almighty.platform.Mc.bossBar(label(key, job, p), BossEvent.BossBarColor.BLUE,
+                bar = new Bar(Mc.bossBar(label(key, job, p), BossEvent.BossBarColor.BLUE,
                         BossEvent.BossBarOverlay.PROGRESS), job.id(), key);
                 bar.event.addPlayer(p);
                 bars.put(e.getKey(), bar);
@@ -351,14 +360,14 @@ public final class Status {
     }
 
     private static Component label(String key, Job job, ServerPlayer p) {
-        return GmMessages.get(key, GmMessages.language(p), String.format(Locale.ROOT, "%d", (int) Math.floor(job.progress() * 100)));
+        return GmMessages.get(key, p, String.format(Locale.ROOT, "%d", (int) Math.floor(job.progress() * 100)));
     }
 
     /** A soft chime only this player hears: a question that waits for their answer, or their "Done" receipt. */
     public static void chime(ServerPlayer p, boolean question) {
-        var sound = net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.wrapAsHolder(question
-                ? net.minecraft.sounds.SoundEvents.PLAYER_LEVELUP : net.minecraft.sounds.SoundEvents.EXPERIENCE_ORB_PICKUP);
-        p.connection.send(new net.minecraft.network.protocol.game.ClientboundSoundPacket(sound, net.minecraft.sounds.SoundSource.MASTER,
+        var sound = BuiltInRegistries.SOUND_EVENT.wrapAsHolder(question
+                ? SoundEvents.PLAYER_LEVELUP : SoundEvents.EXPERIENCE_ORB_PICKUP);
+        p.connection.send(new ClientboundSoundPacket(sound, SoundSource.MASTER,
                 p.getX(), p.getY(), p.getZ(), question ? 0.25f : 0.35f, question ? 1.6f : 1.2f, p.getRandom().nextLong()));
     }
 

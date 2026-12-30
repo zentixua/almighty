@@ -10,7 +10,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-/** E1.5, E1.6: the owner's confirm_first (and ask_admin) is met by an effect kind, or by a command name written before kinds (aliases resolved). */
+/** The owner's confirm_first (and ask_admin) is met by an effect kind, or by a command name written before kinds (aliases resolved). */
 class ConfirmFirstTest {
     private static Effect effect(String command, List<String> path, String kind, Set<String> also) {
         return new Effect(command, true, path, path.get(0), kind, also, EffectTable.Target.OTHERS, Map.of(), false,

@@ -28,9 +28,10 @@ import java.util.concurrent.TimeUnit;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
- * Declarative rules bound to their creator (plan 4.12, step 11): a builder's rule cancels only where they may
+ * Declarative rules bound to their creator (step 11): a builder's rule cancels only where they may
  * build, stops working when they lose the right, cannot cancel an event without a place, and expires.
  */
 @GameTestHolder(Almighty.ID)
@@ -59,10 +60,6 @@ public final class GmRuleGameTests {
             //?}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p) throws InterruptedException {
         long after = gm.streams().last();
@@ -125,7 +122,7 @@ public final class GmRuleGameTests {
     }
 
     /**
-     * E6.2 (spike Q2): the GM's datapack enable and disable run vanilla's reload off the server thread (act/Reloads):
+     * The GM's datapack enable and disable run vanilla's reload off the server thread (act/Reloads):
      * the call answers at once ("started"), the pack's function then exists, a rule fires across the reload (the bus is
      * untouched), and disabling removes the function again; each run ends in a reload feed event with its time.
      */
@@ -217,11 +214,11 @@ public final class GmRuleGameTests {
     //?}
 
     /**
-     * E6.3 (ADR-8): a GM datapack is a document the owner writes through {@code file}: a player's request for it is
+     * A GM datapack is a document the owner writes through {@code file}: a player's request for it is
      * refused (owner by default), the fence refuses a pack touching Almighty's own data (here emptying {@code never_build}),
      * the owner's pack is written out to {@code <world>/datapacks}, enabled through the reload lever and its {@code #load}
      * function runs; {@code undo} of the write takes the pack away and its function is gone after the reload. What the
-     * function wrote is not recorded (D4: a pack's functions are not the GM's own operation) and stays.
+     * function wrote is not recorded (a pack's functions are not the GM's own operation) and stays.
      */
     @GameTest(template = "floor", batch = "gm_rules_datapack", timeoutTicks = RELOAD_TICKS)
     public static void aGmDatapackIsTheOwnersFencedAndUndone(GameTestHelper h) throws Exception {
@@ -247,7 +244,7 @@ public final class GmRuleGameTests {
             fenced.addProperty("text", "{\"files\":{\"data/almighty/tags/block/never_build.json\":\"{\\\"replace\\\":true,\\\"values\\\":[]}\"}}");
             RpcException fence = assertRefused(() -> gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", fenced).join());
             check(fence.status() == 400 && fence.getMessage().contains("never writes Almighty's own data"), "the fence: " + fence.getMessage());
-            // G99: start-up data (a dimension type, a worldgen tag) is the owner's code, written now and acting from the
+            // Start-up data (a dimension type, a worldgen tag) is the owner's code, written now and acting from the
             // next start (docs/features/packs.md); the pack's answer says so.
             JsonObject startUp = new JsonObject();
             startUp.addProperty("action", "write");
@@ -263,7 +260,7 @@ public final class GmRuleGameTests {
             gone.addProperty("path", "datapacks/e63startup");
             gone.addProperty("text", "");
             gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", gone).join();
-            // G125: a function line the deny list refuses (stop, forceload, a crash-sized game rule) is refused in a pack too,
+            // A function line the deny list refuses (stop, forceload, a crash-sized game rule) is refused in a pack too,
             // whoever writes it.
             for (String line : new String[] {"stop", "forceload add 0 0", "gamerule " + Gt.RULES[1] + " 100000"}) {
                 fenced.addProperty("text", "{\"files\":{\"data/e63/function/load.mcfunction\":\"" + line + "\"}}");
@@ -280,7 +277,7 @@ public final class GmRuleGameTests {
         owner.addProperty("text", "{\"files\":{\"data/e63/function/load.mcfunction\":\"setblock " + mark.getX() + " " + mark.getY() + " " + mark.getZ()
                 + " minecraft:gold_block\\n\",\"data/minecraft/tags/function/load.json\":\"{\\\"values\\\":[\\\"e63:load\\\"]}\"}}");
         GmGameTests.call(h, "file", owner).join();
-        // G27: file list shows the GM's datapack documents under the path file takes.
+        // File list shows the GM's datapack documents under the path file takes.
         JsonObject listed = GmGameTests.call(h, "file", GmGameTests.params("{\"action\":\"list\"}")).join().getAsJsonObject();
         check(listed.toString().contains("\"path\":\"datapacks/e63\""), "file list shows the pack: " + listed);
         // One file of it by itself, in parts from an offset, with the pack's version.
@@ -295,7 +292,7 @@ public final class GmRuleGameTests {
         check(writeChange > 0, "the write is a change: " + gm.journal().list(3));
         check(java.nio.file.Files.isRegularFile(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.DATAPACK_DIR)
                 .resolve("almighty-e63/data/e63/function/load.mcfunction")), "written out to the world's datapacks");
-        // G11: written but not enabled, so on the world's disabled list: vanilla never turns it on by itself.
+        // Written but not enabled, so on the world's disabled list: vanilla never turns it on by itself.
         check(server.getWorldData().getDataConfiguration().dataPacks().getDisabled().contains("file/almighty-e63"),
                 "a written pack waits disabled: " + server.getWorldData().getDataConfiguration().dataPacks().getDisabled());
         GmGameTests.call(h, "command", GmGameTests.params("{\"commands\":[\"datapack enable \\\"file/almighty-e63\\\"\"]}")).join();
@@ -325,7 +322,7 @@ public final class GmRuleGameTests {
     }
 
     /**
-     * G91: what a GM datapack defines is decided by kind with the writer's rights, as their own calls are: a member's
+     * What a GM datapack defines is decided by kind with the writer's rights, as their own calls are: a member's
      * pack giving others a never-given item or harming others is refused, plain building passes, the owner's passes.
      */
     @GameTest(template = "floor", batch = "gm_rule_pack_kinds")
@@ -349,7 +346,7 @@ public final class GmRuleGameTests {
     }
 
     /**
-     * E6.4 (ADR-8, review I1): what a GM pack defines is classified when it is written, with the mod's own classifiers,
+     * What a GM pack defines is classified when it is written, with the mod's own classifiers,
      * so the kinds exist before anyone lifts the pack row, whoever is online when it is written: a recipe outputting a command block is
      * {@code items.never_give}; a {@code #minecraft:tick} function summoning a wither is {@code summon.never_summon} and
      * runs every tick; {@code file read} and {@code /almighty check pack} show the same.
@@ -362,13 +359,17 @@ public final class GmRuleGameTests {
                 + "\"result\":{\"id\":\"minecraft:command_block\",\"count\":1}}");
         files.addProperty("data/e64/function/tick.mcfunction", "# every tick\nsummon minecraft:wither ~ ~300 ~\nkill @a[tag=e64nobody]\n");
         files.addProperty("data/minecraft/tags/function/tick.json", "{\"values\":[\"e64:tick\"]}");
-        // G127: an item modifier and an advancement's rewards are what the pack gives too.
+        // An item modifier and an advancement's rewards are what the pack gives too.
         files.addProperty("data/e64/item_modifier/god.json", "{\"function\":\"minecraft:set_enchantments\",\"enchantments\":{\"minecraft:sharpness\":255}}");
         files.addProperty("data/e64/advancement/free.json", "{\"criteria\":{\"t\":{\"trigger\":\"minecraft:tick\"}},"
                 + "\"rewards\":{\"loot\":[\"minecraft:chests/end_city_treasure\"],\"experience\":100000,\"function\":\"e64:each\"}}");
-        // A function runs as whoever calls it: @s may be a player (review of #542); an item kill stays the runner's own.
+        // A function runs as whoever calls it: @s may be a player; an item kill stays the runner's own.
         files.addProperty("data/e64/function/each.mcfunction", "kill @s\n");
         files.addProperty("data/e64/function/tidy.mcfunction", "kill @e[type=minecraft:item]\n");
+        // #890: what a command may name by its id holds the tick as the same written in the command would.
+        files.addProperty("data/e64/predicate/big.json", "{\"condition\":\"minecraft:value_check\",\"value\":{\"type\":\"minecraft:binomial\",\"n\":2147483647,\"p\":0.5},\"range\":{\"min\":0}}");
+        files.addProperty("data/e64/predicate/small.json", "{\"condition\":\"minecraft:value_check\",\"value\":{\"type\":\"minecraft:binomial\",\"n\":10,\"p\":0.5},\"range\":{\"min\":0}}");
+        files.addProperty("data/e64/item_modifier/far.json", "{\"function\":\"minecraft:exploration_map\",\"search_radius\":2147483647}");
         JsonObject pack = new JsonObject();
         pack.add("files", files);
         JsonObject write = new JsonObject();
@@ -387,18 +388,22 @@ public final class GmRuleGameTests {
             String kinds = c.get("kinds").toString();
             check(kinds.contains("items.never_give"), "a command block from a recipe: " + c);
             check(kinds.contains("summon.never_summon"), "a wither from a function: " + c);
-            // Whoever is online when it is written, a selector over players may hit others when it runs (review of E6.4).
+            // Whoever is online when it is written, a selector over players may hit others when it runs.
             check(kinds.contains("others.harm"), "kill @a matching nobody now still harms others later: " + c);
-            // G121: what undo cannot restore in a pack is principle 5's, decided by the owner's row as a command's is.
+            // What undo cannot restore in a pack is principle 5's, decided by the owner's row as a command's is.
             check(kinds.contains("undoable.none"), "a kill of others in a pack is the owner's first: " + c);
             check(c.getAsJsonObject("files").get("data/e64/recipe/cb.json").toString().contains("items.never_give"), "per file: " + c);
             check(c.getAsJsonObject("runs").get("tick").toString().contains("e64:tick"), "runs every tick: " + c);
             check(c.getAsJsonObject("runs").get("reward").toString().contains("e64:each"), "runs as a reward: " + c);
             check(c.getAsJsonObject("files").get("data/e64/function/each.mcfunction").toString().contains("undoable.none"), "kill @s in a function: " + c);
-            // D4: nothing a pack's function changes is recorded, so even an item kill is the owner's to decide below the owner.
+            // Nothing a pack's function changes is recorded, so even an item kill is the owner's to decide below the owner.
             var tidy = c.getAsJsonObject("files").get("data/e64/function/tidy.mcfunction");
             check(tidy != null && tidy.toString().contains("undoable.none"), "an item kill in a pack is not undoable either: " + c);
             check(c.getAsJsonObject("files").get("data/e64/item_modifier/god.json").toString().contains("items.custom"), "an item modifier: " + c);
+            for (String big : java.util.List.of("predicate/big", "item_modifier/far")) {
+                check(String.valueOf(c.getAsJsonObject("files").get("data/e64/" + big + ".json")).contains("content.unchecked"), "a loop without end, " + big + ": " + c);
+            }
+            check(!c.getAsJsonObject("files").has("data/e64/predicate/small.json"), "ten rolls are nothing: " + c);
             String adv = c.getAsJsonObject("files").get("data/e64/advancement/free.json").toString();
             check(adv.contains("loot.table") && adv.contains("others.give"), "an advancement's rewards: " + c);
             JsonObject read = new JsonObject();
@@ -440,7 +445,7 @@ public final class GmRuleGameTests {
     }
 
     /**
-     * Stability M9: a declarative rule's command writes are journaled (one change per rule, collecting up to a
+     * A declarative rule's command writes are journaled (one change per rule, collecting up to a
      * minute), listed in `changes` and reverted by `undo {change}` like a call's.
      */
     @GameTest(template = "floor", batch = "gm_rules_journal", timeoutTicks = 200)
@@ -454,7 +459,7 @@ public final class GmRuleGameTests {
                     + "\"setblock %d %d %d minecraft:gold_block\"}]}", Gt.BREAK_EVENT, mark.getX(), mark.getY(), mark.getZ()));
             breaks(h, at, p);
             check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "the rule's command ran");
-            gm.closeRuleChanges();
+            gm.ruleChanges().close();
             JsonObject newest = gm.journal().list(1).get(0).getAsJsonObject();
             check(newest.get("method").getAsString().equals("rule journal-rule") && newest.get("agent").getAsString().equals("gm")
                     && newest.get("positions").getAsLong() == 1, "the rule's write is a change of its creator: " + newest);
@@ -476,7 +481,7 @@ public final class GmRuleGameTests {
     }
 
     /**
-     * E3.5: a script rule's fires go to the rule's journal change: its commands are recorded (each at the command) and
+     * A script rule's fires go to the rule's journal change: its commands are recorded (each at the command) and
      * undone; its own Java write is not recorded (undo reverts what the GM's own operations recorded), so the change
      * says it is partial ({@code script}) and that block stays.
      */
@@ -496,14 +501,14 @@ public final class GmRuleGameTests {
             callOwner(gm, "rule.add", spec.toString());
             breaks(h, at, p);
             check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK) && h.getLevel().getBlockState(own).is(Blocks.DIAMOND_BLOCK), "the rule's script wrote");
-            // The recording cost per fire (E3.5's PR figure): entering and leaving a change around an empty fire.
+            // The recording cost per fire: entering and leaving a change around an empty fire.
             ua.zentix.almighty.audit.Journal.Change bench = gm.journal().begin("gm", "bench", null);
             int n = 200_000;
             long t0 = System.nanoTime();
             for (int i = 0; i < n; i++) ua.zentix.almighty.audit.Journal.with(bench, () -> null);
             System.out.println("E3.5 recording cost per fire: " + (System.nanoTime() - t0) / n + " ns (Journal.with around an empty fire)");
             bench.release();
-            gm.closeRuleChanges();
+            gm.ruleChanges().close();
             JsonObject newest = gm.journal().list(5).asList().stream().map(e -> e.getAsJsonObject())
                     .filter(o -> o.get("method").getAsString().startsWith("rule ")).findFirst().orElseThrow();
             check(newest.get("method").getAsString().equals("rule script-journal") && newest.get("positions").getAsLong() == 1,
@@ -528,7 +533,7 @@ public final class GmRuleGameTests {
     }
 
     /**
-     * E5.1 (one rule lever): a script is an action of the declarative rule, so when stands beside it: a condition that
+     * A script is an action of the declarative rule, so when stands beside it: a condition that
      * does not hold keeps the script from running.
      */
     @GameTest(template = "floor", batch = "gm_rules_script_when", timeoutTicks = 100)
@@ -559,7 +564,7 @@ public final class GmRuleGameTests {
     }
 
     /**
-     * C4 (rule {@code deliver}): a rule that delivers to a mind leaves a note on its inbox {@code mind/<m>} with the
+     * A rule that delivers to a mind leaves a note on its inbox {@code mind/<m>} with the
      * event's fields (origin note, the rule as its source), handed to the host; nothing of it reaches another stream.
      */
     @GameTest(template = "floor", batch = "gm_rules_note", timeoutTicks = 200)
@@ -595,7 +600,7 @@ public final class GmRuleGameTests {
                 if (o.get("kind").getAsString().equals("note") && o.get("mind").getAsString().equals("note-judge")) items++;
             }
             check(items == 3, "the host is handed each note: " + items);
-            // P1: a rule's say to a mind carries who made the rule and whose words it repeats, as its deliver does.
+            // A rule's say to a mind carries who made the rule and whose words it repeats, as its deliver does.
             UUID maker = UUID.randomUUID(), author = UUID.randomUUID();
             JsonObject heard = params("{\"type\":\"line\",\"player\":\"nt-author\",\"uuid\":\"" + author + "\",\"text\":\"let me in\",\"untrusted\":[\"text\"]}");
             gm.ruleActions().say(new ua.zentix.almighty.rules.Declarative.Creator("gm", maker, "nt-maker"), "note-say",
@@ -619,7 +624,7 @@ public final class GmRuleGameTests {
         h.succeed();
     }
 
-    /** E5.4: a rule past its time budget (budget_ms) turns itself off and appends rule.off to system with the reason. */
+    /** A rule past its time budget (budget_ms) turns itself off and appends rule.off to system with the reason. */
     @GameTest(template = "floor", batch = "gm_rules_budget", timeoutTicks = 200)
     public static void aRulePastItsBudgetTurnsOff(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -785,7 +790,7 @@ public final class GmRuleGameTests {
                 .thenSucceed();
     }
 
-    /** Final audit M1: below owner, a rule that writes event fields to the feed (they carry players' places) needs observe.players. */
+    /** Below owner, a rule that writes event fields to the feed (they carry players' places) needs observe.players. */
     @GameTest(template = "floor", batch = "gm_rules_fields")
     public static void fieldRulesNeedObservePlayers(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -819,7 +824,7 @@ public final class GmRuleGameTests {
             gm.pause().resume("gm");
             breaks(h, at, p);
             check(emits(gm, after) == 1, "the rule after resume: " + emits(gm, after));
-            // Pause of all stops every rule an agent made, this owner-floor agent's too (hard rule 2, E0.8); a rule the
+            // Pause of all stops every rule an agent made, this owner-floor agent's too; a rule the
             // server itself made (internal: the console's, no agent) runs on.
             BlockPos mark = h.absolutePos(new BlockPos(6, 2, 6));
             GmGameTests.call(h, "rule.add", GmGameTests.params("{\"on\":\"%s\",\"name\":\"watch-break-internal\",\"then\":"
@@ -974,7 +979,7 @@ public final class GmRuleGameTests {
                     + ",\"then\":[\"cancel\"],\"for\":\"" + t + "\"}").getAsJsonObject();
             check(added.has("expires") && added.get("creator").getAsString().contains("rule-builder"), "bound to its creator, with a TTL: " + added);
             check(!breaks(h, mine, builder), "canceled where the creator may build");
-            // G22 (principle 7): the player stopped is told which rule and whose, and whoami lists it.
+            // The player stopped is told which rule and whose, and whoami lists it.
             check(gm.ruleActions().toldCanceled(builder.getUUID(), "keep"), "the stopped player is told");
             check(gm.rules().cancelling().stream().anyMatch(r -> r[0].equals("keep") && r[2].contains("rule-builder")),
                     "whoami's list names the rule and its creator");
@@ -983,7 +988,7 @@ public final class GmRuleGameTests {
             gm.policies().set(Policy.parse(String.format(Locale.ROOT, "preset = \"friends\"\nidentity = \"proxy\"\n[zones.spawn]\nfrom = [%d, %d, %d]\nto = [%d, %d, %d]\ndeny = [\"build\"]",
                     inZone.getX() - 1, inZone.getY() - 1, inZone.getZ() - 1, inZone.getX() + 1, inZone.getY() + 1, inZone.getZ() + 1)));
             check(breaks(h, inZone, builder), "not canceled inside a zone that denies the creator building");
-            // 06.12 P1, a demoted creator: the rule is held at its next fire (it never acts above them), told once,
+            // A demoted creator: the rule is held at its next fire (it never acts above them), told once,
             // still listed; it goes on by itself when the right comes back.
             long sys = gm.streams().stream("system", 0).isEmpty() ? 0 : gm.streams().stream("system", 0).getLast().get("seq").getAsLong();
             gm.roles().set(id, "rule-builder", null, null, Role.OWNER, "test");
@@ -1058,9 +1063,9 @@ public final class GmRuleGameTests {
     }
 
     /**
-     * E1.2: on a by-effect world a rule's command is decided by effect as its creator: a kind the creator lacks is
+     * On a by-effect world a rule's command is decided by effect as its creator: a kind the creator lacks is
      * refused when the rule is added, one they hold runs at a fire (at the role's level), and once the kind is taken
-     * away the rule is held at its next fire (06.12 P1: it waits, told once, until the policy or roles change). The creator is a member whom the owner let make rules (a kind grant of
+     * away the rule is held at its next fire (it waits, told once, until the policy or roles change). The creator is a member whom the owner let make rules (a kind grant of
      * almighty.rules), on survival-friends.
      */
     @GameTest(template = "floor", batch = "gm_rules_by_effect")
@@ -1083,7 +1088,7 @@ public final class GmRuleGameTests {
                     + "\"defaultgamemode survival\"}],\"for\":\"" + t + "\"}");
             check(lacks.status() == 403 && lacks.details().has("kinds") && lacks.details().get("kinds").toString().contains("world.rules"),
                     "refused at add for world.rules: " + lacks.getMessage() + " " + lacks.details());
-            // G126: what a rule does to another player is never recorded (a rule's change keeps no player), so even a kind
+            // What a rule does to another player is never recorded (a rule's change keeps no player), so even a kind
             // the member holds (others.give) is what undo cannot restore: the owner's, with nobody to ask at a fire.
             RpcException toBob = refused(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"fire\",\"then\":[{\"command\":"
                     + "\"give rule-other minecraft:bread\"}],\"for\":\"" + t + "\"}");

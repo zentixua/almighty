@@ -337,7 +337,7 @@ class VoiceSessionTest {
         assertEquals("not_sent", s.error());
     }
 
-    /** F12: a spoken message the server did not take shows why on the HUD, not a bare "not sent". */
+    /** A spoken message the server did not take shows why on the HUD, not a bare "not sent". */
     @Test
     void notSentShowsReason() {
         long t = 0;

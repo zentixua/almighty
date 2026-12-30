@@ -26,8 +26,8 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `players` | none | Every player online | /rpc only | `observe.players` |
 | `player` | `name` | One player: position, health, game mode, inventory, effects | `status {player}` | `observe.players` (`observe.self` for the requester) |
 | `entities` | `center` + `radius?` \| `from` + `to`, `type?`, `limit?` (50) | Entities nearest first, with counts by type | `entities` | `observe.world` (`observe.players` when players may be listed) |
-| `blocks` | `from`, `to`, `properties?` (true) | A box as text in the layer format `build` takes | `view {kind: "blocks"}` | `observe.world` |
-| `map` | `center` + `size?` (128) \| `from` + `to`, `below?`, `marks?`, `image?` | A top-down map job | `view {kind: "map"}` | `observe.world` |
+| `blocks` | `from`, `to`, `properties?` (true), `find?` (block ids, `#tags`, states) | A box as text in the layer format `build` takes; with `find`, or when it is too large for text, how many blocks of each kind and, with `find`, where, as a job | `view {kind: "blocks"}` | `observe.world` |
+| `map` | `center` + `size?` (128) \| `from` + `to`, `below?`, `image?` | A top-down map job | `view {kind: "map"}` | `observe.world` |
 | `look` | `from`, `to`, `look` (side), `image?` | A side view of a box, as a job | `view {kind: "look"}` | `observe.world` |
 | `see` | `name` \| `uuid` \| `at` + `yaw` + `pitch`, `image?`, `width?`, `height?`, `fov?`, `distance?`, `radius?` | What a player, bot or free camera sees, as a job | `view {kind: "eye"}` | `observe.world` (`observe.players` for another player) |
 | `history` | `from`, `to`, `since` (seconds back) or `page`, `until?`, `by?` (a player, or `@cause`), `dimension?` | Who changed what in a box, from the installed logging mod, newest first; `incomplete` while that mod is still writing many rows; 503 without one | `view {kind: "history"}` | `observe.self` for the requester's own and their claim's, else `observe.players` |
@@ -38,7 +38,7 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
 | `command` | `commands` (1 to 100), `pos?`, `override?` | Per command: `ok`, `result`, `output`, errors | `command {commands}` | `command` |
-| `function` | `lines`, `args?` (macro values), `pos?`, `override?` | As `command`, per line | `command {lines}` | `command` |
+| `function` | `lines`, `args?` (macro values), `pos?`, `override?` | `ok`, `results` as `command`'s, per line; `stopped` for a line that ended it (`ran_lines`, `line`, `error`); the job when it still runs after 30 s | `command {lines}` | `command` |
 | `build` | `ops`, `override?`, `wait?` | The build job; `saved` (`template`, `origin`) for its `save` operations | `build {ops}` | `build` |
 | `undo` | `change` (a change id, or `"latest"` with `for`) \| `history` (`{from, to, since, until?, by?, dimension?}`: roll back what the logging mod recorded; it waits until that mod has written its rows, 409 after 30 s), `wait?` | The revert (its job, or what was reverted); for `history` the rollback's job | `build {undo_change}`, `build {undo_history}` | `build` (`history`, and others' changes: `undo.any`) |
 | `say` | `deliveries`: 1 to 32 of `{to, text \| component, style?, as?, buttons?}` | The outcome of each delivery | `say` | `speak.all` (`speak.reply` for a private reply to the requester) |
@@ -77,7 +77,7 @@ How bots move and see: [Tools: bot](../reference/tools.md#bot).
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `events` | `streams?` (1 to 64 names or patterns; default `player/*`, `chat`, `game/*`), `after?`, `wait?` (0, up to 50), `limit?` (100, up to 1000) | `events` and `next`, the cursor for the next read | `events` | `knowledge` |
+| `events` | `streams?` (1 to 64 names or patterns; default `player/*`, `chat`, `game/*`), `after?` (without it, the latest `limit` events; 0, from the start of the log), `wait?` (0, up to 50), `limit?` (100, up to 1000) | `events` and `next`, the cursor for the next read; without `after` also `earlier`, how many older events were left out, and `earlier_lines_after`, the cursor to read the first line to the game master among them | `events` | `knowledge` |
 | `rule.add` | `on`, `when?`, `then?`, `files?`, `script?`, `name?`, `claim?`, `priority?`, `every?`, `limit?`, `missed?`, `budget_ms?`, `persist?`, `ttl_hours?` | The rule, and `kept`: how long it lasts | `rule {action: "add"}` | `rules` (`engine` with a script, `rules.server` with `persist: "server"`) |
 | `rule.remove` | `id` \| `name` | What was removed | `rule {action: "remove"}` | `rules` |
 | `rules` | `query?`, `detail?` | Your rules and every rule that claims people's lines | `rule {action: "list"}` | `observe.world` |

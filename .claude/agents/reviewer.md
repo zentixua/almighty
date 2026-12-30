@@ -27,7 +27,8 @@ Check, in this order:
 6. Docs against code: read the docs diff beside the code diff. A change an owner, a player or an agent sees (a
    command, a setting, a default, a message, a right, a requirement, a limit) with no change to the page that explains
    it, its reference row and `docs/releases/unreleased.md` (both languages), or a page that now states something
-   false, blocks. A PR with no visible change says `Changelog: none`.
+   false, blocks. A PR with no visible change says `Changelog: none`; one into a branch other than `main` has its
+   changelog line in its body.
 
 Verify each finding against the code before reporting it. Reply with a numbered list, most serious first, each with
 `file:line`, what is wrong, the failure it causes and the fix; mark which ones block (wrong behavior, crashes, a blown

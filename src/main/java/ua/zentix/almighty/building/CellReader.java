@@ -18,11 +18,12 @@ import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.ContentLimits;
 import ua.zentix.almighty.policy.DenyList;
 import ua.zentix.almighty.policy.effect.Effect;
-import ua.zentix.almighty.policy.effect.EffectReader;
+import ua.zentix.almighty.policy.effect.Hazards;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,6 +42,8 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
     private final boolean limited;
     private final boolean data;
     private final Collection<Cell> all = new ArrayList<>();
+    /** Each block string is read and checked once, however many operations name it. */
+    private final Map<String, Cell> named = new HashMap<>();
     private final Map<ResourceLocation, TemplateSave> saves = new LinkedHashMap<>();
     private final Effect.Unusual unusual = new Effect.Unusual(new TreeSet<>(), new TreeSet<>());
     private int entities;
@@ -77,14 +80,14 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
     }
 
     private Cell cell(BlockInput block, BlockState state, CompoundTag nbt, boolean dataLeft, String text, BlockState shown) throws RpcException {
-        // Below owner: block states only, never #almighty:never_build (plan 4.3). E2.6: block data or a never-built block a
+        // Below owner: block states only, never #almighty:never_build; block data or a never-built block a
         // row grants these rights (blocks.data, blocks.never_build) is built; what the data holds is still checked by its
         // own kinds, and what it carries is charged per placed block.
         ContentLimits.Amounts carried = limited ? ContentLimits.block(level.getServer(), text, shown, contents(nbt)) : ContentLimits.Amounts.NONE;
-        Cell c = new Cell(block, state, nbt, dataLeft, null, carried, shown.is(EffectReader.EXPLOSIVE_BLOCK),
-                EffectReader.kills(shown, level, BlockPos.ZERO), EffectReader.spreads(shown));
+        Cell c = new Cell(block, state, nbt, dataLeft, null, carried, shown.is(Hazards.EXPLOSIVE_BLOCK),
+                Hazards.kills(shown, level, BlockPos.ZERO), Hazards.spreads(shown));
         all.add(c);
-        EffectReader.unusual(shown, nbt, unusual);
+        Hazards.unusual(shown, nbt, unusual);
         return c;
     }
 
@@ -98,13 +101,17 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
 
     @Override
     public Cell resolve(String s) throws RpcException {
+        Cell known = named.get(s);
+        if (known != null) return known;
         try {
             BlockStateParser.BlockResult r = BlockStateParser.parseForBlock(blocks, s, true);
             BlockInput block = new BlockInput(r.blockState(), r.properties().keySet(), r.nbt());
             // Whoever builds (#806). A template is not text of the caller: what it holds is in the world's files already.
             String why = DenyList.block(level.registryAccess(), s, block);
             if (why != null) throw new RpcException(403, "denied", why);
-            return cell(block, null, r.nbt(), false, s, r.blockState());
+            Cell c = cell(block, null, r.nbt(), false, s, r.blockState());
+            named.put(s, c);
+            return c;
         } catch (CommandSyntaxException e) {
             throw RpcException.badRequest("block \"" + s + "\": " + e.getMessage());
         }

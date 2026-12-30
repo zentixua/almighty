@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Who may decide a question, that it expires, and that admins are never flooded (E1.5: only confirm_first asks a requester). */
+/** Who may decide a question, that it expires, and that admins are never flooded (only confirm_first asks a requester). */
 class ConfirmationsTest {
     private final AtomicLong now = new AtomicLong(1_000_000);
     private final Confirmations c = new Confirmations(now::get);
@@ -40,7 +40,7 @@ class ConfirmationsTest {
         return p;
     }
 
-    /** E1.5: function macros are expanded in what the decider sees, and the question claims undo only for a build here. */
+    /** Function macros are expanded in what the decider sees, and the question claims undo only for a build here. */
     @Test
     void macrosShownAsTheyRunAndUndoClaimedOnlyWhereKnown() {
         assertEquals("/kill @a", Confirmations.render("function", fn("$kill $(t)", "{\"t\":\"@a\"}")), "shown as they run");
@@ -142,7 +142,7 @@ class ConfirmationsTest {
         assertEquals(1, reads.get());
     }
 
-    /** G81: no cap per agent: 25 players at an event each wait on their own question. */
+    /** No cap per agent: 25 players at an event each wait on their own question. */
     @Test
     void manyPlayersEachWaitOnTheirOwnQuestion() throws Exception {
         for (int i = 0; i < 25; i++) {
@@ -186,7 +186,7 @@ class ConfirmationsTest {
         assertTrue(failed.contains("allowed by Alex, then the run failed: no such entity"), failed);
     }
 
-    /** E2.8: the admin asks' limits are the owner's defaults ([defaults] admin_asks_per_hour, admin_ask_minutes). */
+    /** The admin asks' limits are the owner's defaults ([defaults] admin_asks_per_hour, admin_ask_minutes). */
     @Test
     void adminAskLimitsAreTheOwnersDefaults() throws Exception {
         Policies p = Policies.of(Policy.defaults());
@@ -242,7 +242,7 @@ class ConfirmationsTest {
     }
 
     /**
-     * gm-sessions WP7: identical admin asks merge per principal, so two minds of one host agent never share a question
+     * Identical admin asks merge per principal, so two minds of one host agent never share a question
      * (each hears its own outcome note, Decisions), while the same mind's repeat still merges.
      */
     @Test
@@ -257,7 +257,7 @@ class ConfirmationsTest {
         assertSame(a, again, "the same mind's repeat merges");
     }
 
-    /** G47: an allowed call whose run only opens the next question (a 202, even wrapped) is not told as failed. */
+    /** An allowed call whose run only opens the next question (a 202, even wrapped) is not told as failed. */
     @Test
     void anotherQuestionIsNoFailure() {
         RpcException next = new RpcException(202, "pending", "second check");

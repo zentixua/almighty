@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The document store (E4.1, ADR-7): validate, compare-and-swap, atomic write, reload, history by count, undo. */
+/** The document store: validate, compare-and-swap, atomic write, reload, history by count, undo. */
 class DocumentStoreTest {
     @Test
     void writeKeepsHistoryAndReloads(@TempDir Path root) throws Exception {
@@ -61,7 +61,7 @@ class DocumentStoreTest {
         assertEquals(1, st.history("p.toml").size(), "nothing consumed");
     }
 
-    /** E4.1 review: once the store wrote again after a hand edit, walking back goes on past it. */
+    /** Once the store wrote again after a hand edit, walking back goes on past it. */
     @Test
     void walkingBackGoesOnAfterAHandEditWasWrittenOver(@TempDir Path root) throws Exception {
         DocumentStore st = DocumentStore.at(root);
@@ -89,7 +89,7 @@ class DocumentStoreTest {
         assertTrue(st.write("p.toml", "v3", null, newest).undone());
     }
 
-    /** E4.2 review: two documents sharing a history folder (approved.groovy, approved.json) keep apart last-text marks. */
+    /** Two documents sharing a history folder (approved.groovy, approved.json) keep apart last-text marks. */
     @Test
     void documentsSharingAHistoryFolderKeepTheirOwnMarks(@TempDir Path root) throws Exception {
         DocumentStore st = DocumentStore.at(root);
@@ -107,7 +107,7 @@ class DocumentStoreTest {
         for (int i = 0; i < DocumentStore.KEEP + 7; i++) st.write("c.toml", "v" + i);
         assertEquals(DocumentStore.KEEP, st.history("c.toml").size());
         try (var s = Files.list(root.resolve("c.history"))) {
-            assertEquals(DocumentStore.KEEP * 2 + 1, s.count(), "each entry with its hash, and the last-text mark; no orphans");
+            assertEquals(DocumentStore.KEEP + 1, s.count(), "the entries and the last-text mark; no orphans");
         }
     }
 
@@ -141,11 +141,11 @@ class DocumentStoreTest {
         DocumentStore st = DocumentStore.at(root);
         st.write("files/a.md", "one");
         st.write("files/a.md", "two");
-        for (String t : new String[] {"one", "two", "three"}) st.keep("files/a.md", t);
+        for (String t : new String[] {"one", "two", "three"}) st.keep("files/a.md", t, DocumentStore.sha(t));
         for (String t : new String[] {"one", "two"}) {
             Files.setLastModifiedTime(root.resolve("files/a.history/texts/" + DocumentStore.sha(t) + ".md"), java.nio.file.attribute.FileTime.fromMillis(1000));
         }
-        st.keep("files/a.md", "two");
+        st.keep("files/a.md", "two", DocumentStore.sha("two"));
         st.forget(2000, java.util.Set.of(DocumentStore.sha("three")));
         assertNull(st.kept("files/a.md", DocumentStore.sha("one")));
         assertEquals("two", st.kept("files/a.md", DocumentStore.sha("two")));

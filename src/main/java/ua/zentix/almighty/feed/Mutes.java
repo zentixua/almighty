@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import ua.zentix.almighty.platform.AtomicFiles;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -37,24 +38,6 @@ public final class Mutes {
         }
     }
 
-    /**
-     * A GM line to everyone ({@code say} without {@code to}): every player who has not muted the GM, and the console's
-     * log as vanilla's broadcast does.
-     */
-    public static void broadcast(net.minecraft.server.MinecraftServer server, net.minecraft.network.chat.Component line) {
-        broadcast(server, line, p -> line);
-    }
-
-    /** As {@link #broadcast(net.minecraft.server.MinecraftServer, net.minecraft.network.chat.Component)}, each player reading their own rendering. */
-    public static void broadcast(net.minecraft.server.MinecraftServer server, net.minecraft.network.chat.Component line,
-                                 java.util.function.Function<net.minecraft.server.level.ServerPlayer, net.minecraft.network.chat.Component> forPlayer) {
-        Mutes mutes = ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm ? gm.mutes() : null;
-        server.sendSystemMessage(line);
-        for (var p : ua.zentix.almighty.policy.Logins.players(server)) {
-            if (mutes == null || !mutes.muted(p.getUUID())) p.sendSystemMessage(forPlayer.apply(p));
-        }
-    }
-
     public boolean muted(UUID player) {
         return muted.contains(player);
     }
@@ -71,7 +54,7 @@ public final class Mutes {
         JsonArray a = new JsonArray();
         muted.stream().map(UUID::toString).sorted().forEach(a::add);
         try {
-            ua.zentix.almighty.platform.AtomicFiles.write(file, a.toString());
+            AtomicFiles.write(file, a.toString());
         } catch (IOException e) {
             LOG.warn("Almighty: cannot save {} ({})", file, e.toString());
         }

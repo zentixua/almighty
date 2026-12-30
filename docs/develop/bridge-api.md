@@ -148,7 +148,8 @@ Best practice for many workers is still one `events` poll in a dispatcher that h
 
 Past either the call gets 429 `rate`, and the message says how many seconds to wait. Refused calls are not counted. A
 standing `events` poll (with `wait` above 0 and the newest `after`, so it waits for something new) is not counted; one
-that returns at once is. Calls from inside the server are never limited.
+that returns at once is. The host protocol (`host.*`) and cleaning up (`cancel`, `area.release`, `rule.remove`,
+`bot.remove`) count only toward `agent_calls_per_minute`. Calls from inside the server are never limited.
 
 ### Thread pools
 
@@ -157,7 +158,7 @@ The bridge serves calls from three separate pools, so standing polls never hold 
 | Pool | Methods | Threads | Queue | Keys |
 |---|---|---|---|---|
 | Calls | everything else | 8 | 64 | `bridge.call_threads`, `bridge.call_queue` |
-| Waits | `command`, `build`, `undo`, `map`, `look`, `see`, `history`, `job`, `area.prepare`, `bot.act`, `bot.spawn`, `pending` | 64 | 64 | `bridge.wait_threads`, `bridge.wait_queue` |
+| Waits | `command`, `function`, `script`, `build`, `undo`, `blocks`, `map`, `look`, `see`, `history`, `job`, `area.prepare`, `bot.act`, `bot.spawn`, `pending`, `client`, `client.run` | 64 | 64 | `bridge.wait_threads`, `bridge.wait_queue` |
 | Polls | `events`, `host.poll` | 128 | 128 | `bridge.poll_threads`, `bridge.poll_queue` |
 
 A full queue answers 503 `busy` at once, without running the call: retry shortly. While the server stops, queued

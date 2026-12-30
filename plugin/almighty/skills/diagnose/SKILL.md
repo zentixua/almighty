@@ -3,7 +3,7 @@ name: diagnose
 description: "Why a player's game lags or the server is slow - diagnose.profile names the cost by mod with who called whom, frame times, stutters and garbage; diagnose.system tells memory flags, Java, processor and graphics card; try a setting, measure, put it back; what to advise on launch parameters; the same for the server's tick."
 ---
 
-<!-- Generated from src/main/resources/data/almighty/almighty/notes/diagnose.md by scripts/export_skills.py; edit the note, not this file. -->
+<!-- The same text as the file notes/almighty/diagnose.md on the server. Generated: scripts/export_skills.py. -->
 
 # What makes the game slow
 

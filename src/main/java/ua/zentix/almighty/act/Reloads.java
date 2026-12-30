@@ -2,6 +2,7 @@ package ua.zentix.almighty.act;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.context.CommandContextBuilder;
 import com.mojang.brigadier.context.ParsedCommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
@@ -19,7 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
- * The GM's {@code reload} and {@code datapack enable|disable} (E6.2, layer 1 datapacks; hard rule 1, no stalls).
+ * The GM's {@code reload} and {@code datapack enable|disable} (without a stall).
  * Vanilla's commands reload every datapack on the server thread and wait there for the whole reload
  * ({@code MinecraftServer.reloadResources} ends in {@code managedBlock} when called on that thread): 0.45–2.5 s without
  * mods, 9 s once on a modpack (spike Q2). Here the same vanilla reload is started from this class's own thread, so the
@@ -53,18 +54,10 @@ public final class Reloads {
     }
 
     /**
-     * The change a command asks for when it is {@code reload} or {@code datapack enable|disable <name>} itself (read from
-     * vanilla's parse with its source, never behind {@code execute}); null for any other command. {@code Change(null,
-     * …)}: a plain reload.
+     * The change a parsed command asks for when it is {@code reload} or {@code datapack enable|disable <name>} itself (never
+     * behind {@code execute}); null for any other command. {@code Change(null, …)}: a plain reload.
      */
-    public static Change asked(MinecraftServer server, CommandSourceStack source, String command) {
-        return asked(ua.zentix.almighty.platform.CommandTree.of(server), source, command);
-    }
-
-    /** {@link #asked(MinecraftServer, CommandSourceStack, String)} on a given dispatcher (the deny list's read). */
-    public static Change asked(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
-        String text = ua.zentix.almighty.policy.CommandWalk.unslash(command);
-        var parsed = dispatcher.parse(text, source);
+    public static Change asked(ParseResults<CommandSourceStack> parsed) {
         if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return null;
         CommandContextBuilder<CommandSourceStack> c = parsed.getContext();
         if (c.getChild() != null) return null;

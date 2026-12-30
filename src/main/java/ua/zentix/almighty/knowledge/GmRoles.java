@@ -12,10 +12,10 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * Each game master's role (VISION layer 4, ADR-9): who it is on this server, from a template or the owner's own words,
+ * Each game master's role (VISION layer 4): who it is on this server, from a template or the owner's own words,
  * below the base and the house norms. Templates ship in the jar ({@code data/almighty/almighty/roles/<name>.md}:
  * companion, chaos, helper, story, host); the owner's copy for one GM is {@code config/almighty/roles/<agent>.md}
- * (written by the owner through {@code file}, a document with history and undo, E4.2); a GM without one is the
+ * (written by the owner through {@code file}, a document with history and undo); a GM without one is the
  * Companion. A mind's role is its brief (the GM host puts it after the base); an agent that is not a mind reads the
  * role after the base in note {@code almighty:game_master}.
  */
@@ -59,7 +59,7 @@ public final class GmRoles {
         return SHIPPED.get(DEFAULT).strip();
     }
 
-    /** The note serving every template (G8): the GM reads one and, when the owner picks it, writes it as the agent's copy. */
+    /** The note serving every template: the GM reads one and, when the owner picks it, writes it as the agent's copy. */
     public static final String NOTE_ID = "almighty:roles";
 
     /**
@@ -78,11 +78,6 @@ public final class GmRoles {
         return new Notes.Note(NOTE_ID, "mod:almighty", new Frontmatter(Map.of("name", "roles",
                 "description", "Role templates and how the owner picks one."),
                 body.toString()), null);
-    }
-
-    /** The role as the first block of a request's context. */
-    public static String contextBlock(String role) {
-        return "Your role on this server (who you are; the base and the house norms come first):\n" + role;
     }
 
     private static String read(String path) {

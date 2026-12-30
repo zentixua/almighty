@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Consent as rights (gm-sessions WP8; the {@code file} tool's description of {@code rights/grants/}): only the person
+ * Consent as rights (the {@code file} tool's description of {@code rights/grants/}): only the person
  * writes their grant, by their own click, never a mind on their words; it is filed under them; its grantee, kinds, zone
  * and end decide what it reaches; deleting it or its end stops it at once (the index the gate reads is live).
  */

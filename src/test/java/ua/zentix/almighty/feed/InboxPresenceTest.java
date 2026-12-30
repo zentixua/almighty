@@ -20,7 +20,7 @@ class InboxPresenceTest {
         assertTrue(Inbox.present(null, "gm"), "no bridge: presence unknown");
     }
 
-    /** G58: with no bridge on a real server the player hears that no game master is connected, never "thinking". */
+    /** With no bridge on a real server the player hears that no game master is connected, never "thinking". */
     @Test
     void noBridgeIsSaidOutsideGameTest() {
         org.junit.jupiter.api.Assertions.assertEquals("almighty.gm.unconnected", Inbox.noBridge(false));

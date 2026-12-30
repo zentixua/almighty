@@ -1,10 +1,11 @@
 package ua.zentix.almighty.audit;
 
+import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import ua.zentix.almighty.policy.ContentLimits;
-import ua.zentix.almighty.policy.effect.EffectReader;
+import ua.zentix.almighty.policy.effect.Hazards;
 import ua.zentix.almighty.world.WorldHistory;
 
 import java.util.ArrayList;
@@ -12,19 +13,18 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.IntStream;
 
 /**
  * What a rollback writes, worked out from the logger's rows before anything is touched. Each position gets one step, from
  * what stands there after its last row to what stood before its first: a chest placed, filled and broken in between never
  * stands again, where taking the rows back one by one would leave it there full. Pure; any thread.
  *
- * @param blocks     one step a position, oldest last row first
- * @param items      the container rows of the containers that then stand there, oldest first
- * @param leftOut    positions left as they are below the owner: fire, a fluid, an explosive or a block never built for
+ * @param blocks one step a position, oldest last row first
+ * @param items the container rows of the containers that then stand there, oldest first
+ * @param leftOut positions left as they are below the owner: fire, a fluid, an explosive or a block never built for
  *                   others stood there, and nothing before it
- * @param gone       positions whose block's mod is gone
- * @param between    positions where somebody outside these rows changed the block between two of them: only what came
+ * @param gone positions whose block's mod is gone
+ * @param between positions where somebody outside these rows changed the block between two of them: only what came
  *                   after is taken back
  * @param otherBoxes container rows left out, since they were about a container that does not stand there then
  */
@@ -72,8 +72,8 @@ public record HistoryPlan(List<WorldHistory.BlockStep> blocks, List<WorldHistory
     }
 
     /** The block steps cut into pieces ({@link RevertPieces}), the last one first. */
-    List<List<Integer>> blockPieces() {
-        return RevertPieces.of(IntStream.range(0, blocks.size()).boxed().toList(), i -> 0, i -> blocks.get(i).pos().asLong());
+    List<IntList> blockPieces() {
+        return RevertPieces.of(blocks.size(), i -> blocks.get(i).pos().asLong());
     }
 
     private static boolean sameBlock(BlockState a, BlockState b) {
@@ -90,6 +90,6 @@ public record HistoryPlan(List<WorldHistory.BlockStep> blocks, List<WorldHistory
     }
 
     static boolean spreads(BlockState s) {
-        return s.is(EffectReader.EXPLOSIVE_BLOCK) || EffectReader.spreads(s);
+        return s.is(Hazards.EXPLOSIVE_BLOCK) || Hazards.spreads(s);
     }
 }

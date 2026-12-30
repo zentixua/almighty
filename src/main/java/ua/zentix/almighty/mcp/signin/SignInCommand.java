@@ -39,7 +39,7 @@ public final class SignInCommand {
                 .then(ua.zentix.almighty.platform.CommandTree.argument("code", StringArgumentType.word()).requires(ua.zentix.almighty.platform.CommandTree.asks(4, SignInCommand::ownerOrFirst))
                         .executes(c -> approve(c, null, false, null))
                         .then(ua.zentix.almighty.platform.CommandTree.argument("name", StringArgumentType.word()).executes(c -> approve(c, StringArgumentType.getString(c, "name"), false, null))
-                                // An app with the owner's rights: only an owner (or the console) grants it (plan 4.4).
+                                // An app with the owner's rights: only an owner (or the console) grants it.
                                 .then(Commands.literal("owner").requires(ua.zentix.almighty.platform.CommandTree.asks(4, SignInCommand::ownerOrFirst))
                                         .executes(c -> approve(c, StringArgumentType.getString(c, "name"), true, null))
                                         // From the console: the player who owns this app becomes an owner too.
@@ -151,10 +151,10 @@ public final class SignInCommand {
                     return 0;
                 }
             }
-            // First setup (lead's N1): while policy.toml lists no owner and no owner app, whoever may approve is the
+            // First setup: while policy.toml lists no owner and no owner app, whoever may approve is the
             // owner (the console, or the level-4 operator who becomes the first owner now), and the app they sign in is
             // their own: it gets their ceiling, so players' /gm is routed to it (Agents.route) with exactly the command
-            // the page shows. Only the first: later plain approvals keep the default ceiling (review of #105).
+            // the page shows. Only the first: later plain approvals keep the default ceiling.
             boolean firstSetup = firstApp(gm.policies().current());
             String became = null;
             if (!ua.zentix.almighty.command.AlmightyCommand.isTrueOwner(source)) {
@@ -165,9 +165,9 @@ public final class SignInCommand {
                 }
                 became = Mc.name(Mc.typedBy(source).getGameProfile());
             } else if (player != null) {
-                com.mojang.authlib.GameProfile profile = gm.person(player);
+                com.mojang.authlib.GameProfile profile = gm.people().person(player);
                 if (profile == null) {
-                    source.sendFailure(Component.literal(gm.nobody(player)));
+                    source.sendFailure(Component.literal(gm.people().nobody(player)));
                     return 0;
                 }
                 String why = addOwner(gm, Mc.id(profile), false);
@@ -194,11 +194,11 @@ public final class SignInCommand {
     }
 
     /**
-     * The approve reply's next step while this world's setup is open (F16): the agent asks the owner for two sentences
+     * The approve reply's next step while this world's setup is open: the agent asks the owner for two sentences
      * about the server; answering is optional, and without it the suggested profile stays. Empty when setup is done.
      */
     public static String setupHint(GmServer gm) {
-        com.google.gson.JsonObject setup = gm == null ? null : gm.setup();
+        com.google.gson.JsonObject setup = gm == null ? null : gm.setup().pending();
         if (setup == null) return "";
         return "\nNext, optional: your agent will ask you to tell it in two sentences what this server is and how you play; it "
                 + "then proposes the rights and house norms, and you apply them with a click. Without an answer the "
@@ -207,7 +207,7 @@ public final class SignInCommand {
 
     /**
      * First setup: policy.toml lists no owner and no agent with an owner ceiling besides the token-only {@code gm}
-     * (the template's). The next plain approval then gives the owner's own app the owner's ceiling (lead's N1).
+     * (the template's). The next plain approval then gives the owner's own app the owner's ceiling.
      */
     public static boolean firstApp(ua.zentix.almighty.policy.Policy p) {
         if (!p.owners().isEmpty()) return false;
@@ -219,7 +219,7 @@ public final class SignInCommand {
 
     /**
      * The approved agent's rights, and the words that say so: with {@code owner} the owner's ceiling in policy.toml
-     * ({@link OwnerApp}; {@code firstApp}: granted by default at first setup, lead's N1), else the ceiling the policy
+     * ({@link OwnerApp}; {@code firstApp}: granted by default at first setup), else the ceiling the policy
      * gives it (admin by default) and how to make it the owner's app.
      */
     public static String rights(GmServer gm, String agent, boolean owner, boolean firstApp) throws IOException {
@@ -270,7 +270,7 @@ public final class SignInCommand {
         }
         out.append(Component.literal("\nThe agent's app opens a sign-in page with a code; approve it here with /almighty approve <code>.")
                 .withStyle(ChatFormatting.GRAY));
-        // G29 (VISION Limits): the app's own tools are its owner's choice, and the docs say so where an agent is connected.
+        // The app's own tools are its owner's choice, and the docs say so where an agent is connected.
         String lang = ua.zentix.almighty.feed.GmMessages.language(source.getPlayer());
         String guide = ua.zentix.almighty.Docs.url(ua.zentix.almighty.feed.GmMessages.raw("almighty.connect.own_tools.page", lang), lang);
         Component link = Component.literal("[" + ua.zentix.almighty.feed.GmMessages.raw("almighty.connect.own_tools.link", lang) + "]")

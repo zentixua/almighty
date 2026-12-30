@@ -15,8 +15,6 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.platform.Mc;
-import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Policy;
 
 import java.nio.charset.StandardCharsets;
@@ -26,6 +24,8 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
  * The gate on the live server (plan step 5): every method has a node; preset private is today's behaviour; a call
@@ -39,10 +39,6 @@ public final class GmGateGameTests {
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
 
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
     private static RpcException refused(GmServer gm, String method, JsonObject p) {
         java.util.concurrent.CompletableFuture<?> f;
         try {
@@ -50,7 +46,7 @@ public final class GmGateGameTests {
         } catch (RpcException e) {
             return e;
         }
-        // A refusal read on the game's parse (E2.10) comes through the call's future, decided on the server thread.
+        // A refusal read on the game's parse comes through the call's future, decided on the server thread.
         if (f.isCompletedExceptionally()) {
             try {
                 f.join();
@@ -84,8 +80,9 @@ public final class GmGateGameTests {
     }
 
     @GameTest(template = "floor", batch = "gm_gate")
-    public static void everyLiveMethodHasANode(GameTestHelper h) throws RpcException {
-        for (String m : gm(h).dispatch().names()) check(ua.zentix.almighty.policy.MethodNodes.node(m, new JsonObject(), n -> false) != null, "no node for " + m);
+    public static void everyMethodHasItsRow(GameTestHelper h) throws RpcException {
+        java.util.Set<String> live = new java.util.TreeSet<>(gm(h).dispatch().names()), rows = new java.util.TreeSet<>(ua.zentix.almighty.policy.Methods.names());
+        check(live.equals(rows), "methods served " + live + ", rows " + rows);
         h.succeed();
     }
 
@@ -105,7 +102,7 @@ public final class GmGateGameTests {
             RpcException e = refused(gm, "script", params("{\"code\":\"1 + 1\"}"));
             check(e.status() == 403 && e.code().equals("policy") && e.details().has("allowed"), "unasked script on friends: " + e.getMessage());
             // Unasked, a command is decided at the floor (member): /op is server.op, which a member lacks, so it is
-            // refused before it runs (E1.1: by effect; on legacy it ran at level 0 and vanilla refused it).
+            // refused before it runs (by effect; on legacy it ran at level 0 and vanilla refused it).
             RpcException op = failed(gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"op gate-offline\"]}")));
             check(op.status() == 403 && op.code().equals("policy") && op.getMessage().contains("server.op"), "unasked /op at the member floor: " + op.getMessage());
             // Tickets from the players' own /gm messages.
@@ -114,14 +111,14 @@ public final class GmGateGameTests {
             // (floor guest) they do, and their ticket gives a guest's rights.
             long seen = gm.streams().last();
             h.getLevel().getServer().getCommands().performPrefixedCommand(offline.createCommandSourceStack(), "gm op me");
-            // Only the server's note that it was not passed on (gm_dropped, F12; no text) names them.
+            // Only the server's note that it was not passed on (gm_dropped; no text) names them.
             check(gm.streams().read(seen, 100, 0).getAsJsonArray("events").asList().stream()
                             .noneMatch(ev -> ev.toString().contains("gate-offline") && !ev.getAsJsonObject().get("type").getAsString().equals("gm_dropped")),
                     "an unverified player's /gm reached a member-floor agent");
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
             String offlineTicket = ticket(h, gm, offline, "op me");
             gm.dispatch().invoke(GM, "script", params("{\"code\":\"1 + 1\",\"for\":\"%s\"}", ownerTicket));
-            // A file written for the owner's request records the mind that wrote it; its owner may purge it (WP5).
+            // A file written for the owner's request records the mind that wrote it; its owner may purge it.
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"world/gate-owner.md\",\"text\":\"Spawn is the town\",\"for\":\"%s\"}", ownerTicket)).join();
             JsonObject note = gm.dispatch().invoke(GM, "file", params("{\"action\":\"read\",\"path\":\"world/gate-owner.md\"}")).join().getAsJsonObject();
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"purge\",\"path\":\"world/gate-owner.md\",\"for\":\"%s\"}", ownerTicket)).join();
@@ -163,8 +160,8 @@ public final class GmGateGameTests {
     }
 
     /**
-     * Player-written text on pull reads is marked as data (plan 4.11, P4): a named mob's name is listed in
-     * untrusted. A free camera (see at) lists no players without observe.players (rights audit M4).
+     * Player-written text on pull reads is marked as data: a named mob's name is listed in
+     * untrusted. A free camera (see at) lists no players without observe.players.
      */
     @GameTest(template = "floor", batch = "gm_gate_text")
     public static void playerTextIsMarkedAndFreeCamerasHidePlayers(GameTestHelper h) throws Exception {
@@ -186,7 +183,7 @@ public final class GmGateGameTests {
             String entities = seen.get("entities").toString();
             check(entities.contains("minecraft:pig") && !entities.contains("text-watched"), "a guest-floor free camera: " + entities);
             check(!seen.toString().contains("text-watched"), "nor on its view ray: " + seen.get("aim_far"));
-            // G71: the feed gives a guest-floor agent no other player's place (their logout spot is their base).
+            // The feed gives a guest-floor agent no other player's place (their logout spot is their base).
             long after = gm.streams().last();
             JsonObject left = new JsonObject();
             left.addProperty("uuid", watched.getUUID().toString());
@@ -211,7 +208,7 @@ public final class GmGateGameTests {
 
     /**
      * Below owner no call plants a click that acts as whoever clicks or a forged [Almighty] prompt, however spelled,
-     * and the deny list reads a function's continued lines (independent audit, rights B2 and M1).
+     * and the deny list reads a function's continued lines.
      */
     @GameTest(template = "floor", batch = "gm_gate_forgery")
     public static void forgedPromptsAndHiddenCommandsAreRefused(GameTestHelper h) throws Exception {
@@ -224,7 +221,7 @@ public final class GmGateGameTests {
             RpcException e = refused(gm, "command", split);
             check(e.status() == 403 && e.code().equals("policy"), "split prefix: " + e.getMessage());
             JsonObject escaped = new JsonObject();
-            // Read on the game's parse (E2.10): each version's own click syntax (1.21.1 ignores 26.x's keys, so a
+            // Read on the game's parse: each version's own click syntax (1.21.1 ignores 26.x's keys, so a
             // 26.x-shaped click there is no click at all), and the dialog command exists only on 26.x.
             //? if >=26.1 {
             /*escaped.add("commands", list("tellraw @a {text:\"x\",click_event:{action:\"run_com\\u006dand\",command:\"/op x\"}}"));
@@ -336,7 +333,7 @@ public final class GmGateGameTests {
     }
 
     /**
-     * Another agent's bot and prepared area (rights audit M7): below bots.admin an agent may not drive a bot it did not
+     * Another agent's bot and prepared area: below bots.admin an agent may not drive a bot it did not
      * spawn, below undo.any it may not remove it or release another agent's area, and nobody releases a build's lease.
      */
     @GameTest(template = "floor", batch = "gm_gate_owned", timeoutTicks = 200)
@@ -424,7 +421,7 @@ public final class GmGateGameTests {
             check(!status.getAsJsonObject("style").get("reply_privately").getAsBoolean(), "auto, few online: replies are public: " + status.get("style"));
             check(refused(gm, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", friendTicket)).status() == 403,
                     "a friend chose the world's profile");
-            // Public only narrows survival-friends (who may ask is the preset's, E10.2): the owner's choice applies at once.
+            // Public only narrows survival-friends (who may ask is the preset's): the owner's choice applies at once.
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", ownerTicket)).join();
             gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), Long.MAX_VALUE / 2);
             check(gm.profile().name().equals("public"), "the world chose public: " + gm.profile().name());
@@ -443,7 +440,7 @@ public final class GmGateGameTests {
     }
 
     /**
-     * F3: a player's request may have the GM look at the player themself (observe.self, guest): their details and their
+     * A player's request may have the GM look at the player themself (observe.self, guest): their details and their
      * own view, by name in any case or by UUID; the status of that request lists the node.
      */
     @GameTest(template = "floor", batch = "gm_gate_self")
@@ -469,9 +466,9 @@ public final class GmGateGameTests {
             JsonObject whole = gm.dispatch().invoke(Caller.INTERNAL, "player", params("{\"name\":\"self-me\"}")).join().getAsJsonObject();
             check(String.valueOf(whole.get("looking_at")).contains("self-near"), "who does hold it is told: " + whole);
             GmGameTests.mind(gm, "self-mind");
-            var line = new ua.zentix.almighty.rules.Rules.Line(me.getUUID(), "self-me", 1, t, "who is this?", "gm",
+            var line = new ua.zentix.almighty.rules.LineClaims.Line(me.getUUID(), "self-me", 1, t, "who is this?", "gm",
                     params("{\"dimension\":\"minecraft:overworld\",\"x\":1,\"y\":2,\"z\":3}"));
-            JsonObject place = gm.place(line, "self-mind");
+            JsonObject place = gm.lines().place(line, "self-mind");
             check(place != null && place.has("x") && !place.has("looking_at"), "nor on their line to a mind: " + place);
             // The requester's own eyes (by name and by UUID), but another player beside them stays hidden: seeing
             // through someone's eyes reaches behind them and through walls, which is observe.players.
@@ -496,8 +493,8 @@ public final class GmGateGameTests {
     }
 
     /**
-     * F3: observe.self is the ticket's own player only: another player, or no ticket at all, still needs observe.players.
-     * G133: a case twin (an offline-mode server lets "self-a" and "Self-A" both in) is another player, by either spelling.
+     * Observe.self is the ticket's own player only: another player, or no ticket at all, still needs observe.players.
+     * A case twin (an offline-mode server lets "self-a" and "Self-A" both in) is another player, by either spelling.
      */
     @GameTest(template = "floor", batch = "gm_gate_self")
     public static void ticketCannotReadOthers(GameTestHelper h) throws Exception {
@@ -560,20 +557,8 @@ public final class GmGateGameTests {
         h.succeed();
     }
 
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
-        }
-        throw new GameTestAssertException("no /gm event for " + Mc.name(p.getGameProfile()));
-    }
-
     /**
-     * E4.5 (principle 6): who may change which of Almighty's files is a row of the rights table, {@code almighty.file.<area>},
+     * Who may change which of Almighty's files is a row of the rights table, {@code almighty.file.<area>},
      * the owner's by default. A member cannot choose the world's profile; the owner can. The owner's rights file lowers
      * {@code file.roles} to builders: a builder then writes a game master's role and nothing else (not the norms, the
      * world's profile or a script), and a member still cannot.
@@ -636,7 +621,7 @@ public final class GmGateGameTests {
     }
 
     /**
-     * E2.3: method defaults are rights-table rows from data. The devtest's datapack row narrows {@code web} to
+     * Method defaults are rights-table rows from data. The devtest's datapack row narrows {@code web} to
      * builders and cannot lower {@code engine} (named in the errors); the owner's {@code config/almighty/rights/} file
      * lowers {@code web} to guests and wins; removing it puts the datapack's row back. The gate's table follows.
      */
@@ -646,7 +631,7 @@ public final class GmGateGameTests {
         var server = h.getLevel().getServer();
         java.nio.file.Path dir = gm.rightsDir();
         java.nio.file.Path file = dir.resolve("gametest-owner.json");
-        String web = ua.zentix.almighty.policy.rights.RightsCompiler.node(ua.zentix.almighty.policy.Node.WEB);
+        String web = ua.zentix.almighty.policy.Node.WEB.kind();
         var member = new ua.zentix.almighty.policy.rights.RightsTable.Subject(ua.zentix.almighty.policy.Role.MEMBER, null, true, "gm",
                 ua.zentix.almighty.policy.Role.OWNER, 0);
         var guest = new ua.zentix.almighty.policy.rights.RightsTable.Subject(ua.zentix.almighty.policy.Role.GUEST, null, true, "gm",
@@ -658,13 +643,13 @@ public final class GmGateGameTests {
             check(ua.zentix.almighty.policy.Node.ENGINE.defaultRole() == ua.zentix.almighty.policy.Role.OWNER, "a datapack never lowers engine");
             check(ua.zentix.almighty.policy.rights.MethodDefaults.errors().stream().anyMatch(e -> e.contains("engine is lowered only")),
                     "the refused row is named: " + ua.zentix.almighty.policy.rights.MethodDefaults.errors());
-            check(!gm.rights().table().evaluate(member, java.util.Set.of(web), null, gm.rights().now()).allowed(), "a member may not read the web now");
+            check(!gm.rights().table().allows(member, web, null, gm.rights().now()), "a member may not read the web now");
             java.nio.file.Files.createDirectories(dir);
             java.nio.file.Files.writeString(file, "{\"defaults\": {\"web\": \"guest\"}}");
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), dir);
             d = ua.zentix.almighty.policy.rights.MethodDefaults.get(ua.zentix.almighty.policy.Node.WEB);
             check(d.role() == ua.zentix.almighty.policy.Role.GUEST && d.source().equals("config:gametest-owner.json"), "the owner's row wins: " + d);
-            check(gm.rights().table().evaluate(guest, java.util.Set.of(web), null, gm.rights().now()).allowed(), "the table follows: a guest may");
+            check(gm.rights().table().allows(guest, web, null, gm.rights().now()), "the table follows: a guest may");
         } finally {
             java.nio.file.Files.deleteIfExists(file);
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), dir);
@@ -674,7 +659,7 @@ public final class GmGateGameTests {
     }
 
     /**
-     * E2.13: /almighty rights lists, for a member, the row /almighty check names as deciding a kind (the same table,
+     * /almighty rights lists, for a member, the row /almighty check names as deciding a kind (the same table,
      * one view), with its source; the ceiling's and a builder's rows are not the member's.
      */
     @GameTest(template = "floor", batch = "gm_gate_rights_view")
@@ -705,7 +690,7 @@ public final class GmGateGameTests {
     }
 
     /**
-     * E10.1 (principle 7): a lifted default is seen by the players it affects. On {@code public} members may not prank
+     * A lifted default is seen by the players it affects. On {@code public} members may not prank
      * others; once the owner gives others.prank to members, a member's /almighty whoami lists it with its source,
      * the same row /almighty check names as deciding.
      */
@@ -741,10 +726,10 @@ public final class GmGateGameTests {
     }
 
     /**
-     * G55 (principle 7): what a permission plugin gives the players online that concerns others (an explicit
+     * What a permission plugin gives the players online that concerns others (an explicit
      * almighty.kind.others.harm, almighty.observe.players; {@code Nodes.handler} stands in for LuckPerms) and
      * observe.players or undo.any lowered below the mod's default by the owner's rights file are told to a joining player
-     * and listed by /almighty whoami, each with its source; the giver's own grant is not told to them. G130: a row
+     * and listed by /almighty whoami, each with its source; the giver's own grant is not told to them. A row
      * lifted while a player is online is told to them at once, once.
      */
     @GameTest(template = "floor", batch = "gm_gate_plugin_lifts")
@@ -787,7 +772,7 @@ public final class GmGateGameTests {
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
             line = ua.zentix.almighty.feed.LiftedNotices.line(gm, joiner);
             check(line != null && line.getString().contains("undo what was made for other players and remove their rules (builder and up)"), "a lowered node is told: " + line);
-            // G130: the online player hears it now, not at their next join, and once.
+            // The online player hears it now, not at their next join, and once.
             gm.lifted().tick(gm, server.getPlayerList().getPlayers());
             check(heard.stream().anyMatch(s -> s.contains("undo what was made for other players")), "told while online: " + heard);
             heard.clear();

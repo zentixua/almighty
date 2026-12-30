@@ -40,9 +40,14 @@ import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.inRealTime;
 import static ua.zentix.almighty.gametest.GmGameTests.within;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.newest;
+import static ua.zentix.almighty.gametest.GmGameTests.count;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
+import static ua.zentix.almighty.gametest.GmGameTests.xyz;
 
 /**
- * "What was done to me" (feedback F7): the victim lists the changes that touched them, their things, their builds or
+ * "What was done to me": the victim lists the changes that touched them, their things, their builds or
  * their claim, and puts back their own part with one click, asking nobody and telling nobody; the server sends the
  * victim nothing by itself.
  */
@@ -52,10 +57,6 @@ public final class GmRestoreGameTests {
     private GmRestoreGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     /** A mock player that keeps every chat and actionbar line the server sends them. */
     record Heard(ServerPlayer player, List<Component> lines) {
@@ -102,10 +103,6 @@ public final class GmRestoreGameTests {
         for (Heard p : ps) h.getLevel().getServer().getPlayerList().remove(p.player());
     }
 
-    private static long newest(GmServer gm) {
-        return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
-    }
-
     private static long command(GmServer gm, String ticket, String... commands) throws Exception {
         com.google.gson.JsonArray a = new com.google.gson.JsonArray();
         for (String c : commands) a.add(c);
@@ -115,18 +112,6 @@ public final class GmRestoreGameTests {
         JsonElement r = gm.dispatch().invoke(GM, "command", p).join();
         for (JsonElement e : r.getAsJsonArray()) check(e.getAsJsonObject().get("ok").getAsBoolean(), "the command ran: " + r);
         return newest(gm);
-    }
-
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
-        }
-        throw new GameTestAssertException("no /gm event");
     }
 
     private static void type(GameTestHelper h, ServerPlayer p, String command) {
@@ -141,20 +126,8 @@ public final class GmRestoreGameTests {
         }
     }
 
-    private static int count(ServerPlayer p, net.minecraft.world.item.Item item) {
-        int n = 0;
-        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
-            if (p.getInventory().getItem(i).is(item)) n += p.getInventory().getItem(i).getCount();
-        }
-        return n;
-    }
-
-    private static String xyz(BlockPos p) {
-        return String.format(Locale.ROOT, "%d %d %d", p.getX(), p.getY(), p.getZ());
-    }
-
     /**
-     * G46 (live proof): a call from the bridge (another thread) keeps what it did to a player. The call is queued to
+     * A call from the bridge (another thread) keeps what it did to a player. The call is queued to
      * the server thread; completing it there ends the change at once, so the players' deltas must be recorded before
      * it completes, or the change is dropped and neither undo nor /gm restore can give the items back.
      */

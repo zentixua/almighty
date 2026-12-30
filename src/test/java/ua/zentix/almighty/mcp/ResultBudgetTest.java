@@ -6,11 +6,12 @@ import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 06.12 P4, the result budget ({@link ResultBudget}, the tool descriptions' "a cut says how to read the rest"): results
+ * The result budget ({@link ResultBudget}, the tool descriptions' "a cut says how to read the rest"): results
  * are compact JSON; one over its tool's budget keeps its shape and fits, says what it cut and the call for the rest;
  * a cut page of events keeps a cursor that misses nothing; every budget stays under Claude Code's 25,000-token cut (which
  * the tools that declare their size do not have).
@@ -50,7 +51,40 @@ class ResultBudgetTest {
         assertEquals(kept.get(kept.size() - 1).getAsJsonObject().get("seq").getAsLong(), cut.get("next").getAsLong(),
                 "next is the last kept event: reading on from it misses nothing");
         assertTrue(cut.getAsJsonObject("truncated").get("rest").getAsString().contains("events {after: next}"), cut.get("truncated").toString());
-        assertTrue(f.note().startsWith("Truncated to 30000 of ") && f.note().contains("events: " + kept.size() + " of 400 items"), f.note());
+        assertTrue(f.note().startsWith("Truncated to 12000 of ") && f.note().contains("events: " + kept.size() + " of 400 items"), f.note());
+    }
+
+    /** A page of the latest events (no cursor asked) loses its oldest ones, counted, and its cursor stays the log's end. */
+    @Test
+    void aCutPageOfTheLatestEventsKeepsTheNewest() {
+        JsonObject big = page(400, 200);
+        big.addProperty("earlier", 7);
+        for (int i : new int[] {20, 30}) big.getAsJsonArray("events").get(i).getAsJsonObject().addProperty("addressed", true);
+        ResultBudget.Fitted f = ResultBudget.fit("events", big);
+        JsonObject cut = JsonParser.parseString(f.json()).getAsJsonObject();
+        JsonArray kept = cut.getAsJsonArray("events");
+        assertEquals(500, kept.get(kept.size() - 1).getAsJsonObject().get("seq").getAsInt());
+        assertEquals(500, cut.get("next").getAsInt());
+        assertEquals(7 + 400 - kept.size(), cut.get("earlier").getAsInt());
+        // A line to the game master among those left out is never lost in silence: the cursor just before the first.
+        assertEquals(big.getAsJsonArray("events").get(20).getAsJsonObject().get("seq").getAsInt() - 1, cut.get("earlier_lines_after").getAsInt());
+        assertTrue(Brief.of("events", cut).contains("LINES TO THE GAME MASTER AMONG THEM: events {after: 120}"), Brief.of("events", cut));
+        assertTrue(f.json().length() <= ResultBudget.budget("events") && f.note().contains("events: the last " + kept.size() + " of 400 items"), f.note());
+    }
+
+    /** Who a player is stands on their first event of a type; one that says otherwise says it itself. */
+    @Test
+    void anEventSaysWhoItsPlayerIsOnce() {
+        String line = "{\"type\":\"gm\",\"player\":\"%s\",\"source\":{\"kind\":\"player\"},\"uuid\":\"%s\",\"verified\":%s,\"text\":\"hi\"}";
+        JsonObject page = JsonParser.parseString("{\"next\":4,\"events\":[" + String.join(",", line.formatted("Ann", "1", true), line.formatted("Bob", "2", true),
+                line.formatted("Ann", "1", true), line.formatted("Ann", "1", false), line.formatted("Ann", "1", false)) + "]}").getAsJsonObject();
+        JsonArray events = JsonParser.parseString(ResultBudget.fit("events", page).json()).getAsJsonObject().getAsJsonArray("events");
+        assertEquals("2", events.get(1).getAsJsonObject().get("uuid").getAsString());
+        assertEquals("{\"type\":\"gm\",\"player\":\"Ann\",\"text\":\"hi\"}", events.get(2).toString());
+        assertEquals("false", events.get(3).getAsJsonObject().get("verified").getAsString(), "a change is said");
+        assertFalse(events.get(4).getAsJsonObject().has("verified"), "and holds until the next one");
+        assertTrue(Brief.of("events", ResultBudget.fit("events", page).result()).contains("has those of that player's last one"));
+        assertTrue(page.getAsJsonArray("events").get(2).getAsJsonObject().has("uuid"), "the result itself, which scripts share, stays whole");
     }
 
     @Test
@@ -88,6 +122,16 @@ class ResultBudgetTest {
         long next = JsonParser.parseString(content.get(1).getAsJsonObject().get("text").getAsString()).getAsJsonObject().get("next").getAsLong();
         assertTrue(next < 500 && brief.contains("next after = " + next), brief + " / " + next);
         assertTrue(content.get(2).getAsJsonObject().get("text").getAsString().startsWith("Truncated"));
+    }
+
+    /** A list's summary counts all of it, whatever the cut left. */
+    @Test
+    void theSummaryOfAListCountsTheWholeList() {
+        JsonArray jobs = new JsonArray();
+        for (int i = 0; i < 200; i++) jobs.add(JsonParser.parseString("{\"id\": " + i + ", \"kind\": \"build\", \"state\": \"running\"}"));
+        JsonArray content = McpProtocol.content("jobs", jobs, true).getAsJsonArray("content");
+        assertEquals("200 jobs (200 running, the rest finished).", content.get(0).getAsJsonObject().get("text").getAsString());
+        assertTrue(content.get(2).getAsJsonObject().get("text").getAsString().contains(" of 200 items"));
     }
 
     /** Each way to the rest that a cut names is a call the tools accept. */

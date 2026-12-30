@@ -52,7 +52,7 @@ class SignInHttpTest {
                 "status", a -> CompletableFuture.completedFuture(new JsonPrimitive("status as " + a.caller().name())),
                 "notes", a -> CompletableFuture.completedFuture(JsonParser.parseString("{\"notes\":[]}")));
         Agents agents = Agents.load(config);
-        bridge = new Bridge(new InetSocketAddress("127.0.0.1", 0), agents, new Dispatch(methods), new ua.zentix.almighty.bridge.Lanes(Set.of(), Set.of()), Set.of());
+        bridge = new Bridge(new InetSocketAddress("127.0.0.1", 0), agents, new Dispatch(methods), new ua.zentix.almighty.bridge.Lanes(Set.of(), Set.of()), Set.of(), null);
         signIn = new SignIn(config.resolve("oauth"), new SignIn.Issuer() {
             @Override
             public String issue(String name) throws java.io.IOException {
@@ -70,7 +70,7 @@ class SignInHttpTest {
                 return agents.get(name) == null ? null : Files.readString(agents.get(name).file()).strip();
             }
         }, System::currentTimeMillis);
-        SignInEndpoints endpoints = new SignInEndpoints(signIn, "", "127.0.0.1", 0, notified::add);
+        SignInEndpoints endpoints = new SignInEndpoints(signIn, "", "127.0.0.1", 0, false, Set.of(), notified::add);
         bridge.context("/mcp", new McpEndpoint(bridge, "test", endpoints::challenge));
         bridge.context("/.well-known/", endpoints);
         bridge.context("/oauth/", endpoints);
@@ -107,7 +107,7 @@ class SignInHttpTest {
         assertEquals(401, first.statusCode());
         String challenge = first.headers().firstValue("WWW-Authenticate").orElseThrow();
         assertTrue(challenge.contains("resource_metadata=\"" + base() + "/.well-known/oauth-protected-resource/mcp\""), challenge);
-        // Lead's F6: a bare probe (curl -s shows no headers) learns from the body that no key is needed, and how to connect.
+        // A bare probe (curl -s shows no headers) learns from the body that no key is needed, and how to connect.
         String body = first.body();
         assertTrue(body.contains("No key or token is needed") && body.contains("claude mcp add --transport http almighty " + base() + "/mcp"), body);
 
@@ -132,7 +132,7 @@ class SignInHttpTest {
         assertTrue(page.headers().firstValue("Content-Type").orElse("").startsWith("text/html"));
         String code = page.body().replaceAll("(?s).*<div class=\"code notranslate\" translate=\"no\">(\\d{4})</div>.*", "$1");
         assertTrue(code.matches("\\d{4}"), "the page shows the code");
-        // Lead's N4: a browser's page translation must not turn the command into "/всемогущий одобряет 0644".
+        // A browser's page translation must not turn the command into "/всемогущий одобряет 0644".
         assertTrue(page.body().contains("<pre class=\"notranslate\" translate=\"no\">/almighty approve " + code + "</pre>"),
                 "the command and the code are marked not to translate");
         assertTrue(page.body().contains("Codex") && page.body().contains("127.0.0.1"), "the page names the client and where it returns");

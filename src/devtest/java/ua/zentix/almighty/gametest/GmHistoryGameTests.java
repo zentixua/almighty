@@ -265,8 +265,8 @@ public final class GmHistoryGameTests {
         h.succeed();
     }
 
-    /** One call at a time per mind (another mind of the same agent has its own), and none waits for the logger longer than its limit (10 s of real time; an idle test server has run a million ticks in less). */
-    @GameTest(template = "floor", batch = "gm_history_wait", timeoutTicks = 20_000_000)
+    /** One call at a time per mind (another mind of the same agent has its own), and none waits for the logger longer than its limit (10 s of real time; an idle test server has run a million ticks in less). Beside the logger's own tests, which wait as long for its log. */
+    @GameTest(template = "floor", batch = "gm_ledger", timeoutTicks = 20_000_000)
     public static void oneCallAtATimeAndNeverForever(GameTestHelper h) throws RpcException {
         GmServer gm = gm(h);
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
@@ -277,6 +277,11 @@ public final class GmHistoryGameTests {
             @Override
             public String name() {
                 return "Silent logger";
+            }
+
+            @Override
+            public int seconds() {
+                return 2;
             }
 
             @Override
@@ -304,7 +309,7 @@ public final class GmHistoryGameTests {
         h.succeedWhen(() -> {
             check(stuck.isDone(), "still waiting");
             RpcException e = refusal(stuck);
-            check(e.status() == 503 && e.getMessage().contains("did not answer in 10 seconds"), "the limit: " + e.getMessage());
+            check(e.status() == 503 && e.getMessage().contains("did not answer in 2 seconds"), "the limit: " + e.getMessage());
         });
     }
 }

@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tickets: bound to the agent they were minted for; a request's live as long as it is open (ADR-6), others 10 minutes,
+ * Tickets: bound to the agent they were minted for; a request's live as long as it is open, others 10 minutes,
  * never extended; unguessable, bounded.
  */
 class TicketsTest {
@@ -36,7 +36,7 @@ class TicketsTest {
         assertThrows(RpcException.class, () -> tickets.check(id, "gm"), "expired: checking never extends it");
     }
 
-    /** Lead's N6: a kept message routed by default follows the agent players are routed to; a named one never moves. */
+    /** A kept message routed by default follows the agent players are routed to; a named one never moves. */
     @Test
     void aKeptMessageFollowsTheRoutedAgent() throws Exception {
         java.util.concurrent.atomic.AtomicBoolean away = new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -70,7 +70,7 @@ class TicketsTest {
     }
 
     /**
-     * A click's ticket is the person's own act only for the call they clicked (WP8: only their own click writes their
+     * A click's ticket is the person's own act only for the call they clicked (only their own click writes their
      * grant): the mind that sent the button, with exactly its parameters; another call or mind reusing the id is not.
      */
     @Test

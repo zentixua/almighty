@@ -5,13 +5,12 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.GameEvents;
 
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 /**
- * What a rule reacts to ({@code on}): a stream or a pattern of streams (C3: {@code player/<p>}, {@code player/*},
+ * What a rule reacts to ({@code on}): a stream or a pattern of streams ({@code player/<p>}, {@code player/*},
  * {@code chat}, {@code game/<type>}, {@code out/<n>}, {@code file/<path>}, {@code system/<kind>}, {@code server},
  * {@code server/restart}, {@code client/<program>}), a loader event class ({@code LivingDeathEvent}, a Fabric callback, or {@code tick} for the
  * end of each server tick), a time ({@code clock:...}, {@link Schedule}), or {@code tick:<n>} (every n ticks).
@@ -34,30 +33,31 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
             return rest.matches("[a-z0-9_.\\-]{1,32}") ? rest : null;
         }
 
-        /** Whether it reads people's lines ({@code player/...}). */
-        public boolean lines() {
-            int slash = pattern.indexOf('/');
-            String kind = slash < 0 ? pattern : pattern.substring(0, slash);
-            return kind.equals("player") || kind.indexOf('*') >= 0;
-        }
-
-        /** The event's fields with this pattern's bindings, or null when the event's stream does not match. */
-        public Map<String, String> match(JsonObject event) {
-            String stream = event.get("stream").getAsString().toLowerCase(Locale.ROOT);
-            Map<String, String> b = bind(pattern, stream);
-            if (b != null) return b;
-            if (stream.indexOf('/') < 0 && event.get("type") instanceof com.google.gson.JsonPrimitive t) {
-                String type = t.getAsString().toLowerCase(Locale.ROOT);
-                b = bind(pattern, stream + "/" + type);
+        /** This pattern's bindings on an event that goes by {@code names} ({@link #names}), or null when none of them matches. */
+        Map<String, String> match(List<String> names) {
+            for (String name : names) {
+                Map<String, String> b = bind(pattern, name);
                 if (b != null) return b;
-                if (stream.equals("server") && type.equals("start")) return bind(pattern, "server/restart");
             }
             return null;
+        }
+
+        /** The streams an event can be named by: its own and, on a flat one, its type below it. */
+        static List<String> names(JsonObject event) {
+            String stream = event.get("stream").getAsString().toLowerCase(Locale.ROOT);
+            if (stream.indexOf('/') >= 0 || !(event.get("type") instanceof com.google.gson.JsonPrimitive t)) return List.of(stream);
+            String typed = stream + "/" + t.getAsString().toLowerCase(Locale.ROOT);
+            return typed.equals("server/start") ? List.of(stream, typed, "server/restart") : List.of(stream, typed);
         }
     }
 
     /** A time: when it fires and what to do with times the server was down. */
     record Clock(Schedule schedule, Schedule.Missed missed) implements Trigger {}
+
+    /** Finds a loader event by its name ({@link GameEvents#resolve}). */
+    interface Events {
+        GameEvents.Found resolve(String name) throws RpcException;
+    }
 
     /** Every {@code n} ticks. */
     record Ticks(int every) implements Trigger {}
@@ -73,7 +73,7 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
      * Parse {@code on}. {@code missed} applies to clocks only; {@code now} resolves a relative time. A loader event is
      * looked up through {@code events} (only when {@code on} is none of the other forms).
      */
-    static Trigger parse(String on, String missed, long now, java.util.function.Function<String, GameEvents.Found> events) throws RpcException {
+    static Trigger parse(String on, String missed, long now, Events events) throws RpcException {
         if (on == null || on.isBlank() || on.length() > 256) throw RpcException.badRequest("on: a stream, an event class, clock:... or tick:<n>");
         String s = on.strip();
         String lower = s.toLowerCase(Locale.ROOT);
@@ -99,10 +99,10 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
             validPattern(lower);
             return new Stream(lower);
         }
-        return new Bus(events.apply(s));
+        return new Bus(events.resolve(s));
     }
 
-    /** The stream kinds a rule may name (C3), so a stream is never mistaken for an event class and vice versa. */
+    /** The stream kinds a rule may name, so a stream is never mistaken for an event class and vice versa. */
     List<String> KINDS = List.of("player", "chat", "game", "out", "file", "system", "server", "to", "mind", "client");
 
     private static boolean stream(String on) {
@@ -129,9 +129,10 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
 
     /**
      * The bindings of {@code pattern} on {@code stream} (both lowercase), or null for no match. Without {@code {name}}
-     * parts the pattern is a plain glob (C3's); with them it is matched part by part, each part a glob or a binding.
+     * parts the pattern is a plain glob; with them it is matched part by part, each part a glob or a binding.
      */
     static Map<String, String> bind(String pattern, String stream) {
+        if (pattern.indexOf('{') < 0 && pattern.indexOf('*') < 0) return pattern.equals(stream) ? Map.of() : null;
         if (pattern.indexOf('{') < 0) return ua.zentix.almighty.stream.Streams.matches(List.of(pattern), stream) ? Map.of() : null;
         String[] ps = pattern.split("/", -1), ss = stream.split("/", -1);
         if (ps.length != ss.length) return null;
@@ -144,13 +145,6 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
                 return null;
             }
         }
-        return out;
-    }
-
-    /** The binding names of a pattern ({@code player/{p}} → p). */
-    static List<String> names(String pattern) {
-        List<String> out = new ArrayList<>();
-        for (String seg : pattern.split("/")) if (seg.startsWith("{")) out.add(seg.substring(1, seg.length() - 1));
         return out;
     }
 }

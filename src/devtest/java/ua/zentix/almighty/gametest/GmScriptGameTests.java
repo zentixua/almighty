@@ -23,6 +23,7 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.rules.RuleSpec;
 import ua.zentix.almighty.rules.Rules;
 
 import java.io.IOException;
@@ -94,7 +95,7 @@ public final class GmScriptGameTests {
             JsonObject p = new JsonObject();
             p.addProperty("name", name);
             try {
-                gm.rules().remove(new Args(p));
+                gm.rules().remove(new Args(p), c -> true);
             } catch (RpcException e) {
                 // Already removed (limit), or never added.
             }
@@ -160,7 +161,7 @@ public final class GmScriptGameTests {
     }
 
     /**
-     * P2 (06.12 review): a script runs on its own thread and reaches the world through bridge methods (gm.command,
+     * A script runs on its own thread and reaches the world through bridge methods (gm.command,
      * gm.call) and the owner's gm.sync block, whose value comes back as plain data (position {@code [x, y, z]}, block
      * string); {@code println} output and {@code gm.emit}. Errors return {@code ok: false} with a line number; parse
      * errors include text; a game class named outside gm.sync is refused before it runs; a refused call is an error the
@@ -286,7 +287,7 @@ public final class GmScriptGameTests {
     }
 
     /**
-     * P2: the world never waits for a script. While one script spins on its own thread and another makes a hundred
+     * The world never waits for a script. While one script spins on its own thread and another makes a hundred
      * world calls, the server keeps ticking, and the calls' time on the server thread stays within the tick budget
      * ({@code work.ms_per_tick}) in every tick ({@code tick_ms_max}: past the budget run only the call running when it ran out and the one call
      * tick end always runs, {@code call_ms_max} each).
@@ -394,7 +395,7 @@ public final class GmScriptGameTests {
     }
 
     /**
-     * P2: a stop always works. A spinning script with {@code timeout_s} is stopped at its time (its Groovy code checks the
+     * A stop always works. A spinning script with {@code timeout_s} is stopped at its time (its Groovy code checks the
      * stop at every loop); a script waiting in {@code gm.sleep} is ended by {@code cancel}, and its thread ends too.
      */
     @GameTest(template = "floor", batch = "gm_script_stop", timeoutTicks = 40_000, skyAccess = true)
@@ -424,7 +425,7 @@ public final class GmScriptGameTests {
     }
 
     /**
-     * P2: undo reverts what a script did. Every world call of a script (commands, a fill, a summon) joins its one
+     * Undo reverts what a script did. Every world call of a script (commands, a fill, a summon) joins its one
      * change, so the result is whole (no undo_partial), and {@code undo {change}} puts every block back and removes what it
      * summoned.
      */
@@ -667,11 +668,11 @@ public final class GmScriptGameTests {
             p.addProperty("name", "gm-test-kept");
             p.addProperty("persist", true);
             p.add("then", com.google.gson.JsonParser.parseString("[" + Gt.EMIT + "]"));
-            rules.add(Rules.parse(new Args(p)));
+            rules.add(RuleSpec.parse(new Args(p)));
             check(read(store).contains("gm-test-lost") && read(store).contains("gm-test-kept"), "after save: " + read(store));
             JsonObject r = new JsonObject();
             r.addProperty("name", "gm-test-lost");
-            rules.remove(new Args(r));
+            rules.remove(new Args(r), c -> true);
             check(!read(store).contains("gm-test-lost") && rules.describe().size() == 1, "removed: " + read(store));
 
             Files.writeString(broken, "{\"rules\": [");

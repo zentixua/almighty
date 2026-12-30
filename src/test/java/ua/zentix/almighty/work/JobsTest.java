@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The tick budget between agents (plan S6, F2): one agent's huge build never starves another's. */
+/** The tick budget between agents: one agent's huge build never starves another's. */
 class JobsTest {
     /** A job of {@code units} work units, each costing 1 ms on the test clock. */
     private static class Units extends Job {
@@ -44,7 +44,7 @@ class JobsTest {
     }
 
     /**
-     * VISION V21 (X4's E1 rerun): many workers share one token, so the job bound counts per worker, under a bound for
+     * VISION V21 (a load run): many workers share one token, so the job bound counts per worker, under a bound for
      * the whole agent; calls naming no worker share one count, as before.
      */
     @Test
@@ -118,7 +118,7 @@ class JobsTest {
     }
 
     /**
-     * A job that ends unheard is news to the mind that started it ({@code Minds.unasked} reads the mark; contributing/
+     * A job that ends unheard is news to the mind that started it ({@code mind/News} reads the mark; contributing/
      * architecture/minds.md): an end no call waited for is marked once, a heard or cancelled one never, one call's crowd
      * of jobs once and its first failure before that, and what a rule's fire started only when it failed.
      */
@@ -275,7 +275,7 @@ class JobsTest {
     }
 
     /**
-     * 06.12 P1: a build whose requester lost the right it needs is held in place (not run, not ended), told once; it
+     * A build whose requester lost the right it needs is held in place (not run, not ended), told once; it
      * goes on when the right comes back, and someone whose rights cover it can adopt it.
      */
     @Test
@@ -342,7 +342,7 @@ class JobsTest {
 
     /** A job that only looks (a script waiting for its end, a build for its chunks) until {@code come}. */
     private static final class Looks extends Job {
-        boolean come;
+        boolean come, knows;
         int steps;
         long waited;
 
@@ -358,6 +358,11 @@ class JobsTest {
         @Override
         protected boolean working() {
             return false;
+        }
+
+        @Override
+        protected boolean due() {
+            return knows && come;
         }
 
         @Override
@@ -426,6 +431,22 @@ class JobsTest {
         assertTrue(jobs.work(2_000_000L));
         assertEquals(Job.State.DONE, build.state());
         assertTrue(!jobs.work(2_000_000L), "done: no work again");
+    }
+
+    /** What a job waited for and knows of is taken between ticks (a script's start and end), not at the next tick's end; a pause holds it. */
+    @Test
+    void whatHasComeIsTakenAtOnce() {
+        AtomicLong t = new AtomicLong();
+        Jobs jobs = jobs(t);
+        Looks script = jobs.submit(new Looks(), "a", null), paused = jobs.submit(new Looks(), "paused", null);
+        jobs.paused(j -> j.agent().equals("paused"));
+        script.knows = paused.knows = true;
+        assertTrue(!jobs.work(2_000_000L), "nothing has come");
+        script.come = paused.come = true;
+        assertTrue(jobs.work(2_000_000L));
+        assertEquals(Job.State.DONE, script.state());
+        assertEquals(0, paused.steps);
+        assertTrue(!jobs.work(2_000_000L), "taken once: the server may sleep");
     }
 
     /** A wait is limited in ticks: turns between ticks do not count, nor do ticks the job was held. */

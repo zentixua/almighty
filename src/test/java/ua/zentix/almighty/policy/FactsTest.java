@@ -39,7 +39,7 @@ class FactsTest {
         for (int i = 0; i < args.length; i += 2) a.put((String) args[i], (Effect.Arg) args[i + 1]);
         return new Effect(path.replace('.', ' '), true, List.of(path.split("\\.")), path, kind, also, target, Map.of(), false,
                 "minecraft:overworld", List.of(), ua.zentix.almighty.policy.ContentLimits.Amounts.NONE, 0, 1, null, 0, 0, null,
-                List.of(), true, false, Map.of(), false, a);
+                List.of(), true, false, Map.of(), false, a, Effect.Unusual.NONE);
     }
 
     static Effect fx(String path, String kind, EffectTable.Target target, Object... args) {
@@ -108,7 +108,7 @@ class FactsTest {
 
     /**
      * Review of #604: players a selector matched are counted, never named, so a requester's question or receipt never
-     * tells them who stands where (others.observe, G122); a player the command names is named.
+     * tells them who stands where (others.observe); a player the command names is named.
      */
     @Test
     void aSelectorsPlayersAreCountedNotNamed() {
@@ -188,6 +188,15 @@ class FactsTest {
                 fallbacks(Facts.component(Facts.of("build", new JsonObject(), "Alex", List.of(plan)), "ru_ru")));
     }
 
+    /** A build no plan was read of is told from its parameters, a layer written once for five as high as it is built. */
+    @Test
+    void aBuildsHeightCountsLayersAlike() {
+        JsonObject p = JsonParser.parseString("{\"ops\":[{\"op\":\"layers\",\"origin\":[1,64,2],\"palette\":{\"#\":\"stone\"},"
+                + "\"layers\":[{\"rows\":[\"##\"],\"times\":5},[\"##\"]]}]}").getAsJsonObject();
+        String said = Facts.english(Facts.of("build", p, "Alex", List.of()));
+        assertTrue(said.contains("1 64 2") && said.contains("2 69 2"), said);
+    }
+
     /** Under execute, whom it runs as and at is named, and @s of the command it runs is whom execute picked. */
     @Test
     void underExecuteTheChainIsNamed() {
@@ -230,7 +239,7 @@ class FactsTest {
         assertEquals("выполнить 2 команды", fallbacks(Facts.component(two, "ru_ru")));
     }
 
-    /** B1: a read-only {@code data get} is described as a read; one an execute store writes from is not. */
+    /** A read-only {@code data get} is described as a read; one an execute store writes from is not. */
     @Test
     void dataGetDescribedAsRead() {
         assertEquals("read game data (Bob)", en(fx("data.get.entity", "others.observe", OTHERS, "target", who("Bob"))));
@@ -239,7 +248,7 @@ class FactsTest {
         assertFalse(stored.contains("read"), stored);
     }
 
-    /** Lead's P22: "and N more" in the language's plural forms, never "1 more commands". */
+    /** "and N more" in the language's plural forms, never "1 more commands". */
     @Test
     void moreCommandsTakeThePluralForm() {
         for (int extra : new int[]{1, 2, 5, 21, 22}) {

@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Box holds (VISION V22): another request's running or recent work refuses a box; the same owner never blocks itself. */
+/** Box holds: another request's running or recent work refuses a box; the same owner never blocks itself. */
 class HoldsTest {
     private final AtomicLong now = new AtomicLong(1_000_000);
     private final Holds holds = new Holds(now::get, () -> 60_000);

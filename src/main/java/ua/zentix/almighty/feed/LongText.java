@@ -1,6 +1,5 @@
 package ua.zentix.almighty.feed;
 
-import net.minecraft.ChatFormatting;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -11,7 +10,7 @@ import ua.zentix.almighty.ui.UiChannel;
 import ua.zentix.almighty.ui.UiProtocol;
 
 /**
- * The long-text box behind {@code /gm} alone (06.12 P3): the chat box cuts a typed line at 256 characters, so a long
+ * The long-text box behind {@code /gm} alone: the chat box cuts a typed line at 256 characters, so a long
  * request is written here, up to {@link UiProtocol#MAX_ASK} (2000, as voice), line breaks kept. On 26.x it is a vanilla
  * dialog with a multiline text input that submits through a custom click action ({@code dynamic/custom}, not
  * {@code dynamic/run_command}: a command string may not hold a line break, and the server disconnects a client that
@@ -41,13 +40,9 @@ public final class LongText {
     public static boolean open(ServerPlayer player, boolean muted) {
         String lang = GmMessages.language(player);
         String name = Status.name();
-        java.util.List<Mc.DialogButton> buttons = java.util.List.of(
-                new Mc.DialogButton(t("almighty.gm.menu.stop", lang), t("almighty.gm.menu.stop_hint", lang, name), "gm stop"),
-                new Mc.DialogButton(t("almighty.gm.menu.undo", lang), t("almighty.gm.menu.undo_hint", lang), "gm undo"),
-                new Mc.DialogButton(t("almighty.gm.menu.done_to_me", lang), t("almighty.gm.menu.done_to_me_hint", lang), "gm restore"),
-                muted ? new Mc.DialogButton(t("almighty.gm.menu.unmute", lang), t("almighty.gm.menu.unmute_hint", lang, name), "gm unmute")
-                        : new Mc.DialogButton(t("almighty.gm.menu.mute", lang), t("almighty.gm.menu.mute_hint", lang, name), "gm mute"));
-        if (Mc.textDialog(player, Component.literal(name), t("almighty.gm.box.label", lang, name), UiProtocol.MAX_ASK,
+        java.util.List<ua.zentix.almighty.platform.Dialogs.Button> buttons = GmCommand.menuItems(muted).stream()
+                .map(i -> new ua.zentix.almighty.platform.Dialogs.Button(t(i.key(), lang), t(i.key() + "_hint", lang, name), i.command())).toList();
+        if (ua.zentix.almighty.platform.Dialogs.text(player, Component.literal(name), t("almighty.gm.box.label", lang, name), UiProtocol.MAX_ASK,
                 t("almighty.gm.box.send", lang), action(), KEY, buttons, t("almighty.gm.box.close", lang))) return true;
         return UiChannel.compose(player, UiProtocol.MAX_ASK);
     }
@@ -60,8 +55,7 @@ public final class LongText {
         if (!action().equals(id)) return false;
         String why = submit(player, Mc.stringField(payload, KEY));
         if ("too_long".equals(why) || "empty".equals(why)) {
-            player.sendSystemMessage(t("almighty.gm.box." + why, GmMessages.language(player), UiProtocol.MAX_ASK)
-                    .copy().withStyle(ChatFormatting.GRAY));
+            GmMessages.tell(player, "almighty.gm.box." + why, UiProtocol.MAX_ASK);
         }
         return true;
     }

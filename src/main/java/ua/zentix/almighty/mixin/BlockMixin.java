@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import ua.zentix.almighty.audit.CommandRecord;
 
 /**
- * Lead's N9 and #587: a block a knock-on update breaks (a lantern under a ceiling an undo removed, a torch on a block a
+ * #587: a block a knock-on update breaks (a lantern under a ceiling an undo removed, a torch on a block a
  * {@code fill … replace} removed, a rail or redstone wire that pops off its support) drops no item only where an undo
  * would put it back ({@link CommandRecord#restores}): vanilla clears {@code UPDATE_SUPPRESS_DROPS} for neighbours' shape
  * updates, so the write's own flag does not reach them, and a block back beside its drop would be duplicated. Anywhere

@@ -12,7 +12,7 @@ import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * The paths of the file tree that are not world files (WP5): the owner's tables, handed to their own writer with the
+ * The paths of the file tree that are not world files: the owner's tables, handed to their own writer with the
  * tree's versions and compare-and-set, and the live catalog under {@code catalog/}. Split from {@link FileTree}, which
  * keeps the game masters' files and their access.
  */

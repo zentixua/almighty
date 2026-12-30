@@ -43,7 +43,6 @@ unknown key is an error.
 | `time_zone` | | the machine's | The clock in what minds read. |
 | `poll_wait_s` | | `25` | How long one poll of the bridge waits, in seconds. |
 | `model_limit_pause_s` | | `30` | Pause after the model provider's rate limit when it gives no reset time, in seconds. With a reset time the host waits until then and players are told how long. |
-| `worker` | | `host` | The name the bridge counts this host's calls by. |
 | `control_socket` | `ALMIGHTY_HOST_CONTROL_SOCKET` | none | A local Unix socket (mode 600; not on Windows) that takes `{"compact": "<mind>"}` lines. Off by default. |
 | `compact_at_tokens` | | `120000` | Compact a mind's context after the turn that took it past this (0: only Claude Code's own). A player's line interrupts it, and it is asked for again later. |
 | `stub_claude` | | `0` | Test runs only: every mind is a stub that answers after this many ms, with no model. Never on a server people play on. |
@@ -112,7 +111,7 @@ environment. Those for models, requests and limits reach boxed minds as well. Th
 
 | What | How |
 |---|---|
-| One model for the background `worker` (Opus by default) and every other helper | `CLAUDE_CODE_SUBAGENT_MODEL` together with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
+| One model for the background `worker` (Opus by default) and every other helper; a fork of a mind keeps the mind's | `CLAUDE_CODE_SUBAGENT_MODEL` together with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
 | Another effort (`medium`) or compaction size (120,000 tokens) for the `worker` | Copy the plugin, change `agents/worker.md` in the copy and name the copy in `plugin_dir`; an update of the host does not touch it |
 | Limits on helpers at once, turns, retries, answer length | `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`, `CLAUDE_CODE_MAX_TURNS`, `CLAUDE_CODE_MAX_RETRIES`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` |
 | A written task list for long work, off on newer models | `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` |

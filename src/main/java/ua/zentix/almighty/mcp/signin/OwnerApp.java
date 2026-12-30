@@ -8,7 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * The owner's own app (plan 4.2 "owner client"): at approval the owner may say the app is theirs, and it gets their
+ * The owner's own app: at approval the owner may say the app is theirs, and it gets their
  * rights, ceiling {@code owner}, written where every agent's rights live, {@code config/almighty/policy.toml}, as
  * {@code [agents.<name>] ceiling = "owner"}. Only the owner can type the approval (console or level-4 operator), so
  * this is the owner raising a ceiling in the file, as the plan allows. The new file is validated before it replaces
@@ -46,7 +46,7 @@ public final class OwnerApp {
         String text = old + (old.isEmpty() || old.endsWith("\n") ? "" : "\n")
                 + "\n# Added by /almighty approve ... owner: the owner's own app, with the owner's rights.\n"
                 + "[agents." + agent + "]\nceiling = \"owner\"\n";
-        // Through the document store (E4.1): validated, atomic, the old text kept in policy.history/.
+        // Through the document store: validated, atomic, the old text kept in policy.history/.
         String why = ua.zentix.almighty.policy.PolicyFile.write(policyFile, text);
         return why == null ? null : policyFile.getFileName() + " would not be valid (" + why + "); edit it by hand";
     }

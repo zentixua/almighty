@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@code /almighty check} and the shadow log show the decision by effect layer by layer (feedback F4); the trace names
+ * {@code /almighty check} and the shadow log show the decision by effect layer by layer; the trace names
  * the layer that decided.
  */
 class CheckCommandTest {
@@ -53,7 +53,7 @@ class CheckCommandTest {
     }
 
     /**
-     * One decision path (E2.6): a content kind the effect names refuses below the owner unless the allowance holds it
+     * One decision path: a content kind the effect names refuses below the owner unless the allowance holds it
      * (a row lifts it), naming the line that found it; the owner holds every kind.
      */
     @Test
@@ -72,7 +72,7 @@ class CheckCommandTest {
                 new Decide.Allowance("survival-friends", "owner", true, Set.of(), 4, 4, 4, 2, true)).outcome(), "the owner");
     }
 
-    /** An unclassified mod command runs only at the player's own level, never the role's (design 2.5). */
+    /** An unclassified mod command runs only at the player's own level, never the role's. */
     @Test
     void modCommandNotRaised() {
         Decide.Decision mod = Decide.decide(List.of(effect("incoming nuke at 0 0", Effect.MODS, EffectTable.Target.NONE, null)), member(2));
@@ -89,7 +89,7 @@ class CheckCommandTest {
     }
 
     /**
-     * Principle 5 (E3.9, ADR-2): what undo cannot restore on another player or the world asks an owner first, below the
+     * Principle 5: what undo cannot restore on another player or the world asks an owner first, below the
      * owner only; what undo restores, what lands on other entities (a cow) or on the requester runs; a profile lifts it.
      */
     @Test
@@ -110,7 +110,7 @@ class CheckCommandTest {
                 member(0)).outcome(), "the requester's own");
         assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(undoable("say hi", "chat.all", EffectTable.Target.NONE, "none")),
                 member(0)).outcome(), "chat is not the world");
-        // G57: chat to another player or to everyone is no harm to repair, never an owner's question.
+        // Chat to another player or to everyone is no harm to repair, never an owner's question.
         assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(undoable("msg Bob I'll be late", "chat.all", EffectTable.Target.OTHERS, "none")),
                 member(0)).outcome(), "a message to another player");
         assertEquals(Decide.Outcome.RUN, Decide.decide(List.of(undoable("title @a title {\"text\":\"The moon bleeds\"}", "chat.all", EffectTable.Target.OTHERS, "none")),

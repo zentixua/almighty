@@ -44,6 +44,9 @@ public interface Platform {
 
     List<ModInfo> mods();
 
+    /** The id of the mod whose file holds this class (a mixin's too, which never loads), or null: the game, the loader or a library. */
+    String modOf(String className);
+
     /** One value of a mod's loaded common or server config (secret-looking keys are filtered by the caller). */
     record ConfigValue(String mod, String file, String key, Object value) {}
 
@@ -51,6 +54,9 @@ public interface Platform {
 
     /** The game event bus that rules subscribe to. */
     GameEvents events();
+
+    /** Fires the loader's event for a click in an open window ({@code mixin/ContainerClickMixin}); true when a rule cancelled it. */
+    boolean containerClick(ServerPlayer player, net.minecraft.core.BlockPos pos, net.minecraft.world.inventory.Slot slot, Mc.ContainerClick click);
 
     /**
      * The server's permission handler for a player and node: {@code true}/{@code false}, or null when no handler

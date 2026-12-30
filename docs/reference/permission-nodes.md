@@ -40,6 +40,8 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.rules.everywhere` | owner | Rules that cancel something with no place in the world (a chat message, a command) for everyone |
 | `almighty.rules.server` | owner | Keep rules for the server: they act on every map, for the player they were made for |
 | `almighty.policy.approve` | owner | Allow the game master's own changes to the policy and roles |
+| `almighty.client` | admin | Run programs on other players' clients (those with the client part): their screens, settings and view |
+| `almighty.client.self` | member | Run programs on the asking player's own client |
 | `almighty.packs` | admin | Put resource packs on players (a player may decline an optional one) |
 | `almighty.packs.required` | owner | Put required resource packs on players (declining one disconnects them) |
 | `almighty.packs.write` | owner | Write the game master's datapacks (their functions run on the server at level 2; start-up data such as worldgen acts from the next start) |

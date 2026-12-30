@@ -82,7 +82,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   (`{"files.war": {"exists": true}}`). They are read only when the conditions on the event hold, and the time counts
   toward `budget_ms`. A note to a mind carries no file's text: name the file, the mind reads it.
 - `then`, in order: `"cancel"` (a loader event only), `{"command": "..."}`, `{"script": "groovy"}`,
-  `{"say": [deliveries as in say]}` (to several audiences at once: `to/{p}`, `chat`, `out/log`; styling renders, a
+  `{"say": [deliveries as in say]}` (to several audiences at once: `to/{p}`, `to/@all`, `out/log`; styling renders, a
   field's value shows exactly as typed, action and coords buttons stay text),
   `{"deliver": "mind/<m>", "note"?: "..."}` (a note with the event's fields wakes that mind; the companion of whoever
   the rule acts for, or in the owner's rule of the player the event is about (a stream event with `player` and `uuid`,

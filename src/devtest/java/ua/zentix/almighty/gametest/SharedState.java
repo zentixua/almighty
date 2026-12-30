@@ -110,6 +110,7 @@ final class SharedState implements GameTestBatchListener {
         }
         // The owner's own, from files (the default route), belong to no scope and stay.
         gm.rules().removeIn(scope -> scope != null, "its test ended").forEach(name -> left.add("rule " + name));
+        gm.clients().removeIn(scope -> true).forEach(name -> left.add("client program " + name));
         gm.bots().removeIn(scope -> true, "its test ended").forEach(name -> left.add("bot " + name));
         for (var player : List.copyOf(server.getPlayerList().getPlayers())) {
             left.add("player " + ua.zentix.almighty.platform.Mc.name(player.getGameProfile()));

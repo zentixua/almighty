@@ -36,7 +36,7 @@ import java.util.function.Predicate;
 public final class Scopes {
     /** What can join a scope. */
     public enum Kind {
-        RULE, JOB, BOT, PROGRAM, AREA, FORCED, BUTTON, MIND;
+        RULE, JOB, BOT, PROGRAM, AREA, FORCED, BUTTON, MIND, CLIENT;
 
         public String id() {
             return name().toLowerCase(Locale.ROOT);
@@ -141,6 +141,19 @@ public final class Scopes {
         // A call carrying its own scope acts there (Dispatch resolved it, callScope); else the principal's current one.
         String at = caller.scope() != null ? caller.scope() : current(caller);
         return caller.requester() != null ? personal(at, caller.requester()) : at;
+    }
+
+    /**
+     * The scope of something that comes back (an undo, a restart) and was made in {@code path}: that one while it is there and not
+     * stopped, else the maker's own, serving {@code person}, so that their next stop reaches it.
+     */
+    public String back(String path, UUID person) {
+        String root;
+        synchronized (this) {
+            if (exists(path) && !isStopped(path)) return path;
+            root = root(ScopePaths.root(path), null).path;
+        }
+        return person == null ? root : personal(root, person);
     }
 
     /** Who a person is called in a scope's name (the server's profile cache); null when not known. */

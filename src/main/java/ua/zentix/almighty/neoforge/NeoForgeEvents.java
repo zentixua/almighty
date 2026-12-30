@@ -95,6 +95,7 @@ final class NeoForgeEvents implements GameEvents {
         // An interaction's place is the block it targets, not where the player stands.
         if (e instanceof PlayerInteractEvent pi && pi.getLevel() instanceof ServerLevel l) return new Place(l, pi.getPos());
         if (e instanceof BlockEvent b && b.getLevel() instanceof ServerLevel l) return new Place(l, b.getPos());
+        if (e instanceof ContainerClickEvent c) return c.getPos() != null && c.getEntity().level() instanceof ServerLevel l ? new Place(l, c.getPos()) : null;
         // An attack's place is its target. Any other player event is about the acting player, whose position is
         // not a place (rights audit m7, as on Fabric): a cancel there would follow the player into any claim.
         if (e instanceof net.neoforged.neoforge.event.entity.player.AttackEntityEvent a) {
@@ -113,6 +114,11 @@ final class NeoForgeEvents implements GameEvents {
                 && pe.getEntity().level() instanceof ServerLevel l) {
             return new Place(l, pe.getEntity().blockPosition());
         }
+        //? if >=26.1 {
+        /*if (e instanceof net.neoforged.neoforge.event.entity.player.CustomClickActionEvent ce && ce.getPlayer() != null) {
+            return new Place(ce.getPlayer().level(), ce.getPlayer().blockPosition());
+        }
+        *///?}
         return null;
     }
 
@@ -120,12 +126,21 @@ final class NeoForgeEvents implements GameEvents {
     public net.minecraft.world.entity.player.Player player(Object e) {
         if (e instanceof net.neoforged.neoforge.event.entity.player.PlayerEvent pe) return pe.getEntity();
         //? if >=26.1 {
-        /*if (e instanceof net.neoforged.neoforge.event.level.block.BreakBlockEvent be) return be.getPlayer();
+        /*if (e instanceof net.neoforged.neoforge.event.entity.player.CustomClickActionEvent ce) return ce.getPlayer();
+        if (e instanceof net.neoforged.neoforge.event.level.block.BreakBlockEvent be) return be.getPlayer();
         *///?} else {
         if (e instanceof BlockEvent.BreakEvent be) return be.getPlayer();
         //?}
         if (e instanceof BlockEvent.EntityPlaceEvent pe && pe.getEntity() instanceof net.minecraft.world.entity.player.Player p) return p;
         return null;
+    }
+
+    @Override
+    public boolean click(Object e) {
+        //? if >=26.1 {
+        /*if (e instanceof net.neoforged.neoforge.event.entity.player.CustomClickActionEvent) return true;
+        *///?}
+        return e instanceof ContainerClickEvent;
     }
 
     @Override
@@ -135,7 +150,7 @@ final class NeoForgeEvents implements GameEvents {
 
     @Override
     public boolean placed(Class<?> type) {
-        if (PlayerInteractEvent.class.isAssignableFrom(type) || BlockEvent.class.isAssignableFrom(type)
+        if (type == ContainerClickEvent.class || PlayerInteractEvent.class.isAssignableFrom(type) || BlockEvent.class.isAssignableFrom(type)
                 || net.neoforged.neoforge.event.entity.player.AttackEntityEvent.class.isAssignableFrom(type)) return true;
         return EntityEvent.class.isAssignableFrom(type) && !net.neoforged.neoforge.event.entity.player.PlayerEvent.class.isAssignableFrom(type);
     }

@@ -111,6 +111,29 @@ class ToolsTest {
         assertEquals("file", route("file", "{\"action\":\"read\",\"path\":\"rights/grants/alex/bb.json\"}").method());
     }
 
+    /** A program on clients: file on client/<name>, its text an object or that as text; script with on runs once there. */
+    @Test
+    void programsOnClientsAreFilesAndScripts() throws Tools.ToolError {
+        String body = "\"players\":[\"Alex\"],\"code\":\"emit(1)\",\"data\":{\"a\":1}";
+        call("file", "{\"action\":\"write\",\"path\":\"client/shop\",\"text\":{" + body + "}}", "client", "{\"action\":\"write\",\"name\":\"shop\"," + body + "}");
+        call("file", "{\"action\":\"write\",\"path\":\"client/shop\",\"text\":\"{\\\"data\\\":{\\\"a\\\":2}}\"}", "client", "{\"action\":\"write\",\"name\":\"shop\",\"data\":{\"a\":2}}");
+        call("file", "{\"action\":\"write\",\"path\":\"client/shop\",\"text\":\"\"}", "client", "{\"action\":\"remove\",\"name\":\"shop\"}");
+        call("file", "{\"action\":\"list\",\"path\":\"client\"}", "client", "{\"action\":\"list\"}");
+        for (String action : List.of("read", "history", "undo", "purge")) {
+            call("file", "{\"action\":\"" + action + "\",\"path\":\"client/shop\"}", "client", "{\"action\":\"" + action + "\",\"name\":\"shop\"}");
+        }
+        call("script", "{\"on\":\"Alex\",\"code\":\"return 1\",\"for\":\"Alex\"}", "client.run", "{\"player\":\"Alex\",\"code\":\"return 1\",\"for\":\"Alex\"}");
+        assertTrue(ua.zentix.almighty.Api.readOnly("client", route("file", "{\"action\":\"read\",\"path\":\"client/shop\"}").params()));
+        assertFalse(ua.zentix.almighty.Api.readOnly("client", route("file", "{\"action\":\"undo\",\"path\":\"client/shop\"}").params()));
+        for (String bad : List.of("{\"action\":\"append\",\"path\":\"client/shop\",\"text\":\"x\"}", "{\"action\":\"write\",\"path\":\"client/shop\",\"text\":[1]}",
+                "{\"action\":\"write\",\"path\":\"client/shop\",\"text\":{\"script\":\"x\"}}", "{\"action\":\"read\",\"path\":\"client/\"}",
+                "{\"action\":\"write\",\"path\":\"client/shop\",\"text\":{},\"readers\":[\"all\"]}", "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":{}}")) {
+            assertThrows(Tools.ToolError.class, () -> route("file", bad), bad);
+        }
+        assertThrows(Tools.ToolError.class, () -> route("script", "{\"on\":\"Alex\"}"));
+        assertThrows(Tools.ToolError.class, () -> route("script", "{\"on\":\"Alex\",\"code\":\"1\",\"args\":{}}"));
+    }
+
     @Test
     void refusesWhatTheAdapterRefused() {
         for (String[] bad : new String[][]{
@@ -207,7 +230,7 @@ class ToolsTest {
                         "{\"kind\":\"history\",\"start\":[0,0,0],\"end\":[1,1,1],\"since\":60}")),
                 java.util.Map.entry("command", List.of("{\"commands\":[\"time set day\"]}", "{\"lines\":[\"say hi\"]}")),
                 java.util.Map.entry("say", List.of("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}]}")),
-                java.util.Map.entry("script", List.of("{\"code\":\"1\"}")),
+                java.util.Map.entry("script", List.of("{\"code\":\"1\"}", "{\"on\":\"Alex\",\"code\":\"1\"}")),
                 java.util.Map.entry("rule", List.of("{}", "{\"action\":\"add\",\"on\":\"tick\"}", "{\"action\":\"remove\",\"name\":\"x\"}")),
                 java.util.Map.entry("build", List.of("{\"ops\":[]}", "{\"undo_change\":1}")),
                 java.util.Map.entry("area", List.of("{}", "{\"action\":\"prepare\",\"start\":[0,0],\"end\":[1,1]}")),
@@ -366,7 +389,7 @@ class ToolsTest {
         // The client's own ceiling.
         Tools.LONG_RESULTS.values().forEach(chars -> assertTrue(chars > 50_000 && chars <= 500_000));
         // Every other budget stays under the size nobody has to declare.
-        ResultBudget.BUDGETS.forEach((method, chars) -> assertTrue(chars <= 50_000 || Set.of("blocks", "pack").contains(method), method));
+        ResultBudget.BUDGETS.forEach((method, chars) -> assertTrue(chars <= 50_000 || Set.of("blocks", "pack", "client").contains(method), method));
     }
 
     /** How many characters a result goes out with, all its texts together. */

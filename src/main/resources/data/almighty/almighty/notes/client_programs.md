@@ -1,0 +1,36 @@
+---
+name: client_programs
+description: Programs on players' own clients in Almighty - file on client/<name> keeps one running, script with on runs one once; who has the client part, answering a program's events with a rule, live data, settings a player wants kept, and how one ends.
+---
+
+# Programs on players' clients
+
+A player who has Almighty installed in their own game can run your JavaScript there. Everyone else plays as before: the
+answer lists them in `without`, and you reach them with `say`, dialogs, boss bars and commands.
+
+- **Keep one running:** `file {action: "write", path: "client/shop", text: {players: ["Alex"], code: "...", data: {...}}}`. It
+  starts again at each join. Read the answer: `running`, `failed` (each with its reason: fix the code and write it again),
+  `without`, and `held` when it is on nobody's client now (its scope is paused, or a right is gone).
+- **Change what it shows:** write `data` alone. It is merged in (`null` takes a field out) and the program hears `on('data', fn)`; nothing
+  restarts. Sending `code` starts it anew and keeps the data unless you send that too.
+- **Ask once:** `script {on: "Alex", code: "return ..."}` answers `{value}` or `{error}`. Look before you change something.
+- **End it:** an empty text. What it changed on the client goes back. `scope stop` and the player's `/gm stop` end it too.
+- Your own request's player needs no more than being a member; other players' clients need an admin (`almighty.client`).
+
+## A program that answers players without you
+The program shows and reports, the server decides, and a rule joins the two. The client's word is the player's, not a fact: keep
+prices, balances and scores on the server and let the rule check them there.
+
+    file {action: "write", path: "client/till", text: {players: "all", data: {sold: 0},
+          code: "on('key:B', () => emit({buy: 'bread'}))"}}
+    rule {action: "add", name: "till", on: "client/till", when: {type: "event", "event.buy": "bread"},
+          then: [{command: "execute as {player} run function shop:buy_bread"},
+                 {file: {path: "client/till", set: {data: {last: "{player}"}}}}]}
+
+Events on `client/<name>` (read them with `events`): `running`, `event` (your `emit`, in `event`), `log` (`console.log`, in `text`),
+`ended` (`reason`), each with `player`. In a rule's `set`, a text that is one `{path}` keeps the field's type. Report what
+happened, not every frame: past 20 events a second a client's events are dropped, and the next one says how many.
+
+## A setting a player wants to keep
+Write a program for that player that sets it, and leave it running: it is laid over again at each join, and nothing is written
+to their files. Removing it gives them their own value back. Name it for what it does (`client/alex-dark-sky`).

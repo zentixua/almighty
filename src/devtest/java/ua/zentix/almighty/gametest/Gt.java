@@ -121,6 +121,23 @@ final class Gt {
     static final String BREAK_EVENT_MOD = "neoforge";
     //?}
 
+    /** A dialog's custom button and a click in an open window, as a rule names them. */
+    //? if fabric {
+    /*static final String CUSTOM_CLICK_EVENT = "CustomClickCallback", CONTAINER_CLICK_EVENT = "ContainerClickCallback";
+    *///?} else
+    static final String CUSTOM_CLICK_EVENT = "CustomClickActionEvent", CONTAINER_CLICK_EVENT = "ContainerClickEvent";
+
+    /** A left or shift click on a slot, as the player's client sends it. */
+    static void clickSlot(ServerPlayer p, int slot, net.minecraft.world.inventory.ClickType type) {
+        //? if >=26.1 {
+        /*p.connection.handleContainerClick(new net.minecraft.network.protocol.game.ServerboundContainerClickPacket(p.containerMenu.containerId,
+                p.containerMenu.getStateId(), (short) slot, (byte) 0, type, new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>(), net.minecraft.network.HashedStack.EMPTY));
+        *///?} else {
+        p.connection.handleContainerClick(new net.minecraft.network.protocol.game.ServerboundContainerClickPacket(p.containerMenu.containerId,
+                p.containerMenu.getStateId(), slot, 0, type, net.minecraft.world.item.ItemStack.EMPTY, new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>()));
+        //?}
+    }
+
     /** An entity joining a level, as a rule names it. */
     //? if fabric {
     /*static final String JOIN_EVENT = "ServerEntityEvents.ENTITY_LOAD";

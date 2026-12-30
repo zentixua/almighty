@@ -473,7 +473,7 @@ public final class Api {
      * call's caller, journaled into this call's change), and the owner's {@code gm.sync} blocks on the server thread under
      * {@code sync_ms}. Answers the result when the script ends within {@code wait} seconds, else the job (its {@code
      * calls} and {@code output} so far); {@code job {id}} follows it, {@code cancel} or a scope stop ends it. The full code
-     * is logged at INFO.
+     * is logged at INFO, a file's by its path and version ({@link #scriptFile} read it).
      */
     private static CompletableFuture<JsonElement> script(GmServer gm, Args a) throws RpcException {
         if (!GmConfig.SCRIPTS_ENABLED.get()) throw Rules.scriptsOff();
@@ -513,6 +513,7 @@ public final class Api {
             return CompletableFuture.completedFuture(out);
         }
         if (named) LOG.info("GM: approved script {}", scriptName);
+        else if (a.has("path")) LOG.info("GM: script {} ({})", a.string("path"), a.string("version", "?"));
         else LOG.info("GM: script\n{}", code);
         Map<String, Object> vars = new java.util.HashMap<>();
         vars.put("args", args);
@@ -547,6 +548,48 @@ public final class Api {
             marked.addProperty("sync_ms", belowOwner);
             return marked;
         });
+    }
+
+    /**
+     * A {@code script {path}} call with the file's text as its {@code code}, read as the caller ({@code file} read, its
+     * readers and drops) before any check: the deny list, a question to a person and the run all see this one text, and
+     * {@code path} and {@code version} stay in the call for the audit. The caller names the {@code version} it knows, as
+     * {@code base} of a file write: a text somebody changed since is not its code and does not run. An allowed question runs again with the text asked about.
+     */
+    static JsonObject scriptFile(GmServer gm, ua.zentix.almighty.bridge.Caller caller, JsonObject p) throws RpcException {
+        var again = ua.zentix.almighty.policy.Confirmations.running();
+        if (p.has("code") && again != null && again.method.equals("script")) return p;
+        if (p.has("code") || p.has("name")) throw RpcException.badRequest("script: exactly one of code, path or name");
+        JsonObject read = new JsonObject();
+        read.addProperty("action", "read");
+        read.add("path", p.get("path"));
+        if (p.has("for")) read.add("for", p.get("for"));
+        CompletableFuture<JsonElement> answer = gm.dispatch().invoke(caller, "file", read);
+        // The manual (notes/) comes from the server thread: a call made on that thread would wait for itself.
+        if (!answer.isDone() && gm.server().isSameThread()) throw RpcException.badRequest("path: " + p.get("path") + " cannot be read from here; keep the script outside notes/");
+        JsonObject file;
+        try {
+            file = answer.join().getAsJsonObject();
+        } catch (java.util.concurrent.CompletionException e) {
+            if (e.getCause() instanceof RpcException r) throw r;
+            throw e;
+        }
+        if (!file.has("text") || !file.has("version")) throw RpcException.badRequest("path: " + p.get("path") + " has no text to run");
+        String known = p.get("version") instanceof com.google.gson.JsonPrimitive v ? v.getAsString() : "";
+        String now = file.get("version").getAsString();
+        if (known.isEmpty()) throw RpcException.badRequest("version: which text of the file to run, as file write or file read answered it");
+        // The whole version, never a prefix as base takes: it pins the code that runs.
+        if (!now.equals(known)) {
+            throw RpcException.conflict(p.get("path") + " is not version " + known + " (a version is given whole): not run; it is " + now + " now. Read it before you run it")
+                    .detail("version", now);
+        }
+        JsonObject out = new JsonObject();
+        // First, so the audit's clipped text always names them.
+        out.add("path", p.get("path"));
+        out.add("version", file.get("version"));
+        out.add("code", file.get("text"));
+        for (var e : p.entrySet()) if (!out.has(e.getKey())) out.add(e.getKey(), e.getValue());
+        return out;
     }
 
     private static boolean ownerNow(GmServer gm, ua.zentix.almighty.bridge.Caller caller) {

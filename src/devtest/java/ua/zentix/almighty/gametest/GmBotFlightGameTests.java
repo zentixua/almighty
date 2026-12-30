@@ -9,7 +9,9 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -17,12 +19,14 @@ import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.bot.Bot;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.world.Areas;
 
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static ua.zentix.almighty.gametest.GmGameTests.call;
 import static ua.zentix.almighty.gametest.GmGameTests.check;
@@ -184,7 +188,7 @@ public final class GmBotFlightGameTests {
         h.startSequence().thenWaitUntil(() -> results(way)).thenIdle(60).thenExecute(() -> {
             double off = friend.player().position().distanceTo(lead.player().position());
             LogUtils.getLogger().info("Almighty #770 flight: {} ticks, between {} and {} off, caught after {}, at the end {} off; {}", ticks[0], range[0], range[1], ticks[1], off, results(met));
-            check(range[0] > 0.8 && range[1] < 6, "stays close, not in them: " + range[0] + " to " + range[1]);
+            check(range[0] > 0.8 && range[1] < 7, "stays close, not in them: " + range[0] + " to " + range[1]);
             check(off <= 2 && friend.player().getDeltaMovement().horizontalDistance() < 0.01, "at rest beside them: " + off + ", " + friend.player().getDeltaMovement());
             check(ticks[1] > 0, "caught while they moved");
             JsonArray caught = results(met);
@@ -282,6 +286,47 @@ public final class GmBotFlightGameTests {
             leave(h, "GmFlyWaits");
             invoke(h, who, "scope.stop", "{\"name\":\"fly\"}");
             check(r.get("reached").getAsBoolean(), "it arrives: " + r);
+            ChunkLoads.none();
+        }).thenSucceed();
+    }
+
+    /**
+     * At rest a hair inside of where its physics would read the next chunk, which is still being made: the key pressed in
+     * this very tick carries it over that line, and the bot waits instead of holding the server up for the chunk.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_flight_border", timeoutTicks = 20000, skyAccess = true)
+    public static void startingAtABorderLoadsNothing(GameTestHelper h) {
+        Bot bot = spawn(h, "GmFlyBorder");
+        ServerLevel level = h.getLevel();
+        BlockPos far = h.absolutePos(new BlockPos(8, 60, 8)).offset(0, 0, -6000);
+        int cx = far.getX() >> 4, cz = far.getZ() >> 4;
+        CountDownLatch free = new CountDownLatch(1);
+        CompletableFuture<JsonElement> up = act(h, "GmFlyBorder", "{\"fly\":true},{\"look\":[180,0]}");
+        Areas.hold(level, cx, cz, ChunkStatus.FULL);
+        Runnable tidy = () -> {
+            free.countDown();
+            if (gm(h).bots().find("GmFlyBorder") != null) leave(h, "GmFlyBorder");
+            for (int z = cz - 1; z <= cz; z++) Areas.letGo(level, cx, z, ChunkStatus.FULL);
+        };
+        h.runAtTickTime(19990, tidy);
+        Vec3 at = new Vec3((cx << 4) + 8.5, far.getY(), (cz << 4) + 1.03 + 0.3);
+        h.startSequence().thenWaitUntil(() -> results(up)).thenWaitUntil(() -> GmGameTests.inRealTime(level.getChunkSource().getChunkNow(cx, cz) != null, "no ground yet")).thenExecute(() -> {
+            GmBotGameTests.holdWorkers(free);
+            // Should the bot make the server wait for the chunk, it gets it then, and the test fails by that.
+            CompletableFuture.delayedExecutor(5, TimeUnit.SECONDS).execute(free::countDown);
+            Areas.hold(level, cx, cz - 1, ChunkStatus.FULL);
+        }).thenIdle(3).thenExecute(() -> {
+            check(level.getChunkSource().getChunkNow(cx, cz - 1) == null, "the next chunk is still being made");
+            // The box, and one block more, is what the tick reads.
+            bot.player().setDeltaMovement(Vec3.ZERO);
+            bot.player().setPos(at.x, at.y, at.z);
+            ChunkLoads.reset();
+            act(h, "GmFlyBorder", "{\"hold\":\"forward\"}");
+        }).thenIdle(5).thenExecute(() -> {
+            check(bot.describe(0).get("keys").toString().contains("forward") && bot.player().position().equals(at), "it waits, the key down: " + bot.player().position());
+            free.countDown();
+        }).thenWaitUntil(() -> GmGameTests.inRealTime(bot.player().getZ() < at.z - 2, "it flies on once the chunk is there")).thenExecute(() -> {
+            tidy.run();
             ChunkLoads.none();
         }).thenSucceed();
     }

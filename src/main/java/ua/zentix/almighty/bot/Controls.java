@@ -493,9 +493,13 @@ final class Controls {
         }
     }
 
-    /** All chunks around the bot's (vehicle's) box are ready, with a one-block margin and per-tick velocity ({@code getChunkNow}). */
+    /**
+     * All chunks around the bot's (vehicle's) box and the way it goes at its present speed are ready ({@code getChunkNow}),
+     * with a margin of two blocks: vanilla looks for collisions one block further than a body moves, and the tick itself
+     * may speed it up by a key's push or another's.
+     */
     static boolean ready(Entity p) {
-        AABB box = p.getBoundingBox().expandTowards(p.getDeltaMovement()).inflate(1.0);
+        AABB box = p.getBoundingBox().expandTowards(p.getDeltaMovement()).inflate(2.0);
         ServerChunkCache chunks = ((ServerLevel) p.level()).getChunkSource();
         for (int cx = Mth.floor(box.minX) >> 4; cx <= Mth.floor(box.maxX) >> 4; cx++) {
             for (int cz = Mth.floor(box.minZ) >> 4; cz <= Mth.floor(box.maxZ) >> 4; cz++) {

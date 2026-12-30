@@ -78,7 +78,8 @@ again (a new click for `attack`/`use`).
   To someone (#770) the goal is the place `within` short of them on the bot's side, named anew each tick, and their
   speed is taken off the bot's own when the glide is worked out: without that a follower trails by eleven times what
   they move in a tick (2.4 blocks behind a walker, 12 behind a sprinting flier). When they stop, it presses back
-  towards the place and brakes. Their speed is smoothed over some ticks, since a client's movement packets do not come
+  towards the place and brakes. It sprints from ten presses off, after someone about as fast as flight without sprint
+  from three: nearer, one sprinting press would carry it into them. Their speed is smoothed over some ticks, since a client's movement packets do not come
   evenly. `GmBotFlightGameTests` measures the legs and logs them
   (`Almighty #689 flight`).
 - `pick` (`Pick`, #690) sends the client's packets: 1.21.1 works the item out on the client (carried item or
@@ -168,7 +169,8 @@ again (a new click for `attack`/`use`).
   `resyncPlayerWithVehicle`: `positionRider`, keep own view), and revert rider physics (`doTick`) as the handler
   tick does (`absMoveTo` to tick start). Otherwise the aircraft leaves entity-ticking chunks, the bot stays behind
   (and falls while still riding), its chunks stay with it, and the aircraft freezes in midair.
-- Chunks: until chunks around the bot's bounding box plus its per-tick velocity are ready (`getChunkNow`), do not
+- Chunks: until chunks around the bot's bounding box plus its per-tick velocity, and two blocks more (vanilla's collisions
+  look one further, and a key pressed in the tick adds to the speed), are ready (`getChunkNow`), do not
   tick the bot, as with a client loading the world (player physics reads blocks and fluids underfoot; unready
   chunks would load synchronously in the tick). NeoForge teleports load destination chunks synchronously (patch
   in `Entity.setPosRaw`, also used by `/tp`). Login with `pos` or another dimension first holds the location with

@@ -28,9 +28,10 @@ public final class MixinPlugin implements IMixinConfigPlugin {
     /** Runs before the first class of the game is loaded: the only moment to put the client's guard in ({@code client/door}). */
     @Override
     public void onLoad(String mixinPackage) {
-        //? if neoforge {
+        // 26.1 and 26.3 stay shut until their client tests are green on the commit that opens them (scripts/check_dev_runs.sh).
+        //? if neoforge && (<26.1 || >=26.4)
         ua.zentix.almighty.neoforge.NeoForgeGuard.install();
-        //?} else
+        //? if fabric && >=26.4
         /*ua.zentix.almighty.fabric.FabricGuard.install();*/
     }
 

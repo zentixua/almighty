@@ -216,7 +216,7 @@ final class Rule {
         boolean ok = false;
         if (rests == null && e == null) {
             ok = run(event, args, line, tick, Part.REST, start);
-            if (ok && heldFor != null) unhold();
+            if (ok && heldFor != null && rules.has(id)) unhold();
         } else {
             delivery = deliveredTo = nobody = null;
             failure = rests != null ? rests : (e instanceof CompletionException && e.getCause() != null ? e.getCause() : e).getMessage();

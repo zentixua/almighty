@@ -117,12 +117,13 @@ class DispatchTest {
     @Test
     void aCallThatWaitsStartsOver() throws Exception {
         CompletableFuture<Void> known = new CompletableFuture<>();
+        AtomicInteger counted = new AtomicInteger();
         java.util.concurrent.atomic.AtomicBoolean allowed = new java.util.concurrent.atomic.AtomicBoolean(true);
         Dispatch d = new Dispatch(Map.of(
                 "waits", a -> known.isDone() ? CompletableFuture.completedFuture(new JsonPrimitive(runs.incrementAndGet()))
                         : CompletableFuture.failedFuture(new Waits(known, Runnable::run)),
                 "never", a -> CompletableFuture.failedFuture(new Waits(known, Runnable::run))),
-                List.of((caller, method, params) -> {
+                List.of(Dispatch.Check.once((caller, method, params) -> counted.incrementAndGet()), (caller, method, params) -> {
                     if (!allowed.get() && !params.has("free")) throw new RpcException(423, "paused", "no");
                 }), (m, p) -> false);
         var free = json("{\"free\":1}");
@@ -136,6 +137,7 @@ class DispatchTest {
         assertEquals(423, status(paused), "checked again");
         assertEquals(503, status(never));
         assertEquals(1, runs.get());
+        assertEquals(4, counted.get(), "each call counts once");
         CompletableFuture<Void> nobody = new CompletableFuture<>();
         var unknown = new Dispatch(Map.of("waits", a -> CompletableFuture.failedFuture(new Waits(nobody, Runnable::run)))).invoke(gm, "waits", null);
         nobody.completeExceptionally(RpcException.notFound("nobody"));

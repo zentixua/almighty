@@ -37,15 +37,15 @@ The levers that act on the server as a whole.
   for none (three tries of 5 s). Whoever begins the work asks for such names before it decides anything, on an IO
   thread through the same cache, and then starts over: a `command` or `function` call in `Dispatch` (`bridge/Waits`),
   its checks, rights and approval read again, so a pause, a stop or a right taken away meanwhile reaches it; a rule's
-  fire (`Rule.goOn`), which stops the act at once and does and says everything else then, if the rule still may.
-  Vanilla finds the names in its cache, an offline-mode server's own profiles too. Nothing changes when the names are
-  known. A name nobody has is not cached, so vanilla would ask again: the call is a 404 and nothing of it ran (503
-  past 30 s), a rule's command is that rule's error. A script's line on the server thread (`gm.command` in a rule's
-  script or `gm.sync`) is in the middle of its work: it answers with a job of kind `command` that runs it once its
-  names are known, unless the rule or the script may no longer act. Our own lookups on the server thread
-  (`Mc.cachedProfile`, `GmServer.knownPlayer`) read the cache's map and never ask. Not covered: a pack's function
-  (level 2 by default, too low for these commands), a bot's or a player's own typed command, which vanilla runs
-  (`GmProfileNamesGameTests`).
+  fire (`Rule.goOn`), which cancels and runs a loader event's scripts at once, within the event, and does and says
+  everything else then, if the rule still may; a claim that fails then passes the line to the next claimer. Vanilla
+  finds the names in its cache, an offline-mode server's own profiles too. Nothing changes when the names are known. A
+  name nobody has is not cached, so vanilla would ask again: the call is a 404 and nothing of it ran (503 past 30 s),
+  a rule's command is that rule's error. A script's line on the server thread (`gm.command` in a rule's script or
+  `gm.sync`) is in the middle of its work: it answers with a job of kind `command` that runs it once its names are
+  known, unless the rule or the script may no longer act. Our own lookups on the server thread (`Mc.cachedProfile`,
+  `GmServer.knownPlayer`) read the cache's map and never ask. Not covered: a pack's function (level 2 by default, too
+  low for these commands), a bot's or a player's own typed command, which vanilla runs (`GmProfileNamesGameTests`).
 
 - Restart wrapper (E6.1, ADR-8, `work/Restart`): an agent's `command` call whose only line is `stop` is decided as any
   command (kind `server.restart`, in no template: the owner's, liftable by an owner's profile copy; never given by a

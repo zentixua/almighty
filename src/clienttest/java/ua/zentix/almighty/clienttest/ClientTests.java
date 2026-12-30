@@ -210,6 +210,27 @@ public final class ClientTests {
             if (SPOKEN.size() == 3) passed++;
             else fail("window", "of the player's own command block, sign and chat line were sent: " + SPOKEN);
         });
+        // A window of blocks that stand by themselves stays; one that shows nothing gives the player the game back without a key.
+        STEPS.add(() -> ClientMc.setScreen(mc, null));
+        STEPS.add(() -> keep("page", "page.style('.a { position: absolute; left: 50%; top: 50%; width: 200px; height: 100px; background: #f00 }'); render(html`<div><div class=\"a\" /></div>`, document.body); page.window();"));
+        for (int i = 0; i < 2; i++) STEPS.add(() -> once("pause", ""));
+        STEPS.add(() -> {
+            if (ClientMc.screen(mc) == null) fail("page", "its window was closed though it shows a block");
+            else passed++;
+        });
+        STEPS.add(() -> stop("page"));
+        STEPS.add(() -> keep("page", "render(html`<div><b></b></div>`, document.body); page.window();"));
+        STEPS.add(() -> {
+            if (ClientMc.screen(mc) != null) fail("page", "its window shows nothing and holds the player: " + ClientMc.screen(mc));
+            key(mc, InputConstants.KEY_T);
+        });
+        STEPS.add(() -> once("pause", ""));
+        STEPS.add(() -> {
+            if (ClientMc.screen(mc) instanceof ChatScreen) passed++;
+            else fail("page", "after it the player's key does not open the chat: " + ClientMc.screen(mc));
+            ClientMc.setScreen(mc, null);
+        });
+        STEPS.add(() -> stop("page"));
         // What was left for later has had its time.
         STEPS.add(() -> once("later", ""));
     }

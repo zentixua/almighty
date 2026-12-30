@@ -31,7 +31,8 @@ All of it is there as globals; there is nothing to import.
   thousands end the program.
 - **Pictures** come from resource packs (`minecraft:textures/item/apple.png`, a pack of yours) or `data:` addresses. There is no
   network. Give every `<img>` a width and a height: without them it has none.
-- **Size:** the page covers the screen and is at least 640 by 480 pixels, more on most.
+- **Size:** the page covers the screen and is at least 640 by 480 pixels, more on most; `body` is as high as it.
+- **Is it seen?** Read the answer: `not_shown` says which player sees nothing of the page and why. A window that shows nothing for 2 s is closed, so that the player is not stuck.
 - **Cost:** `opacity` and CSS filters draw the whole screen once more: use a paler colour (at most 6 such elements deep and 64 in
   all). Nest flex boxes at most about ten deep. A page that holds the game over a second ends, with the reason in `ended`.
 - **Limits,** past which the program ends and says which: 5000 elements, 100 deep; 8 million letters of attributes and texts

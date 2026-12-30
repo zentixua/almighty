@@ -31,7 +31,9 @@ import java.util.List;
  * S→C program.put {name, rev, code, data}        S→C program.data {name, patch}      S→C program.stop {name}
  * S→C program.run {id, code}                     (once; answered by program.result)
  * C→S program.event {name, event}                (what it emits; a console.log line is the event {log: "..."})
- * C→S program.state {name, rev, state: "running" | "ended", reason?}
+ * C→S program.state {name, rev, state: "running" | "ended", reason?, page?: {place: "window" | "hud" | "world" | "hidden" |
+ *                    "closed", size, visible, body: [w, h]}}
+ *                    ("running" again: something new about its page; "closed": its window showed nothing)
  * C→S program.result {id, value | error, log?: [lines]}
  * </pre>
  * A message longer than one payload travels in pieces ({@link #pieces}, {@link Pieces}); every other one as it is.

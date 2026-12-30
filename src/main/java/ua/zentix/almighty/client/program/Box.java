@@ -10,6 +10,7 @@ import io.roastedroot.quickjs4j.core.Builtins;
 import io.roastedroot.quickjs4j.core.Engine;
 import io.roastedroot.quickjs4j.core.HostFunction;
 import io.roastedroot.quickjs4j.core.JsonCodec;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import run.endive.runtime.ByteArrayMemory;
@@ -196,6 +197,18 @@ public final class Box {
     /** Its first lines have run: it waits for events, or ended without an error ({@link #result}). */
     boolean running() {
         return running && ended == null;
+    }
+
+    /** {@link BoxPart#settled} of all its parts. */
+    boolean settled() {
+        for (BoxPart p : parts.values()) if (!p.settled()) return false;
+        return true;
+    }
+
+    /** {@link BoxPart#news}, of the first part that has any. */
+    @Nullable JsonObject news() {
+        for (BoxPart p : parts.values()) if (p.news() instanceof JsonObject n) return n;
+        return null;
     }
 
     /** What the program returned; null until then ({@code JsonNull} for nothing). */

@@ -75,6 +75,8 @@ final class Brief {
         StringBuilder out = new StringBuilder("client/" + string(r, "name", "?")).append(": runs for ").append(array(r, "running").isEmpty() ? "nobody" : names(array(r, "running"), 20));
         JsonArray failed = array(r, "failed"), without = array(r, "without");
         if (failed != null && !failed.isEmpty()) out.append("; not for ").append(failed.size()).append(" (failed says why)");
+        JsonArray unseen = array(r, "not_shown");
+        if (unseen != null && !unseen.isEmpty()) out.append("; NOT SHOWN AS IT SHOULD to ").append(unseen.size()).append(" (not_shown says what)");
         if (without != null && !without.isEmpty()) out.append("; no client part: ").append(names(without, 20));
         if (r.has("held")) out.append("; held: ").append(string(r, "held", "?"));
         return out.append('.').toString();

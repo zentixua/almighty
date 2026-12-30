@@ -253,8 +253,14 @@ public final class Pages {
     *///?} else
     private static void draw(GuiGraphics g, @Nullable Page window) {
         List<Document> back = new ArrayList<>();
-        for (Page p : SHOWN) if (p.place == Place.HUD) back.add(p.document());
-        if (window != null && window.document() != null) back.add(window.document());
+        for (Page p : SHOWN) if (p.place == Place.HUD) {
+            back.add(p.document());
+            p.drawn();
+        }
+        if (window != null && window.document() != null) {
+            back.add(window.document());
+            window.drawn();
+        }
         if (back.isEmpty()) return;
         //? if >=26.1 {
         /*// Recorded here and drawn with the rest of the interface, as one picture (PageGuard holds what a page throws there).
@@ -286,6 +292,7 @@ public final class Pages {
         var kind = com.mojang.blaze3d.systems.RenderSystem.getProjectionType();
         RenderService.INSTANCE.setProjectionMatrix(new Matrix4f(projection));
         *///?}
+        for (Page p : SHOWN) if (p.world != null) p.drawn();
         for (WorldWindow w : List.copyOf(WorldWindow.windows)) PageGuard.run(w.document, () -> w.render(pose, view, projection, partial));
         //? if >=26.1 && <26.3
         /*com.mojang.blaze3d.systems.RenderSystem.setProjectionMatrix(before, kind);*/

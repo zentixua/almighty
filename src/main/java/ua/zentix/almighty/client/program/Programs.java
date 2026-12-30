@@ -90,12 +90,13 @@ public final class Programs {
             if (event.startsWith("key:")) keys.put(event, new Key(code(event.substring(4))));
         }
 
-        void state(String state, String reason) {
+        void state(String state, String reason, JsonObject page) {
             JsonObject o = new JsonObject();
             o.addProperty("name", name);
             o.add("rev", rev);
             o.addProperty("state", state);
             if (reason != null) o.addProperty("reason", reason);
+            if (page != null) o.add("page", page);
             send.accept(UiProtocol.emit(UiProtocol.PROGRAM_STATE, o));
         }
 
@@ -195,7 +196,7 @@ public final class Programs {
     }
 
     private static void ended(Running r, String why) {
-        if (r.id == null) r.state(UiProtocol.STATE_ENDED, why);
+        if (r.id == null) r.state(UiProtocol.STATE_ENDED, why, null);
         else r.answer("error", new JsonPrimitive(why.startsWith("error: ") ? why.substring(7) : why));
     }
 
@@ -359,9 +360,10 @@ public final class Programs {
             else ended(r, r.box.ended());
         } else if (r.box.ended() != null) {
             stop(r.name, r.box.ended());
-        } else if (!r.told && r.box.running()) {
+        } else if (r.box.running() && (r.told || r.box.settled())) {
+            JsonObject page = r.box.news();
+            if (!r.told || page != null) r.state(UiProtocol.STATE_RUNNING, null, page);
             r.told = true;
-            r.state(UiProtocol.STATE_RUNNING, null);
         }
     }
 }

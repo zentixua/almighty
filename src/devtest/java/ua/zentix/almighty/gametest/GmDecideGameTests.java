@@ -1228,4 +1228,73 @@ public final class GmDecideGameTests {
             return r;
         }
     }
+
+    /**
+     * A long function below the owner takes the GM's share of a tick, not the tick ({@code FunctionRun}): the rest of its
+     * lines go on in the next ones, in order, as a job of the call's change, which a cancel ends between two lines.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_long_function", timeoutTicks = 100_000)
+    public static void aLongFunctionGoesOnOverTicks(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex-long", UUID.randomUUID());
+        byEffect(h, gm, "survival-friends", UUID.randomUUID());
+        Runnable end = () -> {
+            if (gm.policies().current() == before) return;
+            restore(h, gm, before);
+            remove(h, alex);
+        };
+        h.runAtTickTime(99_999, end);
+        String t = ticket(h, gm, alex, "dance");
+        BlockPos[] steps = {h.absolutePos(new BlockPos(1, 2, 1)), h.absolutePos(new BlockPos(2, 2, 1)), h.absolutePos(new BlockPos(3, 2, 1))};
+        int all = 3000;
+        JsonArray lines = new JsonArray();
+        for (int i = 0; i < all; i++) lines.add("tp @s " + xyz(steps[i % 3]));
+        JsonObject whole = commands(t), cut = commands(t);
+        whole.remove("commands");
+        cut.remove("commands");
+        whole.add("lines", lines);
+        cut.add("lines", lines);
+        int asked = h.getLevel().getServer().getTickCount();
+        var first = later(gm, whole);
+        java.util.concurrent.CompletableFuture<?>[] second = {null};
+        h.succeedWhen(() -> {
+            GmGameTests.inRealTime(first.isDone(), "running");
+            try {
+                JsonObject out = first.join().getAsJsonObject();
+                if (second[0] == null) {
+                    check(h.getLevel().getServer().getTickCount() > asked + 1, "over ticks");
+                    check(out.get("ok").getAsBoolean() && !out.has("id") && out.getAsJsonArray("results").size() == all, "every line ran, answered as a function: " + out.keySet());
+                    for (int i = 0; i < all; i += 997) {
+                        check(out.getAsJsonArray("results").get(i).getAsJsonObject().get("command").equals(lines.get(i)), "in order: " + i);
+                    }
+                    check(alex.blockPosition().equals(steps[(all - 1) % 3]), "the last line's place");
+                    second[0] = later(gm, cut);
+                }
+            } catch (RuntimeException | Error e) {
+                end.run();
+                throw e;
+            }
+            if (!second[0].isDone()) {
+                for (var job : gm.jobs().active()) if (job.kind().equals("function")) gm.jobs().cancel(job.id());
+            }
+            GmGameTests.inRealTime(second[0].isDone(), "cancelling");
+            JsonObject out = ((JsonElement) second[0].join()).getAsJsonObject();
+            end.run();
+            int ran = out.get("ran_lines").getAsInt();
+            check(out.get("state").getAsString().equals("cancelled") && !out.get("ok").getAsBoolean() && ran > 0 && ran < all
+                    && out.getAsJsonArray("results").size() == ran, "cancelled between two lines, saying what ran: " + ran);
+        });
+    }
+
+    /** A function call as the bridge makes it, from a thread of its own. */
+    private static java.util.concurrent.CompletableFuture<JsonElement> later(GmServer gm, JsonObject p) {
+        return java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try {
+                return gm.dispatch().invoke(GM, "function", p);
+            } catch (RpcException e) {
+                throw new java.util.concurrent.CompletionException(e);
+            }
+        }).thenCompose(f -> f);
+    }
 }

@@ -87,8 +87,9 @@ export function defaults(): Config {
     stub_claude: 0,
     isolation: 'box',
     workspace: { mem_mb: 1024, disk_mb: 2048, domains: [], deny_read: [], read_only: [] },
-    // A stand-in acts with the mind's rights, so the default is no weak model.
-    claude_code: { fallbackModel: ['sonnet'] },
+    // A stand-in acts with the mind's rights, so the default is no weak model. Claude Code passes over the mind's own
+    // model, so two families leave one for a mind on either.
+    claude_code: { fallbackModel: ['sonnet', 'opus'] },
   };
 }
 

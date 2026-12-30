@@ -133,7 +133,9 @@ public final class BuildJob extends Job {
     private final long total;
     private final BuildPlan.Placement<Cell> cursor = new BuildPlan.Placement<>();
     private Areas.Lease lease;
-    private long waited, placed, unchanged, kept, done, conflicts;
+    /** When its wait for chunks began ({@link #ticks}). */
+    private long waitingSince;
+    private long placed, unchanged, kept, done, conflicts;
     /** The journal change this job reverts (0: none). */
     private long revertOf;
     /** Where a revert met what someone changed since. */
@@ -286,6 +288,13 @@ public final class BuildJob extends Job {
         lease.owner(kind() + " #" + id());
     }
 
+    /** Not while it waits for an earlier piece, its chunks or its files. */
+    @Override
+    protected boolean working() {
+        if (after != null && !after.state().finished() || saving != null) return false;
+        return state() == State.RUNNING || lease.isReady();
+    }
+
     @Override
     protected void step(Budget budget) {
         if (after != null) {
@@ -295,13 +304,14 @@ public final class BuildJob extends Job {
                 return;
             }
             after = null;
+            waitingSince = ticks();
         }
         if (state() == State.WAITING) {
             if (!lease.isReady()) {
                 String refusal = lease.refusal();
                 if (refusal != null) {
                     fail(refusal);
-                } else if (++waited > timeoutTicks) {
+                } else if (ticks() - waitingSince > timeoutTicks) {
                     fail("Chunks did not load within " + timeoutTicks + " ticks: " + lease.ready() + " of " + lease.chunks() + " ready");
                 }
                 return;

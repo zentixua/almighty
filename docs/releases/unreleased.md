@@ -16,7 +16,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A boxed mind without the `web` right, or with a `[workspace] domains` list, keeps to that at the model's provider too;
   only web search is not limited by the list ([GM host settings](../reference/gm-host.md)).
 - The GM host tells people at the first refusal that the model provider is overloaded, limited or refuses the account, and
-  Sonnet answers while the game master's own model is overloaded. A new model or effort works at once, and a server
+  Sonnet answers while the game master's own model is overloaded, or Opus where that model is Sonnet.
+  A new model or effort works at once, and a server
   restart no longer restarts the game master's conversations. With a subscription, boxed minds use its one-hour cache
   and know when its limit resets; Claude Code's own model settings reach boxes too
   ([Models](../reference/gm-host.md#models)).
@@ -25,6 +26,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   `[claude_code]` table of `host.toml`, which passes any of Claude Code's own settings on to every mind
   ([`[claude_code]`](../reference/gm-host.md#claude_code)). Your variables for limits (`CLAUDE_CODE_MAX_…`) and for a task
   list now reach boxed minds too, and boxes start for a service whose bubblewrap is installed for its user only.
+- **If you pay with a token from `claude setup-token`, boxed minds change their model.** Until now they ran on Claude
+  Code's default for API keys (Opus), from this release on they run on its default for such a token (Sonnet). To keep
+  Opus, write `model = "opus"` in `[claude_code]` of `host.toml` ([Models](../reference/gm-host.md#models)).
+- What boxed minds spend is counted closer to the real cost, with the newer models' cheaper cache reads and the fee for
+  web searches, in `budget_usd_per_hour` and the reports ([Set a budget](../admin/costs.md#set-a-budget)).
 - A large box of blocks, a resource pack's items or a long file reaches a game master as the mod sent it. Claude Code used
   to save results over 50,000 characters to a file and show only their start, which a game master without file tools could
   not open. A datapack too long for one answer comes as the list of its files, and the game master reads them one by one.
@@ -57,6 +63,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   there once ([what to move](../install/updating.md#before-you-update)), or they are not read; an export made by an
   earlier version is refused, so export again. Erasing what it remembers about a player now covers every map
   ([Privacy](../admin/privacy.md#deleting-data)).
+- **Large builds are several times faster**, as are undos and other work on the world: they use the time the server
+  would sleep between ticks, and take no more of a tick than before. A script starts and ends at once also while a
+  large build runs. On Minecraft 26.x an empty server that has paused itself answers the game master, wakes while the
+  game master works and pauses again afterwards ([Performance](../admin/performance.md#the-servers-tick)).
 - **A script can be a file.** The game master writes a script once and runs it by its path (`script {path, version,
   args}`) with other values each time, instead of sending the whole text again. A file somebody changed since that version
   does not run. The audit names the file and its version.

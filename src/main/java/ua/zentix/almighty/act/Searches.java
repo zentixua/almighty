@@ -301,6 +301,11 @@ public final class Searches {
         }
 
         @Override
+        protected boolean working() {
+            return false;
+        }
+
+        @Override
         protected void step(Budget budget) {}
 
         @Override

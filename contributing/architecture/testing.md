@@ -64,7 +64,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   levers under `file` paths, annotations); `CatalogTest`: secret keys), script deadline (`ScriptsTest`: closure and object after execution, interrupting a run,
   a run that waits, a pause of the JVM, nested execution), a rule's time (`TimeBudgetTest`: work, waits and pauses), script threads (`ScriptThreadsTest`: game objects only in `gm.sync`, a stop reaches a spinning
   script, a stuck thread is abandoned and keeps its slot), what scripts read of classes that name missing ones
-  (`ScriptMetaClassesTest`), writes to the running world's region files (`LiveRegionsTest`), bot movement packets (`MovePacketsTest`).
+  (`ScriptMetaClassesTest`), writes to the running world's region files (`LiveRegionsTest`).
 - Eye view GameTest: `GmViewGameTests` (a map on a frame drawn as its picture, invisible frames too, oriented as
   vanilla draws it and turned by the frame's rotation; a frame with another item keeps its box).
 - Bot and vision GameTest: `GmBotGameTests`: sprinting, mining and building, chest, chat and whisper (14 messages

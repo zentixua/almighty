@@ -14,7 +14,7 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  *
- * Modified for Almighty, 2026-12-22: relocated and changed by scripts/sync_baritone.py from upstream commit
+ * Modified for Almighty, 2026-12-30: relocated and changed by scripts/sync_baritone.py from upstream commit
  * 5bb372eff0cf0da68f7c29f3917ed8d4828e5288.
  */
 
@@ -69,10 +69,6 @@ public class PathExecutor implements IPathExecutor, Helper {
     private Double currentMovementOriginalCostEstimate;
     private Integer costEstimateIndex;
     private boolean failed;
-    private boolean recalcBP = true;
-    private HashSet<BlockPos> toBreak = new HashSet<>();
-    private HashSet<BlockPos> toPlace = new HashSet<>();
-    private HashSet<BlockPos> toWalkInto = new HashSet<>();
 
     private final PathingBehavior behavior;
     private final IPlayerContext ctx;
@@ -132,7 +128,7 @@ public class PathExecutor implements IPathExecutor, Helper {
                 }
             }
         }
-        Pair<Double, BlockPos> status = closestPathPos(path);
+        Pair<Double, BlockPos> status = movement.getValidPositions().contains(whereAmI) ? new Pair<>(0.0, whereAmI) : closestPathPos(path);
         if (possiblyOffPath(status, MAX_DIST_FROM_PATH)) {
             ticksAway++;
             ua.zentix.almighty.engine.api.utils.Helper.quiet("FAR AWAY FROM PATH FOR " + ticksAway + " TICKS. Current distance: " + status.first() + ". Threshold: " + MAX_DIST_FROM_PATH);
@@ -151,44 +147,12 @@ public class PathExecutor implements IPathExecutor, Helper {
         }
         //long start = System.nanoTime() / 1000000L;
         BlockStateInterface bsi = new BlockStateInterface(ctx);
-        for (int i = pathPosition - 10; i < pathPosition + 10; i++) {
-            if (i < 0 || i >= path.movements().size()) {
-                continue;
-            }
+        for (int i = pathPosition; i < Math.min(pathPosition + 3, path.movements().size()); i++) {
             Movement m = (Movement) path.movements().get(i);
-            List<BlockPos> prevBreak = m.toBreak(bsi);
-            List<BlockPos> prevPlace = m.toPlace(bsi);
-            List<BlockPos> prevWalkInto = m.toWalkInto(bsi);
             m.resetBlockCache();
-            if (!prevBreak.equals(m.toBreak(bsi))) {
-                recalcBP = true;
-            }
-            if (!prevPlace.equals(m.toPlace(bsi))) {
-                recalcBP = true;
-            }
-            if (!prevWalkInto.equals(m.toWalkInto(bsi))) {
-                recalcBP = true;
-            }
+            m.toBreak(bsi);
+            m.toPlace(bsi);
         }
-        if (recalcBP) {
-            HashSet<BlockPos> newBreak = new HashSet<>();
-            HashSet<BlockPos> newPlace = new HashSet<>();
-            HashSet<BlockPos> newWalkInto = new HashSet<>();
-            for (int i = pathPosition; i < path.movements().size(); i++) {
-                Movement m = (Movement) path.movements().get(i);
-                newBreak.addAll(m.toBreak(bsi));
-                newPlace.addAll(m.toPlace(bsi));
-                newWalkInto.addAll(m.toWalkInto(bsi));
-            }
-            toBreak = newBreak;
-            toPlace = newPlace;
-            toWalkInto = newWalkInto;
-            recalcBP = false;
-        }
-        /*long end = System.nanoTime() / 1000000L;
-        if (end - start > 0) {
-            ua.zentix.almighty.engine.api.utils.Helper.quiet("Recalculating break and place took " + (end - start) + "ms");
-        }*/
         if (pathPosition < path.movements().size() - 1) {
             IMovement next = path.movements().get(pathPosition + 1);
             if (!behavior.baritone.bsi.worldContainsLoadedChunk(next.getDest().x, next.getDest().z)) {
@@ -790,18 +754,6 @@ public class PathExecutor implements IPathExecutor, Helper {
 
     public boolean finished() {
         return pathPosition >= path.length();
-    }
-
-    public Set<BlockPos> toBreak() {
-        return Collections.unmodifiableSet(toBreak);
-    }
-
-    public Set<BlockPos> toPlace() {
-        return Collections.unmodifiableSet(toPlace);
-    }
-
-    public Set<BlockPos> toWalkInto() {
-        return Collections.unmodifiableSet(toWalkInto);
     }
 
     public boolean isSprinting() {

@@ -352,11 +352,14 @@ public final class GmStreamsGameTests {
             JsonObject first = gm.dispatch().invoke(GM, "events", params("{\"streams\": [\"file/*\"], \"after\": 0, \"limit\": 1}")).join().getAsJsonObject();
             check(!first.has("earlier") && first.get("next").getAsLong() < latest.get("next").getAsLong(), "from the start: " + first);
             // A line to the agent that the page leaves out is named, and does not count as read.
-            line.addProperty("addressed", true);
-            long mine = gm.streams().append("player/wp1-alice", Streams.Source.player("wp1-alice"), line);
-            gm.streams().append("mind/scout", Streams.Source.rule("spy"), byRule);
-            JsonObject short1 = gm.dispatch().invoke(GM, "events", params("{\"streams\": [\"player/wp1-alice\", \"mind/scout\", \"player/*\"], \"limit\": 1}")).join().getAsJsonObject();
-            check(short1.get("earlier_lines_after").getAsLong() < mine && GM.agent().readUpTo() < mine, "the line is named: " + short1);
+            JsonObject addressed = line.deepCopy();
+            addressed.addProperty("addressed", true);
+            String alice = "player/wp1-alice";
+            long mine = gm.streams().append(alice, Streams.Source.player("wp1-alice"), addressed);
+            gm.streams().append(alice, Streams.Source.player("wp1-alice"), line);
+            JsonObject cut = gm.dispatch().invoke(GM, "events", params("{\"streams\": [\"player/*\"], \"limit\": 1}")).join().getAsJsonObject();
+            check(cut.has("earlier_lines_after") && cut.get("earlier_lines_after").getAsLong() < mine, "the line is named: " + cut);
+            check(GM.agent().readUpTo() < mine, "and not read: " + GM.agent().readUpTo() + ", the line " + mine);
         } finally {
             gm.policies().set(before);
             Nodes.refresh(server);

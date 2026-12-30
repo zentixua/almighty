@@ -1256,9 +1256,8 @@ public final class GmServer {
                 long now = System.currentTimeMillis();
                 boolean had = before != null && before.live(now) && before.kinds().contains(ua.zentix.almighty.policy.Grants.LINES);
                 if (!had && after.kinds().contains(ua.zentix.almighty.policy.Grants.LINES)) {
-                    java.util.Map<String, String> scoped = minds.scoped();
                     rules.joined(after.grantorId(), after.grantor(), c -> after.reaches(ua.zentix.almighty.policy.Grants.LINES,
-                            ua.zentix.almighty.policy.Grants.acting(c.mind(), c.scope(), scoped::get)) && after.sameMind(minds::openedAt));
+                            ua.zentix.almighty.policy.Grants.acting(c.mind(), c.scope(), minds::scope)) && after.sameMind(minds::openedAt));
                 }
                 var p = ua.zentix.almighty.policy.Logins.player(server, after.grantorId());
                 if (p == null) return;

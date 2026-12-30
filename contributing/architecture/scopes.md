@@ -32,10 +32,10 @@ paused, stopped or undone as a whole. Package `scope/`.
   `for-<28 hex of the UUID>`), made on first use and serving them. So work done for a player sits in a scope of its
   own, and their `/gm stop` takes exactly it. A stopped `for-` child opens again on the next call for the person once
   its fence lifted; while fenced, the call is refused. At the depth limit the call stays in its scope.
-- **Persistence**: `<world>/almighty/scopes.json` (the tree, states, totals, joined minds and current scopes), written
+- **Persistence**: `<world>/almighty/scopes.json` (the tree, states, totals and current scopes), written
   whole through `AtomicFiles` on its own thread at most once a second (`ScopeFile`), never on the server thread;
-  GameTest keeps it in memory. A restart ends fences (their calls are gone), revives a stopped root and forgets joined
-  artifacts other than minds; rules come back stamped (below).
+  GameTest keeps it in memory. A restart ends fences (their calls are gone), and revives a stopped root; rules and minds
+  come back stamped (below).
 - **Stamping, one source per artifact**: the scope a call acts in is fixed when its journal change begins
   (`GmServer`'s `Dispatch.Around.begin`: `Journal.begin(..., scope)`, `Change.scope`, the index entry's `scope`); whatever runs within the change joins it (`Scopes.here()`: the current change's scope, else
   the caller's). So: a rule's creator carries `scope` (`Declarative.Creator.scope`, saved with the rule), a job

@@ -52,7 +52,7 @@ final class Exits {
             "net/neoforged/bus/.*", "net/neoforged/api/.*",
             "net/neoforged/neoforgespi/(language|locating)/.*",
             "net/neoforged/fml/(ModWorkManager|DeferredWorkQueue|ModLoader|ModList|ModContainer|ModLoadingContext|InterModComms|LogicalSide|event/.*"
-                    + "|loading/(FMLPaths|FMLEnvironment|FMLLoader)|config/.*|common/[^/]+)(\\$.*)?",
+                    + "|i18n/.*|loading/(FMLPaths|FMLEnvironment|FMLLoader)|config/.*|common/[^/]+)(\\$.*)?",
             "com/electronwill/nightconfig/core/(?!conversion/).*",
             "net/fabricmc/(api|loader/api)/.*",
             "org/spongepowered/asm/(mixin/injection/(callback|invoke/arg)|synthetic)/.*", "com/llamalad7/mixinextras/.*",

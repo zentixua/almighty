@@ -58,7 +58,12 @@ public final class ClientTests {
 
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
-        if (done || mc.player == null || mc.player.tickCount < 40) return;
+        if (done || mc.player == null) return;
+        if (mc.player.isDeadOrDying()) {
+            mc.player.respawn(); // killed in an earlier run
+            return;
+        }
+        if (mc.player.tickCount < 40) return;
         try {
             if (!started) begin(mc);
             if (waiting != null) {

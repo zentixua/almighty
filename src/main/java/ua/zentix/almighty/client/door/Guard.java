@@ -225,6 +225,16 @@ public final class Guard {
     public static int packet(Object packet) {
         if (!held()) return -1;
         if (packet != null && SPEECH.matcher(packet.getClass().getName()).matches()) refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
+        return own(packet);
+    }
+
+    /**
+     * Around work that is the game's own whoever asks for it, and takes nothing of the program's: loading the packs anew, as F3+T
+     * does, on many threads and with every mod in it; the sound engine's thread. Refused in the middle, it would leave the
+     * game without its textures or its sound. {@link #sent} ends it.
+     */
+    public static int own(Object ignored) {
+        if (!held()) return -1;
         int[] held = HELD.get();
         int was = held[1];
         held[1] = held[0];

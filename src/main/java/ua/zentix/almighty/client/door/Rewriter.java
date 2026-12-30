@@ -50,6 +50,8 @@ public final class Rewriter implements Opcodes {
             TASK_RUNS = Pattern.compile("run|call|get(As.*)?|accept|apply(As.*)?|test|invoke|compute|exec");
     private static final Pattern INPUT = Pattern.compile("net/minecraft/client/(MouseHandler\\.(onPress|onButton|onScroll|onMove|handleAccumulatedMovement)"
             + "|KeyboardHandler\\.(keyPress|charTyped)|Minecraft\\.resizeDisplay)");
+    /** Whole works of the game that a program may start and that start threads or read files of their own ({@link Guard#own}). */
+    private static final Pattern OWN = Pattern.compile("net/minecraft/client/(Minecraft\\.reloadResourcePacks|sounds/SoundEngine\\.(stopAll|reload))");
     private static final Set<String> WITH_ARGS = Set.of("read", "network", "process", "reflect", "start", "define", "serialize");
 
     private final ClassNode node;
@@ -126,6 +128,7 @@ public final class Rewriter implements Opcodes {
                 changed = true;
             }
             if (task && !constructor && !isStatic && TASK_RUNS.matcher(m.name).matches()) around(m, "enter", "leave", 0);
+            if (!isStatic && OWN.matcher(node.name + "." + m.name).matches()) around(m, "own", "sent", 0);
             if (!isStatic && INPUT.matcher(node.name + "." + m.name).matches()) around(m, "screen", "leave", 0);
         }
         return changed;

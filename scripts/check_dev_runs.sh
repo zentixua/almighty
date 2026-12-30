@@ -45,7 +45,7 @@ mkdir -p "$server" "$client"
 # Both folders are a developer's own too: what is there stays. The check needs the server on this machine alone and
 # without accounts or a whitelist (the development client is in neither), and the client past its first-start screen.
 [ -f "$server/eula.txt" ] || echo 'eula=true' > "$server/eula.txt"
-[ -f "$server/server.properties" ] || printf 'server-ip=127.0.0.1\nonline-mode=false\nwhite-list=false\nlevel-type=minecraft\\:flat\n' > "$server/server.properties"
+[ -f "$server/server.properties" ] || printf 'server-ip=127.0.0.1\nonline-mode=false\nwhite-list=false\nlevel-type=minecraft\\:flat\ndifficulty=peaceful\n' > "$server/server.properties"
 [ -f "$client/options.txt" ] || printf 'onboardAccessibility:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\n' > "$client/options.txt"
 
 start "$logs/server" ./gradlew ":$node:runServer"

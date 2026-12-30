@@ -51,6 +51,7 @@ final class ApiStreams {
 
     private static CompletableFuture<JsonElement> events(GmServer gm, Args a) throws RpcException {
         // Without a cursor the caller asks what happened lately: the newest events, not the log's first ones.
+        // It walks the whole log (160 ms for a full one of 50,000, on this bridge thread) to say what it leaves out.
         boolean latest = !a.has("after");
         long after = a.longValue("after", 0, 0, Long.MAX_VALUE);
         int wait = a.integer("wait", 0, 0, Api.MAX_WAIT);

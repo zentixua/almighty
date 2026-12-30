@@ -60,7 +60,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   standard decoder), build plan, macro parameters, event list, notes (`NotesTest`: real packs, datapack override,
   provenance, the base's pin, promises and host path), the MCP tools (`ToolsTest`: the 15 tools, routing, the
   levers under `file` paths, annotations); `CatalogTest`: secret keys), script deadline (`ScriptsTest`: closure and object after execution, interrupting a run,
-  nested execution), script threads (`ScriptThreadsTest`: game objects only in `gm.sync`, a stop reaches a spinning
+  a run that waits, a pause of the JVM, nested execution), a rule's time (`TimeBudgetTest`: work, waits and pauses), script threads (`ScriptThreadsTest`: game objects only in `gm.sync`, a stop reaches a spinning
   script, a stuck thread is abandoned and keeps its slot), what scripts read of classes that name missing ones
   (`ScriptMetaClassesTest`), writes to the running world's region files (`LiveRegionsTest`), bot movement packets (`MovePacketsTest`).
 - Eye view GameTest: `GmViewGameTests` (a map on a frame drawn as its picture, invisible frames too, oriented as
@@ -122,7 +122,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   An undo's places hear no neighbour until all are written (#817, #859): `aSecondRollbackAfterAnUndoLeavesNothingOut` with the real mod,
   `aTorchInALaterPieceWaitsForItsTurn`, `GmJournalGameTests.whatAChangeClearedAndPlacedAgainComesBackWhole`, `GmJournalGameTests.aPlaceTheUndoLeavesHearsWhatChangedBesideIt`,
   `GmJournalGameTests.whatAnUndoPutBackWaitsForWhatHoldsIt`, `aVineWaitsForItsWallInALaterPiece`. Loot nobody has rolled:
-  `GmTemplateGameTests.anUnopenedChestKeepsItsLootUnrolled`.
+  `GmTemplateGameTests.anUnopenedChestKeepsItsLootUnrolled`; a template's blocks: `GmTemplateGameTests.aTemplatesRailWaitsForItsSlope`,
+  `GmTemplateGameTests.aSaveFindsATemplateSettled`.
 - Sable ship GameTest: `GmSableGameTests`: assemble with `sable assemble area`, a lease on its plot places no
   tickets, building there refuses immediately, releasing the lease leaves the live ship's chunk level unchanged;
   remove the ship with a lease active, then lease nearby again without a generation crash. Autopilot ship:

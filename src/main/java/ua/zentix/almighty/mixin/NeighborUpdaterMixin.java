@@ -14,8 +14,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import ua.zentix.almighty.building.BuildJob;
 
 /**
- * #817, #859: a running undo's own places hear nothing of the changes beside them until all are written ({@link BuildJob#holdsBack}). Every
- * shape update and every neighbour change of a level reaches its block through these two methods, whoever sent it (the
+ * #817, #859: the places of a running undo, or of a template being laid, hear nothing of the changes beside them
+ * until all are written ({@link BuildJob#holdsBack}). Every shape update and every neighbour change of a level reaches its block through these two methods, whoever sent it (the
  * undo's own write, a removed rail, a block outside that broke), so one place covers a torch that would pop off, a rail,
  * sand and water alike. A mixin because no loader has an event where one block hears: NeoForge's
  * {@code NeighborNotifyEvent} is for the sender, all its neighbours at once, and not for shape updates; Fabric has none.

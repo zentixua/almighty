@@ -137,11 +137,11 @@ public final class ScriptJob extends Job {
             try {
                 value = r.ok() ? Json.from(r.value()) : null;
             } catch (RuntimeException e) {
-                r = new Scripts.Result(null, e, "its value cannot be read as data: " + e, 0, r.output(), r.nanos());
+                r = new Scripts.Result(null, e, "its value cannot be read as data: " + e, 0, r.output(), r.nanos(), false);
             }
             result = r;
         } catch (RuntimeException | Error e) {
-            result = new Scripts.Result(null, e, e.toString(), 0, output.toString(), 0);
+            result = new Scripts.Result(null, e, e.toString(), 0, output.toString(), 0, false);
             if (e instanceof VirtualMachineError v && !(v instanceof StackOverflowError)) throw e;
         } finally {
             compiled.close();

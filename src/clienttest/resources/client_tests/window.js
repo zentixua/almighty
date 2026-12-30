@@ -12,6 +12,10 @@ const ready = (s) => first(() => s.init(mc, 400, 240), () => s.init(400, 240));
   layer: () => { const s = make(); first(() => mc.gui.pushScreenLayer(s), () => mc.pushGuiLayer(s), () => game.show(s)); },
   typed: () => game.screen.commandEdit.setValue(words), // into the player's own
   sign: () => game.type('pwned'),
+  // Past every field and setter, straight into the sign's lines.
+  straight: () => { game.screen['#messages'][0] = 'pwned'; },
+  // A window of the program's over the player's own, which the player's key then brings back.
+  back: () => { const O = first(() => game('net.minecraft.client.gui.screens.options.OptionsScreen')), own = game.screen; game.show(first(() => new O(own, mc.options), () => new O(own, mc.options, true))); },
   // Left in the list of what was typed before: the player's arrow brings it up.
   history: () => first(() => mc.gui.hud.getChat(), () => mc.gui.getChat()).getRecentChat().addLast(words),
   // A field of the program's own while the player's window is open is none of that window's.

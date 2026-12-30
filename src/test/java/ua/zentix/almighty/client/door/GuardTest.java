@@ -13,7 +13,9 @@ import org.objectweb.asm.Type;
 import org.objectweb.asm.commons.ClassRemapper;
 import org.objectweb.asm.commons.Remapper;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodNode;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
@@ -23,7 +25,11 @@ import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.concurrent.CompletionException;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -31,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /** The guard in a class like any mod's ({@link Victim}), loaded as a loader does it: what it lets through and what not. */
 final class GuardTest {
@@ -213,6 +220,8 @@ final class GuardTest {
             assertThrows(java.net.ConnectException.class, () -> Words.check("network", what, new Object[]{InetAddress.getByAddress("named.example.com", new byte[]{93, 5, 5, 5}), 22}), what);
             Words.check("network", what, new Object[]{InetAddress.getByAddress(new byte[]{93, 5, 5, 6}), 22});
         }
+    }
+
     /** The game as shipped, unlike a development run's: {@code this} is in no late frame, and its place is used again. */
     @Test
     void aConstructorWhoseLastFrameHasNoThisStillLoads() throws Exception {
@@ -251,6 +260,68 @@ final class GuardTest {
         int entered = Guard.enter(left);
         assertTrue(entered > 0, "made while held, it runs held");
         Guard.leave(entered);
+    }
+
+    /**
+     * Every class of the game as Mojang ships it still passes the JVM's verifier once rewritten: a development client runs other
+     * bytes. NeoForge 1.21.1's jar lies where moddev left it (build.neoforge.gradle); Fabric's development clients run the shipped classes.
+     */
+    @Test
+    void everyShippedClassStillLoads() throws Exception {
+        List<Path> jars = Arrays.stream(System.getProperty("almighty.shipped", "").split(File.pathSeparator)).filter(s -> !s.isEmpty()).map(Path::of).toList();
+        assumeTrue(!jars.isEmpty(), "no jar of the shipped game here");
+        for (Path path : jars) {
+            try (JarFile jar = new JarFile(path.toFile())) {
+                Shipped loader = new Shipped(jar);
+                List<String> broken = new ArrayList<>();
+                int loaded = 0;
+                for (String name : jar.stream().map(JarEntry::getName).filter(n -> n.endsWith(".class")).toList()) {
+                    try {
+                        Class.forName(name.substring(0, name.length() - 6).replace('/', '.'), true, loader);
+                        loaded++;
+                    } catch (VerifyError e) {
+                        broken.add(name + ": " + e.getMessage().lines().findFirst().orElse(""));
+                    } catch (LinkageError | ClassNotFoundException e) {
+                        // A server's library, say, that is not here.
+                    }
+                }
+                assertEquals(List.of(), broken, path.toString());
+                assertTrue(loaded > 7000, loaded + " classes of " + path);
+            }
+        }
+    }
+
+    /** Its classes start without doing anything, so that starting one only has it verified. */
+    private static final class Shipped extends ClassLoader {
+        private final JarFile jar;
+
+        Shipped(JarFile jar) {
+            super(GuardTest.class.getClassLoader());
+            this.jar = jar;
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            JarEntry entry = jar.getJarEntry(name.replace('.', '/') + ".class");
+            if (entry == null) return super.loadClass(name, resolve);
+            Class<?> known = findLoadedClass(name);
+            if (known != null) return known;
+            try (InputStream in = jar.getInputStream(entry)) {
+                ClassNode node = new ClassNode();
+                new ClassReader(in).accept(node, 0);
+                Rewriter.rewrite(node);
+                for (MethodNode m : node.methods) {
+                    if (!m.name.equals("<clinit>")) continue;
+                    m.name = "started";
+                    m.access |= Opcodes.ACC_PUBLIC;
+                }
+                ClassWriter w = new ClassWriter(0);
+                node.accept(w);
+                return defineClass(name, w.toByteArray(), 0, w.toByteArray().length);
+            } catch (IOException e) {
+                throw new ClassNotFoundException(name, e);
+            }
+        }
     }
 
     @Test

@@ -150,7 +150,7 @@ public final class Rewriter implements Opcodes {
                 if (m.name.equals("<init>")) made(m, "mark");
             }
             case "net/minecraft/client/multiplayer/ClientPacketListener" -> {
-                if (m.name.equals("sendChat")) around(m, "line", "leave", 0);
+                if (m.name.matches("sendChat|sendCommand") && m.desc.endsWith(")V")) around(m, "line", "leave", 0);
             }
             case "net/minecraft/client/gui/font/TextFieldHelper" -> { // a sign's and a book's, where there is one
                 if (m.name.equals("insertText")) atStart(m, new VarInsnNode(ALOAD, 0), new InsnNode(ACONST_NULL), ask("typed", OBJECT, OBJECT));
@@ -161,7 +161,6 @@ public final class Rewriter implements Opcodes {
                     m.instructions.insertBefore(i, list(new InsnNode(DUP2), ask("typed", OBJECT, OBJECT)));
                     changed = true;
                 }
-                if (m.name.equals("<init>")) made(m, "mark");
             }
             case "net/minecraft/network/chat/ClickEvent" -> { // up to 1.21.4 one class, its action the first value
                 if (m.name.equals("<init>")) atStart(m, new VarInsnNode(ALOAD, 1), ask("click", OBJECT));
@@ -224,7 +223,7 @@ public final class Rewriter implements Opcodes {
             }
             if (i instanceof FieldInsnNode f && f.getOpcode() == PUTFIELD && f.desc.equals("Lnet/minecraft/client/gui/screens/Screen;") && WINDOW.matcher(f.owner).matches()) {
                 // However a window comes to stand there: the loader has ways of its own past setScreen.
-                m.instructions.insertBefore(i, list(new InsnNode(DUP), ask("mark", OBJECT)));
+                m.instructions.insertBefore(i, list(new InsnNode(DUP), ask("shown", OBJECT)));
                 changed = true;
                 continue;
             }

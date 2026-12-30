@@ -7,10 +7,12 @@ import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import java.io.File;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
 import java.nio.file.FileSystems;
@@ -22,6 +24,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -43,6 +46,8 @@ public final class Guard {
     private static final AtomicInteger ACTIVE = new AtomicInteger();
     /** Tasks and windows a program made, which run held. */
     private static final Set<Ref> MARKED = ConcurrentHashMap.newKeySet();
+    /** Text fields that hold a program's words. */
+    private static final Set<Ref> FIELDS = ConcurrentHashMap.newKeySet();
     private static final ReferenceQueue<Object> GONE = new ReferenceQueue<>();
 
     /** Folders a held thread may read: the game's own files. */
@@ -51,6 +56,10 @@ public final class Guard {
     static volatile Predicate<Member> open = m -> false;
     /** The window on the screen, for {@link #screen}. */
     static volatile Supplier<Object> window = () -> null;
+    /** Does a window hold a thing like this, for {@link #programs}? */
+    static volatile BiPredicate<Object, Predicate<Object>> holds = (shown, like) -> false;
+    /** Tells the player that a program's words were not sent. */
+    static volatile Runnable unsent = () -> { };
     private static volatile long refusals;
     private static volatile String lastRefusal = "";
 
@@ -168,18 +177,28 @@ public final class Guard {
         if (o != null && held() && !starting()) note(o);
     }
 
+    /** As a window comes to the screen. Brought back by the player's key in a program's one, it stays what it was. */
+    public static void shown(Object shown) {
+        if (!key()) mark(shown);
+    }
+
     private static void note(Object o) {
-        for (Object gone; (gone = GONE.poll()) != null; ) MARKED.remove(gone);
+        for (Object gone; (gone = GONE.poll()) != null; ) if (!MARKED.remove(gone)) FIELDS.remove(gone);
         MARKED.add(new Ref(o, GONE));
     }
 
     /**
-     * As the text of a field changes: a window a program typed into is the program's too, for the player's next key would send its
-     * words. So is one whose field takes a text a program brought ({@link #brought}) from where it lay: a draft, what was typed before,
-     * a suggested command. A field a program made is on no window of the player's.
+     * As the text of a field changes: does it hold a program's words now? They are what a program typed, and a text a program brought
+     * ({@link #brought}), taken from where it lay: a draft, what was typed before, a suggested command. Emptied, it is the player's again.
      */
     public static void typed(Object field, Object text) {
-        if ((held() || marked(text)) && !marked(field) && window.get() != null) note(window.get());
+        if (held() && !key() || marked(text)) FIELDS.add(new Ref(field, GONE));
+        else if ("".equals(text) && !FIELDS.isEmpty()) FIELDS.remove(new Ref(field, null));
+    }
+
+    /** Is the window a program's, by itself or by a field that holds a program's words? */
+    private static boolean programs(Object shown) {
+        return shown != null && (marked(shown) || !FIELDS.isEmpty() && holds.test(shown, o -> FIELDS.contains(new Ref(o, null))));
     }
 
     /** A text on its way from a program into the game: this very object, wherever the game keeps it. */
@@ -207,9 +226,12 @@ public final class Guard {
 
     /** Around the player's keys and clicks: in a window a program opened they do what the program may. */
     public static int screen(Object ignored) {
-        int entered = MARKED.isEmpty() ? 0 : enter(window.get());
-        if (entered > 0) HELD.get()[2] = HELD.get()[0];
-        return entered;
+        if (MARKED.isEmpty() && FIELDS.isEmpty() || !programs(window.get())) return 0;
+        hold();
+        int[] held = HELD.get();
+        int was = held[2];
+        held[2] = held[0];
+        return 1 + was;
     }
 
     /** What came out of a key or a click ({@link #screen}): a refusal ends it there, anything else goes on as thrown. */
@@ -290,15 +312,43 @@ public final class Guard {
         if (held()) {
             if (!key()) refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
             mark(packet);
-        } else if (!MARKED.isEmpty() && !packet.getClass().getSimpleName().contains("CustomPayload") && marked(window.get())) {
+        } else if (!packet.getClass().getSimpleName().contains("CustomPayload") && programs(window.get())) {
             note(packet); // a program's window that closes by itself; a mod's own messages go on meanwhile
         }
+    }
+
+    private static void tell() {
+        free(() -> {
+            unsent.run();
+            return null;
+        });
+    }
+
+    /** Is one of the packet's texts a program's, wherever it was left: in a list, an array, a field of a window? */
+    private static boolean carries(Object packet) {
+        for (Field f : packet.getClass().getDeclaredFields()) {
+            if (Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive() || !f.trySetAccessible()) continue;
+            try {
+                Object v = f.get(packet);
+                boolean ours = switch (v) {
+                    case String text -> marked(text);
+                    case Object[] texts -> Arrays.stream(texts).anyMatch(Guard::marked);
+                    case Collection<?> texts -> texts.stream().anyMatch(Guard::marked);
+                    case null, default -> false;
+                };
+                if (ours) return true;
+            } catch (IllegalAccessException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return false;
     }
 
     /** Around a line of the chat, before the game signs it: a signed one that is not sent would break the player's next. */
     public static int line(Object ignored) {
         if (!held()) return 0;
         if (!key()) refuse("speech", "in the player's name");
+        tell();
         return DROP;
     }
 
@@ -309,8 +359,9 @@ public final class Guard {
      * sends it goes on, and the window closes as ever.
      */
     public static int packet(Object packet) {
-        if (marked(packet) || held() && key() && speaks(packet)) {
+        if (packet != null && (marked(packet) || speaks(packet) && (held() ? key() : carries(packet)))) {
             GamePart.LOG.info("Not sent, for the words are a program's: {}", packet.getClass().getSimpleName());
+            tell();
             return DROP;
         }
         if (!held()) return -1;

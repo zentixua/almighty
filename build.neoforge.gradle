@@ -221,6 +221,11 @@ dependencies {
 
 test {
     useJUnitPlatform()
+    // The game with the bytes an installed client has, for GuardTest: moddev compiles its own anew and leaves this one in its cache.
+    if (minecraft_version.startsWith('1.21.1')) {
+        def shipped = fileTree("${gradle.gradleUserHomeDir}/caches/neoformruntime/intermediate_results") { include 'rename_*_output.jar' }
+        doFirst { systemProperty 'almighty.shipped', shipped.asPath }
+    }
 }
 
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {

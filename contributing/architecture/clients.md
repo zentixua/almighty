@@ -65,9 +65,12 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   the bytecode): such a number would write past every check in Java.
 - **The player's own**: the account token (hidden in every text and error, `User` gives a held thread nothing), chat and commands in
   the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), joining a server.
-- **A window of a program's** is one it made, brought to the screen by any way, or wrote or typed into (`Guard.mark`, `Guard.typed`). The player's keys and
-  clicks in it are held, but the game goes on: a packet in the player's name is dropped (`Guard.said`, `packet`, `line`), so the window closes as ever, and any
-  other refusal ends the key, not the game (`Guard.refused`). The mark goes with the window object, which may come back with the program's text still in it.
+- **A window of a program's** is one it made, brought to the screen or wrote into (`Guard.mark`, `shown`), and one with a text field that holds a program's words
+  (`Guard.typed`, `Windows`): typed by it, or a text it brought that the game took from a draft or the history. Emptied, the field is the player's again. The player's
+  keys and clicks in such a window are held, but the game goes on: a packet in the player's name is dropped (`Guard.said`, `packet`; a chat line before it is signed: `line`),
+  the player is told above the hotbar, and the window closes as ever. Any other refusal ends the key, not the game (`Guard.refused`). Last, at sending, a packet with a text a
+  program brought is dropped wherever that text lay (`Guard.carries`). A text the game puts together from pieces is a new one and is not known.
+  A click that acts as the player cannot be made (`Guard.click`).
 - **Its place in the loader**: behind Mixin, put there by our Mixin plugin before the game's first class (`NeoForgeGuard`,
   `FabricGuard`). It needs no agent, flag or Unsafe, but it does reach into one private list of each loader. Where that fails, no
   class is seen and the part says it is shut: `Rewriter.stands`. Half a second at start; NeoForge 26.x logs that
@@ -78,7 +81,8 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   typed text, the window's size), `Exits` (from 26.3 on links and folders open by SDL, not by a process). Compare them at each new version.
 - **What it is not**: a wall proven complete. It is a list of exits inside one JVM, attacked by hand and by tests, not fuzzed. A mod
   that starts a fixed program of its own from a planted number, or a fault in a graphics driver, is outside it.
-- **Tests**: `GuardTest` (the rewriting, on a class like a mod's); `src/clienttest`, a mod that runs programs beside the packaged jar
+- **Tests**: `GuardTest` (the rewriting, on a class like a mod's, and on every class of 1.21.1 as Mojang ships it: a development client runs other bytes, so only this shows a
+  class that no longer loads for players); `src/clienttest`, a mod that runs programs beside the packaged jar
   with its Groovy, on a real client of every node in CI (`scripts/check_dev_runs.sh <node> tests`): what must work, what must be
   refused, and from outside the game's folder and a port nobody may knock on. An attack is a line `refused('name', () => ...)`.
 

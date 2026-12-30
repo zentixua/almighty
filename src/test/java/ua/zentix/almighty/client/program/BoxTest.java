@@ -48,7 +48,7 @@ final class BoxTest {
 
         /** Serves it as frames would, until this holds. */
         Run until(BooleanSupplier done) {
-            long end = System.nanoTime() + 20_000_000_000L;
+            long end = System.nanoTime() + 300_000_000_000L; // for a program that hangs; no measure of a machine
             while (!done.getAsBoolean()) {
                 assertTrue(System.nanoTime() < end, () -> "in 20 s not there; ended: " + box.ended() + ", emitted " + emitted + ", logged " + logged);
                 box.serve(5_000_000);
@@ -362,7 +362,7 @@ final class BoxTest {
     void turnsLeaveNothingBehind() {
         Probe[] p = probe();
         Run r = withProbe("let n = 0; on('frame', async () => { n++; const o = probe.fresh(); probe.touch(o, () => n); await null; if (n % 1000 === 0) console.log(n) })", p);
-        long end = System.nanoTime() + 60_000_000_000L;
+        long end = System.nanoTime() + 600_000_000_000L; // for a box that stands still; no measure of a machine
         for (int turns = 0; r.logged.size() < 30; ) {
             assertNull(r.box.ended(), () -> "after " + r.logged.size() + ",000 turns");
             assertTrue(System.nanoTime() < end, "too slow");

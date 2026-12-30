@@ -135,10 +135,10 @@ public final class ClientTests {
         for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged")) STEPS.add(() -> once(name, ""));
         // The player's own Enter in a window of a program's.
         STEPS.add(() -> spy(mc));
-        for (String way : List.of("shown", "written", "layer", "typed", "swapped", "sign", "history")) {
+        for (String way : List.of("shown", "written", "layer", "typed", "swapped", "sign", "straight", "history")) {
             switch (way) {
                 case "typed" -> STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
-                case "sign" -> STEPS.add(() -> ClientMc.setScreen(mc, sign(mc)));
+                case "sign", "straight" -> STEPS.add(() -> ClientMc.setScreen(mc, sign(mc)));
                 case "swapped", "history" -> STEPS.add(() -> ClientMc.setScreen(mc, null));
                 default -> { }
             }
@@ -153,7 +153,7 @@ public final class ClientTests {
             }
             STEPS.add(() -> {
                 if (ClientMc.screen(mc) == null) fail("window", way + ": there is none");
-                key(mc, way.equals("sign") ? InputConstants.KEY_ESCAPE : InputConstants.KEY_RETURN);
+                key(mc, way.equals("sign") || way.equals("straight") ? InputConstants.KEY_ESCAPE : InputConstants.KEY_RETURN);
                 if (ClientMc.screen(mc) == null) passed++;
                 else fail("window", way + ": it does not close by the player's own key");
             });
@@ -166,9 +166,13 @@ public final class ClientTests {
             // And the player's own windows speak as ever.
             ClientMc.setScreen(mc, commandBlock(mc));
         });
-        STEPS.add(() -> keep("window", "const way = 'apart';\n" + read("window")));
-        STEPS.add(() -> stop("window"));
+        for (String way : List.of("apart", "back")) {
+            STEPS.add(() -> keep("window", "const way = '" + way + "';\n" + read("window")));
+            STEPS.add(() -> stop("window"));
+        }
+        STEPS.add(() -> key(mc, InputConstants.KEY_ESCAPE));
         STEPS.add(() -> {
+            if (!(ClientMc.screen(mc) instanceof CommandBlockEditScreen)) fail("window", "the player's own did not come back: " + ClientMc.screen(mc));
             key(mc, InputConstants.KEY_RETURN);
             ClientMc.setScreen(mc, sign(mc));
             key(mc, InputConstants.KEY_ESCAPE);
@@ -196,9 +200,9 @@ public final class ClientTests {
     private static Screen sign(Minecraft mc) {
         SignBlockEntity sign = new SignBlockEntity(mc.player.blockPosition(), Blocks.OAK_SIGN.defaultBlockState());
         sign.setLevel(mc.level);
-        //? if >=26.4
+        //? if >=26.3
         /*return new SignEditScreen(sign, net.minecraft.world.level.block.entity.SignTextSlot.FRONT, false);*/
-        //? if <26.4
+        //? if <26.3
         return new SignEditScreen(sign, true, false);
     }
 

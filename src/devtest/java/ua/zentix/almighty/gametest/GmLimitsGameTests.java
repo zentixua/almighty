@@ -385,9 +385,23 @@ public final class GmLimitsGameTests {
             friends(gm, "");
             gm.roles().set(id, "f2-rolls", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             String t = ticket(h, gm, alex, "roll the dice");
+            BlockPos on = h.absolutePos(new BlockPos(1, 2, 1));
+            for (int i = 0; i < 2; i++) {
+                h.getLevel().getServer().getCommands().performPrefixedCommand(h.getLevel().getServer().createCommandSourceStack().withSuppressedOutput(),
+                        "summon armor_stand " + xyz(on) + " {Tags:[\"f2rolls\"]}");
+            }
             String score = "{type:\"minecraft:score\",target:{type:\"minecraft:fixed\",name:\"x\"},score:\"x\"}";
             java.util.List<String> held = new java.util.ArrayList<>(java.util.List.of(
                     "execute if predicate " + binomial("2147483647"),
+                    // As the game reads it: cut to an int, an id without its namespace, each entity and each predicate.
+                    "execute if predicate " + binomial("1.0e300"),
+                    "execute if predicate " + binomial("-2147483649L"),
+                    "execute if predicate " + binomial("2147483647").replace("minecraft:binomial", ":binomial"),
+                    "execute as @e[type=armor_stand,tag=f2rolls] if predicate " + binomial("1.0e300"),
+                    "execute as @e[type=armor_stand,tag=f2rolls] if predicate " + binomial("600000"),
+                    // Nobody yet, but an earlier line of the call may make them.
+                    "execute as @e[type=armor_stand,tag=f2nobody] if predicate " + binomial("2147483647"),
+                    "execute if predicate " + binomial("600000") + " if predicate " + binomial("600000"),
                     "execute if predicate " + binomial(score),
                     "execute if predicate " + binomial("{type:\"minecraft:binomial\",n:600000,p:1.0}"),
                     "execute if predicate " + binomial("{type:\"minecraft:uniform\",min:1,max:1000001}")));
@@ -396,12 +410,14 @@ public final class GmLimitsGameTests {
                     "execute if predicate " + binomial("{type:\"minecraft:uniform\",min:1,max:6}")));
             //? if >=26.1 {
             /*held.add("item modify entity @s weapon.mainhand {" + LOOT_FUNCTION + ":\"minecraft:set_random_dyes\",number_of_dyes:2147483647}");
+            held.add("item modify entity @e[type=armor_stand,tag=f2rolls] weapon.mainhand {" + LOOT_FUNCTION + ":\"minecraft:set_random_dyes\",number_of_dyes:600000}");
             fine.add("item modify entity @s weapon.mainhand {" + LOOT_FUNCTION + ":\"minecraft:set_random_dyes\",number_of_dyes:2}");
             run(GM, gm, "command", commands(t, "give @s minecraft:leather_helmet"));
             *///?}
             //? if >=26.3 {
             /*held.add("compute default integer {type:\"minecraft:binomial\",n:2147483647,p:0.5}");
             held.add("compute default integer {type:\"minecraft:add\",inputs:[{type:\"minecraft:binomial\",n:600000,p:0.5},{type:\"minecraft:binomial\",n:600000,p:0.5}]}");
+            held.add("item modify entity @s hotbar.* {type:\"minecraft:set_random_dyes\",number_of_dyes:200000}");
             fine.add("compute default integer {type:\"minecraft:binomial\",n:100,p:0.5}");
             *///?}
             for (String c : held) {
@@ -595,6 +611,10 @@ public final class GmLimitsGameTests {
             check(refused(gm, "command", commands(t, "item replace entity @s hotbar.1 from entity @s hotbar.0")).status() == 403, "item … from");
             // G104: an inline loot function is read as a pack's loot is.
             check(refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand " + sharpen())).status() == 403, "inline set_enchantments");
+            check(refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand " + sharpen().replace("minecraft:set_enchantments", ":set_enchantments")))
+                    .status() == 403, "an id without its namespace is vanilla's");
+            check(refused(gm, "command", commands(t, "item modify entity @s weapon.mainhand " + sharpen().replaceFirst("\\{", "{" + (LOOT_FUNCTION.equals("type") ? "function" : "type")
+                    + ":\"x\","))).status() == 403, "a key the game ignores hides nothing");
             check(alex.getInventory().countItem(Items.DIAMOND_SWORD) == 0, "no sword");
             // G127: a named item modifier (a pack's set_enchantments) cannot be read first, on every node (review of
             // #542: 26.x hands a result record, not a Holder).

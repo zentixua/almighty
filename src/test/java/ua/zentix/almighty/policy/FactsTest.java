@@ -137,7 +137,7 @@ class FactsTest {
         fn.add("lines", a);
         var facts = Facts.of("function", fn, d);
         assertEquals(Facts.MAX_RISKY + 1, facts.size(), "the risky ones up to the bound, then a count and what they do");
-        assertTrue(Facts.english(facts).endsWith("and " + (10_000 - Facts.MAX_RISKY) + " more commands: kill (other players)"), Facts.english(facts));
+        assertTrue(Facts.english(facts).endsWith("and " + (10_000 - Facts.MAX_RISKY) + " more commands: kill (P10, P11, P12, P13, P14, P15, P16, P17, P18, P19, P20, P8, …)"), Facts.english(facts));
     }
 
     private static Effect with(Effect e, Set<String> blocks, Set<String> filled) {
@@ -158,21 +158,31 @@ class FactsTest {
         for (int i = 0; i < 10; i++) all.add(fx("kill", "others.harm", OTHERS, "targets", who("P" + i)));
         for (int i = 0; i < 10; i++) all.add(with(fx("setblock", "blocks", NONE, "pos", at(i, 70, 90)), Set.of("lava", "command_block"), Set.of("command_block", "chest")));
         String said = Facts.english(Facts.of("command", cmd(all.stream().map(Effect::command).toArray(String[]::new)), "Alex", all));
-        assertTrue(said.contains("and 62 more commands: kill (other players); ".replace("; ", "")), said);
-        assertTrue(said.endsWith("change blocks at 0 64 0 … 49 70 90 (includes lava, chest with contents, command_block with contents)"), said);
+        assertTrue(said.endsWith("; and 62 more commands: change blocks at 0 64 0 … 49 70 90 (includes lava, chest with contents,"
+                + " command_block with contents), kill (P8, P9)"), said);
         // Named by itself too, wherever it stands: never among the harmless.
         assertEquals("change blocks at 1 64 1 (includes lava)", en(with(fx("setblock", "blocks", NONE, "pos", at(1, 64, 1)), Set.of("lava"), Set.of())));
+    }
+
+    /** #855: a function's later line meets whoever its selector matches when it runs, so the question tells the selector. */
+    @Test
+    void aLaterLinesSelectorIsToldAsWritten() {
+        Effect kill = fx("kill", "spawn", NONE, "targets", new Effect.Arg("@a[tag=x]", false, new Effect.Who(false, List.of(), 0, 0)));
+        assertEquals("kill (nobody right now)", en(kill));
+        assertEquals("kill (@a[tag=x])", en(kill.asWritten()));
+        Effect named = fx("kill", "others.harm", OTHERS, "targets", new Effect.Arg("Bob", false, new Effect.Who(false, List.of("Bob"), 0, 0)));
+        assertEquals("kill (Bob)", en(named.asWritten()));
     }
 
     /** #855: a build's question says how many blocks, where, and what is out of the ordinary in the whole plan. */
     @Test
     void aBuildIsToldFromItsPlan() {
-        Effect plan = new Effect("build", true, List.of("build"), "build", "blocks", Set.of(), NONE, Map.of(), false, "minecraft:overworld",
+        Effect plan = new Effect("build", true, List.of("build"), "build", "blocks", Set.of(), NONE, Map.of(), false, "minecraft:the_nether",
                 List.of(new int[] {0, 64, 0}, new int[] {9, 70, 9}), new ua.zentix.almighty.policy.ContentLimits.Amounts(0, 1204, 0), 0, 1, null, 0, 0,
-                "journal", List.of(), true, false, Map.of(), false, Map.of(),
+                "journal", List.of(), true, false, Map.of(), false, Map.of("clears", text("60"), "saves", text("2")),
                 new Effect.Unusual(new java.util.TreeSet<>(Set.of("tnt")), new java.util.TreeSet<>(Set.of("chest"))));
-        assertEquals("change 1204 blocks at 0 64 0 … 9 70 9 (includes tnt, chest with contents)", Facts.english(Facts.of("build", new JsonObject(), "Alex", List.of(plan))));
-        assertEquals("изменить 1204 блока в 0 64 0 … 9 70 9 (в том числе: tnt, chest с содержимым)",
+        assertEquals("change 1204 blocks, clear blocks (60), save places as templates (2) at 0 64 0 … 9 70 9 in minecraft:the_nether (includes tnt, chest with contents)", Facts.english(Facts.of("build", new JsonObject(), "Alex", List.of(plan))));
+        assertEquals("изменить 1204 блока, убрать блоки (60), сохранить места как шаблоны (2) в 0 64 0 … 9 70 9, измерение minecraft:the_nether (в том числе: tnt, chest с содержимым)",
                 fallbacks(Facts.component(Facts.of("build", new JsonObject(), "Alex", List.of(plan)), "ru_ru")));
     }
 
@@ -240,9 +250,9 @@ class FactsTest {
             }
             var facts = Facts.of("command", cmd(lines.toArray(new String[0])), "Alex", all);
             String en = Facts.component(facts, "en_us").getString(), ru = fallbacks(Facts.component(facts, "ru_ru"));
-            assertTrue(en.endsWith(extra == 1 ? "and 1 more command" : "and " + extra + " more commands"), en);
+            assertTrue(en.endsWith(extra == 1 ? "and 1 more command: change blocks" : "and " + extra + " more commands: change blocks"), en);
             String form = extra % 10 == 1 && extra != 11 ? "команда" : extra % 10 >= 2 && extra % 10 <= 4 ? "команды" : "команд";
-            assertTrue(ru.endsWith("и ещё " + extra + " " + form), ru);
+            assertTrue(ru.endsWith("и ещё " + extra + " " + form + ": изменить блоки"), ru);
         }
     }
 

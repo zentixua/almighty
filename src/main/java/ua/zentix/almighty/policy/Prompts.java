@@ -89,7 +89,7 @@ public final class Prompts {
     private static MutableComponent exact(Confirmations.Pending p, int page, String lang) {
         if (p.pages == 1) return t("almighty.prompt.exact", lang, p.text);
         String text = p.page(page);
-        MutableComponent c = t("almighty.prompt.page", lang, String.valueOf(page), String.valueOf(p.pages), text != null ? text : p.text);
+        MutableComponent c = t("almighty.prompt.exact_page", lang, String.valueOf(page), String.valueOf(p.pages), text != null ? text : p.text);
         if (page == p.pages) return c;
         String next = "/almighty show " + p.nonce() + " " + (page + 1);
         return c.append(" ").append(t("almighty.prompt.next_page", lang, next).withStyle(s -> s.withColor(ChatFormatting.AQUA)

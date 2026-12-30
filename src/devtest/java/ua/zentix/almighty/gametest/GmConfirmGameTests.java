@@ -297,7 +297,7 @@ public final class GmConfirmGameTests {
             String t = ticket(h, gm, alex, "a tower");
             RpcException asked = null;
             try {
-                gm.dispatch().invoke(GM, "build", params("{\"ops\":[%s],\"wait\":0,\"for\":\"%s\"}", ops + set.formatted("lava") + ","
+                gm.dispatch().invoke(GM, "build", params("{\"ops\":[%s],\"wait\":0,\"for\":\"%s\",\"dimension\":\"minecraft:overworld\"}", ops + set.formatted("air") + "," + set.formatted("lava") + ","
                         + set.formatted("oak_stairs[waterlogged=true]") + "," + set.formatted("tnt") + "," + set.formatted("spawner") + ","
                         + set.formatted("chest{Items:[{Slot:0b,id:'minecraft:bread',count:1}]}"), t));
             } catch (RpcException e) {
@@ -305,8 +305,9 @@ public final class GmConfirmGameTests {
             }
             check(asked != null && asked.status() == 202, "a build of any length is asked for: " + asked);
             Confirmations.Pending p = gm.decisions().confirmations().get(asked.details().get("id").getAsString());
-            check(ua.zentix.almighty.policy.Facts.english(p.facts).equals("change 3005 blocks at " + at.getX() + " " + at.getY() + " " + at.getZ()
-                    + " (includes lava, spawner, tnt, water, chest with contents)"), "what is out of the ordinary is named: " + ua.zentix.almighty.policy.Facts.english(p.facts));
+            check(ua.zentix.almighty.policy.Facts.english(p.facts).equals("change 3005 blocks, clear blocks (1) at " + at.getX() + " " + at.getY() + " " + at.getZ()
+                    + " in " + p.params().get("dimension").getAsString() + " (includes lava, spawner, tnt, water, chest with contents)"), "what is out of the ordinary is named: " + ua.zentix.almighty.policy.Facts.english(p.facts));
+            check(p.undo == Confirmations.Undo.UNSTATED, "lava and TNT are not claimed undoable");
             check(p.pages > 100, "pages: " + p.pages);
             for (String lang : new String[] {"en_us", "ru_ru"}) {
                 boolean en = lang.equals("en_us");
@@ -350,7 +351,7 @@ public final class GmConfirmGameTests {
             var source = server.createCommandSourceStack().withSource(console);
             server.getCommands().performPrefixedCommand(source, "almighty show " + p.nonce() + " " + p.pages);
             server.getCommands().performPrefixedCommand(source, "almighty show " + p.nonce() + " " + (p.pages + 1));
-            check(typed.size() == 2 && typed.get(0).contains("minecraft:bread") && !typed.get(1).contains("minecraft:bread"), "typed: " + typed);
+            check(typed.size() == 2 && typed.get(0).contains("minecraft:bread") && typed.get(1).contains(String.valueOf(p.pages)), "typed: " + typed);
             gm.decisions().decide(p.nonce(), alex, false);
 
             // A plain one, allowed: the very call runs.
@@ -376,14 +377,15 @@ public final class GmConfirmGameTests {
             // A function is asked at its first line; the question tells its last as well. So is a call nobody read yet.
             StringBuilder lines = new StringBuilder("\"damage confirm-longbob 1\"");
             for (int i = 0; i < 80; i++) lines.append(",\"say a line that is long enough ").append(i).append('"');
-            lines.append(",\"setblock ").append(at.getX()).append(' ').append(at.getY()).append(' ').append(at.getZ()).append(" lava\"");
+            lines.append(",\"kill @a[tag=longx]\",\"setblock ").append(at.getX()).append(' ').append(at.getY()).append(' ').append(at.getZ()).append(" lava\"");
             JsonObject function = params("{\"lines\":[%s],\"for\":\"%s\"}", lines, t);
             var questions = gm.decisions().confirmations();
             var known = gm.effects().read(alex.createCommandSourceStack(), java.util.List.of("damage confirm-longbob 1"), alex.getUUID());
             for (var read : java.util.Arrays.asList(known, null)) {
                 String facts = ua.zentix.almighty.policy.Facts.english(questions.ask(Confirmations.Kind.REQUESTER, GM, "function", function, alex.getUUID(),
                         ua.zentix.almighty.policy.Node.COMMAND, alex.getUUID(), "confirm-long", null, read).facts);
-                check(facts.contains("deal damage (confirm-longbob)") && facts.contains("(includes lava)") && !facts.contains("not told here"), "read to its last line: " + facts);
+                check(facts.contains("deal damage (confirm-longbob)") && facts.contains("(includes lava)") && facts.contains("kill (@a[tag=longx])")
+                        && facts.contains("not everything it does is told here"), "read to its last line: " + facts);
             }
             h.runAtTickTime(29_999, cleanup);
             h.startSequence()

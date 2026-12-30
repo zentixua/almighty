@@ -910,11 +910,15 @@ public final class EffectDecisions {
         return ua.zentix.almighty.policy.CommandWalk.literals(dispatcher, parsed).contains("store");
     }
 
+    /** Lines of a function one question reads, on the server thread in one step (measured, 1.21.1: 0.05 ms a line, 0.14 before the JIT). */
+    static final int MAX_READ = 200;
+
     /**
      * What a {@code command} or {@code function} call does, for the question about it ({@link Confirmations.Reader}):
      * {@code known} where that is every command, else each read on the server thread now, as its requester's own source.
-     * A function's later lines are read as things stand before its first ran. {@code known} where the server does not
-     * answer in time or the requester cannot be read: the question then says that the rest was not.
+     * A function's later lines are read before its first ran, which may change whom they meet: their selectors are told
+     * as written, never as whom they match now. Past {@link #MAX_READ} lines, or where the server does not answer in time
+     * or the requester cannot be read, the rest is left out and the question says so.
      */
     public java.util.List<Effect> effects(ua.zentix.almighty.bridge.Caller caller, String method, JsonObject params,
                                           java.util.List<Effect> known) {
@@ -922,19 +926,24 @@ public final class EffectDecisions {
         java.util.List<String> lines = Confirmations.commands(method, params).stream()
                 .filter(l -> ua.zentix.almighty.policy.FunctionLines.command(l) != null).toList();
         if (known != null && known.size() >= lines.size()) return known;
+        java.util.List<String> some = lines.subList(0, Math.min(MAX_READ, lines.size()));
+        java.util.concurrent.atomic.AtomicBoolean late = new java.util.concurrent.atomic.AtomicBoolean();
         CompletableFuture<java.util.List<Effect>> read = gm.onMain(() -> {
+            if (late.get()) return known;
             var ticket = gm.gate().rights(caller, params).ticket();
             java.util.UUID requester = ticket == null ? null : ticket.player();
             var source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, new ua.zentix.almighty.bridge.Args(params, caller),
-                    who(requester, ticket == null ? null : ticket.name(), lines));
-            return gm.effects().read(source, lines, requester);
+                    who(requester, ticket == null ? null : ticket.name(), some));
+            java.util.List<Effect> out = gm.effects().read(source, some, requester);
+            if (method.equals("function")) for (int i = 1; i < out.size(); i++) out.set(i, out.get(i).asWritten());
+            return out;
         });
         try {
             return read.get(10, java.util.concurrent.TimeUnit.SECONDS);
         } catch (java.util.concurrent.ExecutionException e) {
             return known;
         } catch (java.util.concurrent.TimeoutException e) {
-            read.cancel(false);
+            late.set(true);
             return known;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

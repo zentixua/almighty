@@ -56,6 +56,31 @@ final class ApiBuild {
     }
 
     /**
+     * What a person asked about a build reads of it ({@code Confirmations.Reader}): the plan's effect with its positions
+     * told apart, those written, those cleared to air and the places only saved; undoable only where an undo brings all
+     * of it back. Walks the plan. Any thread.
+     */
+    static Effect question(MinecraftServer server, Args a) throws RpcException {
+        Plan read = plan(server, a, false, k -> true);
+        long written = 0, cleared = 0;
+        BuildPlan.Placement<Cell> at = new BuildPlan.Placement<>();
+        while (read.ops().next(at)) {
+            if (at.block.save() != null) continue;
+            if (at.block.air()) cleared++;
+            else written++;
+        }
+        int saves = read.cells().saves().size();
+        Map<String, Effect.Arg> args = new java.util.HashMap<>();
+        if (cleared > 0) args.put("clears", Effect.Arg.text(String.valueOf(cleared)));
+        if (saves > 0) args.put("saves", Effect.Arg.text(String.valueOf(saves)));
+        Effect e = read.effect();
+        boolean stays = saves > 0 || read.cells().any(c -> c.spreads() || c.explosive());
+        return new Effect(e.command(), true, e.path(), e.matched(), e.kind(), e.also(), e.target(), e.others(), false, e.dim(), e.places(),
+                new ContentLimits.Amounts(0, written, 0), 0, 1, null, 0, 0, stays ? "none" : "journal", List.of(), true, false, Map.of(), false,
+                args, e.unusual());
+    }
+
+    /**
      * Building: parse the plan on the bridge thread (registries are read-only after startup); acquire chunks
      * and submit the job on the server thread.
      */

@@ -97,6 +97,10 @@ final class PolicyCommands {
         boolean may = p != null && (id == null ? source.getEntity() == null && Mc.has(source, 4)
                 : p.kind == ua.zentix.almighty.policy.Confirmations.Kind.REQUESTER ? id.equals(p.confirmer)
                 : ua.zentix.almighty.policy.Decisions.mayDecide(id, p));
+        if (may && page > p.pages) {
+            source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.decide.no_page", ua.zentix.almighty.feed.GmMessages.language(by), String.valueOf(p.pages)));
+            return 0;
+        }
         // Its first page stays readable once it ended; the rest went with the call.
         if (!may || page > 1 && p.page(page) == null) {
             source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.decide.gone", ua.zentix.almighty.feed.GmMessages.language(by)));

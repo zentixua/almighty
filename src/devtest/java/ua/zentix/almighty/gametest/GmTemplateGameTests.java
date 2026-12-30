@@ -192,10 +192,11 @@ public final class GmTemplateGameTests {
         Object clock = ua.zentix.almighty.work.Ticks.testClock(400);
         BlockPos one = new BlockPos(3, 2, 3);
         String first = name("one"), second = name("many");
-        var marker = h.spawn(Gt.MARKER, 3, 2, 3);
-        CompletableFuture<JsonElement> f = build(h, Caller.INTERNAL, save(h, one, one, first) + "," + save(h, new BlockPos(6, 2, 0), new BlockPos(15, 11, 15), second));
+        var marker = h.spawn(Gt.MARKER, 3, 3, 3);
+        CompletableFuture<JsonElement> f = build(h, Caller.INTERNAL, save(h, one, one.above(), first) + "," + save(h, new BlockPos(6, 2, 0), new BlockPos(15, 11, 15), second));
         h.startSequence()
-                .thenExecuteAfter(3, () -> {
+                .thenWaitUntil(() -> check(gm(h).jobs().describe().get(0).getAsJsonObject().get("done").getAsLong() > 2, "nothing read yet"))
+                .thenExecute(() -> {
                     check(!f.isDone(), "the second box is still being read");
                     marker.discard();
                     ua.zentix.almighty.work.Ticks.releaseTestClock(clock);

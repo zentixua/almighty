@@ -158,6 +158,18 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     }
 
     /**
+     * As read, but each selector told by its own text, not by whom it matched: for a command that runs after others which
+     * may change that. {@code @s} stays whoever runs it.
+     */
+    public Effect asWritten() {
+        Map<String, Arg> written = new java.util.LinkedHashMap<>(args);
+        written.replaceAll((k, a) -> a.who() == null || !a.text().startsWith("@") || a.text().equals("@s") ? a
+                : new Arg(a.text(), false, new Who(false, List.of(a.text()), 0, 0)));
+        return new Effect(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks,
+                refusal, size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, visit, written, unusual);
+    }
+
+    /**
      * WP8: as read, but decided as {@code selfKind} on its targets' own behalf: every other player it acts on granted
      * that kind to the caller ({@code policy/Grants}), so it is what they may do to themselves (target self).
      */

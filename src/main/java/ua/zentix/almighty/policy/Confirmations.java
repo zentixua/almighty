@@ -40,6 +40,8 @@ public final class Confirmations {
     /** The window of wrong nonce guesses that lock a player's lookups (a guard, not a product default). */
     static final long GUESS_WINDOW_MS = 10 * 60_000;
     static final int MAX = 1000;
+    /** Characters all waiting calls may have together, for a long one to join them: four of the largest requests. */
+    static final int MAX_HELD = 64 << 20;
 
     public enum Kind { REQUESTER, ADMIN }
 
@@ -115,7 +117,7 @@ public final class Confirmations {
                 UUID requester, String requesterName, List<ua.zentix.almighty.policy.effect.Effect> effects, boolean told) {
             this.id = hex(6);
             this.kind = kind;
-            this.undo = Confirmations.undo(method);
+            this.undo = effects != null && method.equals("build") && !"journal".equals(effects.get(0).undoable()) ? Undo.UNSTATED : Confirmations.undo(method);
             this.caller = caller;
             this.method = method;
             this.params = params.toString();
@@ -125,14 +127,14 @@ public final class Confirmations {
             this.text = pages == 1 ? whole : page(1) + ua.zentix.almighty.platform.PlainText.ELLIPSIS;
             this.summary = Summary.of(params);
             List<Facts.Fact> facts = Facts.of(method, params, requester != null ? requesterName : null, effects);
-            // Only the start of it is shown, and nothing above says what the rest does: the person is told to read it.
-            if (pages > 1 && !told && !Facts.whole(method, params, effects)) facts.add(new Facts.Fact("almighty.fact.unread"));
+            // Only the start of it is shown, and the facts leave something out: the person is told to read all of it.
+            if (pages > 1 && !told && !Facts.whole(method, params, requester != null ? requesterName : null, effects)) facts.add(new Facts.Fact("almighty.fact.unread"));
             this.facts = List.copyOf(facts);
             this.confirmer = confirmer;
             this.node = node;
             this.requester = requester;
             this.requesterName = requesterName;
-            this.same = Dispatch.digest(decided(params).toString());
+            this.same = digest(params);
         }
 
         /** The parameters to run it with (their own copy), while it has not ended. */
@@ -221,6 +223,18 @@ public final class Confirmations {
         return HexFormat.of().formatHex(b);
     }
 
+    /** Do {@code work} as part of the confirmed call {@code p} (null: of none), whichever thread it goes on. */
+    public static void within(Pending p, Runnable work) {
+        Pending outer = RUNNING.get();
+        RUNNING.set(p);
+        try {
+            work.run();
+        } finally {
+            if (outer == null) RUNNING.remove();
+            else RUNNING.set(outer);
+        }
+    }
+
     /** The confirmed call running on this thread, if any. */
     public static Pending running() {
         return RUNNING.get();
@@ -289,6 +303,10 @@ public final class Confirmations {
         return out;
     }
 
+    private static String digest(JsonObject p) {
+        return Dispatch.digest(decided(p).toString());
+    }
+
     private static final Set<String> BESIDE = Set.of("for", "scope", Summary.PARAM);
 
     /**
@@ -352,7 +370,10 @@ public final class Confirmations {
     public Pending ask(Kind kind, Caller caller, String method, JsonObject params, UUID confirmer, Node node,
                        UUID requester, String requesterName, String display,
                        List<ua.zentix.almighty.policy.effect.Effect> effects) throws RpcException {
-        // Read and written out before the lock: a large call takes its time, and the server thread takes that lock too.
+        // Read and written out outside the lock, which the server thread takes too: a large call takes its time. Not for
+        // one that merges or that the limits refuse.
+        Pending same = waiting(kind, caller, method, digest(params), requester, requesterName, 0);
+        if (same != null) return same;
         if (display == null) effects = reader.read(caller, method, params, effects);
         return ask(new Pending(kind, caller, method, params, display != null ? display : render(method, params), confirmer, node,
                 requester, requesterName, effects, display != null));
@@ -360,11 +381,39 @@ public final class Confirmations {
 
     /** List a question within the limits; an identical waiting admin request is returned instead. */
     private synchronized Pending ask(Pending asked) throws RpcException {
-        Kind kind = asked.kind;
-        UUID requester = asked.requester;
-        String requesterName = asked.requesterName;
+        Pending same = waiting(asked.kind, asked.caller, asked.method, asked.same, asked.requester, asked.requesterName, asked.length);
+        if (same != null) return same;
+        long now = clockMillis.getAsLong();
+        if (asked.kind == Kind.ADMIN) {
+            lastAsk.put(asker(asked.caller, asked.requester), now);
+            asks.addLast(now);
+        }
+        if (byId.size() >= MAX) byId.values().removeIf(p -> p.state != State.WAITING);
+        if (byId.size() >= MAX) throw cap("Too many questions waiting");
+        String nonce;
+        do nonce = hex(NONCE_BYTES); while (byNonce(nonce) != null);
+        asked.nonce = nonce;
+        asked.expires = now + (asked.kind == Kind.ADMIN ? ADMIN_TTL_MS : REQUESTER_TTL_MS);
+        byId.put(asked.id, asked);
+        return asked;
+    }
+
+    /** Whose admin asks count together: the player's, or, unasked, the agent's own. */
+    private static UUID asker(Caller caller, UUID requester) {
+        return requester != null ? requester
+                : UUID.nameUUIDFromBytes(("agent:" + caller.name()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /**
+     * The identical admin request already waiting, counted once more, or null where a question may be put; 429 where the
+     * limits refuse it. {@code length}: the characters it would keep.
+     */
+    private synchronized Pending waiting(Kind kind, Caller caller, String method, String same, UUID requester, String requesterName,
+                                         int length) throws RpcException {
         long now = clockMillis.getAsLong();
         expire(now);
+        long held = length;
+        for (Pending p : byId.values()) if (p.state == State.WAITING) held += p.length;
         if (kind == Kind.REQUESTER) {
             int mine = 0;
             for (Pending p : byId.values()) {
@@ -378,16 +427,14 @@ public final class Confirmations {
         }
         if (kind == Kind.ADMIN) {
             for (Pending p : byId.values()) {
-                if (p.kind == Kind.ADMIN && p.state == State.WAITING && p.same.equals(asked.same) && p.method.equals(asked.method)
-                        && p.caller.principal().equals(asked.caller.principal())) {
+                if (p.kind == Kind.ADMIN && p.state == State.WAITING && p.same.equals(same) && p.method.equals(method)
+                        && p.caller.principal().equals(caller.principal())) {
                     p.count++;
                     return p;
                 }
             }
             // The agent's own ask (no requester) is limited per agent, as a player's per player.
-            UUID asker = requester != null ? requester
-                    : UUID.nameUUIDFromBytes(("agent:" + asked.caller.name()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            Long last = lastAsk.get(asker);
+            Long last = lastAsk.get(asker(caller, requester));
             // E2.8: the owner's defaults (policy.toml [defaults] admin_ask_minutes, admin_asks_per_hour).
             Policy.Defaults limits = Policy.Defaults.live();
             if (last != null && now - last < limits.adminAskMs()) {
@@ -396,17 +443,9 @@ public final class Confirmations {
             }
             while (!asks.isEmpty() && now - asks.peekFirst() >= 3_600_000) asks.pollFirst();
             if (asks.size() >= limits.adminAsksPerHour()) throw new RpcException(429, "ask_limit", "The admins are busy (too many requests this hour)");
-            lastAsk.put(asker, now);
-            asks.addLast(now);
         }
-        if (byId.size() >= MAX) byId.values().removeIf(p -> p.state != State.WAITING);
-        if (byId.size() >= MAX) throw cap("Too many questions waiting");
-        String nonce;
-        do nonce = hex(NONCE_BYTES); while (byNonce(nonce) != null);
-        asked.nonce = nonce;
-        asked.expires = now + (kind == Kind.ADMIN ? ADMIN_TTL_MS : REQUESTER_TTL_MS);
-        byId.put(asked.id, asked);
-        return asked;
+        if (length > MAX_SHOWN && held > MAX_HELD) throw cap("Too many long questions waiting");
+        return null;
     }
 
     public synchronized Pending get(String id) {

@@ -111,7 +111,7 @@ class ConfirmationsTest {
     /** #855: where only the start of a call is shown and the server cannot tell what the rest does, the question says so. */
     @Test
     void aLongCallTheServerCannotReadSaysSo() throws Exception {
-        String unread = "what is in its text is not told here";
+        String unread = "not everything it does is told here";
         JsonObject script = new JsonObject();
         script.addProperty("code", "x();".repeat(500));
         assertTrue(Facts.english(c.ask(Confirmations.Kind.REQUESTER, gm, "script", script, alex, Node.SCRIPTS_RUN, alex, "Alex").facts).contains(unread));
@@ -121,12 +121,25 @@ class ConfirmationsTest {
         String line = "say " + "x".repeat(Confirmations.MAX_SHOWN);
         var say = FactsTest.fx("say", "chat.all", ua.zentix.almighty.policy.effect.EffectTable.Target.NONE);
         UUID bob = UUID.randomUUID();
-        assertFalse(Facts.english(c.ask(Confirmations.Kind.REQUESTER, gm, "command", cmd(line), bob, Node.COMMAND, bob, "Bob", null,
-                java.util.List.of(say)).facts).contains(unread), "every command was read");
+        assertTrue(Facts.english(c.ask(Confirmations.Kind.REQUESTER, gm, "command", cmd(line), bob, Node.COMMAND, bob, "Bob", null,
+                java.util.List.of(say)).facts).contains(unread), "a message's words are not told");
+        var kill = FactsTest.fx("kill", "others.harm", ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS, "targets", FactsTest.who("Jo"));
+        assertEquals("kill (Jo)", Facts.english(c.ask(Confirmations.Kind.REQUESTER, gm, "command", cmd("kill Jo" + " ".repeat(Confirmations.MAX_SHOWN)), bob,
+                Node.COMMAND, bob, "Bob", null, java.util.List.of(kill)).facts), "all of it is told");
         assertTrue(Facts.english(c.ask(Confirmations.Kind.REQUESTER, gm, "command", cmd(line), bob, Node.COMMAND, bob, "Bob").facts).contains(unread));
         // What the decision did not read, the server's reader reads before anyone is asked.
-        c.reader((caller, method, params, known) -> known == null ? java.util.List.of(say) : known);
-        assertEquals("send a message", Facts.english(c.ask(Confirmations.Kind.REQUESTER, gm, "command", cmd(line), bob, Node.COMMAND, bob, "Bob").facts));
+        java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
+        c.reader((caller, method, params, known) -> {
+            reads.incrementAndGet();
+            return java.util.List.of(kill);
+        });
+        var asked = c.ask(Confirmations.Kind.ADMIN, gm, "command", cmd("kill Jo"), null, Node.COMMAND, alex, "Alex");
+        assertEquals("kill (Jo)", Facts.english(asked.facts));
+        // One that merges, or that the limits refuse, is not read at all.
+        assertSame(asked, c.ask(Confirmations.Kind.ADMIN, gm, "command", cmd("kill Jo"), null, Node.COMMAND, alex, "Alex"));
+        assertEquals(2, asked.count());
+        assertThrows(RpcException.class, () -> c.ask(Confirmations.Kind.ADMIN, gm, "command", cmd("kill Bo"), null, Node.COMMAND, alex, "Alex"));
+        assertEquals(1, reads.get());
     }
 
     /** G81: no cap per agent: 25 players at an event each wait on their own question. */

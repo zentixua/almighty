@@ -93,9 +93,12 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `MAX_SHOWN` (1,000) characters every form shows its first page and names the command for the next (`Pending.page`,
   `/almighty show <nonce> <page>`), so nothing the decider would want to know may stand only in the rest: the facts name
   what is out of the ordinary wherever it stands (`Effect.Unusual`: blocks that burn, flow, explode, are never built for
-  others or come with contents), what is only counted is told by verb, box and whether it reaches other players
-  (`Facts.Group`), and where the server cannot tell (code, a text) the question says to read all of it
-  (`Facts.whole`). A waiting question keeps its call as text, not as parsed JSON, and lets go of it when it ends. Outcomes name the call the same way; a receipt shows the summary alone ("Done for you: <summary>
+  others or come with contents), what is only counted is told by verb, names and box (`Facts.Group`), a build by what it
+  writes, clears and saves (`ApiBuild.question`), and wherever the facts leave something out (code, a message's words, a
+  rule's value) the question says to read all of it (`Facts.whole`, `Facts.told`). A function's later lines are read
+  before its first ran, so their selectors are told as written (`Effect.asWritten`). The limits come before the reading
+  (`Confirmations.waiting`). A waiting question keeps its call as text, not as parsed JSON (`MAX_HELD` for all), and lets
+  go of it when it ends; a long allowed call is parsed and run from the I/O pool, `onMain` carrying the yes along. Outcomes name the call the same way; a receipt shows the summary alone ("Done for you: <summary>
   [Undo]", lead's note) with the facts and exact call on hover, or the facts when there is no summary (`FactsTest`, `SummaryTest`,
   `GmConfirmGameTests.aQuestionShowsTheServersFactsBesideTheSummary`); only that player may answer; at most 3 waiting per player (no cap per agent, G81);
   2 minutes. A request above the player's rights (or the agent's own call above its floor, for methods; limited per agent

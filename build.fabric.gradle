@@ -107,6 +107,7 @@ loom {
     mods {
         almighty {
             sourceSet sourceSets.main
+            sourceSet sourceSets.web
         }
         almighty_gametest {
             sourceSet sourceSets.devtest

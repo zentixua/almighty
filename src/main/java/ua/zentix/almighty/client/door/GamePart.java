@@ -66,10 +66,19 @@ public final class GamePart implements BoxPart {
     @Override
     public Object call(String op, List<Object> args) {
         if (door == null) throw new IllegalStateException(SHUT);
+        if (op.equals("keycode")) return keycode(((Number) args.getFirst()).intValue());
         if (!op.equals("words")) return door.call(op, args);
         if (!(boolean) args.getFirst()) return DrawnText.taken();
         DrawnText.ask();
         return null;
+    }
+
+    /** From 26.3 on a key goes to a screen with the letter it stands for on the player's keyboard as well, and only SDL knows it. */
+    private static int keycode(int key) {
+        //? if >=26.3 {
+        /*return org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyFromScancode(key, (short) 0, false);
+        *///?} else
+        return 0;
     }
 
     @Override

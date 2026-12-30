@@ -10,6 +10,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.coordinates.Coordinates;
 import net.minecraft.world.phys.Vec3;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.effect.EffectTable;
 import ua.zentix.almighty.world.Dims;
 
 import java.util.ArrayList;
@@ -71,13 +72,13 @@ public final class CommandZones {
      * The command's shape; {@code table} decides what it holds and whether it is a shared setting (an empty table: neither).
      */
     public static Shape shape(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command,
-                              ua.zentix.almighty.policy.effect.EffectTable table) {
+                              EffectTable table) {
         return shape(dispatcher, dispatcher.parse(CommandWalk.unslash(command), source), table);
     }
 
     /** As above of a line already parsed, from where its source stands. */
     public static Shape shape(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed,
-                              ua.zentix.almighty.policy.effect.EffectTable table) {
+                              EffectTable table) {
         CommandSourceStack source = parsed.getContext().getSource();
         String text = parsed.getReader().getString();
         Vec3 at = source.getPosition();
@@ -160,7 +161,7 @@ public final class CommandZones {
     public static void check(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed, Check check)
             throws RpcException {
         CommandSourceStack source = parsed.getContext().getSource();
-        Shape shape = shape(dispatcher, parsed, ua.zentix.almighty.policy.effect.EffectTable.EMPTY);
+        Shape shape = shape(dispatcher, parsed, EffectTable.EMPTY);
         String dim = Dims.id(source.getLevel());
         Vec3 at = source.getPosition();
         int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};

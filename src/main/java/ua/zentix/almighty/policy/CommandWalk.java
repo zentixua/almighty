@@ -2,6 +2,8 @@ package ua.zentix.almighty.policy;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.RedirectModifier;
+import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.context.CommandContextBuilder;
 import com.mojang.brigadier.context.ParsedArgument;
 import com.mojang.brigadier.context.ParsedCommandNode;
@@ -11,12 +13,24 @@ import com.mojang.brigadier.tree.ArgumentCommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.coordinates.Coordinates;
+import net.minecraft.commands.arguments.selector.EntitySelector;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.effect.EffectTable;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 
 /**
  * One command as vanilla parses it, walked part by part with the sources each part runs with (feedback F2/F4): an
@@ -76,13 +90,13 @@ public final class CommandWalk {
         public long volume(List<String> box) {
             if (box == null || last == null) return 0;
             var args = last.getArguments();
-            String na = ua.zentix.almighty.policy.effect.EffectTable.Entry.argument(box.get(0), args.keySet()),
-                    nb = ua.zentix.almighty.policy.effect.EffectTable.Entry.argument(box.get(1), args.keySet());
+            String na = EffectTable.Entry.argument(box.get(0), args.keySet()),
+                    nb = EffectTable.Entry.argument(box.get(1), args.keySet());
             ParsedArgument<CommandSourceStack, ?> a = na == null ? null : args.get(na), b = nb == null ? null : args.get(nb);
             if (a == null || b == null || !(a.getResult() instanceof Coordinates ca) || !(b.getResult() instanceof Coordinates cb)) return 0;
             double total = 0;
             for (CommandSourceStack src : sources) {
-                net.minecraft.core.BlockPos p = ca.getBlockPos(src), q = cb.getBlockPos(src);
+                BlockPos p = ca.getBlockPos(src), q = cb.getBlockPos(src);
                 total += (double) (Math.abs(p.getX() - q.getX()) + 1) * (Math.abs(p.getY() - q.getY()) + 1) * (Math.abs(p.getZ() - q.getZ()) + 1);
             }
             return (long) Math.min(total, 1e15);
@@ -299,10 +313,10 @@ public final class CommandWalk {
                 Step step = new Step(lits.inExecute, List.copyOf(lits.list), sources);
                 for (Visitor v : visitors) v.argument(n.getNode().getName(), a.getResult(), n.getRange(), step);
             }
-            // positioned over <heightmap> reads the world's height there (a chunk load): its sources stay as they are.
-            if (sub != null && lits.inExecute && c.getChild() != null && SOURCE_ONLY.contains(sub) && !literalIn(c, "over")) {
-                sources = redirect(c, text, sources);
-            }
+            if (sub == null || !lits.inExecute || c.getChild() == null) continue;
+            if (sub.equals("summon")) sources = summoned(c, sources);
+            else if (literalIn(c, "over")) sources = over(c, sources);
+            else if (SOURCE_ONLY.contains(sub)) sources = redirect(c, text, sources);
         }
         return new Walked(text, parsed, List.copyOf(lits.list), lits.start, last, sources);
     }
@@ -311,10 +325,10 @@ public final class CommandWalk {
      * Execute subcommands that only move, turn or switch the source (or read an entity's relation): the walk applies
      * vanilla's own redirect modifier for them, so the forks are exactly the sources the command would run with
      * ({@code execute at @s as @a}, {@code positioned ~ ~ ~ as @a}, {@code on attacker}). Conditions ({@code if},
-     * {@code unless}) keep the sources (a condition never adds a target; G122 reads its selector), and {@code summon},
-     * {@code store} or {@code if function} are never applied: they would act.
+     * {@code unless}) keep the sources (a condition never adds a target; G122 reads its selector), and {@code store} or
+     * {@code if function} are never applied: they would act.
      */
-    private static final java.util.Set<String> SOURCE_ONLY = java.util.Set.of("as", "at", "positioned", "rotated", "facing", "on",
+    private static final Set<String> SOURCE_ONLY = Set.of("as", "at", "positioned", "rotated", "facing", "on",
             "anchored", "align", "in");
 
     private static boolean literalIn(CommandContextBuilder<CommandSourceStack> c, String literal) {
@@ -324,21 +338,65 @@ public final class CommandWalk {
         return false;
     }
 
+    /** What an argument of {@code c} of this {@code type} was parsed into; null without one. */
+    private static <T> T argument(CommandContextBuilder<CommandSourceStack> c, Class<T> type) {
+        for (ParsedArgument<CommandSourceStack, ?> a : c.getArguments().values()) if (type.isInstance(a.getResult())) return type.cast(a.getResult());
+        return null;
+    }
+
+    /** At most this many forks of an {@code execute summon} get a stand-in of their own: more places than one command's claims are asked about. */
+    private static final int STAND_INS = 256;
+
+    /**
+     * After {@code execute summon <type>} the rest runs as the new mob (#609): each fork's stand-in is one of its type
+     * where it would appear, made but never put into the world.
+     */
+    private static List<CommandSourceStack> summoned(CommandContextBuilder<CommandSourceStack> c, List<CommandSourceStack> sources) {
+        if (!(argument(c, Holder.class) instanceof Holder<?> h) || !(h.value() instanceof EntityType<?> type)) return sources;
+        List<CommandSourceStack> out = new ArrayList<>(sources.size());
+        Entity mob = null;
+        for (CommandSourceStack src : sources) {
+            if (out.size() < STAND_INS) {
+                //? if >=26.1 {
+                /*mob = type.create(src.getLevel(), net.minecraft.world.entity.EntitySpawnReason.COMMAND);
+                *///?} else {
+                mob = type.create(src.getLevel());
+                //?}
+                if (mob == null) return sources;
+                mob.setPos(src.getPosition());
+            }
+            out.add(src.withEntity(mob));
+        }
+        return List.copyOf(out);
+    }
+
+    /** {@code positioned over <heightmap>} as vanilla moves each source (#609), read through loaded chunks only: over an unloaded one it stays. */
+    private static List<CommandSourceStack> over(CommandContextBuilder<CommandSourceStack> c, List<CommandSourceStack> sources) {
+        Heightmap.Types map = argument(c, Heightmap.Types.class);
+        if (map == null) return sources;
+        return sources.stream().map(src -> {
+            Vec3 at = src.getPosition();
+            int x = Mth.floor(at.x), z = Mth.floor(at.z);
+            LevelChunk chunk = src.getLevel().getChunkSource().getChunkNow(x >> 4, z >> 4);
+            return chunk == null ? src : src.withPosition(new Vec3(at.x, chunk.getHeight(map, x, z) + 1, at.z));
+        }).toList();
+    }
+
     /** The sources after one execute subcommand, by vanilla's own modifier; past {@link #MAX_FORKS} refused. */
     private static List<CommandSourceStack> redirect(CommandContextBuilder<CommandSourceStack> c, String text, List<CommandSourceStack> sources)
             throws RpcException {
-        com.mojang.brigadier.context.CommandContext<CommandSourceStack> ctx = c.build(text);
-        com.mojang.brigadier.RedirectModifier<CommandSourceStack> modifier = ctx.getRedirectModifier();
+        CommandContext<CommandSourceStack> ctx = c.build(text);
+        RedirectModifier<CommandSourceStack> modifier = ctx.getRedirectModifier();
         if (modifier == null) return sources;
         List<CommandSourceStack> out = new ArrayList<>();
         for (CommandSourceStack src : sources) {
-            java.util.Collection<CommandSourceStack> next;
+            Collection<CommandSourceStack> next;
             try {
                 next = modifier.apply(ctx.copyFor(src));
                 // as|at @s without an entity (#693: its player is away) runs nothing: what follows is still read, as what
                 // it would do, so a check never takes it for nothing.
                 if (next.isEmpty() && src.getEntity() == null && c.getArguments().values().stream()
-                        .anyMatch(a -> a.getResult() instanceof net.minecraft.commands.arguments.selector.EntitySelector s && s.isSelfSelector())) next = List.of(src);
+                        .anyMatch(a -> a.getResult() instanceof EntitySelector s && s.isSelfSelector())) next = List.of(src);
             } catch (CommandSyntaxException e) {
                 next = List.of(); // vanilla drops a source its subcommand fails for (no entity, an unloaded position)
             }

@@ -150,6 +150,7 @@ class CeilingsTest {
             Map.entry("packs/Packs.MAX_PACKS", HEAP + " (resource packs kept)"),
             Map.entry("packs/Packs.MAX_PROMPT", GAME + " (a pack prompt's length)"),
             Map.entry("packs/Packs.MAX_READ_BACK", OUTPUT + " (the text of a pack read back)"),
+            Map.entry("packs/PackKinds.MAX_MAP_SEARCH", TICK + " (how far an explorer map made below the owner searches; a row for content.unchecked lifts it)"),
             Map.entry("policy/CommandContent.MAX_ROLLS", TICK + " (random rolls one command makes below the owner; a row for content.unchecked lifts it)"),
             Map.entry("policy/CommandWalk.MAX_FORKS", TICK + " (execute forks one command is read across)"),
             Map.entry("policy/ComponentCheck.MAX_DEPTH", INPUT + " (a text component's nesting)"),

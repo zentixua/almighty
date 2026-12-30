@@ -48,7 +48,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   with who it is for and its `source`, and the claim they stand in (theirs or someone else's)
   (`GmGateGameTests.whoamiShowsWhatOthersMayDoToYou`).
 
-- Origins and confirmations (step 6): `command`/`function` run as `EffectDecisions.commandAs(rights)`: in-process level 4;
+- Origins and confirmations (step 6): `command`/`function` run as `EffectDecisions.decide` says (`ByEffect.as`): in-process level 4;
   unasked at the floor's level (`Role.commandLevel`: owner 4, admin 3, builder 2, else 0); for a request as that
   player's own source (`withSource` keeps output captured and the feed quiet) at max(op level, role level) capped by
   the ceiling. A requester who is away (#693, `act/Absent`): the same decision, with a source that has their name but no
@@ -114,7 +114,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `/almighty inbox`; it runs as the requester with the admin's rights for that one call (`Pending.decider`; no
   ticket is minted). Owners' requests apply at once. Below owner, commands may not carry
   clicks that act as whoever clicks, dialogs, or `[Almighty]` (forged prompts via tellraw, signs, books). Two halves
-  (E2.10): `policy/ComponentCheck` reads every component the game's parse gives the command (`ContentLimits.check`:
+  (E2.10): `policy/ComponentCheck` reads every component the game's parse gives the command (`CommandContent`:
   `Component` arguments, an item's components, NBT and its strings of component JSON, a mod's JSON string argument),
   re-encoded canonical by `ComponentSerialization`: a click other than `open_url`/`copy_to_clipboard`/`change_page`
   and the `dialog` command are the content kind `speak.clicks` (refused by default, liftable by name, E2.6); parts that
@@ -157,7 +157,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `UseItemCallback`,
   `AttackEntityCallback`, `UseEntityCallback`) with the driving subject's rights: the running program's requester under
   its agent's ceiling, else the agent unasked at its floor (the console's and in-process programs act as the owner): the
-  kind (`blocks` for break and place; hitting or using an entity that is someone's, read by `EffectReader.whose` as a
+  kind (`blocks` for break and place; hitting or using an entity that is someone's, read by `Whose.of` as a
   command's targets are (another non-bot player, their pet or vehicle, a named mob not summoned for the requester), is what the tables give `damage`
   and `ride` on others: `others.harm`, `others.move`; G33, `GmBotGameTests.aBotReadsWhoseAMobIs`) at that place in the rights
   table, zones denying `bots` (every act) or `build` (block and item acts), and the claims the requester may build in (unasked: unclaimed only; `others.claims`) (`Bots.refusal`,

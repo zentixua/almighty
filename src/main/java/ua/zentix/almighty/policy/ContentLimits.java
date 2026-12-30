@@ -1,18 +1,26 @@
 package ua.zentix.almighty.policy;
 
+import com.google.gson.JsonElement;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.JsonOps;
+import net.minecraft.commands.arguments.ScoreHolderArgument;
 import net.minecraft.commands.arguments.blocks.BlockInput;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.commands.arguments.item.ItemInput;
 import net.minecraft.core.Holder;
-import net.minecraft.core.registries.Registries;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
-import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -20,17 +28,24 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.SpawnEggItem;
+import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.platform.PlainText;
+import ua.zentix.almighty.policy.rights.RightsTable;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Content limits below owner (plan 4.3, step 7; feedback F2: on every path). Builds take block states only — no NBT,
@@ -48,7 +63,7 @@ public final class ContentLimits {
      * The content kinds (E2.6, principle 2: limits are liftable defaults). Every refusal here names one; no row of the
      * rights table grants them by default, so below the owner they are refused as before. An owner's row (a profile
      * role's {@code kinds}) that names one lifts it for that role and up; a profile's {@code
-     * "*"} never does ({@link ua.zentix.almighty.policy.rights.RightsTable#CONTENT}). The {@code never_*} tags stay the
+     * "*"} never does ({@link RightsTable#CONTENT}). The {@code never_*} tags stay the
      * classifier's data.
      */
     public static final String BLOCKS_DATA = "blocks.data", NEVER_BUILT = "blocks.never_build", ITEMS_CUSTOM = "items.custom",
@@ -79,7 +94,7 @@ public final class ContentLimits {
      */
     public record Collected<T>(T value, Map<String, String> found) {
         /** The value, or the refusal of the first kind found that {@code held} does not hold (the subject's rows). */
-        public T within(java.util.function.Predicate<String> held) throws RpcException {
+        public T within(Predicate<String> held) throws RpcException {
             for (var f : found.entrySet()) if (!held.test(f.getKey())) throw refusal(f.getKey(), f.getValue());
             return value;
         }
@@ -90,10 +105,10 @@ public final class ContentLimits {
      * nested scope finds counts for the outer one too). A refusal that names no kind (a hard bound) still throws.
      */
     public static <T, E extends Exception> Collected<T> collect(Body<T, E> body) throws E {
-        Map<String, String> outer = FOUND.get(), mine = new java.util.LinkedHashMap<>();
+        Map<String, String> outer = FOUND.get(), mine = new LinkedHashMap<>();
         FOUND.set(mine);
         try {
-            return new Collected<>(body.run(), java.util.Collections.unmodifiableMap(mine));
+            return new Collected<>(body.run(), Collections.unmodifiableMap(mine));
         } finally {
             if (outer == null) FOUND.remove();
             else {
@@ -178,7 +193,7 @@ public final class ContentLimits {
     }
 
     /** The data a block argument written {@code text} carries ({@code chest{Items:[…]}}), which its parsed form keeps to itself; null: none. */
-    public static CompoundTag blockData(net.minecraft.core.RegistryAccess registries, String text) throws CommandSyntaxException {
+    public static CompoundTag blockData(RegistryAccess registries, String text) throws CommandSyntaxException {
         return text.indexOf('{') < 0 ? null : BlockStateParser.parseForBlock(registries.lookupOrThrow(Registries.BLOCK), text, true).nbt();
     }
 
@@ -186,7 +201,7 @@ public final class ContentLimits {
     public static void item(String text, ItemStack stack) throws RpcException {
         if (stack.is(NEVER_GIVE)) refuse(NEVER_GIVEN, text + " is never given (#almighty:never_give)");
         // Spawn eggs work in survival (a wither from one egg): never below owner, whatever mod adds them.
-        if (stack.getItem() instanceof net.minecraft.world.item.SpawnEggItem) {
+        if (stack.getItem() instanceof SpawnEggItem) {
             refuse(SPAWN_EGG, text + ": spawn eggs are given only by the owner");
         }
     }
@@ -291,7 +306,7 @@ public final class ContentLimits {
                 if (BLOCK_STATE_KEYS.contains(k) && v instanceof CompoundTag state) blockName(server, Mc.blockStateName(state.copy()));
                 nbt(server, v, depth + 1, carried, k.equals("Passengers"));
             }
-        } else if (tag instanceof net.minecraft.nbt.ListTag list) {
+        } else if (tag instanceof ListTag list) {
             for (Tag t : list) nbt(server, t, depth + 1, carried, passenger);
         }
     }
@@ -321,7 +336,7 @@ public final class ContentLimits {
     }
 
     /** One item as a command's item argument is checked: the item, then the text it carries, added to {@code components}. */
-    static void itemWithText(MinecraftServer server, String raw, ItemStack stack, List<com.google.gson.JsonElement> components) throws RpcException {
+    static void itemWithText(MinecraftServer server, String raw, ItemStack stack, List<JsonElement> components) throws RpcException {
         item(server, raw, stack);
         if (stack.isEmpty()) return;
         // E2.10: the text an item carries (a name, lore, a book's pages), read as the game encodes it.
@@ -334,21 +349,21 @@ public final class ContentLimits {
     /** What {@code give} with this very stack is checked for and takes, for an item obtained without a command (a bot's creative pick). */
     public static Collected<Amounts> given(MinecraftServer server, String text, ItemStack stack) throws RpcException {
         return collect(() -> {
-            List<com.google.gson.JsonElement> components = new ArrayList<>();
+            List<JsonElement> components = new ArrayList<>();
             itemWithText(server, text, stack, components);
-            for (com.google.gson.JsonElement json : components) ComponentCheck.check(json);
+            for (JsonElement json : components) ComponentCheck.check(json);
             return new Amounts(stack.getCount(), 0, 0);
         });
     }
 
     /** NBT as JSON for the component check: names, sign lines and book pages it stores (strings of component JSON or compounds). */
-    static com.google.gson.JsonElement asJson(Tag t) {
-        return NbtOps.INSTANCE.convertTo(com.mojang.serialization.JsonOps.INSTANCE, t);
+    static JsonElement asJson(Tag t) {
+        return NbtOps.INSTANCE.convertTo(JsonOps.INSTANCE, t);
     }
 
-    static <T> java.util.Optional<com.google.gson.JsonElement> json(net.minecraft.core.RegistryAccess registries,
-                                                                            com.mojang.serialization.Codec<T> codec, T value) {
-        return codec.encodeStart(registries.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE), value).result();
+    static <T> Optional<JsonElement> json(RegistryAccess registries,
+                                                                            Codec<T> codec, T value) {
+        return codec.encodeStart(registries.createSerializationContext(JsonOps.INSTANCE), value).result();
     }
 
     /**
@@ -356,17 +371,17 @@ public final class ContentLimits {
      * world ({@link PlainText#fits}): text, an item, block or entity data, or a name or id ({@link PlainText#MAX_NAME}). A
      * string is never longer than what it was parsed from, so only a longer {@code raw} is read.
      */
-    static boolean sendable(net.minecraft.core.RegistryAccess registries, String raw, Object v) {
+    static boolean sendable(RegistryAccess registries, String raw, Object v) {
         // A team, an objective, a sound, whose scores are set: one word (a selector is not sent).
         if (raw.length() > PlainText.MAX_NAME && raw.indexOf(' ') < 0 && !raw.startsWith("@") && (v instanceof String && !inlineText(raw)
-                || v instanceof ResourceLocation || v instanceof net.minecraft.commands.arguments.ScoreHolderArgument.Result)) return false;
+                || v instanceof ResourceLocation || v instanceof ScoreHolderArgument.Result)) return false;
         if (PlainText.fits(raw)) return true;
         try {
-            if (v instanceof net.minecraft.network.chat.Component c) {
-                return json(registries, net.minecraft.network.chat.ComponentSerialization.CODEC, c).map(PlainText::fits).orElse(true);
+            if (v instanceof Component c) {
+                return json(registries, ComponentSerialization.CODEC, c).map(PlainText::fits).orElse(true);
             }
-            if (v instanceof net.minecraft.network.chat.Style s) {
-                return json(registries, net.minecraft.network.chat.Style.Serializer.CODEC, s).map(PlainText::fits).orElse(true);
+            if (v instanceof Style s) {
+                return json(registries, Style.Serializer.CODEC, s).map(PlainText::fits).orElse(true);
             }
             if (v instanceof ItemInput i) return json(registries, ItemStack.CODEC, Mc.stack(i)).map(PlainText::fits).orElse(true);
             Tag data = v instanceof Tag t ? t

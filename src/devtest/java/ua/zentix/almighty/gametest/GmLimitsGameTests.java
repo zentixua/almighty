@@ -429,6 +429,11 @@ public final class GmLimitsGameTests {
                 RpcException e = refused(gm, "command", commands(t, c));
                 check(e.status() == 403 && e.getMessage().contains("may roll 1000000 times"), c + ": " + e.getMessage());
             }
+            // #890: an explorer map searches ring by ring until it finds its structure; as far as the game's own loot, it may.
+            String map = "item modify entity @s weapon.mainhand {" + LOOT_FUNCTION + ":\"minecraft:exploration_map\",search_radius:";
+            RpcException far = refused(gm, "command", commands(t, map + "2147483647}"));
+            check(far.status() == 403 && far.getMessage().contains("cannot be checked first"), "a search without end: " + far.getMessage());
+            fine.add(map + "50}");
             for (String c : fine) run(GM, gm, "command", commands(t, c));
         } finally {
             gm.roles().set(id, "f2-rolls", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");

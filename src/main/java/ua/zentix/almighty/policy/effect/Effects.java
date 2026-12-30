@@ -10,15 +10,28 @@ import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandWalk;
 import ua.zentix.almighty.policy.FunctionLines;
+import ua.zentix.almighty.policy.Identity;
+import ua.zentix.almighty.policy.Nodes;
+import ua.zentix.almighty.policy.Policy;
 import ua.zentix.almighty.policy.Profiles;
 import ua.zentix.almighty.policy.Role;
+import ua.zentix.almighty.policy.Roles;
+import ua.zentix.almighty.policy.rights.RightsCompiler;
+import ua.zentix.almighty.policy.rights.RightsTable;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The effect reader on one server (feedback F4): the effect tables (re-read when {@code /reload} replaces the data),
@@ -28,15 +41,18 @@ import java.util.function.Predicate;
 public final class Effects {
     private static final Logger LOG = LogUtils.getLogger();
 
+    /** Every kind an effect may have, content kinds too. */
+    public static final Set<String> ALL = Stream.concat(EffectTable.KINDS.stream(), RightsTable.CONTENT.stream()).collect(Collectors.toUnmodifiableSet());
+
     private final MinecraftServer server;
     private final Predicate<String> isBot;
-    private final java.nio.file.Path ownerDir;
+    private final Path ownerDir;
     private Object seen;
     private String ownerSeen = "";
     private EffectTable table = EffectTable.EMPTY;
     private List<String> errors = List.of();
 
-    public Effects(MinecraftServer server, Predicate<String> isBot, java.nio.file.Path ownerDir) {
+    public Effects(MinecraftServer server, Predicate<String> isBot, Path ownerDir) {
         this.server = server;
         this.isBot = isBot;
         this.ownerDir = ownerDir;
@@ -74,11 +90,11 @@ public final class Effects {
 
     private String listOwnerFiles() {
         StringBuilder b = new StringBuilder();
-        for (java.nio.file.Path f : EffectTable.ownerFiles(ownerDir)) {
+        for (Path f : EffectTable.ownerFiles(ownerDir)) {
             try {
-                b.append(f.getFileName()).append(':').append(java.nio.file.Files.size(f)).append(':')
-                        .append(java.nio.file.Files.getLastModifiedTime(f).toMillis()).append(';');
-            } catch (java.io.IOException e) {
+                b.append(f.getFileName()).append(':').append(Files.size(f)).append(':')
+                        .append(Files.getLastModifiedTime(f).toMillis()).append(';');
+            } catch (IOException e) {
                 b.append(f.getFileName()).append(":?;");
             }
         }
@@ -124,44 +140,15 @@ public final class Effects {
     }
 
     /**
-     * The allowance of a call: {@code role} (the requester's role under the ceiling, or the agent's floor unasked) in
-     * {@code profile}, with the requester's own op level and the agent ceiling's level; from a table of that profile alone.
+     * The allowance from the rights table (E2.2, ADR-1): which of the {@code asked} kinds the subject holds (its rows, a
+     * permission plugin's values for its player, capped by the agent's ceiling; a content kind when a row lifts it, E2.6),
+     * the role's {@code max_level} or the plugin's, and whether what undo cannot restore asks an owner first (principle 5's
+     * ask row). A role the profile gives every kind ({@code *}, singleplayer's player) acts as the owner. {@code s}'s player
+     * is null where nobody asked (the agent at its floor).
      */
-    public static Decide.Allowance allowance(Profiles.Profile profile, Role role, int opLevel, Role ceiling, int levelNeeded) {
-        return allowance(profile, role, opLevel, ceiling, levelNeeded, Set.of());
-    }
-
-    /** {@code granted}: effect kinds the owner gave to this role by answering an ask (F10), as grant rows. */
-    public static Decide.Allowance allowance(Profiles.Profile profile, Role role, int opLevel, Role ceiling, int levelNeeded,
-                                             Set<String> granted) {
-        return allowance(profile, role, opLevel, ceiling, levelNeeded, granted, null);
-    }
-
-    /**
-     * The same for a requesting {@code player} (null: nobody asked), whose permission plugin values are rows (F15): one
-     * table of {@code profile} and {@code granted} compiled for this call (the server's own is {@code EffectDecisions.allowance}).
-     */
-    public static Decide.Allowance allowance(Profiles.Profile profile, Role role, int opLevel, Role ceiling, int levelNeeded, Set<String> granted,
-                                             java.util.UUID player) {
-        List<ua.zentix.almighty.policy.Roles.KindGrant> grants = new ArrayList<>();
-        for (String k : granted) grants.add(new ua.zentix.almighty.policy.Roles.KindGrant(ua.zentix.almighty.policy.Roles.EFFECT + k, role, 0, "granted"));
-        var t = ua.zentix.almighty.policy.rights.RightsCompiler.compile(ua.zentix.almighty.policy.Policy.defaults(), profile, grants, java.util.Map.of(),
-                player == null ? ua.zentix.almighty.policy.rights.RightsTable.Live.NONE : ua.zentix.almighty.policy.Nodes.live(ua.zentix.almighty.policy.Nodes::holds));
-        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, player,
-                player == null || ua.zentix.almighty.policy.Identity.verified(player), null, ceiling, opLevel);
-        return allowance(t, profile, s, levelNeeded, System.currentTimeMillis());
-    }
-
-    /**
-     * The allowance from the rights table (E2.2, ADR-1): the kinds the subject holds (its rows, a permission plugin's
-     * values for its player, capped by the agent's ceiling), the role's {@code max_level} or the plugin's, and whether
-     * what undo cannot restore asks an owner first (principle 5's ask row). A role the profile gives every kind ({@code *}, singleplayer's player) acts as
-     * the owner. {@code s}'s player is null where nobody asked (the agent at its floor).
-     */
-    public static Decide.Allowance allowance(ua.zentix.almighty.policy.rights.RightsTable t, Profiles.Profile profile,
-                                             ua.zentix.almighty.policy.rights.RightsTable.Subject s, int levelNeeded, long now) {
+    public static Decide.Allowance allowance(RightsTable t, Profiles.Profile profile, RightsTable.Subject s, Set<String> asked, int levelNeeded, long now) {
         // "*" is the role's own row, never a plugin's, and never capped (as the owner is not).
-        var role = new ua.zentix.almighty.policy.rights.RightsTable.Subject(s.role(), null, s.verified(), s.agent(), s.ceiling(), s.opLevel());
+        var role = new RightsTable.Subject(s.role(), null, s.verified(), s.agent(), s.ceiling(), s.opLevel());
         boolean owner = s.role() == Role.OWNER || t.own(role, "*", null, now);
         Set<String> kinds;
         int max;
@@ -169,20 +156,16 @@ public final class Effects {
             kinds = Set.copyOf(EffectTable.KINDS);
             max = 4;
         } else {
-            Set<String> held = new java.util.LinkedHashSet<>();
-            for (String k : EffectTable.KINDS) if (t.holds(s, k, null, now)) held.add(k);
-            // Content kinds a row lifts for the subject (E2.6; none by default): Decide's content layer reads them here.
-            for (String k : ua.zentix.almighty.policy.rights.RightsTable.CONTENT) if (t.evaluate(s, Set.of(k), null, now).allowed()) held.add(k);
-            kinds = Set.copyOf(held);
+            kinds = asked.stream().filter(k -> RightsTable.CONTENT.contains(k) ? t.evaluate(s, Set.of(k), null, now).allowed() : t.holds(s, k, null, now))
+                    .collect(Collectors.toUnmodifiableSet());
             var level = t.limits(s, Set.of("*"), null, now).get("level");
             max = level == null ? 0 : (int) level.n();
         }
         // Principle 5's row (E3.9): whether what undo cannot restore asks an owner first for this subject.
-        boolean reset = t.asks(s, Effect.UNRESTORABLE, ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_ALLOW, null, now).contains("owner");
+        boolean reset = t.asks(s, Effect.UNRESTORABLE, RightsTable.Ask.ON_ALLOW, null, now).contains("owner");
         return new Decide.Allowance(profile.name(), s.role().id(), owner, kinds, max, s.opLevel(), s.ceiling().commandLevel(), levelNeeded,
                 reset);
     }
-
 
     /**
      * The owner's {@code [safety] confirm_first} or {@code ask_admin} entry a call's effects meet, or null (ADR-4, E1.5): an effect kind it
@@ -196,10 +179,5 @@ public final class Effects {
             for (String k : e.also()) if (first.contains(k)) return k;
         }
         return null;
-    }
-
-    /** A player's role and op level for {@code check} (an online player, or the role ladder offline). */
-    public static int opLevel(MinecraftServer server, ServerPlayer p) {
-        return p == null ? 0 : Mc.opLevel(server, p.getGameProfile());
     }
 }

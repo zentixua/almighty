@@ -5,10 +5,15 @@ import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.context.StringRange;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.MessageArgument;
+import ua.zentix.almighty.GmConfig;
+import ua.zentix.almighty.platform.PlainText;
 
 import java.text.Normalizer;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -69,7 +74,7 @@ public final class Forgery {
         // prints "[Almighty] …", the server's own marker (review of the UI pass); me prints "* Almighty …". Named here,
         // not in data: how these two vanilla commands print their source's name is the game's code, not a classification.
         List<String> path = CommandWalk.path(dispatcher, parsed);
-        if (!path.isEmpty() && (path.get(0).equals("say") || path.get(0).equals("me")) && spellsMarker(fold(ua.zentix.almighty.GmConfig.name()))) {
+        if (!path.isEmpty() && (path.get(0).equals("say") || path.get(0).equals("me")) && spellsMarker(fold(GmConfig.name()))) {
             return "Below owner, say and me print the game master's name in brackets, as the server's own [Almighty] lines read:"
                     + " use the say method instead";
         }
@@ -190,8 +195,8 @@ public final class Forgery {
         String flat = text.replace("\\", "");
         if (strict || decoded.indexOf('§') >= 0 ? spellsMarker(flat) : marker(decoded.replace("\\", ""), flat)) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
         if (speakerAny(flat)) {
-            return "Below owner, text may not write the game master's name as a speaker (" + ua.zentix.almighty.GmConfig.name()
-                    + ": or " + ua.zentix.almighty.GmConfig.name() + " →): that is the shape of its own lines";
+            return "Below owner, text may not write the game master's name as a speaker (" + GmConfig.name()
+                    + ": or " + GmConfig.name() + " →): that is the shape of its own lines";
         }
         return null;
     }
@@ -209,12 +214,22 @@ public final class Forgery {
 
     /** Whether folded text writes any game master's display name as a speaker (E7.3: every agent's own name too). */
     static boolean speakerAny(String folded) {
-        for (String name : ua.zentix.almighty.GmConfig.displayNames()) if (speaker(folded, name)) return true;
+        for (String name : GmConfig.displayNames()) if (speaker(folded, name)) return true;
         return false;
     }
 
     /** {@code folded}: text already folded; {@code name}: the display name as configured. */
     static boolean speaker(String folded, String name) {
+        String text = PlainText.noFormatting(folded);
+        // Its shape needs a colon or an arrow: most text has none.
+        return NAMED.matcher(text).find() && SPEAKERS.computeIfAbsent(name, Forgery::speaks).map(p -> p.matcher(text).find()).orElse(false);
+    }
+
+    private static final Pattern NAMED = Pattern.compile("[:→⇒➜]|->");
+    /** Each display name's pattern (one a configured name): empty for a name without a letter or digit. */
+    private static final Map<String, Optional<Pattern>> SPEAKERS = new ConcurrentHashMap<>();
+
+    private static Optional<Pattern> speaks(String name) {
         String[] words = fold(name).split("[^\\p{L}\\p{N}]+");
         StringBuilder key = new StringBuilder();
         for (String w : words) {
@@ -222,9 +237,7 @@ public final class Forgery {
             if (!key.isEmpty()) key.append("[\\s_'-]+");
             key.append(Pattern.quote(w));
         }
-        if (key.isEmpty()) return false;
-        Pattern p = Pattern.compile("(?<![\\p{L}\\p{N}_])" + key + "\\s*(?::(?=\\s|$)|→|->|⇒|➜)");
-        return p.matcher(ua.zentix.almighty.platform.PlainText.noFormatting(folded)).find();
+        return key.isEmpty() ? Optional.empty() : Optional.of(Pattern.compile("(?<![\\p{L}\\p{N}_])" + key + "\\s*(?::(?=\\s|$)|→|->|⇒|➜)"));
     }
 
     /** Whether shown text (a say line, a rule's say) passes for the server's prefix, folded as {@link #text} does. */
@@ -233,7 +246,7 @@ public final class Forgery {
     }
 
     private static Map<Character, Character> lookalikes(String pairs) {
-        Map<Character, Character> m = new java.util.HashMap<>();
+        Map<Character, Character> m = new HashMap<>();
         for (String p : pairs.trim().split("\\s+")) {
             for (int i = 0; i + 1 < p.length(); i += 2) m.put(p.charAt(i), p.charAt(i + 1));
         }
@@ -246,6 +259,11 @@ public final class Forgery {
         StringBuilder out = new StringBuilder(plain.length());
         for (int i = 0; i < plain.length(); i++) {
             char c = Character.toLowerCase(plain.charAt(i));
+            // Every look-alike and every dropped character is beyond ASCII.
+            if (plain.charAt(i) < 128) {
+                out.append(c);
+                continue;
+            }
             int type = Character.getType(c);
             if (type == Character.FORMAT || type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK) continue;
             // Greek capitals whose small letters look like other Latin ones (Η is H, η is n; Υ is Y, υ is u).
@@ -260,6 +278,7 @@ public final class Forgery {
 
     /** Every escape undone, however many backslashes quote it (text inside SNBT inside JSON). */
     static String decode(String s) {
+        if (s.indexOf('\\') < 0) return s;
         String out = s;
         for (int pass = 0; pass < 6; pass++) {
             Matcher m = ESCAPE.matcher(out);

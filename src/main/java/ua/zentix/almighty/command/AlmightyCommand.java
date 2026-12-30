@@ -271,8 +271,10 @@ public final class AlmightyCommand {
         int needed = effects.levelNeeded(lines);
         gm.profile();
         var profile = gm.profiles().active();
+        var subject = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, player.getUUID(),
+                ua.zentix.almighty.policy.Identity.verified(player.getUUID()), agent, ceiling, op);
         var decision = ua.zentix.almighty.policy.effect.Decide.decide(list,
-                gm.effectDecisions().allowance(profile, role, op, ceiling, needed, player.getUUID(), agent));
+                gm.effectDecisions().allowance(profile, subject, list, needed));
         String name = Mc.name(player.getGameProfile());
         for (var e : list) source.sendSuccess(() -> Component.literal("Check " + name + ": " + e.plain()), false);
         source.sendSuccess(() -> Component.literal("Decided (" + profile.name() + ", " + role.id() + "): " + decision.outcome().id()
@@ -281,8 +283,6 @@ public final class AlmightyCommand {
         // The rights table's row behind each kind (E2.2): the requester's and the ceiling's deciding row by its source.
         java.util.Set<String> kinds = new java.util.LinkedHashSet<>();
         for (var e : list) if (e.parsed()) kinds.addAll(e.kinds());
-        var subject = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, player.getUUID(),
-                ua.zentix.almighty.policy.Identity.verified(player.getUUID()), agent, ceiling, op);
         for (String t : gm.rights().table(profile).trace(subject, kinds, null, gm.rights().now())) {
             source.sendSuccess(() -> Component.literal("  rights: " + t), false);
         }

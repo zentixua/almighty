@@ -39,7 +39,7 @@ class FactsTest {
         for (int i = 0; i < args.length; i += 2) a.put((String) args[i], (Effect.Arg) args[i + 1]);
         return new Effect(path.replace('.', ' '), true, List.of(path.split("\\.")), path, kind, also, target, Map.of(), false,
                 "minecraft:overworld", List.of(), ua.zentix.almighty.policy.ContentLimits.Amounts.NONE, 0, 1, null, 0, 0, null,
-                List.of(), true, false, Map.of(), false, a);
+                List.of(), true, false, Map.of(), false, a, Effect.Unusual.NONE);
     }
 
     static Effect fx(String path, String kind, EffectTable.Target target, Object... args) {

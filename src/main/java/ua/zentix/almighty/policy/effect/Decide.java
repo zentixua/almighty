@@ -2,6 +2,7 @@ package ua.zentix.almighty.policy.effect;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import ua.zentix.almighty.policy.ContentLimits;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -13,7 +14,7 @@ import java.util.Set;
  * Rights by effect, one pure function (feedback F4, F5; design 3.1): the layers in order, each named in
  * the trace, the first that stops the call deciding it:
  * <ol>
- * <li><b>content limits</b>: what no one below the owner gets ({@link ua.zentix.almighty.policy.ContentLimits});</li>
+ * <li><b>content limits</b>: what no one below the owner gets ({@link ContentLimits});</li>
  * <li><b>allowance</b>: every kind of the call's effects is one the requester's role holds in the profile (the owner
  * holds all; {@code mods} is never refused here: it runs at the player's own level, layer 3);</li>
  * <li><b>command level</b>: the lowest level at which the command parses is within the power the call runs at, the

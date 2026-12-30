@@ -2,10 +2,16 @@ package ua.zentix.almighty.policy.effect;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import ua.zentix.almighty.policy.CommandWalk;
 import ua.zentix.almighty.policy.ContentLimits;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.SortedSet;
 import java.util.UUID;
 
 /**
@@ -33,7 +39,7 @@ import java.util.UUID;
  *                 memory's log say of it, never what decides it
  * @param unusual  the blocks out of the ordinary it writes, by name ({@link Unusual}): told in words as {@code args} are
  */
-public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
+public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, Set<String> also,
                      EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                      ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
                      String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads, Map<String, String> content,
@@ -44,8 +50,8 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      * ({@link Hazards#unusual}), and {@code filled}, those that come with contents (a chest's items, a command
      * block's command, a spawner's mob). Ids without {@code minecraft:}.
      */
-    public record Unusual(java.util.SortedSet<String> blocks, java.util.SortedSet<String> filled) {
-        public static final Unusual NONE = new Unusual(java.util.Collections.emptySortedSet(), java.util.Collections.emptySortedSet());
+    public record Unusual(SortedSet<String> blocks, SortedSet<String> filled) {
+        public static final Unusual NONE = new Unusual(Collections.emptySortedSet(), Collections.emptySortedSet());
 
         public boolean none() {
             return blocks.isEmpty() && filled.isEmpty();
@@ -76,72 +82,35 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      */
     public record Who(boolean self, List<String> players, int others, int entities) {
         public Who plus(Who o) {
-            java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>(players);
+            LinkedHashSet<String> names = new LinkedHashSet<>(players);
             names.addAll(o.players);
             return new Who(self || o.self, List.copyOf(names), others + o.others, entities + o.entities);
         }
     }
 
-    /** Without unusual blocks (tests, simple callers): it writes none. */
-    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
-                  EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
-                  ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
-                  String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads, Map<String, String> content,
-                  boolean visit, Map<String, Arg> args) {
-        this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
-                size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, visit, args, Unusual.NONE);
-    }
-
-    /** Without its arguments' words (tests, simple callers). */
-    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
-                  EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
-                  ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
-                  String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads, Map<String, String> content,
-                  boolean visit) {
-        this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
-                size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, visit, Map.of());
-    }
-
-    /** Not a visit (tests, simple callers): what it names of others it changes. */
-    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
+    /** Without its words (tests, simple callers): no arguments, no unusual blocks, not a visit. */
+    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, Set<String> also,
                   EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                   ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
                   String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads, Map<String, String> content) {
         this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
-                size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, false);
-    }
-
-    /** Without whether it spreads or content kinds (tests, simple callers): it does not, none. */
-    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
-                  EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
-                  ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
-                  String undoable, List<At> targetPlaces, boolean mayHitPlayers) {
-        this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
-                size, liveSummons, undoable, targetPlaces, mayHitPlayers, false, Map.of());
-    }
-
-    /** Without whether a selector may match players (tests, simple callers): it may. */
-    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
-                  EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
-                  ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
-                  String undoable, List<At> targetPlaces) {
-        this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
-                size, liveSummons, undoable, targetPlaces, true);
+                size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, false,
+                Map.of(), Unusual.NONE);
     }
 
     /** A place in a dimension: where a targeted entity stands. */
     public record At(String dim, int x, int y, int z) {}
 
-    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
+    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, Set<String> also,
                   EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                   ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
                   String undoable) {
         this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
-                size, liveSummons, undoable, List.of());
+                size, liveSummons, undoable, List.of(), true, false, Map.of());
     }
 
     /** Without a size, live mobs (F9's fields) or undoable: what tests and simple callers build. */
-    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, java.util.Set<String> also,
+    public Effect(String command, boolean parsed, List<String> path, String matched, String kind, Set<String> also,
                   EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                   ContentLimits.Amounts amounts, long explosives, int forks, String refusal) {
         this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
@@ -162,7 +131,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      * may change that. {@code @s} stays whoever runs it.
      */
     public Effect asWritten() {
-        Map<String, Arg> written = new java.util.LinkedHashMap<>(args);
+        Map<String, Arg> written = new LinkedHashMap<>(args);
         written.replaceAll((k, a) -> a.who() == null || !a.text().startsWith("@") || a.text().equals("@s") ? a
                 : new Arg(a.text(), false, new Who(false, List.of(a.text()), 0, 0)));
         return new Effect(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks,
@@ -238,8 +207,8 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     }
 
     /** Every kind the command has: its own and those of what its execute does on the way ({@code execute summon}). */
-    public java.util.Set<String> kinds() {
-        java.util.Set<String> k = new java.util.LinkedHashSet<>();
+    public Set<String> kinds() {
+        Set<String> k = new LinkedHashSet<>();
         k.add(kind);
         k.addAll(also);
         return k;
@@ -252,7 +221,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
 
     /** One plain line: {@code /tp Bob ~ ~ ~ → others.move (Bob)}. */
     public String plain() {
-        StringBuilder b = new StringBuilder("/").append(ua.zentix.almighty.policy.CommandWalk.unslash(command)).append(" → ");
+        StringBuilder b = new StringBuilder("/").append(CommandWalk.unslash(command)).append(" → ");
         if (!parsed) return b.append("does not parse (the game refuses it)").toString();
         b.append(String.join(" + ", kinds()));
         if (!others.isEmpty()) b.append(" (").append(String.join(", ", others.values())).append(')');

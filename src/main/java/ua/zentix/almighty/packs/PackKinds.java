@@ -4,10 +4,12 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.CommandContent;
 import ua.zentix.almighty.policy.ContentLimits;
 import ua.zentix.almighty.policy.effect.Effect;
 import ua.zentix.almighty.policy.effect.Effects;
@@ -30,8 +32,7 @@ import java.util.TreeMap;
  * a loot function that writes components or data ({@code set_components}, {@code set_custom_data}, {@code set_nbt},
  * {@code copy_*}) is {@code items.custom};</li>
  * <li>function lines: each line parsed by vanilla's dispatcher with an owner's source, read into effect kinds
- * ({@link Effects#read}) and through {@link ContentLimits#check} for every content kind it carries (one pass collects
- * them all); a macro line ({@code $}) is
+ * with every content kind it carries ({@link Effects#read}); a macro line ({@code $}) is
  * {@code content.unchecked}: its text is known only when it runs;</li>
  * <li>function tags the pack joins: {@code minecraft:tick} and {@code minecraft:load} name which functions run on
  * their own ({@code runs}).</li>
@@ -47,6 +48,9 @@ public final class PackKinds {
             "modify_contents", "set_written_book_pages", "set_writable_book_pages", "set_book_cover", "set_potion",
             "set_stew_effect", "set_instrument", "set_ominous_bottle_amplifier", "set_banner_pattern", "set_firework_explosion",
             "set_fireworks", "toggle_tooltips");
+
+    /** How far an exploration map may search below the owner, in the structure's own spacings: vanilla's default, which its loot uses. */
+    static final int MAX_MAP_SEARCH = 50;
 
     /**
      * Classify a pack's {@code files} (paths to texts, as the document holds them): {@code kinds} (every kind any file
@@ -65,17 +69,20 @@ public final class PackKinds {
             if (seg.length < 4) continue;
             Set<String> kinds = new LinkedHashSet<>();
             String folder = seg[2];
+            JsonElement json = path.endsWith(".json") ? json(text) : null;
+            // #890: a number or predicate a command may name by its id rolls as an inline one does.
+            if (CommandContent.rolls(json) > CommandContent.MAX_ROLLS) kinds.add(ContentLimits.UNCHECKED);
             // Start-up data acts at the next start, where a bad one stops it: the owner's code (G99).
             if (DataPacks.startUp(path)) kinds.add("code");
             if (folder.equals("recipe") || folder.equals("recipes")) {
-                recipe(server, text, kinds);
+                recipe(server, json, kinds);
             } else if (folder.equals("loot_table") || folder.equals("loot_tables") || folder.equals("item_modifier") || folder.equals("item_modifiers")) {
                 // G127: an item modifier is loot functions, read as a loot table's are.
-                loot(server, json(text), kinds, 0);
+                loot(server, json, kinds, 0);
             } else if (folder.equals("advancement") || folder.equals("advancements")) {
                 // G127: an advancement's rewards are given to whoever earns it: a loot table's roll, experience to
                 // players (any player, whoever is online when it is written).
-                if (json(text) instanceof JsonObject o && o.get("rewards") instanceof JsonObject r) {
+                if (json instanceof JsonObject o && o.get("rewards") instanceof JsonObject r) {
                     if (r.get("loot") instanceof JsonArray l && !l.isEmpty()) kinds.add(ContentLimits.LOOT);
                     if (r.get("experience") instanceof JsonElement x && x.isJsonPrimitive() && x.getAsDouble() > 0) kinds.add("others.give");
                     if (r.get("recipes") instanceof JsonArray rs && !rs.isEmpty()) kinds.add("others.give");
@@ -90,7 +97,7 @@ public final class PackKinds {
                 String tag = seg[3].substring(seg[3].indexOf('/') + 1);
                 if (tag.equals("tick.json") || tag.equals("load.json")) {
                     String when = tag.substring(0, tag.length() - ".json".length());
-                    if (json(text) instanceof JsonObject o && o.get("values") instanceof JsonArray values) {
+                    if (json instanceof JsonObject o && o.get("values") instanceof JsonArray values) {
                         for (JsonElement v : values) {
                             String id = v.isJsonPrimitive() ? v.getAsString() : v instanceof JsonObject vo ? ua.zentix.almighty.platform.JsonFields.string(vo, "id") : null;
                             if (id != null) runs.computeIfAbsent(when, k -> new LinkedHashSet<>()).add(id);
@@ -125,8 +132,8 @@ public final class PackKinds {
         return out;
     }
 
-    private static void recipe(MinecraftServer server, String text, Set<String> kinds) {
-        if (!(json(text) instanceof JsonObject o)) return;
+    private static void recipe(MinecraftServer server, JsonElement json, Set<String> kinds) {
+        if (!(json instanceof JsonObject o)) return;
         JsonElement result = o.get("result");
         if (result == null) return;
         JsonObject stack;
@@ -171,6 +178,11 @@ public final class PackKinds {
         // A function is named by "function" (up to 26.1.2) or "type" (from 26.3); the game ignores the other key.
         String type = vanilla(o, "type"), function = vanilla(o, "function");
         if (CUSTOM_FUNCTIONS.contains(function) || CUSTOM_FUNCTIONS.contains(type)) kinds.add(ContentLimits.ITEMS_CUSTOM);
+        // #890: it searches ring by ring on the tick until it finds the structure.
+        if ((function.equals("exploration_map") || type.equals("exploration_map"))
+                && !(o.get("search_radius") == null || o.get("search_radius") instanceof JsonPrimitive r && r.isNumber() && r.getAsDouble() <= MAX_MAP_SEARCH)) {
+            kinds.add(ContentLimits.UNCHECKED);
+        }
         // set_item turns the stack into another item: that item is checked as an entry's is.
         if ((function.equals("set_item") || type.equals("set_item")) && ua.zentix.almighty.platform.JsonFields.string(o, "item") instanceof String it) {
             JsonObject stack = new JsonObject();
@@ -197,10 +209,16 @@ public final class PackKinds {
             return;
         }
         ItemStack stack = decoded.get();
-        all(kinds, () -> {
-            ContentLimits.item(server, what + " " + json.get("id").getAsString(), stack);
-            return null;
+        var c = ContentLimits.collect(() -> {
+            try {
+                ContentLimits.item(server, what + " " + json.get("id").getAsString(), stack);
+                return true;
+            } catch (RpcException e) {
+                return false;
+            }
         });
+        kinds.addAll(c.found().keySet());
+        if (!c.value()) kinds.add(ContentLimits.UNCHECKED);
     }
 
     /**
@@ -266,23 +284,6 @@ public final class PackKinds {
                 kinds.add(Effect.UNRESTORABLE);
             }
         }
-    }
-
-    /**
-     * Every content kind a check finds (one pass, {@link ContentLimits#collect}); a check a hard bound stops (text the
-     * server never sends, too many forks) is also unchecked, and keeps the kinds found before it stopped.
-     */
-    private static void all(Set<String> kinds, ContentLimits.Body<?, RpcException> check) {
-        var c = ContentLimits.collect(() -> {
-            try {
-                check.run();
-                return false;
-            } catch (RpcException e) {
-                return true;
-            }
-        });
-        kinds.addAll(c.found().keySet());
-        if (c.value()) kinds.add(ContentLimits.UNCHECKED);
     }
 
     private static JsonElement json(String text) {

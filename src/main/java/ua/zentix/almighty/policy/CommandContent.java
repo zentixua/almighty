@@ -37,8 +37,8 @@ import ua.zentix.almighty.packs.PackKinds;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.ContentLimits.Amounts;
 import ua.zentix.almighty.policy.ContentLimits.Collected;
-import ua.zentix.almighty.policy.effect.Hazards;
 import ua.zentix.almighty.policy.effect.EffectTable;
+import ua.zentix.almighty.policy.effect.Hazards;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -157,7 +157,8 @@ public final class CommandContent implements CommandWalk.Visitor {
                 // a plain item does not carry (enchantments, components, potions …) is items.custom, and
                 // set_item's item is checked as an item; names and lore stay plain.
                 for (String kind : PackKinds.lootKinds(server, json)) {
-                    ContentLimits.refuse(kind, raw + ": an inline loot function that writes what survival items do not carry");
+                    ContentLimits.refuse(kind, raw + (kind.equals(ContentLimits.UNCHECKED) ? ": an inline loot function whose item or search cannot be checked first"
+                            : ": an inline loot function that writes what survival items do not carry"));
                 }
                 if (name.equals("modifier")) modifier = rolls(json);
                 else rolls += times(rolls(json), at.sources().size());
@@ -236,10 +237,10 @@ public final class CommandContent implements CommandWalk.Visitor {
      * may be a number provider of its own. Measured, 1.21.1 to 26.4.1: 11-24 ns a roll of a binomial, 18-52 ns of a dye, so
      * this many take 11 to 52 ms, about a tick at most, and the largest binomial 24 s.
      */
-    static final long MAX_ROLLS = 1_000_000;
+    public static final long MAX_ROLLS = 1_000_000;
 
     /** The most rolls {@code e}, an inline value, makes when it is asked once: the loops whose length a command writes. */
-    static long rolls(JsonElement e) {
+    public static long rolls(JsonElement e) {
         long n = 0;
         if (e instanceof JsonArray a) {
             for (var x : a) n += rolls(x);

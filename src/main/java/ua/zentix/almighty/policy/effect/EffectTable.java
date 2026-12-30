@@ -399,82 +399,57 @@ public final class EffectTable {
         }
     }
 
+    /** What an entry of either form may name beside its kinds. */
+    private static final String KEYS = "kind, size, reach, undoable, lane, holds, caps, as_others, box, at, consent";
+
     private static Entry entry(JsonElement v) {
         if (v.isJsonPrimitive()) return new Entry(kind(v.getAsString()), Map.of());
-        if (!v.isJsonObject()) throw new IllegalArgumentException("a kind or an object of kinds by target");
-        if (v.getAsJsonObject().has("kind")) {
-            JsonObject o = v.getAsJsonObject();
-            for (String k : o.keySet()) {
-                if (!Set.of("kind", "size", "reach", "undoable", "lane", "holds", "caps", "as_others", "box", "at", "consent").contains(k)) {
-                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable, lane, holds, caps, as_others, box, at, consent)");
-                }
-            }
-            if (!o.get("kind").isJsonPrimitive()) throw new IllegalArgumentException("kind: a kind");
-            String size = null;
-            if (o.has("size")) {
-                if (!o.get("size").isJsonPrimitive()) throw new IllegalArgumentException("size: an argument name");
-                size = o.get("size").getAsString();
-            }
-            int reach = 0;
-            if (o.has("reach")) {
-                if (!(o.get("reach") instanceof com.google.gson.JsonPrimitive r) || !r.isNumber() || r.getAsInt() < 1 || r.getAsInt() > MAX_REACH) {
-                    throw new IllegalArgumentException("reach: blocks, 1 to " + MAX_REACH);
-                }
-                reach = o.get("reach").getAsInt();
-            }
-            return new Entry(kind(o.get("kind").getAsString()), Map.of(), size, reach, o.has("undoable") ? undoable(o.get("undoable")) : Map.of(),
-                    o.has("lane") ? lane(o.get("lane")) : null, o.has("holds") ? holds(o.get("holds")) : null,
-                    o.has("caps") ? caps(o.get("caps")) : Map.of(), o.has("as_others") ? asOthers(o.get("as_others")) : null,
-                    o.has("box") ? box(o.get("box")) : null, o.has("at") ? at(o.get("at")) : null, !o.has("consent") || consent(o.get("consent")));
-        }
+        if (!(v instanceof JsonObject o)) throw new IllegalArgumentException("a kind or an object of kinds by target");
+        // One kind for every target ("kind"), or kinds by target.
+        boolean one = o.has("kind");
+        String kind = null, size = null, asOthers = null, at = null;
+        int reach = 0;
         Map<Target, String> by = new java.util.EnumMap<>(Target.class);
         Map<Target, Undoable> undo = Map.of();
         Integer lane = null;
         Boolean holds = null;
         Map<String, Double> caps = Map.of();
-        String asOthers = null;
         List<String> box = null;
-        String at = null;
         boolean consent = true;
-        for (Map.Entry<String, JsonElement> t : v.getAsJsonObject().entrySet()) {
-            if (t.getKey().equals("consent")) {
-                consent = consent(t.getValue());
-                continue;
+        for (Map.Entry<String, JsonElement> f : o.entrySet()) {
+            JsonElement x = f.getValue();
+            switch (f.getKey()) {
+                case "undoable" -> undo = undoable(x);
+                case "lane" -> lane = lane(x);
+                case "holds" -> holds = holds(x);
+                case "caps" -> caps = caps(x);
+                case "as_others" -> asOthers = kind("as_others", x);
+                case "box" -> box = box(x);
+                case "at" -> at = argumentNames("at", x);
+                case "consent" -> consent = consent(x);
+                default -> {
+                    if (!one) by.put(target(f.getKey()), kind(f.getKey(), x));
+                    else if (f.getKey().equals("kind")) kind = kind("kind", x);
+                    else if (f.getKey().equals("size")) size = size(x);
+                    else if (f.getKey().equals("reach")) reach = reach(x);
+                    else throw new IllegalArgumentException("unknown key " + f.getKey() + " (" + KEYS + ")");
+                }
             }
-            if (t.getKey().equals("box")) {
-                box = box(t.getValue());
-                continue;
-            }
-            if (t.getKey().equals("at")) {
-                at = at(t.getValue());
-                continue;
-            }
-            if (t.getKey().equals("as_others")) {
-                asOthers = asOthers(t.getValue());
-                continue;
-            }
-            if (t.getKey().equals("caps")) {
-                caps = caps(t.getValue());
-                continue;
-            }
-            if (t.getKey().equals("undoable")) {
-                undo = undoable(t.getValue());
-                continue;
-            }
-            if (t.getKey().equals("lane")) {
-                lane = lane(t.getValue());
-                continue;
-            }
-            if (t.getKey().equals("holds")) {
-                holds = holds(t.getValue());
-                continue;
-            }
-            Target target = target(t.getKey());
-            if (!t.getValue().isJsonPrimitive()) throw new IllegalArgumentException(t.getKey() + ": a kind");
-            by.put(target, kind(t.getValue().getAsString()));
         }
-        if (by.isEmpty()) throw new IllegalArgumentException("no kinds");
-        return new Entry(null, by, null, 0, undo, lane, holds, caps, asOthers, box, at, consent);
+        if (!one && by.isEmpty()) throw new IllegalArgumentException("no kinds");
+        return new Entry(kind, by, size, reach, undo, lane, holds, caps, asOthers, box, at, consent);
+    }
+
+    private static String size(JsonElement v) {
+        if (!v.isJsonPrimitive()) throw new IllegalArgumentException("size: an argument name");
+        return v.getAsString();
+    }
+
+    private static int reach(JsonElement v) {
+        if (!(v instanceof com.google.gson.JsonPrimitive r) || !r.isNumber() || r.getAsInt() < 1 || r.getAsInt() > MAX_REACH) {
+            throw new IllegalArgumentException("reach: blocks, 1 to " + MAX_REACH);
+        }
+        return r.getAsInt();
     }
 
     private static boolean consent(JsonElement v) {
@@ -495,11 +470,6 @@ public final class EffectTable {
         return List.copyOf(out);
     }
 
-    /** {@code "<coordinate argument>"}: where a command spawns entities ({@code summon}'s {@code pos}). */
-    private static String at(JsonElement v) {
-        return argumentNames("at", v);
-    }
-
     /** An argument name, or alternatives by {@code |} (one game version's name and another's). */
     private static String argumentNames(String key, JsonElement v) {
         if (!(v instanceof com.google.gson.JsonPrimitive p) || !p.isString() || p.getAsString().isBlank()
@@ -509,8 +479,8 @@ public final class EffectTable {
         return p.getAsString();
     }
 
-    private static String asOthers(JsonElement v) {
-        if (!v.isJsonPrimitive()) throw new IllegalArgumentException("as_others: a kind");
+    private static String kind(String key, JsonElement v) {
+        if (!v.isJsonPrimitive()) throw new IllegalArgumentException(key + ": a kind");
         return kind(v.getAsString());
     }
 

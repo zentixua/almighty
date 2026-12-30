@@ -48,7 +48,7 @@ final class ApiCommands {
                 if (r != null) {
                     // F5: decided by effect in this task, then run; no question but a map reset's.
                     var decided = gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), cmds, true);
-                    gm.effectDecisions().commandZone(a, decided);
+                    gm.effectDecisions().places().call(a, decided);
                     // Box holds and the global lane (VISION V22), as on the path below: claimed before anything is charged.
                     List<String> lines = a.strings("commands");
                     var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines,
@@ -240,7 +240,7 @@ final class ApiCommands {
                 out.add("stopped", stopped);
                 return out;
             }
-            gm.effectDecisions().commandZone(lineArgs, decided);
+            gm.effectDecisions().places().call(lineArgs, decided);
             // The global lane (VISION V22): this line's setting is recorded once it ran.
             gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
             gm.effectDecisions().record(decided);

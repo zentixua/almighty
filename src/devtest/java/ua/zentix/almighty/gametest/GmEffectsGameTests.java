@@ -96,6 +96,33 @@ public final class GmEffectsGameTests {
     }
 
     /**
+     * #609: what stands after {@code execute summon} acts on the new mob, never on who asked, and nothing appears while it is
+     * read; {@code positioned over} moves a place to the height of the world there.
+     */
+    @GameTest(template = "floor", batch = "gm_effects_moved")
+    public static void executeSummonAndOverAreReadAsTheyRun(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerPlayer alex = player(h, "fx-moved-a", UUID.randomUUID());
+        try {
+            BlockPos on = h.absolutePos(new BlockPos(2, 2, 2));
+            alex.teleportTo(on.getX() + 0.5, on.getY(), on.getZ() + 0.5);
+            Effect own = read(gm, alex, "kill @s"), mob = read(gm, alex, "execute summon minecraft:pig run kill @s");
+            check(own.target() == EffectTable.Target.SELF && mob.target() == EffectTable.Target.ENTITIES, "@s is the summoned mob: " + mob.plain());
+            check(mob.also().contains("spawn"), "the summon is the call's too: " + mob.plain());
+            check(mob.targetPlaces().size() == 1 && mob.targetPlaces().get(0).x() == on.getX() && mob.targetPlaces().get(0).z() == on.getZ(),
+                    "it stands where it would appear: " + mob.targetPlaces());
+            check(h.getLevel().getEntities(alex, alex.getBoundingBox().inflate(3), e -> net.minecraft.world.entity.EntityType.getKey(e.getType()).getPath().equals("pig")).isEmpty(),
+                    "reading summons nothing");
+            int top = h.getLevel().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, on.getX(), on.getZ());
+            Effect over = read(gm, alex, "execute positioned ~ ~50 ~ positioned over motion_blocking run setblock ~ ~ ~ stone");
+            check(over.places().get(0)[1] == top, "over the heightmap is " + top + ": " + over.places().get(0)[1]);
+        } finally {
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    /**
      * Every command of this game version, a dedicated server's and a single-player world's, has its kind in a table: one that
      * is missing would count as an unknown mod's command, which no role may run. A command is the game's own when the
      * game's code runs it: the tree also holds this mod's, the loader's and other mods'.

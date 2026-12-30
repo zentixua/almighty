@@ -227,7 +227,7 @@ public final class Searches {
         public void admit(CommandSourceStack source, List<String> commands) throws RpcException {
             var dispatcher = CommandTree.of(gm.server());
             for (String c : commands) {
-                if (!asked(dispatcher, source, c)) continue;
+                if (!asked(dispatcher, dispatcher.parse(CommandWalk.unslash(c), source))) continue;
                 gm.jobs().admit();
                 return;
             }

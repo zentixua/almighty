@@ -1271,8 +1271,10 @@ public final class GmRuleGameTests {
             call(gm, "rule.add", "{\"on\":\"" + Gt.CONTAINER_CLICK_EVENT + "\",\"name\":\"window-shop\",\"when\":{\"itemStack.data.menu\":\"shop\"},"
                     + "\"then\":[\"cancel\",{\"command\":\"say {itemStack.name}\"}]}");
             for (int i = 0; i < 12; i++) Gt.clickSlot(p, 0, net.minecraft.world.inventory.ClickType.PICKUP);
-            check(call(gm, "rule.list", "{}").toString().contains("\"window-shop\"") && box.getItem(0).is(net.minecraft.world.item.Items.PAPER)
-                    && p.containerMenu.getCarried().isEmpty(), "twelve bad clicks leave the rule on");
+            String listed = call(gm, "rules", "{}").toString();
+            check(listed.contains("\"window-shop\"") && !listed.contains("\"state\":\"off\""), "twelve bad clicks leave the rule on: " + listed);
+            check(box.getItem(0).is(net.minecraft.world.item.Items.PAPER)
+                    && p.containerMenu.getCarried().isEmpty(), "and the button where it is");
             check(gm.streams().stream("system", after).stream().noneMatch(e -> e.toString().contains("rule.off")), "no rule.off");
         } finally {
             call(gm, "rule.remove", "{\"name\":\"window-shop\"}");

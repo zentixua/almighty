@@ -162,7 +162,7 @@ own wins) on the same `DocumentStore`.
 map none is, so a rule of `mind:companion-ann` would wait there until Ann speaks. `Api.keptForServer` makes the creator
 the same person through the same agent, in the agent's root scope: no mind's end, no scope of a map stops it, `/almighty
 stop` does (`Scopes.known` makes sure the root exists on a map the agent has not called on). A mind with dropped
-rights keeps none, since the drop ends with the mind. The right is `almighty.rules.server`, asked at add and at each fire
+rights keeps none, nor does a call that serves its note, since the drop ends with the mind. The right is `almighty.rules.server`, asked at add and at each fire
 (`Rule.creatorLacks`: held without it). On a map its person never joined, `Absent` puts them where vanilla would, at the spawn.
 Tests: `KeptRulesTest`, `GmLastingGameTests`.
 

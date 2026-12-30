@@ -173,7 +173,7 @@ public final class Rules {
         // The server's that only waits here (this world has its own of the name) would go on with the next map.
         boolean gone = unloaded.removeIf(u -> {
             JsonObject spec = u.getAsJsonObject("spec");
-            if (!servers(spec) || !in.test(Declarative.Creator.from(spec.get("creator")).scope())) return false;
+            if (!servers(spec) || !in.test(scope(spec))) return false;
             names.add(savedName(u));
             return true;
         });
@@ -209,11 +209,16 @@ public final class Rules {
         return out;
     }
 
+    /** A saved rule's scope as text: one that did not load may name its creator in no readable way, and a stop goes on. */
+    private static String scope(JsonObject spec) {
+        return spec.get("creator") instanceof JsonObject c ? ua.zentix.almighty.platform.JsonFields.string(c, "scope") : null;
+    }
+
     /** The scopes the rules kept for the server are in, those that only wait here too. Server thread. */
     public java.util.Set<String> serverScopes() {
         java.util.Set<String> out = new java.util.LinkedHashSet<>();
         for (Rule r : rules.values()) if (r.spec.keep() == Keep.SERVER) out.add(r.spec.creator().scope());
-        for (JsonObject u : unloaded) if (servers(u.getAsJsonObject("spec"))) out.add(Declarative.Creator.from(u.getAsJsonObject("spec").get("creator")).scope());
+        for (JsonObject u : unloaded) if (servers(u.getAsJsonObject("spec"))) out.add(scope(u.getAsJsonObject("spec")));
         out.remove(null);
         return out;
     }
@@ -522,7 +527,8 @@ public final class Rules {
         Rule old = spec.name() == null ? null : byName(spec.name());
         // What it replaces of its own home; one of the other home stays (this world's own of a name beside the server's).
         JsonObject savedBefore = spec.file() != null ? null : unloaded(spec.name(), spec.keep() == Keep.SERVER);
-        if (old != null && !may.test(old.spec.creator()) || savedBefore != null && !may.test(Declarative.Creator.OWNER)) {
+        if (old != null && !may.test(old.spec.creator()) || !may.test(Declarative.Creator.OWNER)
+                && (savedBefore != null || old == null && (unloaded(spec.name(), true) != null || unloaded(spec.name(), false) != null))) {
             spec.close();
             throw new RpcException(403, "policy", "A rule named " + spec.name() + " was made for "
                     + (old != null && !may.test(old.spec.creator()) ? old.spec.creator().describe() : "the owner") + ": choose another name");

@@ -43,13 +43,14 @@ public final class CommandZones {
     static final int PLACE_REACH = 128;
 
     /**
-     * One command as vanilla's dispatcher parses it with its source: the literal path (execute's included), whether an
+     * One command as vanilla's dispatcher parses it with its source: its literals (execute's included) and those of the command that
+     * finally runs, whatever runs it ({@code path}: past execute and return run, aliases named by what they stand for), whether an
      * execute modifier moves where it runs, the box it edits blocks in ({@code lo}/{@code hi}, null if it edits none),
      * every coordinate it names, the global setting it changes ({@code global}: null if none) and the box it holds for
      * its request ({@code hold}: null if none), both read from the effect tables. Null as a whole if the
      * command does not parse (vanilla refuses it when it runs).
      */
-    public record Shape(List<String> literals, boolean moved, String dim, int[] here, List<int[]> points, int[] lo, int[] hi, String global,
+    public record Shape(List<String> literals, List<String> path, boolean moved, String dim, int[] here, List<int[]> points, int[] lo, int[] hi, String global,
                         int[][] hold) {
         /**
          * Whether the command holds a box known before it runs: its kind holds ({@code "holds"} in the effect tables:
@@ -154,7 +155,7 @@ public final class CommandZones {
             }
             hold = new int[][]{hl, hh};
         }
-        return new Shape(List.copyOf(literals), moved, Dims.id(source.getLevel()), here, points, lo, hi, global, hold);
+        return new Shape(List.copyOf(literals), List.copyOf(path), moved, Dims.id(source.getLevel()), here, points, lo, hi, global, hold);
     }
 
     /** Check one line ({@link CommandWalk#parse}). One that does not parse passes: vanilla refuses it when it runs. */

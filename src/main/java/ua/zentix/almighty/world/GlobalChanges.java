@@ -158,7 +158,7 @@ public final class GlobalChanges {
 
     /** Whether a command adds an objective, a team or a boss bar (each undone by removing it). */
     private static boolean adds(CommandZones.Shape s) {
-        List<String> words = Consistency.words(s);
+        List<String> words = s.path();
         return objectiveAdd(words) || words.size() > 1 && (words.get(0).equals("team") || words.get(0).equals("bossbar")) && words.get(1).equals("add");
     }
 
@@ -168,7 +168,7 @@ public final class GlobalChanges {
 
     /** Objective edits other than add, a score's display and trigger lock, team and boss bar edits other than add: undo does not put them back. */
     private static boolean unrecorded(CommandZones.Shape s) {
-        List<String> words = Consistency.words(s);
+        List<String> words = s.path();
         if (words.size() < 2) return false;
         String next = words.get(1);
         return switch (words.get(0)) {

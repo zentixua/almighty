@@ -34,6 +34,9 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.inRealTime;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.policy.Confirmations.State.ASKED_AGAIN;
+import static ua.zentix.almighty.policy.Confirmations.State.DONE;
+import static ua.zentix.almighty.policy.Confirmations.State.FAILED;
 
 /**
  * Player names in commands are looked up off the tick ({@code act/ProfileNames}). The test server has no name cache of a real
@@ -78,10 +81,15 @@ public final class GmProfileNamesGameTests {
             Reflect.field(MinecraftServer.class, "services").set(server, services);
         }
 
+        /** Nobody gets an answer until it is let go. */
+        final java.util.concurrent.CountDownLatch answers = new java.util.concurrent.CountDownLatch(1);
+        volatile boolean silent;
+
         private UUID ask(String name) {
             asked.add(name);
             if (server.isSameThread()) onTheTick.add(name);
             try {
+                if (silent) answers.await();
                 Thread.sleep(20);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -102,7 +110,7 @@ public final class GmProfileNamesGameTests {
             }
         }
 
-        //? if >=26.4 {
+        //? if >=26.3 {
         /*@Override
         public java.util.Optional<com.mojang.authlib.services.response.NameAndId> findProfileByName(String name) {
             return java.util.Optional.ofNullable(ask(name)).map(id -> new com.mojang.authlib.services.response.NameAndId(id, name));
@@ -120,6 +128,7 @@ public final class GmProfileNamesGameTests {
 
         @Override
         public void close() {
+            answers.countDown();
             try {
                 put(before);
             } catch (IllegalAccessException e) {
@@ -128,6 +137,18 @@ public final class GmProfileNamesGameTests {
             server.getPlayerList().getWhiteList().getEntries().clear();
         }
     }
+
+    private static final Caller AGENT = new Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "test");
+
+    //? if >=26.1 {
+    /*private static net.minecraft.server.players.NameAndId profile(String name) {
+        return new net.minecraft.server.players.NameAndId(id(name), name);
+    }
+    *///?} else {
+    private static GameProfile profile(String name) {
+        return new GameProfile(id(name), name);
+    }
+    //?}
 
     private static UUID id(String name) {
         return UUID.nameUUIDFromBytes(name.toLowerCase(Locale.ROOT).getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -223,6 +244,90 @@ public final class GmProfileNamesGameTests {
 
     private static JsonObject rule(GameTestHelper h, String command) {
         return CommandRunner.runAs(h.getLevel().getServer(), h.getLevel(), Vec3.ZERO, List.of(command), CommandRunner.As.GM).get(0).getAsJsonObject();
+    }
+
+    /**
+     * A call the owner allowed waits for its name like any other, on the server thread too, and is still the call they
+     * allowed: it runs, or the question ends as failed when nobody has the name (never "done").
+     */
+    @GameTest(template = "floor", batch = "gm_names_allowed", timeoutTicks = LONG)
+    public static void anAllowedCallWaitsForItsName(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var before = gm.policies().current();
+        // Names the server knows when the question is put and no longer when it is answered.
+        Mojang asking = new Mojang(h, true);
+        ua.zentix.almighty.platform.Mc.profileCache(gm.server()).add(profile("known_f"));
+        ua.zentix.almighty.platform.Mc.profileCache(gm.server()).add(profile("gone_f"));
+        var admin = GmGameTests.player(h, "names-admin", UUID.randomUUID());
+        // One each: a player asks the admins one thing at a time.
+        var guests = List.of(GmGameTests.player(h, "names-guest", UUID.randomUUID()), GmGameTests.player(h, "names-guest2", UUID.randomUUID()));
+        List<ua.zentix.almighty.policy.Confirmations.Pending> asked = new ArrayList<>();
+        Mojang answering;
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\"\nidentity = \"proxy\"\nowners = [\""
+                    + admin.getUUID() + "\"]\n[safety]\nask_admin = [\"server.admin\"]"));
+            Gt.op(gm.server(), admin.getGameProfile(), 3);
+            ua.zentix.almighty.policy.Nodes.refresh(gm.server());
+            for (String name : List.of("known_f", "gone_f")) {
+                String ticket = GmConfirmGameTests.ticket(h, gm, guests.get(asked.size()), "let my friend in");
+                try {
+                    gm.dispatch().invoke(AGENT, "command", params("{\"commands\": [\"whitelist add " + name + "\"], \"for\": \"" + ticket + "\"}")).join();
+                    throw new GameTestAssertException("a guest changed the whitelist");
+                } catch (CompletionException e) {
+                    check(e.getCause() instanceof RpcException r && r.status() == 202, "waits for an admin: " + e.getCause());
+                    asked.add(gm.decisions().confirmations().get(((RpcException) e.getCause()).details().get("id").getAsString()));
+                }
+            }
+            asking.close();
+            answering = new Mojang(h, true);
+            for (var p : asked) gm.decisions().decide(p.nonce(), admin, true);
+        } catch (Exception | Error e) {
+            asking.close();
+            allowedEnds(h, gm, before, admin, guests);
+            throw e;
+        }
+        h.runAtTickTime(LONG - 1, () -> allowedEnds(h, gm, before, admin, guests));
+        when(h, answering, () -> asked.stream().allMatch(p -> p.state() == DONE || p.state() == FAILED || p.state() == ASKED_AGAIN), () -> {
+            try {
+                check(asked.get(0).state() == DONE && whitelisted(h).equals(List.of("known_f")), "allowed and done: " + asked.get(0).describe());
+                check(asked.get(1).state() == FAILED && asked.get(1).describe().toString().contains("gone_f"), "nobody has it: " + asked.get(1).describe());
+            } finally {
+                allowedEnds(h, gm, before, admin, guests);
+            }
+        });
+    }
+
+    private static void allowedEnds(GameTestHelper h, GmServer gm, ua.zentix.almighty.policy.Policy before,
+                                    net.minecraft.server.level.ServerPlayer admin, List<net.minecraft.server.level.ServerPlayer> guests) {
+        Gt.deop(gm.server(), admin.getGameProfile());
+        GmGameTests.restoreProfile(h, gm);
+        gm.policies().set(before);
+        gm.server().getPlayerList().remove(admin);
+        guests.forEach(gm.server().getPlayerList()::remove);
+    }
+
+    /** The owner's pause while a call waits for its name: the call does not run once the name is known. */
+    @GameTest(template = "floor", batch = "gm_names_pause", timeoutTicks = LONG)
+    public static void aPauseStopsACallThatWaits(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Mojang mojang = new Mojang(h, true);
+        mojang.silent = true;
+        CompletableFuture<JsonElement> command;
+        try {
+            command = gm.dispatch().invoke(AGENT, "command", params("{\"commands\": [\"whitelist add known_g\"]}"));
+        } catch (RpcException e) {
+            mojang.close();
+            throw new GameTestAssertException("refused at once: " + e);
+        }
+        gm.pause().pause(AGENT.name());
+        mojang.answers.countDown();
+        h.runAtTickTime(LONG - 1, () -> gm.pause().resume(AGENT.name()));
+        when(h, mojang, command::isDone, () -> {
+            gm.pause().resume(AGENT.name());
+            Throwable why = command.handle((v, e) -> e).join();
+            while (why instanceof CompletionException) why = why.getCause();
+            check(why instanceof RpcException r && r.status() == 423, "paused: " + why);
+        });
     }
 
     /** A line for somebody the server never saw is refused from what the server knows: whoever that is, nobody is asked. */

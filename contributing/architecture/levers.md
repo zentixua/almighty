@@ -34,12 +34,13 @@ The levers that act on the server as a whole.
 - Player names (`act/ProfileNames`): a game profile argument (`whitelist`, `op`, `ban`, `pardon`, a mod's own; read from
   vanilla's parse by its type) asks the server's name cache as the command runs, and that asks Mojang for a name it does
   not hold, on the thread that runs it: measured with 1.21.1's authlib, 0.2 s for an answer at once and 16.5 s for none (three
-  tries of 5 s). A `command` or `function` call from another thread (the bridge, a script) first asks for such
+  tries of 5 s). A `command` or `function` call first asks for such
   names on an IO thread through the same cache, then runs as ever and finds them there, an offline-mode server's own
-  profiles too; nothing changes for a call whose names are known. A name nobody has is not cached, so vanilla would ask
-  again: the call is a 404 and nothing of it ran (503 past 30 s). What runs on the server thread cannot wait (a rule,
-  `gm.sync`, a click): its line answers with a job of kind `command` that runs it once the names are known, and a whole
-  function is refused (409). Our own lookups on the server thread (`Mc.cachedProfile`, `GmServer.knownPlayer`) read the
+  profiles too; it goes on with its caller, change and approval (`Confirmations.within`), and a pause that came meanwhile
+  refuses it. Nothing changes for a call whose names are known. A name nobody has is not cached, so vanilla would ask
+  again: the call is a 404 and nothing of it ran (503 past 30 s). A line of a rule or of `gm.sync` has no call that could
+  wait: it answers with a job of kind `command` that runs it once its names are known, so it may run after the lines behind
+  it. Our own lookups on the server thread (`Mc.cachedProfile`, `GmServer.knownPlayer`) read the
   cache's map and never ask. Not covered: a pack's function (level 2 by default, too low for these commands), a bot's or a
   player's own typed command, which vanilla runs (`GmProfileNamesGameTests`).
 

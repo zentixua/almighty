@@ -449,8 +449,6 @@ public final class Confirmations {
      * {@code console}: the console decided an admin request, so the call runs in-process, as the console would.
      */
     public static CompletableFuture<JsonElement> run(Pending p, Dispatch dispatch, JsonObject params, boolean console) {
-        Pending outer = RUNNING.get();
-        RUNNING.set(p);
         try {
             Caller as = console ? Caller.INTERNAL : p.caller.withRequester(null);
             JsonObject run = params;
@@ -461,10 +459,22 @@ public final class Confirmations {
                 run = params.deepCopy();
                 run.remove("scope");
             }
-            return dispatch.invoke(as, p.method, run).whenComplete((v, e) -> ended(p, v, e));
+            Caller caller = as;
+            JsonObject given = run;
+            return within(p, () -> dispatch.invoke(caller, p.method, given)).whenComplete((v, e) -> ended(p, v, e));
         } catch (RpcException e) {
             ended(p, null, e);
             return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    /** {@code work} as part of the confirmed call {@code p} (null: of none), on whichever thread it goes on ({@link #running}). */
+    public static <T, E extends Exception> T within(Pending p, ua.zentix.almighty.bridge.Dispatch.ThrowingSupplier<T, E> work) throws E {
+        Pending outer = RUNNING.get();
+        if (p == null) RUNNING.remove();
+        else RUNNING.set(p);
+        try {
+            return work.get();
         } finally {
             if (outer == null) RUNNING.remove();
             else RUNNING.set(outer);

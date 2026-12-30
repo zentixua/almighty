@@ -153,7 +153,7 @@ public final class Mc {
 
     /**
      * The profile (name and UUID, no properties) of the player the profile cache holds under this name, however long ago
-     * they came; null if not there. Never asks Mojang, so any thread may call it.
+     * they came; null if not there. Vanilla's own cache is only read, never asked to look further, so any thread may call it.
      */
     public static GameProfile cachedProfile(MinecraftServer server, String name) {
         if (profileCache(server) == null) return askProfile(server, name);

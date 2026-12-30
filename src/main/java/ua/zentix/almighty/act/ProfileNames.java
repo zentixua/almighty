@@ -15,6 +15,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandWalk;
+import ua.zentix.almighty.policy.Confirmations;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
 
@@ -35,8 +36,8 @@ import java.util.function.Supplier;
  * parse by the argument's type; those the cache does not hold are asked for off the thread through the same cache, whose
  * answer (an offline-mode server's own profile too) the command then finds there.
  *
- * <p>A call waits for its names, then runs as ever ({@link #known}). A line on the server thread cannot wait (a rule, a
- * {@code gm.sync} block, a click): it runs as a job once they are known ({@link #later}). A name nobody has is not kept by
+ * <p>A call waits for its names, then runs as ever ({@link #known}). A line of a rule or a {@code gm.sync} block has no call
+ * that could wait: it runs as a job once they are known ({@link #later}). A name nobody has is not kept by
  * the cache, so vanilla would ask again: the command does not run, and the answer says so.
  */
 public final class ProfileNames {
@@ -79,20 +80,23 @@ public final class ProfileNames {
     }
 
     /**
-     * {@code run} on the server thread, once every player name in {@code lines} is known. At once when they are, in the
-     * same server task; on the server thread itself always, where each line sees to its names ({@link CommandRunner}).
+     * {@code run} on the server thread, once every player name in {@code lines} is known; in the same server task when they
+     * are. Else it goes on later as the same call (caller, change, the approval it runs by), unless it was paused meanwhile;
+     * a stop {@code onMain} sees itself.
      */
     public static <T> CompletableFuture<T> known(GmServer gm, List<String> lines, GmServer.MainCall<T> run) {
-        if (gm.server().isSameThread()) return gm.onMain(run);
-        // The rest starts from a pool's thread: the caller and the change go with it.
         Caller caller = Dispatch.current();
         Journal.Change change = Journal.current();
+        Confirmations.Pending approved = Confirmations.running();
         return gm.onMain(() -> {
             Set<String> names = unknown(gm.server(), lines);
             if (!names.isEmpty()) throw new Unknown(names);
             return run.run();
         }).exceptionallyCompose(e -> !(cause(e) instanceof Unknown u) ? CompletableFuture.failedFuture(e)
-                : lookUp(gm.server(), u.names).thenCompose(v -> Dispatch.as(caller, () -> Journal.with(change, () -> gm.onMain(run)))));
+                : lookUp(gm.server(), u.names).thenCompose(v -> Dispatch.as(caller, () -> Journal.with(change, () -> gm.onMain(() -> {
+                    gm.refusePaused(caller);
+                    return Confirmations.within(approved, run::run);
+                })))));
     }
 
     /**
@@ -143,7 +147,7 @@ public final class ProfileNames {
         return out;
     }
 
-    /** One command that waits for its names; a pause holds it, a scope stop cancels it ({@code effects}). */
+    /** One command that waits for its names; a pause of its scope holds it, a stop of its scope cancels it ({@code effects}). */
     private static final class NamesJob extends Job {
         private final String command;
         private final CompletableFuture<Void> names;
@@ -173,7 +177,8 @@ public final class ProfileNames {
             }
             running();
             result = run.get();
-            finish();
+            if (ua.zentix.almighty.policy.Decisions.failed(result)) fail("The command failed (result)");
+            else finish();
         }
 
         @Override

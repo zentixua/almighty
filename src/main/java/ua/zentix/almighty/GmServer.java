@@ -316,9 +316,7 @@ public final class GmServer {
                 },
                 (caller, method, params) -> {
                     // Cancelling, releasing and removing only reduce effects: allowed, so a paused agent can clean up.
-                    if (!Api.readOnly(method, params) && !PAUSE_ALLOWS.contains(method) && pause.paused(caller.name())) {
-                        throw new RpcException(423, "paused", "Paused by the owner (/almighty resume): only reading is allowed");
-                    }
+                    if (!Api.readOnly(method, params) && !PAUSE_ALLOWS.contains(method)) refusePaused(caller);
                 },
                 (caller, method, params) -> {
                     // A stopped scope's fence (scope stop, /gm stop): nothing more with effects acts there until it lifts.
@@ -1746,6 +1744,11 @@ public final class GmServer {
             ticks.queue(run, () -> stopped);
         }
         return out;
+    }
+
+    /** 423 while the owner's pause holds {@code caller}'s agent: before a call with effects, and again once one waited to begin. */
+    public void refusePaused(ua.zentix.almighty.bridge.Caller caller) throws RpcException {
+        if (pause.paused(caller.name())) throw new RpcException(423, "paused", "Paused by the owner (/almighty resume): only reading is allowed");
     }
 
     /**

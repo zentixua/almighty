@@ -332,7 +332,7 @@ public final class CommandRunner {
             CommandSourceStack from = source.withCallback(capture.callback());
             // Parsed once: the journal's recorder reads this parse before it runs (where it writes, whom it gives to).
             var parsed = ua.zentix.almighty.platform.CommandTree.of(server).parse(text, from);
-            // A player name the server would have to ask Mojang for: a call that could wait has it by now (ProfileNames.known).
+            // A player name the server would have to ask Mojang for: a call has it by now (ProfileNames.known), a rule or gm.sync may not.
             java.util.Set<String> names = ProfileNames.unknown(server, parsed);
             if (!names.isEmpty() && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
                 LOG.info("GM: /{} (looking up {} first)", text, names);
@@ -398,12 +398,6 @@ public final class CommandRunner {
         // Vanilla runs the whole function: the deny list reads each line first (continued lines joined, macros filled),
         // whoever calls (the bridge's check before anyone is asked may have timed out).
         DenyList.commands(ua.zentix.almighty.platform.CommandTree.of(server), source, "function", args.raw());
-        // A call that could wait has every name by now (ProfileNames.known); here vanilla would ask Mojang line by line.
-        java.util.Set<String> names = ProfileNames.unknown(server, ua.zentix.almighty.policy.Confirmations.commands("function", args.raw()));
-        if (!names.isEmpty()) {
-            throw RpcException.conflict("The server would have to look up " + String.join(", ", names)
-                    + " first, and a function cannot wait here: send those lines as a command call. Nothing ran");
-        }
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath(Almighty.ID, "inline");
         InstantiatedFunction<CommandSourceStack> instance;
         try {

@@ -172,11 +172,17 @@ public final class GmProfileNamesGameTests {
     /** Runs {@code then} once {@code done} holds; the stand-in goes when the test ends, however it ends. */
     private static void when(GameTestHelper h, Mojang mojang, java.util.function.BooleanSupplier done, Runnable then) {
         h.runAtTickTime(LONG - 1, mojang::close);
+        // Checked once: the stand-in is gone after that, and a retry in the next tick would report something else.
+        RuntimeException[] failed = {null};
         h.succeedWhen(() -> {
+            if (failed[0] != null) throw failed[0];
             inRealTime(done.getAsBoolean(), "waiting for the names");
             try {
                 then.run();
                 mojang.neverOnTheTick();
+            } catch (RuntimeException e) {
+                failed[0] = e;
+                throw e;
             } finally {
                 mojang.close();
             }
@@ -248,7 +254,7 @@ public final class GmProfileNamesGameTests {
 
     /**
      * A call the owner allowed waits for its name like any other, on the server thread too, and is still the call they
-     * allowed: it runs, or the question ends as failed when nobody has the name (never "done").
+     * allowed, for the player who asked ({@code @s}): it runs, or the question ends as failed when nobody has the name (never "done").
      */
     @GameTest(template = "floor", batch = "gm_names_allowed", timeoutTicks = LONG)
     public static void anAllowedCallWaitsForItsName(GameTestHelper h) throws Exception {
@@ -271,7 +277,7 @@ public final class GmProfileNamesGameTests {
             for (String name : List.of("known_f", "gone_f")) {
                 String ticket = GmConfirmGameTests.ticket(h, gm, guests.get(asked.size()), "let my friend in");
                 try {
-                    gm.dispatch().invoke(AGENT, "command", params("{\"commands\": [\"whitelist add " + name + "\"], \"for\": \"" + ticket + "\"}")).join();
+                    gm.dispatch().invoke(AGENT, "command", params("{\"commands\": [\"whitelist add " + name + "\", \"tag @s add gm_names_asker\"], \"for\": \"" + ticket + "\"}")).join();
                     throw new GameTestAssertException("a guest changed the whitelist");
                 } catch (CompletionException e) {
                     check(e.getCause() instanceof RpcException r && r.status() == 202, "waits for an admin: " + e.getCause());
@@ -290,6 +296,7 @@ public final class GmProfileNamesGameTests {
         when(h, answering, () -> asked.stream().allMatch(p -> p.state() == DONE || p.state() == FAILED || p.state() == ASKED_AGAIN), () -> {
             try {
                 check(asked.get(0).state() == DONE && whitelisted(h).equals(List.of("known_f")), "allowed and done: " + asked.get(0).describe());
+                check(ua.zentix.almighty.platform.Mc.tags(guests.get(0)).contains("gm_names_asker") && !ua.zentix.almighty.platform.Mc.tags(admin).contains("gm_names_asker"), "as the player who asked");
                 check(asked.get(1).state() == FAILED && asked.get(1).describe().toString().contains("gone_f"), "nobody has it: " + asked.get(1).describe());
             } finally {
                 allowedEnds(h, gm, before, admin, guests);

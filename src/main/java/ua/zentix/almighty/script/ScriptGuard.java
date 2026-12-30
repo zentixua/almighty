@@ -134,7 +134,7 @@ public final class ScriptGuard extends CompilationCustomizer {
         }
     }
 
-    /** The reason this rule script source is refused, or null (also null when it does not parse: the compile reports that). */
+    /** The reason this rule script source is refused, with its line, or null (also null when it does not parse: the compile reports that). */
     public static String check(String code) {
         return check(code, false);
     }
@@ -156,7 +156,7 @@ public final class ScriptGuard extends CompilationCustomizer {
         for (ClassNode c : unit.getAST().getClasses()) {
             Visitor v = new Visitor(source, offThread, free);
             v.visitClass(c);
-            if (v.why != null) return v.why;
+            if (v.why != null) return "line " + v.at.getLineNumber() + ": " + v.why;
         }
         return null;
     }

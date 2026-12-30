@@ -57,6 +57,12 @@ public class GmProfileGameTests {
         whileSlow(h, SlowMod.How.OWN_CODE, r -> first(r.get("time"), "slowmod.SlowMod.work", r));
     }
 
+    /** No sample is lost over a class the server cannot read whole. */
+    @GameTest(template = "floor", batch = "gm_profile_client", timeoutTicks = 1200)
+    public static void aSlowModWhoseClassNamesTheClientIsNamed(GameTestHelper h) {
+        whileSlow(h, SlowMod.How.NAMES_CLIENT, r -> first(r.get("time"), "slowmod.SlowMod.work", r));
+    }
+
     /** The mixin's code runs as a method of the game's class, with no class of the mod on the stack. */
     @GameTest(template = "floor", batch = "gm_profile_mixin", timeoutTicks = 1200)
     public static void aSlowModInAMixinIsNamed(GameTestHelper h) {

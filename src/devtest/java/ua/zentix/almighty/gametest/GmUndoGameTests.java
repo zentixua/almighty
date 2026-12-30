@@ -627,7 +627,7 @@ public final class GmUndoGameTests {
             undoAs(gm, Caller.INTERNAL, commandChange(gm, Caller.INTERNAL, mark2));
             check(now.apply("#u576bank").equals("50"), "and is undone: " + now.apply("#u576bank"));
             // One that nothing records is said too, though the command failed; one that never ran wrote nothing.
-            for (String c : List.of("execute store success score @r[tag=u576] u576 if entity @e[tag=u576nobody]", "execute store success storage almighty_test:u576 x int 1 if entity @e[tag=u576nobody]",
+            for (String c : List.of("execute as @r[tag=u576] store success score @s u576 if entity @e[tag=u576nobody]", "execute store success score @r[tag=u576] u576 if entity @e[tag=u576nobody]", "execute store success storage almighty_test:u576 x int 1 if entity @e[tag=u576nobody]",
                     "execute store success storage almighty_test:u576 x int 1 run nosuchcommand",
                     "execute store success storage almighty_test:u576 x int 1 as @e[tag=u576nobody] run seed",
                     "execute store success score #u576bank u576 as @r[tag=u576] run scoreboard objectives add u576 dummy")) {

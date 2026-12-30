@@ -284,7 +284,8 @@ public final class CommandRecord implements CommandRunner.Recorder {
                 if (score) scores(target, c, b, sources, inFunction, moved);
                 else target.unrecorded = true;
                 target.stores = stores;
-                target.storesUnrecorded = stores && target.unrecorded;
+                // Who runs it may be unknown already (as @r … store … @s).
+                target.storesUnrecorded = stores && (target.unrecorded || plan.unrecorded);
                 plan.add(target);
             }
             for (ParsedArgument<CommandSourceStack, ?> a : b.getArguments().values()) {

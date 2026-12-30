@@ -1410,6 +1410,15 @@ test('a line costs one report when the mind starts and one when it rests, with t
   await stopAll();
 });
 
+test('a host that stops right after a turn still reports what it cost', async () => {
+  const { bridge, halt, stopAll } = await setup();
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+  await halt();
+  assert.equal(bridge.of('host.report').reduce((s, r) => s + r.spend_usd, 0), 0.01);
+  await stopAll();
+});
+
 test('folders left behind by two minds of one name go at the same moment, each with its transcripts kept', async () => {
   const dir = tempDir('gmhost-');
   for (const f of ['alex.1', 'alex.2']) {

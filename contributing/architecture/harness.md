@@ -58,7 +58,7 @@ its folder over `disk_mb` (allocated blocks): the box stops, a note to the mind 
 cleared once back under the cap; a folder still over it stops the box again only after growing by a tenth of the cap).
 No per-box process limit (the kernel counts per user; the unit's `TasksMax` bounds all boxes). The workspace is
 removed once the box's last process has ended after the mind closes; Claude Code's transcripts move to
-`transcripts/<mind>-<closed at>` in `state_dir` first and go after 30 days (the owner's `cleanupPeriodDays`). A line's `lacks`
+`transcripts/<mind>-<closed at>-<random>` in `state_dir` first and go after 30 days (the owner's `cleanupPeriodDays`). A line's `lacks`
 shows as `speaker lacks: …` in the envelope, with the mod's `allow` (who can give them) after it; a mind's own `allow`
 goes into its instruction where it lacks a power. The plugin is loaded by path without its own MCP server
 (`skipMcpDiscovery`), its skills and Claude Code's own, and its

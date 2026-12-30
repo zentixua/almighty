@@ -1,6 +1,7 @@
 package ua.zentix.almighty;
 
 import net.minecraft.server.MinecraftServer;
+import ua.zentix.almighty.diagnose.Profile;
 import ua.zentix.almighty.platform.Platform;
 
 /**
@@ -24,6 +25,7 @@ public final class Almighty {
     }
 
     public static void tickStart(MinecraftServer server) {
+        Profile.TICKS.start();
         GmServer gm = GmServer.of(server);
         if (gm != null) gm.ticks().start();
     }
@@ -67,6 +69,7 @@ public final class Almighty {
         if (gm != null) gm.tickEnd();
         var voice = ua.zentix.almighty.voice.Voice.of(server);
         if (voice != null && server.getTickCount() % 20 == 0) voice.tick();
+        Profile.TICKS.end();
     }
 
     /** Before mods that wait for generation at shutdown: GM tickets go first (Incoming's {@code StopDrain}). */

@@ -65,8 +65,8 @@ public final class UiChannel {
 
     /** Players whose client's hello offered programs ({@link UiProtocol#FEATURE_PROGRAM}). */
     private static final java.util.Set<java.util.UUID> RUNS = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    /** Each player's message in pieces (server thread). */
-    private static final java.util.Map<java.util.UUID, UiProtocol.Pieces> PIECES = new java.util.HashMap<>();
+    /** What each player's client sends (server thread). */
+    private static final java.util.Map<java.util.UUID, Incoming> INCOMING = new java.util.HashMap<>();
 
     /** The server's end of client programs, set once by its owner. Server thread. */
     public interface Programs {
@@ -88,12 +88,18 @@ public final class UiChannel {
         return RUNS.contains(player.getUUID()) && reaches(player);
     }
 
+    /** How many events of this client's programs were dropped unread since this was last asked. */
+    public static int droppedEvents(ServerPlayer player) {
+        Incoming in = INCOMING.get(player.getUUID());
+        return in == null ? 0 : in.droppedEvents();
+    }
+
     /** The player left: forget their hello. */
     public static void left(ServerPlayer player) {
         GREETED.remove(player.getUUID());
         COMPOSES.remove(player.getUUID());
         RUNS.remove(player.getUUID());
-        PIECES.remove(player.getUUID());
+        INCOMING.remove(player.getUUID());
     }
 
     /** Opens the client part's long-text box for this player (at most {@code max} characters); false when their client has none. */
@@ -103,13 +109,14 @@ public final class UiChannel {
 
     /** The player's login is done: a hello that came before it is answered now. */
     public static void arrived(ServerPlayer player) {
-        if (GREETED.contains(player.getUUID())) greet(player, Voice.of(Mc.server(player)));
+        if (GREETED.contains(player.getUUID())) greet(player, Voice.of(Mc.server(player)), true);
     }
 
-    private static void greet(ServerPlayer player, Voice voice) {
+    /** {@code fresh}: the client offers programs anew; a hello said again does not send them all once more. */
+    private static void greet(ServerPlayer player, Voice voice, boolean fresh) {
         send(player, welcome(player, voice));
         Programs p = programs;
-        if (p != null && runsPrograms(player)) p.ready(player);
+        if (fresh && p != null && runsPrograms(player)) p.ready(player);
     }
 
     static String welcome(ServerPlayer player, Voice voice) {
@@ -137,7 +144,7 @@ public final class UiChannel {
     public static void receive(ServerPlayer player, String text) {
         UiProtocol.Message m;
         try {
-            m = PIECES.computeIfAbsent(player.getUUID(), id -> new UiProtocol.Pieces(UiProtocol.MAX_TO_SERVER)).add(text);
+            m = INCOMING.computeIfAbsent(player.getUUID(), id -> new Incoming(System::nanoTime)).add(text);
         } catch (UiProtocol.Malformed e) {
             LOG.debug("Almighty: dropped a malformed ui message from {}: {}", Mc.name(player.getGameProfile()), e.getMessage());
             return;
@@ -151,10 +158,11 @@ public final class UiChannel {
                 GREETED.add(player.getUUID());
                 if (UiProtocol.features(m).contains(UiProtocol.FEATURE_COMPOSE)) COMPOSES.add(player.getUUID());
                 else COMPOSES.remove(player.getUUID());
-                if (UiProtocol.features(m).contains(UiProtocol.FEATURE_PROGRAM)) RUNS.add(player.getUUID());
+                boolean fresh = false;
+                if (UiProtocol.features(m).contains(UiProtocol.FEATURE_PROGRAM)) fresh = RUNS.add(player.getUUID());
                 else RUNS.remove(player.getUUID());
                 // A client says hello once, as it joins: before the login is done it is answered by arrived.
-                if (Logins.here(player)) greet(player, voice);
+                if (Logins.here(player)) greet(player, voice, fresh);
             }
             case UiProtocol.ASK -> {
                 // Written in the long-text box: line breaks kept, refused whole past the cap; else spoken (voice).

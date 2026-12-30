@@ -1,0 +1,691 @@
+#!/usr/bin/env python3
+"""The web engine of client programs: take ApricityUI (LGPL-2.1) into web/, relocated and cut to what a program's page uses.
+
+    git clone https://github.com/Tower-of-Sighs/AUI <checkout> && git -C <checkout> checkout <COMMIT below>
+    python3 scripts/sync_apricity.py <checkout>           write the vendored files
+    python3 scripts/sync_apricity.py <checkout> --check   fail if the committed files are not what this script writes
+
+Every change to an upstream file is made here, as text, and nowhere else: edit this script, never a vendored file. A
+change that no longer finds its place in a newer upstream stops the script. Files of web/ that say "Written for
+Almighty" are ours: they stand where upstream has the parts left out (files, network, loader events).
+
+Upstream keeps one tree for every game version (common/) and one per version (targets/). The same split is written here
+by content: web/<versions>/, where <versions> names the game versions that share a file, "all" or joined by "+"
+(26.1-fabric: that loader only). gradle/web.gradle picks the folders of a node.
+"""
+import re
+import sys
+from pathlib import Path
+
+COMMIT = "dc84ad0f444d7b9cde682037f4bdef70d56b260b"  # branch snow, 28.12.2026, after version 1.3.3-fix.1
+MODIFIED = "2026-12-30"
+REPO = Path(__file__).resolve().parent.parent
+OUT = REPO / "web"
+OLD, NEW = "com.sighs.apricityui", "ua.zentix.almighty.web"
+OLD_DIR, NEW_DIR = OLD.replace(".", "/"), NEW.replace(".", "/")
+
+# Node group -> upstream's target. Its files replace the common ones of the same name.
+TARGETS = {"1.21.1": "neoforge-1.21.1", "26.1-neoforge": "neoforge-26.1", "26.1-fabric": "neoforge-26.1",
+           "26.3-neoforge": "neoforge-26.3", "26.3-fabric": "neoforge-26.3", "26.4": "neoforge-26.4"}
+
+# Vanilla 26.1 has no stencil, which NeoForge adds: these of upstream's Fabric build clip by rectangles instead.
+FABRIC_26_1 = ("render/PipelineCache.java", "fabric/RenderService.java", "fabric/PipelineRegistry.java", "fabric/BackgroundPipelines.java", "client/gui/pip/ApricityUiPipRenderer.java")
+# Vanilla 26.3 has none either (26.4 does), and upstream has no Fabric build for it: NeoForge's files without the stencil.
+FABRIC_26_3 = {
+    "neoforge/FeatureRenderBridge.java": [("        @Override public void setViewport(int x, int y, int width, int height) { delegate.setViewport(x, y, width, height); }\n", "")],
+    "render/PipelineCache.java": [("import net.neoforged.neoforge.client.stencil.StencilOperation;\n", ""), ("import net.neoforged.neoforge.client.stencil.StencilPerFaceTest;\n", ""),
+                                  ("import net.neoforged.neoforge.client.stencil.StencilTest;\n", ""), ("scale, constant, stencil));", "scale, constant));"),
+                                  ("biasScale, biasUnits,\n                        new StencilTest(face, key.stencilReadMask(), key.stencilWriteMask(), key.stencilRef())));", "biasScale, biasUnits));")],
+    "neoforge/RenderService.java": [("        RenderSystem.getDevice().createCommandEncoder().clearStencilTexture(depthTexture, 0);\n", ""),
+                                    ("""            if (depth.getFormat().hasStencilAspect()) {
+                encoder.clearStencilTexture(depth, 0);
+            }
+""", ""), ("return depth.getFormat().hasStencilAspect();", "return false;"), ("return depthTexture != null && depthTexture.getFormat().hasStencilAspect();", "return false;"),
+                                    ("depth != null, depth != null && depth.getFormat().hasStencilAspect(),", "depth != null, false,")],
+    "client/gui/pip/ApricityUiPipRenderer.java": [("""            if (depth.getFormat().hasStencilAspect()) {
+                encoder.clearStencilTexture(depth, 0);
+            }
+""", "")],
+}
+
+# Left out of the common tree: browser, network, files, sound, developer tools, scripts, containers, and our own instead.
+SKIP = [r"dev/(?!perf/)", r"(webview|network|media|startup|container|mixin|registry|screen)/", r"util/(kjs|spi|common)/", r"resource/async/(network|audio)/",
+        r"element/(A|Audio|Iframe|ThemeSwitcher|ContainerDeclaration)\.java", r"ui/(FilePicker|ZoomHudManager)\.java",
+        r"util/(AnnotationScanUtil|LocalStorage|Markdown)\.java", r"loader/", r"ApricityUI\.java", r"parser/(JS|ResourceUsageIndex)\.java", r"client/CursorReleaseController\.java",
+        r"spi/(AuiAudioService|AuiBinding\w+|AuiNetworkService|AuiPendingMenu|AuiWebViewService)\.java"]
+# Taken of a target, beside the files that replace a common one.
+TAKE = [r"client/Client\.java", r"client/gui/pip/ApricityUiPipRenderer\.java", r"model/\w+\.java",
+        r"(neoforge|fabric)/(ClientService|BackgroundPipelines|FeatureRenderBridge|ItemRenderService|PipelineRegistry|RenderService|ResourceService|ShaderRegistry)\.java",
+        r"render/(OutputTargets|PipelineCache|RenderCompatibility|SampledDynamicTexture|SmoothRenderType)\.java", r"world/WorldProjection\.java"]
+SHADERS = r"assets/apricityui/shaders/.*"
+
+NOTE = f"""/*
+ * This file is part of ApricityUI (https://github.com/Tower-of-Sighs/AUI), copyright Tower of Sighs, LGPL-2.1.
+ *
+ * Modified for Almighty, {MODIFIED}: relocated, cut and changed by scripts/sync_apricity.py from upstream commit
+ * {COMMIT}.
+ */
+"""
+
+# Members cut out, by the text their declaration starts with; and texts replaced: (old, new, how many times it is there).
+# A leading ? marks what only some versions' files have.
+DROP: dict[str, list[str]] = {
+    "spi/AuiServices.java": [f"{how} {t} " for how in ("private static volatile", "public static", "static final")
+                             for t in ("AuiNetworkService", "AuiAudioService", "AuiWebViewService")]
+        + [f"public static void set{n}(" for n in ("Network", "Audio", "WebView")]
+        + ["public Path getGameDirectory(", "public Path getConfigDirectory(", "public void openUri(", "public void openFile(", "public void openScreen(",
+           "public void addScanPackage(", "public void addScanPackages(", "public void scanAnnotationClasses("],
+    "spi/AuiClientService.java": ["Path getGameDirectory(", "Path getConfigDirectory(", "void openUri(", "void openFile(", "void openScreen(", "default void closeScreen(",
+                                  "void addScanPackage(", "void addScanPackages(", "void scanAnnotationClasses(", "default void scanAnnotationStaticMethods("],
+    "spi/AuiScriptService.java": ["default void startupPhase("],
+    "spi/DeveloperTools.java": ["private static DeveloperTools load("],
+    "init/Window.java": ["public FetchPromise fetch(", "public static class FetchPromise", "public static class FetchResponse", "public Audio createAudio(",
+                         "public final LocalStorage localStorage", "public LocalStorage getLocalStorage("],
+    "parser/HTML.java": ["public static void scan(", "public static boolean reload(", "public static List<TemplateTag> templateTags("],
+    "resource/Font.java": ["public static boolean registerFont(String key, File ", "public static boolean registerFont(String key, Path "],
+    "element/Input.java": ["private void openFileDialog(", "private static String resolveFilePattern(", "private static boolean acceptsFile(", "private static String mimeForPath(",
+                           "?private void applyFileDialogResult(", "?private void retireFileDialogResources(", "?private static String sdlFilterPattern(", "?private void freeRetiredFileDialogResources(",
+                           "?private SDL_Dialog", "?private ByteBuffer pendingFilter", "?private ArrayList<Object> retiredFileDialogResources"],
+    "viewport/ApricityViewport.java": ["private static void ensureZoomStoreLoaded(", "private static Path zoomStorePath(", "private static Path configDir(",
+                                       "private static volatile boolean zoomStoreLoaded"],
+    "client/Client.java": ["private static boolean handleViewportZoomAtMouse(", "private static boolean handleViewportZoomKeyAtMouse(", "private static Document findViewportZoomTargetAtMouse(",
+                           "private static boolean isControlModifier(", "private static boolean isControlDown(", "private static int lastWindow", "private static int lastFramebuffer",
+                           "private static double lastGuiScale", "public static void drawFrameTimingHud("],
+    "platform/ClientService.java": ["public void openScreen(", "public void closeScreen(", "public Path getGameDirectory(", "public Path getConfigDirectory(", "public void addScanPackage(",
+                                    "public void addScanPackages(", "public void scanAnnotationClasses(", "public void scanAnnotationStaticMethods(", "public void openUri(", "public void openFile("],
+    "platform/ShaderRegistry.java": ["public static void init("],
+    "platform/RenderService.java": ["?public void drawScreenTexture("], "spi/AuiRenderService.java": ["default void drawScreenTexture("],
+    "render/SampledDynamicTexture.java": ["?public void dump("],
+    "platform/ItemRenderService.java": ["?private static final class EmptyDecorators"],
+    "render/Operation.java": ["private static boolean handleFrameworkShortcut("],
+    "style/Animation.java": ["public static boolean affectsTransform("],
+}
+FILES: dict[str, list[tuple[str, str, int]]] = {
+    # How large a program's canvas, letter and picture may get (resource/Pictures).
+    "element/Canvas.java": [("    private void applyRasterSurface(int newBitmapWidth, int newBitmapHeight,\n                                    double width, double height, double scale, boolean preserveContent) {\n",
+                             """    private void applyRasterSurface(int newBitmapWidth, int newBitmapHeight,
+                                    double width, double height, double scale, boolean preserveContent) {
+        newBitmapWidth = com.sighs.apricityui.resource.Pictures.side(newBitmapWidth);
+        newBitmapHeight = com.sighs.apricityui.resource.Pictures.side(newBitmapHeight);
+        com.sighs.apricityui.resource.Pictures.canvas(document, this, (long) newBitmapWidth * newBitmapHeight);
+""", 1),
+                            ("        if (surface == null) {\n            surface = new", "        if (surface == null) {\n            com.sighs.apricityui.resource.Pictures.canvas(document, this, (long) bitmapWidth * bitmapHeight);\n            surface = new", 1),
+                            ("    private void destroyTexture() {\n", """    /** It has left the page for good: its picture goes at once, not when Java comes to it. */
+    public void gone() {
+        finishOperationGraphics();
+        destroyTexture();
+        surface = null;
+        com.sighs.apricityui.resource.Pictures.canvas(document, this, 0);
+    }
+
+    private void destroyTexture() {
+""", 1)],
+    "canvas/CanvasRenderingContext2D.java": [("Math.max(0, shadowBlur)", "Math.clamp(shadowBlur, 0, com.sighs.apricityui.resource.Pictures.SHADOW)", 1),
+                                             ("        stack.push(state.copy());", "        if (stack.size() >= 1024) throw new IllegalStateException(\"a canvas is saved at most 1024 times without a restore\");\n        stack.push(state.copy());", 1),
+                                             ("    private void renderShape(Graphics2D g, Shape shape, boolean fill) {\n", """    private void renderShape(Graphics2D g, Shape shape, boolean fill) {
+        double[] dash = state.lineDash;
+        // Java works out every dash of the line, those beyond the canvas too.
+        if (!fill && dash.length > 0 && !com.sighs.apricityui.resource.Pictures.dashes(shape, dash, state.lineDashOffset)) state.lineDash = new double[0];
+        try {
+            paintShape(g, shape, fill);
+        } finally {
+            state.lineDash = dash;
+        }
+    }
+
+    private void paintShape(Graphics2D g, Shape shape, boolean fill) {
+""", 1)],
+    # A see-through or filtered element is drawn into a layer as large as the window: how many, and each given back once it is drawn.
+    "render/FilterRenderer.java": [("            mainRenderTarget = getCurrentTarget();\n            poolPointer = 0;\n        }\n", "            mainRenderTarget = getCurrentTarget();\n        }\n        PageGuard.layer(fboStack.size());\n        poolPointer = fboStack.size();\n", 1),
+                                   ("        backdropPoolPointer = 0;\n        // The", "        backdropPoolPointer = 0;\n        PageGuard.layers = 0;\n        // The", 1),
+                                   ("        // A backdrop snapshot must", "        PageGuard.layer(0);\n        // A backdrop snapshot must", 1),
+                                   ("            drawWithShader(filteredFbo, shadowFbo, state, dynamicRangeLimit);\n        } finally {\n", "            drawWithShader(filteredFbo, shadowFbo, state, dynamicRangeLimit);\n        } finally {\n            backdropPoolPointer = 0;\n", 1),
+                                   ("            drawBlend(source, backdrop, mode);\n        } finally {\n", "            drawBlend(source, backdrop, mode);\n        } finally {\n            backdropPoolPointer = 0;\n", 1),
+                                   ("            drawBackdropWithShader(source, shadowTarget, state, rect, layout[0], layout[1]);\n        } finally {\n", "            drawBackdropWithShader(source, shadowTarget, state, rect, layout[0], layout[1]);\n        } finally {\n            backdropPoolPointer = 0;\n", 1)],
+    # @keyframes are the page's that wrote them.
+    "style/Animation.java": [
+        ("    public static void registerKeyframe(String name, double percent, Map<String, String> props) {\n", """    /** The page whose styles are read now. */
+    private static Document reading;
+
+    public static void read(Document page, boolean anew) {
+        reading = page;
+        if (anew) forget(page);
+    }
+
+    public static void forget(Document page) {
+        String of = page.getUuid() + " ";
+        KEYFRAMES.keySet().removeIf(k -> k.startsWith(of));
+        KEYFRAME_PROPS.keySet().removeIf(k -> k.startsWith(of));
+        PROP_INDEX.clear();
+    }
+
+    /** The page's own of this name, else the engine's (a sprite's). */
+    private static String frames(Document page, String name) {
+        String own = page == null ? name : page.getUuid() + " " + name;
+        return KEYFRAMES.containsKey(own) ? own : name;
+    }
+
+    /** What a sheet has of them, kept with its rules: a sheet is parsed once, whoever uses it after. */
+    public record Keyframe(String name, double percent, Map<String, String> props) {
+        public void register() {
+            if (reading != null) registerKeyframe(reading.getUuid() + " " + name, percent, props);
+        }
+    }
+
+    private static final ThreadLocal<List<Keyframe>> FOUND = ThreadLocal.withInitial(ArrayList::new);
+
+    public static void found(String name, double percent, Map<String, String> props) {
+        FOUND.get().add(new Keyframe(name, percent, props));
+    }
+
+    /** Those found by the parser since this was asked. */
+    public static List<Keyframe> found() {
+        List<Keyframe> all = List.copyOf(FOUND.get());
+        FOUND.remove();
+        return all;
+    }
+
+    public static void registerKeyframe(String name, double percent, Map<String, String> props) {
+""", 1),
+        ("affectsFilter(Style style)", "affectsFilter(Document page, Style style)", 1),
+        ("KEYFRAME_PROPS.get(config.name)", "KEYFRAME_PROPS.get(frames(page, config.name))", 1),
+        ('        if ("none".equals(config.name) || !KEYFRAMES.containsKey(config.name)) return;\n', '        String frames = frames(element.document, config.name);\n        if ("none".equals(config.name) || !KEYFRAMES.containsKey(frames)) return;\n', 1),
+        ("renderFrame(element, style, config.name,", "renderFrame(element, style, frames,", 3),
+        ("import com.sighs.apricityui.init.Element;\n", "import com.sighs.apricityui.init.Document;\nimport com.sighs.apricityui.init.Element;\n", 1)],
+    "render/Drawer.java": [("Animation.affectsFilter(style)", "Animation.affectsFilter(element.document, style)", 1)],
+    "parser/CSS.java": [("Animation.registerKeyframe(", "Animation.found(", 1),
+                        ("        int ruleCount = Parser.parse(css, rules, debugRules, contextPath, 0, viewport);\n", "        Animation.found();\n        int ruleCount = Parser.parse(css, rules, debugRules, contextPath, 0, viewport);\n        List<Animation.Keyframe> keyframes = Animation.found();\n", 1),
+                        ("                Set.copyOf(fontFamilies.keySet())\n", "                Set.copyOf(fontFamilies.keySet()),\n                keyframes\n", 1),
+                        ("            Set<String> fontFamilies\n    ) {\n", "            Set<String> fontFamilies,\n            List<Animation.Keyframe> keyframes\n    ) {\n", 1),
+                        ("            if (targetCache == null) return orderStart;\n", "            if (targetCache == null) return orderStart;\n            keyframes.forEach(Animation.Keyframe::register);\n", 1),
+                        # A page may write a new sheet every moment.
+                        ("        return COMPILED_STYLESHEETS.computeIfAbsent(", "        if (COMPILED_STYLESHEETS.size() >= 32 && !COMPILED_STYLESHEETS.containsKey(key)) {\n            COMPILED_STYLESHEETS.clear();\n            Selector.clearCompiledCache();\n        }\n        return COMPILED_STYLESHEETS.computeIfAbsent(", 1)],
+    "parser/Selector.java": [("        SELECTOR_CACHE.clear();\n", "        SELECTOR_CACHE.clear();\n        SELECTOR_DIAGNOSTICS.clear();\n", 1)],
+    # What one page throws under the pointer or in its tick is that page's fault, not the others'.
+    "event/MouseEvent.java": [("    public static boolean tiggerEvent(MouseEvent event, Document document) {\n", """    public static boolean tiggerEvent(MouseEvent event, Document document) {
+        boolean[] consumed = {false};
+        com.sighs.apricityui.render.PageGuard.run(document, () -> consumed[0] = tell(event, document));
+        return consumed[0];
+    }
+
+    private static boolean tell(MouseEvent event, Document document) {
+""", 1)],
+    "task/FrameScheduler.java": [("            document.tickFrame();", "            com.sighs.apricityui.render.PageGuard.run(document, document::tickFrame);", 1)],
+    "render/GlyphCache.java": [("int width = entry.inkW + entry.pad * 2;", "int width = com.sighs.apricityui.resource.Pictures.side(entry.inkW + entry.pad * 2);", 1),
+                               ("int height = entry.inkH + entry.pad * 2;", "int height = com.sighs.apricityui.resource.Pictures.side(entry.inkH + entry.pad * 2);", 1)],
+    "resource/Image.java": [("""        String fileName = cacheKey == null ? "" :""", """        if (!Pictures.fits(data)) {
+            ApricityUI.LOGGER.warn("[AUI Image] over {} pixels, or broken: {}", Pictures.MOST, com.sighs.apricityui.util.AuiLog.source(cacheKey));
+            return null;
+        }
+        String fileName = cacheKey == null ? "" :""", 1)],
+    # Layout runs on the render thread, and nested flex boxes cost it twice as much a level: here every size is worked out.
+    "layout/Size.java": [("    private static Size computeSize(Element element, boolean allowFlexAdjustments, boolean naturalCacheMiss) {\n", """    private static Size computeSize(Element element, boolean allowFlexAdjustments, boolean naturalCacheMiss) {
+        if (!LayoutClock.enter(element.document)) return ZERO;
+        try {
+            return measureSize(element, allowFlexAdjustments, naturalCacheMiss);
+        } finally {
+            LayoutClock.leave();
+        }
+    }
+
+    private static Size measureSize(Element element, boolean allowFlexAdjustments, boolean naturalCacheMiss) {
+""", 1)],
+    "canvas/CanvasImageSupport.java": [("""        if (image instanceof Window.FetchResponse response) {
+            return readImageBytes(response.bytes());
+        }
+""", "", 1), ("BufferedImage result = ImageIO.read(stream);", "BufferedImage result = readImageBytes(stream.readAllBytes());", 2),
+                                       ("        try (ByteArrayInputStream stream = new ByteArrayInputStream(bytes)) {", "        if (!com.sighs.apricityui.resource.Pictures.fits(bytes)) return null;\n        try (ByteArrayInputStream stream = new ByteArrayInputStream(bytes)) {", 1)],
+    "spi/DeveloperTools.java": [("TOOLS = load()", "TOOLS = new DeveloperTools()", 1)],
+    # A page's words are never code of the engine: scripts of a page, and what they would have been run by, are not here.
+    "parser/HTML.java": [
+        ("            document.JSCache.addAll(blueprint.scripts);\n", "", 1),
+        ("        JS.Extractor jsExtractor = new JS.Extractor(path);\n        String cleanHtml = normalizeDocumentMarkup(jsExtractor.handle(htmlAfterCss));",
+         "        String cleanHtml = normalizeDocumentMarkup(htmlAfterCss);", 1),
+        ("                jsExtractor.sourceSnapshot(),\n                jsExtractor.loadScripts(),\n", "", 1),
+        ("            List<String> externalScriptSrcs,\n            List<String> scripts,\n", "", 1)],
+    "init/Document.java": [
+        ("    public final List<String> JSCache = new ArrayList<>();\n", "", 1), ("            JSCache.clear();\n", "", 1),
+        ("""                String globalJS = Loader.readGlobalJS();
+                if (globalJS != null && !globalJS.isBlank()) {
+                    AuiServices.script().evalGlobal(globalJS, uuid.toString());
+                }
+""", "", 1),
+        ("""                for (String js : JSCache) {
+                    AuiServices.script().eval(js, null, path + "#script");
+                }
+""", "", 1),
+        ("CSSCache.size(),\n                        JSCache.size()", "CSSCache.size(),\n                        0", 1),
+        ("        CSS.readCSS(", "        com.sighs.apricityui.style.Animation.read(this, false);\n        CSS.readCSS(", 2)],
+    "element/Sprite.java": [("图片尺寸非法", "not a size of a picture", 1), ("推导后的帧尺寸非法", "not a size of a frame", 1),
+                            ("Sprite 帧尺寸推导失败：{}，src={}，steps={}，direction={}，texture={}x{}", "a sprite's frame has no size: {}, src={}, steps={}, direction={}, texture={}x{}", 1)],
+    "element/Input.java": [("            openFileDialog();\n", "            // A program's page has no files.\n", 1)],
+    "viewport/ApricityViewport.java": [
+        ("        ensureZoomStoreLoaded();\n", "", 2),
+        ("""            Path file = zoomStorePath();
+            try {
+                Files.createDirectories(file.getParent());
+                try (OutputStream out = Files.newOutputStream(file)) {
+                    STORED_ZOOMS.store(out, "ApricityUI viewport zoom values");
+                }
+            } catch (IOException ignored) {
+            }
+""", "", 1)],
+    # Keys are the open window's alone: only its page is not drawn by hand (client/page/Pages.show).
+    "render/Operation.java": [("        for (Document document : Document.getAll()) {\n", "        for (Document document : Document.getAll()) {\n            if (document.inWorld || document.isManuallyRendered()) continue;\n", 3),
+                              ("""        if (!repeat && handleFrameworkShortcut(key)) {
+            return true;
+        }
+""", "", 1)],
+    "resource/async/image/ImageAsyncHandler.java": [("""        if (Loader.isRemotePath(path)) {
+            return NetworkAsyncHandler.INSTANCE.fetchBytes(path, NetworkAsyncHandler.ResourceKind.ASSET);
+        }
+        try (InputStream stream = ClientLoader.getResourceStream(path)) {
+            if (stream == null) {
+                throw new IllegalStateException("未找到图片资源: " + path);
+            }
+            return stream.readAllBytes();
+        }
+""", "        return Loader.bytes(path);\n", 1), ("图片解码失败: ", "not a picture: ", 1),
+        # What all pages' pictures may hold together, and what none asks for any more goes.
+        ("        if (handle.generation() != currentGeneration()) {\n", """        if (!handle.hold(Pictures.size(decodedImage))) {
+            decodedImage.close();
+            if (Pictures.tell()) ApricityUI.LOGGER.warn("[AUI Image] the pages' pictures hold over {} pixels together: {} is not shown", Pictures.ALL, AuiLog.source(handle.path()));
+            handle.markFailed(new IllegalStateException("too many pictures"), System.currentTimeMillis());
+            return;
+        }
+        if (handle.generation() != currentGeneration()) {
+""", 1),
+        ("    public ImageHandle request(String path) {\n", """    /** Lets go of the pictures no page has asked for lately: at once when they are many. */
+    public static void sweep() {
+        long idle = Pictures.many(HANDLES.size()) ? 2_000 : 30_000, now = System.currentTimeMillis();
+        HANDLES.values().removeIf(handle -> handle.idle(now) > idle && handle.leave());
+    }
+
+    public ImageHandle request(String path) {
+""", 1),
+        ("        long generation = currentGeneration();\n        long now = System.currentTimeMillis();\n        ImageHandle handle = HANDLES.compute(path, (key, existing) -> prepareHandle(existing, key, generation, now));\n",
+         "        long generation = currentGeneration();\n        long now = System.currentTimeMillis();\n        ImageHandle handle = HANDLES.compute(path, (key, existing) -> prepareHandle(existing, key, generation, now));\n        handle.asked(now, requester);\n", 1),
+        ('image load/decode failed path={}", handle.path(), exception);', 'image load/decode failed path={}: {}", AuiLog.source(handle.path()), exception.toString());', 1),
+        ("import com.sighs.apricityui.resource.Image;\n", "import com.sighs.apricityui.resource.Image;\nimport com.sighs.apricityui.resource.Pictures;\n", 1), ("上传纹理失败: ", "no texture for ", 1)],
+    "resource/async/image/ImageHandle.java": [
+        ("    private volatile long failedAtMs;\n", """    private volatile long failedAtMs;
+    private volatile long asked;
+    private long held;
+
+    private volatile java.lang.ref.WeakReference<Document> by;
+    private volatile long wanted;
+    private java.lang.ref.WeakReference<Document> holder = new java.lang.ref.WeakReference<>(null);
+
+    private Document page() {
+        return by == null ? null : by.get();
+    }
+
+    /** The page that asks first pays for it, and if it has no room left, another that asks and has. */
+    void asked(long now, Element requester) {
+        asked = now;
+        if (requester == null || state == AbstractAsyncHandler.AsyncState.READY) return;
+        Document payer = page();
+        if (payer == null || !Pictures.room(payer, wanted) && Pictures.room(requester.document, wanted)) by = new java.lang.ref.WeakReference<>(requester.document);
+    }
+
+    long idle(long now) {
+        return now - asked;
+    }
+
+    /** Counts its pixels among all pages': false when there is no room. */
+    synchronized boolean hold(long pixels) {
+        Document page = page();
+        wanted = pixels;
+        if (!Pictures.hold(page, pixels)) return false;
+        holder = new java.lang.ref.WeakReference<>(page);
+        held = pixels;
+        return true;
+    }
+
+    private void release() {
+        Pictures.release(holder.get(), held);
+        held = 0;
+    }
+
+    /** False while it is being read: then it goes the next time. */
+    synchronized boolean leave() {
+        if (state == AbstractAsyncHandler.AsyncState.LOADING || state == AbstractAsyncHandler.AsyncState.APPLYING) return false;
+        destroyTextureIfPresent();
+        state = AbstractAsyncHandler.AsyncState.STALE;
+        return true;
+    }
+""", 1),
+        ("        error = throwable;\n", "        release();\n        error = throwable;\n", 1),
+        ("    public synchronized void markStale() {\n", "    public synchronized void markStale() {\n        release();\n", 1),
+        ("    public synchronized void destroyTextureIfPresent() {\n", "    public synchronized void destroyTextureIfPresent() {\n        release();\n", 1),
+        ("import com.sighs.apricityui.resource.Image;\n", "import com.sighs.apricityui.init.Document;\nimport com.sighs.apricityui.resource.Image;\nimport com.sighs.apricityui.resource.Pictures;\n", 1)],
+    "resource/async/style/StyleAsyncHandler.java": [
+        ("        return parsedCssCache.computeIfAbsent(", "        if (parsedCssCache.size() >= 32 && !parsedCssCache.containsKey(key)) parsedCssCache.clear();\n        return parsedCssCache.computeIfAbsent(", 1),
+        ("        document.CSSDebugRules.clear();\n        int order = 0;\n", "        document.CSSDebugRules.clear();\n        com.sighs.apricityui.style.Animation.read(document, true);\n        int order = 0;\n", 1),("""        if (Loader.isRemotePath(path)) {
+            return NetworkAsyncHandler.INSTANCE.fetchBytes(path, NetworkAsyncHandler.ResourceKind.ASSET);
+        }
+        try (InputStream stream = ClientLoader.getResourceStream(path)) {
+            if (stream == null) {
+                throw new IOException("stylesheet resource not found: " + path);
+            }
+            return stream.readAllBytes();
+        }
+""", "        return Loader.bytes(path);\n", 1),
+        # A font is parsed by native code: the packs' only, as the game's own.
+        ("Font.decodeBaseFont(fetchBytes(source.path))", "Font.decodeBaseFont(Loader.pack(source.path))", 1)],
+}
+ITEM_FONT = """        if (!stack.isEmpty()) {
+            Font customFont = IClientItemExtensions.of(stack).getFont(stack, FontContext.ITEM_COUNT);
+            if (customFont != null) font = customFont;
+        }
+"""
+COPY = """    /** A pipeline as a builder of the same: what NeoForge adds to the game as toBuilder(), from the game's own getters. */
+    public static RenderPipeline.Builder copy(RenderPipeline source) {
+        RenderPipeline.Builder copy = RenderPipeline.builder().withLocation(source.getLocation()).withCull(source.isCull())
+                .withPolygonMode(source.getPolygonMode()).withPrimitiveTopology(source.getPrimitiveTopology())
+                .withPushConstantSize(source.pushConstantSize()).withDepthStencilState(Optional.ofNullable(source.getDepthStencilState()))
+                .withVertexShader(source.getShaders().get(com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX)).withFragmentShader(source.getShaders().get(com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT));
+        source.getShaderDefines().flags().forEach(copy::withShaderDefine);
+        source.getShaderDefines().values().forEach((name, value) -> {
+            if (value.matches("-?[0-9]+")) copy.withShaderDefine(name, Integer.parseInt(value));
+            else copy.withShaderDefine(name, Float.parseFloat(value));
+        });
+        source.getBindGroupLayouts().forEach(copy::withBindGroupLayout);
+        for (int i = 0; i < source.getColorTargetStates().size(); i++) {
+            if (source.getColorTargetStates().get(i) != null) copy.withColorTargetState(i, source.getColorTargetStates().get(i));
+        }
+        for (int i = 0; i < source.getVertexFormatBindings().size(); i++) {
+            if (source.getVertexFormatBindings().get(i) != null) copy.withVertexBinding(i, source.getVertexFormatBindings().get(i));
+        }
+        return copy;
+    }
+
+"""
+# Changes of a file as far as it has them: a version's own file may not.
+WHERE_FOUND: dict[str, list[tuple[str, str]]] = {
+    "render/PipelineCache.java": [("    private static RenderPipeline buildAdapted(", COPY + "    private static RenderPipeline buildAdapted("), ("source.toBuilder()", "copy(source)")],
+    "platform/BackgroundPipelines.java": [("pipeline -> pipeline.toBuilder()", "pipeline -> com.sighs.apricityui.render.PipelineCache.copy(pipeline)")],
+    "element/Input.java": [("        freeRetiredFileDialogResources();\n", "")],
+    # Methods only NeoForge's game has.
+    "model/NativeModelCapture.java": [("        @Override\n        public void submitMultiLayerBlockModel(", "        public void submitMultiLayerBlockModel(")],
+    "client/gui/pip/ApricityUiPipRenderer.java": [("    @Override\n    public boolean canBeReusedFor(", "    public boolean canBeReusedFor(")],
+    "platform/ItemRenderService.java": [
+        (ITEM_FONT, ""),
+        # 1.21.1: what other mods draw over an item goes through NeoForge.
+        ("""        ItemDecoratorHandler decorators = stack.isEmpty() ? null : ItemDecoratorHandler.of(stack);
+        boolean hasDecorators = decorators != null && decorators != EmptyDecorators.HANDLER;
+""", ""), (" && !hasDecorators", ""), ("""            if (hasDecorators) {
+                GuiGraphics guiGraphics = new GuiGraphics(minecraft, bufferSource);
+                guiGraphics.pose().last().pose().set(poseStack.last().pose());
+                guiGraphics.pose().last().normal().set(poseStack.last().normal());
+                decorators.render(guiGraphics, font, stack, 0, 0);
+                bufferSource.endBatch();
+            }
+""", "")],
+    "platform/RenderService.java": [("        polygonOffset = true;\n", "        // Text and pictures have pipelines of their own, which a depth bias does not reach: with it, fills hide them.\n        polygonOffset = false;\n"),
+        
+        # The game's own target has no stencil here (a page draws into targets of its own, which have): each target is asked.
+        ("            if (depth != null) return depth.getFormat().hasStencilAspect();\n", ""),
+        ("            if (texture instanceof SampledDynamicTexture dynamic) dynamic.dump(identifier, directory);\n", "")],
+    # 26.4 draws no entity that has no number.
+    "model/ModelRenderService.java": [("entity = entityType.create(level, EntitySpawnReason.COMMAND);\n", "entity = entityType.create(level, EntitySpawnReason.COMMAND);\n                    if (entity != null) entity.setId(1);\n"),
+                                      ('case "bakedmodel", "gecko" -> {\n                    if (spec.type().equals("gecko") && !ModList.get().isLoaded("geckolib"))\n'
+                                       '                        throw new IllegalArgumentException("GeckoLib is not loaded");\n', 'case "bakedmodel" -> {\n')],
+    "platform/ClientService.java": [("return FMLEnvironment.production;", "return true;")],
+    # The shaders themselves are the pipeline's: who registers them is the loader's part.
+    "platform/PipelineRegistry.java": [("public static void registerPipelines(RegisterRenderPipelinesEvent event) {", "public static void registerPipelines(java.util.function.Consumer<RenderPipeline> to) {"),
+                                       ("event.registerPipeline(", "to.accept("), ("event.registerStaticPipeline(pipeline, RenderPassLayouts.COLOR_ONLY)", "to.accept(pipeline)"), ("public static void registerPipelines() {", "public static void registerPipelines(java.util.function.Consumer<RenderPipeline> to) {")],
+    "platform/ShaderRegistry.java": [("public static void register(RegisterShadersEvent event) throws IOException {",
+                                      "/** One shader, and who takes it when it is ready. */\n    public interface Sink {\n        void add(ShaderInstance shader, java.util.function.Consumer<ShaderInstance> ready);\n    }\n\n"
+                                      "    public static void register(net.minecraft.server.packs.resources.ResourceProvider from, Sink to) throws IOException {"),
+                                     ("event.registerShader(", "to.add("), ("event.getResourceProvider()", "from")],
+}
+MET: set[tuple[str, str]] = set()
+# 26.x: one picture of the pages that are asked for, not of every page there is (client/page/Pages).
+PICTURE = [(re.compile(r"for \(Document document : flatLayers\.orderedDocuments\(\)\)"), "for (Document document : renderState.documents())"),
+           (re.compile(r"Base\.drawOverlayDocument\(guiPose, document, flatLayers\.baseZOf\(document\)\);"),
+            "com.sighs.apricityui.render.PageGuard.run(document, () -> Base.drawOverlayDocument(guiPose, document,\n                        "
+            "flatLayers.baseZOf(document) + renderState.documents().indexOf(document) * com.sighs.apricityui.render.GuiItemDepths.FLAT_DOCUMENT_LAYER_STEP));"),
+           (re.compile(r"Base\.getFlatOverlayZ\(\) \+"), "Base.getFlatOverlayZ() + (DOCUMENTS) * com.sighs.apricityui.render.GuiItemDepths.FLAT_DOCUMENT_LAYER_STEP +"),
+           (re.compile(r"^ +guiPose\.pushPose\(\);\n +guiPose\.translate\(0\.0F, 0\.0F, flatLayers\.overlayZ\(\)\);\n.*?guiPose\.popPose\(\);\n +\}\n", re.M | re.S), ""),
+           (re.compile(r" else if \(renderState\.mode\(\) == ApricityUiPipRenderState\.Mode\.CURSOR\) \{.*?drawPseudoCursor\(guiPose\);\n +\}", re.S), ""),
+           (re.compile(r"if \(renderState\.mode\(\) == ApricityUiPipRenderState\.Mode\.UI\) \{"), "{")]
+# Whole statements left out wherever they are: the parts they speak to are not here.
+GONE = re.compile(r"^[ \t]*(?:ResourceUsageIndex\.record\w+|ZoomHudManager\.\w+|TOOLS\.(?:drawPreview|drawWorldPreview|handleInspectMouseMove|installLogBridge|refresh)"
+                  r"|AudioAsyncHandler\.INSTANCE\.tickApplyQueue|AudioEngine\.\w+)\([^;\n]*\);\n", re.M)
+
+
+def member_end(s: str, at: int) -> int:
+    """The end of the member declared at `at`: its closing brace, or the semicolon of a field or an abstract method."""
+    depth = paren = 0
+    i = at
+    while i < len(s):
+        c = s[i]
+        if s.startswith("//", i):
+            i = s.index("\n", i)
+        elif s.startswith("/*", i):
+            i = s.index("*/", i) + 1
+        elif c in "\"'":
+            if s.startswith('"""', i):
+                i = s.index('"""', i + 3) + 2
+            else:
+                j = i + 1
+                while s[j] != c:
+                    j += 2 if s[j] == "\\" else 1
+                i = j
+        elif c in "([":
+            paren += 1
+        elif c in ")]":
+            paren -= 1
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0 and paren == 0 and not re.match(r"\s*[;.]", s[i + 1:i + 20]):
+                return i + 1
+        elif c == ";" and depth == 0 and paren == 0:
+            return i + 1
+        i += 1
+    raise SystemExit("a member without an end")
+
+
+def drop(rel: str, s: str, start: str) -> str:
+    """The member whose declaration line begins with `start`, with its comment and annotations; every overload of it."""
+    pattern = re.compile(r"(?:^[ \t]*/\*\*(?:(?!\*/).)*?\*/[ \t]*\n)?(?:^[ \t]*(?:@[^\n]*|//[^\n]*)\n)*^[ \t]+(?=" + re.escape(start.lstrip("?")) + ")", re.M | re.S)
+    found = 0
+    while m := pattern.search(s):
+        end = member_end(s, m.end())
+        s = s[:m.start()] + s[end:].lstrip("\n")
+        found += 1
+    if not found and not start.startswith("?"):
+        raise SystemExit(f"{rel}: no member {start!r}")
+    return s
+
+
+def comments(s: str) -> str:
+    """Comments that are not in English are left out: this repository is in English."""
+    out, i = [], 0
+    while i < len(s):
+        c = s[i]
+        if s.startswith("//", i) or s.startswith("/*", i):
+            end = s.index("\n", i) if s[i + 1] == "/" else s.index("*/", i) + 2
+            if s[i:end].isascii() or not re.search(r"[\u3000-\u9fff\uff00-\uffef]", s[i:end]):
+                out.append(s[i:end])
+            i = end
+        elif c in "\"'":
+            if s.startswith('"""', i):
+                end = s.index('"""', i + 3) + 3
+            else:
+                end = i + 1
+                while s[end] != c:
+                    end += 2 if s[end] == "\\" else 1
+                end += 1
+            out.append(s[i:end])
+            i = end
+        else:
+            out.append(c)
+            i += 1
+    s = re.sub(r"[ \t]+$", "", "".join(out), flags=re.M)
+    return re.sub(r"\n{3,}", "\n\n", re.sub(r"\{\n\n", "{\n", s))
+
+
+def convert(rel: str, s: str) -> str:
+    """One upstream file as it is committed. `rel` is its path in the package, without the loader's folder name."""
+    s = s.replace("\r\n", "\n")
+    s = re.sub(r"^[ \t]*@HideFromJS\n", "", s, flags=re.M)
+    # The loader's events: src/main/java/ua/zentix/almighty/client/page/ calls the engine instead.
+    while "@SubscribeEvent" in s:
+        at = s.index("@SubscribeEvent")
+        s = drop(rel, s, s[s.index("\n", at):].split("\n")[1].strip())
+    s = re.sub(r"^@EventBusSubscriber.*\n", "", s, flags=re.M)
+    s = re.sub(r"^@ElementRegister.*\n", "", s, flags=re.M)
+    for start in DROP.get(rel, []):
+        s = drop(rel, s, start)
+    for old, new, times in FILES.get(rel, []):
+        if s.count(old) != times:
+            raise SystemExit(f"{rel}: expected {times} of {old!r}, found {s.count(old)}")
+        s = s.replace(old, new)
+    for old, new in WHERE_FOUND.get(rel, []):
+        if old in s:
+            MET.add((rel, old))
+            s = s.replace(old, new)
+    if rel == "client/gui/pip/ApricityUiPipRenderer.java":
+        for pattern, new in PICTURE:
+            s, n = pattern.subn(new, s)
+            if n != 1:
+                raise SystemExit(f"{rel}: {n} of {pattern.pattern}")
+        s = s.replace("(DOCUMENTS)", "state.documents().size()" if "ApricityUiPipRenderState state," in s else "renderState.documents().size()")
+    s = GONE.sub("", s).replace("ClientLoader", "Loader")
+    # Its timings are for who works on it: a player's log has none.
+    s = s.replace("LOGGER.info(", "LOGGER.debug(")
+    s = s.replace(OLD, NEW).replace('"apricityui', '"almighty').replace(NEW + ".neoforge", NEW + ".platform").replace(NEW + ".fabric", NEW + ".platform")
+    s = comments(s)
+    body = re.sub(r"^import [^\n]*\n", "", s, flags=re.M)
+    # What the cuts left without a use, and what is only a marker of the loader.
+    s = re.sub(r"^import (?:static )?[\w.]+\.(\w+);\n", lambda m: m.group(0) if re.search(rf"\b{m.group(1)}\b", body) else "", s, flags=re.M)
+    s = NOTE + s.lstrip()
+    for word in ("net.neoforged", "net.fabricmc", "java.net.URL;", "HttpURL", "java.nio.file", "java.io.File", "tinyfd", "openUri", "javax.script", "ProcessBuilder"):
+        if word in s.replace("net.neoforged.neoforge.client.stencil", ""):
+            raise SystemExit(f"{rel}: still names {word}")
+    return s
+
+
+def resource(rel: str, s: str, group: str) -> str:
+    """A shader. The background's is written for 1.21.1 upstream, whose build makes it the later versions' (gradle/target-conventions/background-shaders.gradle)."""
+    s = comments(s.replace("\r\n", "\n").replace("apricityui:", "almighty:"))
+    if group == "1.21.1" or "/background." not in rel:
+        return s
+    pearl = group.startswith(("26.3", "26.4"))
+    out = []
+    for line in s.split("\n"):
+        if line == "#version 150":
+            line = "#version 330" + ("\n#extension GL_ARB_separate_shader_objects : require" if pearl else "")
+            if rel.endswith(".vsh"):
+                line += "".join(f"\n{'#include' if pearl else '#moj_import'} <minecraft:{f}.glsl>" for f in ("dynamictransforms", "projection"))
+        elif line in ("uniform mat4 ProjMat;", "uniform mat4 ModelViewMat;"):
+            continue
+        elif line.startswith("uniform vec4 Background"):
+            first, last = line == "uniform vec4 BackgroundBox;", line == "uniform vec4 BackgroundColor15;"
+            line = ("layout(std140) uniform BackgroundParams {\n" if first else "") + line.replace("uniform ", "    ") + ("\n};" if last else "")
+        elif pearl:
+            line = {"in vec3 Position;": "layout(location = 0) in vec3 Position;", "in vec2 UV0;": "layout(location = 1) in vec2 UV0;",
+                    "out vec2 backgroundCoord;": "layout(location = 0) out vec2 backgroundCoord;", "in vec2 backgroundCoord;": "layout(location = 0) in vec2 backgroundCoord;",
+                    "out vec4 fragColor;": "layout(location = 0) out vec4 fragColor;"}.get(line, line)
+        out.append(line)
+    return "\n".join(out)
+
+
+def generate(upstream: Path) -> dict[str, bytes]:
+    nodes: dict[str, dict[str, str]] = {}
+    common = upstream / "common/src/main"
+    shared = {}
+    for f in sorted((common / "java" / OLD_DIR).rglob("*.java")):
+        rel = str(f.relative_to(common / "java" / OLD_DIR))
+        if not any(re.match(p, rel) for p in SKIP):
+            shared[rel] = f
+    for group, target in TARGETS.items():
+        root = upstream / "targets" / target / "src/main"
+        files = dict(shared)
+        for f in sorted((root / "java" / OLD_DIR).rglob("*.java")):
+            rel = str(f.relative_to(root / "java" / OLD_DIR))
+            if rel in shared or any(re.fullmatch(p, rel) for p in TAKE):
+                files[re.sub(r"^(neoforge|fabric)/", "platform/", rel)] = f
+        if group == "26.1-fabric":
+            for rel in FABRIC_26_1:
+                files[rel.replace("fabric/", "platform/")] = upstream / "targets/fabric-26.1/src/main/java" / OLD_DIR / rel
+        out = {}
+        for rel, f in files.items():
+            text = f.read_text(encoding="utf-8").replace("\r\n", "\n")
+            for old, new in FABRIC_26_3.get(rel.replace("platform/", "neoforge/"), []) if group == "26.3-fabric" else []:
+                if old not in text:
+                    raise SystemExit(f"{rel}: no longer has {old!r}")
+                text = text.replace(old, new)
+            out[f"java/{NEW_DIR}/{rel}"] = convert(rel, text)
+        for base in (common / "resources", root / "resources"):
+            for f in sorted(base.rglob("*")):
+                rel = str(f.relative_to(base))
+                if f.is_file() and re.fullmatch(SHADERS, rel):
+                    text = resource(rel, f.read_text(encoding="utf-8"), group)
+                    if text is not None:
+                        out["resources/" + rel.replace("apricityui", "almighty")] = text
+        nodes[group] = out
+    result: dict[str, bytes] = {}
+    for path in sorted(set().union(*nodes.values())):
+        same: dict[str, list[str]] = {}
+        for group, files in nodes.items():
+            if path in files:
+                same.setdefault(files[path], []).append(group)
+        for text, groups in same.items():
+            result[f"{folder(groups)}/{path}"] = text.encode()
+    return result
+
+
+def folder(groups: list[str]) -> str:
+    if len(groups) == len(TARGETS):
+        return "all"
+    for version in ("26.1", "26.3"):
+        if {f"{version}-neoforge", f"{version}-fabric"} <= set(groups):
+            groups = [g.replace("-neoforge", "") if g.startswith(version) else g for g in groups if g != f"{version}-fabric"]
+    return "+".join(groups)
+
+
+def main() -> None:
+    args = [a for a in sys.argv[1:] if a != "--check"]
+    if len(args) != 1:
+        raise SystemExit(__doc__)
+    upstream = Path(args[0])
+    head = upstream / ".git/HEAD"
+    if head.exists():
+        at = head.read_text().strip()
+        if at.startswith("ref: "):
+            at = (upstream / ".git" / at[5:]).read_text().strip()
+        if at != COMMIT:
+            raise SystemExit(f"{upstream} is not at {COMMIT}")
+    files = generate(upstream)
+    if lost := {(rel, old) for rel, all_ in WHERE_FOUND.items() for old, _ in all_} - MET:
+        raise SystemExit(f"no longer anywhere upstream: {sorted(lost)}")
+    # Only what this script writes: <versions>/java and <versions>/resources. The rest of web/ is not its business.
+    there = [p for kind in ("java", "resources") for p in OUT.glob(f"*/{kind}/**/*") if p.is_file()]
+    ours = {str(p.relative_to(OUT)) for p in there if b"Written for Almighty" in p.read_bytes()}
+    if clash := ours & files.keys():
+        raise SystemExit(f"both ours and upstream's: {sorted(clash)}")
+    present = {str(p.relative_to(OUT)) for p in there} - ours
+    if "--check" in sys.argv:
+        stale = sorted(present - files.keys()) + [p for p, b in files.items() if not (OUT / p).exists() or (OUT / p).read_bytes() != b]
+        if stale:
+            raise SystemExit("not what this script writes: " + ", ".join(stale))
+    else:
+        for p in present - files.keys():
+            (OUT / p).unlink()
+        for p, b in files.items():
+            (OUT / p).parent.mkdir(parents=True, exist_ok=True)
+            if not (OUT / p).exists() or (OUT / p).read_bytes() != b:
+                (OUT / p).write_bytes(b)
+        for d in sorted({d for p in present - files.keys() for d in (OUT / p).parents if OUT in d.parents}, reverse=True):
+            if d.is_dir() and not any(d.iterdir()):
+                d.rmdir()
+    print(f"{len(files)} files, {sum(b.count(bytes([10])) for b in files.values())} lines")
+
+
+if __name__ == "__main__":
+    main()

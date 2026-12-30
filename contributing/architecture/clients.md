@@ -1,0 +1,208 @@
+# Client control
+
+The game master runs JavaScript programs on the clients of players who have the mod. A program runs in a sealed box and reaches the
+game through its parts. Player's side: `client/program/`; the messages: `ui/UiProtocol`.
+
+## The box and its host
+
+- **The box** (`client/program/Box`): QuickJS as WebAssembly, translated to Java classes by QuickJs4J, on the WebAssembly
+  runtime Endive (Apache-2.0, 1.3 MB, nested jars; `client_programs` in `gradle.properties`). Chosen over Rhino, which fills
+  the heap with one line, and over a sandbox of Java objects, which reflection escapes. A program has memory of its own (a Java
+  byte array of at most 16 MiB) and one way out: a question in JSON. The engine asks Java for 13 functions, none of them
+  for files or the network; `BoxTest` holds that list at every update of the library.
+- **Its words** are `src/main/resources/almighty/program.js`: `data`, `on`, `emit`, timers, `console`. Everything else is a
+  part (`BoxPart`, its comment is the contract), listed in `BoxParts`. A part's JavaScript shares the box with the program,
+  so what must hold is checked in Java.
+- **Two threads, one at a time.** A program computes on a thread of its own and asks the client thread, which answers in
+  `Box.serve`, once a frame, before anything is drawn. The game waits at most 0.2 ms for the next question, so a program that
+  only computes costs it nothing, and one that asks a lot goes on in the next frame. The other direction, a function of the
+  program the game waits for (`BoxFunction.call`), is the only wait that can be long, so it is counted.
+- **Limits.** A turn computes for 2 s at most; the processor counts it, waits do not. Together the programs get a fifth of a frame's time, 1 to
+  10 ms. Functions the game waits for: 2 s at once, a quarter of the time lasting. 20 events and log lines a second go out. At most 16
+  programs. The one past a limit ends, with the reason in `program.state`; an uncaught error ends a program too, with its own lines.
+- **One run for life.** A run of the engine for each turn leaves about 1.8 KB behind, and 16 MiB were full after 8,700 to
+  14,388 turns. So a program is one run that asks for its turns. What crosses between Java and the box is let go as well: an
+  object once 16,384 others were used since, a function once Java's garbage collector took it. The engine has no
+  `FinalizationRegistry`, hence the count.
+- **The host** (`Programs`): starts, feeds and ends boxes as `program.*` messages say. A `put` replaces what runs under its name,
+  whatever its `rev`. All of it ends with the connection, and each part's `close` puts back what it changed. The engine starts at
+  joining, off the render thread: cold, it takes up to 2 s.
+- **Windows and keys.** A screen opened during a program's call is that program's (`Box.active`; later work of a call runs in
+  `Box.as`). Esc closes it by the key's state, not by the screen's word, and for 2 s the program can open none, unless the
+  player presses one of its keys. A program hears only the keys it named, and only while no screen is open.
+- **The player's say**: `programs.from_servers` in `almighty-client.toml`. Off, the client's `hello` leaves out `program` and
+  everything ends. The pause menu lists what runs, each with a Stop (`ProgramsScreen`).
+- **Messages in pieces.** A payload holds 8192 characters; a longer message travels in several (`UiProtocol.pieces`,
+  `Pieces`), up to 1 MiB to a client and 64 KiB to the server. `UiProtocol.json` reads both directions strictly and
+  refuses nesting over 100 deep: Gson writes and copies by recursion.
+- **Tests.** `BoxTest` has every promise of the box, without the game. `tools/client/programs.py` runs the hostile programs of
+  `tools/client/attacks/` on a real client in CI, beside a witness program that measures its frames. An attack of your part is one
+  more file there; its first comments say how it must end.
+
+## The door into the running game, and its guard
+
+The part `game` (`client/door/`): any class, object, field, method, constructor, list and event of the game and its mods, by
+name, as Groovy has them on the server. No list of reachable things exists; what is shut stands in `Reach`, each with its reason.
+
+- **`Door`** does the operations by reflection, on the client thread; **`Values`** carries values. An object goes to the program as
+  a handle to a `Ref`, which only Java makes, so a program cannot pass its own list off as the game's. A function of the
+  program becomes any interface with one method (an object of functions: any interface). It answers on the client thread only; from
+  another thread, and after the program's end, it does nothing. Of a field and a method of one name the class' public field is shown, but a
+  record's and a flag's method: other mods open such fields (`Door.shows`); `#name` is always the field.
+- **`game.js`** is JavaScript's side and the helpers for events, settings, commands, screens and keys: a few lines each, through
+  the same door. New needs go there, or into the game master's own program, not into Java.
+- **Put back at the end**: every field and array element a program wrote, unless the game itself has written there since; every
+  setting by its own setter. Meanwhile the player's `options.txt` is written with the player's values (`Kept`, `OptionsMixin`),
+  so a save in the middle or a crash leaves nothing behind. `game.atEnd` adds a call of the program's.
+- **`Guard`** keeps the computer out. A thread is *held* while it runs what a program asked for. `Rewriter` puts a question to the
+  guard before every call of the game and its mods that leads out of the loader's classes: files, network, processes, threads,
+  reflection, class definition, clipboard, microphone, native code. `Exits` lists what is inert; a library or JDK class not on the
+  list is a way out, so an unknown one is closed. A lambda or task made while held is held wherever it runs, and so are the
+  player's clicks in a window a program opened.
+- **Left for later**: the game goes by itself to an address in its server list. `Words` remembers the words programs brought, and a
+  host made of them is refused to the unheld game too. A place is known with its port: a host looked up or gone to before opens none of its other ports.
+- **Memory**: a class that works on raw addresses is closed, and so is a method that passes a `long` on to one (`Addresses`, read from
+  the bytecode): such a number would write past every check in Java.
+- **The player's own**: the account token (hidden in every text and error, `User` gives a held thread nothing), chat and commands in
+  the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), joining a server.
+- **A window of a program's** is one it made, brought to the screen by any way, or wrote or typed into (`Guard.mark`, `Guard.typed`). The player's keys and
+  clicks in it are held, but the game goes on: a packet in the player's name is dropped (`Guard.said`, `packet`, `line`), so the window closes as ever, and any
+  other refusal ends the key, not the game (`Guard.refused`). The mark goes with the window object, which may come back with the program's text still in it.
+- **Its place in the loader**: behind Mixin, put there by our Mixin plugin before the game's first class (`NeoForgeGuard`,
+  `FabricGuard`). It needs no agent, flag or Unsafe, but it does reach into one private list of each loader. Where that fails, no
+  class is seen and the part says it is shut: `Rewriter.stands`. Half a second at start; NeoForge 26.x logs that
+  `almighty:guard` handles all classes, which is so. A check while nothing is held is one read of a counter. What each loader asks
+  for: no frames computed anew (a class with an absent optional dependency would no longer load); on NeoForge a library with a module-info of its own
+  reads our module (`NeoForgeGuard.reads`); on Fabric the loader stands in its own list of mods and is a library all the same.
+- **Between game versions** the guard's lists of names are what goes silent: `Guard.SPEECH` (packets), `Rewriter.INPUT` (keys, clicks,
+  typed text, the window's size), `Exits` (from 26.3 on links and folders open by SDL, not by a process). Compare them at each new version.
+- **What it is not**: a wall proven complete. It is a list of exits inside one JVM, attacked by hand and by tests, not fuzzed. A mod
+  that starts a fixed program of its own from a planted number, or a fault in a graphics driver, is outside it.
+- **Tests**: `GuardTest` (the rewriting, on a class like a mod's); `src/clienttest`, a mod that runs programs beside the packaged jar
+  with its Groovy, on a real client of every node in CI (`scripts/check_dev_runs.sh <node> tests`): what must work, what must be
+  refused, and from outside the game's folder and a port nobody may knock on. An attack is a line `refused('name', () => ...)`.
+
+
+## The server's side
+
+- **A program is a document of the world** (`clients/Program`): `<world>/almighty/client/<name>.json` holds whose clients
+  (`"all"`, or accounts by UUID), the code, the live data and its maker (`Declarative.Creator`: agent, person, scope), in the
+  world's `DocumentStore`, as resource packs are. So it has history, a call's change points at it and `undo {change}` puts it
+  back, it travels with an export and it is there after a restart. The tool's words are those of `file` on
+  `client/<name>` (`mcp/Tools.client` → method `client`) and `script {on, code}` (→ `client.run`); `clients/ClientMethods`.
+- **One step brings a client to what it should run** (`Clients.sync`, server thread): it compares what the client was sent with
+  what is for it now and sends `program.stop`, `program.put` or `program.data` (the RFC 7386
+  patch between the two data, `MergePatch`). A write, an undo, a revert, a pause, a lost right, a join: each changes the
+  documents or what is held, then runs this step. Every `program.put` has a `rev` of its own, so a late word about an earlier one is not
+  taken for this one. A program's message is made once for all its clients, and at most 2M characters of them go out in a tick; the rest
+  follow in the next ones (`Clients.tick`). A client gets its programs once in a connection: a repeated `hello` is sent nothing again.
+- **The answer is honest** (`Clients.report`): a write waits up to 5 s for its clients, then says who runs it (`running`), on
+  whom not and why (`failed`: the client's error, no answer, not online: it starts when they join) and who has no client part
+  (`without`), with `held` when it is on no client now. `read` and `list` say the same at any time.
+- **A client is never believed** (`Clients.receive`): an event counts only from a player the program was sent to and while it
+  runs there, a state only with the `rev` that was sent, a run's result only from the player who was asked. An event or a
+  result holds at most 32K characters and 64 levels; one client passes 20 events a second (a burst of 60), and the next
+  event says how many were `dropped`. What a client says is its player's words (`untrusted`).
+  Before any message is read it is counted (`ui/Incoming`): 128K characters a second and as many at once for one client's
+  events, and as much for all the rest, so a talkative program silences neither voice nor states and answers. Past that a message is dropped
+  unread and whole, and dropped events are in the next one's `dropped` (`GmClientGameTests.aFloodCostsNextToNothing`).
+- **The stream `client/<name>`**: `running`, `event` (`emit`), `log` (`console.log`, field `text`) and `ended` (`reason`), each
+  with the player, stamped by the server, and `by`, the maker's principal. Read by the maker, by a mind that serves that
+  player and with `observe.lines` (`ApiStreams.reader`); a rule hears it by the same measure (`RuleActions.reads`).
+- **A rule answers a program without a model**: `{"file": {"path": "client/<name>", "set": {"data": {...}}}}` in `then`. The template
+  is filled value by value (`Declarative.fillJson`): `"{event.n}"` alone keeps its type, and a player's words never become part
+  of the JSON around them.
+- **Rights**: `almighty.client` (admin) for other players' clients, `almighty.client.self` (member) for the asking player's own.
+  The gate reads whom the call names (`MethodNodes`); the method asks again with whom the program really reaches
+  (`Clients.allowed`). Somebody else's program needs `undo.any`, and so does a
+  name whose removed program was somebody else's: its versions are still there. `list` tells a member what runs on their own client and
+  nothing another client said. Once a second (`Clients.recheck`) each program's maker is asked again: a lost
+  right, a paused agent or a paused scope takes it off the clients (`held`), and it goes on when that ends.
+- **The owner's switch**: `clients.enabled` in `config/almighty-common.toml`, read live. Off: every kept program ends on its client within a
+  second (`held` says why; one run once ends by itself within 30 s, its answer no longer taken), none starts and `script {on}` is refused; they stay documents and run again once it is on.
+- **Scope**: kind `client` in `ScopeHolders`. A stop, `/gm stop` included, ends the programs of the scope in that tick, and nothing
+  runs in a stopped scope: what an undo brings back into one joins its maker's own (`Scopes.back`), which that person's next stop reaches.
+  A program run once is not reached: the messages have no stop for it, and the client ends it after 30 s.
+- **Bounds**: 256 programs, on one client 6 of its player's own and 6 others (the client part runs 16, those run once
+  among them), 256 KB of code and as much data (`CeilingsTest` gives each its reason).
+- **A setting a player wants to keep has no mechanism of its own.** A program changes nothing in the player's files, and what it
+  changed goes back when it ends; so a program that sets it, kept for that player, is the kept setting: laid over at each join, listed,
+  undone and stopped like any other.
+- An event names its program, not its start: one sent just before a new `program.put` counts as the new one's.
+- Not undone: `script {on}`, which leaves no document.
+- Tests: `ProgramTest` (document, patch, rate, a rule's filled data), `ToolsTest.programsOnClientsAreFilesAndScripts`, GameTest
+  `GmClientGameTests` (sending and the answer, undo, forged and late messages, runs, whose rights, scope, rules, restart).
+
+## What makes a game slow (`diagnose/`, `client/diagnose/`)
+
+- `diagnose/Profile` records one thread with Java's own recorder (`RecordingStream`) and answers plain maps: laps (a
+  client's frames, a server's ticks), time, slow laps and garbage by mod, memory, processor load. `diagnose/Blame` turns a
+  stack into a mod: the innermost method that belongs to one answers, the mods around it are the `chain`. A class goes to
+  its mod by `Platform.modOf` (NeoForge: the loader's scan data by package; Fabric: which mod holds the class file); a method a
+  mixin put into another class carries Mixin's mark `@MixinMerged` with the mixin's name, and the mixin goes to its mod.
+- **What is recorded is fixed in `Profile`**, no caller chooses: Java's ready `profile` set also records environment variables
+  (`ProfileTest.recordsTheseEventsAlone`). The JVM's command door (`DiagnosticCommand`, `jcmd`) is not used and never passed
+  through: it loads native agents and writes files.
+- The recorder works through a folder of its own under the temporary folder: its file goes when the recording ends
+  (`ProfileTest.leavesNoFile`), the empty folder when the game ends. Nothing is uploaded. A killed game may leave the file.
+- A thread's first allocation sample carries everything it allocated before, so it is left out.
+- Limits: 64 stack frames (Java's default, set only at launch), so a deep chain may lose its outermost mods; Java and native code are
+  sampled apart, so percentages are rough while the order holds.
+- `client/diagnose/DiagnosePart` is the box's `diagnose`: `profile(seconds)` for the render thread and `system()`, the game's own
+  crash-report system section, the person's home folder shortened to `~`.
+- The server: a script calls `Profile.record("Server thread", seconds)`. `/jfr` writes a file no agent can read, spark's profiler
+  has no interface and uploads its result.
+- Tests: `src/slowmod` is a planted slow mod, a mod of its own on every loader: GameTest `GmProfileGameTests` (its own code, a
+  mixin, garbage, freezes, nothing). A client with it: `./gradlew :<node>:runClient -Pslow=IN_MIXIN`.
+
+## Without our part: what a plain client answers
+
+Most of what a program shows, vanilla shows too (HUD from boss bars and pack fonts, dialogs, chest windows, a display entity as the
+camera, `/posteffect`); the note `every_client` teaches it, with what replaces what for a player a call names in `without`.
+Nothing of ours draws there: commands, `packs/` and rules do. Ours is only that rules hear the answers vanilla's own server
+code receives and no loader hands on:
+
+- **A dialog's button** (26.x): NeoForge's `CustomClickActionEvent`; on Fabric `CustomClickCallback`, fired by `CustomClickMixin`
+  after our own long-text box, under the same names (`identifier`, `payload`), so one rule reads the same on both.
+  A rule names our Fabric callbacks' arguments as they are written because the Fabric build keeps parameter names (`-parameters`).
+- **A click in a window** (every version): `ContainerClickEvent` / `ContainerClickCallback`, fired by the common `ContainerClickMixin`
+  where vanilla is about to act on the click, so every kind of it (shift, number keys, drop) is heard and a cancel leaves the items
+  and shows the client its window again. Its place is the block the slot belongs to, if any: a rule below the owner cancels only there.
+- **A resource pack loaded or not**: `game/pack` (`ResourcePackMixin`, `Packs.answered`), one event for each push, so a menu waits
+  for its pictures. Only for packs the server sent that player.
+
+NBT an event carries (a dialog's payload, an item's mark) is read by its fields (`script/Json.data`), the payload's whole decimals as whole numbers: a
+slider sends 3 as 3.0. A payload that fits no command is an error told, never counted toward turning the rule off: any client can send one. A click on something shown is no act in the world (`GameEvents.click`): a rule that cancels it and does anything
+else is not told to the player as having stopped them.
+
+Tests: `GmRuleGameTests.aDialogsButtonReachesARule`, `aClickInAWindowReachesARule`, `GmPacksGameTests.aPackFollowsItsDocument`.
+What the client itself shows is not testable there: the commands and scripts the note prints are run on plain clients of the oldest and
+newest version when it changes.
+
+## Pages (`client/page/`, `web/`, `web/js/`)
+
+- **A program's DOM is in the box, its picture outside.** `web/js/page.js` puts a standard DOM (Remote DOM), Preact and htm in
+  the box; what changes goes out as records in one `dom` call a turn. `client/page/PageTree` applies them to a document of
+  the engine and sends its events back; the box's own DOM finds the listeners. So `preventDefault` comes too late to stop the engine.
+- **An element is spoken of only while it is in the page**: what is set or drawn before waits in the box. One moved within a turn
+  stays the same element here, with its picture and value (`PageTree.put`); one that comes back in a later turn is built anew, and a
+  field is told its value again, a canvas is blank.
+- **The engine** (`web/`) is ApricityUI, cut and relocated by `scripts/sync_apricity.py` from a pinned commit; its
+  folders are named by the game versions that share a file (`gradle/web.gradle` picks a node's). Change it in the script only.
+  Files that say "Written for Almighty" are ours. After `web/js/`: `npm ci && npm run build` there, and commit the bundle.
+- **`BoxPart.scripts`**: the libraries are compiled to QuickJS bytecode once a session, as the player joins, and run before the
+  program: bytecode cannot be run from inside one. A program that names none of a page's words does not load them.
+- **What a page cannot do**: `web/loader/Loader` is its only way to bytes, and knows resource packs and `data:` alone (fonts:
+  packs alone, as native code reads them). The engine's network, file dialogs, sound, links, frames and scripts are not in the
+  copy; the script stops if a file still names one. Only the methods listed in `PageTree` can be called on an element.
+- **What a page may cost**: `LayoutClock` counts its layout, its changes (each step of a canvas by itself) and its questions on the
+  game's thread together, one second at once and a quarter of the time lasting, for a hidden page as well; of a frame's drawing only what is over 50 ms.
+  `PageTree` holds elements, their nesting, all their letters, and weighs each step of a canvas before it is done (`weigh`: lines times height, clips, words), as a step cannot be cut short; `Pictures` the size of a picture, all pages' pictures together, at most half for one page
+  (what no page asks for goes; a picture without room is not shown), a page's canvases, shadows and dashes; `PageGuard` the layers of opacity, filters and
+  masks. A canvas has no `filter`, no patterns and no way to read pixels.
+- **Every way into the engine for a page goes through `PageGuard.run`**: drawing, ticks, the pointer, the keys. What it throws
+  ends that page's program, between frames. A new entry needs it too. `@keyframes` belong to the page that wrote them.
+- **Drawing**: on 1.21.1 at once; from 26.1 as one picture among the recorded interface (`ApricityUiPipRenderState`). HUD pages
+  under a program's window are drawn with it. World pages: the loader's level event, from 26.3 `PageWorldMixin` on both loaders.
+  Vanilla has no stencil on 26.1 and 26.3: there, on Fabric, rounded corners do not clip what is inside them.
+- Tests: `PageLoaderTest`, `PageScriptTest` and the hostile pages `tools/client/attacks/page-*.js` on a real client.

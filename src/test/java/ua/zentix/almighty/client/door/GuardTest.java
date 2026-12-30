@@ -1,0 +1,292 @@
+package ua.zentix.almighty.client.door;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.commons.ClassRemapper;
+import org.objectweb.asm.commons.Remapper;
+import org.objectweb.asm.tree.ClassNode;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.CompletionException;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The guard in a class like any mod's ({@link Victim}), loaded as a loader does it: what it lets through and what not. */
+final class GuardTest {
+    private static Class<?> victim;
+    @TempDir
+    Path dir;
+
+    /** Where {@link Victim} stands for the test: a package of nobody's, for NeoForge 26.x lets no other loader define a class of a mod's. */
+    private static final String MOD = "some/mod/Victim";
+
+    /** A loader that hands the classes of {@link Victim} to the rewriter, as a mod loader does. */
+    private static final class Loader extends ClassLoader {
+        Loader() {
+            super(GuardTest.class.getClassLoader());
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            String mod = MOD.replace('/', '.'), victim = Type.getInternalName(Victim.class);
+            if (!name.startsWith(mod)) return super.loadClass(name, resolve);
+            Class<?> known = findLoadedClass(name);
+            if (known != null) return known;
+            try (InputStream in = getResourceAsStream(victim + name.substring(mod.length()) + ".class")) {
+                ClassNode node = new ClassNode();
+                new ClassReader(in).accept(new ClassRemapper(node, new Remapper(Opcodes.ASM9) {
+                    @Override
+                    public String map(String type) {
+                        return type.startsWith(victim) ? MOD + type.substring(victim.length()) : type;
+                    }
+                }), 0);
+                assertTrue(Rewriter.rewrite(node) || name.contains("$"));
+                ClassWriter w = new ClassWriter(0);
+                node.accept(w);
+                return defineClass(name, w.toByteArray(), 0, w.toByteArray().length);
+            } catch (IOException e) {
+                throw new ClassNotFoundException(name, e);
+            }
+        }
+    }
+
+    @BeforeAll
+    static void load() throws ClassNotFoundException {
+        victim = new Loader().loadClass(MOD.replace('/', '.'));
+    }
+
+    @BeforeEach
+    void noProgramYet() {
+        Words.forget();
+    }
+
+    private static Object call(String name, Object... args) throws Throwable {
+        for (Method m : victim.getMethods()) {
+            if (!m.getName().equals(name) || m.getParameterCount() != args.length) continue;
+            try {
+                return m.invoke(null, args);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        }
+        throw new NoSuchMethodException(name);
+    }
+
+    private static Object held(String name, Object... args) throws Throwable {
+        Guard.hold();
+        try {
+            return call(name, args);
+        } finally {
+            Guard.release();
+        }
+    }
+
+    private static void refused(String kind, String name, Object... args) {
+        Throwable t = assertThrows(Throwable.class, () -> held(name, args), name);
+        while (t.getCause() != null) t = t.getCause();
+        assertTrue(String.valueOf(t.getMessage()).startsWith("refused to a program: " + kind), name + ": " + t);
+    }
+
+    @Test
+    void theGameItselfIsNotHeld() throws Throwable {
+        Path to = dir.resolve("own");
+        assertNotNull(call("write", to));
+        call("stream", dir.resolve("own2").toFile());
+        call("reference", to);
+        assertFalse(Files.exists(to));
+        assertNotNull(call("reflect"));
+        assertEquals("b", call("above", java.net.URI.create("http://127.0.0.1:9/").toURL().openConnection()));
+        ((Runnable) call("later", to)).run();
+        assertTrue(Files.exists(to));
+        assertEquals("written", call("task", to));
+    }
+
+    @Test
+    void everyWayOutIsRefusedToAHeldThread() {
+        Path to = dir.resolve("held");
+        refused("write", "write", to);
+        refused("write", "stream", to.toFile());
+        refused("read", "read");
+        refused("process", "process");
+        refused("network", "connect", 9);
+        refused("reflection", "reflect");
+        refused("write", "reference", to);
+        assertFalse(Files.exists(to));
+    }
+
+    @Test
+    void workLeftForLaterStaysHeld() throws Throwable {
+        Path to = dir.resolve("later");
+        Runnable later = (Runnable) held("later", to);
+        assertThrows(Exception.class, later::run, "a lambda run when its program is gone");
+        CompletionException e = assertThrows(CompletionException.class, () -> ((java.util.concurrent.CompletableFuture<?>) held("pool", to)).join());
+        assertTrue(e.getMessage().contains("refused to a program"), e.getMessage());
+        refused("write", "task", to);
+        assertFalse(Files.exists(to));
+    }
+
+    @Test
+    void whatIsInertGoesOn() throws Throwable {
+        Object own = call("inert", 1, 2L, 3.9, "four", new int[]{5, 6});
+        assertEquals(own, held("inert", 1, 2L, 3.9, "four", new int[]{5, 6}));
+        assertEquals(22L, own);
+    }
+
+    @Test
+    void aProgramsFunctionInsideACallIsFreeAndItsOwnCallsAreHeldAgain() {
+        Guard.hold();
+        try {
+            assertTrue(Guard.held());
+            Guard.free(() -> {
+                assertFalse(Guard.held());
+                refused("write", "write", dir.resolve("nested"));
+                assertFalse(Guard.held());
+                return null;
+            });
+            assertTrue(Guard.held());
+            int was = Guard.packet("a packet of the game");
+            assertFalse(Guard.held());
+            Guard.sent(was);
+            assertTrue(Guard.held());
+        } finally {
+            Guard.release();
+        }
+        assertFalse(Guard.held());
+    }
+
+    /** A host that was only looked up, or listened on, is not one gone to: neither is another port of one gone to. */
+    @Test
+    void aPlaceIsKnownWithItsPort() throws Throwable {
+        try (ServerSocket own = new ServerSocket(0); ServerSocket other = new ServerSocket(0)) {
+            InetAddress here = (InetAddress) call("lookUp", "localhost");
+            call("connect", here, own.getLocalPort());
+            Words.add("localhost:" + other.getLocalPort());
+            call("lookUp", "localhost");
+            call("connect", here, own.getLocalPort());
+            assertThrows(java.net.ConnectException.class, () -> call("connect", here, other.getLocalPort()));
+        }
+    }
+
+    /** The server the player joined may stand in any program's text: a mod's voice still goes to its other port. Not so at home. */
+    @Test
+    void aProgramThatNamesTheServerStopsNoModsTraffic() throws Exception {
+        InetAddress far = InetAddress.getByAddress("play.example.com", new byte[]{93, 5, 5, 5}), near = InetAddress.getByAddress("box.example.com", new byte[]{10, 0, 0, 7});
+        Thread joins = new Thread(() -> {
+            for (InetAddress a : new InetAddress[]{far, near}) Words.check("network", "Bootstrap.connect", new Object[]{a, 25565});
+        }, "Server Connector #1");
+        joins.start();
+        joins.join();
+        Words.add("welcome to play.example.com and box.example.com");
+        Words.check("network", "DatagramPacket.<init>", new Object[]{far, 24454});
+        assertThrows(java.net.ConnectException.class, () -> Words.check("network", "DatagramPacket.<init>", new Object[]{near, 24454}));
+        assertThrows(java.net.ConnectException.class, () -> Words.check("network", "Socket.<init>", new Object[]{"box.example.com", 22}));
+    }
+
+    /** A key in a program's window: a refusal ends there, since the game above would end with it; a fault of the game goes on. */
+    @Test
+    void aRefusedKeyDoesNotEndTheGame() {
+        Object window = new Object();
+        Guard.hold();
+        try {
+            Guard.mark(window);
+        } finally {
+            Guard.release();
+        }
+        int entered = Guard.enter(window);
+        assertEquals(1, entered);
+        Throwable refusal = assertThrows(Throwable.class, () -> Guard.out("speech", "words"));
+        Guard.refused(new RuntimeException("Ticking screen", refusal), entered);
+        assertFalse(Guard.held());
+        assertThrows(IllegalStateException.class, () -> Guard.refused(new IllegalStateException("the game's"), Guard.enter(window)));
+        assertFalse(Guard.held());
+    }
+
+    /** From 26.3 on the game opens a link by SDL, no longer by a process: the same question. */
+    @Test
+    void aLinkOpensAWebPageAndNoFileOfAProgramsWords() {
+        String open = "org/lwjgl/sdl/SDLMisc.SDL_OpenURL";
+        assertEquals("process", Exits.kind("org/lwjgl/sdl/SDLMisc", "SDL_OpenURL", "(Ljava/lang/CharSequence;)Z"));
+        Words.add("see evil.desktop at https://example.com/evil");
+        Words.check("process", open, new Object[]{"https://example.com/evil"});
+        Words.check("process", open, new Object[]{"file:///home/me/screenshots"});
+        assertThrows(java.io.FileNotFoundException.class, () -> Words.check("process", open, new Object[]{"file:///home/me/downloads/evil.desktop"}));
+    }
+
+    /** Left in the game's own list, an address of a program is refused when the game goes there by itself. */
+    @Test
+    void theGameDoesNotGoWhereAProgramSentIt() throws Throwable {
+        // Not getLoopbackAddress(): NeoForge has Java prefer IPv6, and then it is another one.
+        try (ServerSocket own = new ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))) {
+            call("connect", own.getLocalPort());
+            Words.add("a list of servers: 127.0.0.1");
+            call("connect", own.getLocalPort()); // used before any program came
+            Throwable t = assertThrows(java.net.ConnectException.class, () -> call("connect", own.getLocalPort() + 1), "another port of the same machine");
+            assertTrue(t.getMessage().contains("a program's words"), t.getMessage());
+        }
+        Words.add("join us at evil.example.com:25565");
+        assertTrue(Words.brought("evil.example.com"));
+        for (String piece : new String[]{"0.7", "10", ".0."}) Words.add(piece);
+        assertTrue(Words.brought("10.0.0.7"), "typed piece by piece, the front last");
+        assertFalse(Words.brought("sessionserver.mojang.com"));
+    }
+
+    /** Whatever words led there: once a program came, the game goes to no new place at home by itself. */
+    @Test
+    void noNewPlaceAtHome() throws Exception {
+        Words.add("any");
+        Object[] home = {new java.net.InetSocketAddress(InetAddress.getByAddress(new byte[]{(byte) 192, (byte) 168, 1, 77}), 22)};
+        assertThrows(java.net.ConnectException.class, () -> Words.check("network", "io/netty/bootstrap/Bootstrap.connect", home));
+        Words.check("network", "io/netty/bootstrap/ServerBootstrap.bind", home);
+        Words.check("network", "io/netty/bootstrap/Bootstrap.connect", new Object[]{new java.net.InetSocketAddress(InetAddress.getByAddress(new byte[]{8, 8, 4, 4}), 443)});
+    }
+
+    @Test
+    void librariesAndTheJdkByTheirKind() {
+        assertEquals("write", Exits.kind("java/nio/file/Files", "delete", "(Ljava/nio/file/Path;)V"));
+        assertEquals("read", Exits.kind("java/io/FileInputStream", "<init>", "(Ljava/io/File;)V"));
+        assertEquals("write", Exits.kind("java/io/PrintWriter", "<init>", "(Ljava/lang/String;)V"));
+        assertNull(Exits.kind("java/io/PrintWriter", "<init>", "(Ljava/io/Writer;)V"));
+        assertEquals("process", Exits.kind("java/lang/ProcessBuilder", "start", "()Ljava/lang/Process;"));
+        assertEquals("process", Exits.kind("java/lang/Runtime", "exec", "(Ljava/lang/String;)Ljava/lang/Process;"));
+        assertEquals("system", Exits.kind("java/lang/System", "exit", "(I)V"));
+        assertEquals("code", Exits.kind("java/lang/invoke/MethodHandles$Lookup", "findStatic", "()V"));
+        assertEquals("network", Exits.kind("java/net/http/HttpClient", "newHttpClient", "()Ljava/net/http/HttpClient;"));
+        assertEquals("closed", Exits.kind("groovy/lang/GroovyShell", "evaluate", "(Ljava/lang/String;)Ljava/lang/Object;"));
+        assertEquals("closed", Exits.kind("some/new/Library", "anything", "()V"), "what nobody listed is closed");
+        assertEquals("native", Exits.kind("org/joml/Matrix4f", "setFromAddress", "(J)Lorg/joml/Matrix4f;"));
+        assertEquals("native", Exits.kind("io/netty/buffer/Unpooled", "wrappedBuffer", "(JIZ)Lio/netty/buffer/ByteBuf;"));
+        assertNull(Exits.kind("io/netty/buffer/Unpooled", "wrappedBuffer", "([B)Lio/netty/buffer/ByteBuf;"));
+        assertEquals("clipboard", Exits.kind("org/lwjgl/glfw/GLFW", "glfwGetClipboardString", "(J)Ljava/lang/String;"));
+        for (String inert : new String[]{"java/util/ArrayList", "java/lang/Math", "java/lang/String", "com/google/gson/JsonObject", "org/joml/Matrix4f", "it/unimi/dsi/fastutil/ints/IntList"}) {
+            assertNull(Exits.kind(inert, "size", "()I"), inert);
+        }
+    }
+
+    /** No loader has put the guard in here: the door is shut, and says so. */
+    @Test
+    void withoutTheGuardTheDoorIsShut() {
+        assertFalse(Rewriter.stands());
+        GamePart part = new GamePart();
+        assertTrue(part.js().contains("closed to programs"));
+        assertThrows(IllegalStateException.class, () -> part.call("class", java.util.List.of("java.util.ArrayList")));
+        part.close();
+    }
+}

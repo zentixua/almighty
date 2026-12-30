@@ -7,10 +7,12 @@
   "mixins": [
     "BlockMixin",
     "ChunkGeneratorMixin",
+    "ContainerClickMixin",
     "ContainersMixin",
     "EntitySelectorAccess",
     "FriendlyByteBufMixin",
     "IdDispatchCodecMixin",
+    "ResourcePackMixin",
     "ScoreHolderSelectorAccess",
     "MinecraftServerMixin",
     "NeighborUpdaterMixin",
@@ -23,6 +25,13 @@
     "StructureManagerMixin",
     "StructureTemplateAccess",
     "StructureTemplateMixin"
+  ],
+  "client": [
+    "client.DrawnTextMixin",
+    "client.IndexedAssetSourceMixin",
+    "client.OptionsMixin",
+    "client.PageMouseMixin",
+    "client.ScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -255,7 +255,12 @@ public final class Tools {
                 yield call("say", "deliveries", a.get("deliveries"));
             }
             case "script" -> {
-                a.allow("code", "path", "version", "name", "args", "wait", "timeout_s", "sync_ms");
+                a.allow("on", "code", "path", "version", "name", "args", "wait", "timeout_s", "sync_ms");
+                if (a.has("on")) {
+                    a.only("script on", "path", "version", "name", "args", "wait", "timeout_s", "sync_ms");
+                    a.need("code");
+                    yield call("client.run", "player", a.get("on"), "code", a.get("code"));
+                }
                 if (java.util.stream.Stream.of("code", "path", "name").filter(a::has).count() != 1) {
                     throw new ToolError("script: exactly one of code (Groovy), path (a file with it) or name (a script the owner approved)");
                 }
@@ -558,7 +563,7 @@ public final class Tools {
     }
 
     /** The {@code file} paths that are levers of their own method, not files of the tree (gm-sessions WP7). */
-    static final String PACKS = "packs/", ROLES = "rights/roles/", LIFTS = "rights/lifts/";
+    static final String PACKS = "packs/", ROLES = "rights/roles/", LIFTS = "rights/lifts/", CLIENT = "client/";
 
     /**
      * A {@code file} call on a lever's path, as that lever's own method (so the gate checks that method's rights and
@@ -578,6 +583,8 @@ public final class Tools {
      */
     private static Call fileLever(String action, A a) throws ToolError {
         String path = a.has("path") ? a.get("path").getAsString().strip() : "";
+        if (path.startsWith(CLIENT) || path.equals("client")) return client(action, a, path);
+        if (a.has("text") && !a.get("text").isJsonPrimitive()) throw new ToolError("file: text is a text (an object only under " + CLIENT + ")");
         String lever = path.startsWith(PACKS) || path.equals("packs") ? PACKS : path.startsWith(ROLES) ? ROLES : path.startsWith(LIFTS) ? LIFTS : null;
         if (lever == null) return null;
         String name = path.length() > lever.length() ? path.substring(lever.length()) : "";
@@ -629,6 +636,37 @@ public final class Tools {
                 return new Call("grant", p);
             }
         }
+    }
+
+    /** {@code client/<name>}: a program on players' clients, by the same actions as a file; its text an object or that as JSON text. */
+    private static Call client(String action, A a, String path) throws ToolError {
+        String name = path.length() > CLIENT.length() ? path.substring(CLIENT.length()) : "";
+        if (action.equals("append") || action.equals("search")) throw new ToolError("file: a program is written with write (data alone is merged into its live data), not " + action);
+        a.only("file " + CLIENT, "base", "readers", "writers", "subject", "offset");
+        JsonObject p = new JsonObject();
+        if (name.isEmpty()) {
+            if (!action.equals("list")) throw new ToolError("file: " + CLIENT + "<name>, one name");
+            p.addProperty("action", "list");
+            return new Call("client", p);
+        }
+        p.addProperty("action", action.equals("list") ? "read" : action);
+        p.addProperty("name", name);
+        if (!action.equals("write")) return new Call("client", p);
+        JsonElement text = a.get("text");
+        if (text.isJsonPrimitive()) {
+            if (text.getAsString().isBlank()) {
+                p.addProperty("action", "remove");
+                return new Call("client", p);
+            }
+            try {
+                text = JsonParser.parseString(text.getAsString());
+            } catch (com.google.gson.JsonParseException e) {
+                throw new ToolError("file: " + path + ": the text is a JSON object (" + e.getMessage() + ")");
+            }
+        }
+        if (!(text instanceof JsonObject body)) throw new ToolError("file: " + path + ": the text is a JSON object {players, code, data}");
+        takeOnly(path, body, p, "players", "code", "data");
+        return new Call("client", p);
     }
 
     private static void takeOnly(String path, JsonObject body, JsonObject into, String... keys) throws ToolError {

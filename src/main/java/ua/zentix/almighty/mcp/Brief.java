@@ -38,6 +38,7 @@ final class Brief {
                 case "history" -> history(result.getAsJsonObject());
                 case "job", "build", "undo", "cancel", "area.prepare", "map", "look", "see" -> job(result);
                 case "jobs", "rules", "bots", "areas", "changes" -> count(method, result);
+                case "client" -> result.getAsJsonObject().has("running") ? client(result.getAsJsonObject()) : null;
                 default -> null;
             };
         } catch (RuntimeException e) {
@@ -63,6 +64,16 @@ final class Brief {
                     .append(" in connection.problems (tell the owner)");
         }
         if (s.has("setup")) out.append("; SETUP NOT DONE: ").append(string(object(s, "setup"), "hint", "?"));
+        return out.append('.').toString();
+    }
+
+    /** Who runs a program and who does not: nobody left out reads as success. */
+    private static String client(JsonObject r) {
+        StringBuilder out = new StringBuilder("client/" + string(r, "name", "?")).append(": runs for ").append(array(r, "running").isEmpty() ? "nobody" : names(array(r, "running"), 20));
+        JsonArray failed = array(r, "failed"), without = array(r, "without");
+        if (failed != null && !failed.isEmpty()) out.append("; not for ").append(failed.size()).append(" (failed says why)");
+        if (without != null && !without.isEmpty()) out.append("; no client part: ").append(names(without, 20));
+        if (r.has("held")) out.append("; held: ").append(string(r, "held", "?"));
         return out.append('.').toString();
     }
 
@@ -105,15 +116,25 @@ final class Brief {
 
     private static String commands(JsonArray results) {
         int failed = 0;
+        int idle = 0;    // an execute whose condition matched nothing (CommandRunner: ran false)
+        int silent = 0;  // no error and no answer: a mod may refuse later, in the player's own chat
         String first = null;
         for (JsonElement e : results) {
             JsonObject r = e.getAsJsonObject();
             if (r.has("ok") && !r.get("ok").getAsBoolean()) {
                 failed++;
                 if (first == null) first = string(r, "command", "?");
-            }
+            } else if (r.has("ran") && !r.get("ran").getAsBoolean()) idle++;
+            else if (!r.has("output") && !r.has("plain")) silent++;
         }
-        if (failed == 0) return results.size() == 1 ? "The command ran." : "All " + results.size() + " commands ran.";
+        if (failed == 0) {
+            int all = results.size();
+            if (idle == all) return all == 1 ? "Nothing ran: the command's condition matched nothing." : "Nothing ran: no command's condition matched.";
+            String ran = all == 1 ? "The command ran" : idle > 0 ? (all - idle) + " of " + all + " commands ran (the others' conditions matched nothing)" : "All " + all + " commands ran";
+            if (silent == 0) return ran + ".";
+            return ran + (all == 1 ? ", but" : "; " + silent) + " said nothing back: check the effect before you call it done"
+                    + " (a mod may answer the player later, in their own chat).";
+        }
         return failed + " of " + results.size() + (results.size() == 1 ? " command" : " commands") + " failed (first: " + PlainText.clip(first, 60)
                 + "); see errors" + (has(results, "needs_level") ? " and needs_level" : "") + ".";
     }

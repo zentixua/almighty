@@ -39,10 +39,16 @@ public final class GmRuleGameTests {
     private GmRuleGameTests() {}
 
     /*
-     * Ticks for a test that waits for reloads, which run in wall time: an idle 26.x GameTest tick is about 0.1 ms, so one
-     * reload of about a second burns some 10 000 ticks (26.3 CI: two reloads took 19 400, 20 600 timed a test out).
+     * Ticks for a test that waits for reloads, which run in wall time while GameTest ticks run back to back: an idle one on
+     * 26.x takes some 10 microseconds, so no number of ticks alone is long enough for the 2 s between two looks at the rules
+     * folder (26.4.1 CI ran 200 000 in them). Each tick of such a wait gives the clock a millisecond (letTheClockRun).
      */
-    private static final int RELOAD_TICKS = 200_000;
+    private static final int RELOAD_TICKS = 60_000;
+
+    /** First in a wait for what runs in wall time. */
+    private static void letTheClockRun() {
+        java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);
+    }
 
     /** A tellraw component with a run_command click, JSON-escaped for a rule's command (26.x reads SNBT with click_event). */
     private static final String CLICK =
@@ -146,6 +152,7 @@ public final class GmRuleGameTests {
         check(started.get("ok").getAsBoolean() && started.get("reload").getAsString().equals("started"), "answered at once, off the tick: " + started);
         int[] stage = {0};
         h.succeedWhen(() -> {
+            letTheClockRun();
             try {
                 if (stage[0] == 0) {
                     // The reload runs in wall time (hundreds of ms); a GameTest tick on 26.x is much shorter.
@@ -295,6 +302,7 @@ public final class GmRuleGameTests {
         long change = writeChange;
         int[] stage = {0};
         h.succeedWhen(() -> {
+            letTheClockRun();
             try {
                 if (stage[0] == 0) {
                     // The reload runs in wall time; the pack's #load runs once it applied.
@@ -756,6 +764,7 @@ public final class GmRuleGameTests {
         };
         h.startSequence()
                 .thenWaitUntil(() -> {
+                    letTheClockRun();
                     boolean slow = gm.streams().stream("system", after).stream()
                             .anyMatch(o -> o.get("type").getAsString().equals("rule.slow") && o.toString().contains("slow-file"));
                     check(slow, "no rule.slow yet");
@@ -769,7 +778,10 @@ public final class GmRuleGameTests {
                         cleanup.run();
                     }
                 })
-                .thenWaitUntil(() -> check(!gm.rules().describe().toString().contains("slow-file"), "the file's rule is gone with the file"))
+                .thenWaitUntil(() -> {
+                    letTheClockRun();
+                    check(!gm.rules().describe().toString().contains("slow-file"), "the file's rule is gone with the file");
+                })
                 .thenSucceed();
     }
 
@@ -1200,5 +1212,88 @@ public final class GmRuleGameTests {
             h.getLevel().getServer().getPlayerList().remove(p);
         }
         h.succeed();
+    }
+
+    //? if >=26.1 {
+    /*/^*
+     * A dialog's button reaches a rule on both loaders (interfaces note): the packet a client sends, its
+     * id, and what the player filled in, each by its name, in the rule's condition, its command and its say.
+     ^/
+    @GameTest(template = "floor", batch = "rule_dialog")
+    public static void aDialogsButtonReachesARule(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "dialog_dan", UUID.randomUUID());
+        call(gm, "rule.add", "{\"on\":\"" + Gt.CUSTOM_CLICK_EVENT + "\",\"name\":\"dialog-shop\","
+                + "\"when\":{\"identifier\":\"gm:shop\",\"player.name\":\"dialog_dan\",\"payload.shop\":\"smith\",\"payload.n\":{\"gt\":1}},"
+                + "\"then\":[{\"command\":\"give {player.name} apple {payload.n}\"},{\"say\":[{\"to\":\"out/gm-test\",\"text\":\"{payload.note}\"}]}]}");
+        long after = gm.streams().last();
+        for (String shop : List.of("baker", "smith")) {
+            net.minecraft.nbt.CompoundTag payload = new net.minecraft.nbt.CompoundTag();
+            payload.putString("shop", shop);
+            payload.putString("note", "for " + shop);
+            payload.putFloat("n", 3);
+            p.connection.handleCustomClickAction(new net.minecraft.network.protocol.common.ServerboundCustomClickActionPacket(
+                    net.minecraft.resources.ResourceLocation.parse("gm:shop"), java.util.Optional.of(payload)));
+        }
+        h.startSequence().thenWaitUntil(() -> {
+            check(p.getInventory().countItem(net.minecraft.world.item.Items.APPLE) == 3, "three apples: " + p.getInventory().countItem(net.minecraft.world.item.Items.APPLE));
+            List<JsonObject> said = gm.streams().stream("out/gm-test", after);
+            check(said.size() == 1 && said.get(0).toString().contains("for smith"), "the smith's click alone: " + said);
+        }).thenExecute(() -> {
+            try {
+                call(gm, "rule.remove", "{\"name\":\"dialog-shop\"}");
+            } catch (Exception e) {
+                throw new GameTestAssertException(e.toString());
+            }
+            h.getLevel().getServer().getPlayerList().remove(p);
+        }).thenSucceed();
+    }
+    *///?}
+
+    /**
+     * A chest window is a menu (interfaces note): a rule hears every kind of click on a marked item before it moves, cancels it
+     * and answers it; an unmarked item in the same window still moves.
+     */
+    @GameTest(template = "floor", batch = "rule_window")
+    public static void aClickInAWindowReachesARule(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "window_wes", UUID.randomUUID());
+        var box = new net.minecraft.world.SimpleContainer(27);
+        var button = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.PAPER);
+        var mark = new net.minecraft.nbt.CompoundTag();
+        mark.putString("menu", "shop");
+        button.set(net.minecraft.core.component.DataComponents.CUSTOM_DATA, net.minecraft.world.item.component.CustomData.of(mark));
+        box.setItem(0, button);
+        box.setItem(1, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK));
+        p.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inv, who) -> net.minecraft.world.inventory.ChestMenu.threeRows(id, inv, box),
+                net.minecraft.network.chat.Component.literal("Shop")));
+        call(gm, "rule.add", "{\"on\":\"" + Gt.CONTAINER_CLICK_EVENT + "\",\"name\":\"window-shop\",\"when\":{\"itemStack.data.menu\":\"shop\"},"
+                + "\"then\":[\"cancel\",{\"say\":[{\"to\":\"out/gm-test\",\"text\":\"{type} {slot} {entity.name}\"}]}]}");
+        long after = gm.streams().last();
+        try {
+            for (var type : List.of(net.minecraft.world.inventory.ClickType.PICKUP, net.minecraft.world.inventory.ClickType.QUICK_MOVE,
+                    net.minecraft.world.inventory.ClickType.SWAP, net.minecraft.world.inventory.ClickType.THROW)) Gt.clickSlot(p, 0, type);
+            check(box.getItem(0).is(net.minecraft.world.item.Items.PAPER) && p.containerMenu.getCarried().isEmpty()
+                    && p.getInventory().countItem(net.minecraft.world.item.Items.PAPER) == 0, "the button stays where it is");
+            Gt.clickSlot(p, 1, net.minecraft.world.inventory.ClickType.QUICK_MOVE);
+            check(!gm.ruleActions().toldCanceled(p.getUUID(), "window-shop"), "a click that was answered is not called stopped");
+            check(box.getItem(1).isEmpty() && p.getInventory().countItem(net.minecraft.world.item.Items.STICK) == 1, "an unmarked item moves");
+            // What a client sends cannot turn a rule off, however often it fits no command.
+            button.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("two words"));
+            call(gm, "rule.add", "{\"on\":\"" + Gt.CONTAINER_CLICK_EVENT + "\",\"name\":\"window-shop\",\"when\":{\"itemStack.data.menu\":\"shop\"},"
+                    + "\"then\":[\"cancel\",{\"command\":\"say {itemStack.name}\"}]}");
+            for (int i = 0; i < 12; i++) Gt.clickSlot(p, 0, net.minecraft.world.inventory.ClickType.PICKUP);
+            String listed = call(gm, "rules", "{}").toString();
+            check(listed.contains("\"window-shop\"") && !listed.contains("\"state\":\"off\""), "twelve bad clicks leave the rule on: " + listed);
+            check(box.getItem(0).is(net.minecraft.world.item.Items.PAPER)
+                    && p.containerMenu.getCarried().isEmpty(), "and the button where it is");
+            check(gm.streams().stream("system", after).stream().noneMatch(e -> e.toString().contains("rule.off")), "no rule.off");
+        } finally {
+            call(gm, "rule.remove", "{\"name\":\"window-shop\"}");
+        }
+        h.startSequence().thenWaitUntil(() -> {
+            String said = gm.streams().stream("out/gm-test", after).toString();
+            for (String kind : List.of("PICKUP", "QUICK_MOVE", "SWAP", "THROW")) check(said.contains(kind + " 0 window_wes"), kind + " heard: " + said);
+        }).thenExecute(() -> h.getLevel().getServer().getPlayerList().remove(p)).thenSucceed();
     }
 }

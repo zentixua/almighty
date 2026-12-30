@@ -23,6 +23,8 @@ import ua.zentix.almighty.client.ClientConfig;
 import ua.zentix.almighty.client.ClientHooks;
 import ua.zentix.almighty.client.ClientMc;
 import ua.zentix.almighty.client.StatusLine;
+import ua.zentix.almighty.client.program.Programs;
+import ua.zentix.almighty.client.program.ProgramsScreen;
 import ua.zentix.almighty.ui.UiPayload;
 
 /**
@@ -73,10 +75,24 @@ public final class AlmightyNeoForgeClient {
                     Minecraft mc = Minecraft.getInstance();
                     if (!ClientMc.hudHidden()) StatusLine.render(graphics, mc.font);
                 }));
+        NeoForgePages.register(modBus);
         IEventBus bus = NeoForge.EVENT_BUS;
         bus.addListener((ClientTickEvent.Post e) -> AlmightyClient.tick());
         bus.addListener((ClientPlayerNetworkEvent.LoggingIn e) -> AlmightyClient.joined());
         bus.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> AlmightyClient.left());
+        bus.addListener((net.neoforged.neoforge.client.event.RenderFrameEvent.Pre e) -> Programs.frame());
+        bus.addListener((ScreenEvent.Opening e) -> Programs.opening(e.getNewScreen()));
+        //? if <26.1 {
+        // The first to hear it, and also when another listener stops it.
+        bus.addListener(net.neoforged.bus.api.EventPriority.HIGHEST, true, (ScreenEvent.KeyPressed.Pre e) -> {
+            if (e.getKeyCode() == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE) Programs.escapePressed();
+        });
+        //?}
+        bus.addListener((ScreenEvent.Init.Post e) -> {
+            if (!(e.getScreen() instanceof PauseScreen)) return;
+            var button = ProgramsScreen.button(e.getScreen());
+            if (button != null) e.addListener(button);
+        });
         // Esc while talking cancels the message instead of opening the pause menu (a pause on lost focus still opens).
         bus.addListener((ScreenEvent.Opening e) -> {
             if (e.getNewScreen() instanceof PauseScreen && ClientMc.escapeDown() && AlmightyClient.escape()) e.setCanceled(true);

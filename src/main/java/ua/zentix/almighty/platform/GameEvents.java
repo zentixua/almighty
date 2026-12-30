@@ -132,6 +132,14 @@ public interface GameEvents {
         private People() {}
     }
 
+    /**
+     * Whether the event is a player's click on something shown to them (a dialog's button, a slot of a window): it asks for
+     * something and is no act in the world, so a rule that answers it stopped nobody.
+     */
+    default boolean click(Object event) {
+        return false;
+    }
+
     /** Whether the event tells of a player's join: a rule on it runs once they have logged in ({@code policy/Logins}). */
     default boolean joins(Object event) {
         return false;

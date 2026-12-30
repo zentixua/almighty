@@ -1,0 +1,208 @@
+package ua.zentix.almighty.client.door;
+
+import net.minecraft.network.chat.LocalChatSession;
+import net.minecraft.world.entity.player.ProfileKeyPair;
+import org.objectweb.asm.Type;
+
+import javax.crypto.SecretKey;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
+import java.lang.reflect.Field;
+import java.lang.reflect.Member;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
+import java.security.KeyPair;
+import java.security.PrivateKey;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
+
+/**
+ * What the door opens: any class of the game and its mods that the guard has seen, the inert libraries under them, and
+ * the JDK's plain data. No list of the game's own names stands here but the few that are shut, each with its reason.
+ */
+final class Reach {
+    private Reach() {}
+
+    /** Collections, numbers, texts, functions, time. Any other JDK object is a handle without members. */
+    private static final Pattern PLAIN = Pattern.compile(
+            "java\\.util\\.(?!Timer|ServiceLoader|Scanner|Formatter|Properties|ResourceBundle|jar|zip|logging|prefs|spi|concurrent\\.(?!atomic|Concurrent))[\\w.$]+"
+                    + "|java\\.(time|math|text)\\.[\\w.$]+"
+                    + "|java\\.lang\\.(Number|Integer|Long|Float|Double|Short|Byte|Boolean|Character|String|CharSequence|Enum|Iterable|Comparable|Record|Object|Math|Runnable)");
+
+    private static final Pattern SHUT = Pattern.compile(String.join("|",
+            // Almighty itself: its rights are the server's to give, and its scripts have the whole computer.
+            "ua\\.zentix\\.almighty\\..*", "(org\\.(apache|codehaus)\\.)?groovy.*",
+            // Native code and the JDK's insides.
+            "org\\.lwjgl\\..*", "(jdk|sun)\\..*",
+            // The server inside a single-player game has a door of its own, with rights.
+            "net\\.minecraft\\.client\\.server\\..*",
+            // The key that signs the player's chat.
+            "net\\.minecraft\\.world\\.entity\\.player\\.ProfileKeyPair", "net\\.minecraft\\.network\\.chat\\.LocalChatSession",
+            "net\\.minecraft\\.client\\.multiplayer\\.\\w*ProfileKeyPairManager",
+            // So are its events: forged on the loader's bus, they would speak to the server's own listeners.
+            "net\\.neoforged\\.neoforge\\.event\\.(server\\..*|tick\\.ServerTick.*|ServerChatEvent|CommandEvent|RegisterCommandsEvent|entity\\.player\\.PlayerEvent\\$PlayerLogged.*)",
+            "net\\.fabricmc\\.fabric\\.api\\.(event\\.lifecycle|message|entity\\.event|networking)\\.v1\\.([a-z]+\\.)*(Fabric)?Server(?!bound).*",
+            "net\\.fabricmc\\.fabric\\.api\\.command\\.v2\\.CommandRegistrationCallback",
+            // Where the player connects is the player's to choose.
+            "net\\.minecraft\\.client\\.gui\\.screens\\.ConnectScreen",
+            "net\\.minecraft\\.server\\.(MinecraftServer|level\\.Server|players\\.|commands\\.|network\\.|dedicated\\.|rcon\\.).*"));
+
+    /** Fields closed by name: the player's account. */
+    private static final Set<String> SECRET = Set.of("net.minecraft.client.User.accessToken");
+
+    private static final Map<Class<?>, Boolean> OPEN = new ConcurrentHashMap<>();
+
+    static boolean open(Class<?> c) {
+        Boolean known = OPEN.get(c);
+        if (known == null) OPEN.put(c, known = find(c)); // not computeIfAbsent: an answer may ask about another class
+        return known;
+    }
+
+    /** The player's own secrets: a program gets no handle to one. */
+    static boolean secret(Object o) {
+        return o instanceof PrivateKey || o instanceof SecretKey || o instanceof KeyPair || o instanceof ProfileKeyPair || o instanceof LocalChatSession;
+    }
+
+    static Class<?> check(Class<?> c) {
+        if (!open(c)) throw new SecurityException(c.getName() + " is not the game's, or is closed to programs");
+        return c;
+    }
+
+    private static boolean find(Class<?> c) {
+        while (c.isArray()) c = c.getComponentType();
+        if (c.isPrimitive()) return true;
+        if (Proxy.isProxyClass(c)) {
+            for (Class<?> i : c.getInterfaces()) if (!open(i)) return false;
+            return true;
+        }
+        String name = c.getName(), internal = Type.getInternalName(c);
+        if (name.startsWith("java") || c.getModule() == Object.class.getModule()) return PLAIN.matcher(name).matches();
+        if (c.isHidden() || SHUT.matcher(name).matches()) return false; // a hidden class is reached through what it implements
+        if (Exits.library.test(internal)) return Exits.inert(internal);
+        return Rewriter.seen(internal) && !Addresses.raw(internal);
+    }
+
+    /** The door's rule for one member. */
+    static boolean open(Member m) {
+        Class<?> c = m.getDeclaringClass();
+        if (!open(c)) return false;
+        String internal = Type.getInternalName(c);
+        return switch (m) {
+            case Field f -> !SECRET.contains(c.getName() + "." + f.getName());
+            // Its function would run on threads nobody holds.
+            case Executable e when internal.startsWith("java/") && (name(e).startsWith("parallel") || internal.contains("/Concurrent") && descriptor(e).startsWith("(J")) -> false;
+            case Executable e when Exits.library.test(internal) || internal.startsWith("java/") -> Exits.kind(internal, name(e), descriptor(e)) == null;
+            case Executable e -> !Addresses.reaches(internal, name(e), descriptor(e));
+            default -> false;
+        };
+    }
+
+    /** May a program write the field? Not where the number may be an address the native side goes to. */
+    static void checkWrite(Field f) {
+        if (Modifier.isFinal(f.getModifiers())) throw new IllegalArgumentException(f.getName() + " is final");
+        String owner = Type.getInternalName(f.getDeclaringClass());
+        if (f.getType() == long.class && Addresses.holds(owner)) throw new SecurityException(f.getName() + " may be an address in memory: it is read-only");
+    }
+
+    private static String name(Executable e) {
+        return e instanceof Method m ? m.getName() : "<init>";
+    }
+
+    private static String descriptor(Executable e) {
+        return e instanceof Method m ? Type.getMethodDescriptor(m) : Type.getConstructorDescriptor((Constructor<?>) e);
+    }
+
+    // ---- finding members ----
+
+    private record Name(Class<?> in, boolean isStatic, String name) {}
+
+    private static final Map<Name, List<Method>> METHODS = new ConcurrentHashMap<>();
+    private static final Map<Name, List<Field>> FIELDS = new ConcurrentHashMap<>();
+    private static final Pattern OF_ANY = Pattern.compile("toString|equals|hashCode|getClass");
+
+    /** The methods of that name a program may call, the class' own first. */
+    static List<Method> methods(Class<?> in, boolean isStatic, String name) {
+        return METHODS.computeIfAbsent(new Name(in, isStatic, name), n -> findMethods(in, isStatic, name));
+    }
+
+    private static List<Method> findMethods(Class<?> in, boolean isStatic, String name) {
+        List<Method> found = new ArrayList<>();
+        Set<String> descriptors = new HashSet<>();
+        for (Class<?> c : family(in)) {
+            if (!open(c) || c == Object.class && !OF_ANY.matcher(name).matches()) continue;
+            for (Method m : c.getDeclaredMethods()) {
+                if (!m.getName().equals(name) || m.isBridge() || Modifier.isStatic(m.getModifiers()) != isStatic) continue;
+                if (!m.trySetAccessible()) continue; // of the JDK only what its public interfaces show
+                if (descriptors.add(Type.getMethodDescriptor(m))) found.add(m);
+            }
+        }
+        return List.copyOf(found);
+    }
+
+    /** The field a name means, or null. */
+    static Field field(Class<?> in, boolean isStatic, String name) {
+        List<Field> found = FIELDS.computeIfAbsent(new Name(in, isStatic, name), n -> {
+            for (Class<?> c : family(in)) {
+                if (!open(c)) continue;
+                for (Field f : c.getDeclaredFields()) {
+                    if (f.getName().equals(name) && (Modifier.isStatic(f.getModifiers()) || !isStatic) && open(f) && f.trySetAccessible()) return List.of(f);
+                }
+            }
+            return List.of();
+        });
+        return found.isEmpty() ? null : found.getFirst();
+    }
+
+    /** A class, its superclasses and all their interfaces, near before far. */
+    static List<Class<?>> family(Class<?> of) {
+        List<Class<?>> all = new ArrayList<>();
+        Deque<Class<?>> next = new ArrayDeque<>(List.of(of));
+        while (!next.isEmpty()) {
+            Class<?> c = next.poll();
+            if (all.contains(c)) continue;
+            all.add(c);
+            if (c.getSuperclass() != null) next.add(c.getSuperclass());
+            next.addAll(List.of(c.getInterfaces()));
+        }
+        return all;
+    }
+
+    /** What an object or a class has, for a program that looks around: fields and methods, the closed ones left out. */
+    static List<Object> describe(Class<?> of) {
+        List<Object> lines = new ArrayList<>();
+        lines.add(of.getName() + (open(of) ? "" : " (closed)"));
+        for (Class<?> c : family(of)) {
+            if (c == Object.class || !open(c)) continue;
+            if (c != of) lines.add("from " + c.getName() + ":");
+            for (Field f : c.getDeclaredFields()) {
+                if (!f.isSynthetic() && open(f)) lines.add(before(f.getModifiers()) + f.getType().getSimpleName() + " " + f.getName());
+            }
+            for (Constructor<?> k : c == of ? c.getDeclaredConstructors() : new Constructor<?>[0]) {
+                if (open(k)) lines.add("new " + parameters(k));
+            }
+            for (Method m : c.getDeclaredMethods()) {
+                if (!m.isSynthetic() && open(m)) lines.add(before(m.getModifiers()) + m.getName() + parameters(m) + ": " + m.getReturnType().getSimpleName());
+            }
+        }
+        return lines;
+    }
+
+    private static String before(int modifiers) {
+        return Modifier.isStatic(modifiers) ? "static " : "";
+    }
+
+    private static String parameters(Executable e) {
+        List<String> types = new ArrayList<>();
+        for (Class<?> p : e.getParameterTypes()) types.add(p.getSimpleName());
+        return "(" + String.join(", ", types) + ")";
+    }
+}

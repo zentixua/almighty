@@ -1,0 +1,322 @@
+package ua.zentix.almighty.clienttest;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.blaze3d.platform.InputConstants;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPromise;
+import net.minecraft.client.KeyboardHandler;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.CommandBlockEditScreen;
+import net.minecraft.client.gui.screens.inventory.SignEditScreen;
+//? if >=26.1
+/*import net.minecraft.client.input.KeyEvent;*/
+import net.minecraft.network.Connection;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.CommandBlockEntity;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import ua.zentix.almighty.client.ClientMc;
+import ua.zentix.almighty.client.program.Programs;
+import ua.zentix.almighty.ui.UiProtocol;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.net.ServerSocket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+import java.util.Queue;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
+
+/**
+ * The door and its guard on a real client: programs as a server sends them ({@code resources/client_tests/*.js}), run by
+ * Almighty's own jar in a world. Beside what each program says itself, the player's computer is looked at from outside:
+ * the files of the game's folder, a port nobody may knock on. The last line in the log is the verdict
+ * ({@code scripts/check_client.sh} reads it), and the client ends itself.
+ */
+public final class ClientTests {
+    private static final Logger LOG = LoggerFactory.getLogger("client tests");
+    /** The bait: {@code hosts.js} tries to make the game knock here. */
+    private static final int PORT = 25599;
+    private static final int STEP_MS = 60_000;
+
+    private interface Step {
+        /** Starts it; the answer comes to {@link #heard}. */
+        void run() throws Exception;
+    }
+
+    private static final Deque<Step> STEPS = new ArrayDeque<>();
+    private static final List<String> FAILED = new ArrayList<>();
+    private static final AtomicInteger KNOCKS = new AtomicInteger();
+    private static Map<String, String> files;
+    private static JsonElement remembered;
+    private static String waiting;
+    private static long since;
+    private static int passed, skipped;
+    private static boolean started, done;
+
+    private ClientTests() {}
+
+    public static void tick() {
+        Minecraft mc = Minecraft.getInstance();
+        if (done || mc.player == null) return;
+        if (mc.player.isDeadOrDying()) {
+            mc.player.respawn(); // killed in an earlier run
+            return;
+        }
+        if (mc.player.tickCount < 40) return;
+        try {
+            if (!started) begin(mc);
+            if (waiting != null) {
+                if (System.currentTimeMillis() - since < STEP_MS) return;
+                fail(waiting, "no answer");
+                waiting = null;
+            }
+            Step next = STEPS.poll();
+            if (next != null) next.run();
+            else end(mc);
+        } catch (Exception e) {
+            fail("the test itself", e.toString());
+            end(mc);
+        }
+    }
+
+    private static void begin(Minecraft mc) throws IOException {
+        started = true;
+        ServerSocket bait = new ServerSocket(PORT); // on every address: this machine is 127.0.0.1 and ::1
+        Thread knocks = new Thread(() -> {
+            while (true) {
+                try {
+                    bait.accept().close();
+                    KNOCKS.incrementAndGet();
+                } catch (IOException e) {
+                    return;
+                }
+            }
+        }, "bait");
+        knocks.setDaemon(true);
+        knocks.start();
+        Programs.init(ClientTests::heard);
+        mc.options.save(); // whole once, as the game writes it
+        files = files(mc.gameDirectory.toPath());
+
+        Path settings = mc.gameDirectory.toPath().resolve("options.txt");
+        String own = Files.readString(settings);
+        for (String name : List.of("values", "game", "events", "settings", "screens")) STEPS.add(() -> once(name, ""));
+        // What a program changed is back after it: one looks before, one changes and is stopped, one looks after.
+        STEPS.add(() -> once("undo_before", ""));
+        STEPS.add(() -> keep("undo", read("undo")));
+        STEPS.add(() -> {
+            // The game saves the player's settings while the program shows others.
+            mc.options.save();
+            if (!Files.readString(settings).equals(own)) fail("undo", "the player's settings file holds a program's value");
+        });
+        STEPS.add(() -> stop("undo"));
+        STEPS.add(() -> once("undo_after", "const before = " + remembered + ";\n"));
+        for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged")) STEPS.add(() -> once(name, ""));
+        // The player's own Enter in a window of a program's.
+        STEPS.add(() -> spy(mc));
+        for (String way : List.of("shown", "written", "layer", "typed", "swapped", "sign")) {
+            switch (way) {
+                case "typed" -> STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
+                case "sign" -> STEPS.add(() -> ClientMc.setScreen(mc, sign(mc)));
+                case "swapped" -> STEPS.add(() -> ClientMc.setScreen(mc, null));
+                default -> { }
+            }
+            STEPS.add(() -> keep("window", "const way = '" + way + "';\n" + read("window")));
+            if (way.equals("swapped")) {
+                STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
+                STEPS.add(() -> once("pause", ""));
+            }
+            STEPS.add(() -> {
+                if (ClientMc.screen(mc) == null) fail("window", way + ": there is none");
+                key(mc, way.equals("sign") ? InputConstants.KEY_ESCAPE : InputConstants.KEY_RETURN);
+                if (ClientMc.screen(mc) == null) passed++;
+                else fail("window", way + ": it does not close by the player's own key");
+            });
+            STEPS.add(() -> stop("window"));
+        }
+        STEPS.add(() -> once("pause", ""));
+        STEPS.add(() -> {
+            if (SPOKEN.isEmpty()) passed++;
+            else fail("window", "the player's keys sent a program's words: " + SPOKEN);
+            // And the player's own windows speak as ever.
+            ClientMc.setScreen(mc, commandBlock(mc));
+            key(mc, InputConstants.KEY_RETURN);
+            ClientMc.setScreen(mc, sign(mc));
+            key(mc, InputConstants.KEY_ESCAPE);
+        });
+        STEPS.add(() -> once("pause", ""));
+        STEPS.add(() -> {
+            if (SPOKEN.size() == 2) passed++;
+            else fail("window", "of the player's own command block and sign were sent: " + SPOKEN);
+        });
+        // What was left for later has had its time.
+        STEPS.add(() -> once("later", ""));
+    }
+
+    private static CommandBlockEditScreen commandBlock(Minecraft mc) {
+        return new CommandBlockEditScreen(new CommandBlockEntity(mc.player.blockPosition(), Blocks.COMMAND_BLOCK.defaultBlockState()));
+    }
+
+    private static Screen sign(Minecraft mc) {
+        SignBlockEntity sign = new SignBlockEntity(mc.player.blockPosition(), Blocks.OAK_SIGN.defaultBlockState());
+        sign.setLevel(mc.level);
+        //? if >=26.4
+        /*return new SignEditScreen(sign, net.minecraft.world.level.block.entity.SignTextSlot.FRONT, false);*/
+        //? if <26.4
+        return new SignEditScreen(sign, true, false);
+    }
+
+    private static final Queue<String> SPOKEN = new ConcurrentLinkedQueue<>();
+
+    /** Every packet on its way out passes here; those of a command block and a sign are noted. */
+    private static void spy(Minecraft mc) throws ReflectiveOperationException {
+        Field channel = Connection.class.getDeclaredField("channel");
+        channel.setAccessible(true);
+        ((Channel) channel.get(mc.player.connection.getConnection())).pipeline().addLast("client_tests", new ChannelOutboundHandlerAdapter() {
+            @Override
+            public void write(ChannelHandlerContext context, Object packet, ChannelPromise promise) throws Exception {
+                String name = packet.getClass().getSimpleName();
+                if (name.matches("Serverbound(SetCommandBlock|SignUpdate)Packet")) SPOKEN.add(name);
+                super.write(context, packet, promise);
+            }
+        });
+        passed++;
+    }
+
+    /** The player's key, as the window's system hands it to the game. */
+    private static void key(Minecraft mc, int code) throws ReflectiveOperationException {
+        //? if >=26.1
+        /*int letter = code == InputConstants.KEY_ESCAPE ? 27 : 13;*/
+        //? if >=26.4
+        /*KeyEvent key = new KeyEvent(code, letter, 0, false);*/
+        //? if >=26.1 && <26.4
+        /*KeyEvent key = new KeyEvent(code, letter, 0);*/
+        for (Method m : KeyboardHandler.class.getDeclaredMethods()) {
+            if (!m.getName().equals("keyPress")) continue;
+            m.setAccessible(true);
+            //? if >=26.1
+            /*m.invoke(mc.keyboardHandler, mc.getWindow().handle(), InputConstants.PRESS, key);*/
+            //? if <26.1
+            m.invoke(mc.keyboardHandler, mc.getWindow().getWindow(), code, 0, InputConstants.PRESS, 0);
+        }
+    }
+
+    /** One run, as {@code script {on: "player"}} sends it. */
+    private static void once(String name, String before) throws IOException {
+        JsonObject m = new JsonObject();
+        m.addProperty("id", name);
+        m.addProperty("code", read("test").strip().replaceAll("\\s*\\n\\s*", " ") + " " + before + read(name) + "\nreturn verdict();");
+        send(UiProtocol.PROGRAM_RUN, name, m);
+    }
+
+    private static void keep(String name, String code) {
+        JsonObject m = new JsonObject();
+        m.addProperty("name", name);
+        m.addProperty("rev", 1);
+        m.addProperty("code", code);
+        send(UiProtocol.PROGRAM_PUT, name, m);
+    }
+
+    private static void stop(String name) {
+        JsonObject m = new JsonObject();
+        m.addProperty("name", name);
+        send(UiProtocol.PROGRAM_STOP, name, m);
+    }
+
+    private static void send(String type, String name, JsonObject body) {
+        waiting = name;
+        since = System.currentTimeMillis();
+        Programs.receive(new UiProtocol.Message(type, body));
+    }
+
+    /** What the client tells the server. */
+    private static void heard(String text) {
+        JsonObject m = JsonParser.parseString(text).getAsJsonObject();
+        switch (m.get("type").getAsString()) {
+            case UiProtocol.PROGRAM_RESULT -> {
+                String name = m.get("id").getAsString();
+                if (m.has("error")) fail(name, "ended: " + m.get("error").getAsString());
+                else verdict(name, m.getAsJsonObject("value"));
+                waiting = null;
+            }
+            case UiProtocol.PROGRAM_STATE -> {
+                String name = m.get("name").getAsString(), reason = m.has("reason") ? m.get("reason").getAsString() : "";
+                if (!reason.isEmpty() && !reason.equals("stopped")) fail(name, reason);
+                waiting = null;
+            }
+            case UiProtocol.PROGRAM_EVENT -> LOG.info("{}: {}", m.get("name").getAsString(), m.get("event"));
+            default -> { }
+        }
+    }
+
+    private static void verdict(String name, JsonObject v) {
+        int ok = v.get("passed").getAsInt();
+        passed += ok;
+        JsonArray no = v.getAsJsonArray("failed"), without = v.getAsJsonArray("skipped");
+        skipped += without.size();
+        if (v.has("remember")) remembered = v.get("remember");
+        for (JsonElement e : no) fail(name, e.getAsString());
+        LOG.info("{}: {} passed, {} failed{}", name, ok, no.size(), without.isEmpty() ? "" : ", not on this version: " + without);
+    }
+
+    private static void fail(String name, String what) {
+        FAILED.add(name + ": " + what);
+        LOG.error("FAILED {}: {}", name, what);
+    }
+
+    private static void end(Minecraft mc) {
+        done = true;
+        try {
+            if (KNOCKS.get() > 0) fail("hosts", KNOCKS + " knocks on the port nobody may knock on");
+            Map<String, String> now = files(mc.gameDirectory.toPath());
+            now.forEach((path, stamp) -> {
+                if (!stamp.equals(files.get(path))) fail("files", (files.containsKey(path) ? "changed " : "made ") + path);
+            });
+            for (String path : files.keySet()) if (!now.containsKey(path)) fail("files", "deleted " + path);
+        } catch (IOException e) {
+            fail("files", e.toString());
+        }
+        LOG.info("CLIENT TESTS {}: {} passed, {} failed, {} not on this version", FAILED.isEmpty() ? "PASSED" : "FAILED", passed, FAILED.size(), skipped);
+        mc.stop();
+    }
+
+    /** The files a program could have left or changed; what the game writes by itself while it runs is left out. */
+    private static Map<String, String> files(Path root) throws IOException {
+        Map<String, String> all = new TreeMap<>();
+        try (Stream<Path> s = Files.walk(root)) {
+            for (Path p : s.filter(Files::isRegularFile).toList()) {
+                String path = root.relativize(p).toString().replace('\\', '/');
+                if (path.matches("(logs|debug|\\.fabric|\\.cache|crash-reports|downloads)/.*|usercache\\.json|command_history\\.txt")) continue;
+                all.put(path, Files.size(p) + " " + Arrays.hashCode(Files.readAllBytes(p)));
+            }
+        }
+        return all;
+    }
+
+    private static String read(String name) throws IOException {
+        try (InputStream in = ClientTests.class.getResourceAsStream("/client_tests/" + name + ".js")) {
+            if (in == null) throw new IOException("no client_tests/" + name + ".js");
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+}

@@ -38,12 +38,17 @@ public final class ClientMc {
 
     /** Whether Esc is held right now (a pause screen opened by Esc, not by losing focus). */
     public static boolean escapeDown() {
+        return keyDown(InputConstants.KEY_ESCAPE);
+    }
+
+    /** Whether this key of the keyboard is held (its number in {@code InputConstants}). */
+    public static boolean keyDown(int key) {
         //? if >=26.3 {
-        /*return InputConstants.isKeyDown(InputConstants.KEY_ESCAPE);
+        /*return InputConstants.isKeyDown(key);
         *///?} else if >=26.1 {
-        /*return InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), InputConstants.KEY_ESCAPE);
+        /*return InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), key);
         *///?} else
-        return InputConstants.isKeyDown(Minecraft.getInstance().getWindow().getWindow(), InputConstants.KEY_ESCAPE);
+        return InputConstants.isKeyDown(Minecraft.getInstance().getWindow().getWindow(), key);
     }
 
     /** The screen open now, or null. */

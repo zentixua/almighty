@@ -1,9 +1,11 @@
 package ua.zentix.almighty.platform;
 
 import org.objectweb.asm.tree.ClassNode;
+import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -11,16 +13,27 @@ import java.util.Set;
 public final class MixinPlugin implements IMixinConfigPlugin {
     @Override
     public List<String> getMixins() {
+        List<String> all = new ArrayList<>();
         //? if >=26.4 {
-        /*return List.of("CommandBoxAccess", "ParseResultAccess");
+        /*all.addAll(List.of("CommandBoxAccess", "ParseResultAccess"));
         *///?} else {
         // 26.4's own ticket tracker keeps the record on the server thread.
-        return List.of("PlayerTicketTrackerMixin");
+        all.add("PlayerTicketTrackerMixin");
         //?}
+        //? if >=26.3
+        /*if (MixinEnvironment.getCurrentEnvironment().getSide() == MixinEnvironment.Side.CLIENT) all.add("client.PageWorldMixin");*/
+        return all;
     }
 
+    /** Runs before the first class of the game is loaded: the only moment to put the client's guard in ({@code client/door}). */
     @Override
-    public void onLoad(String mixinPackage) {}
+    public void onLoad(String mixinPackage) {
+        // 26.1 and 26.3 stay shut until their client tests are green on the commit that opens them (scripts/check_dev_runs.sh).
+        //? if neoforge && (<26.1 || >=26.4)
+        ua.zentix.almighty.neoforge.NeoForgeGuard.install();
+        //? if fabric && >=26.4
+        /*ua.zentix.almighty.fabric.FabricGuard.install();*/
+    }
 
     @Override
     public String getRefMapperConfig() {

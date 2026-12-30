@@ -1,0 +1,16 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "GPL-3.0-only"
+
+[[mods]]
+modId = "almighty_clienttest"
+version = "0"
+displayName = "Almighty client tests"
+description = "Almighty's tests on a real client (Gradle runs only)."
+
+[[dependencies.almighty_clienttest]]
+modId = "almighty"
+type = "required"
+versionRange = "[0,)"
+ordering = "AFTER"
+side = "CLIENT"

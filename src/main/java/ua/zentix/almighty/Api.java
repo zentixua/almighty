@@ -65,7 +65,7 @@ public final class Api {
      * apart from ordinary calls.
      */
     public static final ua.zentix.almighty.bridge.Lanes LANES = new ua.zentix.almighty.bridge.Lanes(java.util.Set.of("events", "host.poll"),
-            java.util.Set.of("command", "job", "build", "undo", "area.prepare", "map", "look", "see", "history", "bot.act", "bot.spawn", "pending"));
+            java.util.Set.of("command", "job", "build", "undo", "area.prepare", "map", "look", "see", "history", "bot.act", "bot.spawn", "pending", "client", "client.run"));
 
     /**
      * A standing feed poll: {@code events} with a {@code wait} above 0 from a reader that has every event, so it parks
@@ -91,6 +91,7 @@ public final class Api {
     public static boolean readOnly(String method, JsonObject params) {
         return READ_ONLY.contains(method)
                 || (method.equals("file") && !java.util.Set.of("write", "append", "undo", "purge").contains(ua.zentix.almighty.platform.JsonFields.string(params, "action", "list")))
+                || (method.equals("client") && java.util.Set.of("list", "read", "history").contains(ua.zentix.almighty.platform.JsonFields.string(params, "action", "list")))
                 || (method.equals("pack") && ("list".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))
                 || "read".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))));
     }
@@ -158,6 +159,8 @@ public final class Api {
         // E6.6: resource packs on players. add {name, zip_base64 | files, keep?, players?: "all" | [names], required?, prompt?},
         // remove {name}, read {name}, list. The state is a document (packs.json), so undo {change} of the call pops or pushes back.
         m.put("pack", a -> pack(gm, a));
+        // Programs on players' clients: file on client/<name>, script {on}.
+        ua.zentix.almighty.clients.ClientMethods.add(gm, m);
         m.put("pending", a -> gm.decisions().pending(a.caller().name(), a.string("id"), a.integer("wait", 0, 0, MAX_WAIT))
                 .thenApply(o -> (JsonElement) o));
         m.put("blocks", a -> gm.onMain(() -> BlockText.read(Dims.level(server, a), a.ints("from", 3), a.ints("to", 3), a.bool("properties", true))));
@@ -448,7 +451,7 @@ public final class Api {
      * and a mind's own rules, whoever it made them for, are the calling mind's whether or not this call names a person
      * (06.12 session B9: a mind listed none of the rules it had just made for its person, and could not remove them).
      */
-    static boolean sameCreator(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.rules.Declarative.Creator me, String callerMind) {
+    public static boolean sameCreator(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.rules.Declarative.Creator me, String callerMind) {
         if (c.agent() == null) return false;
         if (c.agent().equals(me.agent()) && ua.zentix.almighty.scope.ScopePaths.ofMind(c.scope(), callerMind)) return true;
         return java.util.Objects.equals(c.player(), me.player()) && (me.player() != null
@@ -459,7 +462,7 @@ public final class Api {
      * Who a rule is for: the console or internal caller (the owner), the requester of this call, or the agent unasked;
      * in the scope the call acts in (a stop or pause of it reaches the rule).
      */
-    private static ua.zentix.almighty.rules.Declarative.Creator creator(GmServer gm, Args a) throws RpcException {
+    public static ua.zentix.almighty.rules.Declarative.Creator creator(GmServer gm, Args a) throws RpcException {
         String scope = gm.scopes().here();
         if (a.caller().agent() == null) return ua.zentix.almighty.rules.Declarative.Creator.OWNER.in(scope);
         ua.zentix.almighty.policy.Gate.Rights r = gm.gate().rights(a.caller(), a.raw());

@@ -187,10 +187,13 @@ public final class GmLastingGameTests {
             call(gm, GM.withMind(admins), "rule.add", rule, "true");
             RpcException no = refused(gm, GM.withMind(admins), "rule.add", rule, "\"server\"");
             check(no.status() == 403 && no.getMessage().contains("almighty.rules.server"), "the right is named: " + no.getMessage());
-            gm.minds().open(new Minds.Opening("ls-less", "agent:gm", owner, "ls-owner", null, java.util.List.of("command"), java.util.Set.of("command"),
-                    "Less.", null, null, 0, 0, false, 60, null));
-            no = refused(gm, GM.withMind("ls-less"), "rule.add", rule, "\"server\"");
-            check(no.status() == 403 && no.getMessage().contains("outlive"), "a mind with dropped rights: " + no.getMessage());
+            for (String drop : new String[] {"command", "file:notes/secret.md"}) {
+                gm.minds().open(new Minds.Opening("ls-less", "agent:gm", owner, "ls-owner", null, java.util.List.of(drop), java.util.Set.of(drop),
+                        "Less.", null, null, 0, 0, false, 60, null));
+                no = refused(gm, GM.withMind("ls-less"), "rule.add", rule, "\"server\"");
+                check(no.status() == 403 && no.getMessage().contains("outlive"), "a mind without " + drop + ": " + no.getMessage());
+                close(gm, "ls-less");
+            }
             gm.minds().companion(owner, "ls-owner");
             remove(gm, "ls-right");
             call(gm, GM.withMind(Minds.companionName("ls-owner")), "rule.add", rule, "\"server\"");
@@ -219,6 +222,9 @@ public final class GmLastingGameTests {
             call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"a wall\"}", open);
             call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"a wall\"}", note);
             call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"a trap\",\"readers\":[\"ls-judge\"]}", secret);
+            long n = System.nanoTime();
+            for (int i = 0; i < 100; i++) gm.ruleActions().read(mind, note);
+            com.mojang.logging.LogUtils.getLogger().info("a rule's read under notes/: {} us", (System.nanoTime() - n) / 100_000);
             check("a wall".equals(gm.ruleActions().read(mind, open)) && "a wall".equals(gm.ruleActions().read(mind, note)), "read");
             check(gm.ruleActions().read(mind, secret) == null && gm.ruleActions().read(mind, "games/ls/none.md") == null, "not theirs, and none, read alike");
             for (String table : new String[] {"policy.toml", "rights/methods.json", "catalog/blocks"}) {

@@ -1707,7 +1707,7 @@ public final class GmServer {
         com.google.gson.JsonArray roots = new com.google.gson.JsonArray();
         JsonObject removed = new JsonObject();
         // On a new map an agent may have nothing here but its rules kept for the server: they are in its root all the same.
-        for (String root : rules.scoped().values()) if (agent != null ? root.equals("agent:" + agent) : ua.zentix.almighty.scope.ScopePaths.isRoot(root)) scopes.known(root);
+        for (String root : rules.serverScopes()) if (agent == null || root.equals("agent:" + agent)) scopes.known(root);
         for (String root : scopes.roots(agent)) {
             try {
                 // No fence kept: the pause refuses its calls, and in-flight calls of the stopped scopes are fenced anyway.

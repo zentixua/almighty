@@ -475,7 +475,9 @@ public final class Api {
      */
     private static ua.zentix.almighty.rules.Declarative.Creator keptForServer(GmServer gm, Args a, ua.zentix.almighty.rules.Declarative.Creator c) throws RpcException {
         gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.RULES_SERVER, "a rule kept for the server outlives this world");
-        if (c.agent() != null && !gm.gate().rights(a.caller(), a.raw()).drop().isEmpty()) {
+        ua.zentix.almighty.mind.Minds.Caps caps = a.caller().mind() == null ? null : gm.minds().caps(a.caller().mind());
+        // Every drop, a file:<path> too, which the gate's own set leaves out.
+        if (caps != null && !caps.drop().isEmpty()) {
             throw new RpcException(403, "policy", "This mind works without some of its opener's rights, and a rule kept for the server would outlive that: whoever opened it makes the rule");
         }
         return c.in("agent:" + (c.agent() != null ? c.agent() : ua.zentix.almighty.bridge.Agents.RESERVED));

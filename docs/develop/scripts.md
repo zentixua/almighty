@@ -164,7 +164,7 @@ their fields.
 | `{"command": "…"}` | Runs a command as the creator |
 | `{"script": "…"}` | Runs Groovy on the server thread ([A rule's script](#a-rules-script)) |
 | `{"say": [deliveries]}` | Deliveries as in the `say` method |
-| `{"deliver": "mind/<m>", "note": "…"}` | Wakes that mind with a note carrying the event. A companion opens for it, if it is the creator's own or, in an owner's rule, that of the event's player; any other mind must be open |
+| `{"deliver": "mind/<m>", "note": "…"}` | Wakes that mind with a note carrying the event. A companion opens for it, if it is the creator's own or, in an owner's rule, that of the event's player (a stream event with `player` and `uuid`, as `game/join`); any other mind must be open |
 | `{"file": {"path": "…", "set" \| "append": "…"}}` | Writes a file as the creator (never the owner's tables, the manual or people's grants) |
 
 `{path}` in an action fills in the event's field of that path. In `say` text any value is filled; in addresses and
@@ -187,7 +187,8 @@ a last `{"script"}` action.
 
 The two limits below the owner are `rule_budget_ms_below_owner` and `rule_ttl_days_below_owner` under `[defaults]` in
 `policy.toml`. Every rule joins the creator's current scope, so `scope stop` removes it. A rule kept for the server
-belongs to no mind and no scope of a world: it acts for the player through the agent, in the agent's root scope.
+belongs to no mind and no scope of a world: it acts for the player through the agent, in the agent's root scope. It is
+changed by adding it again with `persist: "server"`; the same name without it is refused (409).
 
 A `{"command"}` action runs as the player the rule was made for, an owner too, online or away: `~` is where they stand
 or left, in the dimension they are in. To act where the event happened, put its dimension and place, from its fields,

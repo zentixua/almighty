@@ -454,8 +454,8 @@ final class Rule {
                         // The event goes on as it came: a mind reads a file itself, and sees then who wrote it.
                         JsonObject heard = fields;
                         if (!spec.decl().files().isEmpty()) {
-                            heard = fields.deepCopy();
-                            heard.remove(Declarative.FILES);
+                            heard = new JsonObject();
+                            for (var x : fields.entrySet()) if (!x.getKey().equals(Declarative.FILES)) heard.add(x.getKey(), x.getValue());
                         }
                         String note = a.text() == null ? null : Declarative.fill(a.text(), fields, false);
                         String d = guard.deliver(c, label(), mind, note, heard, line);
@@ -744,7 +744,7 @@ final class Rule {
         if (spec.params().get("then") instanceof JsonArray then) out.add("then", detail ? then : withoutScripts(then));
         if (spec.claim()) {
             out.addProperty("claim", true);
-            Set<java.util.UUID> back = rules.state(spec).released(label());
+            Set<java.util.UUID> back = rules.released(label());
             if (!back.isEmpty()) out.addProperty("released_by", back.size());
         }
         out.addProperty("priority", spec.priority());

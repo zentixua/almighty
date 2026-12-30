@@ -39,9 +39,9 @@ How long a rule is kept is part of it, and the game master's answer says which i
 A rule kept for the server suits a greeting, a schedule or a display that should come back when you change the map. It
 acts for the person it was made for, on every map, and waits while they lack the right to keep one
 (`almighty.rules.server`, the owner's by default) or another right it needs. Its commands start from where that player
-stands or left, and on a map they have never joined, from its spawn. If a world has a rule of its own by the same name,
-that one is used there. In single-player each world is a game of its own, so keep a rule for the server only when you
-mean all your worlds.
+stands or left, and on a map they have never joined, from its spawn. If a world already has a rule of its own by the
+same name, that one is used there. In single-player each world is a game of its own, so keep a rule for the server only
+when you mean all your worlds.
 
 When a rule cancels something a player did, that player is told once a minute at most: "A rule stopped that: \<rule>
 (made by \<player>)." If the rule ran a command or a script of its own in its place, as an item's rule does, the line

@@ -34,6 +34,8 @@ public final class Declarative {
     static final int MAX_ACTIONS = 8;
     static final int MAX_CONDITIONS = 16;
     static final int MAX_FILES = 8;
+    /** Levels of a file's JSON a rule sees, as many as any value a call is given ({@code Json#exact}). */
+    static final int MAX_DEPTH = 64;
     static final int MAX_TEXT = 256;
     /** A note, a file's text and a say's text may be longer than a command. */
     static final int MAX_NOTE = 4000;
@@ -227,18 +229,29 @@ public final class Declarative {
     static JsonElement content(String path, String text) {
         if (text == null) return com.google.gson.JsonNull.INSTANCE;
         if (!path.toLowerCase(Locale.ROOT).endsWith(".json")) return new com.google.gson.JsonPrimitive(text);
+        JsonElement read;
         try {
-            return com.google.gson.JsonParser.parseString(text);
+            read = com.google.gson.JsonParser.parseString(text);
         } catch (com.google.gson.JsonParseException e) {
             throw new IllegalStateException(path + " is not JSON: " + e.getMessage());
         }
+        if (deeper(read, MAX_DEPTH)) throw new IllegalStateException(path + ": nested deeper than " + MAX_DEPTH + " levels");
+        return read;
+    }
+
+    /** Whether {@code e} nests past {@code levels}: writing it as text or copying it would overflow the server thread's stack. */
+    private static boolean deeper(JsonElement e, int levels) {
+        if (e.isJsonPrimitive() || e.isJsonNull()) return false;
+        if (levels == 0) return true;
+        for (JsonElement x : e.isJsonArray() ? e.getAsJsonArray().asList() : e.getAsJsonObject().asMap().values()) if (deeper(x, levels - 1)) return true;
+        return false;
     }
 
     /** {@code files} as given: {@code {name: path}}. */
     private static java.util.Map<String, String> files(JsonElement given) throws RpcException {
         java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
         if (given == null || given.isJsonNull()) return out;
-        String form = "files: {\"<name>\": \"<path>\"}, at most " + MAX_FILES + " files the rule reads, each then the field {files.<name>}";
+        String form = "files: {\"<name>\": \"<path>\"}, at most " + MAX_FILES + " files the rule reads, each then the field {files.<name>} (more data: one .json with a field for each)";
         if (!(given instanceof JsonObject o) || o.size() > MAX_FILES) throw RpcException.badRequest(form);
         for (var e : o.entrySet()) {
             if (!e.getKey().matches("[A-Za-z0-9_]{1,32}")) throw RpcException.badRequest(form + "; a name is letters, digits and _");

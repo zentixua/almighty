@@ -170,6 +170,14 @@ public final class Rules {
             r.end(reason);
             names.add(r.label());
         }
+        // The server's that only waits here (this world has its own of the name) would go on with the next map.
+        boolean gone = unloaded.removeIf(u -> {
+            JsonObject spec = u.getAsJsonObject("spec");
+            if (!servers(spec) || !in.test(Declarative.Creator.from(spec.get("creator")).scope())) return false;
+            names.add(savedName(u));
+            return true;
+        });
+        if (gone) save();
         return names;
     }
 
@@ -198,6 +206,15 @@ public final class Rules {
         out.add("adopted", adopted);
         out.add("refused", refused);
         out.add("scopes", scopes);
+        return out;
+    }
+
+    /** The scopes the rules kept for the server are in, those that only wait here too. Server thread. */
+    public java.util.Set<String> serverScopes() {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        for (Rule r : rules.values()) if (r.spec.keep() == Keep.SERVER) out.add(r.spec.creator().scope());
+        for (JsonObject u : unloaded) if (servers(u.getAsJsonObject("spec"))) out.add(Declarative.Creator.from(u.getAsJsonObject("spec").get("creator")).scope());
+        out.remove(null);
         return out;
     }
 
@@ -268,6 +285,33 @@ public final class Rules {
     RuleState state(Spec s) {
         return s.keep() == Keep.SERVER ? serverState : worldState;
     }
+
+    /**
+     * Who took their lines back from the rule of this name, wherever it was kept then: a rule that moves between the world
+     * and the server, or back by an undo, never takes them again by that.
+     */
+    java.util.Set<UUID> released(String rule) {
+        java.util.Set<UUID> out = new java.util.LinkedHashSet<>(worldState.released(rule));
+        out.addAll(serverState.released(rule));
+        return out;
+    }
+
+    /** A saved rule of this name that is not live, in the server's file or this world's; null when there is none. */
+    private JsonObject unloaded(String name, boolean servers) {
+        if (name == null) return null;
+        for (JsonObject u : unloaded) if (name.equals(savedName(u)) && servers(u.getAsJsonObject("spec")) == servers) return u;
+        return null;
+    }
+
+    /** Keeps {@code spec} in its file though another rule has its name here. */
+    private void setAside(JsonObject spec, String why) {
+        JsonObject d = new JsonObject();
+        d.add("spec", spec.deepCopy());
+        d.addProperty("error", why);
+        unloaded.add(d);
+    }
+
+    private static final String OWN_HERE = "this world has its own rule of that name, which is used here";
 
     /**
      * A parsed rule: its parameters as kept (for persistence and undo), its trigger, actions and limits, who made it and
@@ -476,11 +520,17 @@ public final class Rules {
     /** Add a rule; a same-named rule (or saved rule that did not load) is replaced only if {@code may} allows its creator. */
     public JsonObject add(Spec spec, java.util.function.Predicate<Declarative.Creator> may) throws RpcException {
         Rule old = spec.name() == null ? null : byName(spec.name());
-        if (old != null && !may.test(old.spec.creator())
-                || old == null && spec.name() != null && !may.test(Declarative.Creator.OWNER) && unloaded.stream().anyMatch(u -> spec.name().equals(savedName(u)))) {
+        // What it replaces of its own home; one of the other home stays (this world's own of a name beside the server's).
+        JsonObject savedBefore = spec.file() != null ? null : unloaded(spec.name(), spec.keep() == Keep.SERVER);
+        if (old != null && !may.test(old.spec.creator()) || savedBefore != null && !may.test(Declarative.Creator.OWNER)) {
             spec.close();
             throw new RpcException(403, "policy", "A rule named " + spec.name() + " was made for "
-                    + (old != null ? old.spec.creator().describe() : "the owner") + ": choose another name");
+                    + (old != null && !may.test(old.spec.creator()) ? old.spec.creator().describe() : "the owner") + ": choose another name");
+        }
+        if (old != null && old.spec.keep() == Keep.SERVER && spec.keep() != Keep.SERVER && spec.file() == null) {
+            spec.close();
+            throw RpcException.conflict("Rule " + spec.name() + " is kept for the server and acts on every map: to change it there, add it with persist \"server\";"
+                    + " for this map alone choose another name");
         }
         int maxRules = ua.zentix.almighty.policy.Policy.Defaults.live().maxRules();
         if (old == null && rules.size() >= maxRules) {
@@ -499,20 +549,16 @@ public final class Rules {
         }
         next++;
         if (old != null) drop(old);
-        if (old != null && state(old.spec) != state(spec)) {
-            // Kept elsewhere from now on: a person's take-back of their lines goes along.
-            for (UUID person : state(old.spec).released(rule.label())) state(spec).release(rule.label(), person);
-            state(old.spec).forget(rule.label());
-        }
+        // Kept elsewhere from now on: a person's take-back of their lines goes along (and stays, for an undo).
+        if (old != null && state(old.spec) != state(spec)) for (UUID person : released(rule.label())) state(spec).release(rule.label(), person);
+        // A rule file wins while it is there; the saved rule of its name stays saved.
+        if (old != null && old.spec.persist() && spec.file() != null) setAside(old.spec.params(), "the rule file " + spec.file() + " has that name, and is used");
         if (spec.trigger() instanceof Trigger.Clock c) {
             // A rule read back at a restart keeps its next fire time (a time that fell meanwhile is missed); a new one starts now.
             Long kept = loading || spec.file() != null ? state(spec).next(rule.label()) : null;
             rule.nextFire = kept != null ? kept : c.schedule().first(clockMillis.getAsLong());
             state(spec).next(rule.label(), rule.nextFire);
         }
-        // One of the other home stays: this world's own of a name never deletes the server's, which other worlds use.
-        JsonObject savedBefore = spec.name() == null ? null : unloaded.stream().filter(u -> spec.name().equals(savedName(u))
-                && servers(u.getAsJsonObject("spec")) == (spec.keep() == Keep.SERVER)).findFirst().orElse(null);
         boolean replacedSaved = savedBefore != null && unloaded.remove(savedBefore);
         rules.put(rule.id, rule);
         reorder();
@@ -562,6 +608,9 @@ public final class Rules {
         if (rule.spec.persist()) save();
         JsonObject out = new JsonObject();
         out.addProperty("removed", rule.id);
+        if (rule.spec.keep() == Keep.WORLD && unloaded(rule.spec.name(), true) != null) {
+            out.addProperty("note", "the server keeps a rule of that name too: it acts here again from the next start; remove it as well if it should not");
+        }
         if (rule.spec.file() != null) out.addProperty("note", "an owner's rule file (" + rule.spec.file() + "): it is back when the file changes or the server starts");
         return out;
     }
@@ -591,7 +640,13 @@ public final class Rules {
      */
     String putBack(JsonObject spec) {
         String name = ua.zentix.almighty.platform.JsonFields.string(spec, "name");
-        if (name != null && (byName(name) != null || unloaded.stream().anyMatch(u -> name.equals(savedName(u))))) return "its name is taken now";
+        Rule live = name == null ? null : byName(name);
+        if (servers(spec) && live != null && live.spec.keep() == Keep.WORLD && unloaded(name, true) == null) {
+            setAside(spec, OWN_HERE);
+            save();
+            return null;
+        }
+        if (live != null || unloaded(name, servers(spec)) != null) return "its name is taken now";
         long now = clockMillis.getAsLong();
         try {
             if (spec.has("expires") && spec.get("expires").getAsLong() <= now) return "it has expired";
@@ -617,11 +672,18 @@ public final class Rules {
      */
     String putBackUnloaded(JsonObject entry) {
         String name = savedName(entry);
-        if (name != null && (byName(name) != null || unloaded.stream().anyMatch(u -> name.equals(savedName(u))))) return "its name is taken now";
+        boolean servers = servers(entry.getAsJsonObject("spec"));
+        Rule live = name == null ? null : byName(name);
+        if (live != null && (!servers || live.spec.keep() == Keep.SERVER) || unloaded(name, servers) != null) return "its name is taken now";
         if (unloaded.stream().anyMatch(u -> u.equals(entry))) return null;
         unloaded.add(entry.deepCopy());
         save();
         return null;
+    }
+
+    /** The saved form of live rule {@code id} (tests). */
+    JsonObject spec(long id) {
+        return rules.get(id).spec.params().deepCopy();
     }
 
     /** Whether a live rule holds exactly {@code spec} (as saved: creator and expiry included). */
@@ -702,7 +764,7 @@ public final class Rules {
             if (!r.spec.claim() || r.off != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
             if (Trigger.bind(s.pattern(), lower) == null) continue;
             // The owner's rule files are never released (a release kept under the name of an earlier rule does not count).
-            if (person != null && r.spec.file() == null && state(r.spec).released(r.label()).contains(person)) continue;
+            if (person != null && r.spec.file() == null && released(r.label()).contains(person)) continue;
             // A claim that stands on the person's join holds only while their lines grant lives.
             if (!r.claimHeld()) continue;
             out.add(r);
@@ -722,9 +784,10 @@ public final class Rules {
         int n = 0;
         for (Rule r : ordered) {
             if (!r.spec.claim() || r.off != null || r.spec.file() != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
-            if (Trigger.bind(s.pattern(), stream) == null || !state(r.spec).released(r.label()).contains(person)) continue;
+            if (Trigger.bind(s.pattern(), stream) == null || !released(r.label()).contains(person)) continue;
             if (!r.byGrant || !covers.test(r.spec.creator())) continue;
-            state(r.spec).unrelease(r.label(), person);
+            worldState.unrelease(r.label(), person);
+            serverState.unrelease(r.label(), person);
             n++;
         }
         return n;
@@ -946,7 +1009,7 @@ public final class Rules {
                     if (e.isJsonObject() && servers) e.getAsJsonObject().addProperty("persist", Keep.KEY);
                     else if (e.isJsonObject() && servers(e.getAsJsonObject())) e.getAsJsonObject().addProperty("persist", true);
                     if (servers && e.isJsonObject() && byName(ua.zentix.almighty.platform.JsonFields.string(e.getAsJsonObject(), "name")) != null) {
-                        throw new IllegalStateException("this world has its own rule of that name, which is used here");
+                        throw new IllegalStateException(OWN_HERE);
                     }
                     // Imported from another server whose creator agent has no token here (E4.4): kept, never run.
                     if (e.isJsonObject() && e.getAsJsonObject().get("unloaded") instanceof com.google.gson.JsonPrimitive why) {

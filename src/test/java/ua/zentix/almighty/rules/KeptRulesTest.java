@@ -125,6 +125,50 @@ class KeptRulesTest {
         }
     }
 
+    /** What the change of {@code id} did is put back as {@code RuleUndo} does it. */
+    private static void undone(Rules r, JsonObject added, JsonObject replaced, JsonObject unloaded) {
+        assertEquals(Rules.Back.DONE, r.takeBack(added.get("rule").getAsLong(), added.get("name").getAsString(), r.spec(added.get("rule").getAsLong())));
+        if (replaced != null) assertEquals(null, r.putBack(replaced));
+        if (unloaded != null) assertEquals(null, r.putBackUnloaded(unloaded));
+    }
+
+    @Test
+    void anUndoPutsBothHomesBack(@TempDir Path tmp) throws Exception {
+        Path server = tmp.resolve("config"), one = tmp.resolve("one"), two = tmp.resolve("two");
+        UUID ann = UUID.randomUUID();
+        Rules first = on(server, one);
+        add(first, "greet", "true");
+        first.stop();
+        Rules next = on(server, two);
+        add(next, "greet", "\"server\"");
+        // Never replaced by one that lasts less: it would be gone on every other map.
+        for (String less : new String[] {"true", "false"}) assertEquals(409, assertThrows(RpcException.class, () -> add(next, "greet", less)).status());
+        next.stop();
+        Rules back = on(server, one);
+        try {
+            JsonObject own = back.spec(1);
+            JsonObject waits = null;
+            for (JsonElement e : back.describe()) if (e.getAsJsonObject().get("state").getAsString().equals("unloaded")) waits = e.getAsJsonObject();
+            JsonObject entry = new JsonObject();
+            entry.add("spec", waits.get("spec"));
+            entry.add("error", waits.get("error"));
+            undone(back, add(back, "greet", "true"), own, null);
+            assertEquals("greet:on greet:unloaded", states(back), "an edit of the world's own");
+            assertTrue(back.release("greet", ann, "ann"));
+            undone(back, add(back, "greet", "\"server\""), own, entry);
+            assertEquals("greet:on greet:unloaded", states(back), "made the server's and undone");
+            assertFalse(back.release("greet", ann, "ann"), "Ann's lines stay hers through it");
+            // Somebody who may not touch the owner's rules replaces none that only waits.
+            assertThrows(RpcException.class, () -> back.add(Rules.parse(new Args(json("{\"on\":\"chat\",\"name\":\"greet\",\"persist\":\"server\",\"then\":[{\"command\":\"list\"}]}")),
+                    new Declarative.Creator("gm", ann, "ann"), true, 0), c -> c != Declarative.Creator.OWNER));
+        } finally {
+            back.stop();
+        }
+        Rules other = on(server, two);
+        assertEquals("greet:on", states(other), "the other map's is untouched");
+        other.stop();
+    }
+
     @Test
     void persistSaysHowLong() {
         assertThrows(RpcException.class, () -> Rules.parse(new Args(json("{\"on\":\"chat\",\"name\":\"x\",\"persist\":\"forever\",\"then\":[{\"command\":\"list\"}]}"))));
@@ -138,6 +182,8 @@ class KeptRulesTest {
         assertEquals("a plan", Declarative.fill("{files.s}", files("a plan", "notes/plan.md"), false));
         assertTrue(Declarative.matches(json("{\"files.s\":{\"exists\":false}}"), files(null, "games/none.json")), "none, or not theirs to read");
         assertThrows(IllegalStateException.class, () -> Declarative.content("games/war/s.json", "{red"));
+        // Read, copied and written as text on the server thread: one that would overflow its stack is refused.
+        assertThrows(IllegalStateException.class, () -> Declarative.content("games/war/s.json", "[".repeat(1000) + "]".repeat(1000)));
         // A mind reads a file itself, and sees who wrote it: its text never comes as the rule's own words.
         for (String then : new String[] {"{\"deliver\":\"mind/judge\",\"note\":\"{files.s}\"}", "{\"say\":[{\"to\":\"mind/judge\",\"text\":\"{files.s.red}\"}]}"}) {
             assertThrows(RpcException.class, () -> parse(then, "games/war/s.json"), then);

@@ -83,8 +83,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   `{"say": [deliveries as in say]}` (to several audiences at once: `to/{p}`, `chat`, `out/log`; styling renders, a
   field's value shows exactly as typed, action and coords buttons stay text),
   `{"deliver": "mind/<m>", "note"?: "..."}` (a note with the event's fields wakes that mind; the companion of whoever
-  the rule acts for, or in the owner's rule of the player the event is about, opens for it as for their own line, once
-  the game master's host is connected; any other mind must be open),
+  the rule acts for, or in the owner's rule of the player the event is about (a stream event with `player` and `uuid`,
+  as `game/join`), opens for it as for their own line, once the game master's host is connected; any other mind must be open),
   `{"file": {"path": "world/...", "set" | "append": "text"}}` (never the owner's tables, the manual or people's
   grants). `{path}` fills text with any value, but addresses and commands only with plain names, ids and numbers.
   A command that names a player the server does not know yet (`whitelist add`) waits for the lookup, and what comes with
@@ -114,6 +114,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   name; the owner's `/almighty stop` ends it), `readers` that name only a mind keep a file from it, and it waits while that
   person lacks a right it needs. On a map they have never joined its commands start from the spawn. In single-player each world is
   another game: keep a rule for the server only when the player means all their worlds. A file `rules/<name>.json` of yours is no rule.
+  To change a rule kept for the server, add it again with `persist: "server"`; without it the call is refused.
 - A rule turns itself off (`rule.off` on `system`, with the reason) when its average time per tick goes over
   `budget_ms` (default 5, at most 2.5 below owner), one run takes over 20 x budget, 10 errors in a row, it writes over
   200 events in a second, or its event fires off the server thread. Bots it drove stop. A turned-off rule keeps its
@@ -121,6 +122,10 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   The owner's rule files without a script (the default route) only say `rule.slow` past their budget and stay on.
 
 ## Displays that come back
+A text a player should be able to read again and keep is no display but a written book: `give <player>
+written_book[written_book_content={title: ..., author: ..., pages: [...]}]` (kind `others.give`, for the asker
+themself `self.items`); a web link (`open_url`) works in a book and in chat.
+
 A boss bar, a sidebar and a score live in the world: a new map has none. Keep what they show in a file that outlives
 the map (not under `games/` or `world/`), and two rules with `persist: "server"` that draw them: one on `game/join`,
 one on `file/<path>` for each change.

@@ -151,9 +151,11 @@ and every claiming rule. Tests: `TriggerTest` (bindings, claim order, leave), `G
 ## How long a rule lasts (#851)
 
 `Rules.Keep`: `persist` false (this run), true (this world), `"server"` (every world). One registry, two homes: which file
-a rule lies in follows from its spec, its clock and take-backs (`RuleState`) lie beside it, and a replacement under
-the same name in the other home takes the take-backs along. A name is one rule: where a world has its own of it, the
-server's waits in the list as `unloaded`, kept in its file. The norms' pattern (`config/almighty/` first, the world's
+a rule lies in follows from its spec, its clock and take-backs (`RuleState`) lie beside it, and a take-back counts
+under the rule's name in both homes, so no move or undo of one takes a person's lines again. A name is one live rule: where a
+world already has its own of it, the server's waits in the list as `unloaded`, kept in its file, and undo compares
+names within one home. Adding a world's rule over a live server's is a 409 (it would act on every map, or be lost on them);
+a rule file wins while it is there, and the saved rule stays saved. The norms' pattern (`config/almighty/` first, the world's
 own wins) on the same `DocumentStore`.
 
 **It acts for the person, not the mind.** The gate gives a mind that is not live no rights (`Gate.creatorRights`), and on a new

@@ -289,6 +289,7 @@ public final class GmBotWalkGameTests {
      */
     @GameTest(template = "floor", batch = "gm_bot_walk_owner", timeoutTicks = 4000, skyAccess = true)
     public static void followsWhoeverAsks(GameTestHelper h) throws Exception {
+        h.onEachTick(PathingBehavior::awaitSearches);
         var gm = gm(h);
         var before = gm.policies().current();
         var server = h.getLevel().getServer();
@@ -494,7 +495,7 @@ public final class GmBotWalkGameTests {
         });
     }
 
-    /** A paused scope lifts the keys; the walk goes on once it is resumed. */
+    /** A paused scope lifts the keys; the walk goes on once it is resumed. Its ticks do not wait for the search: the way comes late here. */
     @GameTest(template = "floor", batch = "gm_bot_walk_pause", timeoutTicks = 4000, skyAccess = true)
     public static void walksOnAfterAPause(GameTestHelper h) throws Exception {
         Caller who = new Caller(Agents.of(Map.of("gm-walk", "p".repeat(32), "gm", "g".repeat(32))).get("gm-walk"), "test");
@@ -530,6 +531,7 @@ public final class GmBotWalkGameTests {
      */
     @GameTest(template = "floor", batch = "gm_bot_walk_claimed", timeoutTicks = 4000, skyAccess = true)
     public static void aRefusedDoorEndsTheWalk(GameTestHelper h) throws Exception {
+        h.onEachTick(PathingBehavior::awaitSearches);
         house(h, Blocks.OAK_DOOR, 42, 6);
         int[] asked = {0};
         BlockPos door = h.absolutePos(new BlockPos(42, 2, 9));
@@ -786,6 +788,7 @@ public final class GmBotWalkGameTests {
      */
     @GameTest(template = "floor", batch = "gm_bot_walk_nether", timeoutTicks = 6000, skyAccess = true)
     public static void throughTheNether(GameTestHelper h) {
+        h.onEachTick(PathingBehavior::awaitSearches);
         ServerLevel n = h.getLevel().getServer().getLevel(Level.NETHER);
         check(n != null, "the test server has a Nether");
         for (int cx = -2; cx <= 4; cx++) for (int cz = -2; cz <= 2; cz++) {

@@ -371,6 +371,8 @@ final class Gt {
         rules.getRule(net.minecraft.world.level.GameRules.RULE_WEATHER_CYCLE).set(false, server);
         rules.getRule(net.minecraft.world.level.GameRules.RULE_RANDOMTICKING).set(0, server);
         //?}
+        // Rain a test left would never end by itself now.
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), "weather clear");
         fireTick(server.overworld(), false);
     }
 

@@ -7,6 +7,7 @@ import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.gametest.framework.GameTestTicker;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.Mob;
 import org.slf4j.Logger;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.platform.Reflect;
@@ -21,11 +22,11 @@ import java.util.List;
 /**
  * The one owner of what every test of a GameTest server shares: the profile and policy, the difficulty and the quiet
  * world ({@link Gt#quietWorld}), the jobs' clock, the limits counted by the minute and the hour, pauses, stand-ins for
- * parts of the mod, and whatever is still at work, listening or online. The runner starts a batch only once every test
- * of the one before has ended, on every version, and before each it is all put back here. So a test that failed, timed
- * out or left its work running passes none of that on, whatever its own clean-up missed; the log names what was left.
- * What else a test does to the world (blocks, time, objectives) is its own to put back. Tests of one batch run together
- * and share what they set.
+ * parts of the mod, and whatever is still at work, listening, online or alive. The runner starts a batch only once
+ * every test of the one before has ended, on every version, and before each it is all put back here. So a test that
+ * failed, timed out or left its work running passes none of that on, whatever its own clean-up missed; the log names
+ * the work, players, mobs and settings left. What else a test does to the world (blocks, time, objectives) is its own
+ * to put back. Tests of one batch run together and share what they set.
  */
 final class SharedState implements GameTestBatchListener {
     private static final Logger LOG = LogUtils.getLogger();
@@ -82,9 +83,27 @@ final class SharedState implements GameTestBatchListener {
     /** Everything as the first test found it; what was not. */
     List<String> putBack() {
         List<String> left = new ArrayList<>();
-        // Pauses first: a frozen job or a paused rule ends like any other.
+        // What cannot fail first: one thing that will not end keeps none of it from the next tests. A paused job or rule ends like any other.
         if (gm.pause().all() || !gm.pause().agents().isEmpty()) left.add("paused " + (gm.pause().all() ? "all" : gm.pause().agents()));
         gm.pause().resume(null);
+        if (gm.policies().current() != policy) left.add("policy");
+        gm.policies().set(policy);
+        Ticks.testClock(false);
+        // Nearly every test calls as agent gm: on a fast machine they make more than its 1200 calls in one minute.
+        gm.callRate().forget("gm");
+        gm.decisions().confirmations().forgetHourForTests();
+        // Stand-ins, each back to the mod's own.
+        Claims.testSource(null);
+        gm.undo().queuingForTests(null);
+        gm.consistency().testReset();
+        gm.grants().clock(null);
+        gm.bots().testCost(null);
+        ua.zentix.almighty.bot.Bots.testLoginWait(0);
+        if (server.getWorldData().getDifficulty() != DIFFICULTY) left.add("difficulty " + server.getWorldData().getDifficulty());
+        server.setDifficulty(DIFFICULTY, true);
+        Gt.quietWorld(server);
+        if (!gm.profiles().active().name().equals(GmGameTests.DEFAULT_PROFILE)) left.add("profile " + gm.profiles().active().name());
+        GmGameTests.useProfile(gm, GmGameTests.DEFAULT_PROFILE);
         for (Job job : gm.jobs().active()) {
             left.add(job.kind() + " " + job.id());
             gm.jobs().cancel(job.id());
@@ -101,24 +120,10 @@ final class SharedState implements GameTestBatchListener {
             // The list names closed ones too.
             if (gm.minds().close(name, "its test ended")) left.add("mind " + name);
         }
-        // Stand-ins, each back to the mod's own.
-        Claims.testSource(null);
-        gm.undo().queuingForTests(null);
-        gm.consistency().testReset();
-        gm.grants().clock(null);
-        gm.bots().testCost(null);
-        ua.zentix.almighty.bot.Bots.testLoginWait(0);
-        Ticks.testClock(false);
-        if (gm.policies().current() != policy) left.add("policy");
-        gm.policies().set(policy);
-        if (!gm.profiles().active().name().equals(GmGameTests.DEFAULT_PROFILE)) left.add("profile " + gm.profiles().active().name());
-        GmGameTests.useProfile(gm, GmGameTests.DEFAULT_PROFILE);
-        if (server.getWorldData().getDifficulty() != DIFFICULTY) left.add("difficulty " + server.getWorldData().getDifficulty());
-        server.setDifficulty(DIFFICULTY, true);
-        Gt.quietWorld(server);
-        // Nearly every test calls as agent gm: on a fast machine they make more than its 1200 calls in one minute.
-        gm.callRate().forget("gm");
-        gm.decisions().confirmations().forgetHourForTests();
+        List<Mob> mobs = new ArrayList<>();
+        for (var level : server.getAllLevels()) for (var entity : level.getAllEntities()) if (entity instanceof Mob mob) mobs.add(mob);
+        if (!mobs.isEmpty()) left.add(mobs.size() + " mobs");
+        mobs.forEach(Mob::discard);
         return left;
     }
 }

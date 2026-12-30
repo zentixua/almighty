@@ -132,7 +132,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - GameTest (`src/devtest`, `almighty:floor` template from `scripts/gen_test_structures.py`): one batch per test
   (job clock and GM tickets are shared server-wide). The runner starts a batch once every test of the one before has
   ended, on every version. `SharedState` puts back before each batch: profile, policy, difficulty, job clock, call rate
-  and admin asks, pauses, the mod's test stand-ins, and any job, rule, bot, player or mind still there; the log names
+  and admin asks, pauses, the mod's test stand-ins, and any job, rule, bot, player, mind or mob still there; the log names
   what was left (`whatATestLeavesIsPutBack`). The world is quiet (`Gt.quietWorld`: no mob
   spawns by itself, no random ticks, weather or fire, as 1.21.1's GameTest server starts); what else a test changes in it
   (blocks, time) is its own to put back. The test world decides by effect on `survival-friends`

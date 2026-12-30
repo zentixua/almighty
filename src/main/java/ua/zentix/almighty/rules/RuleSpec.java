@@ -108,8 +108,12 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         long expires = params.has("expires") ? params.get("expires").getAsLong() : 0;
         s.params().remove("expires");
         if (expires > 0) s.params().addProperty("expires", expires);
-        return new RuleSpec(s.params(), s.trigger(), s.name(), s.every(), s.limit(), s.priority(), s.budgetMs(), s.keep(), s.claim(), s.decl(),
-                creator, expires, s.file());
+        return s.of(s.params(), creator, expires);
+    }
+
+    /** The same rule of another creator. */
+    RuleSpec of(JsonObject params, Declarative.Creator creator, long expires) {
+        return new RuleSpec(params, trigger, name, every, limit, priority, budgetMs, keep, claim, decl, creator, expires, file);
     }
 
     /**

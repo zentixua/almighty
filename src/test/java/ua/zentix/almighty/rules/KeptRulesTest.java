@@ -44,7 +44,22 @@ class KeptRulesTest {
     }
 
     private static void remove(Rules r, String name) throws RpcException {
-        r.remove(new Args(json("{\"name\":\"" + name + "\"}")));
+        r.remove(new Args(json("{\"name\":\"" + name + "\"}")), c -> true);
+    }
+
+    /** A condition on a file the rule does not read never holds: a forgotten {@code files} makes no rule that always fires. */
+    @Test
+    void aConditionOnAFileNobodyReadsNeverHolds(@TempDir Path tmp) throws Exception {
+        Rules r = on(tmp.resolve("config"), tmp.resolve("one"));
+        try {
+            add(r, "all", "true");
+            assertEquals("all", r.claims().target("player/ann", json("{\"stream\":\"player/ann\"}"), null));
+            r.add(RuleSpec.parse(new Args(json("{\"on\":\"player/{p}\",\"claim\":true,\"priority\":5,\"name\":\"war\",\"when\":{\"files.war.on\":true},"
+                    + "\"then\":[{\"deliver\":\"mind/war\"}]}"))));
+            assertEquals("all", r.claims().target("player/ann", json("{\"stream\":\"player/ann\"}"), null));
+        } finally {
+            r.stop();
+        }
     }
 
     @Test

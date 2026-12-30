@@ -95,7 +95,7 @@ public final class GmScriptGameTests {
             JsonObject p = new JsonObject();
             p.addProperty("name", name);
             try {
-                gm.rules().remove(new Args(p));
+                gm.rules().remove(new Args(p), c -> true);
             } catch (RpcException e) {
                 // Already removed (limit), or never added.
             }
@@ -672,7 +672,7 @@ public final class GmScriptGameTests {
             check(read(store).contains("gm-test-lost") && read(store).contains("gm-test-kept"), "after save: " + read(store));
             JsonObject r = new JsonObject();
             r.addProperty("name", "gm-test-lost");
-            rules.remove(new Args(r));
+            rules.remove(new Args(r), c -> true);
             check(!read(store).contains("gm-test-lost") && rules.describe().size() == 1, "removed: " + read(store));
 
             Files.writeString(broken, "{\"rules\": [");

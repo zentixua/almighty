@@ -375,11 +375,6 @@ public final class Rules {
         }
     }
 
-    /** Remove by id or name (server thread), as the owner. */
-    public JsonObject remove(Args a) throws RpcException {
-        return remove(a, c -> true);
-    }
-
     /** Remove by id or name; {@code may} says whether the caller may remove a rule of that creator (bound to its creator). */
     public JsonObject remove(Args a, java.util.function.Predicate<Declarative.Creator> may) throws RpcException {
         Rule rule;

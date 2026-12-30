@@ -789,8 +789,7 @@ final class Rule {
         RuleSpec old = spec;
         JsonObject params = spec.params().deepCopy();
         params.add("creator", creator.json());
-        spec = new RuleSpec(params, spec.trigger(), spec.name(), spec.every(), spec.limit(), spec.priority(), spec.budgetMs(),
-                spec.keep(), spec.claim(), spec.decl(), creator, spec.expires(), spec.file());
+        spec = spec.of(params, creator, spec.expires());
         ownerChecked = false;
         // What it reads is what the new one may.
         files.clear();
@@ -876,14 +875,8 @@ final class Rule {
 
     /** Another creator's claiming rule as anyone sees it (rule list): who claims whose lines, not what it does. */
     JsonObject brief() {
-        JsonObject out = new JsonObject();
-        if (spec.name() != null) out.addProperty("name", spec.name());
-        out.addProperty("on", spec.on());
-        out.addProperty("claim", true);
-        out.addProperty("priority", spec.priority());
-        out.addProperty("creator", spec.creator().describe());
-        if (spec.file() != null) out.addProperty("file", spec.file());
-        out.addProperty("state", off != null ? "off" : heldFor != null ? "held" : "on");
+        JsonObject all = describe(false), out = new JsonObject();
+        for (String k : List.of("name", "on", "claim", "priority", "creator", "file", "state")) if (all.has(k)) out.add(k, all.get(k));
         return out;
     }
 

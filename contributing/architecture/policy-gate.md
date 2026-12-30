@@ -333,7 +333,7 @@ participants between their lines (a build battle, for example).
   `observe.players` for where those lines say they stand (a claim fires only on its person's own lines) (`Api`,
   the claim branch; `Guard.linesGranted`) and lets that claim, not a copy rule, read their lines (`RuleActions.reads`). Such a claim
   (`Rule.byGrant`: its creator lacks one of those) holds only while the grant lives: `Rule.claimHeld`, read in
-  `Rules.claimers` at every line, so a leave, a removal or the grant's end lets the next claimer (their companion)
+  `LineClaims.claimers` at every line, so a leave, a removal or the grant's end lets the next claimer (their companion)
   take the very next line, without turning the rule off; a new join (a live `lines` grant where none lived before)
   undoes an earlier take-back of the claims that grant reaches, never another game's (`LineClaims.joined`, from `GmServer.granted`), a renewal never does.
   A zone does not bound `lines`, and the receipt (`GmServer.granted`) says them after the zone, "wherever you are". The claim joins the creator's scope, so stopping the game removes

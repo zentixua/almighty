@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.GameEvents;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Gate.Actor;
 import ua.zentix.almighty.policy.Node;
@@ -305,26 +306,22 @@ public final class RuleActions implements Guard {
     }
 
     /** The event's place: a block event's position, else its entity's; null for an event without one (or no loader event). */
-    private Object[] place(Object e) {
-        if (e == null) return null;
-        ua.zentix.almighty.platform.GameEvents.Place at = ua.zentix.almighty.platform.Platform.get().events().place(e);
-        return at == null ? null : new Object[]{at.level(), at.pos()};
+    private static GameEvents.Place place(Object e) {
+        return e == null ? null : ua.zentix.almighty.platform.Platform.get().events().place(e);
     }
 
     @Override
     public String cancel(Declarative.Creator c, Object e) {
         if (owner(c)) return null;
-        Object[] at = place(e);
+        GameEvents.Place at = place(e);
         if (at == null) return lacks(c, Node.RULES_EVERYWHERE) == null ? null
                 : "this event has no place in the world; a server-wide cancel needs " + Node.RULES_EVERYWHERE.key();
         if (!gm.gate().holds(c.agent(), c.player(), Node.BUILD, c.mind())) return c.describe() + " may not build";
-        net.minecraft.server.level.ServerLevel level = (net.minecraft.server.level.ServerLevel) at[0];
-        net.minecraft.core.BlockPos pos = (net.minecraft.core.BlockPos) at[1];
-        int[] p = {pos.getX(), pos.getY(), pos.getZ()};
+        int[] p = {at.pos().getX(), at.pos().getY(), at.pos().getZ()};
         String zone = gm.gate().zoneDenies(gm.gate().role(c.agent(), c.player(), c.mind()), c.agent(), c.mind(), Node.BUILD,
-                ua.zentix.almighty.world.Dims.id(level), p, p);
+                ua.zentix.almighty.world.Dims.id(at.level()), p, p);
         if (zone != null) return zone;
-        return gm.claimRefusal(gm.creator(c, gm.gate().role(c.agent(), c.player(), c.mind())), c.player(), level, p[0], p[2], p[0], p[2]);
+        return gm.claimRefusal(gm.creator(c, gm.gate().role(c.agent(), c.player(), c.mind())), c.player(), at.level(), p[0], p[2], p[0], p[2]);
     }
 
     /**
@@ -365,21 +362,18 @@ public final class RuleActions implements Guard {
 
     @Override
     public boolean command(Declarative.Creator c, Object e, JsonObject fields, String command, String rule) throws RpcException {
-        Object[] at = place(e);
-        if (at == null && e != null) {
-            // A player event's commands run where the player stands (checked there); only a cancel ignores it.
-            ua.zentix.almighty.platform.GameEvents.Place actor = ua.zentix.almighty.platform.Platform.get().events().actor(e);
-            if (actor != null) at = new Object[]{actor.level(), actor.pos()};
-        }
+        GameEvents.Place at = place(e);
+        // A player event's commands run where the player stands (checked there); only a cancel ignores it.
+        if (at == null && e != null) at = ua.zentix.almighty.platform.Platform.get().events().actor(e);
         if (at == null && fields != null && fields.has("x") && fields.has("y") && fields.has("z")) {
             // A stream event's place (a person's line says where they stood).
             net.minecraft.server.level.ServerLevel level = fields.has("dimension")
                     ? ua.zentix.almighty.world.Dims.level(gm.server(), fields.get("dimension").getAsString()) : gm.server().overworld();
-            at = new Object[]{level, net.minecraft.core.BlockPos.containing(fields.get("x").getAsDouble(),
-                    fields.get("y").getAsDouble(), fields.get("z").getAsDouble())};
+            at = new GameEvents.Place(level, net.minecraft.core.BlockPos.containing(fields.get("x").getAsDouble(),
+                    fields.get("y").getAsDouble(), fields.get("z").getAsDouble()));
         }
-        net.minecraft.server.level.ServerLevel level = at == null ? gm.server().overworld() : (net.minecraft.server.level.ServerLevel) at[0];
-        net.minecraft.world.phys.Vec3 pos = net.minecraft.world.phys.Vec3.atBottomCenterOf(at == null ? Mc.spawnPos(level) : (net.minecraft.core.BlockPos) at[1]);
+        net.minecraft.server.level.ServerLevel level = at == null ? gm.server().overworld() : at.level();
+        net.minecraft.world.phys.Vec3 pos = net.minecraft.world.phys.Vec3.atBottomCenterOf(at == null ? Mc.spawnPos(level) : at.pos());
         Role role = c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
         // A person's rule means the same whether they are here or away (#754, act/Absent): it runs as them, from where they
         // stand or left. Nobody's (the console's, a rule file, an agent unasked): as the GM, at the event's place. The
@@ -399,14 +393,13 @@ public final class RuleActions implements Guard {
             gm.effectDecisions().ruleZones(c, role, source, command);
             gm.effectDecisions().liveCaps(c.player(), c.agent(), d.effects(), source);
             gm.gate().charge(c.agent(), c.player(), d.takes(), d.explosions(), d.size());
-            final ua.zentix.almighty.act.CommandRunner.As decided = d.as();
-            return Journal.with(gm.ruleChange(c, rule), () -> ua.zentix.almighty.policy.Decisions.ranAny(
-                    ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), decided)));
+            as = d.as();
         }
+        ua.zentix.almighty.act.CommandRunner.As runs = as;
         // The rule's block writes are journaled like a call's, so `changes` lists them and
         // `undo {change}` reverts them. A change collects one rule's writes for up to a minute (a rule may
         // fire every tick; one change per fire would push agents' own changes out of the index).
         return Journal.with(gm.ruleChange(c, rule), () -> ua.zentix.almighty.policy.Decisions.ranAny(
-                ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), as)));
+                ua.zentix.almighty.act.CommandRunner.runAs(gm.server(), level, pos, java.util.List.of(command), runs)));
     }
 }

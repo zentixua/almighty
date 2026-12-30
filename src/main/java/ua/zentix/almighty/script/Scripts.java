@@ -204,7 +204,12 @@ public final class Scripts {
         try {
             Class<? extends Script> type = loader.parseClass(new GroovyCodeSource(code, file, "/groovy/almighty"));
             // What Groovy reads of the script and its closures before their first call, here and not on the server thread.
-            for (Class<?> c : loader.getLoadedClasses()) InvokerHelper.getMetaClass(c);
+            try {
+                for (Class<?> c : loader.getLoadedClasses()) InvokerHelper.getMetaClass(c);
+            } catch (RuntimeException | Error e) {
+                // The run that needs it says so (Mixin answers some lookups with a plain Error); the JVM's trouble goes on.
+                if (e instanceof VirtualMachineError) throw e;
+            }
             return new Compiled(type, loader, file, timeoutMs, guard);
         } catch (CompilationFailedException e) {
             closeQuietly(loader);

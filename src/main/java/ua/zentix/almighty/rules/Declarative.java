@@ -117,8 +117,13 @@ public final class Declarative {
     public record Decl(JsonObject when, List<Action> then, java.util.Map<String, String> files, JsonObject whenEvent, JsonObject whenFiles,
                        Set<String> kinds, Set<String> asked) {
         Decl(JsonObject when, List<Action> then, java.util.Map<String, String> files) {
-            this(when, then, files, part(when, false), part(when, true), then.stream().map(Action::kind).collect(java.util.stream.Collectors.toUnmodifiableSet()),
-                    part(when, false).keySet().stream().map(p -> p.split("\\.", 2)[0]).collect(java.util.stream.Collectors.toUnmodifiableSet()));
+            // Without files of its own a rule's files.<name> is a field of the event as any other, and mostly absent.
+            this(when, then, files, files.isEmpty() ? when : part(when, false), files.isEmpty() ? new JsonObject() : part(when, true));
+        }
+
+        private Decl(JsonObject when, List<Action> then, java.util.Map<String, String> files, JsonObject whenEvent, JsonObject whenFiles) {
+            this(when, then, files, whenEvent, whenFiles, then.stream().map(Action::kind).collect(java.util.stream.Collectors.toUnmodifiableSet()),
+                    whenEvent.keySet().stream().map(p -> p.split("\\.", 2)[0]).collect(java.util.stream.Collectors.toUnmodifiableSet()));
         }
 
         Decl with(List<Action> actions) {
@@ -181,17 +186,9 @@ public final class Declarative {
             for (Action a : then) {
                 boolean fills = switch (a.kind) {
                     case "deliver" -> true;
-                    case "command" -> observes(a.text, !files.isEmpty());
-                    case "file" -> observes(a.text, !files.isEmpty()) || observes(a.target, !files.isEmpty());
-                    case "say" -> {
-                        boolean any = false;
-                        for (JsonElement d : a.deliveries) {
-                            JsonObject o = d.getAsJsonObject();
-                            String text = o.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
-                            any |= observes(text, !files.isEmpty()) && !hasFields(o.get("to").getAsString());
-                        }
-                        yield any;
-                    }
+                    case "command", "file" -> observes(a.text, !files.isEmpty()) || observes(a.target, !files.isEmpty());
+                    case "say" -> a.deliveries.asList().stream().map(JsonElement::getAsJsonObject).anyMatch(d ->
+                            observes(ua.zentix.almighty.platform.JsonFields.string(d, "text"), !files.isEmpty()) && !hasFields(d.get("to").getAsString()));
                     default -> false;
                 };
                 if (fills) return true;
@@ -249,10 +246,12 @@ public final class Declarative {
 
     /** Whether {@code text} is filled from what a file holds. */
     static boolean quotesFile(String text) {
-        if (text == null) return false;
-        Matcher m = FIELD.matcher(text);
-        while (m.find()) if (m.group(1).equals(FILES) || ofFile(m.group(1))) return true;
-        return false;
+        return named(text).anyMatch(path -> path.equals(FILES) || ofFile(path));
+    }
+
+    /** The fields {@code template} fills in. */
+    private static java.util.stream.Stream<String> named(String template) {
+        return template == null ? java.util.stream.Stream.empty() : FIELD.matcher(template).results().map(m -> m.group(1));
     }
 
     /** What a rule sees of a file: a {@code .json} by its fields, any other as its text; nothing (null) when there is none. */
@@ -475,16 +474,18 @@ public final class Declarative {
      * (names, ids, numbers), else {@link Unsafe}; otherwise any value as plain text.
      */
     public static String fill(String template, JsonObject fields, boolean safe) throws Unsafe {
+        return fill(template, fields, safe, s -> s);
+    }
+
+    private static String fill(String template, JsonObject fields, boolean safe, java.util.function.UnaryOperator<String> written) throws Unsafe {
         Matcher m = FIELD.matcher(template);
         StringBuilder out = new StringBuilder();
         while (m.find()) {
-            JsonElement v = path(fields, m.group(1));
-            String s = text(v);
+            String s = text(path(fields, m.group(1)));
             if (safe && !SAFE.matcher(s).matches()) throw new Unsafe(m.group(1));
-            m.appendReplacement(out, Matcher.quoteReplacement(s));
+            m.appendReplacement(out, Matcher.quoteReplacement(written.apply(s)));
         }
-        m.appendTail(out);
-        return out.toString();
+        return m.appendTail(out).toString();
     }
 
     /**
@@ -528,15 +529,7 @@ public final class Declarative {
      * player's words can add no markup ({@code \<} before each {@code <}, {@code \\} for each backslash).
      */
     public static String fillText(String template, JsonObject fields) throws Unsafe {
-        Matcher m = FIELD.matcher(template);
-        StringBuilder out = new StringBuilder();
-        while (m.find()) {
-            JsonElement v = path(fields, m.group(1));
-            String s = text(v);
-            m.appendReplacement(out, Matcher.quoteReplacement(s.replace("\\", "\\\\").replace("<", "\\<")));
-        }
-        m.appendTail(out);
-        return out.toString();
+        return fill(template, fields, false, s -> s.replace("\\", "\\\\").replace("<", "\\<"));
     }
 
     /** A field's value as a command and a person read it: Java writes a decimal from ten million on as 1.2E7, which is no coordinate. Only what can be one is written out: a number's exponent may be anyone's. */
@@ -551,7 +544,7 @@ public final class Declarative {
 
     /** Whether {@code template} has a {@code {path}} field that a fire fills in (not JSON or SNBT braces). */
     public static boolean hasFields(String template) {
-        return template != null && FIELD.matcher(template).find();
+        return named(template).findAny().isPresent();
     }
 
     /** Field names that say who, not where or with what. */
@@ -562,15 +555,7 @@ public final class Declarative {
      * {@code files}: the rule reads files, and what they hold is no event's.
      */
     static boolean observes(String template, boolean files) {
-        if (template == null) return false;
-        Matcher m = FIELD.matcher(template);
-        while (m.find()) {
-            String path = m.group(1);
-            if (files && ofFile(path)) continue;
-            String last = path.substring(path.lastIndexOf('.') + 1);
-            if (!WHO.contains(last)) return true;
-        }
-        return false;
+        return named(template).anyMatch(path -> !(files && ofFile(path)) && !WHO.contains(path.substring(path.lastIndexOf('.') + 1)));
     }
 
     /** A field value that cannot go into a command or a player name. */

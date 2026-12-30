@@ -241,7 +241,7 @@ A rule's script runs on the server thread, inside its per-fire budget. Its varia
 |---|---|
 | `event` | The event: a loader event object, or a stream event's fields as a map (a whole number stays whole: `5`, not `5.0`) |
 | `rule` | The rule's id |
-| `files` | What the files in the rule's `files` hold, by name |
+| `files` | What the files in the rule's `files` hold, by name (numbers as in `event`) |
 | `state` | A map shared by all rules until the server stops (lasting state belongs in files) |
 | `server` | The `MinecraftServer` |
 | `gm.command('…')`, `gm.commandAs(entity, '…')` | Commands at the Overworld spawn, or as an entity |

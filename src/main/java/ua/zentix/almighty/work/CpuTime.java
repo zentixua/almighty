@@ -9,8 +9,8 @@ import java.lang.management.ThreadMXBean;
  * System#nanoTime} stays the measure of how long the tick was held, whoever held it.
  *
  * <p>Asking the system costs about 0.2 microseconds on Linux, more than a rule that is about something else, so a reading is
- * carried on by the wall clock for {@value #CARRIED} nanoseconds: a thread computes no faster than time passes, so it is never
- * short, and at most that much ahead. The resolution is that of the system: nanoseconds on Linux, microseconds on macOS, on
+ * carried on by the wall clock for {@value #CARRIED} nanoseconds: a thread computes no faster than time passes, so a reading is
+ * at most that much ahead, and a difference off by no more. The resolution is that of the system: nanoseconds on Linux, microseconds on macOS, on
  * Windows the clock interrupt (about 16 ms), so there a sum over many runs is right and one longer run's reading is not:
  * compare sums, and never charge more than the wall clock shows (a rule close to its budget may still be over it there by one
  * step).

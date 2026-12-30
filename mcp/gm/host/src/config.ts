@@ -41,6 +41,8 @@ export interface Config {
    * the full toolset without a box (host access as this user); the rest keep the bridge only. */
   isolation: 'box' | 'none';
   workspace: Workspace;
+  /** `[claude_code]`: Claude Code's own settings for every mind (claude-code.ts), over the defaults key by key. */
+  claude_code: Record<string, unknown>;
 }
 
 /** `[workspace]`: what a box may use (FINAL §3.5). */
@@ -85,6 +87,9 @@ export function defaults(): Config {
     stub_claude: 0,
     isolation: 'box',
     workspace: { mem_mb: 1024, disk_mb: 2048, domains: [], deny_read: [], read_only: [] },
+    // A stand-in acts with the mind's rights, so the default is no weak model. Claude Code passes over the mind's own
+    // model, so two families leave one for a mind on either.
+    claude_code: { fallbackModel: ['sonnet', 'opus'] },
   };
 }
 
@@ -106,9 +111,13 @@ function apply(cfg: Config, src: Record<string, unknown>, where: string) {
     if (!(k in base)) throw new ConfigError(`${where}: unknown setting "${k}"`);
     const key = k as keyof Config;
     const want = typeof base[key];
-    if (key === 'workspace') {
-      if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new ConfigError(`${where}: workspace must be a table`);
-      for (const [f, x] of Object.entries(v)) {
+    if (key === 'workspace' || key === 'claude_code') {
+      if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new ConfigError(`${where}: ${key} must be a table`);
+    }
+    if (key === 'claude_code') {
+      Object.assign(cfg.claude_code, v);
+    } else if (key === 'workspace') {
+      for (const [f, x] of Object.entries(v as object)) {
         const w = cfg.workspace as unknown as Record<string, unknown>;
         if (!(f in base.workspace)) throw new ConfigError(`${where}: unknown setting "workspace.${f}"`);
         if (Array.isArray(w[f])) {

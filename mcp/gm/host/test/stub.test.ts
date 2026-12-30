@@ -5,7 +5,6 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { Bridge } from '../src/bridge.js';
 import { defaults, loadConfig, type Config } from '../src/config.js';
@@ -14,7 +13,7 @@ import { Host } from '../src/host.js';
 import type { Delivery, MindInfo } from '../src/protocol.js';
 import { Store } from '../src/state.js';
 import { sayTurn, stubClaude, StubClaude, type McpPost } from '../src/stub.js';
-import { FakeBridge, waitFor } from './fakes.js';
+import { FakeBridge, waitFor, tempDir } from './fakes.js';
 
 const T = Date.UTC(2026, 11, 5, 10, 2, 15);
 const info = (name: string): MindInfo => ({ name, token: `tok-${name}`, brief: '', model: 'opus', effort: 'low' });
@@ -29,7 +28,7 @@ interface Posted { url: string; headers: Record<string, string>; body: any }
 async function setup(o: { delay?: number; post?: McpPost } = {}) {
   const bridge = await new FakeBridge().start();
   bridge.minds = [info('companion-alex')];
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-host-stub-'));
+  const dir = tempDir('gm-host-stub-');
   const cfg: Config = { ...defaults(), url: bridge.url, state_dir: dir, poll_wait_s: 1, time_zone: 'UTC', plugin_dir: '/opt/plugin' };
   const posted: Posted[] = [];
   const claude = stubClaude(1);
@@ -137,7 +136,7 @@ test('the envelope head reads back: kind, name, delivery, redelivered; a stop li
 
 test('stub_claude is off unless set: the host runs Claude Code by default', () => {
   assert.equal(defaults().stub_claude, 0);
-  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gm-host-cfg-')), 'host.json');
+  const f = path.join(tempDir('gm-host-cfg-'), 'host.json');
   fs.writeFileSync(f, '{"stub_claude": 1500}');
   assert.equal(loadConfig(f, {}).stub_claude, 1500);
   assert.ok(new StubClaude().turn === undefined);

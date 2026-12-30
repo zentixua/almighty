@@ -163,7 +163,8 @@ The bridge serves calls from three separate pools, so standing polls never hold 
 A full queue answers 503 `busy` at once, without running the call: retry shortly. While the server stops, queued
 calls answer 503 `stopping`. The bridge waits 60 seconds for a method's answer; a stalled server answers 504
 `timeout`. Long methods accept `wait` (seconds, default 30, at most 50; `events` default 0) and answer with the running
-job when it has not finished: follow it with `job {id, wait}`. `status {detail: ["bridge"]}` shows each pool's load
+job when it has not finished: follow it with `job {id, wait}`, or read its end as a `job` event on the
+stream `system` (a mind gets it as a note). `status {detail: ["bridge"]}` shows each pool's load
 and its 503, 504 and 429 counts since start.
 
 ### Jobs

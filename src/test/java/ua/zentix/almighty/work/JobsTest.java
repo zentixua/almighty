@@ -117,6 +117,146 @@ class JobsTest {
         assertTrue(other.state().finished());
     }
 
+    /**
+     * A job that ends unheard is news to the mind that started it ({@code Minds.unasked} reads the mark; contributing/
+     * architecture/minds.md): an end no call waited for is marked once, a heard or cancelled one never, one call's crowd
+     * of jobs once and its first failure before that, and what a rule's fire started only when it failed.
+     */
+    @Test
+    void anEndNobodyWaitedForIsNewsOnce(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        AtomicLong t = new AtomicLong();
+        var streams = new ua.zentix.almighty.stream.Streams(null, () -> new ua.zentix.almighty.stream.Streams.Retention(1000, Long.MAX_VALUE), t::get);
+        java.util.List<JsonObject> news = new java.util.ArrayList<>();
+        streams.listen(e -> {
+            if (e.has("unasked")) news.add(e);
+        });
+        Jobs jobs = new Jobs(streams, t::get);
+
+        Units alone = jobs.submit(new Units(t, 1), "gm", null);
+        jobs.tick(1_000_000_000L);
+        assertEquals(1, news.size(), "nobody waited: " + news);
+        assertEquals(alone.id(), news.getFirst().get("job").getAsLong());
+        assertEquals("done", news.getFirst().get("state").getAsString());
+
+        news.clear();
+        Units heard = jobs.submit(new Units(t, 1), "gm", null);
+        heard.awaited(heard.done());
+        jobs.tick(1_000_000_000L);
+        assertTrue(heard.state().finished() && news.isEmpty(), "the waiting call hears it: " + news);
+
+        Units late = jobs.submit(new Units(t, 1), "gm", null);
+        var gaveUp = new java.util.concurrent.CompletableFuture<Void>();
+        late.awaited(gaveUp);
+        gaveUp.complete(null);
+        jobs.tick(1_000_000_000L);
+        assertEquals(1, news.size(), "a call that gave up waiting heard nothing: " + news);
+
+        news.clear();
+        jobs.cancel(jobs.submit(new Units(t, 1), "gm", null).id());
+        assertTrue(news.isEmpty(), "whoever cancelled it knows: " + news);
+
+        ua.zentix.almighty.audit.Journal journal = new ua.zentix.almighty.audit.Journal(dir);
+        var call = journal.begin("gm", "undo", null);
+        ua.zentix.almighty.audit.Journal.with(call, () -> {
+            // Some end in the same tick, some later.
+            for (int i = 0; i < 30; i++) jobs.submit(new Units(t, 1 + i % 3 * 5L), "gm", null);
+            return null;
+        });
+        while (jobs.running() > 0) jobs.tick(20_000_000L);
+        assertEquals(1, news.size(), "thirty jobs of one call: " + news);
+
+        news.clear();
+        ua.zentix.almighty.audit.Journal.with(call, () -> {
+            for (int i = 0; i < 5; i++) jobs.submit(new Failing(t), "gm", null);
+            return null;
+        });
+        jobs.tick(1_000_000_000L);
+        assertEquals(java.util.List.of("failed", "failed"), news.stream().map(e -> e.get("state").getAsString()).toList(),
+                "five failures of one call: the first, and the call's end");
+        call.release();
+
+        news.clear();
+        var fire = journal.begin("gm", "rule wave", null);
+        fire.fires = true;
+        ua.zentix.almighty.audit.Journal.with(fire, () -> jobs.submit(new Units(t, 1), "gm", null));
+        jobs.tick(1_000_000_000L);
+        assertTrue(news.isEmpty(), "a rule's fire is nobody's call: " + news);
+        for (int i = 0; i < 5; i++) {
+            ua.zentix.almighty.audit.Journal.with(fire, () -> jobs.submit(new Failing(t), "gm", null));
+            jobs.tick(1_000_000_000L);
+        }
+        assertEquals(1, news.size(), "its first failure is told: " + news);
+        fire.release();
+    }
+
+    /**
+     * A script is the job its call answered with, what it builds beside itself is not: the script's own end is told
+     * whatever its builds do (one failed before, one still runs, one is cancelled after it), and a build that outlives
+     * it speaks last.
+     */
+    @Test
+    void aScriptsOwnEndIsAlwaysTold(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        for (boolean fails : new boolean[] {true, false}) {
+            for (boolean cancelled : new boolean[] {true, false}) {
+                AtomicLong t = new AtomicLong();
+                var streams = new ua.zentix.almighty.stream.Streams(null, () -> new ua.zentix.almighty.stream.Streams.Retention(1000, Long.MAX_VALUE), t::get);
+                java.util.List<String> news = new java.util.ArrayList<>();
+                streams.listen(e -> {
+                    if (e.has("unasked")) news.add(e.get("job").getAsLong() + " " + e.get("state").getAsString());
+                });
+                Jobs jobs = new Jobs(streams, t::get);
+                ua.zentix.almighty.audit.Journal journal = new ua.zentix.almighty.audit.Journal(dir.resolve(fails + "-" + cancelled));
+                var call = journal.begin("gm", "script", null);
+                boolean[] over = {false};
+                Units script = new Units(t, 1) {
+                    @Override
+                    protected void step(Budget budget) {
+                        if (!over[0]) return;
+                        if (fails) fail("thrown");
+                        else finish();
+                    }
+                };
+                ua.zentix.almighty.audit.Journal.with(call, () -> jobs.submit(script, "gm", null));
+                call.joinsCalls = true;
+                Units[] builds = new Units[2];
+                ua.zentix.almighty.audit.Journal.with(call, () -> {
+                    jobs.submit(new Units(t, 1), "gm", null);
+                    builds[0] = jobs.submit(new Failing(t), "gm", null);
+                    builds[1] = jobs.submit(new Units(t, 1_000), "gm", null);
+                    return null;
+                });
+                jobs.tick(20_000_000L);
+                assertEquals(java.util.List.of(builds[0].id() + " failed"), news, "while it runs, only the first failure");
+                over[0] = true;
+                jobs.tick(20_000_000L);
+                assertTrue(script.state().finished() && !builds[1].state().finished(), "the script ends beside its build");
+                assertEquals(script.id() + (fails ? " failed" : " done"), news.getLast(), "its own end: " + news);
+                assertEquals(2, news.size(), news.toString());
+                if (cancelled) jobs.cancel(builds[1].id());
+                while (jobs.running() > 0) jobs.tick(1_000_000_000L);
+                assertEquals(cancelled ? 2 : 3, news.size(), "what outlived it: " + news);
+                call.release();
+            }
+        }
+    }
+
+    /** A job that writes and fails at its first step. */
+    private static final class Failing extends Units {
+        Failing(AtomicLong clock) {
+            super(clock, 1);
+        }
+
+        @Override
+        public boolean effects() {
+            return true;
+        }
+
+        @Override
+        protected void step(Budget budget) {
+            fail("no");
+        }
+    }
+
     /** A build: its requester must keep {@code build} while it runs. */
     private static final class Build extends Units {
         Build(AtomicLong clock, long units) {
@@ -198,5 +338,111 @@ class JobsTest {
         Build other = jobs.submit(new Build(t, 1000), "gm", java.util.UUID.randomUUID());
         jobs.tick(2_000_000L);
         assertTrue(other.done > 0, "not held for a node it never needed");
+    }
+
+    /** A job that only looks (a script waiting for its end, a build for its chunks) until {@code come}. */
+    private static final class Looks extends Job {
+        boolean come;
+        int steps;
+        long waited;
+
+        Looks() {
+            super("test");
+        }
+
+        @Override
+        public boolean effects() {
+            return true;
+        }
+
+        @Override
+        protected boolean working() {
+            return false;
+        }
+
+        @Override
+        protected void step(Budget budget) {
+            steps++;
+            waited = ticks();
+            if (come) finish();
+        }
+
+        @Override
+        protected void release() {}
+
+        @Override
+        protected void details(JsonObject out) {}
+    }
+
+    private static Jobs jobs(AtomicLong t) {
+        return new Jobs(new ua.zentix.almighty.stream.Streams(null, () -> new ua.zentix.almighty.stream.Streams.Retention(1000, Long.MAX_VALUE), t::get), t::get);
+    }
+
+    /** A build uses every tick's whole budget; what waits beside it still sees its time come in the same tick. */
+    @Test
+    void aJobThatLooksStepsEveryTickBesideABuild() {
+        AtomicLong t = new AtomicLong();
+        Jobs jobs = jobs(t);
+        Units build = jobs.submit(new Units(t, 1000), "a", null);
+        Looks script = jobs.submit(new Looks(), "a", null), others = jobs.submit(new Looks(), "b", null);
+        for (int tick = 1; tick <= 5; tick++) {
+            jobs.tick(3_000_000L);
+            assertEquals(tick, script.steps);
+            assertEquals(tick, others.steps);
+        }
+        assertEquals(15, build.done, "a look takes nothing of the build's budget");
+        script.come = true;
+        jobs.tick(3_000_000L);
+        assertEquals(Job.State.DONE, script.state());
+        assertEquals(2, jobs.running());
+    }
+
+    /** Idle time with nothing to do costs nothing: no step, and the server is told that it may sleep. */
+    @Test
+    void nothingToDoIsNoWork() {
+        AtomicLong t = new AtomicLong();
+        Jobs jobs = jobs(t);
+        assertTrue(!jobs.work(2_000_000L), "no jobs");
+        Looks sleeping = jobs.submit(new Looks(), "a", null);
+        jobs.paused(j -> j.agent().equals("paused"));
+        Units frozen = jobs.submit(new Units(t, 10) {
+            @Override
+            public boolean effects() {
+                return true;
+            }
+        }, "paused", null);
+        jobs.tick(3_000_000L);
+        for (int i = 0; i < 100; i++) assertTrue(!jobs.work(2_000_000L), "a sleeping script and a paused build are no work");
+        assertEquals(1, sleeping.steps);
+        assertEquals(0, frozen.done);
+        assertTrue(jobs.goingOn(), "the script goes on");
+        jobs.cancel(sleeping.id());
+        assertTrue(!jobs.goingOn(), "a frozen build keeps no server awake");
+        Units build = jobs.submit(new Units(t, 4), "a", null);
+        assertTrue(jobs.work(2_000_000L));
+        assertEquals(2, build.done);
+        assertTrue(jobs.work(2_000_000L));
+        assertEquals(Job.State.DONE, build.state());
+        assertTrue(!jobs.work(2_000_000L), "done: no work again");
+    }
+
+    /** A wait is limited in ticks: turns between ticks do not count, nor do ticks the job was held. */
+    @Test
+    void aWaitCountsTicks() {
+        AtomicLong t = new AtomicLong();
+        Jobs jobs = jobs(t);
+        boolean[] paused = {false};
+        jobs.paused(j -> paused[0]);
+        Looks waiting = jobs.submit(new Looks(), "a", null);
+        jobs.submit(new Units(t, 100_000), "b", null);
+        jobs.tick(3_000_000L);
+        for (int i = 0; i < 1000; i++) jobs.work(2_000_000L);
+        jobs.tick(3_000_000L);
+        assertEquals(2, waiting.waited);
+        paused[0] = true;
+        jobs.tick(3_000_000L);
+        paused[0] = false;
+        jobs.tick(3_000_000L);
+        assertEquals(3, waiting.waited);
     }
 }

@@ -47,10 +47,10 @@ public abstract class View extends Job {
     @Override
     protected void release() {}
 
-    /** A snapshot is brief and its response has a waiting call: do not add it to the feed. */
+    /** The call that waited has it; only one that gave up waiting is told by the feed. */
     @Override
     public boolean announce() {
-        return false;
+        return unwatched();
     }
 
     @Override

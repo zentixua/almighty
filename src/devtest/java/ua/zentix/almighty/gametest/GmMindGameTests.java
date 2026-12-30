@@ -151,6 +151,63 @@ public final class GmMindGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * A job that ends with no call waiting for it gives the mind that started it exactly one note, handed to its host
+     * with the job named; one a call waited for gives none, a script's crowd of builds gives the script's end and at most
+     * the last build that outlived it, and a mind that was stopped or closed while its build ran gets none.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_job_end", timeoutTicks = 30_000, skyAccess = true)
+    public static void aJobThatEndsUnheardTellsItsMind(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String[] names = {"mt-unheard", "mt-heard", "mt-crowd", "mt-halted", "mt-gone"};
+        long from = gm.streams().last();
+        var at = h.absolutePos(new net.minecraft.core.BlockPos(20, 2, 20));
+        for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) h.getLevel().getChunk((at.getX() >> 4) + x, (at.getZ() >> 4) + z);
+        // Each its own place: another mind's running work holds its box.
+        java.util.function.IntFunction<String> op = i -> "{\"op\":\"set\",\"pos\":[" + (at.getX() + i) + "," + at.getY() + "," + at.getZ() + "],\"block\":\"stone\"}";
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        Runnable cleanup = () -> {
+            for (String n : names) close(gm, n);
+            gm.policies().set(before);
+        };
+        CompletableFuture<JsonElement> heard;
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\""));
+            for (String n : names) gm.minds().open(opening(n, List.of()));
+            GmGameTests.now(as(gm, GM.withMind(names[0]), "build", "{\"ops\":[%s],\"wait\":0}", op.apply(0)));
+            heard = as(gm, GM.withMind(names[1]), "build", "{\"ops\":[%s],\"wait\":50}", op.apply(1));
+            GmGameTests.now(as(gm, GM.withMind(names[2]), "script",
+                    "{\"code\":\"20.times { gm.call('build', [ops: [[op: 'set', pos: [%d, %d, %d], block: 'stone']], wait: 0]) }\",\"wait\":0}",
+                    at.getX() + 2, at.getY(), at.getZ()));
+            GmGameTests.now(as(gm, GM.withMind(names[3]), "build", "{\"ops\":[%s],\"wait\":0}", op.apply(3)));
+            gm.scopes().stop("mind:" + names[3], null, "test", false);
+            GmGameTests.now(as(gm, GM.withMind(names[4]), "build", "{\"ops\":[%s],\"wait\":0}", op.apply(4)));
+            close(gm, names[4]);
+        } catch (Exception | AssertionError e) {
+            cleanup.run();
+            throw e;
+        }
+        h.runAtTickTime(29_999, cleanup);
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(heard.isDone() && unaskedNotes(gm, names[0], from, "job") > 0
+                        && unaskedNotes(gm, names[2], from, "job") > 0, "notes so far: " + gm.streams().stream("mind", from)))
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    try {
+                        List<JsonObject> notes = items(gm, names[0], "note");
+                        check(notes.size() == 1 && notes.getFirst().get("text").getAsString().contains("job ")
+                                && notes.getFirst().get("text").getAsString().contains(" done"), "one note, to its host: " + notes);
+                        long[] told = java.util.Arrays.stream(names).mapToLong(n -> unaskedNotes(gm, n, from, "job")).toArray();
+                        check(gm.streams().stream("mind/" + names[2], from).stream().filter(e -> e.get("event") instanceof JsonObject ev
+                                && ev.get("kind").getAsString().equals("script") && ev.get("state").getAsString().equals("done")).count() == 1, "the script's own end is told");
+                        check(java.util.Arrays.equals(told, new long[] {1, 0, told[2], 0, 0}) && told[2] <= 2, "notes of " + List.of(names) + ": " + java.util.Arrays.toString(told));
+                    } finally {
+                        cleanup.run();
+                    }
+                })
+                .thenSucceed();
+    }
+
     /** C1: the token the host reads authenticates as the mind; the mind acts with its opener's rights minus drop, and only the host agent speaks the host protocol. */
     @GameTest(template = "floor", batch = "gm_mind_token")
     public static void aMindsTokenActsWithTheOpenersRightsMinusDrop(GameTestHelper h) throws Exception {

@@ -17,9 +17,11 @@ should do and does not do yet; the row is rewritten when the change lands.
 | `AskUserQuestion`, and every prompt surface (`canUseTool`, `onElicitation`, `onUserDialog`; `permissionPrompts: 'none'`) | every mind | Nobody sits at a prompt: people are reached with `say`, and what is allowed is the rights table's to say | `sdk.d.ts`, `permissionPrompts` |
 | Every built-in tool but `Agent`, `SendMessage`, `Skill`, `TaskStop` (and `WebSearch` with `web`) | a mind without `workspace` | An allow list on purpose: a new default tool that touches the machine must not reach a mind before someone has looked at it. The price is that a harmless new tool is missed too, so the weekly look sorts each one. `Workflow` stays out: it runs a script inside Claude Code's own process, which is what these minds must not do on the owner's machine, and it can spend a lot at once | `toolOptions`; seen |
 | `WebFetch`, `WebSearch` | a mind without `web` | The right is not given; `WebSearch` runs at the provider, so only the tool list can stop it | [Tools reference](https://code.claude.com/docs/en/tools-reference#websearch-tool-behavior) |
-| Settings files, `CLAUDE.md`, user skills, hooks and MCP servers (`settingSources: []`) | every mind | Unboxed they are the owner's own, written for their coding; in a box the only ones would be the mind's, and what must last belongs in the world. Managed settings still apply | [What `settingSources` controls](https://code.claude.com/docs/en/agent-sdk/claude-code-features#control-filesystem-settings-with-settingsources) |
+| Settings files, `CLAUDE.md`, user skills, hooks and MCP servers (`settingSources: []`) | every mind | Unboxed they are the owner's own, written for their coding; in a box the only ones would be the mind's, and what must last belongs in the world. Managed settings still apply, and `[claude_code]` in `host.toml` is the owner's way to a mind's settings | [What `settingSources` controls](https://code.claude.com/docs/en/agent-sdk/claude-code-features#control-filesystem-settings-with-settingsources) |
 | Auto memory (`CLAUDE_CODE_DISABLE_AUTO_MEMORY`) | every mind | It would keep, beside the mod's notes, a second memory that the owner does not see, that no undo reaches and that goes with the mind's folder. It also needs `Write`, and adds about 2 KB to the system prompt | [Claude Code features](https://code.claude.com/docs/en/agent-sdk/claude-code-features#what-settingsources-does-not-control); seen |
 | Telemetry, error reports, update checks, session naming **and feature flags** (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`) | a box | A box talks to the model, the bridge and what `web` allows. Feature flags go with it, so a box also lacks what they switch on: MCP tasks, skills and events from MCP servers, channels, the (deprecated) advisor, and three request betas. No tool is lost | [Features that need feature-flag fetching](https://code.claude.com/docs/en/env-vars#features-that-need-feature-flag-fetching); seen |
+| The task list (`TaskCreate`, `TaskGet`, `TaskUpdate`, `TaskList`, `TodoWrite`) | every mind on a newer model | Claude Code's own default: these models work through long tasks without a written list. The owner turns it on with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, boxed or not; a mind without the full toolset gets the tools by name then | [Todo tracking](https://code.claude.com/docs/en/agent-sdk/todo-tracking#model-availability); `engine.test.ts` |
+| Keys of `[claude_code]` that the host keeps: `env` and credential helpers, `permissions`, `sandbox`, hooks, messages from other sessions, upload to claude.ai, MCP lists, plugins, `agent`, auto memory, `effortLevel` | every mind | Each has its reason beside it in `claude-code.ts` (`HOST_KEYS`), told to an owner who sets one | `config.test.ts` |
 | The owner's `CLAUDE_CODE_EFFORT_LEVEL` | unboxed | It would override the effort of every mind and subagent; a box never gets it | [Environment variables](https://code.claude.com/docs/en/env-vars) |
 | Claude Code's default effort (`effort: "low"` instead) | every mind the mod names no effort for | A conversation is answered within seconds; long work goes to subagents, which have their own. The owner's setting | [host settings](../../docs/reference/gm-host.md) |
 | Recording the system prompt (`snapshot: false`) | every mind | Recorded, a new brief or base would be ignored until a compaction | `sdk.d.ts`, `systemPrompt` |
@@ -57,20 +59,55 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Know what became of each message | yes: `command_lifecycle`, sent and announced but not in the SDK's types; `engine.test.ts` fails if it goes |
 | Know whether a session works or rests | yes: `session_state_changed` |
 | Show the provider's limits and failures | yes: `api_retry` from the first retry, `rate_limit_event`, a refused account, a missing model |
-| Name a backup model for an overloaded or missing one (`fallbackModel`) | yes: Sonnet, never a weaker one; none for a mind on Sonnet |
+| Name a backup model for an overloaded or missing one (`fallbackModel`) | yes: the owner's `fallbackModel`, Sonnet, then Opus by default: Claude Code itself passes over the mind's own model in the chain, so a mind on either has one |
 | Change model, effort and MCP connection in a running session (`setModel`, `applyFlagSettings`, `reconnectMcpServer`, `setMcpServers`) | yes |
 | Keep, resume and name sessions | yes: a session bears its mind's name |
 | Go on after a crash | the unanswered line is handed over again; planned: Claude Code's own continuation |
 | Compact at a chosen size, between turns | yes for minds; the `worker` subagent by itself at 120,000 tokens (`autoCompactWindow`) |
-| Pass the owner's model settings on | yes, into a box too: the settings for models and requests, and the relay's key as the kind of credential the owner has (a subscription keeps its one-hour cache and its limits' reset times) |
+| Pass the owner's settings on | yes, into a box too: `[claude_code]` through `settings`, the variables for models, requests and limits (`ownerEnv`), and the relay's key as the kind of credential the owner has (a subscription keeps its one-hour cache and its limits' reset times) |
 | Show running subagents' progress | what each was started for, in `/gm who` |
 | Side questions, rewinding, forks, diffs, previews, attachments, voice, session lists | no: they serve a person at a screen |
+
+## What the owner chooses, and what stays fixed
+
+A choice is opened through Claude Code's own setting or variable where there is one, else in `host.toml`; the value here is
+the default. An owner need not set anything: models are Claude Code's defaults, which move on by themselves, and no model id
+stands in the host. A number becomes a setting only when an owner has asked for it: each one is something to read.
+
+| The owner's | Default | Through |
+|---|---|---|
+| Stand-in models | Sonnet, Opus | `[claude_code] fallbackModel` |
+| A mind's model where the server names none | Claude Code's | `[claude_code] model` (Claude Code's `ANTHROPIC_MODEL`, where set, wins over it) |
+| A mind's effort where the server names none | low | `effort` |
+| Model of the `worker` and other subagents | Opus for the `worker` | `CLAUDE_CODE_SUBAGENT_MODEL` with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
+| The `worker`'s effort and compaction size | medium, 120,000 tokens | its definition in a copy of the plugin (`plugin_dir`). Claude Code's settings reach only every mind and helper at once: `lockedEffortLevel` sets one effort for all, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` can only make the size smaller |
+| Size at which a mind compacts | 120,000 tokens | `compact_at_tokens`; Claude Code's own last resort: `[claude_code] autoCompactWindow` |
+| Turns, output, retries, subagents at once, web searches | Claude Code's | `CLAUDE_CODE_MAX_…` |
+| Time limits of shell commands | Claude Code's | `BASH_DEFAULT_TIMEOUT_MS`, `BASH_MAX_TIMEOUT_MS` |
+| Task list | off on newer models | `CLAUDE_CODE_ENABLE_TODO_TOOLS` |
+| How long a closed mind's transcripts stay | 30 days | `[claude_code] cleanupPeriodDays` |
+| Processes, spend, pause after a limit, a poll's wait, a box's memory and disk | [host settings](../../docs/reference/gm-host.md) | `host.toml` |
+
+| Fixed | Value | Why |
+|---|---|---|
+| A call to the bridge; a protocol call; a poll | 120 s; 70 s; its wait and 15 s | Protocol: the bridge's own waits end within 50 s |
+| How long Claude Code may take to stop | 5 s, then the process is ended | `/gm stop` has to work at once, whatever the engine does |
+| How long a rest lasts before it is told | 0.5 s | Measured: a finished task wakes the next turn a few ms later |
+| A bridge call left to end before a person's line goes in; a retry that counts as a limit | 1 s; 30 s | Internal: what people read stays the same |
+| Tries again: reports, protocol calls, a failed process | 2 s; four times; 1 s doubling to 5 min, told at the third | Internal: nothing is lost in between |
+| A limit's end told again; deliveries and subagents remembered; destinations between reports | when it moves by 1 min; 5,000 and 500; 64 | Internal bounds, far over what a server reaches |
+| How often a box's memory, disk and destinations are read | 5 s, 60 s, 60 s | The caps are the owner's; reading more often costs the server |
+| `/compact` asked again; a full folder's box stopped again | after a quarter of `compact_at_tokens`; after a tenth of `disk_mb` | They follow the owner's number |
+| The budget's window | an hour | It is the setting's meaning (`budget_usd_per_hour`) |
+| Token weights of a boxed mind's spend | the provider's price ratios and its fee for a web search | A fact, not a choice; the rates come from Claude Code's results (`modelPricing` changes them) |
+| A box's priority, its closed addresses, the relay's paths | the lowest; private and local ones; the model's and the bridge's | The server wins the CPU; the rest is the box's boundary |
 
 ## The weekly look
 
 1. `cd mcp/gm/host && npm ci && npm run parity` reads the newest published SDK and lists each option, method, message,
-   field, hook, tool and function without a verdict in `parity.toml`, and each verdict whose name is gone. It only
-   reports: no build or update waits for it. Then see what changed in the names already judged, and in what the types do
+   field, hook, tool and function without a verdict in `parity.toml`, each verdict whose name is gone, the tools a mind
+   goes without, with their reasons, and the settings that came since the version above: an owner's pass through to a mind
+   (`[claude_code]`), so one that opens something goes into `HOST_KEYS`. It only reports: no build or update waits for it. Then see what changed in the names already judged, and in what the types do
    not hold (environment variables, defaults), since the version above:
 
    ```sh

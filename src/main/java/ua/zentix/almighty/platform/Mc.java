@@ -542,6 +542,15 @@ public final class Mc {
         //?}
     }
 
+    /** The game's own clock, ns, which its tick schedule goes by: a client replaces {@link System#nanoTime} with another. */
+    public static long nanos() {
+        //? if >=26.1 {
+        /*return net.minecraft.util.Util.getNanos();
+        *///?} else {
+        return net.minecraft.Util.getNanos();
+        //?}
+    }
+
     /** Vanilla's threads for file work. */
     public static java.util.concurrent.Executor ioPool() {
         //? if >=26.1 {

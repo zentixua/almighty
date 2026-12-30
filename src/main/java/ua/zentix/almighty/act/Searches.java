@@ -301,6 +301,11 @@ public final class Searches {
         }
 
         @Override
+        protected boolean working() {
+            return false;
+        }
+
+        @Override
         protected void step(Budget budget) {}
 
         @Override
@@ -330,7 +335,7 @@ public final class Searches {
             r.addProperty("ok", !state().finished());
             r.addProperty("job", id());
             JsonArray said = new JsonArray();
-            said.add(state().finished() ? "The search was cancelled." : "Still searching off the tick: job {id: " + id() + ", wait} has the answer.");
+            said.add(state().finished() ? "The search was cancelled." : "Still searching off the tick: job {id: " + id() + "} has the answer once it is done.");
             r.add(state().finished() ? "errors" : "output", said);
             return r;
         }

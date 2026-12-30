@@ -5,7 +5,6 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import { Bridge } from '../src/bridge.js';
 import { serveControl } from '../src/control.js';
@@ -16,7 +15,7 @@ import type { BoxStart, Egress } from '../src/box.js';
 import type { Delivery, MindInfo, Stop } from '../src/protocol.js';
 import { Relay } from '../src/relay.js';
 import { Store } from '../src/state.js';
-import { FakeBridge, FakeClaude, lostSessions, waitFor } from './fakes.js';
+import { FakeBridge, FakeClaude, lostSessions, waitFor, tempDir } from './fakes.js';
 
 const T = Date.UTC(2026, 11, 5, 10, 2, 15);
 const info = (name: string, extra: Partial<MindInfo> = {}): MindInfo =>
@@ -41,7 +40,7 @@ async function setup(o: { cfg?: Partial<Config>; minds?: MindInfo[]; dir?: strin
   const bridge = o.bridge ?? await new FakeBridge().start();
   if (o.minds) bridge.minds = o.minds;
   else if (!o.bridge) bridge.minds = [info('alex')];
-  const dir = o.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'gm-host-'));
+  const dir = o.dir ?? tempDir('gm-host-');
   const cfg: Config = { ...defaults(), url: bridge.url, state_dir: dir, poll_wait_s: 1, time_zone: 'UTC', plugin_dir: '/opt/plugin', ...o.cfg };
   const claude = o.claude ?? new FakeClaude();
   const store = new Store(dir);
@@ -155,7 +154,7 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
   assert.equal(o.env!.CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
   assert.equal(o.env!.CLAUDE_CODE_DISABLE_CRON, '1');
   assert.equal(o.title, 'judge');
-  assert.equal(o.fallbackModel, undefined, 'sonnet has no stand-in');
+  assert.deepEqual(o.settings, { fallbackModel: ['sonnet', 'opus'], crossSessionInbound: 'refuse' });
   assert.equal(o.env!.ALMIGHTY_TOKEN, undefined, 'the host\'s own token never reaches a mind');
   assert.equal(o.env!.CLAUDE_CODE_EFFORT_LEVEL, undefined, 'the shell cannot override the mind\'s effort');
   assert.ok(claude.last('judge').seen[0].text.startsWith('[mind companion-alex · 10:02:15 · delivery d1]'));
@@ -167,7 +166,6 @@ test('a mind with no model gets no model option: Claude Code\'s default applies'
   bridge.push(line('alex', 'd1', 'hi'));
   await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
   assert.ok(!('model' in claude.last('alex').options), 'no model key at all');
-  assert.equal(claude.last('alex').options.fallbackModel, 'sonnet');
   await stopAll();
 });
 
@@ -1069,7 +1067,7 @@ test('the control socket asks a live mind for /compact, after what it holds; onl
 });
 
 test('the control socket replaces only an old socket and refuses a path Linux would cut', UNIX, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alm-ctl-'));
+  const dir = tempDir('alm-ctl-');
   const host = { compact: () => true };
   const file = path.join(dir, 'state.json');
   fs.writeFileSync(file, '{}');
@@ -1237,7 +1235,7 @@ test('new powers restart the mind once idle in its new shape; egress is reported
 });
 
 test('a closed mind\'s transcripts go after 30 days', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gmhost-'));
+  const dir = tempDir('gmhost-');
   const at = (name: string, days: number) => {
     const d = path.join(dir, 'transcripts', name);
     fs.mkdirSync(d, { recursive: true });
@@ -1252,6 +1250,9 @@ test('a closed mind\'s transcripts go after 30 days', async () => {
   await waitFor(() => !fs.existsSync(old) && !fs.existsSync(shut), 'the old ones removed, whatever permissions a box left');
   assert.ok(fs.existsSync(young));
   await stopAll();
+  const again = await setup({ dir, cfg: { claude_code: { cleanupPeriodDays: 7 } } });
+  await waitFor(() => !fs.existsSync(young), 'after the owner\'s own time (Claude Code\'s `cleanupPeriodDays`)');
+  await again.stopAll();
 });
 
 test('a line says which of the mind\'s powers its speaker lacks, and who can allow them', async () => {

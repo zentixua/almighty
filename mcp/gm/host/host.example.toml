@@ -1,74 +1,28 @@
-# Almighty GM host settings (README.md, "Settings"). Every key is optional; these are the defaults unless noted.
-# Environment variables override a few of them: ALMIGHTY_URL, ALMIGHTY_TOKEN_FILE (or the token itself in
-# ALMIGHTY_TOKEN), ALMIGHTY_HOST_STATE_DIR, ALMIGHTY_HOST_MAX_LIVE, ALMIGHTY_HOST_BUDGET_USD_PER_HOUR,
-# ALMIGHTY_HOST_PLUGIN_DIR, ALMIGHTY_HOST_CONTROL_SOCKET.
+# Almighty GM host settings. Only `token_file` has to be set. Every other key, with its default and its environment
+# variable: https://github.com/zentixua/almighty/blob/main/docs/reference/gm-host.md
 
-# The bridge (the mod's address; /rpc and /mcp are added).
-url = "http://127.0.0.1:25650"
-
-# The host agent's token (the mod's [minds] host_agent, `gm` by default): config/almighty/token on the server.
-# No default.
+# The host agent's token: config/almighty/token on the server.
 token_file = "/srv/minecraft/config/almighty/token"
 
-# Cursor, task sets, the spend window, each mind's working directory. Keep it on a local disk.
+# The bridge.
+url = "http://127.0.0.1:25650"
+
+# The state file, the log and each mind's folder, on a local disk.
 state_dir = "/var/lib/almighty-gm-host"
 
-# Live Claude Code processes at once (about 200-250 MB each; 0 = no cap). Past it the least recently used idle mind
-# is parked and resumes by its session id on its next line; with none idle, a new one waits and the person sees their
-# place in line.
-max_live = 8
-
-# US dollars per sliding hour over every mind (0 = none). Reached: no new turn starts, background tasks are stopped,
-# and people see that the game master has used its budget. A restart does not reset it.
+# US dollars all minds together may spend in an hour; 0 = no cap.
 budget_usd_per_hour = 0
 
-# Effort for minds whose effort the mod leaves empty (measured: low keeps a conversation answering within seconds;
-# heavy work goes to background subagents). There is no model setting: a mind the mod names no model for runs on
-# Claude Code's default model. To pin models, set Claude Code's own ANTHROPIC_MODEL or ANTHROPIC_DEFAULT_OPUS_MODEL,
-# ANTHROPIC_DEFAULT_SONNET_MODEL, ANTHROPIC_DEFAULT_HAIKU_MODEL in the host's environment (README.md, "Models").
+# How hard minds think where the server names no effort: low, medium, high, xhigh or max. Low answers within seconds.
 effort = "low"
 
-# Time zone of the clock in each message's envelope (IANA name); empty = this machine's.
-time_zone = ""
-
-# The Almighty plugin (skills and the `worker` subagent). Default: the one that came with the host.
-# plugin_dir = "/path/to/plugin/almighty"
-
-# Seconds one host.poll waits for news, and the pause after the provider's rate limit when it names no reset time.
-poll_wait_s = 25
-model_limit_pause_s = 30
-
-# The name the bridge counts this host by (X-Almighty-Worker).
-worker = "host"
-
-# A local control socket ({"compact": "<mind>"} per line; README, "Control socket"); empty = none.
-control_socket = ""
-# Compact a mind after the turn that took its context past this many tokens (0: only Claude Code's own). A person's line
-# interrupts it.
-compact_at_tokens = 120000
-
-# Test runs only (the release load gate): > 0 runs every mind on the stub, no model, answering after this many ms.
-stub_claude = 0
-
-# Boxes (README.md, "The box"). "box" (default): each mind's whole Claude Code runs in a box of its own (bubblewrap
-# through Anthropic's sandbox runtime): only its workspace, the network the rights allow, capped memory and disk, no
-# host secret. Where no box can be built (`almighty-gm-host --check` says why), minds keep the bridge only.
-# "none": your own machine, your choice: minds holding `engine` get the full toolset WITHOUT a box (host access as
-# this user); the rest keep the bridge only.
+# "box": each mind runs in a box of its own (Linux; `almighty-gm-host --check` says what is missing). "none": your own
+# machine, your choice: minds holding `engine` get the shell and files as this user, without a box.
 isolation = "box"
 
-# What one box may use. Who gets a box (`workspace`) and the web (`web`) are rows in the mod's rights table.
-[workspace]
-# Resident memory of everything in one box, MiB (0 = no cap): over it the largest work process is ended.
-mem_mb = 1024
-# A mind's folder on disk, MiB (0 = no cap): over it the box is stopped and the mind told to free space.
-disk_mb = 2048
-# With `web`: the hosts a box may reach ("minecraft.wiki", "*.modrinth.com"); empty = any public host. Private,
-# loopback, link-local and this machine's own addresses are never reachable.
-domains = []
-# A box reads only the program roots of / (usr, bin, sbin, lib*, etc, nix, gnu) and its own folders, a
-# temp folder of its own among them.
-# More paths no box may read inside those (other secrets).
-deny_read = []
-# Folders a box may read outside what it is given (tools in /opt or /nix, a folder under this user's home); read-only.
-read_only = []
+# Claude Code's own settings for every mind, under its own key names. Nothing has to be set: minds run on Claude Code's
+# default model, which moves on to new ones by itself, and Sonnet answers while that one is overloaded
+# (Opus where it is Sonnet, as with a token from `claude setup-token`).
+[claude_code]
+# model = "opus"
+# fallbackModel = ["sonnet", "opus"]

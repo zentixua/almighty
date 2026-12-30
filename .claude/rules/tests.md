@@ -22,7 +22,7 @@ report and adding a test class: the `gametest` skill.
   `restoreProfile`.
 - Turn the job clock on with `Ticks.testClock(true)` for per-tick slices without wall-clock timing, and off after.
 - A limit in real time (a budget, a pause, a rate) is tested on a clock the test moves, passed in (`PackKinds.classify`), never by how fast the
-  machine is. A script test that is not about the cap of `gm.sync` (50 ms of real time) passes `sync_ms`: a server's first block also loads classes.
+  machine is. A script test that is not about the cap of `gm.sync` (50 ms of computing) passes `sync_ms`: a server's first block also loads classes.
 - A GameTest tick is not 50 ms: never assume async work finishes within N ticks. A `thenWaitUntil` or
   `succeedWhen` on real-time work checks with `GmGameTests.inRealTime`, its timeout in ticks being at least that many
   milliseconds. Where a test measures something on the move against real-time work, every tick waits for that work

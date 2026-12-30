@@ -190,14 +190,15 @@ public final class Host {
             if (m.inbox.isEmpty() || held(m)) continue;
             boolean pending = m.inbox.values().stream().anyMatch(d -> d.item == 0);
             if (!pending) continue;
-            if (m.batch && now - m.lastBatch < m.batchS * 1000L) continue;
-            if (!m.batch && gathering(m, now)) continue;
-            if (m.batch) m.lastBatch = now;
+            if (m.batch() && now - m.lastBatch < m.batchS * 1000L) continue;
+            if (!m.batch() && gathering(m, now)) continue;
+            if (m.batch()) m.lastBatch = now;
             for (Mind.Delivery d : m.inbox.values()) {
                 if (d.item > 0) continue;
                 d.item = ++seq;
                 minds.handed(m, d);
                 sent.put(d.item, item(m, d));
+                d.handed = true;
                 if (d.person != null) taken.add(d.person);
             }
             minds.saveSoon();
@@ -241,7 +242,7 @@ public final class Host {
             // As they spoke, so also on a redelivery: it says what "here" and "this" in the text were.
             for (String k : Minds.PLACE) if (e.has(k)) o.add(k, e.get(k));
             // What touched the person when the line came; after a restart it may be stale, so a redelivery leaves it out.
-            if (e.has("touching") && !d.redelivered) o.add("touching", e.get("touching"));
+            if (e.has("touching") && !d.handed) o.add("touching", e.get("touching"));
             // Which of the mind's lent powers the speaker lacks (#618): kept on a redelivery, a warning is never dropped.
             if (e.has("lacks")) o.add("lacks", e.get("lacks"));
             if (e.has("allow")) o.add("allow", e.get("allow"));
@@ -258,7 +259,7 @@ public final class Host {
             o.addProperty("time", d.time);
             o.addProperty("text", "(this line is no longer in the streams: it was older than their retention)");
         }
-        if (d.redelivered) o.addProperty("redelivered", true);
+        if (d.handed) o.addProperty("redelivered", true);
         if (!d.effects.isEmpty()) {
             JsonArray fx = new JsonArray();
             for (String s : d.effects) {
@@ -372,10 +373,7 @@ public final class Host {
             sent.clear();
             for (Mind m : minds.live.values()) {
                 out.add(minds.info(m));
-                for (Mind.Delivery d : m.inbox.values()) {
-                    if (d.item > 0) d.redelivered = true;
-                    d.item = 0;
-                }
+                for (Mind.Delivery d : m.inbox.values()) d.item = 0;
                 for (Mind.Stop s : m.stops.values()) s.item = 0;
                 m.lastBatch = 0;
             }

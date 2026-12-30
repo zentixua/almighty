@@ -310,8 +310,8 @@ public final class Minds {
      */
     void handed(Mind m, Mind.Delivery d) {
         boolean open = m.inbox.values().stream().anyMatch(x -> x != d && x.item > 0);
-        if (m.idle && !open) m.work.clear();
-        m.idle = false;
+        if (!m.busy && !open) m.work.clear();
+        m.busy = true;
         Gate.Request q = new Gate.Request(d.line() ? Gate.Request.Kind.LINE : d.rule ? Gate.Request.Kind.RULE : Gate.Request.Kind.NOTE, d.by);
         // No bound but the people themselves: dropping one could drop a limit while their work still runs. The newest last.
         if (!d.by.isEmpty()) {
@@ -326,7 +326,7 @@ public final class Minds {
 
     /** The host's word on whether a mind is busy (a turn runs or a background task lives): idle work ends at the next delivery. */
     void busy(Mind m, boolean busy) {
-        m.idle = !busy;
+        m.busy = busy;
     }
 
     public boolean isLive(String mind) {
@@ -368,7 +368,7 @@ public final class Minds {
             m.effort = o.effort();
             m.budgetUsd = o.budgetUsd();
             m.expires = o.ttlMs() > 0 ? now + o.ttlMs() : 0;
-            m.batch = o.batch();
+            m.delivery = delivery(o.batch());
             m.batchS = o.batchS();
             m.scope = o.scope();
             mint(m);
@@ -385,6 +385,10 @@ public final class Minds {
             out.addProperty("opened", true);
             return out;
         }
+    }
+
+    private static String delivery(boolean batch) {
+        return batch ? "batch" : "live";
     }
 
     /** A change of a live mind ({@code set}); each null field is left as it is. */
@@ -430,8 +434,8 @@ public final class Minds {
             if (c.budgetUsd() != null) m.budgetUsd = c.budgetUsd();
             if (c.ttlMs() != null) m.expires = c.ttlMs() > 0 ? clock.getAsLong() + c.ttlMs() : 0;
             if (c.batch() != null) {
-                m.batch = c.batch();
-                item.addProperty("delivery", m.batch ? "batch" : "live");
+                m.delivery = delivery(c.batch());
+                item.addProperty("delivery", m.delivery);
             }
             if (c.batchS() != null) {
                 m.batchS = c.batchS();
@@ -459,7 +463,7 @@ public final class Minds {
         synchronized (lock) {
             Mind m = live.remove(name);
             if (m == null) return false;
-            m.state = Mind.State.CLOSED;
+            m.closed = true;
             if (m.tokenHash != null) byToken.remove(m.tokenHash);
             m.token = null;
             for (Mind.Delivery d : m.inbox.values()) if (d.line()) unheard.add(d.person);
@@ -942,7 +946,7 @@ public final class Minds {
 
     /** Under the lock. */
     private JsonObject describe(Mind m) {
-        boolean open = m.state == Mind.State.LIVE;
+        boolean open = !m.closed;
         String hold = open ? host.hold(m) : null;
         JsonObject o = new JsonObject();
         o.addProperty("name", m.name);
@@ -951,8 +955,8 @@ public final class Minds {
         o.addProperty("owner", m.owner().toString());
         o.addProperty("model", m.model != null ? m.model : "default");
         if (m.effort != null) o.addProperty("effort", m.effort);
-        o.addProperty("delivery", m.batch ? "batch" : "live");
-        if (m.batch) o.addProperty("batch_s", m.batchS);
+        o.addProperty("delivery", m.delivery);
+        if (m.batch()) o.addProperty("batch_s", m.batchS);
         JsonArray d = new JsonArray();
         m.drop.forEach(d::add);
         if (!d.isEmpty()) o.add("drop", d);
@@ -1015,7 +1019,6 @@ public final class Minds {
                 for (var e : all) {
                     try {
                         Mind m = Mind.from(e.getAsJsonObject());
-                        if (m.state != Mind.State.LIVE) continue;
                         mint(m);
                         live.put(m.name, m);
                         host.token(m);

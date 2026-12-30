@@ -4,17 +4,16 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.google.gson.reflect.TypeToken;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import ua.zentix.almighty.feed.Inbox;
-import ua.zentix.almighty.platform.JsonFields;
+import ua.zentix.almighty.platform.JsonFile;
 import ua.zentix.almighty.policy.Gate.Actor;
 import ua.zentix.almighty.script.Json;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -108,37 +107,14 @@ public final class Words {
         return text.getContents() instanceof TranslatableContents t && t.getArgs().length == 0 && text.getSiblings().isEmpty();
     }
 
-    /** Actors as they are kept: on an event, on a mind's delivery. */
-    public static JsonArray json(List<Actor> list) {
-        JsonArray a = new JsonArray();
-        for (Actor x : list) {
-            JsonObject o = new JsonObject();
-            if (x.person() != null) {
-                o.addProperty("person", x.person().toString());
-                o.addProperty("name", x.name());
-            }
-            if (x.via() != null) o.addProperty("via", x.via());
-            if (!x.drop().isEmpty()) {
-                JsonArray d = new JsonArray();
-                x.drop().stream().sorted().forEach(d::add);
-                o.add("drop", d);
-            }
-            a.add(o);
-        }
-        return a;
+    private static final TypeToken<List<Actor>> ACTORS = new TypeToken<>() {};
+
+    /** Actors as they are kept on an event. */
+    private static JsonArray json(List<Actor> list) {
+        return JsonFile.GSON.toJsonTree(list, ACTORS.getType()).getAsJsonArray();
     }
 
-    public static List<Actor> actors(JsonElement e) {
-        if (!(e instanceof JsonArray a)) return List.of();
-        List<Actor> out = new ArrayList<>();
-        for (JsonElement x : a) {
-            JsonObject o = x.getAsJsonObject();
-            Set<String> drop = new HashSet<>();
-            if (o.get("drop") instanceof JsonArray d) d.forEach(v -> drop.add(v.getAsString()));
-            boolean person = o.has("person");
-            out.add(new Actor(person ? UUID.fromString(o.get("person").getAsString()) : null,
-                    person ? JsonFields.string(o, "name") : null, JsonFields.string(o, "via"), drop));
-        }
-        return out;
+    private static List<Actor> actors(JsonElement e) {
+        return e instanceof JsonArray a ? JsonFile.GSON.fromJson(a, ACTORS) : List.of();
     }
 }

@@ -87,8 +87,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   `{"deliver": "mind/<m>", "note"?: "..."}` (a note with the event's fields wakes that mind; the companion of whoever
   the rule acts for, or in the owner's rule of the player the event is about (a stream event with `player` and `uuid`,
   as `game/join`), opens for it as for their own line, once the game master's host is connected; any other mind must be open),
-  `{"file": {"path": "world/...", "set" | "append": "text"}}` (never the owner's tables, the manual or people's
-  grants). `{path}` fills text with any value, but addresses and commands only with plain names, ids and numbers.
+  `{"file": {"path": "world/...", "set" | "append": "text"}}` (never the owner's tables, the manual, people's
+  grants or `media/`: change a client program's `data`, path `client/<name>`). `{path}` fills text with any value, but addresses and commands only with plain names, ids and numbers.
   A command that names a player the server does not know yet (`whitelist add`) waits for the lookup, and what comes with
   it too; only a loader event's cancel and scripts run at once, within the event.
 - `claim: true` with `priority` (on `player/...`): the rule is the one taker of a person's line - it goes only where

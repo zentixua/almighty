@@ -369,8 +369,14 @@ public final class Rules {
         }
     }
 
+    /** Whether a caller may remove a rule of that creator; it may refuse in its own words. */
+    @FunctionalInterface
+    public interface May {
+        boolean test(Declarative.Creator c) throws RpcException;
+    }
+
     /** Remove by id or name; {@code may} says whether the caller may remove a rule of that creator (bound to its creator). */
-    public JsonObject remove(Args a, java.util.function.Predicate<Declarative.Creator> may) throws RpcException {
+    public JsonObject remove(Args a, May may) throws RpcException {
         Rule rule;
         String name = a.has("id") ? null : a.string("name", null);
         if (a.has("id")) rule = rules.get(a.longValue("id", 0, 1, Long.MAX_VALUE));

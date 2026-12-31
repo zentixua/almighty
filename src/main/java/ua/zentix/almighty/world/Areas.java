@@ -249,7 +249,7 @@ public final class Areas {
         }
         if (area > maxChunks || held() + fresh > maxChunks) {
             throw RpcException.conflict("The game master holds " + held() + " chunks and asks for " + (area > maxChunks ? area : fresh)
-                    + " more (with the ring of neighbours); the limit is " + maxChunks + ": release areas (area.release) or take a smaller one");
+                    + " more (with the ring of neighbours); the limit is " + maxChunks + ": release areas nobody needs any more (area.release; area {action: \"list\"} says whose each is) or take a smaller one");
         }
         LongLinkedOpenHashSet queue = releasing.computeIfAbsent(level, l -> new LongLinkedOpenHashSet());
         LongOpenHashSet no = refused.computeIfAbsent(level, l -> new LongOpenHashSet());

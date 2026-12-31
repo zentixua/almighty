@@ -50,6 +50,33 @@ class FetchTest {
         assertTrue(Fetch.privateAddress(InetAddress.getLoopbackAddress()));
     }
 
+    /** "Each address on the way is held to the same rules": a redirect into the owner's network is refused before it is asked. */
+    @Test
+    void aRedirectIsCheckedAsTheFirstAddress() throws Exception {
+        Fetch.resolver = host -> new InetAddress[] {InetAddress.getByAddress(host, host.startsWith("inner")
+                ? new byte[] {10, 0, 0, 7} : new byte[] {93, (byte) 184, (byte) 215, 14})};
+        List<String> asked = new java.util.ArrayList<>();
+        java.util.Map<String, String> to = java.util.Map.of("/a", "/b", "/b", "https://cdn.example/c", "/in", "https://inner.example/x",
+                "/plain", "http://pics.example/c", "/port", "https://cdn.example:8443/", "/round", "/round");
+        Fetch.Hop web = uri -> {
+            asked.add(uri.toString());
+            return new Fetch.Answer(new Fetch.Page(200, "image/png", new byte[] {1}), to.get(uri.getPath()));
+        };
+        assertEquals(1, Fetch.follow("https://pics.example/a", 4, web).body().length);
+        assertEquals(List.of("https://pics.example/a", "https://pics.example/b", "https://cdn.example/c"), asked);
+        asked.clear();
+        assertTrue(assertThrows(Fetch.Refused.class, () -> Fetch.follow("https://pics.example/in", 4, web)).getMessage().contains("private"));
+        assertEquals(List.of("https://pics.example/in"), asked, "the private address is never asked");
+        assertThrows(Fetch.Refused.class, () -> Fetch.follow("https://pics.example/plain", 4, web));
+        assertThrows(Fetch.Refused.class, () -> Fetch.follow("https://pics.example/port", 4, web));
+        asked.clear();
+        assertTrue(assertThrows(Fetch.Refused.class, () -> Fetch.follow("https://pics.example/round", 4, web)).getMessage().contains("more than 4"));
+        assertEquals(5, asked.size());
+        asked.clear();
+        Fetch.follow("https://pics.example/a", 0, web);
+        assertEquals(1, asked.size(), "sign-in follows none");
+    }
+
     private static Fetch.Limited fed(int max, int... sizes) {
         Fetch.Limited l = new Fetch.Limited(max);
         l.onSubscribe(new Flow.Subscription() {

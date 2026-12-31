@@ -115,15 +115,8 @@ names = [
 verdict = "on"
 why = "Used by `mind.ts`"
 names = [
-  "interrupt", "stopTask", "close", "setModel", "applyFlagSettings", "setMcpServers",
+  "interrupt", "stopTask", "backgroundTasks", "close", "setModel", "applyFlagSettings", "setMcpServers",
   "reconnectMcpServer",
-]
-
-[[query]]
-verdict = "off"
-why = "It moves commands and subagents, not bridge calls or what the model writes: a copy of the conversation answers a line whatever the turn does"
-names = [
-  "backgroundTasks",
 ]
 
 [[query]]

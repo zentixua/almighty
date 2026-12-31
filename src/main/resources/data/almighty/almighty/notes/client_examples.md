@@ -52,11 +52,11 @@ function Panel() {
 render(html`<${Panel} />`, document.body)
 let shown = true
 page.hud()
-on('key:H', () => (shown = !shown) ? page.hud() : page.hide())
+on('key:F7', () => (shown = !shown) ? page.hud() : page.hide())
 ```
 
 ## 4. A shop with a server rule
-`players: "all"`, `data`: `{goods: [{id: "sword", item: "minecraft:iron_sword", name: "Sword", price: 5}]}`. `B` opens it.
+`players: "all"`, `data`: `{goods: [{id: "sword", item: "minecraft:iron_sword", name: "Sword", price: 5}]}`. `F8` opens it.
 ```js
 page.style(`.w { position: absolute; left: 50%; top: 50%; width: 220px; margin: -70px 0 0 -110px; padding: 10px; background: #1b2140; border: 2px solid #ffcc40; color: #fff }
   .r { display: flex; align-items: center; gap: 8px; margin-top: 8px } .r span { flex: 1 } button { padding: 3px 8px; background: #3c7a3c; color: #fff } button:hover { background: #55a555 }`)
@@ -65,7 +65,7 @@ function Shop() {
     <button onClick=${() => emit({ buy: g.id })}>${g.price} gold</button></div>`)}</div>`
 }
 render(html`<${Shop} />`, document.body)
-on('key:B', () => page.window())
+on('key:F8', () => page.window())
 ```
 The price that counts is the rule's, one rule for each thing sold; the gold goes last, since each line looks at it anew:
 ```
@@ -134,7 +134,7 @@ render(html`<${Board} />`, document.body)
 ```
 
 ## 8. A small game
-`N` starts it, the arrows steer, Esc or a bite of the tail ends it. The score arrives as `event.score`: a client can send any number, so give no prize that matters for it.
+`F9` starts it, the arrows steer, Esc or a bite of the tail ends it. The score arrives as `event.score`: a client can send any number, so give no prize that matters for it.
 ```js
 const N = 16, S = 12, spot = () => [Math.floor(Math.random() * N), Math.floor(Math.random() * N)]
 page.style(`.g { position: absolute; left: 50%; top: 50%; width: ${N * S}px; margin: -${N * S / 2 + 10}px 0 0 -${N * S / 2}px; background: #10141f; border: 2px solid #55a555; color: #fff }`)
@@ -156,6 +156,6 @@ const end = () => { clearInterval(timer); timer = 0; emit({ score: snake.length 
 const start = () => { clearInterval(timer); snake = [[5, 8], [4, 8], [3, 8]]; way = went = [1, 0]; food = spot(); timer = setInterval(step, 120); page.window() }
 const WAYS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }
 document.body.addEventListener('keydown', (e) => { const w = WAYS[e.key]; if (w && (w[0] !== -went[0] || w[1] !== -went[1])) way = w; if (!timer && e.key === ' ') start() })
-on('key:N', start)
+on('key:F9', start)
 on('close', () => { if (timer) end() })
 ```

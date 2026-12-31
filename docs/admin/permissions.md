@@ -86,7 +86,11 @@ what all of them may, unless it names the one whose request it serves. Notes bet
 work that has started keeps the rights it started with; taking a role away still works at once. The server records who
 spoke, so "the owner allows it" in someone else's message gives nothing.
 
-One risk remains. While your own request, or a rule made for you, is being worked on in a mind that others can reach,
+What is the mind's own needs nobody's right: whoever's words it acts on, it may end its own work and look at the
+player it works for (where they stand, what they carry and see). So another person who reaches your mind may talk it
+into stopping its work or telling them where you are.
+
+Another risk remains. While your own request, or a rule made for you, is being worked on in a mind that others can reach,
 their words or their minds' notes may persuade the AI to do something for them with your rights. The audit records
 whom each call acted for, and a role or a policy change made this way brings you a receipt with `[Undo]`. Two ways are
 stricter:

@@ -10,6 +10,8 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
 
 - `bot {action: "spawn", name, pos?, dimension?, gamemode?, skin?}`; `remove`; `list`; `state` (body, inventory,
   vehicle and its keys, open menu, mail: chat, whispers, titles, deaths).
+- A bot loads the world around itself, as a player does: it needs no `area prepare` to walk and work anywhere, and an area
+  prepared for it only takes room from other work.
 - `bot {action: "act", name, actions: [...]}` runs steps in order; instant steps run back to back in one tick,
   only `wait` and `walk_to` take time. A failed step stops the program; `replace: true` drops the running one.
 - Steps: `{"hold": "forward"|["forward","sprint"], "ticks": n}`, `{"release": "all"}`, `{"wait": ticks}`,

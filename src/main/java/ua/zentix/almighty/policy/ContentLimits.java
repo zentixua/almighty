@@ -37,6 +37,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.platform.PlainText;
 import ua.zentix.almighty.policy.rights.RightsTable;
+import ua.zentix.almighty.view.MapPicture;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -138,7 +139,7 @@ public final class ContentLimits {
      * Item components a player could have in survival or on a crafting table ("fully enchanted" tools and
      * firework rockets are ordinary asks): names, lore, colours, damage, enchantments up to their maximum level,
      * potions without custom effects, fireworks, trims, banners, books, heads, and containers whose contents pass the
-     * same check. Anything else (attribute modifiers, unbreakable, entity, block or custom data, tool and food
+     * same check; also a map that is a picture ({@link MapPicture#is}). Anything else (attribute modifiers, unbreakable, entity, block or custom data, tool and food
      * overrides, removed components) needs the owner.
      */
     static final Set<String> PLAIN_COMPONENTS = Set.of("enchantments", "stored_enchantments", "custom_name", "item_name", "lore",
@@ -221,7 +222,10 @@ public final class ContentLimits {
         if (patch.isEmpty()) return;
         DataComponentPatch other = patch.forget(t -> {
             ResourceLocation id = BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(t);
-            return id != null && id.getNamespace().equals("minecraft") && PLAIN_COMPONENTS.contains(id.getPath());
+            return id != null && id.getNamespace().equals("minecraft") && PLAIN_COMPONENTS.contains(id.getPath())
+                    // A picture's map is anybody's; another's may show where somebody lives.
+                    || t == DataComponents.MAP_ID && stack.has(DataComponents.MAP_ID)
+                    && MapPicture.is(server.overworld().getMapData(stack.get(DataComponents.MAP_ID)));
         });
         if (!other.isEmpty()) {
             refuse(ITEMS_CUSTOM, text + ": item components beyond what survival gives (" + other + ") need the owner");

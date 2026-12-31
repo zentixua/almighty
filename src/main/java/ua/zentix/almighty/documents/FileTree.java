@@ -41,7 +41,7 @@ import java.util.stream.Stream;
  * <li>everything else, the game masters' own files. A file is the server's ({@code config/almighty/files/}) and
  * outlives a world: {@code notes/}, {@code skills/<name>.md} (Agent Skills front matter: name, description, parameters),
  * {@code memory/<person>/}, any other folder; unless its path says it is about this world ({@link #ofWorld}:
- * {@code world/}, {@code games/<name>/}, {@code rights/grants/}), then it lies in {@code <world>/almighty/files/} and
+ * {@code world/}, {@code games/<name>/}, {@code media/} (its bytes lie apart: {@link Media}), {@code rights/grants/}), then it lies in {@code <world>/almighty/files/} and
  * goes with it.</li>
  * </ul>
  * One path has one home, so reading, listing, history and undo never merge two. What a server's file says may still
@@ -140,6 +140,7 @@ public final class FileTree {
     private volatile Catalog catalog;
     private volatile Listener listener;
     private volatile Hide hide = (who, path) -> false;
+    private volatile Media media;
     private volatile IntSupplier maxFiles = () -> (int) ua.zentix.almighty.policy.PolicyNumbers.live(ua.zentix.almighty.policy.PolicyNumbers.Key.MAX_FILES);
     private volatile FileAccess.Known known = FileAccess.Known.NOBODY;
     /** When each live mind was opened (null when none): a grant to a mind names that mind's generation. */
@@ -183,7 +184,7 @@ public final class FileTree {
 
     /** Whether a file is about this world and goes with it; any other is the server's. */
     static boolean ofWorld(String path) {
-        return path.startsWith("world/") || path.startsWith("games/") || path.startsWith(ua.zentix.almighty.policy.Grants.DIR);
+        return path.startsWith("world/") || path.startsWith("games/") || path.startsWith(Media.DIR) || path.startsWith(ua.zentix.almighty.policy.Grants.DIR);
     }
 
     private DocumentStore store(String path) {
@@ -222,6 +223,12 @@ public final class FileTree {
 
     public FileTree tables(Tables t) {
         this.tables = t;
+        return this;
+    }
+
+    /** The bytes of the files under {@code media/}. */
+    public FileTree media(Media m) {
+        this.media = m;
         return this;
     }
 
@@ -349,7 +356,12 @@ public final class FileTree {
                 }
                 case "write", "append" -> {
                     notManual(path);
-                    yield done(write(a, path, who, action.equals("append")));
+                    if (media != null && path.startsWith(Media.DIR)) {
+                        if (action.equals("append")) throw RpcException.badRequest(path + ": a file under " + Media.DIR + " is written whole");
+                        Media.Given bytes = media.given(a, path);
+                        yield done(bytes == null ? write(a, path, who, "", false) : put(path, bytes, a, who));
+                    }
+                    yield done(write(a, path, who, a.string("text"), action.equals("append")));
                 }
                 case "list" -> {
                     List<Manual> notes = manual.get();
@@ -701,11 +713,47 @@ public final class FileTree {
     }
 
     /**
+     * Writes a file under {@code media/}: {@code a} says its readers, writers, subject and base. Not on the server thread,
+     * which would wait for the disk.
+     */
+    public JsonObject put(String path, Media.Given given, Args a, FileAccess.Who who) throws IOException, RpcException {
+        return media.put(path, given, text -> write(a, path, who, text, false));
+    }
+
+    /** The bytes of a file under {@code media/} that {@code who} may read. Not on the server thread. */
+    public byte[] bytes(String path, FileAccess.Who who) throws RpcException {
+        String clean = clean(path, false);
+        if (!clean.startsWith(Media.DIR)) throw RpcException.badRequest(path + ": a file by name is one under " + Media.DIR);
+        media.offTheTick(clean);
+        try {
+            return media.part(Media.named(read(clean, who).get("text").getAsString()), 0, Media.MAX_BYTES);
+        } catch (IOException e) {
+            throw new RpcException(500, "io", clean + ": its bytes are not here (" + e.getClass().getSimpleName() + "): write it again");
+        }
+    }
+
+    /** A file's line for a client, and whether readers limit it. */
+    public record Served(String line, boolean limited) {}
+
+    /** What a client is handed of a file under {@code media/} ({@link #serves}); null: nothing. */
+    public Served served(String path, List<FileAccess.Who> all) throws IOException {
+        Held held = held(path);
+        return held.text().isEmpty() || !serves(held.meta(), all) ? null : new Served(held.text(), held.meta() != null && held.meta().restricted());
+    }
+
+    /**
+     * Whether a client gets a file with this metadata: one without readers always, one with readers when the player and whoever
+     * made a program that runs there may each read it, for any of those programs could tell its maker.
+     */
+    public static boolean serves(FileAccess.Meta meta, List<FileAccess.Who> all) {
+        return meta == null || !meta.restricted() || all.stream().allMatch(w -> FileAccess.mayRead(w, meta));
+    }
+
+    /**
      * Writes {@code text} (empty removes the file; its history stays), with the metadata given; {@code append}: adds it at
      * the end of the file's text, as it is, or begins the file with it.
      */
-    private JsonElement write(Args a, String path, FileAccess.Who who, boolean append) throws IOException, RpcException {
-        String text = a.string("text");
+    private JsonObject write(Args a, String path, FileAccess.Who who, String text, boolean append) throws IOException, RpcException {
         int bytes = text.getBytes(StandardCharsets.UTF_8).length;
         if (bytes > MAX_BYTES) throw RpcException.badRequest("text: " + bytes + " bytes; a file holds at most " + MAX_BYTES + " (split it into files)");
         String base = a.has("base") ? a.string("base").strip().toLowerCase(Locale.ROOT) : null;

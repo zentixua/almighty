@@ -208,7 +208,7 @@ outside a claimed line is a `note` on `mind/<m>` (origin `note`, the rule as its
 a brief past 4000 characters; `speak.reply` below owner; `Minds.note`); from a rule a person's request made, the
 note mints that person's ticket so the mind may act `for` them, capped by their rights
 (`GmRuleGameTests.aDeliverIsANoteToTheMind`). A `file` action writes as the creator (`FileAccess`), as the server for
-the owner's own rules, never the owner's tables, the manual, the catalog or `rights/grants/` (a rule writing as the
+the owner's own rules, never the owner's tables, the manual, `media/`, the catalog or `rights/grants/` (a rule writing as the
 server could forge a person's consent: refused at add on the given path and at each fire on the filled one).
 One rule lever: a Groovy
 script is the `script` action of a declarative rule (`rule.add {script}` alone is `then: [{script}]`; with `then` it runs last), so `when` stands beside it, every action runs as the creator through the

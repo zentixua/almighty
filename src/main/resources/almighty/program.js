@@ -2,19 +2,26 @@
 // Java answers one question at a time (Box.java): ask({...}) -> {v} | {err} | {ev}, or first {cb} to call a function.
 (() => {
   // What a program may replace is taken here first: this file goes on with the engine's own.
-  const invoke = java_invoke, { parse, stringify } = JSON, { entries, fromEntries, freeze, create, assign } = Object, list = Array.from, Text = String;
+  const invoke = java_invoke, { parse, stringify } = JSON, { entries, fromEntries, assign } = Object, list = Array.from, Text = String;
   for (const n of ['java_invoke', 'quickjs4j_engine', 'Javy', 'plugin', 'console']) delete globalThis[n];
 
   // Functions Java holds, and Java's objects the program holds. Java says when either is let go.
   const functions = new Map(), objects = new Map(), ids = new WeakMap();
   let nextId = 1, busy = 0;
+  // An object of Java's as a part's own JavaScript gets it.
+  class Handle {
+    #h;
+    constructor(h) { this.#h = h; }
+    static id(v) { return #h in v ? v.#h : ids.get(v); }
+  }
 
   const enc = (v, part, deep = 0) => {
     if (v === undefined || v === null || typeof v === 'symbol') return null;
     if (typeof v === 'string' || typeof v === 'boolean') return v;
     if (typeof v === 'number') return Number.isFinite(v) ? v : { n: Text(v) };
     if (typeof v === 'bigint') return { i: Text(v) };
-    if (ids.has(v)) return { h: ids.get(v) };
+    const h = Handle.id(v);
+    if (h) return { h };
     if (typeof v === 'function') {
       let id = part.functions.get(v);
       if (!id) { part.functions.set(v, id = nextId++); functions.set(id, { fn: v, part }); }
@@ -35,9 +42,8 @@
     if (v.p) return new Promise((ok, no) => promises.set(v.p, { ok, no, part }));
     let o = objects.get(v.h);
     if (!o) {
-      const token = freeze(create(null));
-      ids.set(token, v.h);
-      o = part.call.wrap ? part.call.wrap(token) : token;
+      o = new part.call.Handle(v.h);
+      if (part.call.wrap) o = part.call.wrap(o);
       ids.set(o, v.h);
       objects.set(v.h, o);
     }
@@ -98,6 +104,7 @@
   const emit = (v) => ask({ emit: plain(v) }).v;
   const log = (...a) => { ask({ log: a.map((x) => typeof x === 'string' ? x : plain(x)).join(' ') }); };
   const console = { log, info: log, warn: log, error: log, debug: log };
+  const begun = Date.now(), performance = { now: () => Date.now() - begun };
   const timer = (fn, ms, args, every) => {
     ms = Math.max(0, Number(ms) || 0);
     timers.set(nextId, { fn, args, at: Date.now() + ms, every: every ? Math.max(1, ms) : 0 });
@@ -106,7 +113,7 @@
   const setTimeout = (fn, ms, ...args) => timer(fn, ms, args, false);
   const setInterval = (fn, ms, ...args) => timer(fn, ms, args, true);
   const clearTimeout = (id) => { timers.delete(id); }, clearInterval = clearTimeout;
-  assign(globalThis, { on, emit, console, setTimeout, setInterval, clearTimeout, clearInterval });
+  assign(globalThis, { on, emit, console, performance, setTimeout, setInterval, clearTimeout, clearInterval });
 
   const event = ([name, ...args]) => {
     if (name === 'promise') {
@@ -133,7 +140,7 @@
   const part = (name) => {
     const p = { functions: new Map() };
     const call = (op, ...args) => dec(ask({ part: name, op: Text(op), a: args.map((x) => enc(x, p)) }).v, p);
-    p.call = call;
+    p.call = assign(call, { Handle });
     return p;
   };
   const host = part('');

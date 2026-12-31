@@ -27,6 +27,7 @@ public final class ImageHandle {
     private volatile Throwable error;
     private volatile long failedAtMs;
     private volatile long asked;
+    private boolean said;
     private long held;
 
     private volatile java.lang.ref.WeakReference<Document> by;
@@ -43,6 +44,13 @@ public final class ImageHandle {
         if (requester == null || state == AbstractAsyncHandler.AsyncState.READY) return;
         Document payer = page();
         if (payer == null || !Pictures.room(payer, wanted) && Pictures.room(requester.document, wanted)) by = new java.lang.ref.WeakReference<>(requester.document);
+    }
+
+    /** Whether its failure is not in the log yet: it is tried again every few seconds. */
+    synchronized boolean unsaid() {
+        boolean first = !said;
+        said = true;
+        return first;
     }
 
     long idle(long now) {

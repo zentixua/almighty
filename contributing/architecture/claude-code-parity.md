@@ -51,7 +51,7 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 
 | Part of the application | Here |
 |---|---|
-| Hand over a message while a turn runs (`priority: next`), take it back unread (`cancelAsyncMessage`, in the SDK but not in its types) | yes. Not `priority: now`: it cuts the turn, with the answer being written and the result of a running call (seen, 2.1.358). Not `backgroundTasks`: a copy answers the line (next row), so nothing has to move |
+| Hand over a message while a turn runs (`priority: next`), take it back unread (`cancelAsyncMessage`, in the SDK but not in its types) | yes. Not `priority: now`: it cuts the turn, with the answer being written and the result of a running call (seen, 2.1.358). Nothing has to move for a line, as a copy answers it (next row); `backgroundTasks` moves the shell command or subagent a subagent waits on when the mind writes to it, not a bridge call of its (`Mind.wrote`): Claude Code hands a `SendMessage` over at the subagent's next tool boundary only |
 | Keep the conversation free while work runs | yes: a line it does not read within 3 s is answered by a copy of it (`resume` with `forkSession`: `Mind.passOn`, [harness](harness.md)), and a mind is told to hand big work to a `fork` before planning it (`HAND_OVER`) |
 | Interrupt a turn, stop background tasks (`interrupt`, `stopTask`) | yes: an interrupt ends subagents but not background shells, so both are needed |
 | Mark text the person did not type into Claude Code (`client_composed`) | yes |

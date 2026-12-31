@@ -23,6 +23,8 @@ const RECENT = 5000;
 const REPORT_RETRY_MS = 2_000;
 /** The host note that starts the turn again after the provider failed one (the lines stay in the session). */
 const RETRY = 'retry';
+/** The host's words about a copy of the conversation (`Mind.passOn`). */
+const COPY = 'copy';
 /** A provider's later end is told again only when it moves by more than this. */
 const RETELL_MS = 60_000;
 /** A mind whose process failed this many times in a row is reported (`host.limit failed`). */
@@ -776,20 +778,23 @@ export class Host implements MindEvents {
   }
 
   passedOn(m: Mind, line: Pending) {
-    this.enqueue(m, this.context('copy', 'You were busy, so a copy of you answers this line, which you have not read:\n' +
+    // A note and not context: when the turn ends without another step, what only the conversation can do (a word to its
+    // subagents) must not wait for the next line.
+    this.enqueue(m, this.note(COPY, 'You were busy, so a copy of you answers this line, which you have not read:\n' +
       `${line.msg.message.content}\nLeave the answer and what the line asks for to the copy, unless the line comes to you ` +
-      'again. Where it changes or stops what you are doing now, follow it.'));
-    return this.context('copy', 'You are a copy of this conversation, made to answer the line below at once: the conversation ' +
+      'again. Only where it changes or stops what you or your subagents are doing now, follow it or pass it on to them: the ' +
+      'copy cannot reach them. Else go on, or end your turn with nothing said.'));
+    return this.context(COPY, 'You are a copy of this conversation, made to answer the line below at once: the conversation ' +
       'itself is still busy with what stands last above. A call shown there as interrupted, and work without an answer, go ' +
       'on in it, not in you, and so do the background tasks started above. Do what the line asks, with your tools, and ' +
-      'nothing of that other work: the conversation gets the line too, and follows it where it changes that work. What takes ' +
+      'nothing of that other work: the conversation gets the line too, and follows it where it changes that work or its subagents\'. What takes ' +
       'long you hand over as always. The conversation is told what you said and did.').msg;
   }
 
   asideTurn(m: Mind, line: Pending | undefined, did: string, spendUsd: number, r: SDKResultMessage) {
     if (line) this.take(m, [line], r);
     this.spent(m, spendUsd, line ? [line] : [], r);
-    if (did) this.enqueue(m, this.context('copy', `The copy of you that took a line said and did, in this order:\n${did}`));
+    if (did) this.enqueue(m, this.context(COPY, `The copy of you that took a line said and did, in this order:\n${did}`));
   }
 
   asideEnded(m: Mind, back: Pending | undefined, error: string | undefined) {
@@ -808,7 +813,7 @@ export class Host implements MindEvents {
     // ends in silence. A turn that also read another line or a note names no sure addressee, and an interrupted one
     // has no text: no reply (the mod tells the person instead).
     // The host's own words that only start a turn again or tell of a copy are not something the turn read for anyone.
-    consumed = consumed.filter(p => !(p.kind === 'context' || (p.kind === 'notice' && p.id === RETRY)));
+    consumed = consumed.filter(p => !(p.kind === 'context' || (p.kind === 'notice' && (p.id === RETRY || p.id === COPY))));
     const only = consumed.length === 1 && consumed[0].kind === 'delivery' && !isNote(consumed[0]) ? consumed[0] : undefined;
     const reply = only && r.subtype === 'success' && r.result.trim() ? r.result : undefined;
     for (const p of consumed) {

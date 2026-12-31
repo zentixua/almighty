@@ -2,26 +2,32 @@
 // an object of JavaScript: o.field, o.field = v, o.method(...), new Class(...), for (const x of list), array[i]. Below
 // the door itself stand the helpers for events, settings, commands, screens and keys: each is a few lines through the
 // same door, and shows how to go past it.
-const proxies = new WeakSet();
-call.wrap = (handle) => {
-  const methods = {};
-  const p = new Proxy(function () {}, {
-    get(t, n) {
-      if (n === Symbol.iterator) return () => call('list', handle)[Symbol.iterator]();
-      if (n === Symbol.toPrimitive) return () => call('call', handle, 'toString', []);
-      if (typeof n === 'symbol' || n === 'then' || n === 'toJSON') return undefined;
-      if (Object.hasOwn(methods, n)) return methods[n];
-      const v = call('get', handle, n);
-      return typeof v === 'object' && v?.method ? methods[n] = (...a) => call('call', handle, n, a) : v; // an object of the game is a 'function'
-    },
-    set(t, n, v) { call('set', handle, n, v); return true; },
-    apply() { throw new Error(String(p) + ' is an object, not a method'); },
-    construct: (t, a) => Object(call('new', handle, a)),
-    has: () => true,
-  });
-  proxies.add(p);
-  return p;
-};
+// A program holds thousands of them in its 16 MiB (Box.MAX_HANDLES), so each is as small as can be: a Proxy over one shared
+// target, with its handle for the traps. `this` is the handle; under '.name' it remembers that name is a method.
+const target = function () {};
+class GameObject extends call.Handle {
+  get(t, n) {
+    if (n === Symbol.iterator) return () => call('list', this)[Symbol.iterator]();
+    if (n === Symbol.toPrimitive) return () => call('call', this, 'toString', []);
+    if (typeof n === 'symbol' || n === 'then' || n === 'toJSON') return undefined;
+    if (!this['.' + n]) {
+      const v = call('get', this, n);
+      if (typeof v !== 'object' || !v?.method) return v; // an object of the game is a 'function'
+      this['.' + n] = true;
+    }
+    return (...a) => call('call', this, n, a);
+  }
+  set(t, n, v) { call('set', this, n, v); return true; }
+  apply() { throw new Error(call('call', this, 'toString', []) + ' is an object, not a method'); }
+  construct(t, a) { return Object(call('new', this, a)); }
+  has() { return true; }
+  // What would change the shared target.
+  defineProperty() { return false; }
+  preventExtensions() { return false; }
+  setPrototypeOf() { return false; }
+}
+call.Handle = GameObject;
+call.wrap = (handle) => new Proxy(target, handle);
 
 const game = (name) => call('class', name);                     // a class of the game, a mod or the JDK's plain data
 game.look = (o) => call('look', o);                              // what an object or a class has
@@ -51,7 +57,7 @@ game.on = (event, fn) => {
 
 // ---- settings: the game's by their names in options.txt, a NeoForge mod's as 'modid/file/path.to.value' ----
 // They change in memory only: the player's file keeps the player's own values, and those come back when the program ends.
-const plain = (v) => proxies.has(v) ? String(v) : v;
+const plain = (v) => typeof v === 'function' ? String(v) : v;
 const JSON_OPS = () => game('com.mojang.serialization.JsonOps').INSTANCE;
 const vanilla = once(() => new Map(call('options')));
 const option = (v) => ({

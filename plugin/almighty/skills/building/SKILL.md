@@ -18,6 +18,7 @@ description: "Building in the world with Almighty - build ops (fill, set, layers
     and writes nothing in the world.
   - `{"op": "template", "origin": [x,y,z], "template": "arena"}`: lays a template down, its lowest corner at `origin`,
     writing only the blocks that differ.
+- `build {picture: {file: "media/logo.png", at, facing, wide}}` hangs a picture on a wall for every player (`every_client`, "A picture").
 - Blocks are written as in `/setblock` (`minecraft:` optional, states in brackets).
 - The answer holds the job id and its `change`. When a build ends and no call of yours was waiting for it, a note tells
   you, so go on with other things meanwhile. `build {undo_change: change}` restores its blocks and block entity contents where

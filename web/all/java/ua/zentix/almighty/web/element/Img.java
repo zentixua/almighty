@@ -12,14 +12,21 @@ import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.init.Element;
 import ua.zentix.almighty.web.event.Event;
 import ua.zentix.almighty.web.loader.Loader;
+import ua.zentix.almighty.web.layout.Size;
 import ua.zentix.almighty.web.render.Base;
+import ua.zentix.almighty.web.render.Drawer;
 import ua.zentix.almighty.web.render.ImageDrawer;
 import ua.zentix.almighty.web.render.Rect;
 import ua.zentix.almighty.web.resource.async.image.ImageAsyncHandler;
 import ua.zentix.almighty.web.resource.async.image.ImageHandle;
+import ua.zentix.almighty.web.style.Style;
+
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class Img extends Element {
     public static final String TAG_NAME = "IMG";
+    private static final Pattern DIMENSION = Pattern.compile("\\s*(\\d{1,5}(?:\\.\\d{1,5})?)(%?)");
     private ResourceState resourceState = ResourceState.IDLE;
     private String observedResolvedSrc = "";
 
@@ -45,6 +52,29 @@ public class Img extends Element {
         if (handle == null || handle.state() != AbstractAsyncHandler.AsyncState.READY || handle.texture() == null)
             return 0;
         return handle.texture().getHeight();
+    }
+
+    public Size getIntrinsicSize() {
+        return new Size(getNaturalWidth(), getNaturalHeight());
+    }
+
+    /** What the attributes and the picture say of its size, before the page's rules (HTML 15.4.3, presentational hints). */
+    public void present(Style style) {
+        Matcher width = DIMENSION.matcher(String.valueOf(getAttribute("width"))), height = DIMENSION.matcher(String.valueOf(getAttribute("height")));
+        boolean across = width.lookingAt(), down = height.lookingAt();
+        if (across) style.update("width", width.group(1) + (width.group(2).isEmpty() ? "px" : "%"));
+        if (down) style.update("height", height.group(1) + (height.group(2).isEmpty() ? "px" : "%"));
+        Size natural = getIntrinsicSize();
+        if (natural.width() > 0 && natural.height() > 0) style.update("aspect-ratio", natural.width() + " / " + natural.height());
+        else if (across && down && width.group(2).isEmpty() && height.group(2).isEmpty()) style.update("aspect-ratio", width.group(1) + " / " + height.group(1));
+    }
+
+    /** The picture is another one, or has come: what was open in its size is worked out anew. */
+    private void pictured() {
+        Style style = getComputedStyle();
+        if (style.widthLength().hasNumber() && style.heightLength().hasNumber()) return;
+        invalidateStyle();
+        document.markDirty(this, Drawer.RELAYOUT | Drawer.REPAINT);
     }
 
     public boolean isComplete() {
@@ -108,6 +138,7 @@ public class Img extends Element {
     }
 
     private void dispatchResourceEvent(String type) {
+        pictured();
         Event event = new Event(this, type, null, false);
         event.bubbles = false;
         Event.tiggerEvent(event);

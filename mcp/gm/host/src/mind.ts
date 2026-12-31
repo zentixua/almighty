@@ -179,7 +179,8 @@ function toolsText(s: Shape, work: string): string {
       'the shell, call the same tools with the same names and arguments: curl -s "$ALMIGHTY_URL/mcp" ' +
       '-H "authorization: Bearer $ALMIGHTY_TOKEN" -H "content-type: application/json" -d \'{"jsonrpc":"2.0","id":1,' +
       '"method":"tools/call","params":{"name":"status","arguments":{}}}\' (the texts in `result.content` are what the ' +
-      'tool shows you; the token in your box is a stand-in that the door swaps for your own). ' + `${web} ${lacks}`;
+      'tool shows you; the token in your box is a stand-in that the door swaps for your own). What is too long to write out, a ' +
+      'picture of yours as `base64` say, goes that way: write the body to a file and send it with `-d @body.json`. ' + `${web} ${lacks}`;
   }
   if (s.full) {
     return `Your tools: Claude Code's full toolset without a box (the owner chose this host's isolation = "none"), ` +
@@ -282,6 +283,11 @@ export class Mind {
   private readonly asides = new Set<Aside>();
   /** The box of the running process, for its copies too. */
   private box?: BoxRun;
+  /** The tool calls of the mind's subagents without a result yet, by id: whose each is. `movable`: Claude Code
+   * announced it as a task (a shell command after about 3 s), which `backgroundTasks` moves. A message to a working subagent is read only when all of its calls have ended. */
+  private readonly theirs = new Map<string, { agent: string; movable?: boolean }>();
+  /** The working subagents with a message in their queue (no tool boundary of theirs has passed since). */
+  private readonly written = new Set<string>();
   /** Claude Code is compacting the conversation. */
   private compacting = false;
   /** The mind rests; told once that has lasted `timing.restMs`. */
@@ -297,7 +303,8 @@ export class Mind {
     // stop by the host would read as reaching another mind's tree.
     this.subscopes = new Subscopes((method, params) => new Bridge(this.cfg.url, this.info.token).call(method, params),
       (ev, data) => this.store.ev(ev, { mind: this.name, ...data }), this.store.mind(this.name).names,
-      names => { this.store.mind(this.name).names = names; this.store.save(); });
+      names => { this.store.mind(this.name).names = names; this.store.save(); },
+      id => this.wrote(id));
   }
 
   get name() { return this.info.name; }
@@ -391,6 +398,8 @@ export class Mind {
     this.needsReconnect = false;
     this.said.clear();
     this.forgetTurn();
+    this.theirs.clear();
+    this.written.clear();
     this.compacting = false;
     this.up = false;
     this.shape = shape;
@@ -537,6 +546,22 @@ export class Mind {
     this.busyChanged();
   }
 
+  /** A message waits in the queue of a working subagent: what that one waits on steps aside for it. */
+  private wrote(agent: string) {
+    this.written.add(agent);
+    this.theyStepAside(agent);
+  }
+
+  private theyStepAside(agent: string) {
+    if (!this.written.has(agent)) return;
+    for (const [id, t] of this.theirs) if (t.agent === agent && t.movable) { t.movable = false; this.toBackground(id); }
+  }
+
+  private toBackground(id: string) {
+    this.query?.backgroundTasks(id).catch(e =>
+      this.store.ev('background_error', { mind: this.name, err: String(e).slice(0, 300) }));
+  }
+
   private async read(q: Query, gen: number, resumed: string | undefined) {
     let error: string | undefined;
     let heard = false;
@@ -630,8 +655,13 @@ export class Mind {
         } else if (m.subtype === 'task_notification') {
           // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
           if (m.status === 'stopped' && !m.reason) void this.subscopes.stopped(m.task_id);
+          this.written.delete(m.task_id);
+          for (const [id, t] of this.theirs) if (t.agent === m.task_id) this.theirs.delete(id);
         } else if (m.subtype === 'status') {
           this.compacting = m.status === 'compacting';
+        } else if (m.subtype === 'task_started') {
+          const their = m.tool_use_id && !m.is_backgrounded ? this.theirs.get(m.tool_use_id) : undefined;
+          if (their) { their.movable = true; this.theyStepAside(their.agent); }
         } else if (m.subtype === 'compact_boundary') {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
@@ -651,9 +681,18 @@ export class Mind {
         // A subagent's request has its own context; only the session's own requests measure what the next turn re-reads.
         const u = m.parent_tool_use_id == null ? m.message?.usage : undefined;
         if (m.parent_tool_use_id == null) this.inTurn = true;
+        if ('agent_id' in m && m.agent_id)
+          for (const c of m.message?.content ?? []) if (c.type === 'tool_use') this.theirs.set(c.id, { agent: m.agent_id });
         if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
         break;
       }
+      case 'user':
+        if ('agent_id' in m && m.agent_id && Array.isArray(m.message.content)) {
+          const agent = m.agent_id;
+          for (const c of m.message.content) if (c.type === 'tool_result' && this.theirs.delete(c.tool_use_id)
+            && ![...this.theirs.values()].some(t => t.agent === agent)) this.written.delete(agent);
+        }
+        break;
       default:
         break;
     }

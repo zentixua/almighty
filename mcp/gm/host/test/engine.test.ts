@@ -156,7 +156,8 @@ for (const [what, { callMs, first }] of Object.entries(occupations)) {
     assert.deepEqual(bridge.of('host.ack').map(a => [a.delivery, a.reply]), [['d2', 'evening'], ['d1', first.text ?? 'the work is done']]);
     const copies = model.requests.filter(r => said(r).includes('You are a copy of this conversation'));
     const own = model.requests.filter(r => !copies.includes(r));
-    assert.equal(own.filter(r => !results(r).length).length, 1, 'nothing is written twice');
+    // The conversation reads of the copy at its next step; only a turn that had none is followed by one of its own.
+    assert.equal(own.length, 2, 'nothing is written twice');
     assert.ok(own.every(r => results(r).every(t => !/interrupted/.test(t))), 'no call of the work was cut');
     // One prefix: the copy reads the conversation from the model's cache.
     assert.deepEqual([copies[0].tools, copies[0].model], [own[0].tools, own[0].model]);
@@ -199,8 +200,8 @@ test('in real boxes, where this machine can build them, a copy runs in one of it
   await waitFor(() => bridge.of('tools/call').length === 1, 'the call', SLOW);
   bridge.push(line('d2', 'what time is it?'));
   const root = path.join(dir, 'state', 'minds', fs.readdirSync(path.join(dir, 'state', 'minds'))[0]);
-  await waitFor(() => boxProcesses(root).filter(x => x.runner).length === 2, 'two boxes, both known by the mind\'s folder', 8000);
-  assert.ok(boxesOf(boxProcesses(root)).every(b => b[0].runner && b.length > 1), 'each with its own processes, under its own memory cap');
+  // Each with processes of its own, under its own memory cap.
+  await waitFor(() => boxesOf(boxProcesses(root)).filter(b => b[0].runner && b.length > 1).length === 2, 'two boxes, both known by the mind\'s folder', 8000);
   await acked('d2');
   assert.deepEqual(bridge.of('host.ack').map(a => [a.delivery, a.reply]), [['d2', 'evening']]);
   await acked('d1');
@@ -627,6 +628,84 @@ test('SendMessage reaches a mind\'s own subagents, by name or id, and no other C
   await new Promise(r => setTimeout(r, 1000));
   assert.deepEqual(owner.holding('TO-OWNER'), []);
   assert.deepEqual(model.holding('TO-MIND'), []);
+});
+
+test('what a mind writes to its subagent is read at once, not when the shell command it waits on ends', async t => {
+  if (process.getuid?.() === 0) return t.skip('Claude Code refuses the full toolset to root');
+  let id = '', waited = 0, heard = 0;
+  const { bridge, acked } = await setup(r => {
+    if (said(r).includes('Your directive: Dig.')) {   // the fork
+      if (said(r).includes('BY-HAND')) { heard ||= Date.now(); return { text: 'by hand, then' }; }
+      if (results(r).length > 1) return { text: 'dug' };
+      waited = Date.now();
+      return { tools: [{ name: 'Bash', input: { command: 'sleep 20', description: 'wait' } }] };
+    }
+    const done = results(r);
+    id ||= /agentId: (\w+)/.exec(done[0] ?? '')?.[1] ?? '';
+    if (!done.length) return { tools: [{ name: 'Agent', input: { description: 'dig', prompt: 'Dig.', subagent_type: 'fork' } }] };
+    return said(r).includes('delivery d2') && done.length === 1
+      ? { tools: [{ name: 'SendMessage', input: { to: id, summary: 's', message: 'BY-HAND' } }] } : { text: 'ok' };
+  }, {}, { isolation: 'none' }, ['engine', 'web']);
+  bridge.push(line('d1', 'dig a hole'));
+  await acked('d1');
+  await waitFor(() => waited > 0, 'the fork\'s command', SLOW);
+  await new Promise(r => setTimeout(r, 4000));   // Claude Code announces a command as a task after about 3 s
+  bridge.push(line('d2', 'by hand!'));
+  await acked('d2');
+  await waitFor(() => heard > 0, 'the fork reads it', SLOW);
+  assert.ok(heard - waited < 15_000, `read ${heard - waited} ms after the command began, which takes 20 s`);
+});
+
+test('a message that wakes a subagent at rest moves none of its next work', async t => {
+  if (process.getuid?.() === 0) return t.skip('Claude Code refuses the full toolset to root');
+  let id = '', woken: string | undefined;
+  const { bridge, host, acked } = await setup(r => {
+    if (said(r).includes('Your directive: Dig.')) {   // the fork
+      if (!said(r).includes('MORE')) return { text: 'dug' };
+      const last = results(r).at(-1) ?? '';
+      if (!/FULL|background/.test(last)) return { tools: [{ name: 'Bash', input: { command: 'sleep 6; echo FULL', description: 'wait' } }] };
+      woken ??= last;
+      return { text: 'done' };
+    }
+    const done = results(r);
+    id ||= /agentId: (\w+)/.exec(done[0] ?? '')?.[1] ?? '';
+    if (!done.length) return { tools: [{ name: 'Agent', input: { description: 'dig', prompt: 'Dig.', subagent_type: 'fork' } }] };
+    return said(r).includes('delivery d2') && done.length === 1
+      ? { tools: [{ name: 'SendMessage', input: { to: id, summary: 's', message: 'MORE' } }] } : { text: 'ok' };
+  }, {}, { isolation: 'none' }, ['engine', 'web']);
+  bridge.push(line('d1', 'dig a hole'));
+  await acked('d1');
+  await waitFor(() => !host.minds.get('alex')!.busy, 'the fork\'s end', SLOW);
+  bridge.push(line('d2', 'and another'));
+  await acked('d2');
+  await waitFor(() => woken !== undefined, 'the fork\'s second work', SLOW);
+  assert.match(woken!, /FULL/, 'its command ran to its end');
+});
+
+test('a message sent while a subagent runs two commands at once moves the longer one too', async t => {
+  if (process.getuid?.() === 0) return t.skip('Claude Code refuses the full toolset to root');
+  let id = '', began = 0, heard = 0;
+  const { bridge, acked } = await setup(r => {
+    if (said(r).includes('Your directive: Dig.')) {   // the fork
+      if (said(r).includes('BY-HAND')) { heard ||= Date.now(); return { text: 'by hand, then' }; }
+      if (results(r).length > 1) return { text: 'dug' };
+      began = Date.now();
+      return { delay: 2000, tools: [{ name: 'Bash', input: { command: 'echo quick', description: 'quick' } },
+        { name: 'Bash', input: { command: 'sleep 20', description: 'wait' } }] };
+    }
+    const done = results(r);
+    id ||= /agentId: (\w+)/.exec(done[0] ?? '')?.[1] ?? '';
+    if (!done.length) return { tools: [{ name: 'Agent', input: { description: 'dig', prompt: 'Dig.', subagent_type: 'fork' } }] };
+    return said(r).includes('delivery d2') && done.length === 1
+      ? { tools: [{ name: 'SendMessage', input: { to: id, summary: 's', message: 'BY-HAND' } }] } : { text: 'ok' };
+  }, {}, { isolation: 'none' }, ['engine', 'web']);
+  bridge.push(line('d1', 'dig a hole'));
+  await acked('d1');
+  await waitFor(() => began > 0, 'the fork thinks', SLOW);
+  bridge.push(line('d2', 'by hand!'));
+  await acked('d2');
+  await waitFor(() => heard > 0, 'the fork reads it', SLOW);
+  assert.ok(heard - began < 15_000, `read ${heard - began} ms after it began to think`);
 });
 
 test('a subagent is reached by its name after a restart of the host', async () => {

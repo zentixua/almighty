@@ -70,9 +70,10 @@ compaction, its own or ours), the line waits for its end. One rule for all of th
 (`cancelAsyncMessage`, whose answer says whether Claude Code still had it: one reader) and answered by a copy of the
 conversation, a fork of the session (`resume`, `forkSession`, `persistSession: false`) in a process and a box of its own.
 Its system prompt, tools and history are the same, so the model reads them from its cache. Nothing running is touched.
-The conversation gets two `context` messages (`shouldQuery: false`: they are read with the next step or the next message
-and start no turn): the line, when a copy takes it, so that a "stop" or a change still reaches the work it is about; and
-what the copy said and did. The copy ends once its line is answered and its background tasks are over; the line of one that
+The conversation gets the line in a note when a copy takes it, so that a "stop" or a change still reaches the work it is
+about, its subagents' too, which a copy cannot write to (read at the next step; a turn of its own only when the running one
+had no further step); and then what the copy said and did as `context` (`shouldQuery: false`: read with whatever comes next,
+it starts no turn). The copy ends once its line is answered and its background tasks are over; the line of one that
 fails, or that a stop, a crash or a stopped box ended, goes back to the conversation. Why a copy and not something
 lighter, all tried on Claude Code 2.1.358 (`engine.test.ts` holds the copy's side):
 

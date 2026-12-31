@@ -19,7 +19,7 @@ against your rights, run within the server's tick budget, journaled): `gm.call('
 [0, 0], end: [64, 64]])`, `gm.call('rule', [action: 'list'])`, `gm.call('status', [player: 'Alex'])`. It
 returns the result as plain data; a refusal or a wrong argument throws an error with `status`, `code` and the tool's
 text, which you may catch. A tool's name always means the tool, with the tool's arguments; a name that is no tool is a
-server method by its own name (`gm.call('changes')`). `gm.command('...')` runs commands, `gm.emit(data)` writes an `emit` event on `game/emit`,
+server method by its own name (`gm.call('ships')`). `gm.command('...')` runs commands, `gm.emit(data)` writes an `emit` event on `game/emit`,
 `gm.sleep(ms)` waits. `args`; an approved script also `requester`. Values are maps, lists, strings and numbers; what
 you give a call arrives whole. The last value comes back as JSON, shortened for reading (texts past 4000 characters
 and lists past 1000 items end with a count of the rest); `println` goes to `output`. Past `wait` seconds (default 30) you get the running job:
@@ -58,9 +58,9 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
 - Never exit the JVM: `gm.command('stop')` stops the server with its countdown.
 - A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only in loops, never
   in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
-  change journal (`undo {change}` reverts them): block writes, container edits, what they did to online
-  players (items, place, game mode, effects, experience, health, food), entities spawned, global settings (time, weather,
-  game rules). Not recorded: entities killed, moved or rewritten; a mod's container edit makes the undo partial.
+  change journal (`undo {change}` reverts them): block writes, container edits, items given or taken from online
+  players, entities spawned, global settings (time, weather, game rules). Not recorded: entities killed, moved or
+  rewritten and players' effects, experience, game mode and place; a mod's container edit makes the undo partial.
 
 ## Rules
 - `on`: a stream or pattern - `player/<p>` or `player/{p}` (a person's lines to the game master; `{p}` binds the

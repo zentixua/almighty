@@ -49,7 +49,7 @@ public final class CallReceipts implements Dispatch.Listener {
         if (error == null && !looked && !bookkeeping && !method.equals("script") && Decisions.ranAny(result)) {
             gm.effectDecisions().decided().done(change, method.equals("command") || method.equals("function"));
         }
-        // A call inside another's (a script's, a picture's frames): part of what that one did, which its receipt tells.
+        // A call inside another's (a script's): part of what that one did, which its receipt tells.
         boolean joined = change > 0 && gm.journal().describe(change) instanceof JsonObject m && !m.get("method").getAsString().equals(method);
         if (error == null && !joined && (clicked != null ? !consent(method, params) : !looked && !bookkeeping)) {
             done(caller, method, params, result, change, player, clicked, looked || bookkeeping);

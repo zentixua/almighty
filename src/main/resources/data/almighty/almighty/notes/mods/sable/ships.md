@@ -9,10 +9,10 @@ Served only while Sable is installed. A Sable ship's blocks live on a plot far a
 bridge refuses building, loading areas, spawning bots and teleports at coordinates beyond 20 000 000, because the
 plots belong to Sable and a chunk ticket there breaks the server. Work with a ship through its own levers instead:
 
-- `entities {type: "ship"}` lists them, as any other thing: near a place, or by name (`where: {name: "Drone"}`). Of a ship
-  `fields` also has `orientation`, `rotation_deg`, `up`, `angular_velocity`, `box`, `plot` and `pivot`. In a `script`:
-  `gm.call('entities', [type: 'ship', fields: ['name', 'pos', 'speed']]).found`.
+- `ships` (`name`, or `center` and `radius`): each ship as plain data (`name`, `uuid`, `dimension`, `pos`,
+  `orientation`, `rotation_deg`, `up`, `velocity`, `speed`, ...). In a `script`, the same method: `gm.call('ships', [name: 'Drone'])`, e.g.
+  `script {code: "gm.call('ships').collect { [it.name, it.pos] }"}`.
 - The ship objects themselves (`g.ships()`, `g.ship(name)`) only in the owner's code, inside `gm.sync { s, g -> ... }`
-  (a rule's `gm` has them too); read facts through `entities` and keep `sync` for changes.
+  (a rule's `gm` has them too); read facts through `gm.call('ships')` and keep `sync` for changes.
 
-A ship is no entity of the game: commands and selectors do not reach it. Its velocity is in blocks per second.
+A ship is not an entity: `entities` does not list it. Sable velocity is in blocks per second.

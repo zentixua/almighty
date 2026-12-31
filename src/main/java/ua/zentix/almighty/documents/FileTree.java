@@ -371,7 +371,20 @@ public final class FileTree {
                 case "read" -> {
                     Manual m = inManual(path);
                     JsonObject whole = m != null ? manualRead(m) : read(path, who);
-                    yield done(a.has("offset") ? part(whole, a.integer("offset", 0, 0, Integer.MAX_VALUE)) : whole);
+                    Integer size = a.has("size") ? a.integer("size", 0, Media.MAX_SHOWN) : null, offset = a.has("offset") ? a.integer("offset", 0, Integer.MAX_VALUE) : null;
+                    boolean bytes = media != null && path.startsWith(Media.DIR);
+                    if (size != null && !bytes) throw RpcException.badRequest("size: only a picture under " + Media.DIR + " has one");
+                    // On the server thread its line alone: a rule and gm.sync wait for no disk.
+                    if (!bytes || !media.reads()) yield done(offset == null ? whole : part(whole, offset));
+                    yield walking(() -> {
+                        JsonObject shown;
+                        try {
+                            shown = media.shown(whole, size);
+                        } catch (IOException e) {
+                            throw gone(path, e);
+                        }
+                        return offset == null ? shown : part(shown, offset);
+                    });
                 }
                 case "write", "append", "edit" -> {
                     notManual(path);
@@ -779,6 +792,21 @@ public final class FileTree {
      * which would wait for the disk.
      */
     public JsonObject put(String path, Media.Given given, Args a, FileAccess.Who who) throws IOException, RpcException {
+        if (given.by() != null) {
+            Held held = held(path);
+            String now = held.text();
+            Media.over(path, now, given.by());
+            // Still that one when it lands.
+            a.raw().addProperty("base", version(now));
+            // Whom it is for is said once: each other list would be kept with its version. Never passed over: what was meant for few would be everyone's.
+            if (!now.isEmpty() && a.has("readers")) {
+                Set<String> want = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER), have = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                want.addAll(a.strings("readers"));
+                if (held.meta() != null && held.meta().readers() != null) held.meta().readers().forEach(n -> have.add(n.name()));
+                if (!want.equals(have)) throw RpcException.badRequest(path + " is there already and for " + (have.isEmpty() ? "everyone" : String.join(", ", have)) + ": a client sets readers on a new file alone, take another name");
+                a.raw().remove("readers");
+            }
+        }
         return media.put(path, given, text -> write(a, path, who, Text.whole(text)));
     }
 
@@ -790,8 +818,13 @@ public final class FileTree {
         try {
             return media.part(Media.named(read(clean, who).get("text").getAsString()), 0, Media.MAX_BYTES);
         } catch (IOException e) {
-            throw new RpcException(500, "io", clean + ": its bytes are not here (" + e.getClass().getSimpleName() + "): write it again");
+            throw gone(clean, e);
         }
+    }
+
+    /** Never the exception's own words: they name the server's folders. */
+    private static RpcException gone(String path, IOException e) {
+        return new RpcException(500, "io", path + ": its bytes are not here (" + e.getClass().getSimpleName() + "): write it again");
     }
 
     /** A file's line for a client, and whether readers limit it. */

@@ -124,7 +124,7 @@ class Rig:
         """What of a scene's load is there: its rules that are on, its scripts and its bots' programs that run."""
         return (sum(r["name"].startswith("perf-") and r["state"] == "on" for r in self.listed("rules")),
                 sum(j["kind"] == "script" and j["state"] == "running" for j in self.listed("jobs")),
-                sum(b.get("programs_queued", 0) > 0 for b in self.listed("bots")))
+                sum(b.get("running", False) or b.get("programs_queued", 0) > 0 for b in self.listed("bots")))
 
     def clear(self):
         """Nothing of a scene goes on in the next one. The scripts first: one that asks for a player ends when they leave."""

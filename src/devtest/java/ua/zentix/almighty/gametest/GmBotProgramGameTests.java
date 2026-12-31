@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
@@ -16,10 +17,13 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.bot.Bot;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Caller;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import static ua.zentix.almighty.gametest.GmGameTests.call;
@@ -61,7 +65,7 @@ public final class GmBotProgramGameTests {
 
     private static JsonObject step(JsonObject program, String at) {
         for (JsonElement e : program.getAsJsonArray("results")) if (e.getAsJsonObject().get("step").getAsString().equals(at)) return e.getAsJsonObject();
-        throw new AssertionError("no result of step " + at + ": " + program);
+        throw new GameTestAssertException("no result of step " + at + ": " + program);
     }
 
     /**
@@ -174,7 +178,7 @@ public final class GmBotProgramGameTests {
                     check(bots.get(0).describe(0).has("program") && bots.get(0).controls().isEmpty(), "over, and the program goes on: " + bots.get(0).controls());
                     check(last(bots.get(1)).get("state").getAsString().equals("failed") && bots.get(1).controls().isEmpty(), "failed within it: " + bots.get(1).controls());
                     check(bots.get(2).controls().contains("sneak"), "the third goes on");
-                    now(call(h, "bot.act", params("{\"name\":\"%s\",\"actions\":[{\"slot\":1}],\"replace\":true,\"wait\":0}", names[2])));
+                    call(h, "bot.act", params("{\"name\":\"%s\",\"actions\":[{\"slot\":1}],\"replace\":true,\"wait\":0}", names[2]));
                     check(bots.get(2).controls().isEmpty(), "replaced: " + bots.get(2).controls());
                     leave(h, names);
                 })
@@ -184,26 +188,38 @@ public final class GmBotProgramGameTests {
     /** A paused scope lets a program's keys up and holds them again when it goes on, a timed one for the time it had left. */
     @GameTest(template = "field", batch = "gm_bot_pause_keys", timeoutTicks = 300, skyAccess = true)
     public static void aPauseGivesTheKeysBack(GameTestHelper h) throws Exception {
-        Bot bot = spawn(h, "GmTestRests", 10.5, 10.5);
-        JsonObject begun = act(h, "GmTestRests", "[{\"hold\":\"sneak\"},{\"hold\":\"left\",\"ticks\":30},{\"wait\":60}]").join().getAsJsonObject();
-        String scope = begun.get("scope").getAsString();
+        Caller who = new Caller(Agents.of(Map.of("gm-rest", "r".repeat(32), "gm", "g".repeat(32))).get("gm-rest"), "test");
+        var dispatch = gm(h).dispatch();
+        now(dispatch.invoke(who, "scope.open", params("{\"name\":\"rest\"}")));
+        Vec3 at = h.absoluteVec(new Vec3(10.5, GROUND, 10.5));
+        now(dispatch.invoke(who, "bot.spawn", params("{\"name\":\"GmTestRests\",\"pos\":%s,\"gamemode\":\"survival\"}",
+                String.format(Locale.ROOT, "[%.4f,%.4f,%.4f]", at.x, at.y, at.z))));
+        Bot bot = gm(h).bots().find("GmTestRests");
+        dispatch.invoke(who, "bot.act", params("{\"name\":\"GmTestRests\",\"actions\":[{\"hold\":\"sneak\"},{\"hold\":\"left\",\"ticks\":30},{\"wait\":60}],\"wait\":0}"));
+        java.util.function.Consumer<String> scope = what -> {
+            try {
+                now(dispatch.invoke(who, "scope." + what, params("{\"name\":\"rest\"}")));
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                throw new GameTestAssertException(what + ": " + e.getMessage());
+            }
+        };
         h.startSequence()
                 .thenIdle(5)
                 .thenExecute(() -> {
                     check(bot.controls().size() == 2, "held: " + bot.controls());
-                    now(call(h, "scope.pause", params("{\"name\":\"%s\"}", scope)));
+                    scope.accept("pause");
                 })
                 .thenIdle(40)
                 .thenExecute(() -> {
                     check(bot.controls().isEmpty(), "paused: " + bot.controls());
-                    now(call(h, "scope.resume", params("{\"name\":\"%s\"}", scope)));
+                    scope.accept("resume");
                 })
                 .thenIdle(5)
                 .thenExecute(() -> check(bot.controls().size() == 2, "held again: " + bot.controls()))
                 .thenIdle(30)
                 .thenExecute(() -> {
                     check(bot.controls().equals(java.util.Set.of("sneak")), "the timed one ran out: " + bot.controls());
-                    leave(h, "GmTestRests");
+                    scope.accept("stop");
                 })
                 .thenSucceed();
     }
@@ -218,8 +234,8 @@ public final class GmBotProgramGameTests {
                 "[{\"find\":{\"nearest\":{},\"within\":900}}]", "[7]", "[]"}) {
             boolean refused = false;
             try {
-                act(h, "GmTestRefuses", bad).join();
-            } catch (RuntimeException | Error e) {
+                act(h, "GmTestRefuses", bad);
+            } catch (RuntimeException e) {
                 refused = true;
             }
             check(refused, "taken: " + bad);

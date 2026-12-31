@@ -378,6 +378,8 @@ public final class GmMindGameTests {
             java.util.UUID ownerId = java.util.UUID.randomUUID();
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            // They never join: beside a permission plugin (26.3-fabric has one) it has answered for them before.
+            Gt.answered(ownerId);
             Caller person = mind.withActs(java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(ownerId, "nt-owner")), ownerId);
             for (String[] no : new String[][] {
                     {"build", build.formatted("tnt")},
@@ -394,6 +396,9 @@ public final class GmMindGameTests {
                 if (no[0].equals("command")) check(e.getMessage().endsWith(ua.zentix.almighty.policy.Gate.DROPPED), "nobody can allow it: " + e.getMessage());
             }
             check(gm.gate().rights(person, params("{}")).owner(), "it does work with the owner's rights");
+            // What it may do for them it does once they are there: beside a permission plugin nothing runs as a player who is away.
+            GmGameTests.player(h, "nt-owner", ownerId);
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             String lines = GmGameTests.now(as(gm, person, "command", "{\"commands\":[\"summon marker " + here + " {Tags:['nt-here']}\",\"execute at @e[tag=nt-here] run summon tnt\",\"kill @e[tag=nt-here]\"]}")).toString();
             check(lines.contains("kept from world.explosive"), "a later line is read at its turn: " + lines);
             check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.PrimedTnt.class, new net.minecraft.world.phys.AABB(at).inflate(4)).isEmpty(), "no TNT stands there");
@@ -417,6 +422,8 @@ public final class GmMindGameTests {
             check(refused(as(gm, GM, "mind.open", "{\"name\":\"mt-x\",\"brief\":\"x\",\"drop\":[\"chat.all\"]}"), "words go by their node").status() == 400, "speak.all is the way");
         } finally {
             as(gm, GM, "bot.remove", "{\"name\":\"GmTestNoTnt\"}");
+            var came = h.getLevel().getServer().getPlayerList().getPlayerByName("nt-owner");
+            if (came != null) h.getLevel().getServer().getPlayerList().remove(came);
             close(gm, name);
             close(gm, "mt-child");
             close(gm, "mt-free");

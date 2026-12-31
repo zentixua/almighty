@@ -145,6 +145,19 @@ public final class EffectDecisions {
                 : gm.absent().acting(id, name, commands));
     }
 
+    /**
+     * As {@link #who(UUID, String, List)} for a mind kept from {@code dropped}: that it may not do this is said first, whether the person
+     * is there or not. Read from {@code place}, for a person away who cannot act has no place of theirs.
+     */
+    private CommandRunner.As who(Set<String> dropped, UUID id, String name, List<String> commands, CommandSourceStack place) throws RpcException {
+        try {
+            return who(id, name, commands);
+        } catch (RpcException away) {
+            if (!dropped.isEmpty()) undropped(dropped, gm.effects().read(place, commands, id));
+            throw away;
+        }
+    }
+
     /** Who acts through {@code agent}'s {@code mind}: {@code role} the requester's under the ceiling, or the agent's floor ({@code requester} null). */
     private static RightsTable.Subject subject(Role role, UUID requester, String agent, Role ceiling, int op, String mind) {
         return new RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, op, Set.of(), List.of(), mind);
@@ -265,7 +278,9 @@ public final class EffectDecisions {
         if (role == Role.OWNER) {
             for (String t : templates) {
                 if (!Declarative.hasFields(t)) {
-                    ownersLineOfRule(c, server.overworld(), Vec3.atBottomCenterOf(Mc.spawnPos(server.overworld())), t, who(c.player(), c.name(), List.of(t)).at(4));
+                    Vec3 spawn = Vec3.atBottomCenterOf(Mc.spawnPos(server.overworld()));
+                    CommandRunner.As as = who(gm.gate().dropped(c.mind()), c.player(), c.name(), List.of(t), CommandRunner.sourceFor(server, server.overworld(), spawn, CommandRunner.As.GM));
+                    ownersLineOfRule(c, server.overworld(), spawn, t, as.at(4));
                 }
             }
             return;
@@ -393,7 +408,7 @@ public final class EffectDecisions {
             deciderOp = op(approved.decider);
         }
         String requesterName = deciderOp >= 0 ? approved.requesterName : r.ticket() == null ? null : r.ticket().name();
-        CommandRunner.As probe = who(requester, requesterName, commands);
+        CommandRunner.As probe = who(r.dropped(), requester, requesterName, commands, CommandRunner.sourceFor(server, new Args(params, caller), CommandRunner.As.GM));
         CommandSourceStack source = CommandRunner.sourceFor(server,
                 new Args(params, caller), probe);
         // Plan 4.8: below owner no command fakes the server's prefix or the GM as a speaker (tellraw, title, signs,

@@ -687,7 +687,7 @@ public final class Mc {
 
     /** A custom boss bar's value and maximum. */
     public static int[] bossbar(net.minecraft.server.bossevents.CustomBossEvent bar) {
-        //? if >=26.3 {
+        //? if >=26.1 {
         /*return new int[] {bar.value(), bar.max()};
         *///?} else {
         return new int[] {bar.getValue(), bar.getMax()};

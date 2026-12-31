@@ -809,9 +809,10 @@ public final class GmBotHandsGameTests {
     public static void aMenuTellsItsNumbersAndChoices(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestNumbers", 10.5, 10.5, "survival");
         ServerPlayer p = bot.player();
-        BlockPos furnace = new BlockPos(11, GROUND, 11), table = new BlockPos(9, GROUND, 11);
+        BlockPos furnace = new BlockPos(11, GROUND, 11), table = new BlockPos(9, GROUND, 11), cutter = new BlockPos(10, GROUND, 12);
         h.setBlock(furnace, Blocks.FURNACE);
         h.setBlock(table, Blocks.ENCHANTING_TABLE);
+        h.setBlock(cutter, Blocks.STONECUTTER);
         for (int x = 7; x <= 11; x++) h.setBlock(new BlockPos(x, GROUND, 13), Blocks.BOOKSHELF);
         var oven = (net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity) h.getLevel().getBlockEntity(h.absolutePos(furnace));
         oven.setItem(0, new ItemStack(Items.RAW_IRON, 2));
@@ -835,7 +836,7 @@ public final class GmBotHandsGameTests {
                 .thenWaitUntil(() -> results(f.get(0)))
                 .thenExecute(() -> {
                     menus[2] = bot.describe(0).getAsJsonObject("menu");
-                    p.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inv, who) -> new net.minecraft.world.inventory.StonecutterMenu(id, inv, where), net.minecraft.network.chat.Component.literal("s")));
+                    p.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inv, who) -> new net.minecraft.world.inventory.StonecutterMenu(id, inv, net.minecraft.world.inventory.ContainerLevelAccess.create(h.getLevel(), h.absolutePos(cutter))), net.minecraft.network.chat.Component.literal("s")));
                     p.containerMenu.getSlot(0).set(new ItemStack(Items.STONE));
                     menus[3] = bot.describe(0).getAsJsonObject("menu");
                     f.add(act(h, "GmTestNumbers", "[{\"menu_button\":1}]"));

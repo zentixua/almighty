@@ -54,6 +54,11 @@ public final class GamePart implements BoxPart {
             }
 
             @Override
+            public void cost(long nanos) {
+                box.cost(nanos);
+            }
+
+            @Override
             public void end(String why) {
                 box.stop(why.startsWith("stopped") ? why : "error: " + why);
             }

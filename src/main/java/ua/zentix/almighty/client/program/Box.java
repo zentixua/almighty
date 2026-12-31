@@ -456,6 +456,11 @@ public final class Box {
         return true;
     }
 
+    /** The game waited for this program outside its functions: that counts like them ({@link #HOLD_NS}). On the client thread. */
+    public void cost(long nanos) {
+        held += nanos;
+    }
+
     /** A line of the host's in the program's log. On the client thread. */
     public void say(String line) {
         if (ended == null) log(line);

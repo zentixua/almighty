@@ -537,6 +537,11 @@ final class Door {
         }
 
         @Override
+        public void cost(long nanos) {
+            host.cost(nanos);
+        }
+
+        @Override
         public void failed(String why) {
             host.end(why);
         }

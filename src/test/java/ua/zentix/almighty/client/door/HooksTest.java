@@ -109,6 +109,9 @@ class HooksTest {
             }
 
             @Override
+            public void cost(long nanos) {}
+
+            @Override
             public void failed(String why) {
                 ended = why;
             }

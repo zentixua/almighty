@@ -88,6 +88,9 @@ final class Values {
         /** A line in the program's log. On the client thread. */
         void say(String line);
 
+        /** So long, nanoseconds, the game waited for the program beside its functions. On the client thread. */
+        void cost(long nanos);
+
         /** Ends the program. On the client thread. */
         void end(String why);
     }

@@ -61,7 +61,9 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   (one read of a static field), is it this method (`invokedynamic`, linked the first time). Then `Hooks.run` asks the program, runs the same method past
   its question, and asks again; so the original is not the program's time, and nothing is loaded twice. Without a question: constructors, class starts,
   abstract, native and bridge methods, classes older than Java 8, methods that would grow past the 8000 bytes Java compiles, and each method that itself
-  holds a question of the guard. An agent (retransformation, ByteBuddy) was not wanted, Mixin works only as a class is loaded. COST
+  holds a question of the guard. An agent (retransformation, ByteBuddy) was not wanted, Mixin works only as a class is loaded.
+  With nobody hooking, measured on 26.1.2 with 3,847 classes of the game: terrain noise, which is nothing but small methods, 4 % slower (254 ms for 244), 0.1 s more
+  of rewriting at start, 6 MB more of class metadata; in an empty loop 0.7 ns a call. A hook that asks the program costs some 0.1 ms a call, a `{result}` alone some 0.02 ms.
 - **What a program gives the game** goes to a caller nobody holds: a hook's answer, a function's, a method's of an extended class. `Guard.touch` is
   the one place for all: while the caller and the two above it run, every way out is refused to them and their lambdas are held; a text or an object
   shuts processes and the clipboard till the frame ends, and speech till the player's key ends (`Near`). Refused, the program ends. A method with

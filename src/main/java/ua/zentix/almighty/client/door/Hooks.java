@@ -46,6 +46,9 @@ public final class Hooks {
         /** Another result, or null. */
         Result after(Object self, Object[] args, Object result);
 
+        /** The game waited so long, nanoseconds, only to know whether to ask. */
+        void cost(long nanos);
+
         /** It did what the game cannot go on with: its program ends. */
         void failed(String why);
     }
@@ -139,6 +142,7 @@ public final class Hooks {
     }
 
     private static Object run(Point p, Object[] all) throws Throwable {
+        long from = System.nanoTime();
         boolean isStatic = Modifier.isStatic(p.method.getModifiers());
         Object self = isStatic ? null : all[0];
         List<Stand> hear = new ArrayList<>();
@@ -150,6 +154,7 @@ public final class Hooks {
             for (Stand s : hear) s.told(self, own.clone());
             return own(p, all);
         }
+        hear.getFirst().cost(System.nanoTime() - from);
         if (Guard.saying()) return own(p, all);
         Object[] args = own;
         Result result = null;

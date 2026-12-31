@@ -504,6 +504,8 @@ public final class GmScriptGameTests {
             check(answer.getAsJsonArray("types").size() == 3 && answer.get("matched").getAsInt() > 3, "how many there are is said: " + answer);
             var events = ua.zentix.almighty.platform.Platform.get().events();
             for (String part : new String[] {"Player$", "player.", "Break"}) check(events.matched(part) == events.search(part, 5_000).size(), part + ": counted as found");
+            // A client's events are not here: each says so in its row, and the others are still told.
+            check(events.matched("ScreenEvent") == events.search("ScreenEvent", 5_000).size(), "a client's events do not end the search");
             boolean found = false;
             for (JsonElement e : types) {
                 JsonObject t = e.getAsJsonObject();

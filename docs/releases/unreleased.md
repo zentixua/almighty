@@ -177,3 +177,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A line in `almighty-common.toml` that this version does not know, such as a setting an update dropped, no longer stops
   the game master from changing other settings on Fabric. The log names it, and the setting that replaced it if
   there is one.
+- A search for event types on a NeoForge server that meets an event of the client alone (`ScreenEvent`) answers with
+  the others; the whole search failed.

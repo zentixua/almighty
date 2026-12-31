@@ -85,7 +85,7 @@ the job then releases it. The 15 MCP tools (`assets/almighty/mcp/tools.json`, ro
 all the way down": nine world tools, `status` (+ player), `entities`, `command` (commands or function lines), `script`,
 `view` (map/look/blocks/eye), `build` (+ undo), `area`, `job` (+ cancel), `bot`
 (spawn/remove/list/state/act), and six mechanisms, `say`, `events`, `rule` (add/remove/list/types), `file`
-(read/write/append/edit/list/search/history/undo/purge), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
+(read/write/append/edit/list/search/history/undo/purge, and maps → the method `picture`), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
 paths are levers routed to their own method in `Tools.fileLever`, so the gate checks that method's rights and
 friction (`packs/<name>` → `pack`, `rights/roles/<player>` → `role`, `rights/lifts/<kind>` → `grant`, each written as
 JSON text); `changes`, `audit`, `players`, `ships` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` and

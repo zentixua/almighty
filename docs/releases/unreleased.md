@@ -65,6 +65,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - **Calls and jobs are counted per scope alone.** The header `X-Almighty-Worker` and `?worker=` are gone: a call that
   names a `scope` has its own `calls_per_minute`, and so has each game master mind and helper. The setting
   `work.jobs_per_worker` is now `work.jobs_per_scope`, and one busy mind no longer uses up the others' jobs.
+- **A setting that is gone, renamed or mistyped is named in the server's log at the start.** NeoForge took such a line
+  out of `almighty-common.toml` and did not say which.
 - **`/rpc` takes no `key` any more.** A script of yours that sent one gets 400: leave it out. After a timeout (504) look
   at `changes` before you repeat a call.
 - **A new app can always sign in.** Requests without a key no longer count as wrong ones, so several apps behind one proxy

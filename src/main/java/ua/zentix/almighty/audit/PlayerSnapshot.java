@@ -140,9 +140,16 @@ public final class PlayerSnapshot {
         }
     }
 
-    /** Read one recorded delta back. */
+    /** Read one recorded delta back; state that cannot be read any more (an effect whose mod is gone) does not take the items with it. */
     public static Delta read(MinecraftServer server, CompoundTag tag) {
-        return Delta.CODEC.parse(server.registryAccess().createSerializationContext(NbtOps.INSTANCE), tag).getOrThrow();
+        RegistryOps<Tag> ops = server.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+        return Delta.CODEC.parse(ops, tag).result().orElseGet(() -> {
+            CompoundTag items = tag.copy();
+            items.remove("state");
+            Delta d = Delta.CODEC.parse(ops, items).getOrThrow();
+            com.mojang.logging.LogUtils.getLogger().warn("Almighty journal: {}'s state in a change cannot be read; their items can", d.name());
+            return d;
+        });
     }
 
     /**
@@ -207,14 +214,19 @@ public final class PlayerSnapshot {
 
     /**
      * What a restore did: per player, the slots ({@code "<player>:<slot>"}) it took back from others than the victim, and by
-     * player the places they go back to once those are ready ({@link PlacesBack}).
+     * player the state that goes back once their place is ready ({@link PlacesBack}).
      */
-    public record Outcome(List<Restored> players, List<String> taken, Map<UUID, PlayerState.Part<?>> later) {}
+    public record Outcome(List<Restored> players, List<String> taken, Map<UUID, List<PlayerState.Part<?>>> later) {}
+
+    /** Beside the slots a change's undo took back ({@code Journal.takenSlots}): this player's state is back, whatever their items wait for. */
+    static String stateOf(UUID player) {
+        return player + ":state";
+    }
 
     /**
      * Put back what one change did to players (server thread), each slot and value only where it still holds what
      * the change left. {@code deltas}: the change's deltas in record order. {@code victim} null: every player wholly (an undo);
-     * otherwise that player wholly (their restore) and, from the others, only the items the change gave them, so
+     * otherwise that player wholly (their restore) and, from the others, only the items the change gave them, and nobody's state, so
      * what was taken from the victim comes back only if it is taken back where it went. {@code blocksDone}: no block of the
      * change is still being put back, so a player may go back to where they were at once.
      *
@@ -238,7 +250,7 @@ public final class PlayerSnapshot {
         List<Restored> offline = new ArrayList<>();
         boolean takesOk = true;
         Map<UUID, List<String>> back = new java.util.HashMap<>(), kept = new java.util.HashMap<>();
-        Map<UUID, PlayerState.Part<?>> later = new java.util.LinkedHashMap<>();
+        Map<UUID, List<PlayerState.Part<?>>> later = new java.util.LinkedHashMap<>();
         for (var en : by.entrySet()) {
             Delta d = merge(en.getValue());
             boolean full = victim == null || victim.equals(en.getKey());
@@ -262,20 +274,15 @@ public final class PlayerSnapshot {
             }
             int[] c = new int[3];
             counts.put(d.player(), c);
-            if (!full) continue;
-            for (PlayerState.Part<?> part : d.state()) {
-                switch (part.restore(p, blocksDone)) {
-                    case DONE -> {
-                        c[0]++;
-                        back.computeIfAbsent(d.player(), k -> new ArrayList<>()).add(part.name());
-                    }
-                    case KEPT -> {
-                        c[1]++;
-                        kept.computeIfAbsent(d.player(), k -> new ArrayList<>()).add(part.name());
-                    }
-                    case LATER -> later.put(d.player(), part);
-                }
-            }
+            // A victim's own restore gives back things, never a state: that could undo what an owner decided about them.
+            if (victim != null || d.state().isEmpty() || skip.contains(stateOf(d.player()))) continue;
+            Map<PlayerState.Part<?>, PlayerState.Back> state = PlayerState.restore(p, d.state(), blocksDone);
+            if (state.isEmpty()) later.put(d.player(), d.state());
+            state.forEach((part, how) -> {
+                boolean done = how == PlayerState.Back.DONE;
+                c[done ? 0 : 1]++;
+                (done ? back : kept).computeIfAbsent(d.player(), k -> new ArrayList<>()).add(part.name());
+            });
         }
         java.util.Set<Container> touched = new java.util.HashSet<>();
         List<String> taken = new ArrayList<>();

@@ -45,7 +45,7 @@ public final class PlayerState {
         DONE,
         /** Changed since: left as it is. */
         KEPT,
-        /** Where the player goes back to is not loaded, or its blocks are still being put back: {@link PlacesBack}. */
+        /** Where the player goes back to is not loaded, or its blocks are still being put back: all of theirs waits ({@link PlacesBack}). */
         LATER
     }
 
@@ -143,8 +143,9 @@ public final class PlayerState {
         Back restore(ServerPlayer p, String key, Place before, Place after, boolean blocksDone) {
             Place now = Place.of(p);
             if (!now.near(after)) return Back.KEPT;
-            // Only turned: they turn back where they are.
+            // Only turned: they turn back where they are; a teleport would throw a rider off.
             if (before.at(after)) {
+                if (p.isPassenger()) return Back.KEPT;
                 Mc.teleport(p, Mc.level(p), now.x, now.y, now.z, before.yaw, before.pitch);
                 return Back.DONE;
             }
@@ -152,6 +153,8 @@ public final class PlayerState {
             if (level == null) return Back.KEPT;
             // A teleport loads its chunk on the spot where it is not there yet: never from here.
             if (!blocksDone || level.getChunkSource().getChunkNow((int) Math.floor(before.x) >> 4, (int) Math.floor(before.z) >> 4) == null) return Back.LATER;
+            // A fall they are in ends here, not on that floor.
+            p.resetFallDistance();
             Mc.teleport(p, level, before.x, before.y, before.z, before.yaw, before.pitch);
             return Back.DONE;
         }
@@ -338,8 +341,11 @@ public final class PlayerState {
         }
     };
 
-    /** In the order they go back: effects before the health they may cap, the place last. */
-    private static final List<Field<?>> FIELDS = List.of(MODE, EFFECT, EXPERIENCE, HEALTH, FOOD, PLACE);
+    /**
+     * In the order they go back: the place first, so nobody loses flight or a slow fall in the air there; effects before the
+     * health they may cap.
+     */
+    private static final List<Field<?>> FIELDS = List.of(PLACE, MODE, EFFECT, EXPERIENCE, HEALTH, FOOD);
 
     private static DataResult<Field<?>> field(String name) {
         for (Field<?> f : FIELDS) if (f.name.equals(name)) return DataResult.success(f);
@@ -381,6 +387,17 @@ public final class PlayerState {
         List<Part<?>> out = new ArrayList<>(by.values());
         out.removeIf(p -> p.before().equals(p.after()));
         out.sort(java.util.Comparator.comparingInt(p -> FIELDS.indexOf(p.field())));
+        return out;
+    }
+
+    /** What became of each part, in order. The first is the place, if it is among them: until it is ready ({@link Back#LATER}) nothing goes back. */
+    static Map<Part<?>, Back> restore(ServerPlayer p, List<Part<?>> parts, boolean blocksDone) {
+        Map<Part<?>, Back> out = new LinkedHashMap<>();
+        for (Part<?> part : parts) {
+            Back back = part.restore(p, blocksDone);
+            if (back == Back.LATER) return Map.of();
+            out.put(part, back);
+        }
         return out;
     }
 }

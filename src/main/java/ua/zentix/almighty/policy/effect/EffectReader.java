@@ -484,7 +484,9 @@ public final class EffectReader implements CommandWalk.Visitor {
         // An argument past its table cap (summed over the forks) is a content limit below the owner.
         if (match != null && refusal == null) refusal = overCap(w, match);
         EffectTable.Undoable undo = undone(match, path);
-        if (w.last().getArguments().values().stream().anyMatch(a -> PlayerState.acts(a.getResult()))) undo = EffectTable.Undoable.min(undo, EffectTable.Undoable.PARTIAL);
+        if (w.last().getArguments().values().stream().anyMatch(a -> PlayerState.acts(a.getResult()))) {
+            undo = EffectTable.Undoable.min(undo, target == Target.OTHERS ? EffectTable.Undoable.NONE : EffectTable.Undoable.PARTIAL);
+        }
         also.remove(kind);
         double size = Math.max(nbtSize, match == null || match.entry().size() == null ? 0 : number(w, match.entry().size()));
         // #574: what a clone's sources hold (every fork's, CommandContent.cloneSource) is copied as it is: fire, a fluid

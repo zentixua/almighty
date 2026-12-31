@@ -286,7 +286,7 @@ class EffectTableTest {
                     new String[] {"gamemode", "creative"}, new String[] {"gamemode", "spectator"})) assertEquals("partial", u(t, who, p), who + ": " + String.join(" ", p));
             for (String[] p : List.of(new String[] {"ride"}, new String[] {"trigger"})) assertEquals("none", u(t, who, p), who + ": " + String.join(" ", p));
         }
-        assertEquals("partial", u(t, others, "effect", "clear"));
+        assertEquals("none", u(t, others, "effect", "clear"), "it goes back, but asks first");
         assertEquals("partial", u(t, others, "damage"));
         for (String kind : List.of("self.move", "self.state", "self.creative", "others.move", "others.prank")) {
             assertEquals("none", t.undoable(kind).id(), "kind default: " + kind);

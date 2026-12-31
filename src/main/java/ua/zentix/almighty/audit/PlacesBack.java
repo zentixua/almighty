@@ -7,6 +7,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.world.Areas;
@@ -15,30 +16,34 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * Players of an undone change who go back to where they were once that place is loaded and the change's blocks are back
  * there: a teleport onto an unloaded chunk would load it on the spot, one before the blocks would drop them where a floor
- * is still missing. Whether they may still go back is asked again then ({@link PlayerState}).
+ * is still missing. The rest of their state (mode, effects) waits with it, or they would lose their flight in the air.
+ * Whether each may still go back is asked again then ({@link PlayerState}).
  */
 final class PlacesBack extends Job {
     private final GmServer gm;
     private final MinecraftServer server;
     private final Journal.Change into;
     private final List<Job> blocks;
-    private final Map<UUID, PlayerState.Part<?>> places;
+    private final Map<UUID, List<PlayerState.Part<?>>> waiting;
+    private final Consumer<UUID> settled;
     private final List<Areas.Lease> leases = new ArrayList<>();
     private final JsonArray players = new JsonArray();
     private ChunkWait wait;
 
-    /** {@code into}: the undo's own change, which records where it takes them from; null: a restore, which records nothing. */
-    PlacesBack(GmServer gm, Journal.Change into, List<Job> blocks, Map<UUID, PlayerState.Part<?>> places) {
+    /** {@code into}: the undo's own change, which records where it takes them from; {@code settled}: told of each whose state is back. */
+    PlacesBack(GmServer gm, Journal.Change into, List<Job> blocks, Map<UUID, List<PlayerState.Part<?>>> waiting, Consumer<UUID> settled) {
         super("revert");
         this.gm = gm;
         this.server = gm.server();
         this.into = into;
         this.blocks = List.copyOf(blocks);
-        this.places = places;
+        this.waiting = waiting;
+        this.settled = settled;
     }
 
     @Override
@@ -55,23 +60,33 @@ final class PlacesBack extends Job {
     @Override
     protected void step(Budget budget) {
         for (Job b : blocks) if (!b.state().finished()) return;
+        for (Job b : blocks) {
+            if (b.state() != State.DONE) {
+                fail("the blocks were not all put back, so nobody was sent there: undo the change again");
+                return;
+            }
+        }
         if (wait == null) {
             wait = new ChunkWait();
-            for (var part : places.values()) hold((PlayerState.Place) part.before().orElseThrow());
+            for (var parts : waiting.values()) hold((PlayerState.Place) parts.getFirst().before().orElseThrow());
         }
         for (Areas.Lease l : leases) if (!l.isReady() && l.refusal() == null && !l.released() && !wait.over()) return;
-        places.forEach((id, part) -> {
-            ServerPlayer p = server.getPlayerList().getPlayer(id);
-            JsonObject o = new JsonObject();
-            if (p != null) o.addProperty("player", ua.zentix.almighty.platform.Mc.name(p.getGameProfile()));
-            else o.addProperty("uuid", id.toString());
-            PlayerState.Back back = p == null || p.isDeadOrDying() ? PlayerState.Back.LATER
-                    : PlayerSnapshot.around(server, into, List.of(p), () -> part.restore(p, true));
-            o.addProperty(back == PlayerState.Back.DONE ? "restored" : back == PlayerState.Back.KEPT ? "conflicts" : "missed", 1);
-            o.add(back == PlayerState.Back.DONE ? "back" : back == PlayerState.Back.KEPT ? "kept" : "missing", PlayerSnapshot.names(List.of(part.name())));
-            players.add(o);
-        });
-        finish();
+        int missed = 0;
+        for (var en : waiting.entrySet()) {
+            ServerPlayer p = server.getPlayerList().getPlayer(en.getKey());
+            Map<PlayerState.Part<?>, PlayerState.Back> state = p == null || p.isDeadOrDying() ? Map.of()
+                    : PlayerSnapshot.around(server, into, List.of(p), () -> PlayerState.restore(p, en.getValue(), true));
+            if (state.isEmpty()) {
+                missed++;
+                continue;
+            }
+            settled.accept(en.getKey());
+            List<String> back = new ArrayList<>(), kept = new ArrayList<>();
+            state.forEach((part, how) -> (how == PlayerState.Back.DONE ? back : kept).add(part.name()));
+            players.add(new PlayerSnapshot.Restored(p.getUUID(), Mc.name(p.getGameProfile()), true, back.size(), kept.size(), 0, back, kept).json());
+        }
+        if (missed == 0) finish();
+        else fail(missed + " players could not go back to where they were (gone, dead, or the place did not load): undo the change again");
     }
 
     private void hold(PlayerState.Place at) {
@@ -81,7 +96,7 @@ final class PlacesBack extends Job {
         try {
             leases.add(gm.areas().acquire(level, "undo", x, z, x, z, ChunkWait.TICKS + 200));
         } catch (RpcException e) {
-            // No room for one more area: their place is missed, and said so.
+            // No room for one more area: they are missed, and it is said so.
         }
     }
 

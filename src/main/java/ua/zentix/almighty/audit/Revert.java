@@ -373,28 +373,38 @@ final class Revert {
             out.add("entities", en);
             journal.markRestored(id, null);
         }
-        List<PlayerSnapshot.Delta> deltas = deltas(p -> !journal.restored(id, p));
+        Set<String> taken = journal.takenSlots(id);
+        List<PlayerSnapshot.Delta> deltas = new ArrayList<>();
+        for (var d : deltas(p -> true)) {
+            if (!journal.restored(id, d.player())) deltas.add(d);
+            // Their things are back (their own restore, or a place that was not reached): only their state is left.
+            else if (!d.state().isEmpty() && !taken.contains(PlayerSnapshot.stateOf(d.player()))) {
+                deltas.add(new PlayerSnapshot.Delta(d.player(), d.name(), List.of(), d.state()));
+            }
+        }
         if (deltas.isEmpty()) return out;
         JsonArray players = new JsonArray(), offline = new JsonArray();
         // The undo's own slot changes go into its change (a redo gives them back), recorded here at the operation.
         Map<UUID, ServerPlayer> online = new LinkedHashMap<>();
         for (var d : deltas) if (server.getPlayerList().getPlayer(d.player()) instanceof ServerPlayer p) online.put(p.getUUID(), p);
         var outcome = PlayerSnapshot.around(server, Journal.current(), online.values(),
-                () -> PlayerSnapshot.restore(server, deltas, null, journal.takenSlots(id), jobs.isEmpty()));
-        later(outcome, Journal.current());
+                () -> PlayerSnapshot.restore(server, deltas, null, taken, jobs.isEmpty()));
         for (var r : outcome.players()) {
             players.add(r.json());
-            if (r.online()) journal.markRestored(id, r.player());
-            else offline.add(r.name());
+            if (!r.online()) {
+                offline.add(r.name());
+                continue;
+            }
+            journal.markRestored(id, r.player());
+            if (!outcome.later().containsKey(r.player())) journal.markTaken(id, List.of(PlayerSnapshot.stateOf(r.player())));
+        }
+        if (!outcome.later().isEmpty()) {
+            jobs.add(gm.jobs().submit(new PlacesBack(gm, Journal.current(), jobs, outcome.later(), p -> journal.markTaken(id, List.of(PlayerSnapshot.stateOf(p))))));
+            out.addProperty("places_pending", outcome.later().size());
         }
         out.add("players", players);
         if (!offline.isEmpty()) out.add("incomplete", offline);
         return out;
-    }
-
-    /** Whose place is not ready yet goes back by a job, after the blocks. */
-    private void later(PlayerSnapshot.Outcome outcome, Journal.Change into) {
-        if (!outcome.later().isEmpty()) jobs.add(gm.jobs().submit(new PlacesBack(gm, into, jobs, outcome.later())));
     }
 
     /**
@@ -413,8 +423,7 @@ final class Revert {
         // Another player's part already put back whole stays as it is.
         List<PlayerSnapshot.Delta> deltas = deltas(p -> p.equals(player) || !journal.restored(id, p));
         if (!deltas.isEmpty()) {
-            var outcome = PlayerSnapshot.restore(server, deltas, player, journal.takenSlots(id), jobs.isEmpty());
-            later(outcome, null);
+            var outcome = PlayerSnapshot.restore(server, deltas, player, journal.takenSlots(id), true);
             journal.markTaken(id, outcome.taken());
             for (var r : outcome.players()) {
                 if (!r.player().equals(player)) continue;

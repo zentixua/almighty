@@ -53,7 +53,7 @@ public final class RevertReport {
         add(restored, "summoned_removed", number(e, "removed", 0));
         add(kept, "summoned", number(e, "kept", 0));
         add(missed, "summoned", number(e, "missing", 0));
-        long back = 0, conflicts = 0, gone = 0;
+        long back = 0, conflicts = 0;
         // places: those who went back to where they were by a job of its own.
         for (String of : new String[] {"players", "places"}) {
             if (!(result.get(of) instanceof JsonArray players)) continue;
@@ -61,12 +61,12 @@ public final class RevertReport {
                 if (!(p instanceof JsonObject o)) continue;
                 back += number(o, "restored", 0);
                 conflicts += number(o, "conflicts", 0);
-                gone += number(o, "missed", 0);
             }
         }
         add(restored, "player_parts", back);
         add(kept, "player_parts", conflicts);
-        add(missed, "player_parts", gone);
+        // Who goes back once their place is ready, counted down as they do.
+        add(pending, "players", number(result, "places_pending", 0) - (result.get("places") instanceof JsonArray there ? there.size() : 0));
         if (result.get("incomplete") instanceof JsonArray offline) add(missed, "players_offline", offline.size());
         JsonObject g = object(result, "globals");
         add(restored, "globals", size(g, "restored"));

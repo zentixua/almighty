@@ -147,12 +147,10 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   mode or an effect nobody changed (an effect with no more time than it was given; the one it replaced comes back less the
   time that ran), a place while the player is within 16 blocks across of where they were sent, and of an amount only the
   change's own difference (`KEPT` when it cannot be taken: levels spent, a healing whose loss would kill). Two writes of
-  one change go back as one. Someone goes back to an unloaded place, or one whose blocks the undo still writes, by a job
-  (`PlacesBack`: leases the chunk, waits for the pieces). The tables say `journal` for experience and a given effect,
-  `partial` for moves, modes, damage and an effect taken from someone (they walked on, creative was used) and for an effect that acts at
-  once (healing: it does so a tick after its command, in no change), `none` for `ride`,
-  `trigger` and the kinds' defaults (a harmful effect's kind is raised, so it stays `none`). Below the owner what is `none`
-  or `partial` on another player asks the owner (`Effect.unrestorable`,
+  one change go back as one. Someone goes back to an unloaded place, or one whose blocks the undo still writes, by a job (`PlacesBack`: leases the chunk, waits for the pieces), their mode and effects with the
+  place; a change whose job fails stays revertible, and `taken` holds `<player>:state` once a state is back, so none goes back twice. The tables say `journal` for experience and a given effect,
+  `partial` for moves, modes and damage (they walked on, creative was used), `none` for an effect taken from someone, one that acts at
+  once on someone (healing: it does so a tick after its command, in no change), `ride`, `trigger` and the kinds' defaults (a harmful effect's kind is raised, so it stays `none`). Below the owner what is `none` on another player, and a `partial` move, mode or hurt, asks the owner (`Effect.unrestorable`,
   `GmPlayerUndoGameTests.whatComesBackInPartStillAsks`); one's own teleport or effect does not, nor does
   a visit (`tp @s Bob`: Bob is only the destination, `Effect.visit`; a bot mounting someone's horse empty-handed likewise; any other use of someone's entity, a lead, bucket, name tag or shears, asks the owner below the owner). Entities a command spawned (`AT` above: new near its spawn place, passengers
   included; not players) get the tag `almighty.c<change>` and a record with a
@@ -175,11 +173,11 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   pending (`incomplete`; the change is not marked undone); a player who died in the call is not recorded (drops).
   The victim's restore (F7, `audit/Affected`, `feed/Restore`): the index keeps each change's `area` (chunks per
   dimension, a box beyond 64; left out of `changes`); `/gm restore` (menu `[Done to me]`) lists the last 24 h of
-  changes not made for that player that touched them: their slots, blocks in a claim they belong to
+  changes not made for that player that touched them: their slots (index `items`), blocks in a claim they belong to
   (`Claims.claimedFor`: strangers kept out, they may build), blocks in chunks their own requests built in, entities
   tagged near them (32 blocks). `/almighty restore <change>` (their own typing or click) reverts only their part
   (`Undo.revert` with a `Journal.Part`: their delta, blocks in those chunks, entities near them or in them),
-  asking and telling nobody, never marking the change undone; items it took from them come back only with what it
+  asking and telling nobody, never marking the change undone, never their state (a member could undo an owner's `gamemode`, `aRestoreGivesNoStateBack`); items it took from them come back only with what it
   gave others (`PlayerSnapshot.restore` with a victim; those slots are `taken` and skipped by a later undo). An
   agent's `undo {change, for}` with the victim's ticket and no `undo.any` falls back to that part (`part_of`).
   Explosions, fire and spreading fluids are not undoable: undo reverts only what the GM's own operations recorded,
@@ -190,8 +188,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   until an owner decides (`gate.unrestorableRefusal`) and its change is marked partial. `clone` and `place` are
   `partial` and do not ask: a clone's own writes come back, what flows or burns out of them does not; `place template`'s come
   back, the template's entities do not; what the other `place` commands generated is not recorded at all. What the command itself wrote (the TNT or lava block) is recorded as any write; what spreads from it is not.
-  A blast inside a GM call (a command damaging an end crystal) is never recorded: no operation records it (`damage` is
-  `undoable: none`, so no box is copied), so an undo cannot put a chest back full beside its drops
+  A blast inside a GM call (a command damaging an end crystal) is never recorded: no operation records it (`damage` copies players, no box), so an undo cannot put a chest back full beside its drops
   (`GmJournalGameTests.aBlastInsideACallIsNotUndoneAndDuplicatesNothing`). A falling block is ordinary building: undoable, and where it lands is kept
   (a conflict, never a duplicate; `fallenSandIsKeptAndNothingDuplicated`). A GM bot that lights or places an
   explosive, sets fire or empties a full bucket meets the same row at its act (`BotActs.useSpreads`).

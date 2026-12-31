@@ -180,7 +180,8 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      */
     public boolean unrestorable() {
         if (!parsed || kind == null) return false;
-        boolean theirs = target == EffectTable.Target.OTHERS && !visit && kind.startsWith("others.");
+        // What is given or taken goes back slot by slot; a move, a mode or a hurt only while they are still there.
+        boolean theirs = target == EffectTable.Target.OTHERS && !visit && (kind.equals("others.move") || kind.equals("others.harm") || kind.equals("others.prank"));
         if (!"none".equals(undoable) && !(theirs && "partial".equals(undoable))) return false;
         // Words said to a player are no harm undo must repair: a message, a title or a sound to another player, or
         // a rule's nightly omen to everyone, runs within the speaker's rights at once.

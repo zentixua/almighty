@@ -17,6 +17,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.audit.Affected;
 import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.audit.PlayerSnapshot;
 import ua.zentix.almighty.bridge.Agents;
@@ -241,15 +242,18 @@ public final class GmPlayerUndoGameTests {
         BlockPos from = h.absolutePos(new BlockPos(2, 5, 2)), to = h.absolutePos(new BlockPos(9, 2, 9));
         h.setBlock(new BlockPos(2, 4, 2), Blocks.GLASS);
         put(h, p, from);
-        long id = command(gm, "tp pufloor " + xyz(to), "setblock " + xyz(from.below()) + " minecraft:air");
+        p.setGameMode(GameType.SURVIVAL);
+        long id = command(gm, "tp pufloor " + xyz(to), "gamemode spectator pufloor", "setblock " + xyz(from.below()) + " minecraft:air");
         JsonObject r = undo(gm, id);
         boolean[] early = {false};
-        h.onEachTick(() -> early[0] |= p.blockPosition().equals(from) && !h.getLevel().getBlockState(from.below()).is(Blocks.GLASS));
+        h.onEachTick(() -> early[0] |= p.blockPosition().equals(from) && !h.getLevel().getBlockState(from.below()).is(Blocks.GLASS)
+                // Nor is flight taken from them before they are there.
+                || !p.isSpectator() && !p.blockPosition().equals(from));
         h.succeedWhen(() -> {
             check(gm.journal().describe(id).has("undone_by"), "still going back: " + r);
-            check(h.getLevel().getBlockState(from.below()).is(Blocks.GLASS) && p.blockPosition().equals(from) && !early[0], "floor and player: " + p.position() + " " + early[0]);
+            check(h.getLevel().getBlockState(from.below()).is(Blocks.GLASS) && p.blockPosition().equals(from) && !p.isSpectator() && !early[0], "floor and player: " + p.position() + " " + early[0]);
             JsonArray jobs = r.getAsJsonArray("jobs");
-            check(gm.jobs().get(jobs.get(jobs.size() - 1).getAsLong()).describe().toString().contains("\"back\":[\"place\"]"), "said so");
+            check(gm.jobs().get(jobs.get(jobs.size() - 1).getAsLong()).describe().toString().contains("\"back\":[\"place\",\"game mode\"]"), "said so");
             leave(h, p);
         });
     }
@@ -277,6 +281,72 @@ public final class GmPlayerUndoGameTests {
         } finally {
             GmDecideGameTests.restore(h, gm, before);
             leave(h, alex, artem, bob);
+        }
+        h.succeed();
+    }
+
+    /** A fall they are in when they are fetched back ends there, not on that floor. */
+    @GameTest(template = "floor", batch = "gm_player_undo_fall", timeoutTicks = 100)
+    public static void aFallEndsWithTheWayBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "pufall", UUID.randomUUID());
+        try {
+            BlockPos from = h.absolutePos(new BlockPos(2, 2, 2));
+            put(h, p, from);
+            long id = command(gm, "tp pufall " + xyz(from.above(200)));
+            put(h, p, from.above(100));
+            p.fallDistance = 100;
+            undo(gm, id);
+            check(p.blockPosition().equals(from) && p.fallDistance == 0, "back, and not falling: " + p.position() + " " + p.fallDistance);
+        } finally {
+            leave(h, p);
+        }
+        h.succeed();
+    }
+
+    /**
+     * What a player may restore for themselves is their things, never their state: an owner's word about their mode, place or
+     * levels stands. A full undo still gives the state back, once, whatever they restored before.
+     */
+    @GameTest(template = "floor", batch = "gm_player_undo_victim", timeoutTicks = 100)
+    public static void aRestoreGivesNoStateBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "puvictim", UUID.randomUUID());
+        try {
+            p.setGameMode(GameType.CREATIVE);
+            p.setExperienceLevels(20);
+            long only = command(gm, "gamemode survival puvictim");
+            check(Affected.one(gm, p, only) == null, "a change of their mode alone is not theirs to restore");
+            p.setGameMode(GameType.CREATIVE);
+            p.getInventory().setItem(3, new ItemStack(Items.DIAMOND, 5));
+            long id = command(gm, "gamemode survival puvictim", "xp add puvictim -10 levels", "clear puvictim minecraft:diamond");
+            Affected.Entry mine = Affected.one(gm, p, id);
+            check(mine != null, "their diamonds are theirs to restore");
+            gm.undo().revert(id, null, null, 0, mine.part()).join();
+            check(GmGameTests.count(p, Items.DIAMOND) == 5 && !p.isCreative() && p.experienceLevel == 10, "the diamonds, and nothing else: " + p.experienceLevel);
+            undo(gm, id);
+            check(GmGameTests.count(p, Items.DIAMOND) == 5 && p.isCreative() && p.experienceLevel == 20, "the undo gives the rest: " + p.experienceLevel);
+        } finally {
+            leave(h, p);
+        }
+        h.succeed();
+    }
+
+    /** What an undo could not finish is finished by the next one, and nothing goes back twice: here the diamonds a friend is offline with. */
+    @GameTest(template = "floor", batch = "gm_player_undo_again", timeoutTicks = 100)
+    public static void aSecondUndoPaysNothingTwice(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "puagain", UUID.randomUUID()), away = player(h, "puaway", UUID.randomUUID());
+        try {
+            p.setExperienceLevels(20);
+            long id = command(gm, "xp add puagain -10 levels", "give puaway minecraft:diamond 2");
+            leave(h, away);
+            JsonObject r = undo(gm, id);
+            check(p.experienceLevel == 20 && r.has("incomplete") && !gm.journal().describe(id).has("undone_by"), "one is away: " + r);
+            undo(gm, id);
+            check(p.experienceLevel == 20, "paid once: " + p.experienceLevel);
+        } finally {
+            leave(h, p);
         }
         h.succeed();
     }

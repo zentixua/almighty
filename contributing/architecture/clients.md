@@ -44,7 +44,8 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
   refuses nesting over 100 deep: Gson writes and copies by recursion.
 - **Tests.** `BoxTest` has every promise of the box, without the game. `tools/client/programs.py` runs the hostile programs of
   `tools/client/attacks/` on a real client in CI, beside a witness program that measures its frames. An attack of your part is one
-  more file there; its first comments say how it must end.
+  more file there; its first comments say how it must end. Its time is counted in frames as well as in seconds: a program's
+  questions are answered in a share of each frame, so on a machine that draws few it gets on slowly.
 
 ## The door into the running game, and its guard
 
@@ -98,7 +99,8 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   for: no frames computed anew (a class with an absent optional dependency would no longer load); on NeoForge a library with a module-info of its own
   reads our module (`NeoForgeGuard.reads`); on Fabric the loader stands in its own list of mods and is a library all the same.
 - **Between game versions** the guard's lists of names are what goes silent: `Guard.SPEECH` (packets), `Rewriter.INPUT` (keys, clicks,
-  typed text, the window's size), `Exits` (from 26.3 on links and folders open by SDL, not by a process). Compare them at each new version.
+  typed text, the window's size), `Exits` (from 26.3 on links and folders open by SDL, not by a process; from 26.1 on NeoForge's packs
+  read mods' files by the loader's `JarContents`, open for reading alone and shut to the programs themselves). Compare them at each new version.
 - **What it is not**: a wall proven complete. It is a list of exits inside one JVM, attacked by hand and by tests, not fuzzed. A mod
   that starts a fixed program of its own from a planted number, or a fault in a graphics driver, is outside it.
 - **Tests**: `GuardTest` (the rewriting, on a class like a mod's, and on every class of 1.21.1 as Mojang ships it: a development client runs other bytes, so only this shows a

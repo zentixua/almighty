@@ -829,7 +829,7 @@ public final class GmDecideGameTests {
             RpcException over = refused(gm, "command", commands(t, "effect give @s minecraft:speed 10", "effect give @s minecraft:haste 10"));
             check(over.status() == 429 && over.code().equals("quota") && over.details().get("counter").getAsString().equals("self.state")
                     && over.details().get("used").getAsInt() == 2 && over.details().get("who_can_allow") != null, "over it: " + over.getMessage());
-            check(allOk(run(gm, commands(t, "effect give @s minecraft:speed 10"))), "the refused call took nothing");
+            check(allOk(run(gm, commands(t, "effect give @s minecraft:night_vision 10"))), "the refused call took nothing");
             check(allOk(run(gm, commands(t, "give @s minecraft:bread 1"))), "another kind is free");
             JsonObject all = params("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hear\"}],\"for\":\"%s\"}", t);
             JsonObject answer = params("{\"deliveries\":[{\"to\":\"to/dc-often\",\"text\":\"done\"}],\"for\":\"%s\"}", t);

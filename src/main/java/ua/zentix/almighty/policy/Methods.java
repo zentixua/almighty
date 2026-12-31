@@ -106,6 +106,7 @@ public final class Methods {
         row("script", (a, isBot) -> a.has("code") || !a.has("name") ? Node.ENGINE : Node.SCRIPTS_RUN, Trait.WAITS);
         row("rules", Node.OBSERVE_WORLD, Trait.READS);
         row("rule.add", (a, isBot) -> a.has("script") ? Node.ENGINE : Node.RULES);
+        row("rule.set", (a, isBot) -> a.has("script") ? Node.ENGINE : Node.RULES);
         row("rule.remove", Node.RULES, Trait.ENDS, Trait.CLEANS);
         // Bots.
         row("bots", Node.OBSERVE_WORLD, Trait.READS);

@@ -507,6 +507,7 @@ final class Rule {
 
     /** Whether a pause holds the rule now. */
     private boolean paused() {
+        if (spec.paused()) return true;
         Declarative.Creator creator = spec.creator();
         // Pause of all: scripts stop, and so does every rule an agent made, an owner-floor agent's
         // too; only the console's, internal and the owner's file rules (no agent) keep running.
@@ -1121,7 +1122,7 @@ final class Rule {
             out.addProperty("event", b.event().name());
             out.addProperty("mod", b.event().mod());
         }
-        out.addProperty("state", off != null ? "off" : ending != null ? "ending" : heldFor != null ? "held" : "on");
+        out.addProperty("state", off != null ? "off" : ending != null ? "ending" : heldFor != null ? "held" : spec.paused() ? "paused" : "on");
         if (off != null) out.addProperty("reason", off);
         else if (ending != null) out.addProperty("reason", ending + "; its program goes on to its end");
         else if (heldFor != null) out.addProperty("reason", heldFor);

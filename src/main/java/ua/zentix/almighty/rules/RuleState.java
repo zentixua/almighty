@@ -126,11 +126,12 @@ final class RuleState {
         save();
     }
 
-    /** Tells a changed rule from the same one: all it was given but whom it acts for and until when. */
+    /** Tells a changed rule from the same one: all it was given but whom it acts for, until when and whether it rests. */
     private static String mark(RuleSpec spec) {
         JsonObject p = spec.params().deepCopy();
         p.remove("creator");
         p.remove("expires");
+        p.remove("paused");
         StringBuilder text = new StringBuilder();
         write(p, text);
         return UUID.nameUUIDFromBytes(text.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();

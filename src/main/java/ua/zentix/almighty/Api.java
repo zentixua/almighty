@@ -292,50 +292,8 @@ public final class Api {
         m.put("see", a -> ApiViews.see(gm, a));
         m.put("ships", a -> gm.onMain(() -> Ships.describe(server, a)));
         m.put("script", a -> script(gm, a));
-        m.put("rule.add", a -> {
-            // Bound to its creator: the requester, or the agent unasked; the owner's rules have no TTL.
-            // An admin's one-call approval is never turned into a standing rule bound to that admin.
-            ua.zentix.almighty.policy.Confirmations.Pending approving = ua.zentix.almighty.policy.Confirmations.running();
-            if (approving != null && approving.kind == ua.zentix.almighty.policy.Confirmations.Kind.ADMIN && a.caller().agent() != null) {
-                throw new RpcException(403, "policy", "A rule cannot be made through an admin's approval: rules act for their own creator");
-            }
-            ua.zentix.almighty.rules.Declarative.Creator creator = creator(gm, a);
-            if (RuleSpec.Keep.of(a.raw()) == RuleSpec.Keep.SERVER) creator = keptForServer(gm, a, creator);
-            boolean owner = creator.agent() == null || gm.gate().role(creator.agent(), creator.player(), creator.mind()) == ua.zentix.almighty.policy.Role.OWNER;
-            // Only the owner's rule files are rules from a file (rules/RuleFiles): a call never makes one.
-            a.raw().remove("file");
-            RuleSpec spec = RuleSpec.parse(a, creator, owner, System.currentTimeMillis());
-            try {
-                mayAdd(gm, a, creator, owner, spec);
-            } catch (RpcException | RuntimeException e) {
-                spec.close();
-                throw e;
-            }
-            ua.zentix.almighty.rules.Declarative.Creator mine = creator;
-            boolean admin = owner || gm.gate().holds(creator.agent(), creator.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, creator.mind());
-            java.util.List<String> templates = new java.util.ArrayList<>();
-            // At the owner's level unasked, the templates meet the owner's line (EffectDecisions.ownersLineOfRule).
-            if (!owner || creator.player() == null && creator.agent() != null) {
-                for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
-            }
-            String note;
-            try {
-                note = ua.zentix.almighty.rules.NeverFires.note(gm.streams(), spec, ApiStreams.reader(gm, a));
-            } catch (RpcException | RuntimeException e) {
-                spec.close();
-                throw e;
-            }
-            return gm.<JsonElement>onMain(() -> {
-                // By effect, each command template is decided as the creator now (a kind they lack is refused at add).
-                if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
-                String unread = gm.ruleActions().mayAsk(spec);
-                JsonObject out = gm.rules().add(spec, c -> admin || sameCreator(c, mine, a.caller().mind()));
-                if (note != null || unread != null) out.addProperty("note", note == null ? unread : unread == null ? note : note + "; " + unread);
-                return out;
-            }).whenComplete((added, refused) -> {
-                if (refused != null) spec.close();
-            });
-        });
+        m.put("rule.add", a -> addRule(gm, a, null));
+        m.put("rule.set", a -> setRule(gm, a));
         m.put("rule.remove", a -> {
             // Without undo.any (an admin's by default), only rules made for you (the same player, or the same agent unasked).
             ua.zentix.almighty.rules.Declarative.Creator me = creator(gm, a);
@@ -423,6 +381,94 @@ public final class Api {
             throw new RpcException(403, "policy", "This work is for a mind or an agent held to less than the person's own rights, and a rule kept for the server would outlive that: the person asks for it themself, or whoever opened the mind");
         }
         return c.in("agent:" + (c.agent() != null ? c.agent() : ua.zentix.almighty.bridge.Agents.RESERVED));
+    }
+
+    private static CompletableFuture<JsonElement> addRule(GmServer gm, Args a, RuleSpec from) throws RpcException {
+        return addRule(gm, a, from, true);
+    }
+
+    /** A new rule, or {@code from} with what the call changed ({@code a} holds the whole of it); {@code lives}: its time counts from now. */
+    private static CompletableFuture<JsonElement> addRule(GmServer gm, Args a, RuleSpec from, boolean lives) throws RpcException {
+        // Bound to its creator: the requester, or the agent unasked; the owner's rules have no TTL.
+        // An admin's one-call approval is never turned into a standing rule bound to that admin.
+        ua.zentix.almighty.policy.Confirmations.Pending approving = ua.zentix.almighty.policy.Confirmations.running();
+        if (approving != null && approving.kind == ua.zentix.almighty.policy.Confirmations.Kind.ADMIN && a.caller().agent() != null) {
+            throw new RpcException(403, "policy", "A rule cannot be made through an admin's approval: rules act for their own creator");
+        }
+        // A change leaves whom it acts for and the scope it is in.
+        ua.zentix.almighty.rules.Declarative.Creator creator = from != null ? from.creator() : creator(gm, a);
+        if (RuleSpec.Keep.of(a.raw()) == RuleSpec.Keep.SERVER && (from == null || from.keep() != RuleSpec.Keep.SERVER)) creator = keptForServer(gm, a, creator);
+        boolean owner = creator.agent() == null || gm.gate().role(creator.agent(), creator.player(), creator.mind()) == ua.zentix.almighty.policy.Role.OWNER;
+        // Only the owner's rule files are rules from a file (rules/RuleFiles): a call never makes one.
+        a.raw().remove("file");
+        RuleSpec parsed = RuleSpec.parse(a, creator, owner, System.currentTimeMillis());
+        RuleSpec spec = from == null || lives ? parsed : parsed.until(from.expires());
+        try {
+            mayAdd(gm, a, creator, owner, spec);
+        } catch (RpcException | RuntimeException e) {
+            spec.close();
+            throw e;
+        }
+        ua.zentix.almighty.rules.Declarative.Creator mine = creator;
+        boolean admin = owner || gm.gate().holds(creator.agent(), creator.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, creator.mind());
+        java.util.List<String> templates = new java.util.ArrayList<>();
+        // At the owner's level unasked, the templates meet the owner's line (EffectDecisions.ownersLineOfRule).
+        if (!owner || creator.player() == null && creator.agent() != null) {
+            for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
+        }
+        String note;
+        try {
+            note = ua.zentix.almighty.rules.NeverFires.note(gm.streams(), spec, ApiStreams.reader(gm, a));
+        } catch (RpcException | RuntimeException e) {
+            spec.close();
+            throw e;
+        }
+        return gm.<JsonElement>onMain(() -> {
+            // By effect, each command template is decided as the creator now (a kind they lack is refused at add).
+            if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
+            String unread = gm.ruleActions().mayAsk(spec);
+            JsonObject out = from != null ? gm.rules().change(from, spec) : gm.rules().add(spec, c -> admin || sameCreator(c, mine, a.caller().mind()));
+            if (note != null || unread != null) out.addProperty("note", note == null ? unread : unread == null ? note : note + "; " + unread);
+            return out;
+        }).whenComplete((added, refused) -> {
+            if (refused != null) spec.close();
+        });
+    }
+
+    /** The fields {@code rule.set} may change: those of a rule but its name. */
+    private static final java.util.Set<String> RULE_FIELDS = java.util.Set.of("on", "when", "then", "files", "script", "claim", "priority", "every", "limit", "missed", "budget_ms", "persist",
+            "ttl_hours", "paused");
+
+    /** {@code rule.set}: the rule {@code name} with some fields given anew, null taking one away; the rest, its count and its time stay. {@code paused} alone leaves its programs under way. */
+    private static CompletableFuture<JsonElement> setRule(GmServer gm, Args a) throws RpcException {
+        String name = a.string("name");
+        JsonObject given = a.raw();
+        for (String k : given.keySet()) {
+            if (!RULE_FIELDS.contains(k) && !java.util.Set.of("name", "for", "scope").contains(k)) throw RpcException.badRequest("rule set: " + k + " is no field of a rule; there are " + String.join(", ", new java.util.TreeSet<>(RULE_FIELDS)));
+        }
+        java.util.List<String> changed = given.keySet().stream().filter(RULE_FIELDS::contains).toList();
+        if (changed.isEmpty()) throw RpcException.badRequest("rule set: the fields to change, such as paused: true or limit: 5 (null takes one away)");
+        ua.zentix.almighty.rules.Declarative.Creator me = creator(gm, a);
+        boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, me.mind());
+        if (changed.equals(java.util.List.of("paused"))) {
+            boolean on = !given.get("paused").isJsonNull() && a.bool("paused", false);
+            // Whoever may remove it may let it rest.
+            return gm.onMain(() -> gm.rules().pause(name, on, c -> admin || sameCreator(c, me, a.caller().mind())));
+        }
+        return gm.onMain(() -> gm.rules().given(name, c -> me.agent() == null ? c.agent() == null : sameCreator(c, me, a.caller().mind()))).thenCompose(from -> {
+            JsonObject whole = from.params().deepCopy();
+            for (String k : java.util.List.of("creator", "expires", "file")) whole.remove(k);
+            for (String k : changed) {
+                if (given.get(k).isJsonNull()) whole.remove(k);
+                else whole.add(k, given.get(k));
+            }
+            for (String k : java.util.List.of("for", "scope")) if (given.has(k)) whole.add(k, given.get(k));
+            try {
+                return addRule(gm, new Args(whole, a.caller()), from, given.has("ttl_hours"));
+            } catch (RpcException e) {
+                return CompletableFuture.failedFuture(e);
+            }
+        });
     }
 
     /** What a new rule needs beside {@code rules}: refuses it where its creator lacks a right its actions use. */

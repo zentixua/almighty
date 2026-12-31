@@ -152,7 +152,7 @@ public final class DenyList {
                 // A script call's code runs on its own thread: game objects only inside gm.sync.
                 return ScriptGuard.check(string(p.get("code")), true);
             }
-            case "rule.add" -> {
+            case "rule.add", "rule.set" -> {
                 return script(string(p.get("script")));
             }
             case "build", "area.prepare" -> {

@@ -66,6 +66,27 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         return places(trigger, creator) && decl.fillsFields();
     }
 
+    /** Whether it rests until somebody sets {@code paused: false} ({@code rule.set}). */
+    public boolean paused() {
+        return params.get("paused") instanceof com.google.gson.JsonPrimitive p && p.isBoolean() && p.getAsBoolean();
+    }
+
+    /** The same rule, resting or not. */
+    RuleSpec paused(boolean on) {
+        JsonObject p = params.deepCopy();
+        if (on) p.addProperty("paused", true);
+        else p.remove("paused");
+        return of(p, creator, expires);
+    }
+
+    /** The same rule until then, whatever its {@code ttl_hours} would say from now on. */
+    public RuleSpec until(long expires) {
+        JsonObject p = params.deepCopy();
+        p.remove("expires");
+        if (expires > 0) p.addProperty("expires", expires);
+        return of(p, creator, expires);
+    }
+
     /** Whether it runs or asks as a command does. */
     public boolean commands() {
         return decl.commands() || trigger instanceof Trigger.Becomes;
@@ -139,7 +160,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
     static RuleSpec parse(Args a, Declarative.Creator creator, boolean owner, long now, boolean saved) throws RpcException {
         JsonObject params = new JsonObject();
         for (String key : List.of("on", "script", "name", "every", "limit", "priority", "budget_ms", "persist", "when", "then", "ttl_hours",
-                "claim", "missed", "file", "files")) {
+                "claim", "missed", "file", "files", "paused")) {
             if (a.has(key)) params.add(key, a.raw().get(key));
         }
         Trigger trigger = Trigger.parse(a.string("on"), a.string("missed", null), now,
@@ -165,6 +186,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         if (decl.cancels() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: cancel and alter act on a loader event; " + params.get("on").getAsString() + " is not one");
         if (decl.asks() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: an if on a command is asked while a loader event happens; " + params.get("on").getAsString() + " is over by then: a call and an if on its answer say it");
         boolean claim = a.bool("claim", false);
+        a.bool("paused", false);
         if (claim && !(trigger instanceof Trigger.Stream s && s.pattern().startsWith("player/"))) {
             throw RpcException.badRequest("claim: takes people's lines, so on is player/<name>, player/{p} or player/*");
         }

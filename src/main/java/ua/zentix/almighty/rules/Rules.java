@@ -364,6 +364,50 @@ public final class Rules {
         return out;
     }
 
+    /** The live rule of that name as it was given, for a change of it; {@code may}: whether the caller may. */
+    public RuleSpec given(String name, May may) throws RpcException {
+        Rule rule = byName(name);
+        if (rule == null || rule.ending != null) throw RpcException.notFound("No such rule " + name + "; rule {action: \"list\"} shows them");
+        if (!may.test(rule.spec.creator())) throw new RpcException(403, "policy", "This rule was made for " + rule.spec.creator().describe() + ": only they change it");
+        if (rule.spec.file() != null) throw RpcException.conflict("Rule " + name + " is in an owner's file (" + rule.spec.file() + "): change it there");
+        return rule.spec;
+    }
+
+    /** {@code to} in place of {@code from}: it counts on, and what it waits for goes on, unless {@code on} is another. A change made meanwhile is a conflict. */
+    public JsonObject change(RuleSpec from, RuleSpec to) throws RpcException {
+        Rule old = byName(from.name());
+        if (old == null || old.spec != from) throw RpcException.conflict("Rule " + from.name() + " was changed meanwhile: look again (rule list) and repeat");
+        // What it was is told before the new one clears it.
+        long fired = old.fired, nextFire = old.nextFire, lastTime = old.lastTime;
+        java.util.Set<UUID> so = java.util.Set.copyOf(old.so);
+        add(to);
+        Rule now = byName(to.name());
+        now.fired = fired;
+        if (to.persist()) state(to).fired(to.name(), fired);
+        if (from.on().equals(to.on())) {
+            if (nextFire >= 0 && to.trigger() instanceof Trigger.Clock) {
+                now.nextFire = nextFire;
+                state(to).next(to.name(), nextFire);
+            }
+            now.lastTime = lastTime;
+            now.so.addAll(so);
+            if (to.persist() && !so.isEmpty()) offState(to).so(to.name(), to, now.so);
+        }
+        return now.describe(false);
+    }
+
+    /** Lets the rule of that name rest or go on, with the programs it has under way. */
+    public JsonObject pause(String name, boolean on, May may) throws RpcException {
+        RuleSpec from = given(name, may);
+        Rule rule = byName(name);
+        if (from.paused() != on) {
+            rule.spec = from.paused(on);
+            RuleUndo.record("added", rule.id, name, rule.spec.params(), from.params(), null, rule.fired, rule.off);
+            if (from.persist()) save();
+        }
+        return rule.describe(false);
+    }
+
     /** A name no rule has, live or saved. */
     private String freeName() {
         while (true) {

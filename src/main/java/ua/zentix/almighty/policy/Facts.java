@@ -132,6 +132,7 @@ public final class Facts {
             case "script" -> out.add(p.has("name") ? new Fact("almighty.fact.script_named", word(JsonFields.string(p, "name", "?")))
                     : new Fact("almighty.fact.script_code"));
             case "rule.add" -> out.add(new Fact("almighty.fact.rule_add", word(JsonFields.string(p, "on", "?"))));
+            case "rule.set" -> out.add(new Fact("almighty.fact.rule_set", word(JsonFields.string(p, "name", "?"))));
             case "rule.remove" -> out.add(new Fact("almighty.fact.rule_remove", word(JsonFields.string(p, "name", JsonFields.string(p, "id", "?")))));
             case "role" -> out.add(new Fact("almighty.fact.role", word(JsonFields.string(p, "player", "?")), word(JsonFields.string(p, "role", "?"))));
             case "file" -> out.add(new Fact("almighty.fact.file", word(JsonFields.string(p, "path", "?"))));

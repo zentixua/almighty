@@ -12,7 +12,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - An undo puts back everything a server shares, not only the time and the game rules: the world's spawn, the default
   game mode, the tick rate, the border's settings, teams, objectives, boss bars and command storage, each value by
   itself. A team or an objective that was removed comes back with its members and scores. Undoing an undo works for
-  such settings too.
+  such settings too. Since they come back, a player who may change the world's rules no longer waits for the owner's yes
+  to have them changed ([Audit and undo](../admin/audit-and-undo.md)).
 - An objective the game master added stays after an undo when others have scores in it by then.
 - A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
   quick and cheap.

@@ -803,7 +803,8 @@ public final class GmUndoGameTests {
                 long failing = mark(gm);
                 gm.dispatch().invoke(Caller.INTERNAL, "command", params("{\"commands\":[\"scoreboard players set #u576bank u576 8\",\"%s\"]}", c)).join();
                 var said = gm.journal().describe(commandChange(gm, Caller.INTERNAL, failing));
-                check(said.has("unrecorded") == c.contains("if entity"), c + ": " + said);
+                // Into a storage it is read before and after, as any write there.
+                check(said.has("unrecorded") == (c.contains("if entity") && !c.contains("storage")), c + ": " + said);
                 console.accept("scoreboard players set #u576bank u576 50");
             }
             // An objective made and taken away again in one change: nobody changed anything, nothing is left to do.

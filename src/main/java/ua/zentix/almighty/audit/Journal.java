@@ -51,6 +51,8 @@ public final class Journal {
     /** Settings and scores one change records at most ({@link Change#setting}): an undo sets them back in one tick, by a few commands
      * each (GmUndoGameTests logs the time: about 35 ms for a thousand). */
     static final int SETTINGS_MAX = 1000;
+    /** Characters of what sets them back that an open change holds; past them each step is written as it comes. */
+    static final long SETTINGS_TEXT = 16 << 20;
     /** The end of the name of a change's document pointers in the journal's folder ({@code documents/DocumentChanges}). */
     public static final String DOCUMENTS = ".files.json";
     /** The position budget of this journal ({@link #MAX_POSITIONS}; smaller only in tests, on a journal of their own). */
@@ -242,7 +244,7 @@ public final class Journal {
             unrestorable = true;
         }
 
-        /** It changed what the journal does not record (a boss bar's settings; what execute store or summon wrote; a write too large to copy; a setting nothing sets back): its undo is partial. */
+        /** It changed what the journal does not record (what execute store wrote into a block or an entity, or execute summon made; a write too large to copy; a setting nothing sets back): its undo is partial. */
         public void unrecorded() {
             unrecorded = true;
         }
@@ -256,7 +258,8 @@ public final class Journal {
 
         /** A global setting this change set: recorded so its undo puts the value before back (record type 9). */
         public void global(String kind, String after, List<String> restore) {
-            if (recording()) out.global(kind, after, restore);
+            if (out.size() >= maxBytes / 2) truncated = true;
+            else if (recording()) out.global(kind, after, restore);
         }
 
         /** A rule this change added or removed (record type 4, {@code rules/RuleUndo}). */
@@ -275,10 +278,14 @@ public final class Journal {
          */
         public void setting(ua.zentix.almighty.world.Globals.Recorded before, String after) {
             String kind = before.kind();
+            // An undo goes back through a team, an objective or a boss bar that came or went in its place among what is in it.
+            boolean thing = ua.zentix.almighty.world.SharedSettings.thing(kind);
+            if (thing) settings.replaceAll((k, held) -> written(held));
             var held = settings.get(kind);
-            var both = held == null ? null : ua.zentix.almighty.world.Globals.then(held, before, after);
+            var both = held == null || thing ? null : ua.zentix.almighty.world.Globals.then(held, before, after);
             if (both != null) {
-                settings.put(kind, both);
+                if (held.restore().isEmpty()) heldText += both.restore().stream().mapToLong(String::length).sum();
+                settings.put(kind, heldText > SETTINGS_TEXT ? written(both) : both);
                 return;
             }
             if (held == null && settings.size() >= SETTINGS_MAX) {
@@ -289,6 +296,23 @@ public final class Journal {
             rest(held);
             global(kind, after, before.restore());
             settings.put(kind, new ua.zentix.almighty.world.Globals.Recorded(kind, after, List.of()));
+        }
+
+        /** Whether the next step of {@code kind} from {@code found} needs nothing that sets it back: one before it has that. */
+        public boolean follows(String kind, String found) {
+            var held = settings.get(kind);
+            return held != null && !held.restore().isEmpty() && held.after().equals(found) && !ua.zentix.almighty.world.SharedSettings.thing(kind);
+        }
+
+        /** Characters of the commands held in {@link #settings}. */
+        private long heldText;
+
+        /** One of them with its steps so far recorded, so that what follows is a record of its own. */
+        private ua.zentix.almighty.world.Globals.Recorded written(ua.zentix.almighty.world.Globals.Recorded held) {
+            if (held.restore().isEmpty()) return held;
+            rest(held);
+            heldText -= held.restore().stream().mapToLong(String::length).sum();
+            return new ua.zentix.almighty.world.Globals.Recorded(held.kind(), held.after(), List.of());
         }
 
         /** The steps of one of them after its first, as one record. */

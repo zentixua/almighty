@@ -41,6 +41,7 @@ import ua.zentix.almighty.policy.ContentLimits;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.policy.effect.EffectTable.Target;
 import ua.zentix.almighty.world.Dims;
+import ua.zentix.almighty.world.SharedSettings;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -95,6 +96,8 @@ public final class EffectReader implements CommandWalk.Visitor {
     private static final String HARMS = "others.harm", EXPLODES = "world.explosive";
 
     private final MinecraftServer server;
+    /** An {@code execute store} writes over a storage value too large for undo to keep. */
+    private boolean lost;
     private final CommandSourceStack source;
     private final String text;
     private final EffectTable table;
@@ -312,6 +315,7 @@ public final class EffectReader implements CommandWalk.Visitor {
                 default -> List.of("bossbar", "set");
             }, Set.of(Target.NONE));
             for (Whose w : holders(v, at)) if (w.others()) others.put(w.id(), w.name());
+            if (into.equals("storage") && !SharedSettings.keeps(server, List.of("data", "modify", "storage"), SharedSettings.Named.storage(v.toString()))) lost = true;
         }
         // Execute if|unless function <f> runs that function as its condition: read as the function command it is
         // (mods: never above the player's own level).
@@ -482,6 +486,12 @@ public final class EffectReader implements CommandWalk.Visitor {
         // An argument past its table cap (summed over the forks) is a content limit below the owner.
         if (match != null && refusal == null) refusal = overCap(w, match);
         EffectTable.Undoable undo = undone(match, path);
+        // What is too large to keep, or reaches further than what undo sets back (a forced game mode).
+        if (undo == EffectTable.Undoable.JOURNAL) {
+            SharedSettings.Named named = new SharedSettings.Named();
+            named.add(path, w.last().getArguments().values());
+            if (lost || !SharedSettings.keeps(server, path, named)) undo = EffectTable.Undoable.NONE;
+        }
         also.remove(kind);
         double size = Math.max(nbtSize, match == null || match.entry().size() == null ? 0 : number(w, match.entry().size()));
         // #574: what a clone's sources hold (every fork's, CommandContent.cloneSource) is copied as it is: fire, a fluid

@@ -192,9 +192,9 @@ server reads each command with the game's own parser, names its effect (`self.mo
 - beyond them it is refused with what is missing in plain words and who can allow it;
 - a command of a mod no effect table names runs only at the level the player could type it themself;
 - what undo cannot bring back and that lands on another player or the world (a kill, a spawn point set for someone,
-  teleporting, pranking, giving effects to or changing the game mode of another player, a game rule, a biome, an
+  teleporting, pranking, giving effects to or changing the game mode of another player, a biome, an
   explosion, fire or a fluid poured, a map reset) asks an owner first, never the owner's own request; a cow killed runs
-  at once (the world's mobs are the game master's to play with), and the time set too, since undo restores it. With no
+  at once (the world's mobs are the game master's to play with), and the time, a game rule or a team set too, since undo restores them. With no
   owner online the request is refused, saying who can allow it, and waits in the owner's `/almighty inbox`. A profile
   where that is normal play lifts it with `owner_decides_unrestorable = false` (minigames and single-player do);
 - a creature with a name counts as somebody else's, so removing or changing it asks the owner. The exception is one

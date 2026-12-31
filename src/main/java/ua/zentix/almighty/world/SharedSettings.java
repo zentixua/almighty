@@ -1,9 +1,16 @@
 package ua.zentix.almighty.world;
 
 import com.google.gson.JsonObject;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.context.ParsedArgument;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
+import it.unimi.dsi.fastutil.HashCommon;
+import net.minecraft.commands.arguments.NbtPathArgument;
+import net.minecraft.nbt.CollectionTag;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
@@ -26,7 +33,10 @@ import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.world.Globals.Recorded;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -35,19 +45,23 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * What a whole server shares and a command may change, for undo: a list of fields, each read as values by kind ({@code spawn},
  * {@code team red color}), so a change is the values that differ before and after it, whatever command made it. A new setting is
  * one more entry of {@link #FIELDS}, never a case for a command. A value is a fingerprint and the vanilla commands that set it
- * ({@link Globals.Recorded}); it goes back only while it still is what the change left. The lane's own settings (time,
+ * ({@link Value}); it goes back only while it still is what the change left. The lane's own settings (time,
  * weather, difficulty, the border's place, game rules) are {@link Globals}'s, in the same form.
  *
  * <p>A thing with settings of its own (a team, an objective, a boss bar) is a value too: where a change added or removed it, that one
- * stands for all of them, and one somebody else has used since stays. Read around the commands that begin as a field says, so
- * what others do costs nothing. Server thread.
+ * stands for all of them, and one somebody else has used since stays. Server thread.
  *
- * <p>Not kept: biomes, a dimension's own clock (26.x), a sprint or a step of the ticks, what {@code execute store} writes.
+ * <p>Cost, twice a command that begins as a field says (what others do costs nothing): the things the command names ({@link Named}),
+ * who is in which team, and a copy of the storage values its paths begin with; scores only of an objective it may remove. What an undo
+ * could not set back is known before the command runs ({@link #keeps}), so that it asks first.
+ *
+ * <p>Not kept: biomes, a dimension's own clock (26.x), a sprint or a step of the ticks.
  */
 public final class SharedSettings {
     private SharedSettings() {}
@@ -56,10 +70,88 @@ public final class SharedSettings {
     /** Begins no command: who sees a boss bar, by UUID, set through the bar itself. */
     static final String PLAYERS = "bossbar players ";
     /**
-     * Characters one value may take to set back, and scores an objective may have: past them the change says it is partial. {@code
-     * MAX_HELD}: characters of scores kept beside an objective that was added; one with more stays, as if others used it.
+     * How large a storage value may be ({@code Tag.sizeInBytes}; as text at most six times that, within the journal's own limit) and
+     * how many scores an objective may have to be set back: past them the command is no undoable one ({@link #keeps}). {@code
+     * MAX_HELD}: characters of who uses a thing kept beside one that was added; one with more stays, as if others used it.
      */
-    static final int MAX_VALUE = 200_000, MAX_SCORES = 2_000, MAX_HELD = 20_000;
+    static final int MAX_BYTES = 8 << 20, MAX_SCORES = 2_000, MAX_HELD = 20_000;
+
+    /**
+     * One value as it {@code is}, a text or a storage's own tag, with what sets it so, made only when it is wanted; one that cannot be
+     * set back has no commands.
+     */
+    public record Value(String kind, Object is, Function<Object, List<String>> restore) {
+        public String after() {
+            return is instanceof Tag tag ? mark(tag) : is.toString();
+        }
+
+        Recorded recorded() {
+            return new Recorded(kind, after(), restore.apply(is));
+        }
+
+        /** For later: vanilla writes into a storage's tag itself. */
+        private Value held() {
+            return is instanceof Tag tag ? new Value(kind, tag.copy(), restore) : this;
+        }
+    }
+
+    /** What commands name: things by name or id, storage values by the keys their paths begin with. */
+    public static final class Named {
+        private final Set<String> names = new HashSet<>(), keys = new HashSet<>();
+        /** A path that does not say where it begins; a command that takes things away. */
+        private boolean everyKey, removing;
+
+        /** What a command whose literals are {@code path} names in its {@code arguments}. */
+        public void add(List<String> path, Collection<? extends ParsedArgument<?, ?>> arguments) {
+            removing |= path.contains("remove");
+            for (ParsedArgument<?, ?> a : arguments) {
+                switch (a.getResult()) {
+                    case String name -> names.add(name);
+                    case ResourceLocation id -> names.add(id.toString());
+                    case CompoundTag merged -> keys.addAll(Mc.keys(merged));
+                    case NbtPathArgument.NbtPath at -> begins(at);
+                    case null, default -> { }
+                }
+            }
+        }
+
+        /** The path itself says which key it begins with: the one it makes in nothing. */
+        private void begins(NbtPathArgument.NbtPath path) {
+            CompoundTag made = new CompoundTag();
+            try {
+                path.getOrCreate(made, CompoundTag::new);
+            } catch (CommandSyntaxException e) {
+                // It asks for more than a new value has (list[0]): what it begins with is made by then.
+            }
+            if (made.isEmpty()) everyKey = true;
+            else keys.addAll(Mc.keys(made));
+        }
+
+        public void add(Named more) {
+            names.addAll(more.names);
+            keys.addAll(more.keys);
+            everyKey |= more.everyKey;
+            removing |= more.removing;
+        }
+
+        /** Whole storages. */
+        public static Named storage(String... ids) {
+            Named out = new Named();
+            out.names.addAll(List.of(ids));
+            out.everyKey = true;
+            return out;
+        }
+
+        /** The one thing or value {@code kind} is of. */
+        private static Named of(String kind) {
+            Named out = new Named();
+            String[] of = kind.split(" ", 3);
+            if (of.length > 1) out.names.add(of[1]);
+            if (of.length > 2) out.keys.add(of[2]);
+            out.removing = true;
+            return out;
+        }
+    }
 
     /** One kind of setting. */
     public abstract static class Field {
@@ -70,8 +162,25 @@ public final class SharedSettings {
             this.commands = List.of(commands);
         }
 
-        /** Its values as they are, each with what sets it so; one that cannot be set back has no commands. {@code named}: the ids the command names. */
-        abstract void read(MinecraftServer server, Set<ResourceLocation> named, Consumer<Recorded> out);
+        /** Its values as they are, of what is {@code named} where it has things. */
+        abstract void read(MinecraftServer server, Named named, Consumer<Value> out);
+
+        /** The one value {@code kind}; null when it is not there. */
+        Value one(MinecraftServer server, String kind) {
+            Map<String, Value> out = new LinkedHashMap<>();
+            read(server, Named.of(kind), v -> out.put(v.kind(), v));
+            return out.get(kind);
+        }
+
+        /** Whether an undo could set back whatever a command that names {@code named} does to it. */
+        boolean keeps(MinecraftServer server, Named named) {
+            return true;
+        }
+
+        /** Who or what uses the thing {@code name}, a line each: a change takes one it added away only while others do not. */
+        Collection<String> uses(MinecraftServer server, String name) {
+            return List.of();
+        }
 
         /** Whether {@code kind} is one of its values. */
         abstract boolean has(String kind);
@@ -88,20 +197,20 @@ public final class SharedSettings {
     }
 
     /** One value, always there. */
-    private static final class One extends Field {
+    private static class One extends Field {
         private final String kind;
-        private final java.util.function.Function<MinecraftServer, String> command;
+        private final Function<MinecraftServer, String> command;
 
-        One(String kind, java.util.function.Function<MinecraftServer, String> command, String... commands) {
+        One(String kind, Function<MinecraftServer, String> command, String... commands) {
             super(commands);
             this.kind = kind;
             this.command = command;
         }
 
         @Override
-        void read(MinecraftServer server, Set<ResourceLocation> named, Consumer<Recorded> out) {
+        void read(MinecraftServer server, Named named, Consumer<Value> out) {
             String now = command.apply(server);
-            out.accept(new Recorded(kind, now, List.of(now)));
+            out.accept(value(kind, now, now));
         }
 
         @Override
@@ -113,7 +222,7 @@ public final class SharedSettings {
     /** A border's damage and warnings; its place and size are the lane's. Of each dimension on 26.x. */
     private static final Field BORDER = new Field("worldborder damage", "worldborder warning") {
         @Override
-        void read(MinecraftServer server, Set<ResourceLocation> named, Consumer<Recorded> out) {
+        void read(MinecraftServer server, Named named, Consumer<Value> out) {
             for (ServerLevel level : server.getAllLevels()) {
                 if (Mc.sharedBorder() && level != server.overworld()) continue;
                 var b = level.getWorldBorder();
@@ -125,8 +234,8 @@ public final class SharedSettings {
             }
         }
 
-        private void each(Consumer<Recorded> out, String in, String what, String value) {
-            out.accept(new Recorded("border " + in + " " + what, value, List.of("execute in " + in + " run worldborder " + what + " " + value)));
+        private void each(Consumer<Value> out, String in, String what, String value) {
+            out.accept(value("border " + in + " " + what, value, "execute in " + in + " run worldborder " + what + " " + value));
         }
 
         @Override
@@ -138,21 +247,42 @@ public final class SharedSettings {
     /** A thing, all its settings and who is in it: {@code team red}, {@code team red color}, {@code member Steve}. */
     private static final Field TEAMS = new Field("team") {
         @Override
-        void read(MinecraftServer server, Set<ResourceLocation> named, Consumer<Recorded> out) {
-            for (PlayerTeam t : server.getScoreboard().getPlayerTeams()) {
+        void read(MinecraftServer server, Named named, Consumer<Value> out) {
+            for (PlayerTeam t : server.getScoreboard().getPlayerTeams()) for (String who : t.getPlayers()) out.accept(member(who, t));
+            for (String name : named.names) {
+                PlayerTeam t = server.getScoreboard().getPlayerTeam(name);
+                if (t == null) continue;
                 Map<String, String> now = new LinkedHashMap<>(), fresh = new LinkedHashMap<>();
                 settings(server, t, now);
                 // Vanilla refuses to set what is so already: a new team takes only what differs from one.
-                settings(server, new PlayerTeam(server.getScoreboard(), t.getName()), fresh);
-                String modify = "team modify " + t.getName() + " ";
-                List<String> anew = new ArrayList<>(List.of("team add " + t.getName()));
+                settings(server, new PlayerTeam(server.getScoreboard(), name), fresh);
+                String modify = "team modify " + name + " ";
+                List<String> anew = new ArrayList<>(List.of("team add " + name));
                 now.forEach((what, value) -> {
-                    out.accept(valued("team " + t.getName() + " " + what, value, modify + what + " " + value));
+                    out.accept(value("team " + name + " " + what, value, modify + what + " " + value));
                     if (!value.equals(fresh.get(what))) anew.add(modify + what + " " + value);
                 });
-                for (String who : t.getPlayers()) out.accept(new Recorded("member " + who, t.getName(), List.of("team join " + t.getName() + " " + who)));
-                out.accept(whole("team " + t.getName(), now + "|" + new TreeSet<>(t.getPlayers()), anew));
+                out.accept(whole("team " + name, now.toString(), uses(server, name), anew));
             }
+        }
+
+        /** A mod's team may have a name no command can say. */
+        private Value member(String who, PlayerTeam t) {
+            boolean said = word(t.getName()) && who.indexOf(' ') < 0;
+            return new Value("member " + who, t.getName(), is -> said ? List.of("team join " + t.getName() + " " + who) : List.of());
+        }
+
+        @Override
+        Value one(MinecraftServer server, String kind) {
+            if (!kind.startsWith("member ")) return super.one(server, kind);
+            PlayerTeam t = server.getScoreboard().getPlayersTeam(kind.substring(7));
+            return t == null ? null : member(kind.substring(7), t);
+        }
+
+        @Override
+        Collection<String> uses(MinecraftServer server, String name) {
+            PlayerTeam t = server.getScoreboard().getPlayerTeam(name);
+            return t == null ? List.of() : t.getPlayers();
         }
 
         private void settings(MinecraftServer server, PlayerTeam t, Map<String, String> out) {
@@ -188,39 +318,65 @@ public final class SharedSettings {
     /** Objectives, their settings, and where each is shown. Scores in one are {@link Globals#score}'s, but those of one that is removed. */
     private static final Field OBJECTIVES = new Field("scoreboard objectives") {
         @Override
-        void read(MinecraftServer server, Set<ResourceLocation> named, Consumer<Recorded> out) {
+        void read(MinecraftServer server, Named named, Consumer<Value> out) {
             var board = server.getScoreboard();
             for (DisplaySlot slot : DisplaySlot.values()) {
                 Objective shown = board.getDisplayObjective(slot);
-                if (shown != null) out.accept(new Recorded("display " + slot.getSerializedName(), shown.getName(), List.of("scoreboard objectives setdisplay " + slot.getSerializedName() + " " + shown.getName())));
+                if (shown != null) out.accept(value("display " + slot.getSerializedName(), shown.getName(), "scoreboard objectives setdisplay " + slot.getSerializedName() + " " + shown.getName()));
             }
-            for (Objective o : board.getObjectives()) {
-                String name = o.getName(), modify = "scoreboard objectives modify " + name + " ";
+            for (String name : named.names) {
+                Objective o = board.getObjective(name);
+                if (o == null) continue;
+                String modify = "scoreboard objectives modify " + name + " ";
                 Map<String, String> now = new LinkedHashMap<>();
                 now.put("displayname", text(server, o.getDisplayName()));
                 now.put("rendertype", o.getRenderType().getSerializedName());
                 now.put("displayautoupdate", String.valueOf(o.displayAutoUpdate()));
                 now.put("numberformat", format(server, o.numberFormat()));
-                now.forEach((what, value) -> out.accept(valued("objective " + name + " " + what, value, (modify + what + " " + value).strip())));
-                List<String> anew = new ArrayList<>(List.of("scoreboard objectives add " + name + " " + o.getCriteria().getName() + " " + now.get("displayname")));
-                if (o.getRenderType() != o.getCriteria().getDefaultRenderType()) anew.add(modify + "rendertype " + now.get("rendertype"));
-                if (o.displayAutoUpdate()) anew.add(modify + "displayautoupdate true");
-                if (o.numberFormat() != null) anew.add(modify + "numberformat " + now.get("numberformat"));
-                var scores = board.listPlayerScores(o);
-                if (scores.size() > MAX_SCORES) anew.clear();
-                StringBuilder held = new StringBuilder();
-                for (PlayerScoreEntry s : new ArrayList<>(scores)) {
-                    if (held.length() <= MAX_HELD) held.append('\n').append(s.owner()).append(' ').append(s.value());
-                    if (anew.isEmpty() || o.getCriteria().isReadOnly()) continue;
-                    String of = s.owner() + " " + name;
-                    anew.addAll(Globals.score(server, ScoreHolder.forNameOnly(s.owner()), o).back().restore());
-                    if (s.display() != null) anew.add("scoreboard players display name " + of + " " + text(server, s.display()));
-                    if (s.numberFormatOverride() != null) anew.add("scoreboard players display numberformat " + of + " " + format(server, s.numberFormatOverride()));
-                }
-                Recorded whole = whole("objective " + name, o.getCriteria().getName() + now, anew);
-                // Its scores beside it, one a line: whatever it holds beyond them is others' (used).
-                out.accept(new Recorded(whole.kind(), whole.after() + held, whole.restore()));
+                now.forEach((what, value) -> out.accept(value("objective " + name + " " + what, value, (modify + what + " " + value).strip())));
+                // One taken away and added anew by one function counts something else: no command sets that.
+                out.accept(new Value("objective " + name + " criteria", o.getCriteria().getName(), is -> List.of()));
+                out.accept(whole("objective " + name, o.getCriteria().getName() + now, uses(server, name), named.removing ? anew(server, o, modify, now) : List.of()));
             }
+        }
+
+        /** What makes it anew with its scores; nothing where they are too many. */
+        private List<String> anew(MinecraftServer server, Objective o, String modify, Map<String, String> now) {
+            List<String> anew = new ArrayList<>(List.of("scoreboard objectives add " + o.getName() + " " + o.getCriteria().getName() + " " + now.get("displayname")));
+            if (o.getRenderType() != o.getCriteria().getDefaultRenderType()) anew.add(modify + "rendertype " + now.get("rendertype"));
+            if (o.displayAutoUpdate()) anew.add(modify + "displayautoupdate true");
+            if (o.numberFormat() != null) anew.add(modify + "numberformat " + now.get("numberformat"));
+            if (o.getCriteria().isReadOnly()) return anew;
+            var scores = server.getScoreboard().listPlayerScores(o);
+            if (scores.size() > MAX_SCORES) return List.of();
+            for (PlayerScoreEntry s : scores) {
+                String of = s.owner() + " " + o.getName();
+                anew.addAll(Globals.score(server, ScoreHolder.forNameOnly(s.owner()), o).back().restore());
+                if (s.display() != null) anew.add("scoreboard players display name " + of + " " + text(server, s.display()));
+                if (s.numberFormatOverride() != null) anew.add("scoreboard players display numberformat " + of + " " + format(server, s.numberFormatOverride()));
+            }
+            return anew;
+        }
+
+        @Override
+        boolean keeps(MinecraftServer server, Named named) {
+            var board = server.getScoreboard();
+            return !named.removing || named.names.stream().map(board::getObjective)
+                    .allMatch(o -> o == null || o.getCriteria().isReadOnly() || board.listPlayerScores(o).size() <= MAX_SCORES);
+        }
+
+        /** Its scores and where it is shown; what the game counts by itself (health, deaths) is nobody's use of it. */
+        @Override
+        Collection<String> uses(MinecraftServer server, String name) {
+            var board = server.getScoreboard();
+            Objective o = board.getObjective(name);
+            List<String> out = new ArrayList<>();
+            if (o == null) return out;
+            for (DisplaySlot slot : DisplaySlot.values()) if (board.getDisplayObjective(slot) == o) out.add("shown " + slot.getSerializedName());
+            if (o.getCriteria() == ObjectiveCriteria.DUMMY || o.getCriteria() == ObjectiveCriteria.TRIGGER) {
+                for (PlayerScoreEntry s : board.listPlayerScores(o)) out.add(s.owner() + " " + s.value());
+            }
+            return out;
         }
 
         @Override
@@ -242,9 +398,9 @@ public final class SharedSettings {
     /** Boss bars and what each shows to whom. Whom has no command for more than one selector: {@link #PLAYERS}. */
     private static final Field BARS = new Field("bossbar") {
         @Override
-        void read(MinecraftServer server, Set<ResourceLocation> named, Consumer<Recorded> out) {
-            for (ResourceLocation id : List.copyOf(server.getCustomBossEvents().getIds())) {
-                CustomBossEvent b = server.getCustomBossEvents().get(id);
+        void read(MinecraftServer server, Named named, Consumer<Value> out) {
+            for (String id : named.names) {
+                CustomBossEvent b = bar(server, id);
                 if (b == null) continue;
                 int[] amount = Mc.bossbar(b);
                 Map<String, String> now = new LinkedHashMap<>();
@@ -254,18 +410,31 @@ public final class SharedSettings {
                 now.put("max", String.valueOf(amount[1]));
                 now.put("value", String.valueOf(amount[0]));
                 now.put("visible", String.valueOf(b.isVisible()));
-                Set<String> players = new TreeSet<>();
-                for (ServerPlayer p : b.getPlayers()) players.add(p.getUUID().toString());
+                Collection<String> players = uses(server, id);
                 now.put("players", String.join(" ", players));
                 Map<String, String> fresh = Map.of("color", "white", "style", "progress", "max", "100", "value", "0", "visible", "true", "players", "", "name", now.get("name"));
                 List<String> anew = new ArrayList<>(List.of("bossbar add " + id + " " + now.get("name")));
                 now.forEach((what, value) -> {
                     String set = what.equals("players") ? (PLAYERS + id + " " + value).strip() : "bossbar set " + id + " " + what + " " + value;
-                    out.accept(valued("bossbar " + id + " " + what, value, set));
+                    out.accept(value("bossbar " + id + " " + what, value, set));
                     if (!value.equals(fresh.get(what))) anew.add(set);
                 });
-                out.accept(whole("bossbar " + id, now.toString(), anew));
+                now.remove("players");
+                out.accept(whole("bossbar " + id, now.toString(), players, anew));
             }
+        }
+
+        private CustomBossEvent bar(MinecraftServer server, String id) {
+            ResourceLocation of = ResourceLocation.tryParse(id);
+            return of == null ? null : server.getCustomBossEvents().get(of);
+        }
+
+        @Override
+        Collection<String> uses(MinecraftServer server, String id) {
+            CustomBossEvent b = bar(server, id);
+            Set<String> out = new TreeSet<>();
+            if (b != null) for (ServerPlayer p : b.getPlayers()) out.add(p.getUUID().toString());
+            return out;
         }
 
         @Override
@@ -287,14 +456,31 @@ public final class SharedSettings {
     /** Command storage, each value at its top by itself, so what others keep beside it stays theirs. */
     private static final Field STORAGE = new Field("data merge storage", "data modify storage", "data remove storage") {
         @Override
-        void read(MinecraftServer server, Set<ResourceLocation> named, Consumer<Recorded> out) {
-            for (ResourceLocation id : named) {
+        void read(MinecraftServer server, Named named, Consumer<Value> out) {
+            each(server, named, (id, key, value) -> {
+                out.accept(new Value("storage " + id + " " + key, value, is -> ((Tag) is).sizeInBytes() > MAX_BYTES ? List.of()
+                        : List.of("data modify storage " + id + " " + quoted(key) + " set value " + is)));
+            });
+        }
+
+        private interface Visit {
+            void at(ResourceLocation id, String key, Tag value);
+        }
+
+        private void each(MinecraftServer server, Named named, Visit visit) {
+            for (String name : named.names) {
+                ResourceLocation id = name.indexOf(':') < 0 ? null : ResourceLocation.tryParse(name);
+                if (id == null) continue;
                 CompoundTag all = server.getCommandStorage().get(id);
-                for (String key : Mc.keys(all)) {
-                    Tag value = all.get(key);
-                    if (value != null) out.accept(valued("storage " + id + " " + key, value.toString(), "data modify storage " + id + " " + quoted(key) + " set value " + value));
-                }
+                for (String key : named.everyKey ? Mc.keys(all) : named.keys) if (all.get(key) instanceof Tag value) visit.at(id, key, value);
             }
+        }
+
+        @Override
+        boolean keeps(MinecraftServer server, Named named) {
+            boolean[] all = {true};
+            each(server, named, (id, key, value) -> all[0] &= value.sizeInBytes() <= MAX_BYTES);
+            return all[0];
         }
 
         @Override
@@ -311,7 +497,13 @@ public final class SharedSettings {
 
     private static final List<Field> FIELDS = List.of(
             new One("spawn", Mc::spawnCommand, "setworldspawn"),
-            new One("default game mode", s -> "defaultgamemode " + s.getDefaultGameType().getName(), "defaultgamemode"),
+            new One("default game mode", s -> "defaultgamemode " + s.getDefaultGameType().getName(), "defaultgamemode") {
+                /** A forced one is set for everybody online as well (server.properties, which a GameTest server has none of: read, not tested). */
+                @Override
+                boolean keeps(MinecraftServer server, Named named) {
+                    return server.getForcedGameType() == null;
+                }
+            },
             new One("tick rate", s -> "tick rate " + single(s.tickRateManager().tickrate()), "tick rate"),
             new One("tick freeze", s -> s.tickRateManager().isFrozen() ? "tick freeze" : "tick unfreeze", "tick freeze", "tick unfreeze"),
             BORDER, TEAMS, OBJECTIVES, BARS, STORAGE);
@@ -322,34 +514,74 @@ public final class SharedSettings {
         return FIELDS.stream().filter(f -> f.commands.stream().anyMatch(c -> line.startsWith(c + " "))).toList();
     }
 
-    /** The values of {@code fields} now, by kind. */
-    public static Map<String, Recorded> read(MinecraftServer server, java.util.Collection<Field> fields, Set<ResourceLocation> named) {
-        Map<String, Recorded> out = new LinkedHashMap<>();
-        for (Field f : fields) f.read(server, named, r -> out.put(r.kind(), r));
+    /** Whether undo could set back whatever a command whose literals are {@code path} does here to what it names. */
+    public static boolean keeps(MinecraftServer server, List<String> path, Named named) {
+        for (Field f : of(path)) if (!f.keeps(server, named)) return false;
+        return true;
+    }
+
+    /** The values of {@code fields} now, by kind, to compare with later. */
+    public static Map<String, Value> read(MinecraftServer server, Collection<Field> fields, Named named) {
+        Map<String, Value> out = live(server, fields, named);
+        out.replaceAll((kind, v) -> v.held());
         return out;
     }
 
-    /** What differs from {@code before} now, recorded: things that came or went after what is in or on them, so that an undo has them first. */
-    public static void record(MinecraftServer server, Journal.Change change, java.util.Collection<Field> fields, Set<ResourceLocation> named, Map<String, Recorded> before) {
-        Map<String, Recorded> now = read(server, fields, named);
-        Set<String> kinds = new java.util.LinkedHashSet<>(before.keySet());
-        kinds.addAll(now.keySet());
-        List<String> things = new ArrayList<>();
-        for (String kind : kinds) if (field(kind).thing(kind) && before.containsKey(kind) != now.containsKey(kind)) things.add(kind);
-        for (String kind : kinds) {
-            // A thing's settings are its own to tell of.
-            if (field(kind).thing(kind) || things.stream().anyMatch(t -> kind.startsWith(t + " "))) continue;
-            changed(change, kind, before.get(kind), now.get(kind));
-        }
-        for (String kind : things) changed(change, kind, before.get(kind), now.get(kind));
+    private static Map<String, Value> live(MinecraftServer server, Collection<Field> fields, Named named) {
+        Map<String, Value> out = new LinkedHashMap<>();
+        for (Field f : fields) f.read(server, named, v -> out.put(v.kind(), v));
+        return out;
     }
 
-    private static void changed(Journal.Change change, String kind, Recorded was, Recorded is) {
-        String after = is == null ? ABSENT : is.after();
-        if (was == null) was = new Recorded(kind, ABSENT, field(kind).away(kind));
-        if (was.after().equals(after)) return;
-        if (was.restore().isEmpty()) change.unrecorded();
-        else change.setting(was, after);
+    /**
+     * What differs from {@code before} now, recorded in the order that undoes, last first: things that came, then what is in or on
+     * things ({@code scores} too), then things that went.
+     */
+    public static void record(MinecraftServer server, Journal.Change change, Collection<Field> fields, Named named, Map<String, Value> before, Runnable scores) {
+        Map<String, Value> now = live(server, fields, named);
+        Set<String> kinds = new LinkedHashSet<>(before.keySet());
+        kinds.addAll(now.keySet());
+        List<String> came = new ArrayList<>(), went = new ArrayList<>();
+        for (String kind : kinds) if (thing(kind) && before.containsKey(kind) != now.containsKey(kind)) (now.containsKey(kind) ? came : went).add(kind);
+        for (String kind : came) changed(change, kind, null, now.get(kind));
+        scores.run();
+        for (String kind : kinds) {
+            // A thing's settings are its own to tell of.
+            if (thing(kind) || java.util.stream.Stream.of(came, went).flatMap(List::stream).anyMatch(t -> kind.startsWith(t + " "))) continue;
+            changed(change, kind, before.get(kind), now.get(kind));
+        }
+        for (String kind : went) changed(change, kind, before.get(kind), null);
+    }
+
+    private static void changed(Journal.Change change, String kind, Value was, Value is) {
+        if (was != null && is != null && was.is().equals(is.is())) return;
+        String found = was == null ? ABSENT : was.after(), left = is == null ? ABSENT : is.after();
+        // A step after another of one change needs no commands of its own.
+        Recorded back = change.follows(kind, found) ? new Recorded(kind, found, List.of()) : was == null ? new Recorded(kind, ABSENT, field(kind).away(kind)) : was.recorded();
+        if (back.restore().isEmpty() && !change.follows(kind, found)) change.unrecorded();
+        else change.setting(back, left);
+    }
+
+    /** Whether {@code kind} is a thing others are in or on (a team, an objective, a boss bar) itself. */
+    public static boolean thing(String kind) {
+        Field f = field(kind);
+        return f != null && f.thing(kind);
+    }
+
+    /** Whether {@code fields} record the thing {@code kind} with all it holds. */
+    public static boolean covers(Collection<Field> fields, String kind) {
+        return fields.contains(field(kind));
+    }
+
+    /** The thing {@code g} would put back something in or on; null: none. */
+    public static String in(Recorded g) {
+        String[] of = g.kind().split(" ", 3), to = g.restore().getFirst().split(" ");
+        switch (of[0]) {
+            case "score": return "objective " + of[1];
+            case "member": return to[1].equals("join") ? "team " + to[2] : null;
+            case "display": return to.length > 4 ? "objective " + to[4] : null;
+            default: return of.length > 2 && thing(of[0] + " " + of[1]) ? of[0] + " " + of[1] : null;
+        }
     }
 
     private static Field field(String kind) {
@@ -359,22 +591,22 @@ public final class SharedSettings {
 
     /** What {@code kind} is now; null: no setting of this list. */
     static String fingerprint(MinecraftServer server, String kind) {
-        Recorded now = value(server, kind);
+        Value now = value(server, kind);
         return now == null ? null : now.after();
     }
 
     /** {@code kind} as it is, with what sets it so; null where nothing does. */
     static Recorded now(MinecraftServer server, String kind) {
-        Recorded now = value(server, kind);
-        return now == null || now.restore().isEmpty() ? null : now;
+        Value now = value(server, kind);
+        Recorded back = now == null ? null : now.recorded();
+        return back == null || back.restore().isEmpty() ? null : back;
     }
 
-    private static Recorded value(MinecraftServer server, String kind) {
+    private static Value value(MinecraftServer server, String kind) {
         Field f = field(kind);
         if (f == null) return null;
-        Set<ResourceLocation> named = f == STORAGE && ResourceLocation.tryParse(kind.split(" ", 3)[1]) instanceof ResourceLocation id ? Set.of(id) : Set.of();
-        Recorded now = read(server, List.of(f), named).get(kind);
-        return now == null ? new Recorded(kind, ABSENT, f.away(kind)) : now;
+        Value now = f.one(server, kind);
+        return now == null ? new Value(kind, ABSENT, is -> f.away(kind)) : now;
     }
 
     /** Whether a change that found {@code kind} as {@code first} sets it (its commands, a line each) and {@code left} it so only made and removed it. */
@@ -383,23 +615,21 @@ public final class SharedSettings {
         return f != null && left.equals(ABSENT) && first.equals(String.join("\n", f.away(kind)));
     }
 
-    /** A fingerprint without the scores of an objective, which come and go while it is the same. */
+    /** A fingerprint without who uses the thing, who come and go while it is the same. */
     static String settings(String fingerprint) {
-        int scores = fingerprint.indexOf('\n');
-        return scores < 0 ? fingerprint : fingerprint.substring(0, scores);
+        int uses = fingerprint.indexOf('\n');
+        return uses < 0 ? fingerprint : fingerprint.substring(0, uses);
     }
 
     /**
-     * Whether what {@code g} would take away is an objective somebody else counts in: it holds a score that was not there when the
-     * change had added it (those the change set later an undo has put back before). What the game counts by itself (health, deaths)
-     * is nobody's use of it.
+     * Whether what {@code g} would take away is a thing somebody else uses: it holds what was not there when the change had added it
+     * (what the change put there later an undo has put back before).
      */
     static boolean used(MinecraftServer server, Recorded g) {
-        if (!OBJECTIVES.has(g.kind()) || !OBJECTIVES.thing(g.kind()) || !g.restore().equals(OBJECTIVES.away(g.kind()))) return false;
-        Objective o = server.getScoreboard().getObjective(g.kind().substring(10));
-        if (o == null || o.getCriteria() != ObjectiveCriteria.DUMMY && o.getCriteria() != ObjectiveCriteria.TRIGGER) return false;
-        Set<String> own = new java.util.HashSet<>(List.of(g.after().split("\n")));
-        return server.getScoreboard().listPlayerScores(o).stream().anyMatch(s -> !own.contains(s.owner() + " " + s.value()));
+        Field f = field(g.kind());
+        if (f == null || !f.thing(g.kind()) || !g.restore().equals(f.away(g.kind()))) return false;
+        Set<String> own = new HashSet<>(List.of(g.after().split("\n")));
+        return !own.containsAll(f.uses(server, g.kind().split(" ", 2)[1]));
     }
 
     /** The commands that set it back now: a thing that was removed and added anew goes first. */
@@ -421,13 +651,38 @@ public final class SharedSettings {
         bar.setPlayers(players);
     }
 
-    /** A value and the command that sets it; one too long to keep has none. */
-    private static Recorded valued(String kind, String value, String command) {
-        return new Recorded(kind, brief(value), command.length() > MAX_VALUE ? List.of() : List.of(command));
+    private static Value value(String kind, String value, String command) {
+        return new Value(kind, brief(value), is -> List.of(command));
     }
 
-    private static Recorded whole(String kind, String value, List<String> anew) {
-        return new Recorded(kind, "there " + brief(value), List.copyOf(anew));
+    /** A thing: its settings, and beside them who uses it, one a line: whatever it holds beyond them is others' ({@link #used}). */
+    private static Value whole(String kind, String settings, Collection<String> uses, List<String> anew) {
+        StringBuilder after = new StringBuilder("there ").append(brief(settings));
+        int bare = after.length();
+        for (String use : uses) if (after.length() - bare <= MAX_HELD) after.append('\n').append(use);
+        return new Value(kind, after.toString(), is -> anew);
+    }
+
+    /** Whether commands can say a team's name. */
+    private static boolean word(String name) {
+        return !name.isEmpty() && name.chars().allMatch(c -> StringReader.isAllowedInUnquotedString((char) c));
+    }
+
+    /** A storage value to compare: a small one itself, else a hash of all it holds, whatever the order of its keys. */
+    private static String mark(Tag value) {
+        return value instanceof CompoundTag || value instanceof CollectionTag ? "nbt " + Long.toHexString(hash(value)) : brief(value.toString());
+    }
+
+    private static long hash(Tag value) {
+        long h = value.getId();
+        if (value instanceof CompoundTag c) {
+            for (String key : Mc.keys(c)) h += HashCommon.mix(key.hashCode() * 31L + hash(c.get(key)));
+        } else if (value instanceof ListTag list) {
+            for (Tag t : list) h = HashCommon.mix(h * 31 + hash(t));
+        } else {
+            h = h * 31 + value.hashCode();
+        }
+        return HashCommon.mix(h);
     }
 
     /** A long value by its length and hash: it is only compared. */

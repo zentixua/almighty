@@ -659,11 +659,11 @@ public final class Mc {
     public static String spawnCommand(net.minecraft.server.MinecraftServer server) {
         //? if >=26.1 {
         /*var at = server.getRespawnData();
-        return String.format(java.util.Locale.ROOT, "execute in %s run setworldspawn %d %d %d %s %s", id(at.dimension()), at.pos().getX(), at.pos().getY(), at.pos().getZ(), at.yaw(), at.pitch());
+        return String.format(java.util.Locale.ROOT, "execute in %s run setworldspawn %d %d %d %s %s", id(at.dimension()), at.pos().getX(), at.pos().getY(), at.pos().getZ(), new java.math.BigDecimal(String.valueOf(at.yaw())).toPlainString(), new java.math.BigDecimal(String.valueOf(at.pitch())).toPlainString());
         *///?} else {
         var level = server.overworld();
         var at = level.getSharedSpawnPos();
-        return String.format(java.util.Locale.ROOT, "setworldspawn %d %d %d %s", at.getX(), at.getY(), at.getZ(), level.getSharedSpawnAngle());
+        return String.format(java.util.Locale.ROOT, "setworldspawn %d %d %d %s", at.getX(), at.getY(), at.getZ(), new java.math.BigDecimal(String.valueOf(level.getSharedSpawnAngle())).toPlainString());
         //?}
     }
 

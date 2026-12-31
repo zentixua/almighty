@@ -1079,7 +1079,7 @@ public final class GmMindGameTests {
     public static void hostProtocolHasNoMinuteOfItsOwn(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
-        Caller host = new Caller(AGENTS.get("gm"), "test", null, "host");
+        Caller host = new Caller(AGENTS.get("gm"), "test");
         Caller one = GM.withMind("rate-one"), two = GM.withMind("rate-two");
         try {
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[quotas]\ncalls_per_minute = 3\nagent_calls_per_minute = 14"));

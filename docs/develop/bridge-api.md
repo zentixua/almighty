@@ -33,15 +33,14 @@ adapter.
   endpoint keeps no sessions: there is no `GET` stream and nothing to `DELETE`.
 - **Tools:** 15 tools ([Tools](../reference/tools.md)); each routes to one or more bridge methods
   ([Methods](methods.md)).
-- **Query parameters** (any may be combined):
+- **Query parameters** (both may be combined):
 
 | Parameter | Effect |
 |---|---|
 | `?profile=compact` | 5 short tools for small local models (`status`, `events`, `view`, `act`, `file`); `full` is the default |
 | `?images=false` | Views come back as text only, without pictures |
-| `?worker=<name>` | Names the client's worker for the call rate, as the `X-Almighty-Worker` header does ([Workers](#workers)) |
 
-An agent's defaults for the first two are `profile` and `images` under `[agents.<name>]` in `policy.toml`
+An agent's defaults for them are `profile` and `images` under `[agents.<name>]` in `policy.toml`
 ([`policy.toml`](../reference/policy.md#agentsname)); the address overrides them.
 
 A request without a valid token gets 401 with a `WWW-Authenticate` header that points the app to the sign-in, and a
@@ -80,8 +79,9 @@ The default agent `gm` keeps its token in `config/almighty/token`. Send the toke
 Authorization: Bearer <token>
 ```
 
-Five failed authentications from one address within a minute lock that address out (429 `locked_out`) for 5 seconds,
-doubling with each further lockout up to 5 minutes. To accept a token only from some addresses, set `allow_from` under
+Five wrong tokens from one address within a minute lock that address out (429 `locked_out`) for 5 seconds, doubling with
+each further lockout up to 5 minutes. A request without a token is no guess: it always gets 401, which points an app to
+the sign-in. To accept a token only from some addresses, set `allow_from` under
 `[agents.<name>]` in `policy.toml` ([Scripts, CI and headless runs](../connect/headless.md)).
 
 ## `/rpc`
@@ -96,18 +96,8 @@ curl -s http://127.0.0.1:25650/rpc \
 
 The answer is `{"ok": true, "result": …}` with status 200, or `{"ok": false, "error": {"code": …, "message": …}}`
 with the HTTP status of the error. Some errors add fields to `error` (a refusal's details, such as the limit that was
-reached). An unknown method answers 404 with the list of methods.
-
-### Idempotency
-
-A top-level `"key"` (a string of 1 to 128 characters) beside `method` makes a call with effects safe to retry: a repeat
-of the same key by the same agent within 10 minutes gets the first call's result, waiting for it if it still runs,
-instead of running again. The same key with a different call is refused (409). A call that failed forgets its key, so
-a retry runs afresh. Read-only calls ignore the key.
-
-```json
-{"method": "command", "params": {"commands": ["time set day"]}, "key": "dawn-2026-12-08"}
-```
+reached). An unknown method answers 404 with the list of methods. A
+request has no other fields (400).
 
 ### Calls made for a player
 
@@ -126,14 +116,10 @@ could pass for the server's own is dropped.
 The [GM host](../install/gm-host.md) speaks its own `host.*` methods on `/rpc`; they serve only the host agent ([the
 host protocol](https://github.com/zentixua/almighty/blob/main/contributing/architecture/minds.md#the-host-protocol)).
 
-## Workers
+## Many conversations on one token
 
-One token may serve many workers, for example one per conversation. Each names itself with the header
-`X-Almighty-Worker: <name>` (on `/mcp` also `?worker=<name>`): 1 to 64 letters, digits, `.`, `_`, `:` or `-`
-(anything else: 400). The name only keys the call rate and the job limits; calls without one share the agent's default
-worker.
-
-Best practice for many workers is still one `events` poll in a dispatcher that hands events out.
+A call that carries `scope` in its params (a path in your own tree, made on first use: `chat-17`) has the call rate and
+the job limit of that scope to itself, so a loop in one conversation leaves the others their calls. One `events` poll in a dispatcher that hands events out serves them all.
 
 ## Limits
 
@@ -143,8 +129,8 @@ Best practice for many workers is still one `events` poll in a dispatcher that h
 
 | Key | Default | Limit |
 |---|---|---|
-| `calls_per_minute` | `1200` | Calls of one worker of an agent in any 60 seconds |
-| `agent_calls_per_minute` | 20 × `calls_per_minute` | Calls of all the agent's workers together |
+| `calls_per_minute` | `1200` | Calls in one scope of an agent in any 60 seconds; calls that name no `scope` share one count |
+| `agent_calls_per_minute` | 20 × `calls_per_minute` | Calls in all the agent's scopes together |
 
 Past either the call gets 429 `rate`, and the message says how many seconds to wait. Refused calls are not counted. A
 standing `events` poll (with `wait` above 0 and the newest `after`, so it waits for something new) is not counted; one
@@ -170,7 +156,7 @@ and its 503, 504 and 429 counts since start.
 
 ### Jobs
 
-Jobs waiting or running (builds, views, scripts, area preparation) are bounded per worker (32) and per agent (256);
+Jobs waiting or running (builds, views, scripts, area preparation) are bounded per scope (32) and per agent (256);
 past either, the call gets 429 `jobs`.
 
 ## Errors

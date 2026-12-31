@@ -23,7 +23,6 @@ export class Bridge implements HostApi {
       headers: {
         authorization: `Bearer ${this.token}`,
         'content-type': 'application/json',
-        'x-almighty-worker': 'host',
       },
       body: JSON.stringify({ method, params }),
       signal: AbortSignal.timeout(timeoutMs),

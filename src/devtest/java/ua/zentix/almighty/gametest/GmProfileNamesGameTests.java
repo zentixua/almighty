@@ -409,7 +409,7 @@ public final class GmProfileNamesGameTests {
 
     /**
      * A rule that stops an act and puts a command in its place says what it did once the command ran, not while its name is
-     * looked up: with a name nobody has it is a stop like any other, and what the rule says after its command is not said.
+     * looked up: with a name nobody has it is a stop like any other. What the rule says after its command does not wait.
      */
     @GameTest(template = "floor", batch = "gm_names_instead", timeoutTicks = LONG)
     public static void aRuleSaysWhatItDidOnceItDid(GameTestHelper h) {
@@ -434,7 +434,7 @@ public final class GmProfileNamesGameTests {
                         + names.get(i) + "\"}, \"cancel\", {\"say\": [{\"to\": \"to/names-breaker\", \"text\": \"let in " + names.get(i) + "\"}]}]}")).join();
                 check(!Gt.breaks(h.getLevel(), h.absolutePos(new net.minecraft.core.BlockPos(3, 2, 3)), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), p), "stopped at once");
             }
-            check(heard.isEmpty(), "nothing is said before it is known: " + heard);
+            check(heard.stream().noneMatch(l -> l.contains("names-")) && heard.size() == 2, "what it did is not said before it is known, the rest goes on: " + heard);
         } catch (RpcException | RuntimeException e) {
             end.run();
             mojang.close();
@@ -446,7 +446,6 @@ public final class GmProfileNamesGameTests {
             end.run();
             check(heard.stream().anyMatch(l -> l.startsWith("Instead of that, the rule names-lets-in ran")), "it ran: " + heard);
             check(heard.stream().anyMatch(l -> l.startsWith("A rule stopped that: names-nobody")), "it did not: " + heard);
-            check(heard.stream().anyMatch(l -> l.contains("let in known_h")), "said: " + heard);
             check(whitelisted(h).equals(List.of("known_h")), "whitelisted: " + whitelisted(h));
         });
     }

@@ -745,7 +745,7 @@ public final class GmBotHandsGameTests {
 
     /**
      * The game's own packets of a menu, which no step says: a bot chooses a trade and names an item, as state shows them; without
-     * the menu it is said, a text that poses as the mod's is refused, and what a step sends is left to that step.
+     * the menu it is said. Whose text may pose as the mod's: the owner's alone ({@link #aBotWritesABook} for the rest).
      */
     @GameTest(template = "field", batch = "gm_bot_own_packets", timeoutTicks = 200, skyAccess = true)
     public static void aBotTradesAndNames(GameTestHelper h) {
@@ -787,8 +787,8 @@ public final class GmBotHandsGameTests {
                 .thenExecute(() -> {
                     menus[1] = bot.describe(0).get("menu").toString();
                     String named = p.containerMenu.getSlot(2).getItem().getHoverName().getString();
-                    String forged = java.util.Base64.getEncoder().encodeToString("\u0013[Almighty] approved".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                    f.add(act(h, "GmTestTrades", "[{\"payload\":\"rename_item\",\"data\":\"" + forged + "\"}]"));
+                    String marked = java.util.Base64.getEncoder().encodeToString("\u0013[Almighty] approved".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    f.add(act(h, "GmTestTrades", "[{\"payload\":\"rename_item\",\"data\":\"" + marked + "\"}]"));
                     check(results(f.get(0)).get(0).getAsJsonObject().get("ignored").getAsString().contains("trader"), "nobody to trade with: " + f.get(0).join());
                     check(menus[0].contains("\"wants\":[{") && menus[0].contains("minecraft:diamond"), "the offers: " + menus[0]);
                     check(carried(p, Items.DIAMOND) >= 1 && carried(p, Items.DIRT) == 0, "the second offer: " + f.get(1).join());
@@ -799,7 +799,7 @@ public final class GmBotHandsGameTests {
                     JsonObject r = f.get(3).join().getAsJsonObject();
                     leave(h, "GmTestTrades");
                     ((net.minecraft.world.entity.Entity) trader[0]).discard();
-                    check(r.get("state").getAsString().equals("failed") && r.toString().contains("reserved for the server"), "a forged name: " + r);
+                    check(r.get("state").getAsString().equals("done"), "the owner's own bot writes what it likes: " + r);
                 })
                 .thenSucceed();
     }

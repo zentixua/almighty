@@ -74,3 +74,11 @@ for (let i = 0; i < 60; i++) { const n = many.createOscillator(); n.connect(many
 await wait(0);
 check('a melody of sixty notes is told in time', performance.now() - before < 900, performance.now() - before);
 await many.close();
+// A context of its own for each effect, beside an older one; and a volume set at every frame over many notes.
+const late = new AudioContext(), beep = late.createOscillator(), over = new AudioContext(), master = over.createGain();
+master.connect(over.destination); beep.connect(late.destination);
+for (let i = 0; i < 40; i++) { const n = over.createOscillator(); n.connect(master); n.start(over.currentTime + 2); n.stop(over.currentTime + 2.1); }
+for (let i = 0; i < 40; i++) { for (let k = 0; k < 30; k++) master.gain.value = k / 100; await wait(10); }
+beep.start(); beep.stop(late.currentTime + 0.1);
+same('a beep beside them ends', await new Promise((ok) => { beep.onended = () => ok('ended'); setTimeout(() => ok('never'), 2000); }), 'ended');
+await over.close(); await late.close();

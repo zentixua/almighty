@@ -126,7 +126,14 @@ export const sound = ({ call, give, taken, state, define }) => {
     setTargetAtTime(v, t, tau) { return this.add('target', v, t, tau); }
     setValueCurveAtTime(all, t, length) { this.setValueAtTime(all[0], t); for (let i = 1; i < all.length; i++) this.linearRampToValueAtTime(all[i], t + length * i / (all.length - 1)); return this; }
     cancelScheduledValues(t) { this.events = this.events.filter((e) => e[1] < t); this.last = this.events.at(-1)?.[2] ?? this.first; touched(this.node); return this; }
-    toJSON() { return { value: this.first, events: this.events }; }
+    /** What is over leaves only its last value. */
+    past() {
+      const t = this.node.context.currentTime;
+      let i = this.events.length - 1;
+      while (i > 0 && (this.events[i][1] > t || this.events[i][0] === 'target')) i--;
+      if (i > 0) this.events.splice(0, i);
+    }
+    toJSON() { this.past(); return { value: this.first, events: this.events }; }
   }
   // What sounds is told once a turn, when all that was set in it is known; and told anew when something of it changed.
   const dirty = new Set();
@@ -137,14 +144,25 @@ export const sound = ({ call, give, taken, state, define }) => {
     dirty.clear();
     const lacks = tellAll(all);
     // Samples the game let go for others are handed over again.
-    if (lacks.length) tellAll(all.filter((v) => lacks.includes(v.what.samples)).map((v) => ({ ...v, what: { ...v.what, samples: v.buffer.held(true) } })));
+    if (!lacks.length) return;
+    const brought = new Map();
+    for (const v of all) if (lacks.includes(v.what.samples) && !brought.has(v.buffer)) {
+      try { brought.set(v.buffer, v.buffer.held(true)); } catch (e) { console.warn('sound: ' + e.message); brought.set(v.buffer, null); }
+    }
+    tellAll(all.filter((v) => brought.get(v.buffer)).map((v) => ({ ...v, what: { ...v.what, samples: brought.get(v.buffer) } })));
   };
   const tellAll = (all) => {
     const lacks = [];
-    for (let i = 0; i < all.length; i += 200) {
-      const some = all.slice(i, i + 200), said = ask('voices', JSON.stringify(some.map((v) => [v.id, v.what])), some[0].context.currentTime);
-      lacks.push(...said.lacks);
-      for (const e of said.errors) console.warn('sound: ' + e);
+    // Each with the time of its own context, and no question longer than one may be.
+    const words = all.map((v) => JSON.stringify([v.id, v.what, v.context.currentTime]));
+    for (let i = 0; i < words.length;) {
+      const some = [];
+      for (let n = 0; i < words.length && (!n || n + words[i].length < 400000); i++) { some.push(words[i]); n += words[i].length; }
+      try {
+        const said = ask('voices', '[' + some + ']');
+        lacks.push(...said.lacks);
+        for (const e of said.errors) console.warn('sound: ' + e);
+      } catch (e) { console.warn('sound: ' + e.message); }
     }
     return lacks;
   };

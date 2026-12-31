@@ -133,7 +133,7 @@ public final class PersonLines {
         List<JsonObject> found = new ArrayList<>();
         if (uncalled(line.via()) && gm.gate().holds(gm.minds().hostAgent(), line.person(), Node.KNOWLEDGE, to)) {
             var agent = gm.minds().hostAgent();
-            long since = System.currentTimeMillis() - ua.zentix.almighty.policy.Policy.Defaults.live().conversationMs();
+            long since = System.currentTimeMillis() - ua.zentix.almighty.feed.Addressing.conversationMs();
             boolean itself = true;
             for (JsonObject e : gm.streams().latest("chat", CHAT_READ)) {
                 UUID who = ua.zentix.almighty.platform.Uuids.parse(JsonFields.string(e, "uuid"));

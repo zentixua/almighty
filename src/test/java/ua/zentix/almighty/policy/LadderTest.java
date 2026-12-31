@@ -55,22 +55,22 @@ class LadderTest {
         assertTrue(spawn.meets("minecraft:overworld", new int[]{5, 64, 5}, new int[]{50, 64, 50}));
         assertTrue(!spawn.holds("minecraft:overworld", new int[]{5, 64, 5}, new int[]{50, 64, 50}));
         assertTrue(!spawn.meets("minecraft:the_nether", new int[]{0, 0, 0}, new int[]{0, 0, 0}));
-        assertEquals(10, p.limits().buildBlocks());
+        assertEquals(10, p.numbers().get(PolicyNumbers.Key.BUILD_BLOCKS));
         Policy.Zone bots = Policy.parse("[zones.b]\nfrom = [0,0,0]\nto = [1,1,1]\ndeny = [\"bots\"]").zones().get("b");
         assertTrue(bots.denies(Node.BOTS) && bots.denies(Node.BOTS_ADMIN) && !bots.denies(Node.BUILD), "bots covers bots.admin");
-        assertEquals(Policy.Limits.DEFAULT.giveItems(), p.limits().giveItems());
-        Policy.Limits agent = Policy.parse("[quotas]\ncalls_per_minute = 30\nbot_minutes = 0").limits();
-        assertEquals(30, agent.callsPerMinute());
-        assertEquals(0, agent.botMinutes());
-        assertEquals(Policy.Limits.DEFAULT.callsPerMinute(), p.limits().callsPerMinute());
-        assertTrue(Policy.parse("[quotas]\ncalls_per_minute = 0").limits().wider(Policy.Limits.DEFAULT), "0 is no limit: wider");
+        assertEquals(PolicyNumbers.DEFAULT.get(PolicyNumbers.Key.GIVE_ITEMS), p.numbers().get(PolicyNumbers.Key.GIVE_ITEMS));
+        PolicyNumbers agent = Policy.parse("[quotas]\ncalls_per_minute = 30\nbot_minutes = 0").numbers();
+        assertEquals(30, agent.get(PolicyNumbers.Key.CALLS_PER_MINUTE));
+        assertEquals(0, agent.get(PolicyNumbers.Key.BOT_MINUTES));
+        assertEquals(PolicyNumbers.DEFAULT.get(PolicyNumbers.Key.CALLS_PER_MINUTE), p.numbers().get(PolicyNumbers.Key.CALLS_PER_MINUTE));
+        assertTrue(Policy.parse("[quotas]\ncalls_per_minute = 0").numbers().wider(PolicyNumbers.DEFAULT, PolicyNumbers.QUOTAS), "0 is no limit: wider");
         // Calls_per_minute is per worker; the agent's ceiling is 20 times it unless set.
-        assertEquals(30 * Policy.Limits.AGENT_FACTOR, agent.agentCallsPerMinute());
-        assertEquals(24_000, p.limits().agentCallsPerMinute());
-        assertEquals(500, Policy.parse("[quotas]\nagent_calls_per_minute = 500").limits().agentCallsPerMinute());
-        assertTrue(Policy.parse("[quotas]\nagent_calls_per_minute = 30000").limits().wider(Policy.Limits.DEFAULT), "a higher ceiling is wider");
-        assertFalse(Policy.parse("[quotas]\nagent_calls_per_minute = 500").limits().wider(Policy.Limits.DEFAULT));
-        assertTrue(!agent.wider(Policy.Limits.DEFAULT));
+        assertEquals(30 * PolicyNumbers.AGENT_FACTOR, agent.get(PolicyNumbers.Key.AGENT_CALLS_PER_MINUTE));
+        assertEquals(24_000, p.numbers().get(PolicyNumbers.Key.AGENT_CALLS_PER_MINUTE));
+        assertEquals(500, Policy.parse("[quotas]\nagent_calls_per_minute = 500").numbers().get(PolicyNumbers.Key.AGENT_CALLS_PER_MINUTE));
+        assertTrue(Policy.parse("[quotas]\nagent_calls_per_minute = 30000").numbers().wider(PolicyNumbers.DEFAULT, PolicyNumbers.QUOTAS), "a higher ceiling is wider");
+        assertFalse(Policy.parse("[quotas]\nagent_calls_per_minute = 500").numbers().wider(PolicyNumbers.DEFAULT, PolicyNumbers.QUOTAS));
+        assertTrue(!agent.wider(PolicyNumbers.DEFAULT, PolicyNumbers.QUOTAS));
         for (String bad : new String[]{"[zones.x]\nfrom = [1, 2]\nto = [1, 2, 3]", "[zones.x]\nfrom = [0,0,0]\nto = [1,1,1]\ndeny = [\"fly\"]",
                 "[quotas]\nbuild_blocks = -1", "[quotas]\nbots = 3", "[quotas]\nbot_minutes = -5",
                 // Nodes no zone check enforces are refused, not silently ignored; a dimension must be an id.
@@ -120,8 +120,8 @@ class LadderTest {
 
     @Test
     void summonsQuotaParses() throws Exception {
-        assertEquals(300, Policy.parse("").limits().summons());
-        assertEquals(7, Policy.parse("[quotas]\nsummons = 7").limits().summons());
+        assertEquals(300, Policy.parse("").numbers().get(PolicyNumbers.Key.SUMMONS));
+        assertEquals(7, Policy.parse("[quotas]\nsummons = 7").numbers().get(PolicyNumbers.Key.SUMMONS));
         assertNotNull(PolicyEdits.grants(Policy.parse(""), Policy.parse("[quotas]\nsummons = 900")), "a larger summons quota grants");
     }
 

@@ -11,7 +11,6 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandZones;
 import ua.zentix.almighty.policy.FunctionLines;
@@ -65,7 +64,7 @@ public final class Consistency {
     /** What a parsed command holds or shares; null when it does not parse, or its shape cannot be read. */
     static CommandZones.Shape shape(GmServer gm, ParseResults<CommandSourceStack> command) {
         try {
-            return CommandZones.shape(CommandTree.of(gm.server()), command, gm.effects().table());
+            return CommandZones.shape(command, gm.effects().table());
         } catch (RuntimeException e) {
             return null;
         }

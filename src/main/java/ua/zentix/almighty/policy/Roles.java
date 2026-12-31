@@ -17,7 +17,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -251,16 +250,6 @@ public final class Roles {
     public static final Set<String> NEVER_GRANTED = Kinds.ALL.stream()
             .filter(k -> k.is(Kinds.Trait.NEVER_GRANTED))
             .map(Kinds.Kind::id).collect(Collectors.toUnmodifiableSet());
-
-    /** The effect kinds granted to {@code role} now (by grants to it or a role below). */
-    public Set<String> effectKinds(Role role) {
-        long now = clockMillis.getAsLong();
-        Set<String> out = new HashSet<>();
-        kinds.rows.forEach((key, g) -> {
-            if (key.startsWith(EFFECT) && g.live(now) && role.atLeast(g.role())) out.add(key.substring(EFFECT.length()));
-        });
-        return out;
-    }
 
     /** Give effect {@code kind} to {@code role} and above until {@code until} (0: always). Returns null, or why not. */
     public synchronized String grantEffect(String kind, Role role, long until, String by) {

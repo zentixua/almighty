@@ -1,7 +1,5 @@
 package ua.zentix.almighty.policy.effect;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
 import ua.zentix.almighty.policy.CommandWalk;
 import ua.zentix.almighty.policy.ContentLimits;
 
@@ -232,54 +230,5 @@ public record Effect(String command, boolean parsed, List<String> path, String m
         if (!content.isEmpty()) b.append("; content: ").append(String.join(", ", content.keySet()));
         if (refusal != null) b.append("; refused: ").append(refusal);
         return b.toString();
-    }
-
-    public JsonObject json() {
-        JsonObject o = new JsonObject();
-        o.addProperty("command", command);
-        o.addProperty("parsed", parsed);
-        o.addProperty("path", dotted());
-        if (matched != null) o.addProperty("matched", matched);
-        o.addProperty("kind", kind);
-        if (!also.isEmpty()) {
-            JsonArray a = new JsonArray();
-            also.forEach(a::add);
-            o.add("also", a);
-        }
-        o.addProperty("target", target.id());
-        if (!others.isEmpty()) {
-            JsonArray a = new JsonArray();
-            others.values().forEach(a::add);
-            o.add("others", a);
-        }
-        if (unknownTargets) o.addProperty("unknown_targets", true);
-        if (dim != null) o.addProperty("dimension", dim);
-        if (!places.isEmpty()) {
-            JsonArray a = new JsonArray();
-            for (int[] p : places) {
-                JsonArray one = new JsonArray();
-                for (int c : p) one.add(c);
-                a.add(one);
-            }
-            o.add("places", a);
-        }
-        if (!amounts.none()) {
-            JsonObject q = new JsonObject();
-            q.addProperty("items", amounts.items());
-            q.addProperty("blocks", amounts.blocks());
-            q.addProperty("summons", amounts.summons());
-            o.add("takes", q);
-        }
-        if (explosives > 0) o.addProperty("explosives", explosives);
-        if (forks != 1) o.addProperty("forks", forks);
-        if (undoable != null) o.addProperty("undoable", undoable);
-        if (spreads) o.addProperty("spreads", true);
-        if (refusal != null) o.addProperty("refusal", refusal);
-        if (!content.isEmpty()) {
-            JsonObject c = new JsonObject();
-            content.forEach(c::addProperty);
-            o.add("content", c);
-        }
-        return o;
     }
 }

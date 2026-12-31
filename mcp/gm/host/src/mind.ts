@@ -38,8 +38,8 @@ export const isNote = (p: Pending) => p.msg.origin?.kind !== 'human';
 /** How long `interrupt()` and `stopTask()` may take before the host ends the process instead. */
 export const CONTROL_TIMEOUT_MS = 5000;
 /** A mind's rest is told only once it has lasted this long: Claude Code wakes a turn on a finished background task a few
- * milliseconds after saying that the task ended (tests shorten it). */
-export const timing = { restMs: 500 };
+ * milliseconds after saying that the task ended. `quietMs`: `Host.compactOnceQuiet`. Tests shorten both. */
+export const timing = { restMs: 500, quietMs: 30_000 };
 /** Claude Code says what becomes of each message (`command_lifecycle`) when its `init` lists this capability. */
 const MESSAGE_FRAMES = 'msg_lifecycle_v1';
 
@@ -243,6 +243,12 @@ export class Mind {
   context = 0;
   /** The context at which the host last asked for `/compact` (0: not asked since the last compaction). */
   compactAskedAt = 0;
+  /** A person's line cancelled that `/compact`. */
+  compactGaveWay = false;
+  /** How many a line cancelled since the last compaction. */
+  compactCuts = 0;
+  /** Counts the quiet times begun (`Host.compactOnceQuiet`): only the latest one asks. */
+  quiets = 0;
   /** The context the last compaction left (its summary, the system prompt, the tools): no compaction goes below it. */
   compactFloor = 0;
   /** No new hand-over before this time (epoch ms) after a failure. */
@@ -322,6 +328,9 @@ export class Mind {
     this.resting = setTimeout(tell, timing.restMs);
     this.resting.unref();
   }
+
+  /** Nothing is said and nothing answered: no turn runs and no message waits. A background task may work. */
+  get still() { return this.state === 'live' && this.idle && !this.inTurn; }
 
   /** No message waits for a result and none is held. */
   get idle() { return this.outstanding.size === 0 && this.input.length === 0; }
@@ -469,12 +478,16 @@ export class Mind {
   /**
    * The message as it goes in now. A person's line does not wait for work that can step aside. Shell commands and
    * subagents move by `backgroundTasks` (`stepAside`), which never cuts a turn. A bridge call moves only for a `now`
-   * message, which also cancels a `/compact` (asked for again after it has grown, `Host.compactIfLarge`). `now` is
+   * message, which also cancels a `/compact` (asked for again once it is quiet, `Host.compactIfLarge`). `now` is
    * kept to these two: with nothing to move, a shell command not announced yet or a note queued before it, it cuts
    * the turn off (`onResult`).
    */
   private handOver(p: Pending): Msg {
     if (isNote(p)) return p.msg;
+    if (this.compacting && !this.compactGaveWay) {
+      this.compactGaveWay = true;
+      this.compactCuts++;
+    }
     if (this.compacting || this.onBridge()) return { ...p.msg, priority: 'now' };
     this.lineWaits = this.inTurn || this.handed(p);
     queueMicrotask(() => this.stepAside());
@@ -626,6 +639,8 @@ export class Mind {
           this.compactFloor = this.context;
           this.said.clear();
           this.compactAskedAt = 0;
+          this.compactGaveWay = false;
+          this.compactCuts = 0;
         } else if (m.subtype === 'background_tasks_changed') {
           const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
           this.store.mind(this.name).tasks = tasks;

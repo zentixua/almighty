@@ -116,6 +116,7 @@ final class FlyTo implements Steps.Walking {
         Flight flight = Flight.of(p);
         // What the glide leaves of the way across and in height, should every key go up now.
         double ex = x - p.getX() - flight.glide(v.x), ez = z - p.getZ() - flight.glide(v.z), ey = y - p.getY() - Flight.glideUp(v.y);
+        double high = ey;
         // Where the glide ends; and what a block keeps from it, a floor or a wall's face the point lies in, no key can bring.
         Vec3 rest = new Vec3(x - ex, y - ey, z - ez);
         boolean held = false;
@@ -187,7 +188,9 @@ final class FlyTo implements Steps.Walking {
         }
         if (target != null && Collections.disjoint(want, ACROSS)) Steps.lookAt(p, target.getEyePosition());
         double part = slope ? Math.clamp((way - LEAD) / across, 0, 1) : 0;
-        double dy = ey - up * part;
+        // By the height really left: with what the floor keeps from it taken for none, a bot on a roof would hop to get back to the line.
+        double dy = high - up * part;
+        if (Math.abs(dy) > flight.tapUp() / 2 && touches(p, 0, dy, 0)) dy = 0;
         if (dy > flight.tapUp() / 2) want.add(Controls.Key.JUMP);
         else if (dy < -flight.tapUp() / 2) want.add(Controls.Key.SNEAK);
         // Chunks ahead not ready: the bot waits for them (Controls.move), which is not being stuck.

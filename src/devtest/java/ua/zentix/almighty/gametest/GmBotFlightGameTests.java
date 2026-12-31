@@ -278,6 +278,43 @@ public final class GmBotFlightGameTests {
         }).thenSucceed();
     }
 
+    /** Down off a roof the straight line leads through: the bot slides along it to the edge and goes down there, without hopping. */
+    @GameTest(template = "field", batch = "gm_bot_flight_roof", timeoutTicks = 3000, skyAccess = true)
+    public static void offARoofWithoutHopping(GameTestHelper h) {
+        for (int x = 8; x < 28; x++) for (int z = 18; z < 24; z++) h.setBlock(new BlockPos(x, 12, z), Blocks.STONE);
+        Bot bot = spawn(h, "GmFlyRoof");
+        CompletableFuture<JsonElement> up = act(h, "GmFlyRoof", "{\"fly\":true}");
+        GameTestSequence seq = h.startSequence().thenWaitUntil(() -> results(up));
+        for (double from : new double[] {13, 14.2}) for (double to : new double[] {4, 8}) for (boolean sprint : new boolean[] {false, true}) {
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            CompletableFuture<JsonElement>[] f = new CompletableFuture[1];
+            double[] last = {0, 0};
+            int[] turns = {0};
+            seq = seq.thenExecute(() -> {
+                Vec3 at = h.absoluteVec(new Vec3(9.5, from, 20.5));
+                bot.player().setDeltaMovement(Vec3.ZERO);
+                bot.player().teleportTo(at.x, at.y, at.z);
+                last[0] = at.y;
+                f[0] = act(h, "GmFlyRoof", walkTo(h, new double[] {34.5, to, 20.5}, ",\"sprint\":" + sprint));
+            }).thenWaitUntil(() -> {
+                double moved = bot.player().getY() - last[0];
+                last[0] += moved;
+                if (Math.abs(moved) > 0.01) {
+                    if (last[1] * moved < 0) turns[0]++;
+                    last[1] = moved;
+                }
+                results(f[0]);
+            }).thenExecute(() -> {
+                String line = String.format(Locale.ROOT, "from %.1f to %.1f%s: %d turns up or down; %s", from, to, sprint ? ", sprint" : "", turns[0], results(f[0]));
+                LogUtils.getLogger().info("Almighty flight roof: {}", line);
+                check(results(f[0]).get(0).getAsJsonObject().get("reached").getAsBoolean(), line);
+                // Up again once at the most, should it come down a little below the line.
+                check(turns[0] <= 2, "it hops: " + line);
+            });
+        }
+        seq.thenExecute(() -> leave(h, "GmFlyRoof")).thenSucceed();
+    }
+
     /** Somebody who only fidgets is come to within {@code within}, also by a body whose single press carries it further than that. */
     @GameTest(template = "field", batch = "gm_bot_flight_fidgets", timeoutTicks = 2000, skyAccess = true)
     public static void somebodyWhoFidgetsIsComeTo(GameTestHelper h) {

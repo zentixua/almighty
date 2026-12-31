@@ -195,6 +195,7 @@ public final class GmProgramGameTests {
                 {"ann-op", "\"tool\":\"command\",\"args\":{\"commands\":[\"op pg-ann\"]}"},
                 {"ann-table", "\"tool\":\"file\",\"args\":{\"action\":\"write\",\"path\":\"policy.toml\",\"text\":\"x\"}"},
                 {"ann-rule", "\"tool\":\"rule\",\"args\":{\"action\":\"add\",\"on\":\"game/x\",\"then\":[{\"command\":\"list\"}]}"},
+                {"ann-mind", "\"tool\":\"mind\",\"args\":{\"action\":\"open\",\"name\":\"pg-paid\",\"brief\":\"x\"}"},
                 {"owner-table", "\"tool\":\"file\",\"args\":{\"action\":\"write\",\"path\":\"policy.toml\",\"text\":\"x\"}"},
                 {"owner-yes", "\"tool\":\"file\",\"args\":{\"action\":\"write\",\"path\":\"rights/grants/ann/x.json\",\"text\":\"{}\"}"},
                 {"owner-scope", "\"tool\":\"scope\",\"args\":{\"action\":\"open\",\"name\":\"x\"}"},
@@ -222,6 +223,7 @@ public final class GmProgramGameTests {
             check(gm.decisions().confirmations().waitingForAdmins().size() == questions, "nobody was asked");
             check(errors(gm, "pg-owner-table", after).getFirst().contains("policy.toml"), "the owner's tables: " + errors(gm, "pg-owner-table", after));
             check(errors(gm, "pg-owner-yes", after).getFirst().contains("consent"), "consent: " + errors(gm, "pg-owner-yes", after));
+            check(errors(gm, "pg-ann-mind", after).getFirst().contains("opens and changes no minds") && !gm.minds().isLive("pg-paid"), "minds: " + errors(gm, "pg-ann-mind", after));
             check(errors(gm, "pg-ann-rule", after).getFirst().contains("makes no rules"), "rules: " + errors(gm, "pg-ann-rule", after));
             end.run();
         });
@@ -253,6 +255,24 @@ public final class GmProgramGameTests {
         h.succeed();
     }
     //?}
+
+    /** A greeting that waits is each player's own: the second to come does not lose it, the same one gets no two at once, and a crowd has a cap. */
+    @GameTest(template = "floor", batch = "gm_program_each", timeoutTicks = 100)
+    public static void eachPlayersProgramIsTheirOwn(GameTestHelper h) {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        add(gm, "pg-greet", "game/pg_greet", "\"then\":[{\"wait\":5}," + say("pg-greet", "hello {player}") + "]");
+        add(gm, "pg-crowd", "game/pg_crowd", "\"then\":[{\"wait\":5}," + say("pg-crowd", "x") + "]");
+        String ann = "{\"player\":\"Ann\",\"uuid\":\"" + new UUID(1, 1) + "\"}", bob = "{\"player\":\"Bob\",\"uuid\":\"" + new UUID(1, 2) + "\"}";
+        for (String who : List.of(ann, bob, ann)) event(gm, "pg_greet", who);
+        for (int i = 0; i < 20; i++) event(gm, "pg_crowd", "{\"uuid\":\"" + new UUID(2, i) + "\"}");
+        h.startSequence().thenExecuteAfter(3, () -> check(described(gm, "pg-greet").get("running").getAsInt() == 2 && described(gm, "pg-greet").get("busy").getAsInt() == 1,
+                "two at once: " + described(gm, "pg-greet"))).thenExecuteAfter(8, () -> {
+            check(said(gm, "pg-greet", after).equals(List.of("hello Ann", "hello Bob")), "said: " + said(gm, "pg-greet", after));
+            check(said(gm, "pg-crowd", after).size() == 16 && described(gm, "pg-crowd").get("busy").getAsInt() == 4, "the cap: " + described(gm, "pg-crowd"));
+            remove(gm, "pg-greet", "pg-crowd");
+        }).thenSucceed();
+    }
 
     /** A rule that is over stays in the list until its program ends: it can be removed and replaced, and is not saved. */
     @GameTest(template = "floor", batch = "gm_program_ending", timeoutTicks = 100)

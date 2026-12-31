@@ -89,13 +89,13 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
     acts for, decided when it runs. `as` keeps the answer: `{r.0.ok}` in later steps, `r` in their conditions. The next step waits
     for the answer. A refused call ends the program and is an error of the rule; what would ask somebody for a yes is refused.
     Fields fill arguments only with plain names, ids and numbers. No `for`, no `scope`; never the owner's tables, people's grants or
-    another scope, by an undo either; below the owner no new rules, and `say` only as the step of that name.
+    another scope, by an undo either; below the owner no new rules, no `mind open` or `set` (open it now, the rule wakes it), and `say` only as the step of that name.
   - `{"if": condition, "then": [steps], "else": [steps]}`, with conditions as in `when`.
   - `{"repeat": [steps], "until": condition, "times": n}`: `until` is asked after each round; at most one round a tick, so put a
     `wait` in it where a tick is too often. `{"wait": 100}` waits that many ticks, `{"wait": 1200, "until": condition}` at most
     that many. A condition on `files.*` asks the file as it is then: another rule or you can end a loop by writing it.
-  - A program that waits goes on after its event, one at a time for each rule: events meanwhile only run the rule's `cancel`s and count
-    as `busy` in `rule list`. One that is over (its `limit`, its time) is listed as `ending` until its program ends; `rule remove` ends it. It pauses and stops with the rule and its scope, ends after an hour of ticks and at a server
+  - A program that waits goes on after its event, one at a time for each player the events are about (16 together): events
+    about them meanwhile only run the rule's `cancel`s and count as `busy` in `rule list`. One that is over (its `limit`, its time) is listed as `ending` until its program ends; `rule remove` ends it. It pauses and stops with the rule and its scope, ends after an hour of ticks and at a server
     restart: what must last is a rule on `clock:every`.
   - `{"alter": {"amount": 2, "affectedBlocks": {"remove": condition}}}` changes a loader event while it happens, where and when a
     `cancel` may stand: a property takes a number, true or false, a choice's name or `[x, y, z]`; `remove` takes out of a list the

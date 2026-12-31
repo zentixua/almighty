@@ -13,15 +13,16 @@ See what the game master did and for whom, undo it, and stop it at once.
   a gift back (only the gift's own count, if more of the item came since), gives taken items back and removes the
   summoned entities that are loaded, except those a player changed since ([Undo](../features/building.md#undo)). A
   player goes back to where they were while they are within 16 blocks of where they were sent, once that place is
-  loaded and its blocks are back; their mode and effects go back while nobody has changed them since. Of experience,
-  health and food only the change's own part goes: what the player earned or lost since stays, and an undo never takes
-  the last of someone's health; whoever is flying when creative mode goes back falls, as with `/gamemode`. What
-  someone did meanwhile (walked on, took things out in creative) stays, so below the owner teleporting, pranking,
-  harming or taking an effect from another player, or changing their game mode, needs the owner's yes first; a helpful
-  effect (but for one that heals at once, which stays) or levels for them, your own teleport or effects, and going to
-  another player, do not. Attributes, advancements, recipes, tags, the respawn point and what a player rides are not
-  put back. Mobs and other entities a command killed, moved or rewrote (`kill`, `tp`, `spreadplayers`, `data merge
-  entity`, `attribute`, `effect`, `item replace entity`, `tag`) are not put back: an undo leaves them as they are now.
+  loaded and its blocks are back; their mode and effects go back while nobody has changed them since, and below the
+  owner nobody comes back to creative or spectator mode without the right to it. Of experience, health and food only
+  the change's own part goes: what the player earned or lost since stays, and an undo never takes the last of
+  someone's health; whoever is flying when creative mode goes back falls, as with `/gamemode`. What someone did
+  meanwhile (walked on, took things out in creative) stays, so below the owner teleporting, pranking, harming or
+  taking an effect from another player, or changing their game mode, needs the owner's yes first; a helpful effect
+  (but for one that heals at once, which stays) or levels for them, your own teleport or effects, and going to another
+  player, do not. Attributes, advancements, recipes, tags, the respawn point and what a player rides are not put back.
+  Mobs and other entities a command killed, moved or rewrote (`kill`, `tp`, `spreadplayers`, `data merge entity`,
+  `attribute`, `effect`, `item replace entity`, `tag`) are not put back: an undo leaves them as they are now.
   Explosions, fire and spreading fluids are not undone: what summoned TNT or a mod's strike blows up, what fire burns
   and what lava or water floods stay after an undo (the block the command itself placed is undone). So below the
   owner, a command, a build or a game master's bot that sets off explosives (summoned TNT, a mod's strike that a data

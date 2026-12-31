@@ -290,7 +290,9 @@ public final class Undo {
         }
         // Claimed before the file is read (final audit: parallel undos of one large change each read it whole).
         if (!reverting.add(id)) throw RpcException.conflict("Change " + id + " is being undone already");
-        Revert revert = new Revert(gm, documents, id, meta, part);
+        Revert revert = new Revert(gm, documents, id, meta, part,
+                // Below the owner nobody comes back to a mode they may not take themselves (any more).
+                checked && !gate.rights(caller, params).owner() ? p -> gm.effectDecisions().profileHolds(p, "self.creative") : p -> true);
         try {
             revert.read(caller == null && params != null && params.has("force") && params.get("force").getAsBoolean());
             if (checked) mayPutBackRules(id, revert.rules(), caller, params);

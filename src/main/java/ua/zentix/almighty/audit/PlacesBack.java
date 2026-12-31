@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Players of an undone change who go back to where they were once that place is loaded and the change's blocks are back
@@ -31,18 +32,21 @@ final class PlacesBack extends Job {
     private final List<Job> blocks;
     private final Map<UUID, List<PlayerState.Part<?>>> waiting;
     private final Consumer<UUID> settled;
+    private final Predicate<UUID> creative;
     private final List<Areas.Lease> leases = new ArrayList<>();
     private final JsonArray players = new JsonArray();
     private ChunkWait wait;
 
     /** {@code into}: the undo's own change, which records where it takes them from; {@code settled}: told of each whose state is back. */
-    PlacesBack(GmServer gm, Journal.Change into, List<Job> blocks, Map<UUID, List<PlayerState.Part<?>>> waiting, Consumer<UUID> settled) {
+    PlacesBack(GmServer gm, Journal.Change into, List<Job> blocks, Map<UUID, List<PlayerState.Part<?>>> waiting, Predicate<UUID> creative,
+               Consumer<UUID> settled) {
         super("revert");
         this.gm = gm;
         this.server = gm.server();
         this.into = into;
         this.blocks = List.copyOf(blocks);
         this.waiting = waiting;
+        this.creative = creative;
         this.settled = settled;
     }
 
@@ -75,7 +79,7 @@ final class PlacesBack extends Job {
         for (var en : waiting.entrySet()) {
             ServerPlayer p = server.getPlayerList().getPlayer(en.getKey());
             Map<PlayerState.Part<?>, PlayerState.Back> state = p == null || p.isDeadOrDying() ? Map.of()
-                    : PlayerSnapshot.around(server, into, List.of(p), () -> PlayerState.restore(p, en.getValue(), true));
+                    : PlayerSnapshot.around(server, into, List.of(p), () -> PlayerState.restore(p, en.getValue(), true, creative));
             if (state.isEmpty()) {
                 missed++;
                 continue;

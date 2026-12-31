@@ -54,6 +54,8 @@ final class Revert {
     /** Of a rollback of a logging mod's rows ({@link HistoryUndo}) that is undone whole: what the journal keeps of it, else null. */
     private final JsonObject history;
     private final Journal.Part only;
+    /** Whom it may put back into creative or spectator mode. */
+    private final Predicate<UUID> creative;
     private JournalFiles.Records rec;
     private final List<Piece> pieces = new ArrayList<>();
     /** Positions left for a block whose mod is gone: the change then stays revertible (the owner may force it, or the mod come back). */
@@ -67,7 +69,8 @@ final class Revert {
     /** One piece, ready to run: its dimension, its blocks and how many positions they are. */
     private record Piece(String dim, RevertPlan blocks, int positions) {}
 
-    Revert(GmServer gm, DocumentChanges documents, long id, JsonObject meta, Journal.Part only) {
+    Revert(GmServer gm, DocumentChanges documents, long id, JsonObject meta, Journal.Part only, Predicate<UUID> creative) {
+        this.creative = creative;
         this.gm = gm;
         this.server = gm.server();
         this.journal = gm.journal();
@@ -388,7 +391,7 @@ final class Revert {
         Map<UUID, ServerPlayer> online = new LinkedHashMap<>();
         for (var d : deltas) if (server.getPlayerList().getPlayer(d.player()) instanceof ServerPlayer p) online.put(p.getUUID(), p);
         var outcome = PlayerSnapshot.around(server, Journal.current(), online.values(),
-                () -> PlayerSnapshot.restore(server, deltas, null, taken, jobs.isEmpty()));
+                () -> PlayerSnapshot.restore(server, deltas, null, taken, jobs.isEmpty(), creative));
         for (var r : outcome.players()) {
             players.add(r.json());
             if (!r.online()) {
@@ -399,7 +402,7 @@ final class Revert {
             if (!outcome.later().containsKey(r.player())) journal.markTaken(id, List.of(PlayerSnapshot.stateOf(r.player())));
         }
         if (!outcome.later().isEmpty()) {
-            jobs.add(gm.jobs().submit(new PlacesBack(gm, Journal.current(), jobs, outcome.later(), p -> journal.markTaken(id, List.of(PlayerSnapshot.stateOf(p))))));
+            jobs.add(gm.jobs().submit(new PlacesBack(gm, Journal.current(), jobs, outcome.later(), creative, p -> journal.markTaken(id, List.of(PlayerSnapshot.stateOf(p))))));
             out.addProperty("places_pending", outcome.later().size());
         }
         out.add("players", players);
@@ -423,7 +426,7 @@ final class Revert {
         // Another player's part already put back whole stays as it is.
         List<PlayerSnapshot.Delta> deltas = deltas(p -> p.equals(player) || !journal.restored(id, p));
         if (!deltas.isEmpty()) {
-            var outcome = PlayerSnapshot.restore(server, deltas, player, journal.takenSlots(id), true);
+            var outcome = PlayerSnapshot.restore(server, deltas, player, journal.takenSlots(id), true, creative);
             journal.markTaken(id, outcome.taken());
             for (var r : outcome.players()) {
                 if (!r.player().equals(player)) continue;

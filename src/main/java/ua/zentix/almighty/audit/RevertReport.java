@@ -25,7 +25,7 @@ public final class RevertReport {
     /**
      * @param result the revert's result ({@code entities}, {@code players}, {@code places}, {@code globals}, {@code files}, {@code rules},
      *                 {@code block_entities}, {@code skipped}, {@code incomplete}, {@code positions})
-     * @param jobs its block jobs' descriptions, in any order
+     * @param jobs its block jobs' descriptions, in the order they run
      * @param partial the journal's reason the change is only partly recorded ({@code truncated}, {@code unrecorded},
      *                 {@code failed}); null if whole
      */
@@ -66,7 +66,10 @@ public final class RevertReport {
         add(restored, "player_parts", back);
         add(kept, "player_parts", conflicts);
         // Who goes back once their place is ready, counted down as they do.
-        add(pending, "players", number(result, "places_pending", 0) - (result.get("places") instanceof JsonArray there ? there.size() : 0));
+        long left = number(result, "places_pending", 0) - (result.get("places") instanceof JsonArray there ? there.size() : 0);
+        // The job that takes them back is the last one.
+        boolean over = !jobs.isEmpty() && List.of("done", "failed", "cancelled").contains(string(jobs.getLast(), "state", ""));
+        add(over ? missed : pending, "players", left);
         if (result.get("incomplete") instanceof JsonArray offline) add(missed, "players_offline", offline.size());
         JsonObject g = object(result, "globals");
         add(restored, "globals", size(g, "restored"));

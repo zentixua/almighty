@@ -350,4 +350,34 @@ public final class GmPlayerUndoGameTests {
         }
         h.succeed();
     }
+
+    /** A member who was creative for a while and may not take that mode is not put back into it by undoing their own request; the owner's undo does. */
+    @GameTest(template = "floor", batch = "gm_player_undo_lost_right", timeoutTicks = 200)
+    public static void aLostModeStaysLost(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        UUID owner = UUID.randomUUID();
+        ServerPlayer alex = player(h, "pulost", UUID.randomUUID()), artem = player(h, "pulostown", owner);
+        try {
+            GmDecideGameTests.byEffect(h, gm, "public", owner);
+            check(!gm.effectDecisions().profileHolds(alex.getUUID(), "self.creative"), "the profile does not give it");
+            alex.setGameMode(GameType.CREATIVE);
+            alex.setExperienceLevels(7);
+            // As the change of their own request would be.
+            Journal.Change c = gm.journal().begin("gm", "command", alex.getUUID());
+            PlayerSnapshot.around(h.getLevel().getServer(), c, List.of(alex), () -> {
+                alex.setGameMode(GameType.SURVIVAL);
+                alex.setExperienceLevels(3);
+                return 0;
+            });
+            c.release();
+            String t = GmDecideGameTests.ticket(h, gm, alex, "undo that");
+            JsonObject r = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0,\"for\":\"%s\"}", c.id, t)).join().getAsJsonObject();
+            check(!alex.isCreative() && alex.experienceLevel == 7 && names(r, "kept").contains("game mode"), "the levels, not the mode: " + r);
+        } finally {
+            GmDecideGameTests.restore(h, gm, before);
+            leave(h, alex, artem);
+        }
+        h.succeed();
+    }
 }

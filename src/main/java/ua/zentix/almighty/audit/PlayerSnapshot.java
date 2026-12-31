@@ -228,14 +228,15 @@ public final class PlayerSnapshot {
      * the change left. {@code deltas}: the change's deltas in record order. {@code victim} null: every player wholly (an undo);
      * otherwise that player wholly (their restore) and, from the others, only the items the change gave them, and nobody's state, so
      * what was taken from the victim comes back only if it is taken back where it went. {@code blocksDone}: no block of the
-     * change is still being put back, so a player may go back to where they were at once.
+     * change is still being put back, so a player may go back to where they were at once. {@code creative}: see {@link PlayerState#restore}.
      *
      * <p>Items are one plan for the whole change: an item the change took from someone comes back only if every item
      * it gave (to anyone involved) can be taken back, so undoing half a trade never duplicates (the elytra stashed in
      * a chest keeps the diamonds away too). An offline or dead player is left as is and reported; their items count as
      * not taken back.
      */
-    public static Outcome restore(MinecraftServer server, List<Delta> deltas, UUID victim, Set<String> skip, boolean blocksDone) {
+    public static Outcome restore(MinecraftServer server, List<Delta> deltas, UUID victim, Set<String> skip, boolean blocksDone,
+                                  java.util.function.Predicate<UUID> creative) {
         Map<UUID, List<Delta>> by = new java.util.LinkedHashMap<>();
         for (Delta d : deltas) by.computeIfAbsent(d.player(), k -> new ArrayList<>()).add(d);
         // What the change took from the victim: from others, only items of those kinds are taken back with it.
@@ -276,7 +277,7 @@ public final class PlayerSnapshot {
             counts.put(d.player(), c);
             // A victim's own restore gives back things, never a state: that could undo what an owner decided about them.
             if (victim != null || d.state().isEmpty() || skip.contains(stateOf(d.player()))) continue;
-            Map<PlayerState.Part<?>, PlayerState.Back> state = PlayerState.restore(p, d.state(), blocksDone);
+            Map<PlayerState.Part<?>, PlayerState.Back> state = PlayerState.restore(p, d.state(), blocksDone, creative);
             if (state.isEmpty()) later.put(d.player(), d.state());
             state.forEach((part, how) -> {
                 boolean done = how == PlayerState.Back.DONE;

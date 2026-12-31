@@ -16,7 +16,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 
 /**
  * What an undo keeps of a player beside their items ({@link PlayerSnapshot}): a list of fields, each read as values by
@@ -390,11 +392,16 @@ public final class PlayerState {
         return out;
     }
 
-    /** What became of each part, in order. The first is the place, if it is among them: until it is ready ({@link Back#LATER}) nothing goes back. */
-    static Map<Part<?>, Back> restore(ServerPlayer p, List<Part<?>> parts, boolean blocksDone) {
+    /**
+     * What became of each part, in order. The first is the place, if it is among them: until it is ready ({@link Back#LATER}) nothing goes back.
+     * {@code creative}: who may be put back into creative or spectator mode by this undo: a right they lost since stays lost.
+     */
+    static Map<Part<?>, Back> restore(ServerPlayer p, List<Part<?>> parts, boolean blocksDone, Predicate<UUID> creative) {
         Map<Part<?>, Back> out = new LinkedHashMap<>();
         for (Part<?> part : parts) {
-            Back back = part.restore(p, blocksDone);
+            boolean lost = part.field() == MODE && part.before().orElse(null) instanceof GameType mode && !mode.isSurvival() && mode != GameType.ADVENTURE
+                    && !creative.test(p.getUUID());
+            Back back = lost ? Back.KEPT : part.restore(p, blocksDone);
             if (back == Back.LATER) return Map.of();
             out.put(part, back);
         }

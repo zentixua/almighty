@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.query.Condition;
 import ua.zentix.almighty.stream.Streams;
 
 import java.util.Map;
@@ -80,8 +81,8 @@ class TriggerTest {
         // The fields a rule on a stream sees: the event, its bindings, and from (the speaker) on a person's line.
         JsonObject line = event("{\"stream\":\"player/alex\",\"type\":\"line\",\"player\":\"Alex\",\"text\":\"let's play a duel\"}");
         JsonObject f = Rules.fields(line, Map.of("p", "alex"));
-        assertTrue(Declarative.matches(event("{\"p\":\"alex\",\"from\":\"Alex\",\"text\":{\"contains\":\"duel\"}}"), f));
-        assertTrue(!Declarative.matches(event("{\"text\":{\"contains\":\"trade\"}}"), f));
+        assertTrue(Condition.parse(event("{\"p\":\"alex\",\"from\":\"Alex\",\"text\":{\"contains\":\"duel\"}}"), "when").holds(f));
+        assertTrue(!Condition.parse(event("{\"text\":{\"contains\":\"trade\"}}"), "when").holds(f));
         assertTrue(!line.has("p"), "the event itself is not changed");
     }
 

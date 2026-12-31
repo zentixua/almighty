@@ -44,6 +44,11 @@ public final class Agents {
         return agents;
     }
 
+    /** An agent by its name alone, for what runs in the server on its behalf: no token opens anything with it, and it is nobody's presence. */
+    public static Agent named(String name) {
+        return new Agent(name, null, null);
+    }
+
     /** Fixed agents for tests: name → token, no files. */
     public static Agents of(Map<String, String> tokens) {
         Agents agents = new Agents(null, null);

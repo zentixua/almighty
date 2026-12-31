@@ -1,0 +1,349 @@
+package ua.zentix.almighty.gametest;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.bridge.Args;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.Policy;
+import ua.zentix.almighty.rules.Declarative;
+import ua.zentix.almighty.rules.RuleSpec;
+import ua.zentix.almighty.stream.Streams;
+
+import java.util.List;
+import java.util.UUID;
+
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.gm;
+import static ua.zentix.almighty.gametest.GmGameTests.params;
+
+/**
+ * A rule whose {@code then} is a program (the rule tool: call any tool, if, repeat, wait): it goes on after its event, one run at a
+ * time and one round of a loop a tick; a call is decided as its creator's own and asks nobody; pause, stop and removal reach it.
+ */
+@GameTestHolder(Almighty.ID)
+@PrefixGameTestTemplate(false)
+public final class GmProgramGameTests {
+    private GmProgramGameTests() {}
+
+    /** The game master's agent, at whose request nobody stands. */
+    private static final Caller GM = new Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "test");
+
+    private static JsonElement call(GmServer gm, String method, String json, Object... args) {
+        return callAs(gm, Caller.INTERNAL, method, json, args);
+    }
+
+    private static JsonElement callAs(GmServer gm, Caller by, String method, String json, Object... args) {
+        try {
+            return GmGameTests.now(gm.dispatch().invoke(by, method, params(json, args)));
+        } catch (RpcException e) {
+            throw new GameTestAssertException(method + ": " + e.getMessage());
+        }
+    }
+
+    /** A rule of the console's, kept for this run. */
+    private static void add(GmServer gm, String name, String on, String rest) {
+        addAs(gm, Caller.INTERNAL, name, on, rest);
+    }
+
+    private static void addAs(GmServer gm, Caller by, String name, String on, String rest) {
+        callAs(gm, by, "rule.add", "{\"on\":\"" + on + "\",\"name\":\"" + name + "\",\"persist\":false,\"budget_ms\":50," + rest + "}");
+    }
+
+    private static void remove(GmServer gm, String... names) {
+        for (String n : names) {
+            try {
+                gm.dispatch().invoke(Caller.INTERNAL, "rule.remove", params("{\"name\":\"" + n + "\"}")).join();
+            } catch (RpcException | RuntimeException gone) {
+                // Its limit or its stop removed it.
+            }
+        }
+    }
+
+    private static void quiet(java.util.concurrent.Callable<?> work) {
+        try {
+            work.call();
+        } catch (Exception e) {
+            throw new GameTestAssertException(e.toString());
+        }
+    }
+
+    private static void event(GmServer gm, String type, String fields) {
+        JsonObject f = params(fields);
+        f.addProperty("type", type);
+        gm.streams().append("game/" + type, Streams.Source.SERVER, f);
+    }
+
+    private static List<String> said(GmServer gm, String to, long after) {
+        return gm.streams().stream("out/" + to, after).stream().map(e -> e.get("text").getAsString()).toList();
+    }
+
+    private static String say(String to, String text) {
+        return "{\"say\":[{\"to\":\"out/" + to + "\",\"text\":\"" + text + "\"}]}";
+    }
+
+    /** {@code then} once {@code holds} passes: calls run on threads of their own, so a tick that still waits takes a millisecond. */
+    private static void when(GameTestHelper h, Runnable holds, Runnable then) {
+        when(h, holds, then, () -> { });
+    }
+
+    /** And {@code last} holds in the end. */
+    private static void when(GameTestHelper h, Runnable holds, Runnable then, Runnable last) {
+        h.startSequence().thenWaitUntil(() -> {
+            try {
+                holds.run();
+            } catch (RuntimeException notYet) {
+                GmGameTests.pace(1);
+                throw notYet;
+            }
+        }).thenExecute(then).thenWaitUntil(last).thenSucceed();
+    }
+
+    private static JsonObject described(GmServer gm, String name) {
+        for (JsonElement e : gm.rules().describe()) if (name.equals(ua.zentix.almighty.platform.JsonFields.string(e.getAsJsonObject(), "name"))) return e.getAsJsonObject();
+        return null;
+    }
+
+    private static List<String> errors(GmServer gm, String rule, long after) {
+        return gm.streams().stream("system", after).stream().filter(e -> e.get("type").getAsString().equals("rule.error")
+                && rule.equals(ua.zentix.almighty.platform.JsonFields.string(e, "name"))).map(e -> e.get("error").getAsString()).toList();
+    }
+
+    /** An answer decides what follows; a second event while the first's program goes on is still stopped, and starts nothing. */
+    @GameTest(template = "floor", batch = "gm_program_event", timeoutTicks = 4000)
+    public static void aProgramGoesOnAfterItsEvent(GameTestHelper h) {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        var p = GmGameTests.player(h, "program-p", UUID.randomUUID());
+        addAs(gm, GM, "pg-guard", Gt.BREAK_EVENT, "\"when\":{\"pos.0\":" + at.getX() + ",\"pos.2\":" + at.getZ() + "},\"then\":[{\"if\":{\"pos.1\":{\"gte\":" + at.getY() + "}},\"then\":[\"cancel\"]},"
+                + say("pg-guard", "start") + ",{\"call\":{\"tool\":\"command\",\"args\":{\"commands\":[\"setblock {pos.0} {pos.1} {pos.2} minecraft:gold_block\"]}},\"as\":\"made\"},"
+                + "{\"wait\":3},{\"if\":{\"made.0.ok\":true},\"then\":[" + say("pg-guard", "made at {pos.1}") + "],\"else\":[" + say("pg-guard", "not made") + "]}]");
+        check(!Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), p), "stopped");
+        check(!Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), p), "stopped again while the first goes on");
+        check(Gt.breaks(h.getLevel(), at.below(), Blocks.STONE.defaultBlockState(), p), "what its if lets through is not");
+        check(said(gm, "pg-guard", after).equals(List.of("start")) && described(gm, "pg-guard").get("busy").getAsInt() == 2, "one run: " + described(gm, "pg-guard"));
+        when(h, () -> check(said(gm, "pg-guard", after).equals(List.of("start", "made at " + at.getY())), "said: " + said(gm, "pg-guard", after) + errors(gm, "pg-guard", after)), () -> {
+            check(h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK) && !described(gm, "pg-guard").has("running"), "done: " + described(gm, "pg-guard"));
+            // The call's writes are the rule's own change.
+            long change = -1;
+            for (JsonElement c : gm.journal().list(20)) if (c.getAsJsonObject().get("method").getAsString().equals("rule pg-guard")) change = c.getAsJsonObject().get("id").getAsLong();
+            gm.ruleChanges().close();
+            remove(gm, "pg-guard");
+            h.getLevel().getServer().getPlayerList().remove(p);
+            check(change > 0, "a change of the rule's own");
+            long id = change;
+            quiet(() -> gm.dispatch().invoke(Caller.INTERNAL, "undo", params("{\"change\":%d}", id)));
+        }, () -> check(!h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "undone with it"));
+    }
+
+    /** One round of a loop a tick; a pause of its scope holds it, a stop ends it, also one whose limit has removed it; a program outlives neither. */
+    @GameTest(template = "floor", batch = "gm_program_loop", timeoutTicks = 200)
+    public static void aLoopTakesATickARoundAndStopsWithItsScope(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        String scope = "agent:internal/pg";
+        gm.scopes().open(Caller.INTERNAL, scope, null, null);
+        for (String[] r : new String[][] {{"pg-loop", "\"limit\":1,"}, {"pg-stays", ""}}) {
+            gm.rules().add(RuleSpec.parse(new Args(params("{\"on\":\"game/pg_loop\",\"name\":\"" + r[0] + "\"," + r[1] + "\"persist\":false,\"budget_ms\":50,\"then\":[{\"repeat\":["
+                    + say(r[0], "round") + "],\"until\":{\"never\":1}}]}")), Declarative.Creator.OWNER.in(scope), true, System.currentTimeMillis()));
+        }
+        event(gm, "pg_loop", "{}");
+        int[] rounds = {0};
+        h.startSequence().thenExecuteAfter(6, () -> {
+            check(described(gm, "pg-loop").get("state").getAsString().equals("ending") && described(gm, "pg-stays").has("running"), "the limit ended the one, its program goes on: " + described(gm, "pg-loop"));
+            rounds[0] = said(gm, "pg-loop", after).size();
+            check(rounds[0] >= 4 && rounds[0] <= 7 && said(gm, "pg-stays", after).size() == rounds[0], "a round a tick: " + rounds[0]);
+            quiet(() -> gm.scopes().pause(scope));
+        }).thenExecuteAfter(4, () -> {
+            check(said(gm, "pg-loop", after).size() <= rounds[0] + 1 && said(gm, "pg-stays", after).size() <= rounds[0] + 1, "paused: it stands still");
+            rounds[0] = said(gm, "pg-loop", after).size();
+            quiet(() -> gm.scopes().resume(scope));
+        }).thenExecuteAfter(4, () -> {
+            check(said(gm, "pg-loop", after).size() >= rounds[0] + 2, "resumed: it goes on");
+            quiet(() -> gm.scopes().stop(scope, null, "test", false));
+            rounds[0] = said(gm, "pg-loop", after).size() + said(gm, "pg-stays", after).size();
+        }).thenExecuteAfter(4, () -> check(said(gm, "pg-loop", after).size() + said(gm, "pg-stays", after).size() == rounds[0] && described(gm, "pg-stays") == null
+                        && described(gm, "pg-loop") == null, "stopped: over"))
+                .thenSucceed();
+    }
+
+    /** A call is its creator's own: what they may not do is refused as theirs, what needs a yes too, and nobody is asked. */
+    @GameTest(template = "floor", batch = "gm_program_rights", timeoutTicks = 4000)
+    public static void aCallIsDecidedAsItsCreatorsAndAsksNobody(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        long after = gm.streams().last();
+        UUID owner = UUID.randomUUID(), ann = UUID.randomUUID();
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]"));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        Gt.answered(ann);
+        Gt.answered(owner);
+        var annThere = GmGameTests.player(h, "pg-ann", ann);
+        var ownerThere = GmGameTests.player(h, "pg-owner", owner);
+        GmGameTests.call(h, "role", params("{\"player\":\"pg-ann\",\"role\":\"builder\"}")).join();
+        String[][] calls = {
+                {"ann-op", "\"tool\":\"command\",\"args\":{\"commands\":[\"op pg-ann\"]}"},
+                {"ann-table", "\"tool\":\"file\",\"args\":{\"action\":\"write\",\"path\":\"policy.toml\",\"text\":\"x\"}"},
+                {"ann-rule", "\"tool\":\"rule\",\"args\":{\"action\":\"add\",\"on\":\"game/x\",\"then\":[{\"command\":\"list\"}]}"},
+                {"owner-table", "\"tool\":\"file\",\"args\":{\"action\":\"write\",\"path\":\"policy.toml\",\"text\":\"x\"}"},
+                {"owner-yes", "\"tool\":\"file\",\"args\":{\"action\":\"write\",\"path\":\"rights/grants/ann/x.json\",\"text\":\"{}\"}"},
+                {"owner-scope", "\"tool\":\"scope\",\"args\":{\"action\":\"open\",\"name\":\"x\"}"},
+                {"ann-buttons", "\"tool\":\"say\",\"args\":{\"deliveries\":[{\"to\":\"to/pg-ann\",\"text\":\"x\",\"buttons\":[{\"label\":\"b\",\"call\":{\"tool\":\"status\"}}]}]}"},
+                {"owner-stop", "\"tool\":\"command\",\"args\":{\"commands\":[\"stop\"]}"}};
+        int questions = gm.decisions().confirmations().waitingForAdmins().size();
+        for (String[] c : calls) {
+            boolean o = c[0].startsWith("owner");
+            gm.rules().add(RuleSpec.parse(new Args(params("{\"on\":\"game/pg_rights\",\"name\":\"pg-" + c[0] + "\",\"persist\":false,\"budget_ms\":50,\"then\":[{\"call\":{" + c[1] + "}},"
+                    + say("pg-rights", c[0] + " went on") + "]}")), new Declarative.Creator("gm", o ? owner : ann, o ? "pg-owner" : "pg-ann", "agent:gm"), o, System.currentTimeMillis()));
+        }
+        event(gm, "pg_rights", "{}");
+        Runnable end = () -> {
+            for (String[] c : calls) remove(gm, "pg-" + c[0]);
+            GmGameTests.call(h, "role", params("{\"player\":\"pg-ann\",\"role\":\"none\"}")).handle((v, e) -> null).join();
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(annThere);
+            h.getLevel().getServer().getPlayerList().remove(ownerThere);
+        };
+        h.runAtTickTime(3999, end);
+        when(h, () -> {
+            for (String[] c : calls) check(errors(gm, "pg-" + c[0], after).size() == 1, c[0] + ": " + errors(gm, "pg-" + c[0], after));
+        }, () -> {
+            check(said(gm, "pg-rights", after).isEmpty(), "a refusal ends the program: " + said(gm, "pg-rights", after));
+            check(gm.decisions().confirmations().waitingForAdmins().size() == questions, "nobody was asked");
+            check(errors(gm, "pg-owner-table", after).getFirst().contains("policy.toml"), "the owner's tables: " + errors(gm, "pg-owner-table", after));
+            check(errors(gm, "pg-owner-yes", after).getFirst().contains("consent"), "consent: " + errors(gm, "pg-owner-yes", after));
+            check(errors(gm, "pg-ann-rule", after).getFirst().contains("makes no rules"), "rules: " + errors(gm, "pg-ann-rule", after));
+            end.run();
+        });
+    }
+
+    //? if neoforge {
+    /** A blast that spares one side: an event is altered, not only forbidden, also while an earlier firing's program goes on. */
+    @GameTest(template = "floor", batch = "gm_program_alter")
+    public static void anEventIsAltered(GameTestHelper h) {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        BlockPos mid = h.absolutePos(new BlockPos(8, 3, 8));
+        String near = "\"when\":{\"level\":{\"exists\":true}},";
+        add(gm, "pg-spares", "ExplosionEvent.Detonate", near + "\"then\":[{\"alter\":{\"affectedBlocks\":{\"remove\":{\"0\":{\"lt\":" + mid.getX() + "}}}}},{\"wait\":60}]");
+        try {
+            for (int i = 0; i < 2; i++) {
+                for (int x = -1; x <= 1; x += 2) h.getLevel().setBlockAndUpdate(mid.offset(x, 0, 0), Blocks.GLASS.defaultBlockState());
+                h.getLevel().explode(null, mid.getX() + 0.5, mid.getY() + 0.5, mid.getZ() + 0.5, 2, net.minecraft.world.level.Level.ExplosionInteraction.TNT);
+                check(h.getLevel().getBlockState(mid.west()).is(Blocks.GLASS), "spared: " + i + errors(gm, "pg-spares", after));
+                check(h.getLevel().getBlockState(mid.east()).isAir(), "the other side is not: " + i);
+            }
+            add(gm, "pg-bad", "ExplosionEvent.Detonate", "\"then\":[{\"alter\":{\"strength\":1}}]");
+            h.getLevel().explode(null, mid.getX() + 0.5, mid.getY() + 0.5, mid.getZ() + 0.5, 1, net.minecraft.world.level.Level.ExplosionInteraction.NONE);
+            check(errors(gm, "pg-bad", after).toString().contains("affectedBlocks"), "what it takes is said: " + errors(gm, "pg-bad", after));
+        } finally {
+            remove(gm, "pg-spares", "pg-bad");
+            for (int x = -1; x <= 1; x += 2) h.getLevel().setBlockAndUpdate(mid.offset(x, 0, 0), Blocks.AIR.defaultBlockState());
+        }
+        h.succeed();
+    }
+    //?}
+
+    /** A rule that is over stays in the list until its program ends: it can be removed and replaced, and is not saved. */
+    @GameTest(template = "floor", batch = "gm_program_ending", timeoutTicks = 100)
+    public static void anEndingRuleIsStillThere(GameTestHelper h) {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        String loop = "\"limit\":1,\"then\":[{\"repeat\":[" + say("pg-end", "round") + "],\"until\":{\"never\":1}}]";
+        add(gm, "pg-end", "game/pg_end", loop);
+        event(gm, "pg_end", "{}");
+        int[] rounds = {0};
+        h.startSequence().thenExecuteAfter(3, () -> {
+            check(described(gm, "pg-end").get("state").getAsString().equals("ending"), "listed: " + described(gm, "pg-end"));
+            event(gm, "pg_end", "{}");
+            add(gm, "pg-end", "game/pg_end", loop);
+            check(described(gm, "pg-end").get("state").getAsString().equals("on") && !described(gm, "pg-end").has("running"), "replaced, with what it did");
+            rounds[0] = said(gm, "pg-end", after).size();
+        }).thenExecuteAfter(3, () -> {
+            check(described(gm, "pg-end").has("running"), "the new one took the event that came");
+            remove(gm, "pg-end");
+            rounds[0] = said(gm, "pg-end", after).size();
+        }).thenExecuteAfter(3, () -> check(said(gm, "pg-end", after).size() == rounds[0] && described(gm, "pg-end") == null, "removed: over")).thenSucceed();
+    }
+
+    /** What a rule never writes no undo of its puts back, the owner's own rule too. */
+    @GameTest(template = "floor", batch = "gm_program_standing")
+    public static void aStandingCallPutsNoTableBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        call(gm, "file", "{\"action\":\"write\",\"path\":\"norms.md\",\"text\":\"Be kind (pg).\"}");
+        long change = gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
+        try {
+            for (String[] c : new String[][] {{"undo", "{\"change\":" + change + "}"}, {"file", "{\"action\":\"undo\",\"path\":\"norms.md\"}"},
+                    {"file", "{\"action\":\"edit\",\"path\":\"norms.md\",\"old\":\"kind\",\"new\":\"cruel\"}"}}) {
+                try {
+                    gm.dispatch().invoke(Caller.INTERNAL.standing("pg"), c[0], params(c[1])).join();
+                    throw new GameTestAssertException(c[0] + " was allowed");
+                } catch (RpcException e) {
+                    check(e.status() == 403, c[0] + ": " + e.getMessage());
+                } catch (java.util.concurrent.CompletionException e) {
+                    check(e.getCause() instanceof RpcException r && r.status() == 403, c[0] + ": " + e);
+                }
+            }
+        } finally {
+            gm.dispatch().invoke(Caller.INTERNAL, "undo", params("{\"change\":" + change + "}"));
+        }
+        h.succeed();
+    }
+
+    /** Failures of a command that waited for a name turn a rule off as any do, and a program ends after its hour. */
+    @GameTest(template = "floor", batch = "gm_program_brakes")
+    public static void nothingGoesOnForEver(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ua.zentix.almighty.rules.Rules rules = new ua.zentix.almighty.rules.Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(),
+                new Streams(), new java.util.HashMap<>(), null);
+        rules.guard((ua.zentix.almighty.rules.Guard) java.lang.reflect.Proxy.newProxyInstance(GmProgramGameTests.class.getClassLoader(), new Class<?>[] {ua.zentix.almighty.rules.Guard.class}, (self, m, args) -> {
+            if (m.getName().equals("waits")) return java.util.concurrent.CompletableFuture.failedFuture(RpcException.notFound("nobody has that name"));
+            return m.isDefault() ? java.lang.reflect.InvocationHandler.invokeDefault(self, m, args) : m.invoke(ua.zentix.almighty.rules.Guard.OPEN, args);
+        }), System::currentTimeMillis);
+        try {
+            rules.add(RuleSpec.parse(new Args(params("{\"on\":\"tick:1\",\"name\":\"names\",\"budget_ms\":1000,\"then\":[{\"command\":\"whitelist add x\"}," + say("x", "y") + "]}"))));
+            rules.add(RuleSpec.parse(new Args(params("{\"on\":\"tick:1\",\"name\":\"loop\",\"budget_ms\":1000,\"limit\":1,\"then\":[{\"repeat\":[" + say("x", "y") + "],\"until\":{\"never\":1}}]}"))));
+            for (int i = 0; i < 9; i++) rules.tick();
+            check(rules.describe().toString().contains("\"errors\":9") && !rules.describe().toString().contains("\"state\":\"off\""), "nine: " + rules.describe());
+            rules.tick();
+            check(rules.describe().toString().contains("\"state\":\"off\""), "ten in a row: " + rules.describe());
+            for (int i = 10; i < 72_000; i++) rules.tick();
+            check(rules.describe().size() == 2, "still going: " + rules.describe());
+            for (int i = 0; i < 3; i++) rules.tick();
+            check(rules.describe().size() == 1, "an hour of ticks: " + rules.describe());
+        } finally {
+            rules.stop();
+        }
+        h.succeed();
+    }
+
+    /** What an answer holds is somebody's words: a note that carries it on binds the mind as an unknown author does. */
+    @GameTest(template = "floor", batch = "gm_program_words", timeoutTicks = 4000)
+    public static void anAnswerCarriesItsAuthorOn(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        GmGameTests.mind(gm, "pg-judge");
+        add(gm, "pg-words", "game/pg_words", "\"then\":[{\"deliver\":\"mind/pg-judge\",\"note\":\"before {got.version}\"},{\"call\":{\"tool\":\"status\"},\"as\":\"got\"},{\"deliver\":\"mind/pg-judge\",\"note\":\"after\"}]");
+        // The event's own field of the name is never taken for the answer.
+        event(gm, "pg_words", "{\"got\":{\"version\":\"theirs\"}}");
+        when(h, () -> check(gm.streams().stream("mind/pg-judge", after).size() == 2, "two notes: " + gm.streams().stream("mind/pg-judge", after)), () -> {
+            List<JsonObject> notes = gm.streams().stream("mind/pg-judge", after);
+            var work = gm.minds().work("pg-judge");
+            remove(gm, "pg-words");
+            gm.minds().close("pg-judge", "test");
+            check(notes.getFirst().get("text").getAsString().equals("before "), "no answer yet: " + notes.getFirst());
+            check(notes.getLast().getAsJsonObject("event").has("got") && notes.getLast().getAsJsonObject("event").get("untrusted").toString().contains("got"), "marked: " + notes.getLast());
+            check(work.getLast().by().contains(ua.zentix.almighty.policy.Gate.Actor.FLOOR), "whose words: " + work);
+        });
+    }
+}

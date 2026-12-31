@@ -156,12 +156,6 @@ public final class CommandRunner {
     private final As who;
     /** Logged at DEBUG instead of INFO: a rule may run a command every tick. */
     private final boolean quiet;
-    /**
-     * Whether the caller records each line's global setting into its change (an agent's {@code command} call, the
-     * journal's own restores). Otherwise (scripts, rules) a global setting a command changes inside a change is not
-     * recorded, so that change's undo is partial (never a receipt claiming a full undo).
-     */
-    private final boolean laneRecords;
     /** Whether the open change records what the lines do ({@code audit/CommandRecord}). */
     private final boolean records;
     /** Takes the searches off the tick for a call that waits for them ({@link Searches}); null: they are refused. */
@@ -169,7 +163,7 @@ public final class CommandRunner {
     /** Why a script may do no more, asked before a line that had to wait ({@link ProfileNames#later}) runs; null: nothing stops it. */
     private final Supplier<String> rests;
 
-    private CommandRunner(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, As who, boolean quiet, boolean laneRecords, boolean records,
+    private CommandRunner(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, As who, boolean quiet, boolean records,
                           Searches.Call searches, Supplier<String> rests) {
         this.gm = GmServer.of(server);
         if (gm == null) throw new IllegalStateException("the game master is not running");
@@ -179,16 +173,15 @@ public final class CommandRunner {
         this.as = as;
         this.who = who;
         this.quiet = quiet;
-        this.laneRecords = laneRecords;
         this.records = records;
         this.searches = searches;
         this.rests = rests;
     }
 
-    /** The lines of an agent's call, {@code dimension} and {@code pos} its source location; the caller records each line's global setting. */
+    /** The lines of an agent's call, {@code dimension} and {@code pos} its source location. */
     public static CommandRunner call(MinecraftServer server, Args args, As who, Searches.Call searches) throws RpcException {
         ServerLevel level = Dims.level(server, args);
-        return new CommandRunner(server, level, origin(level, args), null, who, false, true, true, searches, null);
+        return new CommandRunner(server, level, origin(level, args), null, who, false, true, searches, null);
     }
 
     /** Commands in order as the game master at {@code level} and {@code pos} or, if {@code as} is set, as that entity. */
@@ -198,20 +191,19 @@ public final class CommandRunner {
 
     /** As above for a script ({@link #rests}). */
     public static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet, Supplier<String> rests) {
-        return new CommandRunner(server, level, pos, as, As.GM, quiet, false, true, null, rests).run(commands);
+        return new CommandRunner(server, level, pos, as, As.GM, quiet, true, null, rests).run(commands);
     }
 
     /** Commands as {@code who} at a place (declarative rules: as the rule's creator). */
     public static JsonArray runAs(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands, As who) {
-        return new CommandRunner(server, level, pos, null, who, true, false, true, null, null).run(commands);
+        return new CommandRunner(server, level, pos, null, who, true, true, null, null).run(commands);
     }
 
     /**
-     * The journal's and the lane's own commands as the GM (restores, reads): never marked nor recorded (the undo's
-     * own record of a setting is the lane's).
+     * The journal's and the lane's own commands as the GM (restores, reads): never marked nor recorded.
      */
     public static JsonArray runInternal(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands) {
-        return new CommandRunner(server, level, pos, null, As.GM, true, true, false, null, null).run(commands);
+        return new CommandRunner(server, level, pos, null, As.GM, true, false, null, null).run(commands);
     }
 
     private JsonArray run(List<String> commands) {
@@ -276,7 +268,7 @@ public final class CommandRunner {
         Set<String> names = ProfileNames.unknown(server, parsed);
         if (!names.isEmpty()) {
             LOG.info("GM: /{} (looking up {} first)", text, names);
-            var then = new CommandRunner(server, level, pos, as, who, quiet, false, records, null, rests);
+            var then = new CommandRunner(server, level, pos, as, who, quiet, records, null, rests);
             return ProfileNames.later(gm, command, names, rests, () -> then.run(command));
         }
         LOG.atLevel(quiet ? Level.DEBUG : Level.INFO).log("GM: /{}", text);
@@ -291,7 +283,6 @@ public final class CommandRunner {
         }
         if (search != null && search.reached()) return searches.add(search);
         if (!ran(result)) hint(result, source, text);
-        else if (!laneRecords && change != null && gm.globalChanges().unrecordedGlobal(parsed)) change.unrecorded();
         return result;
     }
 

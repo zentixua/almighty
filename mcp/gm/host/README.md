@@ -67,7 +67,9 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   mod then tells the person the mind did not answer). A delivery handed over twice (a redelivery while the mind still
   holds it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit,
   overload) acks nothing: Claude Code keeps what it read, so after a pause one short host note starts the turn again
-  and that note's turn takes the delivery (handing it over again added a copy per retry). A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
+  and that note's turn takes the delivery (handing it over again added a copy per retry). A turn that only a background
+  task's end had woken is followed by such a note too, once nothing else waits, except when the hourly budget or a stop
+  ended that work. A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
   or comes back from the mod after a restart.
 - **Stop.** A `stop` item comes after the mod has fenced the mind's scopes and turned their work off. The host
   interrupts the running turn, calls `stopTask` for every live background task (a task stopped this way does not
@@ -90,8 +92,11 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 - **Restart.** After a restart (of the host, or of the server: the bridge was unreachable for a while) the host reads
   `host.minds` again; after a server's restart each session goes on, with a new connection to the bridge once it is idle
   (it starts again, once idle, only when the base instruction changed); the mod hands every unacked delivery back with `redelivered` and the effects already made for
-  it, and the envelope says so. Each mind whose background tasks the restart ended is told which ones, as a host
-  note, and resumes by its session id. A process that dies on its own is resumed the same way (after 1 s, doubling
+  it, and the envelope says so. Each mind that had work under way (it was busy, or a note waited to
+  send it on) resumes by its session id and, once the lines handed back are answered, is told in a host note when its
+  process ended, which background tasks ended with it, that what runs on the server itself went on, and that
+  what a command of its own drove there stopped too. A mind at rest is not
+  woken, and after an unread stop its line names what ended instead. A process that dies on its own is resumed the same way (after 1 s, doubling
   up to 5 min); the turn it had not answered goes again. After three failures in a row the mod hears
   `host.limit failed`.
 - **Room (`max_live`).** Each live process is about 200–250 MB. Past `max_live`, the least recently used mind with
@@ -99,7 +104,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   every live mind is busy, a new one waits for the first to go idle and the mod hears `host.limit limit`, so the
   person sees their place in line.
 - **Budget.** `budget_usd_per_hour` caps every mind of this host together over a sliding hour, kept in the state file
-  (a restart does not reset it). Reached: no new turn starts, every background task is stopped, the mod hears
+  (a restart does not reset it). Reached: no new turn starts, every background task is stopped and stays so, the mod hears
   `host.limit budget` (and once more for each mind whose delivery waits); held deliveries go in once the hour's
   spend falls below the cap. A mind's own lifetime budget (`mind open {budget_usd}`) is the mod's, from the reports.
 - **The provider's limit.** A rate-limit refusal or overload holds new turns until the provider's reset time (else

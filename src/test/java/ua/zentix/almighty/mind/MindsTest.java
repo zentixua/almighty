@@ -426,6 +426,31 @@ class MindsTest {
     }
 
     /**
+     * Work that waits to go on (the host names it as a task without {@code busy}) stays for whom it was when another
+     * person writes, and lifts no hold: nothing runs, so what that person waits for has not passed.
+     */
+    @Test
+    void workThatWaitsToGoOnKeepsItsPeopleAndLiftsNoLimit() throws Exception {
+        for (boolean waits : new boolean[]{true, false}) {
+            Minds m = minds(null);
+            m.open(opening("judge", List.of(), 0));
+            UUID bob = UUID.randomUUID();
+            String d = line(m, "judge", bob, "Bob", "a tower");
+            poll(m, null);
+            m.host().ack("judge", List.of(d));
+            m.host().limit("limit", "judge", null, 0);
+            m.host().report("judge", waits ? tasks("waits-to-go-on") : new JsonArray(), 0, false);
+            line(m, "judge", "are you there?");
+            assertEquals("capacity", m.host().waiting(alex).limit());
+            poll(m, null);
+            assertEquals("capacity", m.host().waiting(alex).limit());
+            assertEquals(waits ? List.of("Artem", "Bob", "Alex") : List.of("Artem", "Alex"), acting(m, "judge"));
+            m.host().report("judge", tasks("waits-to-go-on"), 0, true);
+            assertNull(m.host().waiting(alex).limit(), "a turn runs: the hold has passed");
+        }
+    }
+
+    /**
      * A {@code host.limit} that names its end holds the person's place until then. An idle report (the host
      * reports after a turn the provider refused, and every minute for egress) lifts no hold; a busy one lifts only a
      * hold with no end or a passed one. The end is capped, and the system stream carries it.

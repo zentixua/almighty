@@ -1,6 +1,5 @@
 package ua.zentix.almighty.policy;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -163,10 +162,6 @@ public final class DenyList {
                 if (r == null) r = unsafe(p.get("to"));
                 if (r != null) return r.build();
             }
-            case "picture" -> {
-                UnsafeRegions.Region r = unsafe(p.get("at"));
-                if (r != null) return r.build();
-            }
             case "bot.spawn" -> {
                 UnsafeRegions.Region r = unsafe(p.get("pos"));
                 if (r != null) return r.bot();
@@ -215,14 +210,12 @@ public final class DenyList {
                 }
             }
             case "bot.act" -> {
-                if (p.get("actions") instanceof JsonArray actions) {
-                    for (JsonElement a : actions) {
-                        if (a instanceof JsonObject o && o.get("chat") instanceof JsonPrimitive chat && chat.getAsString().startsWith("/")) {
-                            // A bot's command runs vanilla's way (its own player): a reload would hold the tick. A
-                            // bot's own /gm is its own message (rehearsals), not a player's: allowed.
-                            String why = botCommand(dispatcher, source, chat.getAsString());
-                            if (why != null) return why;
-                        }
+                for (JsonObject o : ua.zentix.almighty.flow.Flow.objects(p.get("actions"))) {
+                    if (o.get("chat") instanceof JsonPrimitive chat && chat.getAsString().startsWith("/")) {
+                        // A bot's command runs vanilla's way (its own player): a reload would hold the tick. A
+                        // bot's own /gm is its own message (rehearsals), not a player's: allowed.
+                        String why = botCommand(dispatcher, source, chat.getAsString());
+                        if (why != null) return why;
                     }
                 }
             }

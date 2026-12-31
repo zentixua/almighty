@@ -1,7 +1,6 @@
 package ua.zentix.almighty.policy;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import ua.zentix.almighty.GmConfig;
@@ -141,11 +140,6 @@ public final class Gate implements Dispatch.Check {
         Role ceiling = pol.ceiling(agent);
         Role role = requester == null ? pol.floor(agent) : Role.min(Nodes.role(requester), ceiling);
         return new RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
-    }
-
-    /** Whether {@code player} may do {@code kind} by {@code agent} now: their role's and their own rows, the agent's ceiling. */
-    public boolean allows(String agent, UUID player, String kind) {
-        return table().allows(subject(agent, player), kind, null, now());
     }
 
     /**
@@ -560,9 +554,7 @@ public final class Gate implements Dispatch.Check {
      * decided ({@code EffectDecisions.decide}), a bot's own slash command when its step runs ({@code EffectDecisions.botCommand}).
      */
     private static void noForgery(JsonObject params) throws RpcException {
-        if (!(params.get("actions") instanceof JsonArray actions)) return;
-        for (JsonElement a : actions) {
-            if (!(a instanceof JsonObject act)) continue;
+        for (JsonObject act : ua.zentix.almighty.flow.Flow.objects(params.get("actions"))) {
             List<String> texts = new ArrayList<>();
             if (act.get("chat") instanceof JsonPrimitive chat) texts.add(chat.getAsString());
             if (act.has("sign")) {
@@ -581,7 +573,7 @@ public final class Gate implements Dispatch.Check {
     /** Set by the gate when only a zone-scoped grant of the requester's allows the call (dropped from incoming parameters). */
     public static final String ZONE_GRANT = "\u0000zone_grant";
     /** Methods whose box is known to the method (and checked there): the only ones an agent_may zone can allow. */
-    static final Set<String> ZONED = Set.of("build", "picture", "area.prepare", "bot.spawn");
+    static final Set<String> ZONED = Set.of("build", "area.prepare", "bot.spawn");
 
     /**
      * Zones, checked by the method once it knows the call's box ({@code lo}..{@code hi} in {@code dim}):

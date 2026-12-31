@@ -10,6 +10,7 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.flow.Flow;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.stream.Streams;
@@ -112,6 +113,14 @@ public final class Bots {
         gm.charges().chargeCounters(agent, null, Map.of("bot_minutes", 1L));
     }
 
+    /**
+     * Whether who gave a program may see other players wherever they are, as {@code player} and {@code entities} ask; through
+     * the mind whose scope it joined, what that mind was denied it is denied here too.
+     */
+    boolean seesPlayers(String agent, UUID requester, String scope) {
+        return agent == null || ua.zentix.almighty.bridge.Agents.RESERVED.equals(agent) || gm.gate().holds(agent, requester, Node.OBSERVE_PLAYERS, ua.zentix.almighty.scope.ScopePaths.mind(scope));
+    }
+
     /** Whether {@code agent} is paused by the owner (its bots get no new programs). */
     boolean paused(String agent) {
         return gm.pause().paused(agent);
@@ -178,7 +187,7 @@ public final class Bots {
      * as a {@code bot_done} event.
      */
     public CompletableFuture<JsonElement> act(String name, JsonArray actions, boolean replace, int waitSeconds, JsonObject params) throws RpcException {
-        List<Steps.Step> steps = Steps.parse(actions);
+        Flow<Program.Leaf> steps = Program.parse(actions);
         Caller caller = Dispatch.current();
         return gm.onMain(() -> drivable(get(name), caller, params).start(steps, replace)).thenCompose(program -> {
             CompletableFuture<JsonElement> out = new CompletableFuture<>();

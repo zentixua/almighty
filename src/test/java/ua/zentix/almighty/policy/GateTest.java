@@ -35,7 +35,7 @@ public class GateTest {
     /** Every method of Api (kept in step by GmGateGameTests, which checks the live table). */
     static final List<String> METHODS = List.of("status", "players", "player", "entities", "command", "function", "say",
             "blocks", "map", "look", "build", "undo", "jobs", "job", "cancel", "area.prepare", "area.release", "areas", "bots",
-            "bot", "bot.spawn", "bot.remove", "bot.act", "see", "script", "rule.add", "rule.remove", "rules",
+            "bot", "bot.spawn", "bot.remove", "bot.act", "see", "ships", "script", "rule.add", "rule.remove", "rules",
             "event.types", "events", "audit", "pending", "changes", "file");
 
     private final Agents agents = Agents.of(Map.of("gm", "g".repeat(32), "mod", "m".repeat(32)));
@@ -154,6 +154,11 @@ public class GateTest {
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.spawn", json("{\"marker\":false}"), n -> false));
         assertEquals(Node.BOTS, Methods.node("bot.spawn", json("{\"gamemode\":\"survival\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"x:y\"}]}"), n -> false));
+        // Wherever a program holds it.
+        for (String in : List.of("{\"repeat\":[%s],\"times\":1}", "{\"if\":{\"health\":1},\"then\":[%s]}", "{\"if\":{\"health\":1},\"then\":[{\"slot\":1}],\"else\":%s}")) {
+            assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"wait\":1}," + in.replace("%s", "{\"payload\":\"x:y\"}") + "]}"), n -> false), in);
+            assertEquals(Node.BOTS, Methods.node("bot.act", json("{\"actions\":[" + in.replace("%s", "{\"slot\":2}") + "]}"), n -> false), in);
+        }
         // The world's files are read with knowledge, changed with files.write; the owner's tables stay under policy.
         assertEquals(Node.FILES_WRITE, Methods.node("file", json("{\"action\":\"write\",\"path\":\"memory/ann/a.md\",\"text\":\"t\"}"), n -> false));
         assertEquals(Node.FILES_WRITE, Methods.node("file", json("{\"action\":\"purge\",\"path\":\"memory/ann/a.md\"}"), n -> false));
@@ -168,8 +173,7 @@ public class GateTest {
             }
         }
         assertEquals(Node.SPEAK_ALL, Methods.node("say", json("{\"deliveries\":[{\"to\":\"to/a\",\"style\":\"title\"}]}"), n -> false));
-        assertEquals(Node.OBSERVE_WORLD, Methods.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "the list leaves players out");
-        assertEquals(Node.OBSERVE_PLAYERS, Methods.node("entities", json("{\"type\":\"player\"}"), n -> false));
+        assertEquals(Node.OBSERVE_PLAYERS, Methods.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "players are entities");
         assertEquals(Node.OBSERVE_WORLD, Methods.node("entities", json("{\"type\":\"zombie\"}"), n -> false));
         assertEquals(Set.of(), Set.of());
     }
@@ -546,7 +550,7 @@ public class GateTest {
                 w.stops("player", "{\"name\":\"Olga\"}");
                 w.stops("players", "{}");
                 w.stops("see", "{\"name\":\"Artem\",\"at\":[0,64,0]}");
-                w.stops("entities", "{\"type\":\"player\"}");
+                w.stops("entities", "{}");
                 w.stops("script", ENGINE);
                 w.stops("rule.add", "{\"on\":\"tick:1\"}");
                 w.stops("area.prepare", "{}");

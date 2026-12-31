@@ -15,7 +15,7 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
 - `bot {action: "act", name, actions: [...]}` runs steps in order; instant steps run back to back in one tick,
   only `wait` and `walk_to` take time. A step is one action: look, then click, is two steps. A failed step stops the program; `replace: true` drops the running one.
 - Steps: `{"hold": "forward"|["forward","sprint"], "ticks": n}`, `{"release": "all"}`, `{"wait": ticks}`,
-  `{"look": [yaw, pitch]}`, `{"turn": [dyaw, dpitch]}`, `{"look_at": [x,y,z] | name}`,
+  `{"if": ...}`, `{"repeat": ...}`, `{"find": ...}`, `{"look": [yaw, pitch]}`, `{"turn": [dyaw, dpitch]}`, `{"look_at": [x,y,z] | name}`,
   `{"click": "attack"|"use", "at": ...}`, `{"pick": "block"|"<item>"}`, `{"slot": 0-8}`, `{"drop": "one"|"stack"}`, `{"menu": slot, "mode": ...}`,
   `{"close": true}`, `{"chat": "text" | "/command"}`, `{"sign": [x,y,z], "lines": [...]}`, `{"respawn": true}`,
   `{"walk_to": [x, y, z]}`, `{"press": "<mod key name>"}`, `{"payload": "mod:packet", "data": base64}`.
@@ -25,18 +25,25 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   under water. `[x, y, z]`: `y` is where the feet stand; `[x, z]`: any height. Whole numbers mean the middle of that
   block, decimals that very point. It ends `within` blocks (0.6; 0.1 to 8). `sprint` is off unless you ask.
   `max_ticks` is 1200, enough for about 150 blocks: give a longer way more, at most 12000.
+- The way is planned for the body the bot has now, and again when that changes on the way: its size (`scale`), step height,
+  jump strength, gravity, safe fall distance, speed, effects. So a big bot goes round what it does not fit, a small one
+  takes low gaps, a high jumper jumps up walls. A door lets through at most 2 blocks of height and 0.8 of width (`scale` 1.1); one over a block wide needs a passage
+  of two. To get a big bot through, make it smaller and set the size back later. A jump strength well over the safe fall
+  distance hurts at each landing: raise both.
 - When it does not get there, `reached` is false and `reason` says why: `no way found` (walled in, or only by digging or
-  over a fence, a fire or a cauldron), `the door at X Y Z stays closed: ...` (a claim, a zone or a right: it neither tries again nor looks for another way),
-  `under water with no way up`, `stuck: ...`, `did not arrive within N ticks`, `the bot is in another dimension`. Over
+  over a fence, a fire or a cauldron; `for a body 0.9 wide and 2.7 high` when the size decides), `the door at X Y Z stays closed: ...` (a claim, a zone or a right: it neither tries again nor looks for another way),
+  `under water with no way up`, `stuck: ...` (it got nowhere for some seconds; `against` names what it stands at), `the bot does not fit where it stands`,
+  `the bot cannot walk: ...` (speed or gravity 0, asleep), `does not come down to the ground` (levitation), `did not arrive within N ticks`, `the bot is in another dimension`. Over
   ground that is not loaded yet it walks towards the goal and searches again from there.
 - `{"walk_to": "Steve"}` (a player's name or an entity's UUID) walks to them wherever they go meanwhile and ends
   within 2 blocks (`within`: 1 to 8). `"follow": true` stays with them until `max_ticks`: `reached` is true if it is
   near them then, so send the step again to go on. Without `sprint` it falls behind a player who keeps walking. It
   ends early with the reason when they leave or change dimension, when a door stays shut, or when five tries, 2
-  seconds apart, find no way from one place. Someone in the air or under water is met on the ground or the surface: a
+  seconds apart, find no way from one place or get nowhere. Someone in the air or under water is met on the ground or the surface: a
   follower waits there, a plain `walk_to` ends with `right below them` or `right above them`. A bot that rides is
   refused; one in creative flight flies to them (see below).
-- Riding, `walk_to` goes straight and ends in `stuck` at something in the way: choose the points yourself.
+- On a horse, donkey, mule or camel the bot steers, `walk_to` finds the way for the mount's body; the mount does not jump. In a boat, on a pig or
+  a strider or in a mod's vehicle it goes straight and ends in `stuck` at something in the way: choose the points yourself.
 - `at` in `click` and `pick` turns the bot and checks the crosshair before the button goes down. Whole numbers
   `[10, 64, 3]` mean that block, from any side the bot can see; decimals mean that very point: to build, name the
   middle of the face to build on (`[10.5, 65, 3.5]` is the top of that block), never the empty cell in front of it. A
@@ -53,10 +60,31 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
 - Every click sees the blocks the earlier ones placed. Placing many in one go, start with the farthest so that new
   blocks do not hide the next point.
 - `{"pick": "block", "at": ...}` is the pick-block key: the block's (on 26.x also the entity's) item comes to the hand
-  if the bot carries it; in creative a new one is made. `{"pick": "minecraft:oak_stairs", "count": 16}` takes an item
-  from the creative inventory, in creative only. Either puts it in the hotbar and selects it: `hand` is what the bot
+  if the bot carries it; in creative a new one is made. `{"pick": "minecraft:oak_stairs", "count": 16}` brings what the bot carries of it to hand; in creative it takes that many
+  from the creative inventory. Either puts it in the hotbar and selects it: `hand` is what the bot
   holds, `replaced` what was in that slot before. A new item, also one a
   creative bot clones in a menu, is allowed and counted as `give` is; `refused` says why not.
+- A program decides and goes on by itself, so a fight, a guard or a patrol is one call, not one call a blow:
+  - `{"if": condition, "then": [steps], "else": [steps]}`, `{"repeat": [steps], "until": condition, "times": n}` (either or
+    both; at most one round a tick), `{"wait": ticks, "until": condition}` (on as soon as it holds, after the ticks anyway).
+  - Conditions are written as in a rule's `when` (`lt`, `gte`, `in`, `contains`, `exists`, `any`, `not` ...), on the fields
+    `state` answers with (`health`, `food`, `pos.1`, `keys`, `on_ground`, `attack_strength`: 1 is a full blow, `inventory`,
+    `effects`, `menu`, `carries`: the ids of what it has with it), `ticks` the program has run (20 a second; a pause does
+    not count), `last` (the last step's result) and whatever a step
+    kept: `"as": "foe"` beside a step keeps its result as `foe`, and `"{foe.uuid}"` puts a value of it into a later step.
+  - Whom a step means may be a condition: `{"nearest": {"type": "minecraft:zombie"}, "within": 24}` (up to 64) in `at`,
+    `look_at`, `walk_to` and `find`. Fields: `type`, `name`, `uuid`, `distance`, `health`, `hostile`, `holding`, `riding`,
+    `team`, `tags`, `gamemode` and `bot` of a player, `visible` (asked of the 32 nearest that fit in all else). Of other players a
+    bot tells what its eyes see, near by; their team, tags and mode only to who may see players. Nobody there is no failure: the step says `ignored`.
+    `{"find": whom, "as": name}` answers with these fields, or `found: false`.
+  - Five minutes of fighting: `[{"repeat": [{"if": {"health": {"lt": 8}, "carries": {"contains": "minecraft:bread"}}, "then": [{"pick": "minecraft:bread"}, {"hold":
+    "use", "ticks": 34}, {"wait": 35}]}, {"pick": "minecraft:iron_sword"}, {"find": {"nearest": {"hostile": true}}, "as":
+    "foe"}, {"if": {"foe.found": true}, "then": [{"walk_to": "{foe.uuid}", "max_ticks": 60}, {"wait": 15, "until":
+    {"attack_strength": 1}}, {"click": "attack", "at": {"nearest": {"hostile": true}}}], "else": [{"wait": 20}]}], "until":
+    {"ticks": {"gte": 6000}}}]`.
+  - A key held in a loop is let go when the loop ends, fails or is replaced. The answer has one result for each step that acts, by its place (`"step": 3`, `"step": "0.repeat.2"`; `wait`, `if` and
+    `repeat` have none, so go by `step`, not by the position in the list): of one done often the latest, with `times`. A loop without `times` runs until its
+    condition holds, its scope is stopped or the bot leaves; a bot that dies goes on once it is back (`auto_respawn`).
 - Yaw: 0 south, 90 west, -90 east, 180 north; pitch down is positive.
 - Rule autopilots hold keys with `ticks` (at least 2 for a rule running every tick): the key releases itself, so if
   the rule is turned off the controls return to neutral instead of staying held.

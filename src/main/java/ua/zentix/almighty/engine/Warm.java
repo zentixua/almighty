@@ -4,6 +4,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
+import ua.zentix.almighty.engine.utils.Room;
 
 /**
  * Written for Almighty: the engine's classes loaded, and every block state's collision shape asked once, off the server
@@ -60,6 +61,7 @@ public final class Warm {
             "pathing.movement.movements.MovementDownward",
             "pathing.movement.movements.MovementFall",
             "pathing.movement.movements.MovementPillar",
+            "pathing.movement.movements.MovementStride",
             "pathing.movement.movements.MovementTraverse",
             "pathing.path.CutoffPath",
             "pathing.path.PathExecutor",
@@ -67,7 +69,10 @@ public final class Warm {
             "pathing.precompute.Ternary",
             "utils.BlockStateInterface",
             "utils.BlockStateInterfaceAccessWrapper",
+            "utils.Body",
             "utils.InputOverrideHandler",
+            "utils.Room",
+            "utils.Tread",
             "utils.accessor.IBlockStateFlags",
             "utils.pathing.BetterWorldBorder",
             "utils.pathing.Favoring",
@@ -82,6 +87,7 @@ public final class Warm {
             for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
                 MovementHelper.canWalkOnBlockState(state);
                 MovementHelper.canWalkThroughBlockState(state);
+                Room.warm(state);
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             // Only a head start: the first walk loads what is missing.

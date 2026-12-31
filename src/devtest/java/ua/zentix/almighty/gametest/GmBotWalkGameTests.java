@@ -73,30 +73,30 @@ public final class GmBotWalkGameTests {
 
     private GmBotWalkGameTests() {}
 
-    private static void box(GameTestHelper h, Block b, int x0, int y0, int z0, int x1, int y1, int z1) {
+    static void box(GameTestHelper h, Block b, int x0, int y0, int z0, int x1, int y1, int z1) {
         for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) h.setBlock(new BlockPos(x, y, z), b);
     }
 
-    private static void door(GameTestHelper h, Block door, int x, int y, int z, Direction facing) {
+    static void door(GameTestHelper h, Block door, int x, int y, int z, Direction facing) {
         BlockState s = door.defaultBlockState().setValue(DoorBlock.FACING, facing);
         h.setBlock(new BlockPos(x, y, z), s.setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER));
         h.setBlock(new BlockPos(x, y + 1, z), s.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER));
     }
 
     /** A 7x7 house, one closed door in the west wall. */
-    private static void house(GameTestHelper h, Block door, int x, int z) {
+    static void house(GameTestHelper h, Block door, int x, int z) {
         box(h, Blocks.OAK_PLANKS, x, 2, z, x + 6, 5, z + 6);
         box(h, Blocks.AIR, x + 1, 2, z + 1, x + 5, 4, z + 5);
         door(h, door, x, 2, z + 3, Direction.EAST);
     }
 
     /** A hill of one-block steps, eight high at its middle (28, 10). */
-    private static void hill(GameTestHelper h) {
+    static void hill(GameTestHelper h) {
         for (int i = 0; i < 6; i++) box(h, Blocks.DIRT, 22 + i, 2, 6, 34 - i, 2 + i, 14);
     }
 
     /** A bot whose ways are searched for on a thread of their own: every tick waits for them, as empty ticks would not. */
-    private static Bot spawn(GameTestHelper h, String name, double x, double y, double z, String mode) {
+    static Bot spawn(GameTestHelper h, String name, double x, double y, double z, String mode) {
         h.onEachTick(PathingBehavior::awaitSearches);
         Vec3 v = h.absoluteVec(new Vec3(x, y, z));
         now(call(h, "bot.spawn", params("{\"name\":\"%s\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"%s\"}", name, pos(v), mode)));
@@ -105,49 +105,49 @@ public final class GmBotWalkGameTests {
         return bot;
     }
 
-    private static void leave(GameTestHelper h, String name) {
+    static void leave(GameTestHelper h, String name) {
         now(call(h, "bot.remove", params("{\"name\":\"%s\"}", name)));
     }
 
-    private static String pos(Vec3 v) {
+    static String pos(Vec3 v) {
         return String.format(Locale.ROOT, "[%.3f,%.3f,%.3f]", v.x, v.y, v.z);
     }
 
-    private static CompletableFuture<JsonElement> act(GameTestHelper h, String name, String actions) {
+    static CompletableFuture<JsonElement> act(GameTestHelper h, String name, String actions) {
         return call(h, "bot.act", params("{\"name\":\"%s\",\"actions\":[%s],\"wait\":50}", name, actions));
     }
 
     /** The step for a block, by whole numbers. */
-    private static String to(GameTestHelper h, int x, int y, int z, String more) {
+    static String to(GameTestHelper h, int x, int y, int z, String more) {
         BlockPos p = h.absolutePos(new BlockPos(x, y, z));
         return "{\"walk_to\":[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]" + more + "}";
     }
 
     /** The step for a point. */
-    private static String at(GameTestHelper h, double x, double y, double z, String more) {
+    static String at(GameTestHelper h, double x, double y, double z, String more) {
         return "{\"walk_to\":" + pos(h.absoluteVec(new Vec3(x, y, z))) + more + "}";
     }
 
-    private static JsonArray results(CompletableFuture<JsonElement> f, Bot bot) {
+    static JsonArray results(CompletableFuture<JsonElement> f, Bot bot) {
         if (!f.isDone()) throw new GameTestAssertException("still walking, at " + (bot.online() ? bot.player().position() : "left"));
-        return f.join().getAsJsonObject().getAsJsonArray("results");
+        return GmGameTests.steps(f.join().getAsJsonObject());
     }
 
-    private static JsonObject last(JsonArray results) {
+    static JsonObject last(JsonArray results) {
         return results.get(results.size() - 1).getAsJsonObject();
     }
 
-    private static void arrived(JsonArray results) {
+    static void arrived(JsonArray results) {
         for (JsonElement e : results) if (e.getAsJsonObject().has("reached")) check(e.getAsJsonObject().get("reached").getAsBoolean(), "arrives: " + results);
     }
 
-    private static void ended(JsonArray results, String reason) {
+    static void ended(JsonArray results, String reason) {
         JsonObject r = last(results);
         check(!r.get("reached").getAsBoolean() && r.get("reason").getAsString().contains(reason), "says \"" + reason + "\": " + results);
     }
 
     /** Wait for the program, remove the bot, then check it: unhurt, nothing loaded, and {@code then}. */
-    private static GameTestSequence walked(GameTestHelper h, GameTestSequence seq, String what, Bot bot, CompletableFuture<JsonElement> f, Consumer<JsonArray> then) {
+    static GameTestSequence walked(GameTestHelper h, GameTestSequence seq, String what, Bot bot, CompletableFuture<JsonElement> f, Consumer<JsonArray> then) {
         ChunkLoads.reset();
         float[] low = {20};
         h.onEachTick(() -> {
@@ -166,7 +166,7 @@ public final class GmBotWalkGameTests {
         });
     }
 
-    private static void walk(GameTestHelper h, String what, Bot bot, String actions, Consumer<JsonArray> then) {
+    static void walk(GameTestHelper h, String what, Bot bot, String actions, Consumer<JsonArray> then) {
         walked(h, h.startSequence(), what, bot, act(h, bot.name(), actions), then).thenSucceed();
     }
 
@@ -848,9 +848,9 @@ public final class GmBotWalkGameTests {
         seq.thenSucceed();
     }
 
-    /** In a saddle the step goes straight, since the engine knows a body on foot, and a key held before it stays down. */
+    /** In a saddle a key held before the step stays down after it; the way itself is the mount's ({@link GmBotBodyGameTests#ridesRound}). */
     @GameTest(template = "field", batch = "gm_bot_walk_ride", timeoutTicks = 2000, skyAccess = true)
-    public static void ridesStraight(GameTestHelper h) {
+    public static void keepsAKeyInTheSaddle(GameTestHelper h) {
         Bot bot = spawn(h, "GmWalkRide", 10.5, 2, 10.5, "survival");
         var horse = h.spawn(Gt.HORSE, new BlockPos(12, 2, 10));
         horse.setTamed(true);

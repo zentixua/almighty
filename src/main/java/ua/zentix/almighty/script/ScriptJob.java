@@ -266,7 +266,7 @@ public final class ScriptJob extends Job {
         if (c != null && c.heldOff() != null) {
             // A command inside another request's hold did not run: said busy, naming the holder.
             out.addProperty("busy", c.heldOff() + ". Tell your player whose work is there and choose another place, or ask"
-                    + " again after it is free; what the script did elsewhere stays (undo {change: " + c.id + "}).");
+                    + " again after it is free; what the script did elsewhere stays (build {undo_change: " + c.id + "}).");
         }
     }
 }

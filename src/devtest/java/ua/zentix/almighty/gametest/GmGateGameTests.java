@@ -302,6 +302,38 @@ public final class GmGateGameTests {
         });
     }
 
+    /** The counts are of all that match (the tool's text), however many types there are and however few are listed. */
+    @GameTest(template = "floor", batch = "gm_gate_entities_types")
+    public static void everyTypeIsCounted(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        List<net.minecraft.world.entity.EntityType<?>> types = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.stream()
+                .filter(t -> t.getCategory().isFriendly() && t.getCategory() != net.minecraft.world.entity.MobCategory.MISC
+                        && net.minecraft.world.entity.EntityType.getKey(t).getNamespace().equals("minecraft"))
+                .limit(33).collect(java.util.stream.Collectors.toList());
+        check(types.size() > 30, "too few types to tell: " + types.size());
+        for (int i = 0; i < types.size(); i++) h.spawn(types.get(i), new BlockPos(2 + i % 7, 2, 2 + i / 7));
+        BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
+        JsonObject r = entities(gm, at, 9, ",\"limit\":1");
+        check(r.getAsJsonObject("by_type").size() == types.size() && r.getAsJsonArray("nearest").size() == 1, "every type, one shown: " + r);
+        // The refusal's text: those beyond a list are had by the distance of its last, and the two together are all.
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        JsonArray near = entities(gm, at, 9, ",\"limit\":10,\"fields\":[\"uuid\",\"distance\"]").getAsJsonArray("nearest");
+        near.forEach(e -> seen.add(e.getAsJsonObject().get("uuid").getAsString()));
+        double last = near.get(9).getAsJsonObject().get("distance").getAsDouble();
+        JsonArray far = entities(gm, at, 9, String.format(Locale.ROOT, ",\"limit\":500,\"fields\":[\"uuid\"],\"where\":{\"distance\":{\"gte\":%s}}", last)).getAsJsonArray("nearest");
+        far.forEach(e -> seen.add(e.getAsJsonObject().get("uuid").getAsString()));
+        check(far.size() < r.get("total").getAsInt() && seen.size() == r.get("total").getAsInt(), "all of them, in two lists: " + seen.size() + " of " + r.get("total"));
+        for (String bad : List.of("{\"limit\":501}", "{\"where\":{\"distance\":{\"gte\":1}}}")) {
+            try {
+                gm.dispatch().invoke(GM, "entities", params(bad));
+                throw new GameTestAssertException("not refused: " + bad);
+            } catch (RpcException e) {
+                check(e.status() == 400 && e.getMessage().contains("place"), bad + ": " + e.getMessage());
+            }
+        }
+        h.succeed();
+    }
+
     /** Many with much to read are read in portions, and the call waits for them. */
     @GameTest(template = "floor", batch = "gm_gate_entities_many", timeoutTicks = 200)
     public static void manyEntitiesAreReadInPortions(GameTestHelper h) throws Exception {

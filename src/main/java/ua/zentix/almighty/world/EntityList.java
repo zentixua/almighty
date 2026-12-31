@@ -39,7 +39,8 @@ import java.util.function.Predicate;
  * so a long list is read in portions; a short one at once.
  */
 public final class EntityList extends Job {
-    static final int MAX_ENTITIES = 200;
+    /** The answer is copied in one go: 500 with all they save take some 6 ms (as villagers, 3.4 KB each), 1000 took 12. */
+    static final int MAX_ENTITIES = 500;
     static final int MAX_BOX = 2048;
     /** Reads a call does at once: about a millisecond; an entity's saved data counts as {@link #DATA_READS}. */
     private static final int AT_ONCE = 1000, DATA_READS = 20;
@@ -68,9 +69,16 @@ public final class EntityList extends Job {
             }
             Condition where = Condition.parse(EntityFields.types(args.raw().get("where"), "where", false), "where");
             EntityFields.check(where.paths(), "where");
+            // It would hold for nobody, and read as "none there".
+            if (centre == null && where.paths().contains("distance")) throw RpcException.badRequest("where: distance is from a place: give center or a box (from, to)");
             List<String> fields = args.has("fields") ? List.copyOf(new LinkedHashSet<>(args.strings("fields"))) : null;
             if (fields != null) EntityFields.check(fields, "fields");
-            return new Asked(centre, box, args.string("type", null), where, fields, args.integer("limit", 50, 0, MAX_ENTITIES));
+            int limit = args.integer("limit", 50, 0, Integer.MAX_VALUE);
+            if (limit > MAX_ENTITIES) {
+                throw RpcException.badRequest("limit: at most " + MAX_ENTITIES + " in one answer (the counts are of all). For the rest ask by type or another field in where,"
+                        + " or, with a place, for the field distance and then where {\"distance\": {\"gte\": the last one's}}");
+            }
+            return new Asked(centre, box, args.string("type", null), where, fields, limit);
         }
 
         /** Whether it asks for what entities save, which names other players. */
@@ -216,7 +224,7 @@ public final class EntityList extends Job {
         result = new JsonObject();
         total = found.size();
         result.addProperty("total", total);
-        result.add("by_type", Observe.top(types, 30));
+        result.add("by_type", Observe.top(types, types.size()));
         // Never silently: an answer without them would read as "nobody there". Said whether or not one was, which would tell where they are.
         if (leavesPlayersOut) result.addProperty("players_left_out", "other players are left out, as riders and owners too: seeing them needs almighty.observe.players");
     }

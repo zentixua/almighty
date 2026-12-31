@@ -77,6 +77,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   health, speed, what they ride, hold and wear, effects, a pet's owner, and whatever the game or a mod saves about them.
   Ships of Create Aeronautics are in the same list; the separate bridge method `ships` is gone. A misspelt type is refused
   and no longer reads as "none here".
+- A look at what is around counts every type there is, not the thirty commonest, and lists up to 500 instead of 200.
 - The game master can see what is in chests and on signs together with the blocks of a place, compare a place with another
   or with a saved one, and read a map as heights and top blocks, so it knows the ground before it builds.
 - The game master can look up everything the server has registered: sounds, particles, structures, damage types and
@@ -90,6 +91,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   away again.
 - **A long answer cut short no longer invites running the work again.** For a script, a job or a command the note says
   how to read the rest without repeating it.
+- The game master is told whom a command runs as and from where, and every answer names the undo it can really call.
 - **Nothing of a long answer is lost.** When an answer is too long for one message, the game master now reads the rest of
   it, whatever the tool, instead of asking again more narrowly or doing the work twice.
 - **The game master uses its tools from its own shell** with one command, `gm`: whole answers, files as arguments, and a

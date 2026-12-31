@@ -77,8 +77,8 @@ public final class RuleCalls {
         if (method.equals("scope.use") || method.equals("scope.open")) {
             throw new RpcException(403, "policy", "A rule acts in the scope it was made in: open the scope first, then make the rule there");
         }
-        if (method.equals("rule.add") && !owner) {
-            throw new RpcException(403, "policy", "A rule made below the owner makes no rules (they would outlive it): make them now, each with its own when");
+        if ((method.equals("rule.add") || method.equals("rule.set")) && !owner) {
+            throw new RpcException(403, "policy", "A rule made below the owner makes and changes no rules (they would outlive it): make them now, each with its own when");
         }
         if ((method.equals("mind.open") || method.equals("mind.set")) && !owner) {
             throw new RpcException(403, "policy", "A rule made below the owner opens and changes no minds (each is paid work nobody watches): open it now and let the rule wake it, {\"deliver\": \"mind/<name>\"}");

@@ -106,7 +106,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   - `{"repeat": [steps], "until": condition, "times": n}`: `until` is asked after each round; at most one round a tick, so put a
     `wait` in it where a tick is too often. `{"wait": 100}` waits that many ticks, `{"wait": 1200, "until": condition}` at most
     that many. A condition on `files.*` asks the file as it is then: another rule or you can end a loop by writing it.
-  - A program that waits goes on after its event, one at a time for each player the events are about (16 together): events about them meanwhile, or about anybody past 16, only run the rule's `cancel`s and count as `busy` in `rule list`. One that is over (its `limit`, its time) is listed as `ending` until its program ends; `rule remove` ends it. It pauses and stops with the rule and its scope, ends after an hour of ticks and at a server
+  - A program that waits goes on after its event, one at a time for each player the events are about (16 together): events about them meanwhile, or about anybody past 16, only run the rule's `cancel`s (a claimed line is still handed on, or goes to the next claimer when it does not reach the `deliver`) and count as `busy` in `rule list`. One that is over (its `limit`, its time) is listed as `ending` until its program ends; `rule remove` ends it. It pauses and stops with the rule and its scope, ends after an hour of ticks and at a server
     restart: what must last is a rule on `clock:every`.
   - `{"alter": {"amount": 2, "affectedBlocks": {"remove": condition}}}` changes a loader event while it happens, where and when a
     `cancel` may stand: a property takes a number, true or false, a choice's name or `[x, y, z]`; `remove` takes out of a list the
@@ -118,7 +118,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   `{"deliver": "mind/<m>", "note"?: "..."}` (a note with the event's fields wakes that mind; the companion of whoever
   the rule acts for, or in the owner's rule of the player the event is about (a stream event with `player` and `uuid`,
   as `game/join`), opens for it as for their own line, once the game master's host is connected; any other mind must be open),
-  `{"file": {"path": "world/...", "set" | "append": "text"}}` (never the owner's tables, the manual, people's
+  `{"file": {"path": "world/...", "text" | "append": "..."}}` or `"edit": {"teams.red": 5}` for fields of a JSON file (never the owner's tables, the manual, people's
   grants or `media/`: change a client program's `data`, path `client/<name>`). `{path}` fills text with any value, but addresses and commands only with plain names, ids and numbers.
   A command that names a player the server does not know yet (`whitelist add`) runs once the server has asked who that is;
   the steps after it do not wait for it.
@@ -142,6 +142,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   `{"deliver": "mind/<you>", "note"}`. A few may wait at once (`max_timers_per_mind`); when one wakes you, set the next.
 - `every` (ticks between fires), `limit` (fires, then removed), `name` (replaces the rule with that name), `budget_ms`,
   `persist` (how long it is kept, below). `rule {action: "list"}` shows your rules and every claiming rule.
+- `rule {action: "set", name, limit: 5, when: null}` changes only these fields; the rest, its count and lifetime stay, a program
+  under way ends. Only for the player and mind it was made for; else make a rule anew. `paused: true` alone lets it rest with its programs, `paused: false` lets it go on.
 - `persist`: `true` (the default) keeps a rule across restarts of this world; a new map starts without it. `"server"`
   keeps it on every map; it needs a `name` and `almighty.rules.server`, the owner's by default. `false`: until the
   server restarts. The answer's `kept` says which it is: promise no more than that, and below the owner no more than
@@ -155,7 +157,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   `budget_ms` per tick on average (default 5, at most 2.5 below owner) for the third time, a run stopped for computing
   over 20 x budget counted (code that runs for the first time is slow), it keeps the server waiting past that budget 10 times, 10 errors in a row, it writes over 200 events in a second, or its event fires off the
   server thread. A pause of the whole server now and then does not count. Bots it drove stop. A turned-off rule keeps its
-  text: `rule {action: "list", query, detail: true}`; fix it and add it again under the same name;
+  text: `rule {action: "list", query, detail: true}`; fix it with `rule {action: "set", name, then: [...]}`;
   until then it stays off, over restarts too.
   The owner's rule files without a script (the default route) only say `rule.slow` past their budget and stay on. So does a
   rule that only cancels, and errors do not turn it off either: if it says so, narrow its `on` or `when`

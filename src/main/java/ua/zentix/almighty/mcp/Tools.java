@@ -367,7 +367,8 @@ public final class Tools {
             FILE = actions("read path offset size", "write path text base readers writers subject", "append path text base readers writers subject",
                     "edit path set old text base readers writers subject",
                     "list path offset", "search path query offset", "history path", "undo path", "purge path", "maps path wide"),
-            RULE = actions("add on when then files script claim priority every limit missed budget_ms persist ttl_hours name", "remove name",
+            RULE = actions("add on when then files claim priority every limit missed budget_ms persist ttl_hours paused name",
+                    "set name on when then files claim priority every limit missed budget_ms persist ttl_hours paused", "remove name",
                     "list query detail", "types query"),
             AREA = actions("prepare from to dimension ttl_seconds wait", "release id", "list"),
             VIEW = actions("map center size from to below image dimension wait", "look from to direction image dimension wait",
@@ -393,6 +394,13 @@ public final class Tools {
             case "add" -> {
                 a.need("on");
                 yield a.pass("rule.add", RULE.get("add"));
+            }
+            case "set" -> {
+                a.need("name");
+                JsonObject p = new JsonObject();
+                // A null is said: it takes the field away.
+                for (String k : RULE.get("set")) if (a.json.has(k)) p.add(k, a.json.get(k));
+                yield new Call("rule.set", p);
             }
             case "remove" -> {
                 a.need("name");

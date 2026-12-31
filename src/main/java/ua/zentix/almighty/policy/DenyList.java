@@ -152,8 +152,12 @@ public final class DenyList {
                 // A script call's code runs on its own thread: game objects only inside gm.sync.
                 return ScriptGuard.check(string(p.get("code")), true);
             }
-            case "rule.add" -> {
-                return script(string(p.get("script")));
+            case "rule.add", "rule.set" -> {
+                for (String code : ua.zentix.almighty.rules.Declarative.scripts(p.get("then"))) {
+                    String no = script(code);
+                    if (no != null) return no;
+                }
+                return null;
             }
             case "build", "area.prepare" -> {
                 // A compat module's unsafe region (Sable's plots); none without such a mod.

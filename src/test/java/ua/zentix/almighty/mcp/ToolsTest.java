@@ -38,6 +38,7 @@ class ToolsTest {
         call("command", "{\"lines\":[\"$say $(x)\"],\"args\":{\"x\":1}}", "function", "{\"lines\":[\"$say $(x)\"],\"args\":{\"x\":1}}");
         call("rule", "{}", "rules", "{}");
         call("rule", "{\"action\":\"add\",\"on\":\"tick\",\"every\":20}", "rule.add", "{\"on\":\"tick\",\"every\":20}");
+        call("rule", "{\"action\":\"set\",\"name\":\"x\",\"when\":null,\"limit\":5}", "rule.set", "{\"name\":\"x\",\"when\":null,\"limit\":5}");
         call("rule", "{\"action\":\"types\",\"query\":\"Break\"}", "event.types", "{\"query\":\"Break\"}");
         call("view", "{\"kind\":\"map\",\"center\":[0,0],\"size\":64}", "map", "{\"center\":[0,0],\"size\":64}");
         call("view", "{\"kind\":\"map\",\"from\":[0,0],\"to\":[9,9],\"size\":128}", "map", "{\"from\":[0,0],\"to\":[9,9]}");

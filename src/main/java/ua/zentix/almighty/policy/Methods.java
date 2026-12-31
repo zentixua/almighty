@@ -109,7 +109,8 @@ public final class Methods {
         row("function", "lines args pos dimension override wait", Node.COMMAND, Trait.WAITS);
         row("script", "code path version name args wait timeout_s sync_ms", (a, isBot) -> a.has("code") || !a.has("name") ? Node.ENGINE : Node.SCRIPTS_RUN, Trait.WAITS);
         row("rules", "query detail", Node.OBSERVE_WORLD, Trait.READS);
-        row("rule.add", "on when then files script claim priority every limit missed budget_ms persist ttl_hours name", (a, isBot) -> a.has("script") ? Node.ENGINE : Node.RULES);
+        row("rule.add", "on when then files claim priority every limit missed budget_ms persist ttl_hours paused name", (a, isBot) -> scripted(a.raw()) ? Node.ENGINE : Node.RULES);
+        row("rule.set", "on when then files claim priority every limit missed budget_ms persist ttl_hours paused name", (a, isBot) -> scripted(a.raw()) ? Node.ENGINE : Node.RULES);
         row("rule.remove", "name id", Node.RULES, Trait.ENDS, Trait.CLEANS);
         // Bots.
         row("bots", "", Node.OBSERVE_WORLD, Trait.READS);
@@ -160,6 +161,11 @@ public final class Methods {
                 {"host.report", "mind tasks spend_usd busy egress"}, {"host.stopped", "mind stop"}, {"host.limit", "reason mind detail until"}}) {
             row(m[0], m[1], Node.KNOWLEDGE, Trait.READS);
         }
+    }
+
+    /** Whether a rule given so runs code: a script among its steps. */
+    private static boolean scripted(com.google.gson.JsonObject a) {
+        return !ua.zentix.almighty.rules.Declarative.scripts(a.get("then")).isEmpty();
     }
 
     /** {@code takes}: the names of its parameters, beside those every call may carry ({@link Args#EVERY}). */

@@ -60,6 +60,9 @@ until that player joins once ([While the player is away](#while-the-player-is-aw
 its own by the same name, that one is used there. In single-player each world is a game of its own, so keep a rule for
 the server only when you mean all your worlds.
 
+You can ask for one thing about a rule to change, or for a single rule to rest and go on later, while the rest of the
+game runs; how often it has acted and how long it lasts stay.
+
 When a rule cancels something a player did, that player is told once a minute at most: "A rule stopped that: \<rule>
 (made by \<player>)." If the rule ran a command or a script of its own in its place, as an item's rule does, the line
 says so: "Instead of that, the rule \<rule> ran (made by \<player>)." A command that names a player the server does not

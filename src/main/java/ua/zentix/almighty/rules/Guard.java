@@ -117,7 +117,7 @@ public interface Guard {
         return null;
     }
 
-    /** Write a file of the game masters' tree as the creator ({@code mode} set or append), in the rule's change. */
+    /** Write a file of the game masters' tree as the creator ({@code mode} text or append; edit: {@code text} is the JSON object of fields), in the rule's change. */
     default void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {}
 
     /**

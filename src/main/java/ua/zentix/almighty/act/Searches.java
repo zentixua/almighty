@@ -4,7 +4,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -143,10 +142,10 @@ public final class Searches {
      * Whether a parsed command can be searched off the tick: it is whole and ends in one of {@link #COMMANDS}. Not behind
      * {@code execute store}, which needs the number within the tick.
      */
-    public static boolean asked(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
+    public static boolean asked(ParseResults<CommandSourceStack> parsed) {
         if (!CommandWalk.complete(parsed)) return false;
-        List<String> path = CommandWalk.path(dispatcher, parsed);
-        return path.size() >= 2 && COMMANDS.contains(path.subList(0, 2)) && !CommandWalk.literals(dispatcher, parsed).contains("store");
+        List<String> path = CommandWalk.path(parsed);
+        return path.size() >= 2 && COMMANDS.contains(path.subList(0, 2)) && !CommandWalk.literals(parsed).contains("store");
     }
 
     /** The searches of one command call; {@link #submit} on the server thread, {@link #answer} once the call's lines ran. */

@@ -204,6 +204,22 @@ public final class Rewriter implements Opcodes {
             case "net/minecraft/network/chat/ClickEvent$RunCommand", "net/minecraft/network/chat/ClickEvent$Custom", "net/minecraft/network/chat/ClickEvent$ShowDialog" -> {
                 if (m.name.equals("<init>")) atStart(m, new LdcInsnNode(node.name.substring(node.name.indexOf('$') + 1)), ask("click", OBJECT));
             }
+            case "com/mojang/blaze3d/platform/NativeImage" -> { // whose it is to give back (Bytes.close)
+                if (m.name.equals("<init>")) made(m, "mark");
+                // It frees first and forgets the place after: Bytes, on the client thread, must not read between the two.
+                if (m.name.equals("close") && m.desc.equals("()V")) {
+                    m.access |= ACC_SYNCHRONIZED;
+                    changed = true;
+                }
+                // 26.x hands these to the card without asking whether the image still has its memory.
+                if (m.name.matches("getPointer|getPixelBytes")) atStart(m, new VarInsnNode(ALOAD, 0), new MethodInsnNode(INVOKESPECIAL, node.name, "checkAllocated", "()V", false));
+                // 1.21.1 trusts sizes that come from elsewhere: a render target's, a sprite's.
+                if (m.name.equals("downloadTexture") && m.desc.equals("(IZ)V")) sizes(m, "whole", 0, 1);
+                if (m.name.equals("_upload") && m.desc.startsWith("(IIIIIII")) sizes(m, "part", 0, 4, 5, 6, 7);
+            }
+            case "com/mojang/blaze3d/opengl/GlCommandEncoder" -> { // 26.1: its caller adds the numbers up without a thought of an overflow
+                if (m.name.equals("writeToTexture") && m.desc.endsWith("Lcom/mojang/blaze3d/platform/NativeImage;IIIIIIII)V")) sizes(m, "part", 2, 9, 10, 7, 8);
+            }
             case "net/minecraft/client/User" -> {
                 for (AbstractInsnNode i : m.instructions.toArray()) {
                     if (i instanceof FieldInsnNode f && f.getOpcode() == GETFIELD && f.name.equals("accessToken")) {
@@ -223,6 +239,17 @@ public final class Rewriter implements Opcodes {
 
     private void atStart(MethodNode m, AbstractInsnNode... first) {
         m.instructions.insert(list(first));
+        changed = true;
+    }
+
+    /** Shows the guard the width and height of the image in that place, and these numbers the method was given, before anything else. */
+    private void sizes(MethodNode m, String question, int image, int... numbers) {
+        String type = "com/mojang/blaze3d/platform/NativeImage";
+        InsnList l = list(new VarInsnNode(ALOAD, image), new MethodInsnNode(INVOKEVIRTUAL, type, "getWidth", "()I", false),
+                new VarInsnNode(ALOAD, image), new MethodInsnNode(INVOKEVIRTUAL, type, "getHeight", "()I", false));
+        for (int n : numbers) l.add(new VarInsnNode(ILOAD, n));
+        l.add(new MethodInsnNode(INVOKESTATIC, GUARD, question, "(" + "I".repeat(numbers.length + 2) + ")V", false));
+        m.instructions.insert(l);
         changed = true;
     }
 

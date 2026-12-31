@@ -24,7 +24,7 @@ import java.util.function.Consumer;
  * every frame, and tells the server how they fare. Everything ends with the connection. All of it on the client thread.
  */
 public final class Programs {
-    /** Boxes at once, one-time runs included: each may take 16 MiB. */
+    /** Boxes at once, one-time runs included: each may take 32 MiB. */
     static final int MAX = 16;
     /** The programs' share of a frame's time, together, and its bounds: a slow frame must not grow by what it is slow for. */
     static final int SHARE = 5;

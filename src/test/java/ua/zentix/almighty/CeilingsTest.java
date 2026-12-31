@@ -275,7 +275,7 @@ class CeilingsTest {
             Map.entry("client/page/PageTree.MAX_PROPERTY", BOX + " (letters of a canvas's font or colour)"),
             Map.entry("client/page/PageTree.MAX_WRITTEN", BOX + " (letters a canvas writes at once)"),
             Map.entry("client/page/PageTree.MAX_CHARS", BOX + " (letters of a page's attributes and texts)"),
-            Map.entry("client/program/Programs.MAX", BOX + " (programs at once, 16 MiB each)"),
+            Map.entry("client/program/Programs.MAX", BOX + " (programs at once, 32 MiB each)"),
             Map.entry("client/program/Programs.MAX_NS", BOX + " (their time in one frame)"),
             Map.entry("client/program/Programs.MAX_LOG", OUTPUT + " (lines a one-time run's answer carries)"),
             Map.entry("ui/UiProtocol.MAX_TO_CLIENT", INPUT + " (a message in pieces to a client)"),

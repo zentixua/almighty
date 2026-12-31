@@ -75,9 +75,9 @@ skipped, never replaced with air.
 
 Undo reverts what the game master's own operations recorded: blocks from builds and block commands (`fill`,
 `setblock`, `clone`, `place template`, block data and loot), items it gave online players or took from them, the
-creatures it summoned, scores, what the whole server shares (time, weather, game rules, difficulty, the world border, the world's spawn, the
-tick rate, teams, objectives, boss bars, command storage), and its
-files, rules, settings, datapacks, resource packs and programs kept on clients.
+creatures it summoned, scores, what the whole server shares (time, weather, game rules, difficulty, the world border,
+the world's spawn, the tick rate, teams, objectives, boss bars, command storage), and its files, rules, settings,
+datapacks, resource packs and programs kept on clients.
 
 Some things are `undoable: none`: explosions, fire and spreading fluids, mobs killed, moved or changed, a player's
 place, effects, experience and game mode, `setblock` and `fill` in `destroy` mode, what a bot mines or builds, and what

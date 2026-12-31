@@ -214,6 +214,7 @@ public final class GmServer {
             documents.changed(store, path, change);
             // A grant's file put back by a journal undo (not the file tree's own write): read the grants again.
             if (grants != null && path.contains(ua.zentix.almighty.policy.Grants.DIR)) grants.stale();
+            tableChanged(store, path, change);
         });
         // Which chunks a change wrote in were claimed then (only those can be a victim's claim later).
         journal.claims((dim, key) -> {
@@ -374,6 +375,24 @@ public final class GmServer {
         ua.zentix.almighty.ui.UiChannel.programs(clients);
         // A mind's drop: file:<path> hides that file or folder from it, beyond the file's own readers.
         fileTree.hide((who, path) -> who.mind() != null && minds.hidden(who.mind(), path));
+    }
+
+    /**
+     * An owner's table was written or walked back, whoever did it (a call, a command, an undo): an event on
+     * {@code file/<path>} as for any other file. Its place is the store, the one way they all go; an edit by hand is none.
+     */
+    private void tableChanged(ua.zentix.almighty.documents.DocumentStore store, String path, ua.zentix.almighty.documents.DocumentStore.Changed change) {
+        String table = files == null ? null : files.table(store, path);
+        if (table == null) return;
+        boolean removed = change.after().isEmpty();
+        JsonObject d = new JsonObject();
+        d.addProperty("path", table);
+        d.addProperty("version", removed ? ua.zentix.almighty.documents.FileTree.NEW
+                : change.afterSha().substring(0, ua.zentix.almighty.documents.FileTree.VERSION_CHARS));
+        ua.zentix.almighty.bridge.Caller by = ua.zentix.almighty.bridge.Dispatch.current();
+        d.addProperty("by", by == null || by.agent() == null ? "server" : by.principal());
+        streams.append("file/" + table, by == null ? ua.zentix.almighty.stream.Streams.Source.SERVER : ua.zentix.almighty.stream.Streams.Source.of(by),
+                typed(removed ? "remove" : "write", d));
     }
 
     public ua.zentix.almighty.bridge.CallRate callRate() {

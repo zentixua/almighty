@@ -655,6 +655,25 @@ public final class FileTree {
         }
     }
 
+    /**
+     * Puts back what change {@code id} wrote ({@link DocumentChanges#revert}), and announces each file of the tree it brought
+     * back as any other change of one: who listens to a file hears every way it changes.
+     */
+    public JsonObject revert(DocumentChanges changes, long id, FileAccess.Who who) throws IOException {
+        JsonObject out = this.<JsonObject, RuntimeException>whole(() -> changes.revert(id));
+        if (out == null) return null;
+        Set<String> back = new java.util.LinkedHashSet<>();
+        for (JsonElement e : out.getAsJsonArray("restored")) {
+            String label = e.getAsString(), file = fileOf(label.substring(label.indexOf(':') + 1));
+            if (file != null) back.add(file);
+        }
+        for (String path : back) {
+            Held held = held(path);
+            announce(path, "undo", version(held.text()), who, held.meta());
+        }
+        return out;
+    }
+
     /** A file's text and metadata, of one moment. */
     private record Held(FileAccess.Meta meta, String text) {}
 

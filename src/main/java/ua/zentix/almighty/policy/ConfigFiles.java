@@ -489,6 +489,24 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         return new ua.zentix.almighty.documents.FileTree.StoredAt(ua.zentix.almighty.documents.DocumentStore.at(root).declare(doc, emptyDeletes), doc);
     }
 
+    /** The path {@code file} knows the document {@code doc} of {@code store} by, or null when it is none of the owner's tables. */
+    public String table(ua.zentix.almighty.documents.DocumentStore store, String doc) {
+        Path root = store.root();
+        if (root.equals(root(dir))) return doc.equals("policy.toml") || doc.equals(NORMS) || doc.equals(WORLD)
+                || PATHS.stream().anyMatch(p -> p.matcher(doc).matches()) ? doc : null;
+        if (root.equals(root(dir.getParent()))) return doc.equals(ua.zentix.almighty.documents.Settings.FILE) ? SETTINGS : null;
+        if (norms == null || !root.equals(root(norms.file(true).getParent()))) return null;
+        String pack = ua.zentix.almighty.packs.DataPacks.DIR + ua.zentix.almighty.packs.DataPacks.PREFIX;
+        if (doc.startsWith(pack) && doc.endsWith(".json")) {
+            return ua.zentix.almighty.packs.DataPacks.DIR + doc.substring(pack.length(), doc.length() - ".json".length());
+        }
+        return doc.equals(NORMS) || doc.equals(WORLD) ? Setup.path(doc, true) : null;
+    }
+
+    private static Path root(Path folder) {
+        return folder.toAbsolutePath().normalize();
+    }
+
     /** {@code at}, or why {@code file} knows no such table (null). */
     private static ua.zentix.almighty.documents.FileTree.StoredAt known(ua.zentix.almighty.documents.FileTree.StoredAt at) throws RpcException {
         if (at == null) throw RpcException.badRequest("path: policy.toml, " + SETTINGS + ", scripts/<name>.groovy, roles/<agent>.md, rights/<name>.json, "

@@ -206,7 +206,10 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   (`FileTreeTest.aPurgeOnAnyMapLeavesNoTextAnywhere`). A `file` call's
   `text` never reaches the dispatch listeners (audit, its files, receipts): they see its length (`Dispatch.UNHEARD`,
   `DispatchTest.aFilesTextNeverReachesTheListeners`). `FileTree.listen` announces each change as `file/<path>` with action, version,
-  who and metadata (`GmServer` appends it to the stream; read through `FileTree.mayRead`, so a drop hides it too). Rights: `file` reads are node `knowledge`; world writes,
+  who and metadata (`GmServer` appends it to the stream; read through `FileTree.mayRead`, so a drop hides it too); the files an
+  `undo {change}` puts back too, as `undo` (`FileTree.revert`), so a rule on a file misses no change. An owner's table is announced where its store writes it
+  (`GmServer.tableChanged`, `ConfigFiles.table`), whoever does: a call, a command, an undo; an edit by hand is not heard
+  (`GmDocumentsGameTests.anUndoneChangeOfAFileIsHeard`, `aChangeOfAnOwnersTableIsHeard`). Rights: `file` reads are node `knowledge`; world writes,
   undo and purge node `files.write` (guest by default: a player's ticket alone gives a person no more than the access
   rules above); table paths are node `policy` and their `file.<area>` rows.
 - **Left by an update.** Files in the world's folder whose path is the server's, and `changes/files/`, are from before the

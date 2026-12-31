@@ -599,6 +599,55 @@ public final class GmDocumentsGameTests {
         h.succeed();
     }
 
+    /** events: "file/<path>" is each change of a file: undoing the call that wrote it changes it too, told to its readers alone. */
+    @GameTest(template = "floor", batch = "gm_files_undo_heard", timeoutTicks = 100)
+    public static void anUndoneChangeOfAFileIsHeard(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String path = "games/undo-heard/score.json", write = "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"%s\",\"readers\":[\"wp5-raid-host\"]}";
+        try {
+            file(gm, HOST_MIND, write.formatted("1"));
+            long made = newest(gm, "file");
+            String one = file(gm, HOST_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}").get("version").getAsString();
+            file(gm, HOST_MIND, write.formatted("2"));
+            long after = gm.streams().last();
+            check(undoAs(gm, HOST_MIND, newest(gm, "file")) == 0, "undone");
+            var heard = gm.streams().stream("file/" + path, after);
+            check(heard.size() == 1 && heard.get(0).getAsJsonObject().get("type").getAsString().equals("undo")
+                    && heard.get(0).getAsJsonObject().get("version").getAsString().equals(one), "one event, with the version that is back: " + heard);
+            check(undoAs(gm, HOST_MIND, made) == 0, "its making undone too");
+            String events = "{\"streams\":[\"file/*\"],\"after\":" + after + "}";
+            check(gm.dispatch().invoke(HOST_MIND, "events", params(events)).join().getAsJsonObject().getAsJsonArray("events").size() == 2, "its reader hears both");
+            check(!gm.dispatch().invoke(OTHER_MIND, "events", params(events)).join().toString().contains("undo-heard"), "another mind hears of neither");
+        } finally {
+            purge(gm, path);
+        }
+        h.succeed();
+    }
+
+    /** file: "and the server's own tables" are files too: a change of one is an event on file/<path>, by a call, a command or an undo. */
+    @GameTest(template = "floor", batch = "gm_files_tables_heard", timeoutTicks = 100)
+    public static void aChangeOfAnOwnersTableIsHeard(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String before = gm.norms().text();
+        try {
+            long after = gm.streams().last();
+            gm.norms().write("Heard: be kind.", true, false);
+            var heard = gm.streams().stream("file/norms.md", after);
+            check(heard.size() == 1 && heard.get(0).getAsJsonObject().get("path").getAsString().equals("norms.md")
+                    && !heard.toString().contains("be kind"), "the norms changed, without their text: " + heard);
+            after = gm.streams().last();
+            call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", newest(gm, "file norms.md")));
+            check(gm.streams().stream("file/norms.md", after).size() == 1, "and were walked back");
+            after = gm.streams().last();
+            gm.norms().write("Heard: this map.", true, true);
+            check(gm.streams().stream("file/world/norms.md", after).size() == 1, "this world's own by their own path");
+        } finally {
+            gm.norms().write("", true, true);
+            if (!gm.norms().text().equals(before)) gm.norms().write(before, true, false);
+        }
+        h.succeed();
+    }
+
     /** file: "every write is ... undoable": a file goes back whole or not at all, so its readers never come off a text written since. */
     @GameTest(template = "floor", batch = "gm_files_undo_whole", timeoutTicks = 100)
     public static void anUndoPutsAFileBackWholeOrNotAtAll(GameTestHelper h) throws Exception {

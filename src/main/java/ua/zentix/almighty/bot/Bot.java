@@ -116,6 +116,9 @@ public final class Bot {
     public volatile UUID spawnedFor;
     /** The scope its spawn joined ({@code scope/Scopes}): a stop of it removes the bot. */
     public volatile String scope;
+    /** The scope of the last program that began, once one has (server thread). */
+    private String driver;
+    private boolean driven;
     /** Its program is held by a paused scope: keys released once, steps wait (server thread). */
     private boolean holding;
     /** The agent charged for this bot's online minutes (spawned below owner), or null; server thread. */
@@ -299,6 +302,15 @@ public final class Bot {
         return p == null ? null : p.requester;
     }
 
+    /**
+     * The mind the bot acts for, or null: what it may not do, its bot may not. Whose program runs (or is next), else ran last,
+     * since a key it left held goes on after it; whose bot this is before any.
+     */
+    String mind() {
+        Program p = current != null ? current : programs.peek();
+        return ua.zentix.almighty.scope.ScopePaths.mind(p != null ? p.scope : driven ? driver : scope);
+    }
+
     /** The agent whose call gave the running (or next) program. */
     String agent() {
         Program p = current != null ? current : programs.peek();
@@ -412,6 +424,8 @@ public final class Bot {
             if (current == null) {
                 current = programs.poll();
                 if (current == null) return;
+                driver = current.scope;
+                driven = true;
             }
             // Its scope paused (scope pause): the bot stands in place, keys up, until resume; the program waits as it is.
             if (bots.scopePaused(current.scope)) {

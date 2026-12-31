@@ -44,6 +44,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Base64;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -760,6 +761,43 @@ public final class GmGameTests {
         check(adv.toString().contains("\"parent\":\"minecraft:story/root\"") && adv.toString().contains("\"title\""), "advancements: " + adv);
         JsonObject types = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/recipe_types\",\"query\":\"minecraft:smelting\"}"))).getAsJsonObject();
         check(types.get("total").getAsInt() >= 1, "recipe types: " + types);
+        // Every registry is a kind, the game's and data packs', and every one of them is named.
+        for (String[] one : new String[][] {{"sound_event", "minecraft:entity.creeper.primed"}, {"worldgen/structure", "minecraft:village_plains"}, {"particle_type", "minecraft:flame"},
+                {"damage_type", "minecraft:lava"}, {"entity_type", "minecraft:pig"}}) {
+            JsonObject found = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/%s\",\"query\":\"%s\"}", one[0], one[1]))).getAsJsonObject();
+            check(found.toString().contains("\"id\":\"" + one[1] + "\""), one[0] + ": " + found);
+        }
+        var known = new java.util.TreeMap<String, Integer>();
+        for (int at = 0, more = 1; more > 0; ) {
+            JsonObject page = soon(call(h, "file", params("{\"action\":\"list\",\"path\":\"catalog/registries\",\"offset\":%d}", at))).getAsJsonObject();
+            for (JsonElement r : page.getAsJsonArray("entries")) known.put(r.getAsJsonObject().get("path").getAsString(), r.getAsJsonObject().get("size").getAsInt());
+            more = page.has("next_offset") ? 1 : 0;
+            if (more > 0) at = page.get("next_offset").getAsInt();
+        }
+        check(known.size() >= net.minecraft.core.registries.BuiltInRegistries.REGISTRY.size() && known.keySet().containsAll(List.of("catalog/blocks", "catalog/sound_event", "catalog/predicate", "catalog/loot_tables")), "all registries: " + known);
+        for (var r : known.entrySet()) {
+            JsonObject whole = soon(call(h, "file", params("{\"action\":\"list\",\"path\":\"%s\"}", r.getKey()))).getAsJsonObject();
+            // The dimensions listed are the worlds there are, not their settings.
+            check(whole.get("total").getAsInt() == r.getValue() || r.getKey().equals("catalog/dimensions"), r + ": " + whole.get("total"));
+        }
+        // One entry each, whatever the version keeps as a registry (recipes and advancements from 26.3 on).
+        for (String once : List.of("minecraft:oak_planks", "minecraft:story/mine_stone")) {
+            JsonObject found = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/\",\"query\":\"%s\"}", once))).getAsJsonObject();
+            var kinds = new java.util.ArrayList<String>();
+            for (JsonElement e : found.getAsJsonArray("entries")) if (e.getAsJsonObject().get("id").getAsString().equals(once)) kinds.add(e.getAsJsonObject().get("kind").getAsString());
+            check(!kinds.isEmpty() && !kinds.contains("recipe") && !kinds.contains("advancement") && new java.util.HashSet<>(kinds).size() == kinds.size(), once + " once a kind: " + kinds);
+        }
+        CompletableFuture<JsonElement> none = call(h, "file", params("{\"action\":\"list\",\"path\":\"catalog/no_such_kind\"}"));
+        try {
+            soon(none);
+            throw new GameTestAssertException("a kind nobody has");
+        } catch (RuntimeException e) {
+            check(String.valueOf(e).contains("catalog/registries"), "it says where the kinds are listed: " + e);
+        }
+        JsonObject everywhere = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/\",\"query\":\"entity.creeper.primed\"}"))).getAsJsonObject();
+        check(everywhere.toString().contains("\"kind\":\"sound_event\""), "a search of everything: " + everywhere);
+        JsonObject tags = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/tags\",\"query\":\"is_fire damage_type\"}"))).getAsJsonObject();
+        check(tags.toString().contains("\"registry\":\"damage_type\""), "tags of any registry: " + tags);
         JsonObject commands = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/commands\",\"query\":\"gamerule\"}"))).getAsJsonObject();
         check(commands.toString().contains("\"id\":\"gamerule\""), "commands: " + commands);
         JsonObject config = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/config\",\"query\":\"almighty:bridge.port\"}"))).getAsJsonObject();

@@ -798,6 +798,61 @@ public final class GmBotGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * A bot is back after a start by a rule alone, no mind awake: on the server's start it spawns it where it left, with what it
+     * carried, and hands it what the rule says to do.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_back", timeoutTicks = 400, skyAccess = true)
+    public static void aRuleBringsABotBackAfterAStart(GameTestHelper h) {
+        ua.zentix.almighty.GmServer gm = gm(h);
+        Bot first = spawn(h, "GmTestBack", 10.5, 10.5, ",\"gamemode\":\"survival\"");
+        first.player().getInventory().setItem(2, new ItemStack(Items.DIAMOND, 7));
+        now(call(h, "rule.add", params("{\"name\":\"bots-back-test\",\"on\":\"server/restart\",\"then\":[{\"call\":{\"tool\":\"bot\",\"args\":{\"action\":\"spawn\",\"name\":\"GmTestBack\"}}},"
+                + "{\"call\":{\"tool\":\"bot\",\"args\":{\"action\":\"act\",\"name\":\"GmTestBack\",\"actions\":[{\"slot\":2}],\"wait\":0}}}]}")));
+        BlockPos stood = first.player().blockPosition();
+        leave(h, "GmTestBack");
+        // As the server says it has started.
+        gm.streams().append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("start", new JsonObject()));
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    Bot bot = gm.bots().find("GmTestBack");
+                    check(bot != null && bot != first && bot.online(), "not back yet");
+                    check(bot.player().getMainHandItem().getCount() == 7, "has not begun yet");
+                })
+                .thenExecute(() -> {
+                    ServerPlayer p = gm.bots().find("GmTestBack").player();
+                    BlockPos at = p.blockPosition();
+                    int diamonds = p.getInventory().getItem(2).getCount();
+                    now(call(h, "rule.remove", params("{\"name\":\"bots-back-test\"}")));
+                    leave(h, "GmTestBack");
+                    check(at.equals(stood) && diamonds == 7, "back where it stood with what it had: " + at + " " + diamonds);
+                })
+                .thenSucceed();
+    }
+
+    /** Nobody waits for a bot to go to bed: one that is up is not among those who must sleep, one in a bed counts. */
+    @GameTest(template = "floor", batch = "gm_bot_sleep", timeoutTicks = 100, skyAccess = true)
+    public static void theNightDoesNotWaitForABot(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestAwake", 10.5, 10.5, ",\"gamemode\":\"survival\"");
+        ServerPlayer ann = GmGameTests.player(h, "sleeper", java.util.UUID.randomUUID());
+        try {
+            ann.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            var night = new net.minecraft.server.players.SleepStatus();
+            ann.setSleepingPos(ann.blockPosition());
+            night.update(java.util.List.of(ann, bot.player()));
+            check(night.sleepersNeeded(100) == 1 && night.areEnoughSleeping(100), "only she must sleep: " + night.sleepersNeeded(100));
+            night.update(java.util.List.of(bot.player()));
+            check(!night.areEnoughSleeping(0) && !night.areEnoughSleeping(100), "bots alone, all up, skip no night");
+            bot.player().setSleepingPos(bot.player().blockPosition());
+            night.update(java.util.List.of(ann, bot.player()));
+            check(night.sleepersNeeded(100) == 2 && night.amountSleeping() == 2, "a bot in a bed counts: " + night.amountSleeping());
+        } finally {
+            h.getLevel().getServer().getPlayerList().remove(ann);
+            leave(h, "GmTestAwake");
+        }
+        h.succeed();
+    }
+
     /** Death: the bot respawns automatically (new entity in the same connection), then walks again. */
     @GameTest(template = "floor", batch = "gm_bot_life", timeoutTicks = 300, skyAccess = true)
     public static void botDiesAndRespawns(GameTestHelper h) {
@@ -1005,6 +1060,10 @@ public final class GmBotGameTests {
                     Vec3 d = boat.position().subtract(at.get());
                     double speed = d.horizontalDistance();
                     check(speed > 0.395 && speed < 0.401 && Math.abs(d.z) < 0.01, "boat per tick: " + d + ", speed " + speed + " (client: 0.3993)");
+                    // Who asks what moves is told so, of the boat and of the bot in it.
+                    JsonObject seen = now(call(h, "entities", params("{\"center\":[%d,%d,%d],\"radius\":4,\"where\":{\"speed\":{\"gt\":7}},\"fields\":[\"type\",\"speed\"]}",
+                            boat.getBlockX(), boat.getBlockY(), boat.getBlockZ()))).getAsJsonObject();
+                    check(seen.get("total").getAsInt() == 2, "boat and rower at eight blocks a second: " + seen);
                     yaw.set(boat.getYRot());
                     turn.set(act(h, "GmTestRower", "[{\"release\":\"forward\"},{\"hold\":\"left\"},{\"wait\":20},{\"release\":\"all\"}]"));
                 })

@@ -98,6 +98,7 @@ stricter:
 - Lower the agent's [`ceiling`](#agents-ceiling-and-floor): nobody, you included, gets more than that through it. Do this
   on a server open to strangers.
 - Ask for a shared game's mind to be opened without the rights it does not need (`drop`): it lacks them for everyone.
+  Without `build` its bots change no block either.
 
 ## Presets
 
@@ -192,11 +193,12 @@ server reads each command with the game's own parser, names its effect (`self.mo
 - beyond them it is refused with what is missing in plain words and who can allow it;
 - a command of a mod no effect table names runs only at the level the player could type it themself;
 - what undo cannot bring back and that lands on another player or the world (a kill, a spawn point set for someone,
-  teleporting, pranking, giving effects to or changing the game mode of another player, a game rule, a biome, an
-  explosion, fire or a fluid poured, a map reset) asks an owner first, never the owner's own request; a cow killed runs
-  at once (the world's mobs are the game master's to play with), and the time set too, since undo restores it. With no
-  owner online the request is refused, saying who can allow it, and waits in the owner's `/almighty inbox`. A profile
-  where that is normal play lifts it with `owner_decides_unrestorable = false` (minigames and single-player do);
+  teleporting, pranking or harming another player, giving them an effect or taking one, taking their levels, changing
+  their game mode, a game rule, a biome, an explosion, fire or a fluid poured, a map reset) asks an owner first, never
+  the owner's own request; a cow killed runs at once (the world's mobs are the game master's to play with), and the
+  time set too, since undo restores it. With no owner online the request is refused, saying who can allow it, and
+  waits in the owner's `/almighty inbox`. A profile where that is normal play lifts it with
+  `owner_decides_unrestorable = false` (minigames and single-player do);
 - a creature with a name counts as somebody else's, so removing or changing it asks the owner. The exception is one
   the game master summoned, with that name, at the player's own request: for that player it is a mob like any unnamed
   one, and claims and zones hold for it as for those. The exception ends when a player clicks the creature and changes

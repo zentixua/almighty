@@ -60,6 +60,14 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   (`set`) or replaces one passage of a text (`old` and `text`). Two game masters who change two fields of the same file
   no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
   checks as before.
+- The game master finds players, creatures and things by anything about them and sees what it asks for in one call: team,
+  health, speed, what they ride, hold and wear, effects, a pet's owner, and whatever the game or a mod saves about them.
+  Ships of Create Aeronautics are in the same list; the separate bridge method `ships` is gone. A misspelt type is refused
+  and no longer reads as "none here".
+- The game master can see what is in chests and on signs together with the blocks of a place, compare a place with another
+  or with a saved one, and read a map as heights and top blocks, so it knows the ground before it builds.
+- The game master can look up everything the server has registered: sounds, particles, structures, damage types and
+  whatever a mod adds, not only blocks, items and creatures. So it can look such names up instead of guessing.
 - A saved place can be laid down mirrored and turned by quarter turns, doors and stairs with it, as `/place template` does.
 - **Nothing the agent asks for is left out in silence.** A tool, a build operation, a bot step, a message or a button
   that is given a field it does not take now refuses it by name. Before, a bot told to look and click in one step only
@@ -78,6 +86,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   at `changes` before you repeat a call.
 - **A new app can always sign in.** Requests without a key no longer count as wrong ones, so several apps behind one proxy
   or on one computer do not lock each other out of the sign-in.
+- People sleep the night through without waiting for a bot to go to bed.
 - A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
   items show their given names and lore.
@@ -98,3 +107,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   condition and keep results for later steps: a bot fights, guards or patrols for minutes on one call. Outside
   creative it takes what it carries in hand by name. A pause of its scope gives the keys back that were held.
 - A bot's answer lists only steps that act, each with its place in `step`: a `wait` has no entry of its own any more.
+- Undo gives a player back more than their items: where they were, their game mode, effects, tags, experience, health,
+  food and ender chest, each unless it changed since. Of experience, health and food only the change's own part goes.
+  Levels given to another player and tags put on them, which an undo now takes back whole, no longer ask the owner
+  first; an effect on them, moving them or changing their mode still does. The undo's answer names whom it moved.
+- Ask for a bot that is there after every start: the game master keeps a rule that spawns it where it left, with what
+  it carried, and hands it its work ([Bots](../features/bots.md)).
+- What a mind may not do its bots may not either: a mind opened without `build` digs and places nothing by a bot, and the
+  places closed to the mind are closed to its bots.

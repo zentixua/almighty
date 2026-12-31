@@ -21,6 +21,7 @@
     "PlayerMixin",
     "ProfileEntryAccess",
     "ProfilesAccess",
+    "SleepStatusMixin",
     "StoredUserEntryAccess",
     "StructureCheckMixin",
     "StructureManagerMixin",

@@ -380,6 +380,43 @@ public final class GmBotBodyGameTests {
         walk(h, "the other gap", bot, "{\"wait\":3}," + to(h, 28, 2, 10, ""), GmBotWalkGameTests::arrived);
     }
 
+    /**
+     * Two bodies sent at each other: on one line in the open and round the corner of a wall. Touching, wide bodies push each other off as hard as they walk: one has to give way.
+     */
+    @GameTest(template = "field", batch = "gm_bot_body_meet", timeoutTicks = 12000, skyAccess = true)
+    public static void twoThatMeetGetPast(GameTestHelper h) {
+        box(h, Blocks.STONE, 20, 2, 30, 40, 5, 40);
+        double[][] sizes = {{2.5, 1.5}, {1.5, 1.5}, {2.5, 1}, {3, 2.5}};
+        var seq = h.startSequence();
+        for (int round = 0; round < sizes.length; round++) {
+            double[] size = sizes[round];
+            for (double late : new double[] {0, 0.7}) {
+                // In the open; round the corner at (40, 30).
+                double[][] ways = {{10, 10, 34, 10}, {34, 27, 43, 38}};
+                for (double[] w : ways) {
+                    List<Bot> bots = new java.util.ArrayList<>();
+                    List<CompletableFuture<JsonElement>> runs = new java.util.ArrayList<>();
+                    seq = seq.thenExecute(() -> {
+                        bots.add(sized(h, "GmBodyMeetA", w[0] + 0.5, w[1] + 0.5, size[0]));
+                        bots.add(sized(h, "GmBodyMeetB", w[2] + 0.5, w[3] + 0.5 + late, size[1]));
+                        runs.add(act(h, "GmBodyMeetA", "{\"wait\":3}," + to(h, (int) w[2], 2, (int) w[3], "")));
+                        runs.add(act(h, "GmBodyMeetB", "{\"wait\":3}," + to(h, (int) w[0], 2, (int) w[1], "")));
+                    }).thenWaitUntil(() -> {
+                        GmBotWalkGameTests.results(runs.get(0), bots.get(0));
+                        GmBotWalkGameTests.results(runs.get(1), bots.get(1));
+                    }).thenExecute(() -> {
+                        JsonArray a = GmBotWalkGameTests.results(runs.get(0), bots.get(0)), b = GmBotWalkGameTests.results(runs.get(1), bots.get(1));
+                        LOG.info("Almighty #986 meet {} {} late {} at {}: {} | {}", size[0], size[1], late, w[0], a, b);
+                        for (Bot bot : bots) GmBotWalkGameTests.leave(h, bot.name());
+                        arrived(a);
+                        arrived(b);
+                    });
+                }
+            }
+        }
+        seq.thenSucceed();
+    }
+
     private static final List<Block> RUBBLE = List.of(Blocks.STONE, Blocks.STONE, Blocks.STONE_SLAB, Blocks.OAK_FENCE, Blocks.COBBLESTONE_STAIRS, Blocks.LANTERN, Blocks.IRON_BARS, Blocks.CHEST);
 
     /**

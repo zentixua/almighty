@@ -81,6 +81,8 @@ public final class PathingBehavior {
     private static final int OFF = 2;
     /** So near the border of a cell a wide body stands in both. */
     private static final double BORDER = 0.26;
+    /** Ticks a body stands aside where there is no way round somebody. */
+    private static final int STANDS = 30;
     /** Columns of the copy per tick: at most 0.4 ms once warm. */
     private static final int COLUMNS = 24;
     /** Lost paths, or paths walked to their end, in a row without coming nearer. */
@@ -115,6 +117,9 @@ public final class PathingBehavior {
     private Body body;
     private int lost, noNearer, sunkTicks, aside, searches, furthest, stalled, aloft;
     private double falling;
+    /** Somebody is in the way: the next search goes round them. Ticks it still stands aside for them. */
+    private boolean round;
+    private int standing;
     /** The goal moved: search again while walking on. */
     private boolean renew;
     /** The goal is near: a small copy will do, unless the way out of it is longer ({@link #wide}). */
@@ -255,6 +260,9 @@ public final class PathingBehavior {
         nearest = Double.MAX_VALUE;
         ctx.avoidNothing();
         ctx.startAt(null);
+        ctx.goRound(false);
+        round = false;
+        standing = 0;
         lostAt = null;
         baritone.getInputOverrideHandler().clearAllKeys();
         baritone.getLookBehavior().target = null;
@@ -274,12 +282,23 @@ public final class PathingBehavior {
         }
         String unable = ctx.unable();
         if (unable != null) return unable;
+        if (standing > 0) {
+            // Without a key it is pushed along, which lets the other one by.
+            standing--;
+            baritone.getInputOverrideHandler().clearAllKeys();
+            return null;
+        }
         if (current != null) return walk();
         if (atGoal()) {
             cancel();
             return "";
         }
         return result == null ? prepare() : found();
+    }
+
+    /** Somebody holds the body up: the present way is given up for one round them. */
+    public void goRound() {
+        round = true;
     }
 
     /** Forgets the way and the search, not how the walk has gone so far. */
@@ -463,6 +482,8 @@ public final class PathingBehavior {
         early = current != null;
         aimed = goal;
         ctx.copy = copy;
+        ctx.goRound(round);
+        round = false;
         BetterBlockPos start = body.ordinary() ? pathStart() : roomStart();
         if (start == null) start = ctx.playerFeet();
         CalculationContext searched = new CalculationContext(baritone, true);
@@ -490,9 +511,18 @@ public final class PathingBehavior {
         if (done.getType() == PathCalculationResult.Type.EXCEPTION) return "the search for a way failed";
         if (small && done.getType() != PathCalculationResult.Type.SUCCESS_TO_GOAL) {
             wide = renew = true;
+            round = ctx.goesRound();
             return null;
         }
         IPath path = done.getPath().orElse(null);
+        if (ctx.goesRound()) {
+            ctx.goRound(false);
+            boolean on = path != null && path.length() > 1 && goal.heuristic(path.getDest()) < goal.heuristic(ctx.playerFeet());
+            if (done.getType() != PathCalculationResult.Type.SUCCESS_TO_GOAL && !on) {
+                standing = STANDS;
+                return null;
+            }
+        }
         Helper.LOG.debug("Search {}: {}", done.getType(), path);
         BetterBlockPos feet = ctx.playerFeet();
         if (early && (path == null || path.length() < 2 || path.positions().stream().noneMatch(b -> b.distSqr(feet) <= OFF * OFF))) {

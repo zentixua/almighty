@@ -2,6 +2,7 @@ package ua.zentix.almighty.engine.pathing.movement.movements;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import ua.zentix.almighty.engine.Baritone;
@@ -51,6 +52,12 @@ public final class MovementStride extends Movement {
 
     /** Ticks without getting nearer to the place: the move does not work then, and another way is looked for. Slow is not stuck. */
     private static final int LONG = 50;
+    /**
+     * Ticks without getting nearer, somebody in the way, before the body looks for a way round them. Of two that meet the
+     * one that came into the world later does so first and the other only after three times as long: both at once would step
+     * to the same side.
+     */
+    private static final int GIVES_WAY = 12;
     /** What counts as nearer, blocks. */
     public static final double NEARER = 0.2;
     /** This much above or below a place is on it. */
@@ -199,6 +206,10 @@ public final class MovementStride extends Movement {
             nearest = left;
             ticks = 0;
         }
+        if (ticks >= GIVES_WAY && blocked(body, dx, dz)) {
+            ((Baritone) baritone).getPathingBehavior().goRound();
+            return state.setStatus(MovementStatus.UNREACHABLE);
+        }
         if (slipped || ++ticks > LONG * room.body.slowness()) {
             ctx.avoid(src, dest);
             return state.setStatus(MovementStatus.UNREACHABLE);
@@ -271,6 +282,15 @@ public final class MovementStride extends Movement {
         if (tread.soft()) state.setInput(Input.SNEAK, true);
         if (tread.sprint()) state.setInput(Input.SPRINT, true);
         return tread.forward();
+    }
+
+    /** Whether a living body stands ahead and it is this one's turn to give way: touching, wide ones push each other off as hard as they walk. */
+    private boolean blocked(LivingEntity body, double dx, double dz) {
+        for (Entity other : body.level().getEntities(body, body.getBoundingBox().inflate(0.1), ctx::inTheWay)) {
+            boolean ahead = (other.getX() - body.getX()) * dx + (other.getZ() - body.getZ()) * dz > 0;
+            if (ahead && (body.getId() > other.getId() || ticks >= 3 * GIVES_WAY)) return true;
+        }
+        return false;
     }
 
     /**

@@ -102,6 +102,11 @@ again (a new click for `attack`/`use`).
       of the others ended in `no way found`.
     - To a floor under water a body sinks: at most 40 ticks a block, less where falling water beside a wall pushes it down. The
       cost counts it; the clocks do not have to, since they run only while the body gets no nearer.
+    - Somebody in the way: vanilla pushes two touching bodies apart by 0.1 a tick, and a walk presses with 0.098, so two whose
+      middles are a block or more apart when they touch hold each other for good; players' bodies slip past. After 12 ticks
+      without getting nearer the way is searched again with the living things around counted as taken (`PathingBehavior.goRound`);
+      with no way round, the body stands aside for 30 ticks without a key, which lets it be pushed along. Of two that meet the
+      later spawned does so first, or both would step to the same side. A player's body has no such search: it keeps the core's moves.
     - A jump always goes its full height, so one whose top is further above the landing than the body falls unhurt is no way.
     - The body changes on the way: path, copy and search are dropped in that tick and begun anew (`PathingBehavior.tick`).
       `Body.Gauge.unable` names what no plan helps against (speed or gravity 0, asleep).

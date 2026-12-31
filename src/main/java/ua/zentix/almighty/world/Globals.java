@@ -231,7 +231,10 @@ public final class Globals {
 
     /** Puts a setting back while it holds what the change left, and says what came of it. */
     public static Found revert(MinecraftServer server, Recorded g) {
-        if (holds(server, g.kind(), g.after()) && !SharedSettings.used(server, g) && restore(server, g)) return Found.RESTORED;
+        if (holds(server, g.kind(), g.after()) && !SharedSettings.used(server, g)) {
+            // Vanilla refuses to set what is so already, as where a change's later steps came back to where they began.
+            if (restore(server, g) || now(server, g.kind()) instanceof Recorded is && is.restore().equals(g.restore())) return Found.RESTORED;
+        }
         if (!fingerprint(server, g.kind()).equals("absent")) return Found.KEPT;
         boolean score = g.kind().startsWith("score ");
         if (!score || g.restore().getFirst().startsWith("scoreboard players reset ")) return Found.NOTHING;

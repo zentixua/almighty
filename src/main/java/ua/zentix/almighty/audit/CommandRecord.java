@@ -69,8 +69,8 @@ import java.util.function.Supplier;
  * write (record types 2/3), one whose state stayed but whose block entity changed an edit (type 10).</li>
  * <li>{@code AT}: the entities around where it spawns ({@code summon}'s {@code pos}) are listed before; the ones new
  * after it are tagged and recorded (type 7). Nothing ticks between the two, so only the command added them.</li>
- * <li>{@code ITEMS}: the slots of the online players its selectors match (every online player for a random selector)
- * are copied before and after (type 5).</li>
+ * <li>{@code PLAYERS}: the online players its selectors match (every online player for a random selector) and those who
+ * run it are copied before and after, slots and state (type 5, {@link PlayerSnapshot}).</li>
  * <li>{@code SETTINGS}: the setting the command shares with the whole server (the time, the weather, a game rule, the
  * difficulty, the border: {@link Globals}), or whatever else one shares ({@link SharedSettings}: teams, objectives, boss bars,
  * storage and the like), is read before and after it (type 9). Cost: a game rule is read by vanilla's own query, twice; the others say theirs.</li>
@@ -377,14 +377,14 @@ public final class CommandRecord {
                 shared(plan, ctx.getSource().getServer(), CommandWalk.path(parsed), lastBuilt);
             }
             case UNRECORDED -> plan.unrecorded = true;
-            case BOX, AT, ITEMS -> {
+            case BOX, AT, PLAYERS -> {
                 if (inFunction && moved || plan.unrecorded) {
                     plan.unrecorded = true;
                     break;
                 }
                 // The command changes what the entry calls journal only partly (clone: what flows out of it).
                 EffectTable.Entry e = match.entry();
-                if (how != EffectTable.Recorded.ITEMS
+                if (how != EffectTable.Recorded.PLAYERS
                         && t.undoable(match, EffectTable.Target.NONE, e.kind(EffectTable.Target.NONE)) == EffectTable.Undoable.PARTIAL) {
                     plan.unrestorable = true;
                 }
@@ -585,6 +585,7 @@ public final class CommandRecord {
                                 EffectTable.Match match) {
         boolean named = false;
         for (ParsedArgument<CommandSourceStack, ?> a : last.getArguments().values()) {
+            if (PlayerState.acts(a.getResult())) plan.unrestorable = true;
             if (!(a.getResult() instanceof EntitySelector s)) continue;
             named = true;
             if (random(s)) {
@@ -599,7 +600,7 @@ public final class CommandRecord {
                     continue;
                 }
                 for (Entity e : found) {
-                    if (e instanceof ServerPlayer p) {
+                    if (e instanceof ServerPlayer p && !(p instanceof ua.zentix.almighty.bot.BotPlayer)) {
                         plan.players.put(p.getUUID(), p);
                     } else if (t.undoable(match, EffectTable.Target.ENTITIES, match.entry().kind(EffectTable.Target.ENTITIES)) != EffectTable.Undoable.JOURNAL) {
                         // A mob's or a bot's slots are not recorded: undo does not give them back.
@@ -608,12 +609,16 @@ public final class CommandRecord {
                 }
             }
         }
-        // No player named (a bare clear): the command acts on whoever runs it.
-        if (!named) {
-            for (CommandSourceStack src : sources) {
-                if (src.getEntity() instanceof ServerPlayer p) plan.players.put(p.getUUID(), p);
-                else if (src.getEntity() != null) plan.unrestorable = true;
-            }
+        // Whoever runs it too: a bare clear acts on them, and in tp Bob the player named is only where they go.
+        for (CommandSourceStack src : sources) {
+            if (src.getEntity() instanceof ServerPlayer p) plan.players.put(p.getUUID(), p);
+            else if (!named && src.getEntity() != null) plan.unrestorable = true;
+        }
+        UUID asker = Journal.current() == null ? null : Journal.current().requester;
+        for (EffectTable.Target who : List.of(EffectTable.Target.SELF, EffectTable.Target.OTHERS)) {
+            boolean there = plan.allPlayers || plan.players.keySet().stream().anyMatch(p -> p.equals(asker) == (who == EffectTable.Target.SELF));
+            // Only some of it comes back (a move once they have walked on, a mode with what was done in it, an effect on another).
+            if (there && t.undoable(match, who, match.entry().kind(who)) != EffectTable.Undoable.JOURNAL) plan.unrestorable = true;
         }
     }
 

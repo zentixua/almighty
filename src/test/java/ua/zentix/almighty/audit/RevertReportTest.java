@@ -71,6 +71,14 @@ class RevertReportTest {
         assertEquals(json("{\"files\": 1}"), RevertReport.of(json("{\"files\": {\"error\": \"x\"}}"), List.of(), null).get("missed"));
     }
 
+    /** Whoever an undo moved is named, at once or by a job of its own; who only got things back is not. */
+    @org.junit.jupiter.api.Test
+    void namesWhomItMoved() {
+        var r = RevertReport.of(json("{\"players\": [{\"player\": \"Ann\", \"restored\": 2, \"back\": [\"place\", \"game mode\"]}, {\"player\": \"Ben\", \"restored\": 1, \"back\": [\"experience\"]}],"
+                + " \"places\": [{\"player\": \"Cat\", \"restored\": 1, \"back\": [\"place\"]}]}"), List.of(), null);
+        assertEquals(com.google.gson.JsonParser.parseString("[\"Ann\", \"Cat\"]"), r.get("moved"));
+    }
+
     /** What a finished revert left, summed for the player's one line; nothing when everything came back. */
     @org.junit.jupiter.api.Test
     void leftSumsKeptAndMissed() {

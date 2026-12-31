@@ -172,14 +172,13 @@ public final class GmUndoGameTests {
     }
 
     /**
-     * Only items are the GM's to give back: one change that teleports a player, gives them an effect and diamonds is
-     * undone as far as the diamonds; the player stays where they were sent with the effect, and the change says it is
-     * partial (their commands are undoable none). Below the owner, a member's teleport of another player asks the owner
-     * (undoable.none landing on others, Effect.unrestorable), and nothing moves; their own teleport and a visit to
+     * A change that teleports a player says it is partial, since they may have walked on by then ({@code GmPlayerUndoGameTests}
+     * undoes them). Below the owner, a member's teleport of another player asks the owner
+     * (Effect.unrestorable), and nothing moves; their own teleport and a visit to
      * another player (tp @s Bob, Effect.visit) run at once.
      */
     @GameTest(template = "floor", batch = "gm_undo_players", timeoutTicks = 200)
-    public static void onlyItemsComeBackAndMovingOthersAsksTheOwner(GameTestHelper h) throws Exception {
+    public static void movingOthersIsPartialAndAsksTheOwner(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
         UUID owner = UUID.randomUUID();
@@ -197,7 +196,7 @@ public final class GmUndoGameTests {
                     "the change is partial: " + meta);
             JsonObject r = undo(gm, id);
             check(count(alex, Items.DIAMOND) == 0, "the diamonds went back: " + r);
-            check(alex.blockPosition().equals(to) && alex.hasEffect(MobEffects.GLOWING), "place and effect stay: " + alex.blockPosition() + " " + r);
+            check(alex.blockPosition().equals(from) && !alex.hasEffect(MobEffects.GLOWING), "place and effect went back: " + alex.blockPosition() + " " + r);
 
             GmDecideGameTests.byEffect(h, gm, "survival-friends", owner);
             // Bob stands on the test floor: a visit to a place that kills (the world spawn in the air on 26.x) is harm.

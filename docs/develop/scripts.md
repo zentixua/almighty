@@ -180,8 +180,8 @@ Conditions on the event's fields, all of which must hold (up to 64 comparisons; 
 
 Paths are dotted (`source.name`, `pos.1`); `all`, `any` and `not` are no field names. A field that is not there equals
 only `null` and is neither less nor more; `ne` a value and `exists: false` hold for it. An operator given the wrong kind
-of value, such as `lt` with a text, is refused. On a person's line the fields also include `from` and `text`. Read a few events of the stream with `events`
-first to see their fields.
+of value, such as `lt` with a text, is refused. On a person's line the fields also include `from` and `text`.
+Read a few events of the stream with `events` first to see their fields.
 
 ```json
 {"any": [{"pos.1": {"gte": 0, "lt": 60}}, {"not": {"entity.name": {"in": ["Alex", "Rin"]}}}]}

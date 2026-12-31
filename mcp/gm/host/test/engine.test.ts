@@ -168,7 +168,8 @@ for (const [what, { callMs, first }] of Object.entries(occupations)) {
     const last = said(model.requests.at(-1)!);
     assert.match(last, /a copy of you answers this line[^]*what time is it[^]*said and did[^]*copy says[^]*evening/, 'the conversation knows it');
     assert.equal(log(dir).filter(e => e.kind === 'mind_start').length, 1);
-    assert.equal(fs.readdirSync(path.join(process.env.CLAUDE_CONFIG_DIR!, 'projects'), { recursive: true }).filter(f => /[^/]+\/[^/]+\.jsonl$/.test(String(f))).length, 1, 'a copy leaves no transcript');
+    const kept = fs.readdirSync(path.join(process.env.CLAUDE_CONFIG_DIR!, 'projects'), { recursive: true, encoding: 'utf8' });
+    assert.equal(kept.filter(f => path.dirname(f) !== '.' && f.endsWith('.jsonl')).length, 1, `a copy leaves no transcript: ${kept.join(', ')}`);
   });
 }
 /** A message's text without the cache marks. */

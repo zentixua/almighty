@@ -317,6 +317,7 @@ public final class Tools {
                 }
                 if (cancel) {
                     if (wait) throw new ToolError("job: cancel does not wait; leave out wait");
+                    a.only("job cancel", "detail");
                     yield call("cancel", "id", a.get("id"));
                 }
                 yield call("job", "id", a.get("id"), "wait", a.get("wait"), "detail", a.get("detail"));
@@ -359,7 +360,7 @@ public final class Tools {
                         java.util.List<String> names = new java.util.ArrayList<>();
                         if (to instanceof JsonArray list) for (JsonElement n : list) names.add(n.getAsString());
                         else if (to != null && to.isJsonPrimitive()) names.add(to.getAsString());
-                        for (String n : names.isEmpty() ? java.util.List.of("all") : names) {
+                        for (String n : names.isEmpty() ? java.util.List.of("@all") : names) {
                             JsonObject d = new JsonObject();
                             d.addProperty("to", "to/" + n);
                             d.add("text", a.get("text"));
@@ -377,11 +378,15 @@ public final class Tools {
     /** The tools of several actions: each action, in the order a refusal names them, with the arguments it alone takes. */
     private static final Map<String, List<String>>
             FILE = actions("read path offset size", "write path text base readers writers subject", "append path text base readers writers subject",
+                    "edit path set old text base readers writers subject",
                     "list path offset", "search path query offset", "history path", "undo path", "purge path"),
             RULE = actions("add on when then files script claim priority every limit missed budget_ms persist ttl_hours name", "remove name",
                     "list query detail", "types query"),
-            AREA = actions("prepare start end dimension", "release id", "list"),
-            BOT = actions("spawn name pos dimension yaw pitch gamemode skin marker auto_respawn", "remove name", "list", "state name after", "act name actions"),
+            AREA = actions("prepare start end dimension ttl_seconds wait", "release id", "list"),
+            VIEW = actions("map center size start end below image dimension wait", "look start end direction image dimension wait",
+                    "blocks start end properties find dimension wait", "eye who eye yaw pitch image width height fov distance radius dimension wait",
+                    "history start end since until by page dimension"),
+            BOT = actions("spawn name pos dimension yaw pitch gamemode skin marker auto_respawn", "remove name", "list", "state name after", "act name actions replace wait"),
             SCOPES = actions("open name budget_usd", "use name", "list name", "pause name", "resume name", "stop name", "undo name select"),
             MIND = actions("open name brief model effort drop budget_usd ttl_hours delivery batch_s",
                     "set name brief model effort drop budget_usd ttl_hours delivery batch_s", "close name", "list");
@@ -412,17 +417,11 @@ public final class Tools {
     }
 
     private static Call view(A a) throws ToolError {
-        a.allow("kind", "center", "size", "start", "end", "below", "direction", "properties", "dimension", "wait",
-                "who", "eye", "yaw", "pitch", "image", "width", "height", "fov", "distance", "radius", "since", "until", "by", "page", "find");
         a.need("kind");
-        String kind = a.get("kind").getAsString();
-        String[] historyOnly = {"since", "until", "by", "page"};
-        if (!kind.equals("history")) a.only("view " + kind, historyOnly);
-        if (!kind.equals("blocks")) a.only("view " + kind, "find");
-        String[] eyeOnly = {"who", "eye", "yaw", "pitch", "width", "height", "fov", "distance", "radius"};
-        if (a.has("image") && (kind.equals("blocks") || kind.equals("history"))) throw new ToolError("view " + kind + ": text only; image goes with map, look and eye");
+        String asked = a.string("kind", null);
+        if (a.unusual("image") && (asked.equals("blocks") || asked.equals("history"))) throw new ToolError("view " + asked + ": text only; image goes with map, look and eye");
+        String kind = a.choice("kind", null, VIEW);
         if (kind.equals("eye")) {
-            a.only("view eye", "center", "start", "end", "below", "direction");
             if (a.has("who") == a.has("eye")) throw new ToolError("view eye: exactly one of who (name or UUID) or eye [x, y, z]");
             JsonObject p = new JsonObject();
             if (a.has("who")) {
@@ -438,34 +437,30 @@ public final class Tools {
             a.copy(p, List.of("yaw", "pitch", "dimension", "image", "width", "height", "fov", "distance", "radius", "wait"));
             return new Call("see", p);
         }
-        a.only("view " + kind, eyeOnly);
         switch (kind) {
             case "map" -> {
-                a.only("view map", "direction");
                 boolean byCenter = a.has("center") && !a.has("start") && !a.has("end");
                 boolean byCorners = !a.has("center") && a.has("start") && a.has("end");
                 if (!(byCenter || byCorners)) throw new ToolError("view map: center [x, z] or both corners start and end [x, z]");
+                if (byCorners && a.unusual("size")) throw new ToolError("view map: size goes with center; the corners give the box themselves");
                 a.points(2, "center", "start", "end");
                 return call("map", "center", a.get("center"), "size", byCenter ? a.get("size") : null, "from", a.get("start"),
                         "to", a.get("end"), "below", a.get("below"), "dimension", a.get("dimension"), "wait", a.get("wait"),
                         "image", a.get("image"));
             }
             case "look" -> {
-                a.only("view look", "center", "below");
                 a.need("start", "end", "direction");
                 a.points(3, "start", "end");
                 return call("look", "from", a.get("start"), "to", a.get("end"), "look", a.get("direction"), "dimension", a.get("dimension"),
                         "wait", a.get("wait"), "image", a.get("image"));
             }
             case "blocks" -> {
-                a.only("view blocks", "center", "below", "direction");
                 a.need("start", "end");
                 a.points(3, "start", "end");
                 return call("blocks", "from", a.get("start"), "to", a.get("end"), "properties", a.get("properties"), "find", a.get("find"),
                         "dimension", a.get("dimension"), "wait", a.get("wait"));
             }
             case "history" -> {
-                a.only("view history", "center", "size", "below", "direction", "properties", "wait");
                 a.need("start", "end");
                 a.points(3, "start", "end");
                 if (a.has("since") == a.has("page")) throw new ToolError("view history: since (seconds back), or page (the next of the answer before)");
@@ -473,12 +468,12 @@ public final class Tools {
                 return call("history", "from", a.get("start"), "to", a.get("end"), "since", a.get("since"), "until", a.get("until"),
                         "by", a.get("by"), "page", a.get("page"), "dimension", a.get("dimension"));
             }
-            default -> throw new ToolError("view: kind is map, look, blocks, eye or history, not '" + kind + "'");
+            default -> throw new IllegalStateException(kind);
         }
     }
 
     private static Call area(A a) throws ToolError {
-        String action = a.action(AREA, "ttl_seconds", "wait");
+        String action = a.action(AREA);
         return switch (action) {
             case "prepare" -> {
                 a.need("start", "end");
@@ -495,7 +490,7 @@ public final class Tools {
     }
 
     private static Call bot(A a) throws ToolError {
-        String action = a.action(BOT, "replace", "wait");
+        String action = a.action(BOT);
         if (action.equals("list")) return call("bots");
         a.need("name");
         return switch (action) {
@@ -611,7 +606,7 @@ public final class Tools {
     /** {@code client/<name>}: a program on players' clients, by the same actions as a file; its text an object or that as JSON text. */
     private static Call client(String action, A a, String path) throws ToolError {
         String name = path.length() > CLIENT.length() ? path.substring(CLIENT.length()) : "";
-        if (action.equals("append") || action.equals("search")) throw new ToolError("file: a program is written with write (data alone is merged into its live data), not " + action);
+        if (List.of("append", "edit", "search").contains(action)) throw new ToolError("file: a program is written with write (data alone is merged into its live data), not " + action);
         a.only("file " + CLIENT, "base", "readers", "writers", "subject", "offset", "size");
         JsonObject p = new JsonObject();
         if (name.isEmpty()) {
@@ -687,25 +682,34 @@ public final class Tools {
             return e.getAsBoolean();
         }
 
-        /**
-         * The action asked for (list by default), one of {@code takes}, given only the arguments it takes; those in
-         * {@code anywhere} go with every action.
-         */
-        String action(Map<String, List<String>> takes, String... anywhere) throws ToolError {
-            Set<String> all = new LinkedHashSet<>(List.of(anywhere));
-            all.add("action");
+        /** The action asked for, {@code list} by default ({@link #choice}). */
+        String action(Map<String, List<String>> takes) throws ToolError {
+            return choice("action", "list", takes);
+        }
+
+        /** What {@code key} asks for, one of {@code takes}, given only the arguments that one takes. */
+        String choice(String key, String fallback, Map<String, List<String>> takes) throws ToolError {
+            Set<String> all = new LinkedHashSet<>();
             takes.values().forEach(all::addAll);
+            all.add(key);
             allow(all.toArray(String[]::new));
-            String action = string("action", "list");
-            if (!takes.containsKey(action)) {
+            String chosen = string(key, fallback);
+            if (!takes.containsKey(chosen)) {
                 List<String> names = List.copyOf(takes.keySet());
-                throw new ToolError(tool + ": action is " + String.join(", ", names.subList(0, names.size() - 1)) + " or " + names.getLast() + ", not '" + action + "'");
+                throw new ToolError(tool + ": " + key + " is " + String.join(", ", names.subList(0, names.size() - 1)) + " or " + names.getLast() + ", not '" + chosen + "'");
             }
-            all.removeAll(takes.get(action));
-            all.removeAll(List.of(anywhere));
-            all.remove("action");
-            only(tool + " " + action, all.toArray(String[]::new));
-            return action;
+            all.removeAll(takes.get(chosen));
+            all.remove(key);
+            only(tool + " " + chosen, all.toArray(String[]::new));
+            return chosen;
+        }
+
+        /** Whether an argument is given and is not its schema's default, which some clients fill in by themselves and which asks for nothing. */
+        boolean unusual(String k) {
+            if (!has(k)) return false;
+            JsonObject t = FULL.get(tool);
+            JsonObject p = t == null ? null : t.getAsJsonObject("inputSchema").getAsJsonObject("properties").getAsJsonObject(k);
+            return p == null || !json.get(k).equals(p.get("default"));
         }
 
         /** These arguments, as given, for the method of the same words. */
@@ -725,9 +729,10 @@ public final class Tools {
             if (!extra.isEmpty()) throw new ToolError(tool + ": does not take " + String.join(", ", extra));
         }
 
+        /** Refuses those given here that {@code where} does not take ({@link #unusual}). */
         void only(String where, String... notTaken) throws ToolError {
             List<String> extra = new ArrayList<>();
-            for (String k : notTaken) if (has(k)) extra.add(k);
+            for (String k : notTaken) if (unusual(k)) extra.add(k);
             if (!extra.isEmpty()) throw new ToolError(where + ": does not take " + String.join(", ", extra));
         }
 

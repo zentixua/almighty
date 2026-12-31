@@ -115,11 +115,6 @@ public final class Deliveries {
         List<Delivery> out = new ArrayList<>();
         for (int i = 0; i < list.size(); i++) {
             if (!(list.get(i) instanceof JsonObject o)) throw RpcException.badRequest("deliveries[" + i + "]: an object {to, text, ...}");
-            for (String k : o.keySet()) {
-                if (!Set.of("to", "text", "component", "style", "as", "buttons").contains(k)) {
-                    throw RpcException.badRequest("deliveries[" + i + "]: unknown " + k + " (to, text, component, style, as, buttons)");
-                }
-            }
             Args d = new Args(o, a.caller());
             String to = d.string("to");
             Audience audience = audience(to);
@@ -142,6 +137,7 @@ public final class Deliveries {
                 if (bs.size() > MAX_BUTTONS) throw RpcException.badRequest("deliveries[" + i + "].buttons: at most " + MAX_BUTTONS);
                 for (JsonElement b : bs) buttons.add(button(i, b, a.caller()));
             }
+            d.nothingElse("deliveries[" + i + "]: ", "it takes to, text, component, style, as, buttons");
             out.add(new Delivery(to, audience, text, component, style, as, List.copyOf(buttons)));
         }
         return out;
@@ -163,11 +159,12 @@ public final class Deliveries {
         if (label.isBlank() || label.length() > MAX_LABEL || !plainLine(label)) {
             throw RpcException.badRequest("deliveries[" + i + "].buttons.label: 1 to " + MAX_LABEL + " characters on one line");
         }
-        JsonObject call = b.object("call");
-        if (!(call.get("tool") instanceof JsonPrimitive tool) || !tool.isString()) {
+        Args call = new Args(b.object("call"), caller);
+        if (!call.has("tool") || !(call.raw().get("tool") instanceof JsonPrimitive tool) || !tool.isString()) {
             throw RpcException.badRequest("deliveries[" + i + "].buttons.call: {tool, args}");
         }
-        JsonObject args = call.has("args") ? new Args(call, caller).object("args") : new JsonObject();
+        JsonObject args = call.has("args") ? call.object("args") : new JsonObject();
+        call.nothingElse("deliveries[" + i + "].buttons.call: ", "it takes tool, args");
         // The tool call is routed now, as the MCP endpoint routes it: a wrong call is the sender's 400, not a dead button.
         Tools.Call routed;
         try {
@@ -178,6 +175,7 @@ public final class Deliveries {
         // The clicker's own request: the sender's for never rides along.
         routed.params().remove("for");
         long ttl = Math.round(b.number("ttl_minutes", ChatActions.TTL_MS / 60_000.0, 0.1, 10_080) * 60_000);
+        b.nothingElse("deliveries[" + i + "].buttons: ", "each takes label, call, ttl_minutes");
         JsonObject c = new JsonObject();
         c.addProperty("label", label);
         c.addProperty("tool", tool.getAsString());

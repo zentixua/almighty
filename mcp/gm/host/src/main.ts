@@ -39,7 +39,10 @@ async function main() {
   if (given && values.server !== undefined) throw new Error('--server is for the first run, without a settings file: give it or --config, not both');
   const configFile = given ?? await firstRun({ server: values.server, signIn: claudeSignIn,
     terminal: process.stdin.isTTY && process.stdout.isTTY ? terminal : null });
-  const cfg = loadConfig(configFile);
+  const unused: string[] = [];
+  const cfg = loadConfig(configFile, process.env, unused);
+  // At once: a mistyped name may be why the next step fails.
+  for (const n of unused) console.log(`almighty-gm-host: ${n}`);
   const bridge = new Bridge(cfg.url, readToken(cfg));
   const auth = authMode();
   const { ignored } = mindSettings(cfg.claude_code);
@@ -112,7 +115,7 @@ async function main() {
   const host = new Host(cfg, bridge, cfg.stub_claude > 0 ? stubClaude(cfg.stub_claude).fn : query, store, Date.now, box);
   store.ev('host_start', { pid: process.pid, url: cfg.url, max_live: cfg.max_live, budget: cfg.budget_usd_per_hour, auth,
     stub_claude: cfg.stub_claude, isolation: cfg.isolation, boxes: box.ok, no_box: box.reason ?? null,
-    claude_code: Object.keys(mindSettings(cfg.claude_code).settings), claude_code_notes: notes });
+    claude_code: Object.keys(mindSettings(cfg.claude_code).settings), settings_notes: [...unused, ...notes] });
   for (const n of notes) console.log(`almighty-gm-host: ${n}`);
   const paid = cfg.stub_claude > 0 ? `STUB minds (no model, ${cfg.stub_claude} ms a turn)` : `models paid with ${auth}`;
   console.log(`almighty-gm-host: bridge ${cfg.url}, state ${cfg.state_dir}, max_live ${cfg.max_live}, ${paid}`);

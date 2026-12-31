@@ -298,6 +298,7 @@ public final class Undo {
         boolean checked = given == null && caller != null && caller.agent() != null;
         Journal.Part part = checked ? mayRevert(id, meta, caller, params) : given;
         checked &= part == null;
+        if (caller != null && caller.standing()) standing(id);
         if (checked) mayPutBackDocuments(id, caller, params);
         if (part != null && journal.restored(id, part.player())) {
             throw RpcException.conflict("Change " + id + ": that player's part was already put back");
@@ -396,6 +397,16 @@ public final class Undo {
             if (!lifted.test(kind)) throw ContentLimits.refusal(kind, "Reverting an undo (a redo) replays block data: needs the owner");
         }
         return null;
+    }
+
+    /** A rule's undo puts back neither the owner's tables nor anybody's consent, as it writes neither: also the owner's rule, for nobody is there. */
+    private void standing(long id) throws RpcException {
+        try {
+            if (documents.restricted(id).isEmpty() && documents.treeFiles(id).keySet().stream().noneMatch(ua.zentix.almighty.rules.Declarative::grants)) return;
+        } catch (IOException e) {
+            throw RpcException.notFound("Change " + id + "'s documents cannot be read: " + e.getMessage());
+        }
+        throw new RpcException(403, "policy", "Change " + id + " wrote the owner's tables or somebody's consent: no rule puts those back; undo it yourself");
     }
 
     /**

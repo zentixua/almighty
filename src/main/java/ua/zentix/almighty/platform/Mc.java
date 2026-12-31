@@ -557,6 +557,32 @@ public final class Mc {
         //?}
     }
 
+    /** An entity with its passengers from saved data that names its type, all put at {@code pos}, not yet in the world; null when it cannot be made. */
+    public static net.minecraft.world.entity.Entity loadEntity(net.minecraft.nbt.CompoundTag tag, net.minecraft.server.level.ServerLevel level, net.minecraft.world.phys.Vec3 pos) {
+        //? if >=26.3 {
+        /*return net.minecraft.world.entity.EntityType.loadEntityRecursive(tag, level,
+                new net.minecraft.world.entity.EntitySpawnRequest(net.minecraft.world.entity.EntitySpawnReason.STRUCTURE, false), e -> at(e, pos));
+        *///?} else if >=26.1 {
+        /*return net.minecraft.world.entity.EntityType.loadEntityRecursive(tag, level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE, e -> at(e, pos));
+        *///?} else {
+        return net.minecraft.world.entity.EntityType.loadEntityRecursive(tag, level, e -> at(e, pos));
+        //?}
+    }
+
+    private static net.minecraft.world.entity.Entity at(net.minecraft.world.entity.Entity e, net.minecraft.world.phys.Vec3 pos) {
+        snapTo(e, pos, e.getYRot(), e.getXRot());
+        return e;
+    }
+
+    /** Puts an entity somewhere at once, without moving there. */
+    public static void snapTo(net.minecraft.world.entity.Entity e, net.minecraft.world.phys.Vec3 pos, float yaw, float pitch) {
+        //? if >=26.1 {
+        /*e.snapTo(pos, yaw, pitch);
+        *///?} else {
+        e.moveTo(pos.x, pos.y, pos.z, yaw, pitch);
+        //?}
+    }
+
     /** The UUID of a tamed animal's owner; null when nobody owns it. */
     public static UUID ownerId(net.minecraft.world.entity.OwnableEntity e) {
         //? if >=26.1 {

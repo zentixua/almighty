@@ -599,6 +599,9 @@ public final class GmClientGameTests {
             ServerPlayer ann = w.client("cd-ann", true);
             tool(gm, mind, "file", "{'action':'write','path':'client/secret','text':{'players':['cd-ann'],'code':'1'}}");
             w.state(ann, w.one(ann, "program.put"), "running", null);
+            // Ann's words reach a game master only where she may speak to it.
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
+            Nodes.refresh(h.getLevel().getServer());
             long after = gm.streams().last();
             w.says(ann, "program.event", "{'name':'secret','event':'zebra'}");
             String events = "{'streams':['client/*'],'after':" + after + "}";

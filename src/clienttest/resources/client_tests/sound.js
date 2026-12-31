@@ -55,6 +55,22 @@ const back = await c.decodeAudioData(await new Blob([Uint8Array.from([1])]).arra
 check('samples of no sound say so', back.includes('not a sound'), back);
 const got = await c.decodeAudioData(await wav(8000, 0.1, () => 0.5).arrayBuffer());
 same('a file as samples', [got.length, got.sampleRate, got.numberOfChannels, Math.round(got.getChannelData(0)[5] * 100)], [800, 8000, 1, 31]);
+// A slip in the program is its own error, not the game's.
+const slip = c.createOscillator(); slip.connect(c.destination); slip.start(c.currentTime + 1);
+check('a time that is no number', attempt(() => slip.stop(NaN) ?? 'taken') === null); slip.stop();
+// More files than are kept, and the first of them again.
+const one = wav(8000, 0.05, sine(300)), clips = Array.from({ length: 300 }, () => new Audio(URL.createObjectURL(one)));
+await Promise.all(clips.map((x) => loaded(x)));
+same('the first of many plays again', await clips[0].play().then(() => 'it plays', (e) => e.message), 'it plays');
+// A burst of noise for each shot: what the game holds of them has an end, and the last one is there.
+let shot;
+for (let i = 0; i < 100; i++) { const n = c.createBuffer(1, 2000, 44100); n.getChannelData(0)[0] = 1; shot = c.createBufferSource(); shot.buffer = n; shot.connect(c.destination); shot.start(); }
+same('the last shot ends', await new Promise((ok) => { shot.onended = () => ok('ended'); setTimeout(() => ok('never'), 2000); }), 'ended');
 await wait(400);
 await c.close();
 refused('the reader of MP3 itself, which can write files', () => game('javazoom.jl.converter.Converter'));
+const many = new AudioContext(), before = performance.now();
+for (let i = 0; i < 60; i++) { const n = many.createOscillator(); n.connect(many.destination); n.start(many.currentTime + 1); n.stop(many.currentTime + 1.05); }
+await wait(0);
+check('a melody of sixty notes is told in time', performance.now() - before < 900, performance.now() - before);
+await many.close();

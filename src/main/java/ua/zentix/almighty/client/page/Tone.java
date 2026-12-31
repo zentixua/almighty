@@ -21,12 +21,8 @@ final class Tone implements AudioStream {
     static final int RATE = 44_100;
     private static final AudioFormat MONO = new AudioFormat(RATE, 16, 1, true, false), STEREO = new AudioFormat(RATE, 16, 2, true, false);
 
-    /** Samples a program holds: 16 bits, all channels of a moment together. */
-    record Samples(short[] pcm, int channels, float rate) {
-        double seconds() {
-            return pcm.length / channels / (double) rate;
-        }
-    }
+    /** Samples a program holds: 16 bits, all channels of a moment together; {@code again}: the program has them itself and can bring them again. */
+    record Samples(short[] pcm, int channels, float rate, boolean again) {}
 
     /** A value over time: what {@code setValueAtTime} and its like left behind, in order. */
     private static final class Param {
@@ -72,24 +68,32 @@ final class Tone implements AudioStream {
     }
 
     private static final int STEP = 16;
+    /** Given to the engine at once: it takes four such pieces ahead, and a change is heard after them, a fifth of a second. */
+    private static final int PIECE = RATE / 20 * 2;
 
     private final String wave;
     private final @Nullable Samples samples;
     private final boolean loop;
-    private final Param high, detune;
-    private final List<Param> loud = new ArrayList<>();
-    private final double start, stop, offset;
+    private final JsonObject told;
+    private Param high, detune;
+    private List<Param> loud = new ArrayList<>();
+    private final double start, offset;
+    private double stop;
     private final int channels;
     private long moment;
     private final double begun;
     private double phase;
+    /** The engine let it go. */
+    volatile boolean closed;
 
     /** {@code now}: the moment of the program's clock its first sample is. */
     Tone(JsonObject o, @Nullable Samples samples, double now) {
         this.samples = samples;
+        told = o;
         wave = o.get("wave").getAsString();
         high = new Param(o.getAsJsonObject("high"));
         detune = new Param(o.getAsJsonObject("detune"));
+        if (o.getAsJsonArray("loud").size() > 20) throw new IllegalArgumentException("a sound goes through at most 20 gains");
         for (JsonElement g : o.getAsJsonArray("loud")) loud.add(new Param(g.getAsJsonObject()));
         loop = o.has("loop") && o.get("loop").getAsBoolean();
         start = o.get("start").getAsDouble();
@@ -100,6 +104,31 @@ final class Tone implements AudioStream {
         // One that is told anew in the middle goes on where it is.
         double done = Math.max(0, now - start);
         phase = samples == null ? done * high.at(now) % 1 : (offset + done * high.at(now)) * samples.rate;
+    }
+
+    @Nullable Samples samples() {
+        return samples;
+    }
+
+    double start() {
+        return start;
+    }
+
+    synchronized double stop() {
+        return stop;
+    }
+
+    /** The same voice from this moment on, for the engine to play. */
+    Tone from(double now) {
+        return new Tone(told, samples, now);
+    }
+
+    /** Another height, loudness or end from now on, without a break. */
+    synchronized void tell(Tone now) {
+        high = now.high;
+        detune = now.detune;
+        loud = now.loud;
+        stop = now.stop;
     }
 
     @Override
@@ -114,7 +143,8 @@ final class Tone implements AudioStream {
     }
 
     @Override
-    public ByteBuffer read(int size) {
+    public synchronized ByteBuffer read(int most) {
+        int size = Math.min(most, PIECE * channels);
         ByteBuffer out = ByteBuffer.allocateDirect(size + STEP * 4).order(ByteOrder.nativeOrder());
         while (out.position() < size) {
             double t = begun + moment / (double) RATE;
@@ -165,5 +195,7 @@ final class Tone implements AudioStream {
     }
 
     @Override
-    public void close() {}
+    public void close() {
+        closed = true;
+    }
 }

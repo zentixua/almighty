@@ -19,6 +19,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RolesTest {
     private final AtomicLong now = new AtomicLong(1_000_000);
 
+    /** The effect kinds given to {@code role} now, by grants to it or a role below. */
+    static java.util.Set<String> effectKinds(Roles roles, Role role) {
+        return roles.kindGrants().stream().filter(g -> g.node().startsWith(Roles.EFFECT) && role.atLeast(g.role()))
+                .map(g -> g.node().substring(Roles.EFFECT.length())).collect(java.util.stream.Collectors.toSet());
+    }
+
     @Test
     void kindGrantExpires(@TempDir Path dir) throws Exception {
         Roles roles = new Roles(dir.resolve("roles.json"), now::get);
@@ -104,9 +110,9 @@ class RolesTest {
     void effectKindGrants(@TempDir Path dir) throws Exception {
         Roles roles = new Roles(dir.resolve("roles.json"), now::get);
         assertNull(roles.grantEffect("others.take", Role.MEMBER, 0, "Artem"));
-        assertTrue(roles.effectKinds(Role.MEMBER).contains("others.take") && roles.effectKinds(Role.ADMIN).contains("others.take"));
-        assertFalse(roles.effectKinds(Role.GUEST).contains("others.take"));
-        assertEquals(java.util.Set.of("others.take"), roles.effectKinds(Role.BUILDER));
+        assertTrue(effectKinds(roles, Role.MEMBER).contains("others.take") && effectKinds(roles, Role.ADMIN).contains("others.take"));
+        assertFalse(effectKinds(roles, Role.GUEST).contains("others.take"));
+        assertEquals(java.util.Set.of("others.take"), effectKinds(roles, Role.BUILDER));
         for (String k : Roles.NEVER_GRANTED) assertNotNull(roles.grantEffect(k, Role.MEMBER, 0, "Artem"), k);
         // Where a profile can list the kind, the refusal names where the owner lifts it (their profile copy).
         for (String k : Roles.NEVER_GRANTED) {
@@ -115,13 +121,13 @@ class RolesTest {
         assertNotNull(roles.grantEffect("others.take", Role.GUEST, 0, "Artem"));
         assertNotNull(roles.grantEffect("no.such", Role.MEMBER, 0, "Artem"));
         assertNotNull(roles.grantEffects(java.util.List.of("others.prank", "others.harm"), Role.MEMBER, 0, "Artem"));
-        assertFalse(roles.effectKinds(Role.MEMBER).contains("others.prank"), "all or nothing");
+        assertFalse(effectKinds(roles, Role.MEMBER).contains("others.prank"), "all or nothing");
         Files.writeString(dir.resolve("kind-grants.json"),
                 "{\"effect:others.harm\":{\"role\":\"member\"},\"effect:code\":{\"role\":\"builder\"},\"effect:others.prank\":{\"role\":\"guest\"},\"effect:others.take\":{\"role\":\"member\"}}");
         Roles edited = new Roles(dir.resolve("roles.json"), now::get);
-        assertEquals(java.util.Set.of("others.take"), edited.effectKinds(Role.BUILDER), "only what a click could give");
+        assertEquals(java.util.Set.of("others.take"), effectKinds(edited, Role.BUILDER), "only what a click could give");
         assertTrue(edited.clearKey(Roles.EFFECT + "others.take"));
-        assertTrue(edited.effectKinds(Role.ADMIN).isEmpty());
+        assertTrue(effectKinds(edited, Role.ADMIN).isEmpty());
     }
 
     /** A hand-edited file: a row that gives nothing is passed over whatever its key, and a damaged one takes nothing from those before it. */

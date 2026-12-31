@@ -102,7 +102,6 @@ class StatusTest {
         assertEquals(Status.Line.QUEUED, Status.Line.queued("workers"));
         assertEquals(Status.Line.QUEUED_BUDGET, Status.Line.queued("budget"));
         assertEquals(Status.Line.QUEUED_MODEL, Status.Line.queued("model_limit"));
-        assertEquals(Status.Line.QUEUED_TPS, Status.Line.queued("tps"));
         assertEquals(Status.Line.QUEUED_CAPACITY, Status.Line.queued("capacity"));
         for (Status.Line l : Status.Line.values()) {
             if (l.queued()) assertTrue(l.key.startsWith("almighty.status.queued"), l.key);

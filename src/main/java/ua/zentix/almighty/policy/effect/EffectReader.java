@@ -34,7 +34,6 @@ import net.minecraft.world.level.block.state.pattern.BlockInWorld;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.mixin.EntitySelectorAccess;
-import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandContent;
 import ua.zentix.almighty.policy.CommandWalk;
@@ -177,7 +176,7 @@ public final class EffectReader implements CommandWalk.Visitor {
         String[] refusal = {null};
         var held = ContentLimits.collect(() -> {
             try {
-                walked[0] = CommandWalk.walk(CommandTree.of(server), parsed, limits, this);
+                walked[0] = CommandWalk.walk(parsed, limits, this);
                 return walked[0] == null ? ContentLimits.Amounts.NONE : limits.takes(walked[0]);
             } catch (RpcException hard) {
                 // A bound no right lifts: text nobody may send, an execute that forks past vanilla's limit.

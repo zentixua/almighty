@@ -1097,7 +1097,7 @@ public final class GmJournalGameTests {
         // A mod's command whose own last word is "run": not execute's.
         var mods = new com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack>();
         mods.register(net.minecraft.commands.Commands.literal("arena").then(net.minecraft.commands.Commands.literal("run").executes(c -> 1)));
-        var arena = ua.zentix.almighty.policy.CommandZones.shape(mods, mods.parse("arena run", server.createCommandSourceStack()), gm.effects().table());
+        var arena = ua.zentix.almighty.policy.CommandZones.shape(mods.parse("arena run", server.createCommandSourceStack()), gm.effects().table());
         check(arena.path().equals(List.of("arena", "run")), "the command itself: " + arena.path());
         try {
             JsonObject all = params("{\"commands\":[\"/\",\"return run team add pw_a\",\"execute positioned 0 64 0 run return run team add pw_b\",\"team add pw_c\","

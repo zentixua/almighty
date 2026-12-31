@@ -7,6 +7,7 @@ import org.glavo.webp.WebPImageReader;
 import ua.zentix.almighty.web.element.Canvas;
 import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.init.Element;
+import ua.zentix.almighty.web.layout.Owner;
 import ua.zentix.almighty.web.resource.async.image.DecodedImage;
 
 import javax.imageio.ImageIO;
@@ -58,13 +59,13 @@ public final class Pictures {
     public static synchronized boolean hold(Document page, long pixels) {
         if (held + pixels > ALL || !room(page, pixels)) return false;
         held += pixels;
-        OWN.merge(page, pixels, Long::sum);
+        OWN.merge(Owner.of(page), pixels, Long::sum);
         return true;
     }
 
     /** Whether this page's own share has room for it. Those no page is known for (a pointer's) have one share together. */
     public static synchronized boolean room(Document page, long pixels) {
-        return OWN.getOrDefault(page, 0L) + pixels <= ALL / 2;
+        return OWN.getOrDefault(Owner.of(page), 0L) + pixels <= ALL / 2;
     }
 
     /** Whether to log that there was no room: once a minute, for it is tried again every few seconds. */
@@ -77,7 +78,7 @@ public final class Pictures {
 
     public static synchronized void release(Document page, long pixels) {
         held -= pixels;
-        OWN.computeIfPresent(page, (p, own) -> own > pixels ? own - pixels : null);
+        OWN.computeIfPresent(Owner.of(page), (p, own) -> own > pixels ? own - pixels : null);
     }
 
     /** Whether so many pictures, or so much of them, is held that what is not used now should go. */
@@ -98,13 +99,13 @@ public final class Pictures {
      * than their own pixels are so no more. Render thread.
      */
     public static void canvas(Document page, Canvas canvas, long pixels) {
-        Map<Canvas, Long> of = DRAWN.computeIfAbsent(page, p -> new WeakHashMap<>());
+        Map<Canvas, Long> of = DRAWN.computeIfAbsent(Owner.of(page), p -> new WeakHashMap<>());
         if (pixels > 0) of.put(canvas, pixels);
         else of.remove(canvas);
         if (pixels > 0 && sum(of) > CANVASES) for (Canvas c : new ArrayList<>(of.keySet())) if (c != canvas && c.getSurfaceScale() > 1) c.plain();
         while (pixels > 0 && sum(of) > CANVASES) {
             Canvas oldest = null;
-            for (Canvas c : of.keySet()) if (c != canvas && beside(c, page) && (oldest == null || c.used < oldest.used)) oldest = c;
+            for (Canvas c : of.keySet()) if (c != canvas && beside(c, c.document) && (oldest == null || c.used < oldest.used)) oldest = c;
             if (oldest == null) {
                 of.remove(canvas);
                 throw new IllegalStateException("the canvases of a page hold at most " + CANVASES + " pixels together, as one of 3840 x 2160");
@@ -122,7 +123,7 @@ public final class Pictures {
 
     /** Pixels this canvas may take without any other giving way. */
     public static long roomFor(Document page, Canvas canvas) {
-        Map<Canvas, Long> of = DRAWN.get(page);
+        Map<Canvas, Long> of = DRAWN.get(Owner.of(page));
         return of == null ? CANVASES : CANVASES - sum(of) + of.getOrDefault(canvas, 0L);
     }
 

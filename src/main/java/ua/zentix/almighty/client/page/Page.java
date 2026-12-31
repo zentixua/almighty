@@ -1,16 +1,18 @@
 package ua.zentix.almighty.client.page;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import org.jetbrains.annotations.Nullable;
 import ua.zentix.almighty.client.program.Box;
 import ua.zentix.almighty.client.program.BoxFunction;
 import ua.zentix.almighty.client.program.BoxPart;
-import ua.zentix.almighty.client.program.Programs;
 import ua.zentix.almighty.web.canvas.CanvasPixels;
 import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.layout.LayoutClock;
+import ua.zentix.almighty.web.layout.Owner;
 import ua.zentix.almighty.web.loader.Loader;
-import ua.zentix.almighty.web.world.WorldWindow;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -19,6 +21,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,23 +32,19 @@ import java.util.regex.Pattern;
 /**
  * The part {@code page}: a program writes HTML and CSS with Preact, and it is a window, lies over the game's picture or
  * stands in the world. Its DOM lives in the box ({@code web/js/page.js}); here is the document the engine draws
- * ({@code web/}, ApricityUI cut to a page) and the place it is shown in ({@link Pages}).
+ * ({@code web/}, ApricityUI cut to a page) and the place it is shown in ({@link Sheet}, {@link Pages}).
  */
 public final class Page implements BoxPart {
     /** How a program that has a page is told from one that has none, which then does not pay for the library. */
     private static final Pattern USED = Pattern.compile("\\b(page|html|render|document|Slot|useState|Image|OffscreenCanvas|createImageBitmap|Path2D|Blob|Audio|AudioContext)\\b"), CHART = Pattern.compile("\\bpage\\s*\\.\\s*chart\\b");
     public static final String LIBRARY = "/almighty/page/page.js", CHARTS = "/almighty/page/chart.js";
 
-    enum Place { HIDDEN, WINDOW, HUD, WORLD }
-
     final Box box;
-    Place place = Place.HIDDEN;
-    @Nullable WorldWindow world;
-    private @Nullable PageTree tree;
-    private @Nullable Seen seen;
+    /** Pages of one program: what they hold and cost is counted together, a window's own state is not. */
+    static final int MAX_SHEETS = 8;
+    private final List<Sheet> sheets = new ArrayList<>();
+    final PageTree.Load load = new PageTree.Load();
     private @Nullable BoxFunction happened;
-    /** Why the page must end, found where the program cannot be ended at once: in the middle of its drawing. */
-    private @Nullable String fault;
     /** Bytes the program hands over at once, or keeps behind {@code blob:} addresses: as much as its whole memory. */
     private static final int MAX_GIVEN = 16 << 20;
     private static final int MAX_FILING = 4;
@@ -117,38 +116,43 @@ public final class Page implements BoxPart {
             return called(op, args);
         } catch (OutOfMemoryError e) {
             // The game lives on: the page goes, with all it holds.
-            if (tree != null) LayoutClock.end(tree.document);
-            fault("error: no memory for the page");
+            for (Sheet x : sheets) if (x.document() != null) {
+                LayoutClock.end(x.document());
+                x.fault("error: no memory for the page");
+            }
             throw new IllegalStateException("no memory for the page", e);
         }
     }
 
     private Object called(String op, List<Object> args) throws IOException {
         switch (op) {
-            case "dom" -> tree().apply((String) args.get(0), args.size() < 2 || Boolean.TRUE.equals(args.get(1)));
-            case "show" -> show((String) args.get(0), args.get(1) instanceof Map<?, ?> m ? m : Map.of(), (BoxFunction) args.get(2));
-            case "hide" -> hide();
+            case "dom" -> apply((String) args.get(0), args.size() < 2 || Boolean.TRUE.equals(args.get(1)));
+            case "show" -> {
+                happened = (BoxFunction) args.get(2);
+                sheet(args.get(3)).show(Sheet.Place.valueOf(((String) args.get(0)).toUpperCase(java.util.Locale.ROOT)), args.get(1) instanceof Map<?, ?> m ? m : Map.of());
+            }
+            case "hide" -> sheet(args.get(0)).hide();
             case "ask" -> {
-                return tree().ask((String) args.get(0), (String) args.get(1), args.get(2) instanceof List<?> l ? List.copyOf(l) : List.of());
+                return of(args.get(0)).ask((String) args.get(0), (String) args.get(1), args.get(2) instanceof List<?> l ? List.copyOf(l) : List.of());
             }
             case "measure" -> {
-                return tree().measure((String) args.get(0), (String) args.get(1));
+                return sheet(0).tree().measure((String) args.get(0), (String) args.get(1));
             }
             case "canvas" -> {
-                return tree().askCanvas((String) args.get(0), (String) args.get(1), (String) args.get(2));
+                return of(args.get(0)).askCanvas((String) args.get(0), (String) args.get(1), (String) args.get(2));
             }
             case "pixels" -> {
-                return lend(tree().pixels((String) args.get(0), whole(args.get(1)), whole(args.get(2)), whole(args.get(3)), whole(args.get(4))));
+                return lend(of(args.get(0)).pixels((String) args.get(0), whole(args.get(1)), whole(args.get(2)), whole(args.get(3)), whole(args.get(4))));
             }
             // toDataURL is answered at once, toBlob beside the game.
             case "dataURL" -> {
-                return tree().dataURL((String) args.get(0), "image/jpeg".equals(args.get(1)), quality(args.get(2)));
+                return of(args.get(0)).dataURL((String) args.get(0), "image/jpeg".equals(args.get(1)), quality(args.get(2)));
             }
             case "blob" -> {
                 boolean jpeg = "image/jpeg".equals(args.get(1));
                 double quality = quality(args.get(2));
                 if (filing.get() >= MAX_FILING) throw new IllegalStateException("over " + MAX_FILING + " pictures are being made into files: await some first");
-                BufferedImage picture = tree().picture((String) args.get(0), jpeg);
+                BufferedImage picture = of(args.get(0)).picture((String) args.get(0), jpeg);
                 filing.incrementAndGet();
                 return CompletableFuture.supplyAsync(() -> {
                     try {
@@ -168,7 +172,10 @@ public final class Page implements BoxPart {
                 given.writeBytes(((String) args.get(0)).getBytes(StandardCharsets.ISO_8859_1));
                 if (given.size() > MAX_GIVEN) throw new IllegalArgumentException("over " + MAX_GIVEN + " bytes at once");
             }
-            case "given" -> tree().given(given());
+            case "given" -> {
+                byte[] all = given();
+                for (Sheet x : sheets) if (x.known() != null) x.known().given(all);
+            }
             case "url" -> {
                 byte[] file = given();
                 if (urls.values().stream().mapToLong(Integer::longValue).sum() + file.length > MAX_GIVEN || urls.size() >= 1000) {
@@ -211,65 +218,47 @@ public final class Page implements BoxPart {
         return v instanceof Double d ? d : -1;
     }
 
-    private PageTree tree() {
-        if (tree == null) {
-            made(new PageTree(Pages.document(null), this::tell));
-        }
-        return tree;
+    private Sheet sheet(Object number) {
+        int n = whole(number);
+        if (n < 0 || n >= MAX_SHEETS) throw new IllegalArgumentException("a program has at most " + MAX_SHEETS + " pages");
+        while (sheets.size() <= n) sheets.add(new Sheet(this, sheets.size()));
+        return sheets.get(n);
     }
 
-    private void made(PageTree made) {
-        tree = made;
-        seen = new Seen(this);
-        Pages.live(this);
+    /** The document whose account all pages of the program are on. */
+    Document first(Document made) {
+        for (Sheet x : sheets) if (x.document() != null && x.document() != made) return Owner.of(x.document());
+        return made;
     }
 
-    @Nullable Document document() {
-        return tree == null ? null : tree.document;
+    /** The page this element is in. */
+    private PageTree of(Object id) {
+        for (Sheet x : sheets) if (x.known() != null && x.known().has((String) id)) return x.known();
+        // The root of a page nobody has asked for yet.
+        for (int n = 0; n < MAX_SHEETS; n++) if (PageTree.root("body", n).equals(id) || PageTree.root("head", n).equals(id)) return sheet(n).tree();
+        // It says that there is none.
+        return sheet(0).tree();
     }
 
-    private void show(String where, Map<?, ?> options, BoxFunction happened) {
-        this.happened = happened;
-        Place to = Place.valueOf(where.toUpperCase(java.util.Locale.ROOT));
-        if (to == Place.WORLD) {
-            float width = number(options, "width", 320), height = number(options, "height", 200);
-            if (!(options.get("at") instanceof List<?> at) || at.size() != 3) throw new IllegalArgumentException("page.world wants at: [x, y, z]");
-            if (tree != null && world == null) throw new IllegalStateException("page.world comes before the page has anything in it: a page that was a window or in the HUD cannot move into the world");
-            if (tree == null) {
-                world = Pages.worldWindow(width, height);
-                made(new PageTree(world.document, this::tell));
+    private void apply(String records, boolean whole) {
+        for (JsonElement e : JsonParser.parseString(records).getAsJsonArray()) {
+            JsonArray r = e.getAsJsonArray();
+            if (r.get(0).getAsInt() == PageTree.LISTEN) {
+                sheet(0).tree();
+                for (Sheet x : sheets) if (x.known() != null) x.known().apply(r);
+                continue;
             }
-            world.setPosition(new net.minecraft.world.phys.Vec3(number(at.get(0)), number(at.get(1)), number(at.get(2))));
-            // As the game turns a player: 0 looks south, 90 west. The engine counts from north.
-            world.setRotation(number(options, "yaw", 0) + 180, number(options, "pitch", 0));
-            world.setScale(number(options, "scale", 0.01f));
-            world.setMaxDisplayDistance((int) Math.clamp(number(options, "distance", 48), 1, 128));
-        } else if (world != null) {
-            throw new IllegalStateException("a page in the world stays there: hide() takes it away, world(...) moves it");
-        } else {
-            tree();
+            PageTree to = of(r.get(1).getAsString());
+            // One that moves from one page to another is a new one there.
+            if (r.get(0).getAsInt() == PageTree.INSERT) for (Sheet x : sheets) if (x.known() != null && x.known() != to) x.known().left(r.get(2).getAsJsonObject().get("id").getAsString());
+            to.apply(r);
         }
-        if (to == Place.WINDOW && Programs.isShut(box)) return;
-        Pages.show(this, to);
+        if (whole) for (Sheet x : sheets) if (x.known() != null) x.known().settle();
     }
 
-    /** Its window showed nothing: the player has the game back. The program hears {@code close}. */
-    void shut() {
-        Programs.shut(box);
-        hide();
-    }
-
-    private static float number(Map<?, ?> options, String name, float otherwise) {
-        return options.get(name) == null ? otherwise : (float) number(options.get(name));
-    }
-
-    private static double number(Object v) {
+    static double number(Object v) {
         if (v instanceof Number n && Double.isFinite(n.doubleValue())) return n.doubleValue();
         throw new IllegalArgumentException("not a number: " + v);
-    }
-
-    private void hide() {
-        Pages.show(this, Place.HIDDEN);
     }
 
     /** Something happened in the page: the program hears of it when it is next free. */
@@ -277,49 +266,29 @@ public final class Page implements BoxPart {
         if (happened != null) happened.send(event);
     }
 
-    boolean hearsPointer() {
-        return tree != null && tree.hearsPointer();
-    }
-
-    void fault(String why) {
-        if (fault == null) fault = why;
-    }
-
-    /** Ends the program if its page did what it may not. Between frames. */
-    void settle() {
-        if (fault != null && box.ended() == null) box.stop(fault);
-        if (box.ended() == null && seen != null) seen.tick(tree.document, box.waits());
-    }
-
-    /** It is on the player's screen, or in the world before them, in this frame. */
-    void drawn() {
-        if (seen != null) seen.drawn();
-    }
-
     @Override
     public boolean settled() {
-        return seen == null || seen.settled();
+        for (Sheet x : sheets) if (x.seen() != null && !x.seen().settled()) return false;
+        return true;
     }
 
     @Override
     public @Nullable JsonObject news() {
-        return seen == null ? null : seen.news();
+        for (Sheet x : sheets) {
+            if (x.seen() == null || !(x.seen().news() instanceof JsonObject n)) continue;
+            if (x.number > 0) n.addProperty("page", x.number);
+            return n;
+        }
+        return null;
     }
 
     @Override
     public void close() {
-        hide();
-        if (tree != null) {
-            tree.gone();
-            tree.document.remove();
-            Pages.gone(this);
-        }
+        sheets.forEach(Sheet::close);
+        sheets.clear();
         if (sounds != null) sounds.close();
         sounds = null;
         urls.keySet().forEach(Loader::revoke);
         urls.clear();
-        tree = null;
-        seen = null;
-        world = null;
     }
 }

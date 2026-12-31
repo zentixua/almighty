@@ -107,17 +107,49 @@ final class PageTree {
     private Canvas ruler;
     /** The bytes the program handed over last, for the step that takes them. */
     private byte[] given = {};
-    private long chars;
+
+    static final int INSERT = 0, LISTEN = 5;
+
+    /** What all pages of a program hold together. */
+    static final class Load {
+        int nodes;
+        long chars;
+    }
+
+    private final Load load;
 
     PageTree(Document document, Consumer<Map<String, Object>> happened) {
+        this(document, 0, new Load(), happened);
+    }
+
+    PageTree(Document document, int number, Load load, Consumer<Map<String, Object>> happened) {
         this.document = document;
+        this.load = load;
         this.happened = happened;
-        put("body", document.body);
-        put("head", document.getHead());
+        put(root("body", number), document.body);
+        put(root("head", number), document.getHead());
+    }
+
+    /** The name of the body or head of this page of the program's. */
+    static String root(String name, int number) {
+        return number == 0 ? name : name + number;
+    }
+
+    boolean has(String id) {
+        return nodes.containsKey(id);
+    }
+
+    /** It is in another page of the program now. */
+    void left(String id) {
+        if (nodes.get(id) instanceof Node n) {
+            if (n.parentNode != null) n.parentNode.removeChild(n);
+            out.remove(n);
+            forget(n);
+        }
     }
 
     private void put(String id, Node n) {
-        nodes.put(id, n);
+        if (nodes.put(id, n) == null) load.nodes++;
         ids.put(n, id);
     }
 
@@ -129,21 +161,27 @@ final class PageTree {
 
     /** Applies records of the box, in order. {@code whole}: they end a turn, and what is out of the page now stays out. */
     void apply(String records, boolean whole) {
-        for (JsonElement e : JsonParser.parseString(records).getAsJsonArray()) {
-            // The page's work on the game's thread is one account, its layout's: past it nothing more is done.
-            if (!LayoutClock.enter(document)) return;
-            try {
-                apply(e.getAsJsonArray());
-            } finally {
-                LayoutClock.leave();
-            }
+        for (JsonElement e : JsonParser.parseString(records).getAsJsonArray()) apply(e.getAsJsonArray());
+        if (whole) settle();
+    }
+
+    void apply(JsonArray record) {
+        // The page's work on the game's thread is one account, its layout's: past it nothing more is done.
+        if (!LayoutClock.enter(document)) return;
+        try {
+            change(record);
+        } finally {
+            LayoutClock.leave();
         }
-        if (!whole) return;
+    }
+
+    /** A turn ends: what is out of the page now stays out. */
+    void settle() {
         for (Node n : List.copyOf(out)) if (n.parentNode == null) forget(n);
         out.clear();
     }
 
-    private void apply(JsonArray r) {
+    private void change(JsonArray r) {
         int op = r.get(0).getAsInt();
         String about = r.get(1).getAsString();
         switch (op) {
@@ -243,7 +281,7 @@ final class PageTree {
 
     private Node build(JsonObject o, int deep) {
         if (deep > MAX_DEEP) throw new IllegalStateException("elements nest at most " + MAX_DEEP + " deep");
-        if (nodes.size() >= MAX_NODES) throw new IllegalStateException("a page holds at most " + MAX_NODES + " elements and texts");
+        if (load.nodes >= MAX_NODES) throw new IllegalStateException("a program's pages hold at most " + MAX_NODES + " elements and texts");
         int type = o.get("type").getAsInt();
         Node n;
         if (type == 1) {
@@ -264,12 +302,12 @@ final class PageTree {
 
     private void forget(Node n) {
         String id = ids.remove(n);
-        if (id != null) nodes.remove(id);
+        if (id != null && nodes.remove(id) != null) load.nodes--;
         for (Node c : n.getChildNodes()) forget(c);
-        if (n instanceof Element e) e.getAttributes().forEach((name, v) -> chars -= v == null || v.isEmpty() ? 0 : name.length() + v.length());
-        else chars -= length(n.getTextContent());
-        if (values.remove(n) instanceof Integer set) chars -= set;
-        chars = Math.max(0, chars);
+        if (n instanceof Element e) e.getAttributes().forEach((name, v) -> load.chars -= v == null || v.isEmpty() ? 0 : name.length() + v.length());
+        else load.chars -= length(n.getTextContent());
+        if (values.remove(n) instanceof Integer set) load.chars -= set;
+        load.chars = Math.max(0, load.chars);
         if (n instanceof Canvas c) c.gone();
     }
 
@@ -285,8 +323,8 @@ final class PageTree {
     }
 
     private void count(long more) {
-        if (chars + more > MAX_CHARS) throw new IllegalStateException("the attributes and texts of a page hold at most " + MAX_CHARS + " letters together");
-        chars += more;
+        if (load.chars + more > MAX_CHARS) throw new IllegalStateException("the attributes and texts of a page hold at most " + MAX_CHARS + " letters together");
+        load.chars += more;
     }
 
     private void attribute(Element e, String name, JsonElement v) {
@@ -339,7 +377,7 @@ final class PageTree {
         }
         o.put("type", type);
         LinkedList<String> path = new LinkedList<>();
-        for (Node n = at; n != null && n != document.body; n = n.parentNode) if (ids.get(n) instanceof String id) path.addFirst(id);
+        for (Node n = at; n != null; n = n.parentNode) if (ids.get(n) instanceof String id) path.addFirst(id);
         o.put("path", path);
         return o;
     }

@@ -36,7 +36,7 @@ public final class LayoutClock {
         long now = System.nanoTime();
         if (depth == 0) {
             // {time held, when it was reckoned, whether it is over}
-            spent = SPENT.computeIfAbsent(page, p -> new long[]{0, now, 0});
+            spent = SPENT.computeIfAbsent(Owner.of(page), p -> new long[]{0, now, 0});
             spent[0] = Math.max(0, spent[0] - (now - spent[1]) / SHARE);
             spent[1] = from = now;
         }
@@ -65,7 +65,7 @@ public final class LayoutClock {
     public static void drawn(Document page, long ns) {
         if (page == null || ns <= FRAME_NS) return;
         long now = System.nanoTime();
-        long[] s = SPENT.computeIfAbsent(page, p -> new long[]{0, now, 0});
+        long[] s = SPENT.computeIfAbsent(Owner.of(page), p -> new long[]{0, now, 0});
         s[0] = Math.max(0, s[0] - (now - s[1]) / SHARE) + ns - FRAME_NS;
         s[1] = now;
         counted += ns - FRAME_NS;
@@ -77,11 +77,11 @@ public final class LayoutClock {
 
     /** Nothing more is done for this page. */
     public static void end(Document page) {
-        if (page != null) SPENT.computeIfAbsent(page, p -> new long[]{0, System.nanoTime(), 0})[2] = 1;
+        if (page != null) SPENT.computeIfAbsent(Owner.of(page), p -> new long[]{0, System.nanoTime(), 0})[2] = 1;
     }
 
     public static boolean over(Document page) {
-        long[] s = page == null ? null : SPENT.get(page);
+        long[] s = page == null ? null : SPENT.get(Owner.of(page));
         return s != null && s[2] != 0;
     }
 }

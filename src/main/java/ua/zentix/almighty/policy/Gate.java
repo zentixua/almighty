@@ -148,6 +148,13 @@ public final class Gate implements Dispatch.Check {
         return table().allows(subject(agent, player), kind, null, now());
     }
 
+    /** As {@link #subject(String, UUID)} for what a {@code mind}'s program does (null: no mind's); null once that mind closed. */
+    public RightsTable.Subject subject(String agent, UUID requester, String mind) {
+        if (mind == null) return subject(agent, requester);
+        Rights r = authority.creator(agent, requester, mind);
+        return r == null ? null : subject(r);
+    }
+
     /**
      * Whether the agent's ceiling allows {@code node}, read from the compiled table (#590): the node's default, the
      * owner's grants to roles and the agent's own {@code grant}/{@code deny} rows, as a call is decided; never only the
@@ -755,12 +762,8 @@ public final class Gate implements Dispatch.Check {
      * its own rows bind it here as they do its calls. What its opener dropped is asked by {@link #dropped}, for the acts it is about.
      */
     public String actorRefusal(String agent, UUID requester, String mind, String kind, Node node, String dim, int[] pos) {
-        var s = subject(agent, requester);
-        if (mind != null) {
-            Rights r = authority.creator(agent, requester, mind);
-            if (r == null) return "not allowed: mind " + mind + " is closed";
-            s = subject(r);
-        }
+        var s = subject(agent, requester, mind);
+        if (s == null) return "not allowed: mind " + mind + " is closed";
         Role role = s.role();
         if (role == Role.OWNER) return null;
         var place = new RightsTable.Place(dim, pos, pos);
@@ -778,8 +781,8 @@ public final class Gate implements Dispatch.Check {
 
     /** Why {@code mind} may not do in the world what {@code node} is about: its opener dropped it. Null: not dropped, or no mind's. */
     public String dropped(String agent, UUID requester, String mind, Node node) {
-        Rights r = mind == null ? null : authority.creator(agent, requester, mind);
-        return r == null || !subject(r).drop().contains(node.kind()) ? null
+        var s = subject(agent, requester, mind);
+        return s == null || !s.drop().contains(node.kind()) ? null
                 : "not allowed: " + node.key() + " (" + node.description() + "): the opener of mind " + mind + " dropped it; nobody can give it back to this mind";
     }
 

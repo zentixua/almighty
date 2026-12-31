@@ -704,7 +704,8 @@ public final class EffectDecisions {
     public String botItem(String agent, UUID requester, String mind, ServerPlayer bot, ItemStack stack) {
         // The console's and in-process callers' bots act with the owner's rights (BotActs.refusal).
         if (agent == null || Agents.RESERVED.equals(agent)) return null;
-        var subject = gm.gate().subject(agent, requester);
+        var subject = gm.gate().subject(agent, requester, mind);
+        if (subject == null) return "not allowed: mind " + mind + " is closed";
         if (subject.role() == Role.OWNER) return null;
         var give = gm.effects().table().lookup(List.of("give"));
         String kind = give == null ? "self.items" : give.entry().kind(EffectTable.Target.NONE);

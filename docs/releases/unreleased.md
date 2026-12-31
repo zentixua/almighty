@@ -5,8 +5,10 @@ English · [Русский](../ru/releases/unreleased.md)
 What `main` has that the latest release does not. Every pull request that changes what an owner, a player or an
 agent sees adds its line here and to the Russian twin; at release this file becomes `<version>.md`.
 
-- A long conversation with the game master is shortened in the next quiet moment after a message interrupted that, so it
-  stays quick and cheap.
+- You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy
+  of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
+- A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
+  quick and cheap.
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
   owner as `function` itself is: a function's lines cannot be checked before they run. A mod's command that runs another
   after an argument (`sudo <player> …`) is checked by the one it runs, in zones and by the hard bans.

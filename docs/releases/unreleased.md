@@ -32,6 +32,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
   still at work: the chest stays as it is and counts as changed since.
+- An undo gives back what `clear` took from a player's cursor and crafting grid and what a command did to their ender
+  chest, and takes back a gift that fell on the ground because the player had no room. Before, those items were lost or
+  stayed, and nothing said so.
+- An undo no longer removes a team or boss bar the game master made when someone has since changed any of its settings
+  (name tags, collision, a colour, a style): it stays and is named among what was kept.
 - **One field of a file changes without sending the file again.** `file {action: "edit"}` sets fields of a JSON file
   (`set`) or replaces one passage of a text (`old` and `text`). Two game masters who change two fields of the same file
   no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same

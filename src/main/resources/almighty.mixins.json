@@ -12,6 +12,7 @@
     "EntitySelectorAccess",
     "FriendlyByteBufMixin",
     "IdDispatchCodecMixin",
+    "ItemEntityAccess",
     "ResourcePackMixin",
     "ScoreHolderSelectorAccess",
     "MinecraftServerMixin",
@@ -20,6 +21,7 @@
     "PlayerMixin",
     "ProfileEntryAccess",
     "ProfilesAccess",
+    "SleepStatusMixin",
     "StoredUserEntryAccess",
     "StructureCheckMixin",
     "StructureManagerMixin",
@@ -31,7 +33,8 @@
     "client.IndexedAssetSourceMixin",
     "client.OptionsMixin",
     "client.PageMouseMixin",
-    "client.ScreenMixin"
+    "client.ScreenMixin",
+    "client.SoundBufferMixin"
   ],
   "injectors": {
     "defaultRequire": 1

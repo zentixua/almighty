@@ -10,7 +10,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.StairsShape;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.mixin.StructureTemplateAccess;
@@ -46,7 +51,8 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
     private final Map<String, Cell> named = new HashMap<>();
     private final Map<ResourceLocation, TemplateSave> saves = new LinkedHashMap<>();
     private final Effect.Unusual unusual = new Effect.Unusual(new TreeSet<>(), new TreeSet<>());
-    private int entities;
+    private final List<TemplateEntity> entities = new ArrayList<>();
+    private int entitiesLeft;
 
     /**
      * {@code limited}: below the owner, so content is checked ({@link ContentLimits}); {@code lifted}: the content kinds
@@ -74,9 +80,14 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         return unusual;
     }
 
-    /** Entities in the templates it lays down, which a build does not write. */
-    public int entities() {
+    /** Entities in the templates it lays down, where it was asked for them. */
+    public List<TemplateEntity> entities() {
         return entities;
+    }
+
+    /** Entities in the templates it lays down without them. */
+    public int entitiesLeft() {
+        return entitiesLeft;
     }
 
     private Cell cell(BlockInput block, BlockState state, CompoundTag nbt, boolean dataLeft, String text, BlockState shown) throws RpcException {
@@ -117,6 +128,36 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         }
     }
 
+    private static boolean inside(Vec3 p, int[] size) {
+        return p.x >= 0 && p.x <= size[0] && p.y >= 0 && p.y <= size[1] && p.z >= 0 && p.z <= size[2];
+    }
+
+    /**
+     * A state mirrored. A mirror makes left of right, which vanilla's {@code mirror} leaves out for corner stairs that face across it
+     * (and some inner ones), and for double chests where NeoForge does not mend it (MC-134110). {@code /place template} hides
+     * the stairs' fault by letting every block take its shape from its neighbours; a build writes the shapes as they are.
+     */
+    private static BlockState mirrored(BlockState state, Mirror flip) {
+        BlockState out = state.mirror(flip);
+        if (flip == Mirror.NONE) return out;
+        if (state.hasProperty(BlockStateProperties.STAIRS_SHAPE)) {
+            out = out.setValue(BlockStateProperties.STAIRS_SHAPE, switch (state.getValue(BlockStateProperties.STAIRS_SHAPE)) {
+                case STRAIGHT -> StairsShape.STRAIGHT;
+                case INNER_LEFT -> StairsShape.INNER_RIGHT;
+                case INNER_RIGHT -> StairsShape.INNER_LEFT;
+                case OUTER_LEFT -> StairsShape.OUTER_RIGHT;
+                case OUTER_RIGHT -> StairsShape.OUTER_LEFT;
+            });
+        }
+        if (state.hasProperty(BlockStateProperties.CHEST_TYPE)) out = out.setValue(BlockStateProperties.CHEST_TYPE, state.getValue(BlockStateProperties.CHEST_TYPE).getOpposite());
+        return out;
+    }
+
+    private static <T> T named(String what, String name, T[] all, java.util.function.Function<T, String> names) throws RpcException {
+        for (T t : all) if (names.apply(t).equals(name)) return t;
+        throw RpcException.badRequest(what + ": " + String.join(", ", java.util.Arrays.stream(all).map(names).toList()) + ", not \"" + name + "\"");
+    }
+
     private static ResourceLocation id(String name) throws RpcException {
         ResourceLocation id = ResourceLocation.tryParse(name);
         if (id == null) throw RpcException.badRequest("template: a name of a-z, 0-9, _, -, . and /, not \"" + name + "\"");
@@ -125,15 +166,17 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
 
     /**
      * A structure template by its id, from wherever vanilla finds it (saved in the world, a datapack, a mod). Where the
-     * caller may not write block data, each block comes without it, marked ({@link Cell#dataLeft}).
+     * caller may not write block data, each block comes without it, marked ({@link Cell#dataLeft}). Mirrored and turned by
+     * vanilla's own rules (stairs, doors and signs with it), then moved so that its lowest corner is where it was.
      */
     @Override
-    public BuildPlan.Cells<Cell> template(String name) throws RpcException {
+    public BuildPlan.Cells<Cell> template(String name, int[] origin, String rotation, String mirror, boolean withEntities) throws RpcException {
         ResourceLocation id = id(name);
+        Rotation turn = named("rotation", rotation, Rotation.values(), Rotation::getSerializedName);
+        Mirror flip = named("mirror", mirror, Mirror.values(), Mirror::getSerializedName);
         StructureTemplate t = Mc.templates(level.getServer()).get(id).orElseThrow(() ->
                 RpcException.notFound("No structure template " + id + " in the world, a datapack or a mod (op save makes one, in a call before this)"));
         StructureTemplateAccess in = (StructureTemplateAccess) t;
-        entities += in.almighty$entities().size();
         int[] size = {t.getSize().getX(), t.getSize().getY(), t.getSize().getZ()};
         List<StructureTemplate.StructureBlockInfo> infos = in.almighty$palettes().isEmpty() ? new ArrayList<>() : new ArrayList<>(in.almighty$palettes().get(0).blocks());
         for (StructureTemplate.StructureBlockInfo b : infos) {
@@ -142,6 +185,26 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
                 if (at < 0 || at >= Math.min(size[i], BuildPlan.Cells.MAX_SIDE)) throw RpcException.badRequest("template " + id + " has blocks outside its size");
             }
         }
+        // Where the corners of its box go: the lowest of them is the new origin.
+        BlockPos one = StructureTemplate.transform(BlockPos.ZERO, flip, turn, BlockPos.ZERO);
+        BlockPos other = StructureTemplate.transform(new BlockPos(size[0] - 1, 0, size[2] - 1), flip, turn, BlockPos.ZERO);
+        BlockPos low = new BlockPos(Math.min(one.getX(), other.getX()), 0, Math.min(one.getZ(), other.getZ()));
+        if (withEntities) {
+            BlockPos to = new BlockPos(origin[0], origin[1], origin[2]).subtract(low);
+            for (StructureTemplate.StructureEntityInfo e : in.almighty$entities()) {
+                // One a hand-made file puts outside its box would land where nobody checked.
+                if (!(e.nbt.get("id") instanceof net.minecraft.nbt.StringTag) || !inside(e.pos, size) || !inside(Vec3.atCenterOf(e.blockPos), size)) {
+                    entitiesLeft++;
+                    continue;
+                }
+                entities.add(new TemplateEntity(TemplateEntity.clean(e.nbt.copy()), StructureTemplate.transform(e.pos, flip, turn, BlockPos.ZERO).add(Vec3.atLowerCornerOf(to)),
+                        StructureTemplate.transform(e.blockPos, flip, turn, BlockPos.ZERO).offset(to), turn, flip));
+            }
+        } else entitiesLeft += in.almighty$entities().size();
+        infos.replaceAll(b -> new StructureTemplate.StructureBlockInfo(StructureTemplate.transform(b.pos(), flip, turn, BlockPos.ZERO).subtract(low),
+                mirrored(b.state(), flip).rotate(turn), b.nbt()));
+        size[0] = Math.abs(one.getX() - other.getX()) + 1;
+        size[2] = Math.abs(one.getZ() - other.getZ()) + 1;
         infos.sort(java.util.Comparator.comparingLong(b -> BuildPlan.Cells.at(b.pos().getX(), b.pos().getY(), b.pos().getZ())));
         long[] positions = new long[infos.size()];
         List<Cell> out = new ArrayList<>(positions.length);
@@ -162,8 +225,35 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         return new BuildPlan.Cells<>(size, positions, out);
     }
 
+    /** A template as something to compare a place with, and how large it is, turned. Asked in the order its blocks are kept in. */
+    public static Template compared(ServerLevel level, String name, String rotation, String mirror) throws RpcException {
+        BuildPlan.Cells<Cell> cells = new CellReader(level, false, k -> false).template(name, new int[3], rotation, mirror, false);
+        return new Template(cells.size(), new ua.zentix.almighty.view.BlockCompare.Other() {
+            private int next;
+
+            @Override
+            public BlockState at(int x, int y, int z) {
+                long at = BuildPlan.Cells.at(x, y, z);
+                while (next < cells.positions().length && cells.positions()[next] < at) next++;
+                return next < cells.positions().length && cells.positions()[next] == at ? cells.blocks().get(next).state() : null;
+            }
+
+            @Override
+            public String absent() {
+                return "left_open_there";
+            }
+
+            @Override
+            public void describe(com.google.gson.JsonObject with) {
+                with.addProperty("template", name);
+            }
+        });
+    }
+
+    public record Template(int[] size, ua.zentix.almighty.view.BlockCompare.Other blocks) {}
+
     @Override
-    public Cell save(String name, int[] lo, int[] hi) throws RpcException {
+    public Cell save(String name, int[] lo, int[] hi, boolean withEntities) throws RpcException {
         ResourceLocation id = id(name);
         double positions = 1;
         for (int i = 0; i < 3; i++) positions *= (double) hi[i] - lo[i] + 1;
@@ -179,7 +269,7 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         } catch (net.minecraft.ResourceLocationException e) {
             throw RpcException.badRequest("template: " + e.getMessage());
         }
-        TemplateSave save = new TemplateSave(id, file, lo, hi);
+        TemplateSave save = new TemplateSave(id, file, lo, hi, withEntities);
         saves.put(id, save);
         return new Cell(null, null, null, false, save, ContentLimits.Amounts.NONE, false, false, false);
     }

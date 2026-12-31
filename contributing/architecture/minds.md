@@ -37,7 +37,7 @@ When a mind's work changes by itself, not in reply to a call, the event's source
 `scope`: `rule.off` (budget, errors in a row, an event flood, an off-thread event), `rule.error` (when a rule begins
 to fail or fails in another way; after each note the next waits longer: a minute, ten, up to a day), `work.held` (held
 for a lost right; `rule.held` itself stays unmarked, so one hold is one note), `rule.resumed`, a `job` that ended with
-no call waiting on it (below), a `bot` the server removed (kicked, its bot minutes spent), and a guard's first `rule.slow`. One listener on the streams
+no call waiting on it (below), a `bot` the server removed (kicked, its bot minutes spent), a prepared area that gave way (`area.released`), and a guard's first `rule.slow`. One listener on the streams
 (`mind/News`) routes each marked event to the live mind whose tree holds its scope, as a note on `mind/<m>`
 (`text`, the event under `event`) carrying nobody, and so without the fields the event marks `untrusted`: a failing
 rule or job is told by the error's kind and line, never with its text, value or output, and `events` shows those. The text is built from the
@@ -83,7 +83,7 @@ records who asked; what those people may do is read live at each check, from the
   its writer (a `say` to the mind: whom the call acts for, or the agent's ticket person, else the agent at its
   floor, `PersonLines.actors`; a rule's `deliver` and `say`: its creator, plus whoever's words the firing event holds,
   `RuleActions.noteBy`; a refused click: the clicker and whoever the button was made for; a confirmation's outcome: whom the asked call
-  acted as; the server's own change to the mind's work: nobody). A writer's limits travel with its words (`Gate.Actor.via`, `drop`: another agent's ceiling and floor, a
+  acted as; the server's own change to the mind's work, or a global setting changed after it, `GlobalChanges.tick`, which quotes no command: nobody). A writer's limits travel with its words (`Gate.Actor.via`, `drop`: another agent's ceiling and floor, a
   writing mind's opener agent and drops). An actor's identity is `(person, via, drop)`; its name is only a label, so
   one person under two name strings (a confirmation's label) is one actor. A note nobody wrote (a timer, the server's own rule) carries nobody: the mind's owner.
 - Whose words an event holds is said where the event is made and read in one place (`stream/Words`): `untrusted` lists its
@@ -93,7 +93,8 @@ records who asked; what those people may do is read live at each check, from the
   `Gate.Actor.FLOOR`; a line on `out/`, `to/` or `mind/` its writer, with the writer's limits. So words handed on through
   a second stream keep their author. Ids, places, numbers and the names of accounts, files and rules are nobody's words.
   `@authors` is the server's record: neither `events` nor a note shows it, and no rule can name it. A note reaches a mind
-  only through `Minds.note`, which keeps them on the event too. A new kind of event that can hold free text marks it
+  only through `Minds.note`, which keeps them on the event too. A string a script emits counts as text even when it reads like an
+  id or a number: nothing says where the script had it from (an item's name an anvil gave looks the same). A new kind of event that can hold free text marks it
   (`Words.unknown`, `Words.by`). A type of the game or loader whose `toString()` is only ids and numbers is named in
   `Json.PLAIN` or `GameEvents.plain`; any other counts as text. Tests: `WordsTest`, `GmWordsGameTests`.
 - A mind's owner (`Mind.person`) is the principal of the call that opened it (a companion's: the person it serves);
@@ -107,6 +108,17 @@ records who asked; what those people may do is read live at each check, from the
 - A call that names nobody acts for the people who *spoke* to the mind in this work, for all of them at once when
   several did; when nobody spoke, for whoever's note started the work (`Authority.asking`). A note that arrives meanwhile
   informs: it changes nothing (game 29.12: one "for your information" took an owner's rights from five minds).
+- What is the mind's own is not something the words that woke it ask for, so they do not bind it (#987; game 30.12: a
+  stop announced by an operator's agent, and an owner's rule that read the world, left minds unable to end their own work
+  or look at the player they serve). By the target, never by who spoke: a mind ends whatever stands in its own tree
+  (`Methods.Trait.ENDS`: a job, rule, bot, area or a helper it opened, never itself, whose inbox holds other people's lines; `scope` stops and pauses always could) with no right
+  asked, since the gate lets the call through and the method asks whose the target is (`Gate.requireEnds`; anybody else's
+  needs the node, refused exactly as the gate would); and it looks at its owner (`player`, `see`) with the rights of its own
+  turn, so a drop of `observe.self` holds. `for` its owner on such a call or on a `file` write or append, when they asked
+  nothing, is left out instead of refused (`Gate.ownFor`): the call is still bound by the same people. Making, changing,
+  undoing, scripts, commands and any look at others stay bound. A script is code, whatever it calls: a mind woken by a
+  stranger ends its work with the tools. Residual: somebody else's words may talk a mind into ending its own work or telling them
+  where its owner stands. Tests: `GateTest.whateverWokeItAMindKeepsWhatIsItsOwn`, `GmWordsGameTests.whateverWokeItAMindKeepsItsOwn`.
 - `for: "<name>"` picks one person whose own request is in the work (`Authority.request`, by UUID; their own line first, then a
   note they alone bound, then a mixed one); anyone else is 403 `for`, the mind's owner included when they asked nothing in it. A rule's note
   is its maker's standing order: work it starts acts for them, but it is not their asking, so `for` cannot name them by it.
@@ -121,6 +133,9 @@ records who asked; what those people may do is read live at each check, from the
   with that click's ticket (`ChatActions`), and only what whoever the button was made for may.
 - The result of every mind call names whom it acted as: `as: "Ann (member)"` (`"Ann (member) with Bob (builder)"` for
   several) (`Dispatch.As`, `Gate.as`), and so does every 403 to a mind (the error's `as` detail); `status` shows it too.
+  A refusal for a missing right says in order whose words the work serves, whom the mind works for and which of them lacks it
+  (`Authority.because`): "this work serves the words of Ann (owner), then somebody unknown (member); the mind works for Bob
+  (owner); somebody unknown lacks it".
   When somebody who asked holds the right the call lacked, the refusal names them and the way (`Authority.narrowed`): `for`,
   or their own companion when the mind works for someone weaker.
 - Residual risk, not prevented by code: while a person's own request is in the work, somebody else's words there may
@@ -133,12 +148,25 @@ table's subject (X's ceiling, floor, its own deny rows and quotas), minus `drop`
 `RightsTable.Subject.drop`): a dropped node is missing from the table for that subject, a 403 with no ask. A mind a
 mind opens inherits its parent's ceiling and drops, and its owner is the principal of the call that opened it (a
 helper opened by a newcomer's turn is the newcomer's). What a mind made keeps its rights at each use: a rule's fires
-(`Declarative.Creator.mind`, from its scope's root) and a button it sent (`Gate.holds(…, mind)`), nothing once it
+(`Declarative.Creator.mind`, from its scope's root), a button it sent (`Gate.holds(…, mind)`) and what its bots do in the world
+(`Gate.actorRefusal`, `Gate.dropped`), nothing once it
 closed. `mind.open`'s result carries `own_turns` (`Gate.ownTurns`): whom its own timer, job and rule turns act as
 (`as`), the rights-table nodes they then lack outside zones, those of them dropped (nobody gives them back), and who
 can allow the first of the rest (`who_can_allow {node, who}`), so its opener briefs it for what it can do (06.12 B4;
 `GmMindGameTests.aMindsTokenActsWithTheOpenersRightsMinusDrop`). `file:<path>` drops hide the file or folder from the
-mind (`FileTree.hide`): reads 404, lists leave it out. Drop takes rights-table node ids and `file:<path>`.
+mind (`FileTree.hide`): reads 404, lists leave it out; so is what the
+`file` tool hands to a method of its own, `packs/`, `client/`, `rights/roles/`, `rights/lifts/` (`Drops.hold`, `DropsTest`),
+what a hidden program reports on `client/<name>` (`ApiStreams`, `RuleActions.reads`) and a hidden file under `media/` in the mind's own programs (`FileTree.served`; `GmClientGameTests.aDroppedProgramIsHiddenWithItsStream`);
+the norms still reach a mind that dropped `norms.md`, since they bind it;
+a drop of `catalog/` hides nothing and is refused. Drop takes rights-table node ids, effect kinds and `file:<path>`.
+A dropped effect kind (`Kinds.DROPPABLE`: all but words and looks, which go by their nodes) is refused before anything else is asked,
+so no role, grant, consent or yes gives it back, the owner's own request through that mind neither (`EffectDecisions.undropped`:
+commands, functions, builds and their entities, rules at adding and at each fire, chat buttons, a bot's acts, commands and items, what a
+summoned mob does to others). What is not read before it runs may do any kind, so with it go `engine`, `scripts.run`, `packs.write` and `mods` (a pack's
+function, a mod's unknown command), laid structures, blocks with data of their own, command blocks and spawners, and unreadable data (`EffectDecisions.UNREAD`), a rule that
+gives events values, and a redo. The lines of a call are read again each at its turn. What it summoned stays bound after it
+closed (`dropped` of the change, `SummonedDamage`); on the words of a mind kept from more than itself, a mind makes no rule, button or
+bot program, and one it opens is kept from the same (`GmMindGameTests.aMindKeptFromAKindDoesItNoWay`).
 
 Powers (#618): what the host enforces beside the bridge, as rows of the same table: `workspace` (the mind's whole
 Claude Code runs in a box holding only its own workspace: shell, files, subagents) and `web` (WebSearch, WebFetch and
@@ -240,7 +268,7 @@ line does not lift it before), then lifts.
 `Status` reads `Host.waiting(person)`: thinking while the host has their line, `busy · #N` with the reason while a
 hold keeps it back (budget, capacity), and plain words when no host took it within the hold. Never silent.
 
-Tests: `MindsTest` (tokens, `for`, drops, redelivery, budget hold, stops, restart), `PowersTest` (powers on
+Tests: `SavedMindsTest` (`minds.json` and `scopes.json` of the released version), `MindsTest` (tokens, `for`, drops, redelivery, budget hold, stops, restart), `PowersTest` (powers on
 `open`/`host.minds`, `set` on a change, `lacks`, `allow`, the workspace limit), `GateTest.aWithheldPowerSaysWhoCanAllowIt`, `EgressTest`, `GateTest.aMindsPowersAreItsRights`, `DispatchTest.theBinderResolvesAMindsForBeforeTheRequester`,
 `TicketsTest`, `StatusTest`, `ToolsTest.mindActionsAreMethods`; GameTests `GmMindGameTests`, `GmStatusGameTests`
 (thinking and holds), `GmRuleGameTests.aDeliverIsANoteToTheMind`, `GmClaimGameTests`, `GmScopeGameTests` (`/gm stop` and the

@@ -20,19 +20,34 @@ and the game master is told so: a flying bot does not look for a way round.
 Joining goes through the step where mods load a player's data or turn them away. A mod that refuses the bot there makes
 the spawn fail with that mod's reason, and no half-joined bot stays behind.
 
-A click lands on the block, point or creature the game master names, or is not made and the game master is told why: too
-far, turned away, behind something. With nothing at all within reach, an item can still be thrown or shot that way. The
-pick-block key works as it does for you, and a bot in creative also takes items by name from the creative inventory. Any
-item a creative bot picks or clones in a menu follows the rules for giving items: the same [never-given items and hourly
-quota](../admin/limits.md#quotas) apply.
+A click lands on the block, point or creature the game master names, or is not made and the game master is told why:
+too far, turned away, behind something. It is told as well when a sign is not open for the bot, its hand is empty, it
+may not fly, or a right or a claim kept it from a block or a person. With nothing at all within reach, an item can
+still be thrown or shot that way. The pick-block key works as it does for you, and a bot in creative also takes items
+by name from the creative inventory; any other takes in hand what it carries. Any item a creative bot picks or clones
+in a menu follows the rules for giving items: the same [never-given items and hourly quota](../admin/limits.md#quotas)
+apply.
 
 Sent to a place, a bot finds the way as you would: round walls, up hills and stairs, over water, down ladders, and
 through doors and gates that a hand opens. It breaks and places nothing on the way, keeps out of lava, fire and portals,
 and leaves the doors it opened open. When it cannot get there, the game master is told why: no way without digging, a
-door that a claim or a zone keeps closed, water with a roof over it. On horseback or in a boat it goes straight instead.
+door that a claim or a zone keeps closed, water with a roof over it. A bot that is held up on the way, whatever holds it,
+says so after a few seconds instead of walking on the spot.
+
+The way is planned for the body the bot has at that moment. One made bigger goes round a gap it does not fit, a small one
+takes the hole in the wall; one that steps higher, jumps higher or falls further unhurt uses that, and one made faster or
+slower still stops where it should. If its body changes on the way, it looks for a new one. Where there is no way for
+its size, the game master is told the size. On a horse, a mule or a camel the way is planned for the mount; in a boat,
+on a pig or on a strider the bot goes straight instead.
+
+A bot can go on by itself: the game master gives it a program that repeats and decides, such as "go to the nearest
+zombie, hit it, eat when your health is low, for five minutes", and the bot carries it out without a word in between.
+It ends when it is done, when the game master stops it, or when the bot leaves. In a menu it does what a player can:
+move items, press buttons, choose a trade, name an item in an anvil, set a beacon, write a book.
 
 The game master sees through a bot's eyes ([Maps and views](views.md)) and reads its state: health, inventory, its
-vehicle, the open menu, and the chat, whispers and titles it received.
+vehicle, the open menu with what is written on its items, what a trader offers and what an anvil asks, and the chat,
+whispers and titles it received.
 
 ### Vehicles
 
@@ -93,6 +108,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 ## Limits
 
 - `bots.max` bots at once (8). A bot costs the server as much as a player.
+- Nobody waits for a bot at night: people in their beds sleep it through while bots are up.
 - A bot takes no player slot: `max-players` counts people only, and so do the number and the names in the server list.
   `/list` and the tab list show bots too. The whitelist is for people as well: enforcing or reloading it kicks no bot.
 - All bots together take at most `bots.ms_per_tick` (10 ms) of each server tick.
@@ -104,14 +120,17 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 - A bot on foot looks about 80 blocks ahead at a time, only over ground the server has loaded, and searches again as it
   walks. It does not swim under water, dig or build to get through, and does not look for another way round a door it may
   not open.
+- A body wider or taller than a player's keeps to the middle of the blocks it walks on or flush with a wall. It takes
+  steps, single jumps up and drops, but does not leap over gaps; neither does a player-sized bot.
 - A bot follows or goes up to someone only in the same dimension, and not while it rides. On foot it follows someone who
   flies or dives from below or from the surface; in flight it follows them in the air too, always in a straight line.
 - On foot a bot steps over low blocks, those of mods too, and cannot tell which of a mod's blocks hurt.
 - A bot spawned at a place waits up to 30 seconds for its chunks to load before it appears there, and does not move until
   the chunks around it are ready.
-- Bots leave when the server stops and do not come back by themselves. The game master can bring a bot back under the
-  same name, where it was and with what it carried; ask it to do so after every start if you want them always there
-  (asked by anyone below the owner, that lasts at most 7 days).
+- Bots leave when the server stops. Ask the game master to keep one there after every start: a rule brings it back
+  under the same name, where it was and with what it carried, and it begins what you asked for, not what it was in the
+  middle of (asked by anyone below the owner, that lasts at most 7 days). With a permission plugin such as LuckPerms
+  a bot a player asked for does not come back by itself yet: ask for it again once you are online.
 
 See also: [Maps and views](views.md) · [Other mods](compatibility.md) · [Permission
 nodes](../reference/permission-nodes.md) · [Performance](../admin/performance.md)

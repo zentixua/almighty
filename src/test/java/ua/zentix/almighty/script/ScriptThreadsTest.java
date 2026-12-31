@@ -32,6 +32,10 @@ class ScriptThreadsTest {
             assertTrue(why.contains("gm.sync"), why);
             assertNull(ScriptGuard.check(code), "a rule's script runs on the server thread: " + code);
         }
+        String far = ScriptGuard.check("def n = 1\ndef b = Blocks.STONE\ngm.sync { server -> b }", true);
+        assertTrue(far != null && far.startsWith("line 2: "), "the line is named, for the names inside the block are right: " + far);
+        String imported = ScriptGuard.check("def n = 1\nimport java.nio.file.Files as F");
+        assertTrue(imported != null && imported.startsWith("line 2: "), "an import's too: " + imported);
         for (String code : new String[] {"gm.sync { server -> Blocks.STONE }", "gm.sync { s, g -> new BlockPos(1, 2, 3) }",
                 "def n = gm.call('status', [:]); gm.command('say hi'); n", "def m = [x: 1]; m.x + 1"}) {
             assertNull(ScriptGuard.check(code, true), code);
@@ -41,21 +45,21 @@ class ScriptThreadsTest {
     }
 
     /**
-     * Game 07.12 (E): a method the script's {@code gm} lacks ({@code gm.ships()}, a rule's) answers with the form a
-     * script may use, {@code gm.call('ships')}, not a bare {@code MissingMethodException}.
+     * Game 07.12 (E): a method the script's {@code gm} lacks ({@code gm.player('Alex')}, a rule's) answers with the form a
+     * script may use, {@code gm.call('player')}, or with the tools there are, not a bare {@code MissingMethodException}.
      */
     @Test
     void aMissingMethodNamesTheCallForm() throws Exception {
         ScriptCalls calls = new ScriptCalls(null, Caller.INTERNAL, null, () -> false, 50, e -> { });
-        ScriptCalls.CallError e = org.junit.jupiter.api.Assertions.assertThrows(ScriptCalls.CallError.class, () -> calls.methodMissing("ships", new Object[0]));
-        assertTrue(e.getMessage().contains("gm.call('ships')") && e.getMessage().contains("gm.sync"), e.getMessage());
+        ScriptCalls.CallError e = org.junit.jupiter.api.Assertions.assertThrows(ScriptCalls.CallError.class, () -> calls.methodMissing("player", new Object[0]));
+        assertTrue(e.getMessage().contains("gm.call('player')") && e.getMessage().contains("gm.sync"), e.getMessage());
         try (Scripts.Compiled code = Scripts.compile("test", "gm.ships().collect { it.name() }", 50, true)) {
             Scripts.Result r = Scripts.run(code, Map.of("gm", calls), 0, new Scripts.Output());
-            assertTrue(r.message() != null && r.message().contains("gm.call('ships')"), "through Groovy's dispatch: " + r.message());
+            assertTrue(r.message() != null && r.message().contains("entities") && !r.message().contains("gm.call('ships')"), "no such tool: those there are, through Groovy's dispatch: " + r.message());
         }
-        try (Scripts.Compiled code = Scripts.compile("test", "gm.call('ships', name: 'Drone')", 50, true)) {
+        try (Scripts.Compiled code = Scripts.compile("test", "gm.call('status', player: 'Alex')", 50, true)) {
             Scripts.Result r = Scripts.run(code, Map.of("gm", calls), 0, new Scripts.Output());
-            assertTrue(r.message() != null && r.message().contains("gm.call takes") && r.message().contains("[name: 'Drone']"),
+            assertTrue(r.message() != null && r.message().contains("gm.call takes") && r.message().contains("[player: 'Alex']"),
                     "a method gm has, with arguments that fit none of its forms, names its forms: " + r.message());
         }
     }

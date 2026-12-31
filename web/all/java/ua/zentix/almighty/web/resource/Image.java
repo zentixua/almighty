@@ -17,7 +17,6 @@ import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
-import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.metadata.IIOMetadata;
 import javax.imageio.stream.ImageInputStream;
@@ -29,53 +28,37 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 public class Image {
-    public static DecodedImage decode(String cacheKey, byte[] data) {
-        if (data == null || data.length == 0) {
-            ApricityUI.LOGGER.warn("[AUI Image] image data is empty path={}", cacheKey);
-            return null;
-        }
-        if (ImageFormatSniffer.looksLikeHtmlOrJsonError(data)) {
-            ApricityUI.LOGGER.warn("[AUI Image] rejected HTML/JSON payload path={} bytes={}", cacheKey, data.length);
-            return null;
-        }
-        if (!Pictures.fits(data)) {
-            ApricityUI.LOGGER.warn("[AUI Image] over {} pixels, or broken: {}", Pictures.MOST, ua.zentix.almighty.web.util.AuiLog.source(cacheKey));
-            return null;
-        }
-        String fileName = cacheKey == null ? "" : cacheKey.toLowerCase(Locale.ROOT).split("[?#]", 2)[0];
+    public static DecodedImage decode(String cacheKey, byte[] data) throws IOException {
+        Pictures.check(data);
         DecodedImage decoded;
         String format;
-        if (fileName.endsWith(".svg") || ImageFormatSniffer.looksLikeSvg(data)) {
+        if (ImageFormatSniffer.looksLikeSvg(data)) {
             format = "svg";
-            decoded = loadSvgTexture(data);
-        } else if (fileName.endsWith(".gif") || ImageFormatSniffer.isGif(data)) {
+            decoded = loadSvgTexture(cacheKey, data);
+        } else if (Pictures.webp(data)) {
+            format = "webp";
+            decoded = loadWebp(data);
+        } else if (ImageFormatSniffer.isGif(data)) {
             format = "gif";
             decoded = loadGifTexture(data);
-        } else if (fileName.endsWith(".cur")) {
+        } else if (ImageFormatSniffer.isPointer(data)) {
             format = "cur";
             decoded = loadCurTexture(data);
-        } else if (fileName.endsWith(".ani") || ImageFormatSniffer.isAni(data)) {
+        } else if (ImageFormatSniffer.isAni(data)) {
             format = "ani";
             decoded = loadAniTexture(data);
         } else {
             format = "static";
             decoded = loadStaticTexture(data);
         }
-        if (decoded == null) {
-            ApricityUI.LOGGER.warn(
-                    "[AUI Image] image decode returned no result path={} format={} bytes={}",
-                    cacheKey,
-                    format,
-                    data.length
-            );
-        }
+        if (decoded == null) throw new IOException("the file is broken, or a " + format + " of a kind that is not read here");
         return decoded;
     }
 
-    public static ITexture uploadDecoded(String cacheKey, DecodedImage decodedImage) {
+    public static ITexture uploadDecoded(String address, DecodedImage decodedImage) {
+        String cacheKey = Pictures.name(address);
         if (decodedImage == null) {
             ApricityUI.LOGGER.warn("[AUI Image] cannot upload an undecoded image path={}", cacheKey);
             return null;
@@ -130,22 +113,50 @@ public class Image {
         }
     }
 
+    /** A radial or conic gradient, by its address. */
+    public static DecodedImage gradient(String address) {
+        try {
+            return DecodedImage.ofStatic(convertToNative(RoundGradient.picture(address)));
+        } catch (RuntimeException wrong) {
+            return DecodedImage.ofStatic(convertToNative(new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB)));
+        }
+    }
+
     private static DecodedImage loadStaticTexture(byte[] data) {
         try (InputStream bis = new ByteArrayInputStream(data)) {
-            NativeImage image = NativeImage.read(bis);
-            return DecodedImage.ofStatic(image);
-        } catch (IOException e) {
-            ApricityUI.LOGGER.error("[AUI Image] static image decode failed bytes={}", data.length, e);
+            if (ImageFormatSniffer.isPng(data)) return DecodedImage.ofStatic(NativeImage.read(bis));
+            BufferedImage image = Pictures.read(data);
+            return image == null ? null : DecodedImage.ofStatic(convertToNative(image));
+        } catch (IOException | RuntimeException e) {
             return null;
         }
     }
 
-    private static DecodedImage loadSvgTexture(byte[] data) {
+    private static DecodedImage loadSvgTexture(String address, byte[] data) {
         try {
-            return DecodedImage.ofStatic(convertToNative(SvgImageDecoder.rasterize(data)));
+            return DecodedImage.ofStatic(convertToNative(ua.zentix.almighty.web.canvas.CanvasPixels.svg(address, SvgImageDecoder.rasterize(data))));
         } catch (Exception e) {
-            ApricityUI.LOGGER.error("[AUI Image] SVG decode failed bytes={}", data.length, e);
             return null;
+        }
+    }
+
+    private static DecodedImage loadWebp(byte[] data) throws IOException {
+        List<NativeImage> frames = new ArrayList<>();
+        List<Integer> delays = new ArrayList<>();
+        boolean made = false;
+        int turn = Pictures.turn(data);
+        try (org.glavo.webp.WebPImageReader in = org.glavo.webp.WebPImageReader.open(new ByteArrayInputStream(Pictures.sound(data)))) {
+            for (org.glavo.webp.WebPFrame f; (f = in.readNextFrame()) != null; delays.add(f.getDurationMillis())) {
+                frames.add(convertToNative(Pictures.turned(Pictures.frame(f), turn)));
+                // Its head may name fewer than it has.
+                if (frames.size() * (long) f.getWidth() * f.getHeight() > Pictures.MOST) throw new IOException("too large");
+            }
+            if (frames.isEmpty()) return null;
+            DecodedImage all = frames.size() == 1 ? DecodedImage.ofStatic(frames.get(0)) : DecodedImage.ofAnimated(frames, delays);
+            made = all != null;
+            return all;
+        } finally {
+            if (!made) frames.forEach(NativeImage::close);
         }
     }
 
@@ -153,15 +164,8 @@ public class Image {
         List<NativeImage> frames = new ArrayList<>();
         List<Integer> delays = new ArrayList<>();
 
-        try (InputStream bis = new ByteArrayInputStream(data);
-             ImageInputStream stream = ImageIO.createImageInputStream(bis)) {
-            var readers = ImageIO.getImageReadersBySuffix("gif");
-            if (!readers.hasNext()) {
-                ApricityUI.LOGGER.error("[AUI Image] no GIF ImageIO reader is installed");
-                return null;
-            }
-
-            ImageReader reader = readers.next();
+        try (ImageInputStream stream = Pictures.input(data)) {
+            ImageReader reader = Pictures.reader("gif");
             try {
                 reader.setInput(stream);
                 int count = reader.getNumImages(true);
@@ -179,9 +183,9 @@ public class Image {
                 frames.forEach(NativeImage::close);
             }
             return decodedImage;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             frames.forEach(NativeImage::close);
-            ApricityUI.LOGGER.error("[AUI Image] GIF decode failed bytes={}", data.length, e);
+            if (e instanceof Error error) throw error;
             return null;
         }
     }
@@ -263,19 +267,23 @@ public class Image {
         ArrayList<Integer> delays = new ArrayList<>();
         int hotspotX = 0;
         int hotspotY = 0;
+        long pixels = 0;
 
         try {
             int steps = sequence.isEmpty() ? iconChunks.size() : sequence.size();
+            if (steps > Pictures.FRAMES) throw new IOException("too long");
             for (int i = 0; i < steps; i++) {
                 int iconIndex = sequence.isEmpty() ? i : sequence.get(i);
                 if (iconIndex < 0 || iconIndex >= iconChunks.size()) continue;
                 CursorFrame frame = decodeCursorContainer(iconChunks.get(iconIndex));
-                if (frame == null || frame.image == null) continue;
+                if (frame == null || frame.image == null) throw new IOException("a broken icon");
                 if (frames.isEmpty()) {
                     hotspotX = frame.hotspotX;
                     hotspotY = frame.hotspotY;
                 }
                 frames.add(frame.image);
+                pixels += (long) frame.image.getWidth() * frame.image.getHeight();
+                if (pixels > Pictures.MOST || frames.size() > Pictures.FRAMES) throw new IOException("too large");
                 int rate = i < rates.size() ? rates.get(i) : defaultRateJiffies;
                 delays.add(Math.max(20, Math.max(1, rate) * 1000 / 60));
             }
@@ -285,9 +293,9 @@ public class Image {
                 frames.forEach(NativeImage::close);
             }
             return decodedImage;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             frames.forEach(NativeImage::close);
-            ApricityUI.LOGGER.error("[AUI Image] ANI decode failed bytes={}", data.length, e);
+            if (e instanceof Error error) throw error;
             return null;
         }
     }
@@ -296,13 +304,15 @@ public class Image {
         int w = bi.getWidth();
         int h = bi.getHeight();
         NativeImage nativeImage = new NativeImage(w, h, false);
-        int[] argb = bi.getRGB(0, 0, w, h, null, 0, w);
-        int[] abgr = new int[argb.length];
-        for (int i = 0; i < argb.length; i++) {
-            int pixel = argb[i];
-            abgr[i] = (pixel & 0xFF00FF00) | ((pixel >>> 16) & 0xFF) | ((pixel & 0xFF) << 16);
+        for (int y = 0; y < h; y += 64) {
+            int lines = Math.min(64, h - y);
+            int[] pixels = bi.getRGB(0, y, w, lines, null, 0, w);
+            for (int i = 0; i < pixels.length; i++) {
+                int pixel = pixels[i];
+                pixels[i] = (pixel & 0xFF00FF00) | ((pixel >>> 16) & 0xFF) | ((pixel & 0xFF) << 16);
+            }
+            AuiServices.render().writeImagePixels(nativeImage, 0, y, w, lines, pixels);
         }
-        AuiServices.render().writeImagePixels(nativeImage, 0, 0, w, h, abgr);
         return nativeImage;
     }
 
@@ -352,15 +362,9 @@ public class Image {
                 && imageData[2] == 0x4E
                 && imageData[3] == 0x47) {
             try (InputStream input = new ByteArrayInputStream(imageData)) {
+                Pictures.check(imageData);
                 return NativeImage.read(input);
             } catch (IOException e) {
-                ApricityUI.LOGGER.error(
-                        "[AUI Image] cursor PNG frame decode failed bytes={} entry={}x{}",
-                        imageData.length,
-                        entryWidth,
-                        entryHeight,
-                        e
-                );
                 return null;
             }
         }
@@ -385,6 +389,7 @@ public class Image {
         if (width <= 0) width = entryWidth;
         int height = storedHeight > 0 ? storedHeight / 2 : entryHeight;
         if (height <= 0) height = entryHeight;
+        if ((long) width * height > Pictures.MOST) return null;
 
         int xorOffset = headerSize;
         if (bitCount <= 8) {

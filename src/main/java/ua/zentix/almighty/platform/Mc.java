@@ -557,6 +557,32 @@ public final class Mc {
         //?}
     }
 
+    /** An entity with its passengers from saved data that names its type, all put at {@code pos}, not yet in the world; null when it cannot be made. */
+    public static net.minecraft.world.entity.Entity loadEntity(net.minecraft.nbt.CompoundTag tag, net.minecraft.server.level.ServerLevel level, net.minecraft.world.phys.Vec3 pos) {
+        //? if >=26.3 {
+        /*return net.minecraft.world.entity.EntityType.loadEntityRecursive(tag, level,
+                new net.minecraft.world.entity.EntitySpawnRequest(net.minecraft.world.entity.EntitySpawnReason.STRUCTURE, false), e -> at(e, pos));
+        *///?} else if >=26.1 {
+        /*return net.minecraft.world.entity.EntityType.loadEntityRecursive(tag, level, net.minecraft.world.entity.EntitySpawnReason.STRUCTURE, e -> at(e, pos));
+        *///?} else {
+        return net.minecraft.world.entity.EntityType.loadEntityRecursive(tag, level, e -> at(e, pos));
+        //?}
+    }
+
+    private static net.minecraft.world.entity.Entity at(net.minecraft.world.entity.Entity e, net.minecraft.world.phys.Vec3 pos) {
+        snapTo(e, pos, e.getYRot(), e.getXRot());
+        return e;
+    }
+
+    /** Puts an entity somewhere at once, without moving there. */
+    public static void snapTo(net.minecraft.world.entity.Entity e, net.minecraft.world.phys.Vec3 pos, float yaw, float pitch) {
+        //? if >=26.1 {
+        /*e.snapTo(pos, yaw, pitch);
+        *///?} else {
+        e.moveTo(pos.x, pos.y, pos.z, yaw, pitch);
+        //?}
+    }
+
     /** The UUID of a tamed animal's owner; null when nobody owns it. */
     public static UUID ownerId(net.minecraft.world.entity.OwnableEntity e) {
         //? if >=26.1 {
@@ -626,6 +652,62 @@ public final class Mc {
         /*return access.lookupOrThrow(key);
         *///?} else {
         return access.registryOrThrow(key);
+        //?}
+    }
+
+    /** The command that sets the world's spawn where it is, facing as it does. */
+    public static String spawnCommand(net.minecraft.server.MinecraftServer server) {
+        //? if >=26.1 {
+        /*var at = server.getRespawnData();
+        return String.format(java.util.Locale.ROOT, "execute in %s run setworldspawn %d %d %d %s %s", id(at.dimension()), at.pos().getX(), at.pos().getY(), at.pos().getZ(), new java.math.BigDecimal(String.valueOf(at.yaw())).toPlainString(), new java.math.BigDecimal(String.valueOf(at.pitch())).toPlainString());
+        *///?} else {
+        var level = server.overworld();
+        var at = level.getSharedSpawnPos();
+        return String.format(java.util.Locale.ROOT, "setworldspawn %d %d %d %s", at.getX(), at.getY(), at.getZ(), new java.math.BigDecimal(String.valueOf(level.getSharedSpawnAngle())).toPlainString());
+        //?}
+    }
+
+    /** Whether every dimension follows the overworld's border (before 26.1). */
+    public static boolean sharedBorder() {
+        //? if >=26.1 {
+        /*return false;
+        *///?} else {
+        return true;
+        //?}
+    }
+
+    /** How far outside a border nobody is hurt. */
+    public static double borderBuffer(net.minecraft.world.level.border.WorldBorder border) {
+        //? if >=26.1 {
+        /*return border.getSafeZone();
+        *///?} else {
+        return border.getDamageSafeZone();
+        //?}
+    }
+
+    /** A custom boss bar's value and maximum. */
+    public static int[] bossbar(net.minecraft.server.bossevents.CustomBossEvent bar) {
+        //? if >=26.1 {
+        /*return new int[] {bar.value(), bar.max()};
+        *///?} else {
+        return new int[] {bar.getValue(), bar.getMax()};
+        //?}
+    }
+
+    /** Every registry the server has: the game's, mods', data-driven ones and those a reload replaces (loot tables, predicates). Any thread. */
+    public static net.minecraft.core.HolderLookup.Provider allRegistries(net.minecraft.server.MinecraftServer server) {
+        //? if >=26.1 {
+        /*return server.reloadableRegistries().lookup();
+        *///?} else {
+        return server.reloadableRegistries().get();
+        //?}
+    }
+
+    public static java.util.List<ResourceKey<? extends net.minecraft.core.Registry<?>>> registryKeys(net.minecraft.core.HolderLookup.Provider registries) {
+        //? if >=26.1 {
+        /*return registries.listRegistryKeys().toList();
+        *///?} else {
+        return registries.listRegistries().toList();
         //?}
     }
 
@@ -872,11 +954,11 @@ public final class Mc {
     }
 
     /** Drop an item the player could not carry, as a client's "drop" would (thrown from the hand: no). */
-    public static void drop(net.minecraft.server.level.ServerPlayer p, net.minecraft.world.item.ItemStack stack) {
+    public static net.minecraft.world.entity.item.ItemEntity drop(net.minecraft.server.level.ServerPlayer p, net.minecraft.world.item.ItemStack stack) {
         //? if >=26.3 {
-        /*p.drop(stack, false, net.minecraft.util.Prediction.SERVER_ONLY);
+        /*return p.drop(stack, false, net.minecraft.util.Prediction.SERVER_ONLY);
         *///?} else {
-        p.drop(stack, false);
+        return p.drop(stack, false);
         //?}
     }
 
@@ -946,6 +1028,14 @@ public final class Mc {
         }
         *///?}
         return null;
+    }
+
+    /** Whether an effect acts once, at its first tick (instant health), instead of over a time. */
+    public static boolean instant(net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect) {
+        //? if >=26.3 {
+        /*return effect.value().isInstantaneous();
+        *///?} else
+        return effect.value().isInstantenous();
     }
 
     /**

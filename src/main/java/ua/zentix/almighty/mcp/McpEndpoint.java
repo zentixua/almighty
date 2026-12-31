@@ -30,8 +30,7 @@ import java.util.function.Function;
  * lane ({@link Lanes}: feed waits apart from jobs, builds and views).
  * <p>
  * The URL picks what the connection sees: {@code ?profile=compact} for small local models, {@code ?images=false} for
- * clients without vision, {@code ?worker=<name>} names the client's worker for the call rate as the header
- * {@value Bridge#WORKER_HEADER} does (all may be combined).
+ * clients without vision (both may be combined).
  */
 public final class McpEndpoint implements HttpHandler {
     private static final Logger LOG = LogUtils.getLogger();
@@ -61,6 +60,11 @@ public final class McpEndpoint implements HttpHandler {
 
         /** This server's constant facts ({@link Facts}): its profile, reply style and house norms; null without them. */
         default Facts facts() {
+            return null;
+        }
+
+        /** Where cut answers are kept, or null: nowhere. */
+        default Answers answers() {
             return null;
         }
     }
@@ -124,10 +128,7 @@ public final class McpEndpoint implements HttpHandler {
             McpProtocol.Settings settings;
             try {
                 settings = settings(exchange, caller.name());
-                // ?worker= names the worker as the header does: an MCP client sets its URL more easily than headers.
-                String worker = query(exchange.getRequestURI().getRawQuery()).get("worker");
-                if (worker != null) caller = caller.withWorker(Bridge.worker(worker));
-            } catch (IllegalArgumentException | RpcException e) {
+            } catch (IllegalArgumentException e) {
                 Bridge.send(exchange, 400, McpProtocol.error(null, McpProtocol.INVALID_REQUEST, e.getMessage(), null));
                 return;
             }
@@ -239,10 +240,24 @@ public final class McpEndpoint implements HttpHandler {
 
     private McpProtocol.Backend backend(Caller caller) {
         return new McpProtocol.Backend() {
+            /** Whom the call made here acted for: its answer is kept for them. */
+            private volatile Caller acted = caller;
+            /** The state of everybody's rights as that call began: told before they are asked. */
+            private volatile long rights = -1;
+
             @Override
             public JsonElement call(String method, JsonObject params) throws RpcException {
-                // MCP has no idempotency key: a client retry is a new request.
-                return bridge.call(caller, method, params, null);
+                return bridge.call(caller, method, params, acting -> {
+                    rights = ua.zentix.almighty.policy.Policies.CHANGES.get();
+                    acted = acting;
+                });
+            }
+
+            @Override
+            public String keep(String json) {
+                Defaults d = defaults;
+                Answers answers = d == null ? null : d.answers();
+                return answers == null ? null : answers.keep(acted, rights, json);
             }
 
             @Override

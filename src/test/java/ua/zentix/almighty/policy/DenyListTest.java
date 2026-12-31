@@ -158,7 +158,7 @@ class DenyListTest {
     @Test
     void bridgeCalls() {
         assertNotNull(DenyList.reason("script", json("{\"code\":\"gm.sync { Thread.sleep(5) }\"}")));
-        assertNotNull(DenyList.reason("rule.add", json("{\"event\":\"x\",\"script\":\"level.getChunk(0,0)\"}")));
+        assertNotNull(DenyList.reason("rule.add", json("{\"event\":\"x\",\"then\":[{\"if\":{},\"then\":[{\"script\":\"level.getChunk(0,0)\"}]}]}")));
         assertNull(DenyList.reason("rule.add", json("{\"event\":\"x\"}")), "rule without a script");
         assertNotNull(DenyList.reason("build", json("{\"ops\":[{\"fill\":[[20480000,0,0],[20480001,1,1]],\"block\":\"stone\"}]}")));
         assertNull(DenyList.reason("build", json("{\"ops\":[{\"fill\":[[0,0,0],[1,1,1]],\"block\":\"stone\"}]}")));

@@ -17,9 +17,6 @@ import ua.zentix.almighty.platform.Mc;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
 
 /**
  * Global settings for undo: what a setting the global lane knows is now (a fingerprint) and the vanilla
@@ -42,6 +39,8 @@ public final class Globals {
     public static String kind(String laneKind, String dim) {
         //? if >=26.1 {
         /*if (laneKind.equals("worldborder") && dim != null) return "worldborder " + dim;
+        // A dimension with a clock of its own (the End): nothing here sets that one back.
+        if (laneKind.equals("time") && dim != null && !dim.equals("minecraft:overworld")) return "time " + dim;
         *///?}
         return laneKind;
     }
@@ -74,12 +73,26 @@ public final class Globals {
             default -> {
                 if (!kind.startsWith("gamerule ")) return null;
                 String rule = kind.substring("gamerule ".length());
-                Integer value = query(server, rule);
+                Integer value = query(server, kind);
                 if (value == null) return null;
                 restore.add("gamerule " + rule + " " + (isBoolean(server, rule) ? String.valueOf(value != 0) : String.valueOf(value)));
             }
         }
         return new Recorded(kind, fingerprint(server, kind), List.copyOf(restore));
+    }
+
+    /** Any recorded setting or score as it is, with what sets it so (or takes it away, where there is none); null where nothing here does. */
+    public static Recorded now(MinecraftServer server, String kind) {
+        if (kind.startsWith("score ")) {
+            String[] of = kind.split(" ", 3);
+            Objective objective = server.getScoreboard().getObjective(of[1]);
+            if (objective == null) return null;
+            Score score = score(server, ScoreHolder.forNameOnly(of[2]), objective);
+            Recorded back = score == null ? noScore(ScoreHolder.forNameOnly(of[2]), objective) : score.back();
+            return back.restore().isEmpty() ? null : back;
+        }
+        Recorded lane = before(server, kind);
+        return lane != null ? lane : SharedSettings.now(server, kind);
     }
 
     /**
@@ -97,14 +110,11 @@ public final class Globals {
                 // The size it is set to (a border moving over time is at its target already, for undo).
                 yield plain(b.getCenterX()) + "," + plain(b.getCenterZ()) + "," + plain(b.getLerpTarget());
             }
-            default -> kind.startsWith("gamerule ") ? String.valueOf(query(server, kind.substring("gamerule ".length())))
-                    : kind.startsWith("objective ") ? (objectives(server).contains(kind.substring("objective ".length())) ? "exists" : "absent")
-                    // A team or boss bar a line added is undone by removing it while it still exists.
-                    : kind.startsWith("team ") ? team(server, kind.substring("team ".length()))
-                    : kind.startsWith("bossbar ") ? bossbar(server, kind.substring("bossbar ".length()))
+            default -> kind.startsWith("gamerule ") ? String.valueOf(query(server, kind))
                     : kind.startsWith("score ") ? score(server, kind.substring("score ".length()))
                     // A chunk the GM forced (world/ForcedChunks): undone by unforcing it while it is still forced.
-                    : kind.startsWith("forceload ") ? ForcedChunks.fingerprint(server, kind) : "";
+                    : kind.startsWith("forceload ") ? ForcedChunks.fingerprint(server, kind)
+                    : java.util.Objects.requireNonNullElse(SharedSettings.fingerprint(server, kind), "");
         };
     }
 
@@ -114,10 +124,25 @@ public final class Globals {
      */
     public static boolean holds(MinecraftServer server, String kind, String after) {
         String now = fingerprint(server, kind);
-        if (!kind.equals("time")) return now.equals(after);
+        if (!kind.equals("time")) return SharedSettings.settings(now).equals(SharedSettings.settings(after));
         long[] a = time(after), n = time(now);
         long day = n[0] - a[0], game = n[1] - a[1];
         return day == 0 || day == game;
+    }
+
+    /**
+     * One record of two steps: {@code held}, what a change recorded of a setting so far ({@code restore} empty: its step before is
+     * a record of its own), and the step from {@code before} to {@code after}; null when somebody else changed it between them.
+     * A clock that only ran on between them has gone as far for the time that comes back.
+     */
+    public static Recorded then(Recorded held, Recorded before, String after) {
+        List<String> restore = held.restore().isEmpty() ? before.restore() : held.restore();
+        if (!held.kind().equals("time")) return held.after().equals(before.after()) ? new Recorded(held.kind(), after, restore) : null;
+        long[] left = time(held.after()), found = time(before.after());
+        long day = found[0] - left[0];
+        if (day != 0 && day != found[1] - left[1]) return null;
+        if (!held.restore().isEmpty()) restore = List.of("time set " + (Long.parseLong(restore.get(0).substring("time set ".length())) + day));
+        return new Recorded("time", after, restore);
     }
 
     /** The commands to run for an undo of {@code g} now: the time keeps the ticks the clock ran since the change. */
@@ -132,7 +157,7 @@ public final class Globals {
             return out;
         }
         if (g.kind().startsWith("score ") && g.restore().size() > 1 && open(server, g.kind().substring("score ".length()))) return g.restore().subList(0, 1);
-        if (!g.kind().equals("time")) return g.restore();
+        if (!g.kind().equals("time")) return SharedSettings.restoring(server, g);
         long[] a = time(g.after()), n = time(fingerprint(server, "time"));
         long before = Long.parseLong(g.restore().get(0).substring("time set ".length()));
         return List.of("time set " + (before + (n[0] - a[0])));
@@ -140,47 +165,15 @@ public final class Globals {
 
     /** Run {@code g}'s restoring commands as the GM; true if every one ran. */
     public static boolean restore(MinecraftServer server, Recorded g) {
-        JsonArray r = CommandRunner.runInternal(server, level(server, g.kind()), Vec3.ZERO, restoring(server, g));
+        List<String> lines = new ArrayList<>(restoring(server, g));
+        // A boss bar's players: no command names more than one selector.
+        List<String> own = lines.stream().filter(l -> l.startsWith(SharedSettings.PLAYERS)).toList();
+        lines.removeAll(own);
+        JsonArray r = CommandRunner.runInternal(server, level(server, g.kind()), Vec3.ZERO, lines);
+        for (String l : own) SharedSettings.players(server, l);
         for (var e : r) if (!(e instanceof JsonObject o) || !o.get("ok").getAsBoolean()) return false;
         if (g.kind().startsWith("forceload ") && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) gm.forced().forget(g.kind());
         return true;
-    }
-
-    /** Teams now (a line that adds one is undone by removing it). */
-    public static Set<String> teams(MinecraftServer server) {
-        return new TreeSet<>(server.getScoreboard().getTeamNames());
-    }
-
-    /** Custom boss bars now, by id (a line that adds one is undone by removing it). */
-    public static Set<String> bossbars(MinecraftServer server) {
-        Set<String> out = new TreeSet<>();
-        for (var id : server.getCustomBossEvents().getIds()) out.add(id.toString());
-        return out;
-    }
-
-    /**
-     * A team as it stands: its members and settings, so one someone joined or changed since is a conflict
-     * an undo leaves, never removes; "absent" when there is none.
-     */
-    static String team(MinecraftServer server, String name) {
-        var t = server.getScoreboard().getPlayerTeam(name);
-        if (t == null) return "absent";
-        return "exists:" + new TreeSet<>(t.getPlayers()) + "|" + t.getColor() + "|" + t.getDisplayName().getString() + "|"
-                + t.getPlayerPrefix().getString() + "|" + t.getPlayerSuffix().getString() + "|" + t.isAllowFriendlyFire();
-    }
-
-    /** A boss bar as it stands: its players, value, maximum, visibility and name; "absent" when there is none. */
-    static String bossbar(MinecraftServer server, String id) {
-        for (var key : server.getCustomBossEvents().getIds()) {
-            if (!key.toString().equals(id)) continue;
-            var b = server.getCustomBossEvents().get(key);
-            if (b == null) return "absent";
-            Set<String> players = new TreeSet<>();
-            for (var p : b.getPlayers()) players.add(p.getUUID().toString());
-            // The base BossEvent's own getters (the custom bar's value and maximum are named differently on 26.3).
-            return "exists:" + players + "|" + b.getProgress() + "|" + b.isVisible() + "|" + b.getName().getString();
-        }
-        return "absent";
     }
 
     /** One holder's score as it stands ({@code "<objective> <holder>"}: an objective's name has no space); "absent" when there is none. */
@@ -238,7 +231,10 @@ public final class Globals {
 
     /** Puts a setting back while it holds what the change left, and says what came of it. */
     public static Found revert(MinecraftServer server, Recorded g) {
-        if (holds(server, g.kind(), g.after()) && restore(server, g)) return Found.RESTORED;
+        if (holds(server, g.kind(), g.after()) && !SharedSettings.used(server, g)) {
+            // Vanilla refuses to set what is so already, as where a change's later steps came back to where they began.
+            if (restore(server, g) || now(server, g.kind()) instanceof Recorded is && is.restore().equals(g.restore())) return Found.RESTORED;
+        }
         if (!fingerprint(server, g.kind()).equals("absent")) return Found.KEPT;
         boolean score = g.kind().startsWith("score ");
         if (!score || g.restore().getFirst().startsWith("scoreboard players reset ")) return Found.NOTHING;
@@ -256,24 +252,14 @@ public final class Globals {
         return score != null && !score.isLocked();
     }
 
-    /** What a line may add, by its registry: names now. */
-    public static Map<String, Set<String>> added(MinecraftServer server) {
-        return Map.of("objective", objectives(server), "team", teams(server), "bossbar", bossbars(server));
-    }
-
-    /** Scoreboard objectives now (a line that adds one is undone by removing it). */
-    public static Set<String> objectives(MinecraftServer server) {
-        return new TreeSet<>(server.getScoreboard().getObjectiveNames());
-    }
-
     private static long[] time(String fingerprint) {
         int slash = fingerprint.indexOf('/');
         return new long[] {Long.parseLong(fingerprint.substring(0, slash)), Long.parseLong(fingerprint.substring(slash + 1))};
     }
 
-    /** A game rule's value through vanilla's own query (its result is the value; a boolean as 1 or 0); null if none. */
-    private static Integer query(MinecraftServer server, String rule) {
-        JsonArray r = CommandRunner.runInternal(server, server.overworld(), Vec3.ZERO, List.of("gamerule " + rule));
+    /** What vanilla's own query answers ({@code gamerule <rule>}: a boolean as 1 or 0); null if nothing. */
+    private static Integer query(MinecraftServer server, String command) {
+        JsonArray r = CommandRunner.runInternal(server, server.overworld(), Vec3.ZERO, List.of(command));
         if (r.size() == 0 || !(r.get(0) instanceof JsonObject o) || !o.get("ok").getAsBoolean() || !o.has("result")) return null;
         return o.get("result").getAsInt();
     }
@@ -299,7 +285,7 @@ public final class Globals {
     }
 
     /** A coordinate or size as a command takes it, without exponent notation. */
-    private static String plain(double v) {
+    static String plain(double v) {
         return java.math.BigDecimal.valueOf(v).stripTrailingZeros().toPlainString();
     }
 }

@@ -5,24 +5,16 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import java.nio.charset.StandardCharsets;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.LongSupplier;
 
 /**
  * The one choke point between transports and methods: {@code /rpc}, the MCP endpoint and in-process callers all
  * call {@link #invoke}. Checks that apply to every call (the deny list, later the gate and audit) run here in order,
  * so no transport can bypass them.
- *
- * <p>Idempotency: a call may carry a key; a repeat of the same key by the same agent within
- * {@value #KEY_TTL_MS} ms gets the first call's result (waiting for it if it is still running) instead of running
- * again — a retry after a 504 does not run a command twice. The same key with a different call is refused (409).
- * Keys matter only for calls with effects: read-only methods simply run again (their results, images included, are
- * never kept), and a call that failed forgets its key, so a retry runs it afresh.
  */
 public final class Dispatch {
     /** Told about every call once it ends (audit): result or error, and how long it took. */
@@ -72,7 +64,7 @@ public final class Dispatch {
 
     /**
      * A 429 from an owner default (an hourly quota, the prepared areas per agent, an owner limit over its window,
-     * the rules on the server or the world notes; the questions waiting for players and admins, the jobs per worker
+     * the rules on the server or the world notes; the questions waiting for players and admins, the jobs per scope
      * and agent, the calls per minute): explained as a policy refusal is, since the owner can raise it.
      */
     public static boolean ownerDefault(RpcException r) {
@@ -210,6 +202,13 @@ public final class Dispatch {
         this.as = a;
     }
 
+    /** The parameters a method takes; null: not known, so none is refused as unknown. */
+    private volatile java.util.function.Function<String, List<String>> takes = m -> null;
+
+    public void takes(java.util.function.Function<String, List<String>> t) {
+        this.takes = t;
+    }
+
     /** A check on every call before it runs; throws to refuse. */
     @FunctionalInterface
     public interface Check {
@@ -235,21 +234,20 @@ public final class Dispatch {
         }
     }
 
-    static final long KEY_TTL_MS = 10 * 60_000;
     public static final int MAX_PARAMS_TEXT = 4096;
 
     /**
      * Parameters whose value never reaches a listener (the audit, its files, receipts): a file's text may be a person's
      * private memory or a secret role, and a purge must leave no copy behind. Listeners see its length instead.
      */
-    static final Map<String, java.util.Set<String>> UNHEARD = Map.of("file", java.util.Set.of("text"),
+    static final Map<String, java.util.Set<String>> UNHEARD = Map.of("file", java.util.Set.of("text", "set", "old"),
             "client", java.util.Set.of("data"));
 
     /** {@code params} as listeners see them: {@link #UNHEARD} values replaced by their length. */
     static JsonObject heard(String method, JsonObject params) {
         if (params == null) return null;
         // A script read from a file: its path and version say which text ran, and the file's history keeps it.
-        java.util.Set<String> hidden = method.equals("script") && params.has("path") ? java.util.Set.of("code") : UNHEARD.get(method);
+        java.util.Set<String> hidden = ua.zentix.almighty.Api.SCRIPTS.contains(method) && params.has("path") ? java.util.Set.of("code") : UNHEARD.get(method);
         if (hidden == null || hidden.stream().noneMatch(params::has)) return params;
         JsonObject out = params.deepCopy();
         for (String k : hidden) {
@@ -303,23 +301,16 @@ public final class Dispatch {
             super(null, null, false, false);
         }
     }
-    static final int MAX_KEYS = 1024;
-    static final int MAX_KEYS_PER_AGENT = 256;
 
     /** What stands for a call that is kept only to be recognised: a 16 MB one costs no more than a short one. */
     public static String digest(String text) {
         return Hashing.sha256().hashString(text, StandardCharsets.UTF_8).toString();
     }
-    static final int MAX_KEY_LENGTH = 128;
 
     private final Map<String, Method> methods;
     private final List<Check> checks;
     private final java.util.function.BiPredicate<String, JsonObject> readOnly;
     private final java.util.concurrent.CopyOnWriteArrayList<Listener> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
-    private final LongSupplier clockMillis;
-    private final Map<String, Remembered> keys = new LinkedHashMap<>();
-
-    private record Remembered(String call, CompletableFuture<JsonElement> result, long expires) {}
 
     /** Whether a method of this name exists (a script's {@code gm.call} tells a name that is neither tool nor method). */
     public boolean has(String name) {
@@ -330,22 +321,11 @@ public final class Dispatch {
         this(methods, List.of(), (m, p) -> false);
     }
 
-    /** {@code readOnly}: whether a call (method and parameters) has no effects; idempotency keys are ignored for it. */
+    /** {@code readOnly}: whether a call (method and parameters) has no effects. */
     public Dispatch(Map<String, Method> methods, List<Check> checks, java.util.function.BiPredicate<String, JsonObject> readOnly) {
-        this(methods, checks, readOnly, System::currentTimeMillis);
-    }
-
-    Dispatch(Map<String, Method> methods, List<Check> checks, java.util.function.BiPredicate<String, JsonObject> readOnly,
-             LongSupplier clockMillis) {
         this.methods = Map.copyOf(methods);
         this.checks = List.copyOf(checks);
         this.readOnly = readOnly;
-        this.clockMillis = clockMillis;
-    }
-
-    /** Call a method as {@code caller}; parse errors and refusals throw at once, server-thread errors complete the future. */
-    public CompletableFuture<JsonElement> invoke(Caller caller, String name, JsonObject params) throws RpcException {
-        return invoke(caller, name, params, null);
     }
 
     public void listen(Listener l) {
@@ -356,8 +336,13 @@ public final class Dispatch {
         return readOnly.test(method, params);
     }
 
-    /** As {@link #invoke(Caller, String, JsonObject)}, with an idempotency key (null: none). */
-    public CompletableFuture<JsonElement> invoke(Caller agentCaller, String name, JsonObject params, String key) throws RpcException {
+    /** Call a method as {@code caller}; parse errors and refusals throw at once, server-thread errors complete the future. */
+    public CompletableFuture<JsonElement> invoke(Caller caller, String name, JsonObject params) throws RpcException {
+        return invoke(caller, name, params, acting -> { });
+    }
+
+    /** As {@link #invoke(Caller, String, JsonObject)}; {@code acting} is told the caller with whom the call acts for, once that is worked out. */
+    public CompletableFuture<JsonElement> invoke(Caller agentCaller, String name, JsonObject params, java.util.function.Consumer<Caller> acting) throws RpcException {
         long start = System.nanoTime();
         JsonObject given = params == null ? new JsonObject() : params;
         JsonObject bound;
@@ -374,6 +359,7 @@ public final class Dispatch {
         }
         JsonObject p = bound;
         Caller caller = agentCaller;
+        acting.accept(caller);
         // Made here (a bridge thread): the call may end on the server thread, which should not serialize a big plan.
         JsonObject shown = heard(name, p);
         String text = listeners.isEmpty() ? "" : clipped(shown, MAX_PARAMS_TEXT);
@@ -382,7 +368,7 @@ public final class Dispatch {
         long change = token == null ? 0 : a.id(token);
         CompletableFuture<JsonElement> out;
         try {
-            out = as(caller, () -> token == null ? run(caller, name, p, key) : a.within(token, () -> run(caller, name, p, key)));
+            out = as(caller, () -> token == null ? run(caller, name, p) : a.within(token, () -> run(caller, name, p)));
         } catch (RpcException | RuntimeException e) {
             explained(caller, p, e);
             if (token != null) a.end(token);
@@ -458,7 +444,7 @@ public final class Dispatch {
 
     /** The checked method; one that first has to wait for something ({@link Waits}) starts over once it is there, its checks included. */
     private CompletableFuture<JsonElement> call(Method method, Caller caller, String name, JsonObject params, int waits) throws RpcException {
-        return method.call(new Args(params, caller)).exceptionallyCompose(e -> !(cause(e) instanceof Waits w) ? CompletableFuture.failedFuture(e)
+        return method.call(new Args(params, caller, name, takes.apply(name))).exceptionallyCompose(e -> !(cause(e) instanceof Waits w) ? CompletableFuture.failedFuture(e)
                 : waits == 0 ? CompletableFuture.failedFuture(RpcException.unavailable(w.getMessage()))
                 : w.until().thenComposeAsync(v -> {
                     try {
@@ -475,70 +461,17 @@ public final class Dispatch {
         return e instanceof java.util.concurrent.CompletionException && e.getCause() != null ? e.getCause() : e;
     }
 
-    private CompletableFuture<JsonElement> run(Caller caller, String name, JsonObject params, String key) throws RpcException {
+    private CompletableFuture<JsonElement> run(Caller caller, String name, JsonObject params) throws RpcException {
         Method method = methods.get(name);
         if (method == null) {
             throw RpcException.notFound("No method " + name + "; methods: " + String.join(", ", new TreeSet<>(methods.keySet())));
         }
         JsonObject p = params == null ? new JsonObject() : params;
+        List<String> known = takes.apply(name);
+        // Before the gate: nobody is asked to allow a call that would then be refused for its form.
+        if (known != null) Args.check(name, p, known);
         check(caller, name, p, false);
-        if (key != null && (key.isEmpty() || key.length() > MAX_KEY_LENGTH)) {
-            throw RpcException.badRequest("key: 1 to " + MAX_KEY_LENGTH + " characters");
-        }
-        if (key == null || readOnly.test(name, p)) return call(method, caller, name, p, WAITS);
-        String slot = caller.principal() + "\u0000" + key;
-        // A digest, not the call itself: 1024 remembered 16 MB builds would fill the heap.
-        // The agent's summary is words about the call, not the call: a retry may word it differently.
-        JsonObject same = p;
-        if (p.has("summary")) {
-            same = p.deepCopy();
-            same.remove("summary");
-        }
-        String call = digest(name + "\u0000" + same);
-        CompletableFuture<JsonElement> mine = new CompletableFuture<>();
-        synchronized (keys) {
-            long now = clockMillis.getAsLong();
-            keys.values().removeIf(r -> r.expires < now);
-            Remembered seen = keys.get(slot);
-            if (seen != null) {
-                if (!seen.call.equals(call)) throw RpcException.conflict("key " + key + " was already used for a different call");
-                return seen.result.thenApply(JsonElement::deepCopy);
-            }
-            while (keys.size() >= MAX_KEYS) keys.remove(keys.keySet().iterator().next());
-            // Each agent keeps at most its share: one agent's keys never push out another's retry protection.
-            String prefix = caller.principal() + "\u0000";
-            int own = 0;
-            for (String k : keys.keySet()) if (k.startsWith(prefix)) own++;
-            if (own >= MAX_KEYS_PER_AGENT) {
-                for (var it = keys.keySet().iterator(); it.hasNext(); ) {
-                    if (it.next().startsWith(prefix)) {
-                        it.remove();
-                        break;
-                    }
-                }
-            }
-            keys.put(slot, new Remembered(call, mine, now + KEY_TTL_MS));
-        }
-        try {
-            call(method, caller, name, p, WAITS).whenComplete((v, e) -> {
-                if (e != null) {
-                    synchronized (keys) {
-                        keys.remove(slot);
-                    }
-                    mine.completeExceptionally(e);
-                } else {
-                    mine.complete(v);
-                }
-            });
-        } catch (RpcException | RuntimeException e) {
-            // Refused before it ran: forget the key, so a corrected retry with it may run.
-            synchronized (keys) {
-                keys.remove(slot);
-            }
-            throw e;
-        }
-        // The first caller gets the result itself; only repeats get copies (above).
-        return mine;
+        return call(method, caller, name, p, WAITS);
     }
 
     public Set<String> names() {

@@ -24,10 +24,8 @@ export interface Pending {
   /** A delivery: the ids of the person's further lines handed over in the same message (one turn), acked with it. */
   also?: string[];
   msg: Msg;
-  /** Handed to Claude Code (yielded on the input stream). */
-  sent?: boolean;
-  /** Read by a turn that answered nobody (cut off, or failed at the provider): the uuid of the host's note that sends
-   * the mind back to it, whose turn takes it. */
+  /** Read by a turn that failed at the provider, so nobody was answered: the uuid of the host's note that starts the next
+   * one, whose turn takes it. */
   resumedBy?: string;
   /** A stop: what was handed over before it and must be read before the stop is confirmed. */
   before?: Set<Pending>;
@@ -38,13 +36,10 @@ export const isNote = (p: Pending) => p.msg.origin?.kind !== 'human';
 /** How long `interrupt()` and `stopTask()` may take before the host ends the process instead. */
 export const CONTROL_TIMEOUT_MS = 5000;
 /** A mind's rest is told only once it has lasted this long: Claude Code wakes a turn on a finished background task a few
- * milliseconds after saying that the task ended (tests shorten it). */
+ * milliseconds after saying that the task ended. Tests shorten it. */
 export const timing = { restMs: 500 };
 /** Claude Code says what becomes of each message (`command_lifecycle`) when its `init` lists this capability. */
 const MESSAGE_FRAMES = 'msg_lifecycle_v1';
-
-/** A bridge call this young is left to end by itself: most do, and a person's line is read right after it. */
-const SHORT_CALL_MS = 1000;
 
 /** What Claude Code says that explains a complaint later, for the host's log: a refused call, a notice, a model or hook
  * that failed. */
@@ -94,8 +89,8 @@ export interface MindEvents {
   accountRefused(mind: Mind, error: string, said?: string): void;
   /** The process ended without the host asking (a crash, a failed start, a lost credential). */
   ended(mind: Mind, error: string | undefined): void;
-  /** A person's line cut the running turn off, unfinished: the host's note that sends the mind back to it. */
-  cut(mind: Mind): Pending;
+  /** The host ended the process, and these background tasks with it: the note that tells the conversation. */
+  lost(mind: Mind, tasks: Task[]): Pending[];
   /** `busy` changed (a turn runs or a background task lives): the mod keeps whom the work acts for. */
   busy(mind: Mind, busy: boolean): void;
 }
@@ -140,19 +135,17 @@ export function shapeOf(cfg: Config, powers: string[] | undefined, box: { ok: bo
   return { boxed: true, full: has('workspace'), web: has('web'), allow };
 }
 
-/** Why a mind hands work over before it thinks it out. A line that comes while the model thinks or writes is read only
- * when that ends, and Claude Code has no way to read it sooner that keeps the unfinished part (a `now` message drops it:
- * harness.md), so what takes long must not run in the conversation. A fork is Claude Code's own subagent with the whole
- * conversation: starting it is one sentence, where the `worker` needs a brief. */
-const HAND_OVER = 'Nobody is heard while you think or write: a line sent then waits until you finish. So hand over work ' +
-  'that needs planning or more than a few calls (a build, a script, a game, a search) before you plan it, right after the ' +
-  'short answer: `Agent` with `subagent_type: "fork"` and a sentence or two (what to do, for whom, whom to tell when it is ' +
-  'done). A fork is you with this whole conversation, working in the background, so it needs no brief. ' +
-  '`almighty:worker` knows only what you write to it: take it when the work wants another model or effort than yours.';
+/** When a mind takes the `worker` and not a fork. That long work goes to a fork, and why, is in the mod's base instruction. */
+const WORKER = 'Beside a fork there is `almighty:worker`: it knows only what you write to it. Take it when the work wants another ' +
+  'model or effort than yours.';
 
-/** What the host tells a mind about its own tools (appended to its instruction). */
+/** What stands under a line that called nobody (`deliveryText`). */
+const CHAT_BEFORE = 'Lines `chat before it` under a person\'s line are what others had said in the open chat just before. The person ' +
+  'called nobody, so theirs may be an answer to one of those: then pass it, by its delivery id (`say` with `pass`).';
+
+/** What the host tells a mind about its own tools and what reaches it (appended to its instruction). */
 export function shapeText(s: Shape, work: string): string {
-  return `${toolsText(s, work)}\n\n${HAND_OVER}`;
+  return `${toolsText(s, work)}\n\n${WORKER}\n\n${CHAT_BEFORE}`;
 }
 
 function toolsText(s: Shape, work: string): string {
@@ -166,10 +159,10 @@ function toolsText(s: Shape, work: string): string {
     return `Your tools: Claude Code's full toolset in a box of your own, beside Almighty's. Your workspace is ${work}: ` +
       'scratch space kept while you live and deleted when you close; what must last goes into the world or the `file` ' +
       'tree. The box holds only your workspace; the world is reached only through the bridge, with your rights. From ' +
-      'the shell, call the same tools with the same names and arguments: curl -s "$ALMIGHTY_URL/mcp" ' +
-      '-H "authorization: Bearer $ALMIGHTY_TOKEN" -H "content-type: application/json" -d \'{"jsonrpc":"2.0","id":1,' +
-      '"method":"tools/call","params":{"name":"status","arguments":{}}}\' (the texts in `result.content` are what the ' +
-      'tool shows you; the token in your box is a stand-in that the door swaps for your own). ' + `${web} ${lacks}`;
+      'the shell, `gm <tool> \'<json>\'` calls the same tools with the same names and arguments (`gm view \'{"kind": "at", ' +
+      '"player": "Ann"}\' | jq .`), as you, or in the scope of the subagent whose shell it is. It prints the whole JSON, a long ' +
+      'answer too, and the rest on stderr; exit code 1: refused or failed, 3: only a part, 4: it waits for a yes, 5: its job still runs. What is too long to ' +
+      'write out goes from a file: `gm script code=@fight.groovy`, `gm file @arguments.json`. ' + `${web} ${lacks}`;
   }
   if (s.full) {
     return `Your tools: Claude Code's full toolset without a box (the owner chose this host's isolation = "none"), ` +
@@ -264,14 +257,11 @@ export class Mind {
   private done: Pending[] = [];
   /** The running turn's result, until everything it read is done with. */
   private turnResult?: SDKResultMessage;
-  private interrupted = false;
-  /** The main thread's tool calls without a result yet, by id. `movable`: Claude Code announced it as a task the turn
-   * waits on (a shell command after about 3 s, a subagent at once), which `backgroundTasks` moves. */
-  private readonly running = new Map<string, { name: string; at: number; movable?: boolean }>();
-  /** A person's line went into the running turn and no tool boundary has passed since. */
-  private lineWaits = false;
-  /** Claude Code is compacting the conversation. */
-  private compacting = false;
+  /** The tool calls of the mind's subagents without a result yet, by id: whose each is. `movable`: Claude Code
+   * announced it as a task (a shell command after about 3 s), which `backgroundTasks` moves. A message to a working subagent is read only when all of its calls have ended. */
+  private readonly theirs = new Map<string, { agent: string; movable?: boolean }>();
+  /** The working subagents with a message in their queue (no tool boundary of theirs has passed since). */
+  private readonly written = new Set<string>();
   /** The mind rests; told once that has lasted `timing.restMs`. */
   private resting?: ReturnType<typeof setTimeout>;
   private wasBusy = false;
@@ -285,11 +275,14 @@ export class Mind {
     // stop by the host would read as reaching another mind's tree.
     this.subscopes = new Subscopes((method, params) => new Bridge(this.cfg.url, this.info.token).call(method, params),
       (ev, data) => this.store.ev(ev, { mind: this.name, ...data }), this.store.mind(this.name).names,
-      names => { this.store.mind(this.name).names = names; this.store.save(); });
+      names => { this.store.mind(this.name).names = names; this.store.save(); },
+      id => this.wrote(id));
   }
 
   get name() { return this.info.name; }
   get tasks(): Task[] { return this.store.mind(this.name).tasks; }
+  /** Every message this mind has and no turn has ended with yet. */
+  get held(): Pending[] { return [...this.backlog, ...this.outstanding.values()]; }
   get sessionId(): string | undefined { return this.info.session_id || this.store.mind(this.name).session_id || undefined; }
   /** Whether the mind's work goes on (the mod keeps acting for whom the work carries until the host says it is not):
    * a turn runs or a background task lives, or the rest after them has not lasted yet. */
@@ -373,12 +366,11 @@ export class Mind {
     this.needsReconnect = false;
     this.said.clear();
     this.forgetTurn();
-    this.running.clear();
-    this.lineWaits = false;
-    this.compacting = false;
+    this.theirs.clear();
+    this.written.clear();
     this.shape = shape;
     this.base = base;
-    const d = prepareDirs(this.store.dirs(this.name));
+    prepareDirs(this.store.dirs(this.name));
     const resume = this.sessionId;
     const st = this.store.mind(this.name);
     if (!resume) st.cost_total = 0;
@@ -391,24 +383,40 @@ export class Mind {
       while (self.gen === gen && !self.closed) {
         const p = self.input.shift();
         if (p) {
-          while (!isNote(p) && self.gen === gen && self.shortCall()) await new Promise(r => setTimeout(r, 50));
-          if (self.gen !== gen || self.closed) return;   // it is outstanding: the next process gets it
-          p.sent = true;
-          yield self.handOver(p);
+          yield p.msg;
           continue;
         }
         await new Promise<void>(r => (self.wake = r));
       }
     }
+    const options = this.options(resume, box);
+    this.state = 'live';
+    this.store.ev('mind_start', { mind: this.name, resume: resume ?? null, model: options.model ?? null, effort: options.effort,
+      boxed: shape.boxed, full: shape.full, web: shape.web });
+    let q: Query;
+    try {
+      q = this.queryFn({ prompt: stream(), options });
+    } catch (e) {
+      this.ended(gen, String(e));
+      return;
+    }
+    this.query = q;
+    void this.read(q, gen, resume);
+  }
+
+  /** The options of a process of this mind as it is now. */
+  private options(resume: string | undefined, box: BoxRun | undefined): Options {
+    const shape = this.shape!;
+    const dirs = this.store.dirs(this.name);
     const sdkEnv = { CLAUDE_CODE_HOST_SCHEDULED_RUN: '1', CLAUDE_AGENT_SDK_CLIENT_APP: 'almighty-gm-host/1.0.0',
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_CRON: '1', CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
       CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' };
     const env: Record<string, string | undefined> = box ? sdkEnv : { ...ownEnv(), ...sdkEnv };
-    const append = [base, this.info.brief, shapeText(shape, d.work)].filter(Boolean).join('\n\n');
+    const append = [this.base, this.info.brief, shapeText(shape, dirs.work)].filter(Boolean).join('\n\n');
     const options: Options = {
       ...modelOption(this.info.model),
       effort: this.effort,
-      cwd: d.work,
+      cwd: dirs.work,
       title: this.name,
       resume,
       settingSources: [],
@@ -429,58 +437,23 @@ export class Mind {
       options.spawnClaudeCodeProcess = box.spawn;
       // The box has its own config folder (CLAUDE_CONFIG_DIR, box.ts), so its transcripts are its own.
     }
-    this.state = 'live';
-    this.store.ev('mind_start', { mind: this.name, resume: resume ?? null, model: options.model ?? null, effort: options.effort,
-      boxed: shape.boxed, full: shape.full, web: shape.web });
-    let q: Query;
-    try {
-      q = this.queryFn({ prompt: stream(), options });
-    } catch (e) {
-      this.ended(gen, String(e));
-      return;
-    }
-    this.query = q;
-    void this.read(q, gen, resume);
+    return options;
   }
 
-  /** The turn waits on bridge calls alone (the one kind of call only a `now` message moves). */
-  private onBridge() {
-    return this.running.size > 0 && [...this.running.values()].every(t => t.name.startsWith('mcp__'));
+  /** A message waits in the queue of a working subagent: what that one waits on steps aside for it. */
+  private wrote(agent: string) {
+    this.written.add(agent);
+    this.theyStepAside(agent);
   }
 
-  private shortCall() {
-    return this.onBridge() && [...this.running.values()].some(t => Date.now() - t.at < SHORT_CALL_MS);
+  private theyStepAside(agent: string) {
+    if (!this.written.has(agent)) return;
+    for (const [id, t] of this.theirs) if (t.agent === agent && t.movable) { t.movable = false; this.toBackground(id); }
   }
 
-  /**
-   * The message as it goes in now. A person's line does not wait for work that can step aside. Shell commands and
-   * subagents move by `backgroundTasks` (`stepAside`), which never cuts a turn. A bridge call moves only for a `now`
-   * message, which also cancels a `/compact` (asked for again after it has grown, `Host.compactIfLarge`). `now` is
-   * kept to these two: with nothing to move, a shell command not announced yet or a note queued before it, it cuts
-   * the turn off (`onResult`).
-   */
-  private handOver(p: Pending): Msg {
-    if (isNote(p)) return p.msg;
-    if (this.compacting || this.onBridge()) return { ...p.msg, priority: 'now' };
-    this.lineWaits = this.inTurn || this.handed(p);
-    queueMicrotask(() => this.stepAside());
-    return p.msg;
-  }
-
-  /** A message other than `but` was handed over and no turn has ended with it: its turn runs, or is about to. */
-  private handed(but?: Pending) {
-    return [...this.outstanding.values()].some(o => o !== but && o.sent && !o.resumedBy);
-  }
-
-  /** Moves the tasks the turn waits on to the background while a person's line waits for them. */
-  private stepAside() {
-    if (!this.lineWaits || !this.query) return;
-    for (const [id, t] of this.running) {
-      if (!t.movable) continue;
-      t.movable = false;
-      this.query.backgroundTasks(id).catch(e =>
-        this.store.ev('background_error', { mind: this.name, err: String(e).slice(0, 300) }));
-    }
+  private toBackground(id: string) {
+    this.query?.backgroundTasks(id).catch(e =>
+      this.store.ev('background_error', { mind: this.name, err: String(e).slice(0, 300) }));
   }
 
   private async read(q: Query, gen: number, resumed: string | undefined) {
@@ -520,7 +493,7 @@ export class Mind {
     const unanswered = [...this.outstanding.values()];
     this.outstanding.clear();
     this.input = [];
-    for (const p of unanswered) { p.sent = false; p.resumedBy = undefined; }
+    for (const p of unanswered) p.resumedBy = undefined;
     this.backlog.unshift(...unanswered);
   }
 
@@ -575,16 +548,11 @@ export class Mind {
         } else if (m.subtype === 'task_notification') {
           // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
           if (m.status === 'stopped' && !m.reason) void this.subscopes.stopped(m.task_id);
-        } else if (m.subtype === 'status') {
-          this.compacting = m.status === 'compacting';
-        } else if (m.subtype === 'api_retry') {
-          // Claude Code tries again by itself, for minutes: people hear why at once.
-          const until = m.usage_limit ? m.usage_limit.resets_at * 1000 : m.retry_delay_ms >= LONG_RETRY_MS ? Date.now() + m.retry_delay_ms : undefined;
-          if (m.error === 'rate_limit' || m.error === 'overloaded') this.events.modelLimit(this, until);
-          else if (ACCOUNT_ERRORS.has(m.error)) this.events.accountRefused(this, m.error);
+          this.written.delete(m.task_id);
+          for (const [id, t] of this.theirs) if (t.agent === m.task_id) this.theirs.delete(id);
         } else if (m.subtype === 'task_started') {
-          const t = m.tool_use_id && !m.is_backgrounded ? this.running.get(m.tool_use_id) : undefined;
-          if (t) { t.movable = true; this.stepAside(); }
+          const their = m.tool_use_id && !m.is_backgrounded ? this.theirs.get(m.tool_use_id) : undefined;
+          if (their) { their.movable = true; this.theyStepAside(their.agent); }
         } else if (m.subtype === 'compact_boundary') {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
@@ -603,39 +571,50 @@ export class Mind {
       case 'result':
         this.onResult(m);
         break;
-      case 'rate_limit_event':
-        if (m.rate_limit_info.status === 'rejected') {
-          const r = m.rate_limit_info.resetsAt;
-          this.events.modelLimit(this, r ? (r < 1e12 ? r * 1000 : r) : undefined);
-        }
-        break;
       case 'assistant': {
         // A subagent's request has its own context; only the session's own requests measure what the next turn re-reads.
         const u = m.parent_tool_use_id == null ? m.message?.usage : undefined;
         if (m.parent_tool_use_id == null) this.inTurn = true;
-        if (m.parent_tool_use_id == null)
-          for (const c of m.message?.content ?? []) if (c.type === 'tool_use') this.running.set(c.id, { name: c.name, at: Date.now() });
+        if ('agent_id' in m && m.agent_id)
+          for (const c of m.message?.content ?? []) if (c.type === 'tool_use') this.theirs.set(c.id, { agent: m.agent_id });
         if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-        if (m.error === 'rate_limit') this.events.modelLimit(this, undefined);
-        if (m.error && ACCOUNT_ERRORS.has(m.error)) {
-          const c = m.message.content[0];
-          this.events.accountRefused(this, m.error, c?.type === 'text' ? c.text.slice(0, 300) : undefined);
-        }
-        // Claude Code refused the model the mod named (no such model, or not on this account): every retry would fail
-        // the same way, so the mod hears it at once; it clears when the mind's model is set again.
-        if (m.error === 'model_not_found') this.events.modelRefused(this, this.info.model);
         break;
       }
       case 'user':
-        if (m.parent_tool_use_id == null && Array.isArray(m.message.content))
-          for (const c of m.message.content) if (c.type === 'tool_result' && this.running.delete(c.tool_use_id) && !this.running.size)
-            this.lineWaits = false;
+        if ('agent_id' in m && m.agent_id && Array.isArray(m.message.content)) {
+          const agent = m.agent_id;
+          for (const c of m.message.content) if (c.type === 'tool_result' && this.theirs.delete(c.tool_use_id)
+            && ![...this.theirs.values()].some(t => t.agent === agent)) this.written.delete(agent);
+        }
         break;
       default:
         break;
     }
+    this.provider(m);
     const said = told(m);
     if (said) this.store.ev('claude_code', { mind: this.name, ...said });
+  }
+
+  /** What Claude Code says of the provider: a limit, a refused account, a model it has not. */
+  private provider(m: SDKMessage) {
+    if (m.type === 'system' && m.subtype === 'api_retry') {
+      // Claude Code tries again by itself, for minutes: people hear why at once.
+      const until = m.usage_limit ? m.usage_limit.resets_at * 1000 : m.retry_delay_ms >= LONG_RETRY_MS ? Date.now() + m.retry_delay_ms : undefined;
+      if (m.error === 'rate_limit' || m.error === 'overloaded') this.events.modelLimit(this, until);
+      else if (ACCOUNT_ERRORS.has(m.error)) this.events.accountRefused(this, m.error);
+    } else if (m.type === 'rate_limit_event' && m.rate_limit_info.status === 'rejected') {
+      const r = m.rate_limit_info.resetsAt;
+      this.events.modelLimit(this, r ? (r < 1e12 ? r * 1000 : r) : undefined);
+    } else if (m.type === 'assistant') {
+      if (m.error === 'rate_limit') this.events.modelLimit(this, undefined);
+      if (m.error && ACCOUNT_ERRORS.has(m.error)) {
+        const c = m.message.content[0];
+        this.events.accountRefused(this, m.error, c?.type === 'text' ? c.text.slice(0, 300) : undefined);
+      }
+      // Claude Code refused the model the mod named (no such model, or not on this account): every retry would fail
+      // the same way, so the mod hears it at once; it clears when the mind's model is set again.
+      if (m.error === 'model_not_found') this.events.modelRefused(this, this.info.model);
+    }
   }
 
   /** What became of a message: `started` (a turn took it, at its start or at a tool boundary), then `completed`, or
@@ -650,7 +629,6 @@ export class Mind {
   }
 
   private onResult(r: SDKResultMessage) {
-    this.compacting = false;
     this.inTurn = false;
     const failure = r.subtype === 'success' ? undefined : r.startup_failure_reason;
     if (failure) {
@@ -668,8 +646,6 @@ export class Mind {
       this.store.ev('result_empty', { mind: this.name });
       return;
     }
-    this.running.clear();
-    this.lineWaits = false;
     if (this.turnResult) this.store.ev('result_unfinished', { mind: this.name, reading: [...this.reading].map(p => `${p.kind}:${p.id}`) });
     this.turnResult = r;
     this.endTurn();
@@ -681,23 +657,12 @@ export class Mind {
     if (!r || this.reading.size) return;
     this.turnResult = undefined;
     const read = this.done.splice(0);
-    const interrupted = this.interrupted;
-    this.interrupted = false;
     // A note that sent the mind back to unanswered messages brings those messages, and has done its part.
     for (const p of [...read]) {
       const back = [...this.outstanding.values()].filter(o => o.resumedBy === p.msg.uuid);
       if (!back.length) continue;
       read.splice(read.indexOf(p), 1, ...back);
       this.outstanding.delete(p.msg.uuid);
-    }
-    // A person's `now` line cut the turn off (`handOver`): nobody was answered. The line has its own turn at once (that
-    // result carries the cost); then the host's note sends the mind back to what the cut turn had read. Also when it had
-    // read nothing: a finished background task woke it, and that work is cut short too.
-    if (!interrupted && (r.terminal_reason === 'aborted_streaming' || r.terminal_reason === 'aborted_tools')) {
-      this.store.ev('turn_cut', { mind: this.name, reason: r.terminal_reason, read: read.map(p => `${p.kind}:${p.id}`) });
-      const by = this.events.cut(this).msg.uuid;
-      for (const p of read) p.resumedBy = by;
-      return;
     }
     const st = this.store.mind(this.name);
     const total = Number(r.total_cost_usd) || 0;
@@ -723,7 +688,6 @@ export class Mind {
   private forgetTurn() {
     this.atWork = false;
     this.inTurn = false;
-    this.interrupted = false;
     this.reading.clear();
     this.done = [];
     this.turnResult = undefined;
@@ -733,8 +697,6 @@ export class Mind {
    * `still_queued` messages are still outstanding here and will be read before anything handed over later. */
   async interrupt(): Promise<boolean> {
     if (this.state !== 'live' || !this.query) return true;
-    // With nothing handed over there is no result to come: the flag would make a later cut turn pass for this one.
-    this.interrupted = this.inTurn || this.handed();
     const r = await within(this.query.interrupt().catch(e => {
       this.store.ev('interrupt_error', { mind: this.name, err: String(e).slice(0, 300) });
       return undefined;
@@ -755,11 +717,13 @@ export class Mind {
   }
 
   /** End the process now (a stop Claude Code did not answer): its background tasks end with it; what it was handed
-   * and did not answer goes first when it is resumed. */
-  kill() {
+   * and did not answer goes first when it is resumed. `told`: the caller tells the conversation which tasks ended. */
+  kill(told = false) {
     if (this.state === 'down') return;
     this.store.ev('mind_kill', { mind: this.name });
+    const tasks = [...this.tasks];
     this.takeBack();
+    if (!told) this.backlog.push(...this.events.lost(this, tasks));
     this.store.mind(this.name).tasks = [];
     this.store.save();
     this.stopProcess();

@@ -503,6 +503,24 @@ class FileTreeTest {
         assertFalse(call(t, OTHER, "{\"action\":\"list\"}").get("files").toString().contains("settings.toml"), "and its line in the root list");
         assertFalse(call(t, OTHER, "{\"action\":\"search\",\"query\":\"voice\"}").toString().contains("settings.toml"), "a file: drop hides it");
         assertTrue(call(t, OTHER, "{\"action\":\"list\"}").get("folders").getAsString().contains("settings.toml"), "the root hint names the tables");
+        assertTrue(call(t, OTHER, "{\"action\":\"list\",\"path\":\"rights/\"}").toString().contains("rights/secret.json"), "a folder of tables lists them");
+        t.hide((who, path) -> path.equals("rights/secret.json"));
+        assertFalse(call(t, OTHER, "{\"action\":\"list\",\"path\":\"rights/\"}").toString().contains("secret"), "but not a dropped one");
+    }
+
+    /** A mind's drop (file:&lt;path&gt;) hides a note of the manual, a mod's or datapack's, from every way to it. */
+    @Test
+    void aDropHidesANoteOfTheManual() throws Exception {
+        FileTree t = tree().manual(() -> List.of(new FileTree.Manual("notes/quest/traitor.md", "The traitor is zebra."),
+                new FileTree.Manual("notes/quest/rules.md", "How zebra quests go.")));
+        t.hide((who, path) -> "companion-bob".equals(who.mind()) && path.equals("notes/quest/traitor.md"));
+        assertEquals(404, refused(t, OTHER, "{\"action\":\"read\",\"path\":\"notes/quest/traitor.md\"}").status());
+        assertEquals(404, refused(t, OTHER, "{\"action\":\"history\",\"path\":\"notes/quest/traitor.md\"}").status(), "nor told that it is one");
+        for (String look : List.of("{\"action\":\"list\",\"path\":\"notes/\"}", "{\"action\":\"search\",\"query\":\"zebra\"}")) {
+            String found = call(t, OTHER, look).toString();
+            assertTrue(found.contains("rules.md") && !found.contains("traitor"), found);
+        }
+        assertTrue(call(t, HOST, "{\"action\":\"read\",\"path\":\"notes/quest/traitor.md\"}").get("text").getAsString().contains("zebra"));
     }
 
     // ---- whom a name stands for (FileAccess.Name) ----
@@ -801,5 +819,112 @@ class FileTreeTest {
             assertTrue(answer.get(10, java.util.concurrent.TimeUnit.SECONDS).toString().contains("games/raid/log.jsonl"));
             assertFalse(walkers.isEmpty() || walkers.contains(Thread.currentThread()), json + ": " + walkers);
         }
+    }
+
+    private static JsonObject edit(FileTree t, FileAccess.Who who, String path, String more) throws RpcException {
+        return call(t, who, "{\"action\":\"edit\",\"path\":\"" + path + "\"," + more + "}");
+    }
+
+    private static String text(FileTree t, String path) throws RpcException {
+        return act(t, HOST, "read", path).get("text").getAsString();
+    }
+
+    /** edit: two minds that change two fields of one file both win, neither naming a version; what neither named stays. */
+    @Test
+    void twoWhoChangeTwoFieldsBothWin() throws Exception {
+        FileTree t = tree();
+        write(t, HOST, "games/raid/state.json", "{\n  \"teams\": {\"red\": 1, \"blue\": 1},\n  \"big\": 12345678901234567890\n}\n");
+        List<Thread> all = new ArrayList<>();
+        List<Throwable> failed = java.util.Collections.synchronizedList(new ArrayList<>());
+        for (int i = 0; i < 8; i++) {
+            int n = i;
+            all.add(Thread.ofPlatform().start(() -> {
+                try {
+                    edit(t, n % 2 == 0 ? HOST : OTHER, "games/raid/state.json", "\"set\":{\"teams.t" + n + "\":" + n + "}");
+                } catch (Throwable e) {
+                    failed.add(e);
+                }
+            }));
+        }
+        for (Thread x : all) x.join();
+        assertEquals(List.of(), failed);
+        JsonObject now = JsonParser.parseString(text(t, "games/raid/state.json")).getAsJsonObject();
+        assertEquals(10, now.getAsJsonObject("teams").size(), now.toString());
+        assertEquals("12345678901234567890", now.get("big").getAsString(), "a number nobody named is not rounded");
+        assertTrue(text(t, "games/raid/state.json").endsWith("}\n"));
+    }
+
+    /** edit set: null takes a field out, - adds to a list, objects on the way are made, a JSON pointer names a field with a dot, no file yet begins one. */
+    @Test
+    void anEditSetsFields() throws Exception {
+        FileTree t = tree();
+        assertEquals("edited", edit(t, HOST, "games/a/s.json", "\"set\":{\"teams.red.score\":5,\"log\":[1]}").get("done").getAsString());
+        edit(t, HOST, "games/a/s.json", "\"set\":{\"log.-\":{\"x\":null},\"log.0\":2,\"/files/a.b~1c\":\"<t>\",\"teams.red\":null,\"gone.deep\":null}");
+        assertEquals(JsonParser.parseString("{\"teams\":{},\"log\":[2,{\"x\":null}],\"files\":{\"a.b/c\":\"<t>\"}}"), JsonParser.parseString(text(t, "games/a/s.json")));
+        assertTrue(text(t, "games/a/s.json").contains("<t>"), "text stays as it was written");
+        edit(t, HOST, "games/a/s.json", "\"set\":{\"log.0\":null}");
+        assertEquals("[{\"x\":null}]", JsonParser.parseString(text(t, "games/a/s.json")).getAsJsonObject().get("log").toString());
+        String before = text(t, "games/a/s.json");
+        for (String bad : List.of("{\"log.5\":1}", "{\"log.red\":1}", "{\"files./x\":1,\"log.0.x.y\":{},\"log.0.x.y.z.\":1}", "{\"a..b\":1}", "{}")) {
+            assertEquals(400, assertThrows(RpcException.class, () -> edit(t, HOST, "games/a/s.json", "\"set\":" + bad), bad).status(), bad);
+        }
+        assertEquals(before, text(t, "games/a/s.json"), "a refused edit writes nothing");
+        write(t, HOST, "games/a/line.json", "{\"a\":1,\"b\":2}");
+        edit(t, HOST, "games/a/line.json", "\"set\":{\"a\":3}");
+        assertEquals("{\"a\":3,\"b\":2}", text(t, "games/a/line.json"), "one line stays one line");
+        write(t, HOST, "games/a/notes.json", "{\"a\":1} // the score");
+        assertEquals(400, assertThrows(RpcException.class, () -> edit(t, HOST, "games/a/notes.json", "\"set\":{\"a\":3}")).status(), "a comment would be lost");
+    }
+
+    /** edit old: a passage that stands there once; its base, history, undo and size are a write's. */
+    @Test
+    void anEditReplacesAPassage() throws Exception {
+        FileTree t = tree();
+        write(t, HOST, "notes/a.md", "one two\none three\n");
+        String version = act(t, HOST, "read", "notes/a.md").get("version").getAsString();
+        assertEquals(409, assertThrows(RpcException.class, () -> edit(t, HOST, "notes/a.md", "\"old\":\"four\",\"text\":\"x\"")).status());
+        assertEquals(400, assertThrows(RpcException.class, () -> edit(t, HOST, "notes/a.md", "\"old\":\"one\",\"text\":\"x\"")).status(), "it stands there twice");
+        assertEquals(400, assertThrows(RpcException.class, () -> edit(t, HOST, "notes/a.md", "\"old\":\"two\"")).status(), "with what?");
+        assertEquals(400, assertThrows(RpcException.class, () -> edit(t, HOST, "notes/a.md", "\"text\":\"two\"")).status());
+        edit(t, HOST, "notes/a.md", "\"old\":\"two\",\"text\":\"2\",\"base\":\"" + version + "\"");
+        assertEquals("one 2\none three\n", text(t, "notes/a.md"));
+        assertEquals(409, assertThrows(RpcException.class, () -> edit(t, HOST, "notes/a.md", "\"old\":\"three\",\"text\":\"3\",\"base\":\"" + version + "\"")).status());
+        act(t, HOST, "undo", "notes/a.md");
+        assertEquals("one two\none three\n", text(t, "notes/a.md"));
+        String big = quoted("x".repeat(FileTree.MAX_BYTES));
+        assertEquals(400, assertThrows(RpcException.class, () -> edit(t, HOST, "notes/a.md", "\"old\":\"two\",\"text\":" + big)).status(), "too long as a whole");
+    }
+
+    /** edit asks what a write asks: a private file is changed by its writers alone, and nobody else learns what it holds. */
+    @Test
+    void anEditIsAWriteToEveryRight() throws Exception {
+        FileTree t = tree();
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"games/a/roles.json\",\"text\":\"{\\\"traitor\\\":\\\"Bob\\\"}\",\"readers\":[\"raid-host\"]}");
+        for (String what : List.of("\"set\":{\"traitor\":\"Ann\"}", "\"old\":\"Bob\",\"text\":\"Ann\"", "\"old\":\"nobody\",\"text\":\"Ann\"")) {
+            RpcException e = assertThrows(RpcException.class, () -> edit(t, OTHER, "games/a/roles.json", what));
+            assertEquals(403, e.status(), what);
+        }
+        assertEquals(403, assertThrows(RpcException.class, () -> edit(t, HOST, "notes/almighty/bots.md", "\"old\":\"a\",\"text\":\"b\"")).status(), "the manual is read-only");
+        assertEquals(400, assertThrows(RpcException.class, () -> edit(t, HOST, "skills/raid.md", "\"set\":{\"a\":1}")).status(), "a skill still needs its front matter");
+    }
+
+    /** A refusal's words, which the audit keeps, quote neither the file nor the field; what is not strict JSON is not rewritten. */
+    @Test
+    void aRefusedEditTellsNothingOfTheFile() throws Exception {
+        FileTree t = tree();
+        for (String text : List.of("{\"traitor_bob\": {\"x\" 1}}", "{\"traitor_bob\":1,\"traitor_bob\":2}", "{\"traitor_bob\":1} {}", "[".repeat(100_000) + "\"traitor\"")) {
+            write(t, HOST, "games/a/s.json", text);
+            RpcException e = assertThrows(RpcException.class, () -> edit(t, HOST, "games/a/s.json", "\"set\":{\"a\":1}"));
+            assertEquals(400, e.status());
+            assertFalse(e.getMessage().contains("traitor"), e.getMessage());
+            assertEquals(text, text(t, "games/a/s.json"));
+        }
+        write(t, HOST, "games/a/s.json", "{\"l\":[1]}");
+        for (String field : List.of("l.bob", "l.0.bob", "bob..x")) {
+            RpcException e = assertThrows(RpcException.class, () -> edit(t, HOST, "games/a/s.json", "\"set\":{\"" + field + "\":1}"));
+            assertFalse(e.getMessage().contains("bob"), e.getMessage());
+            assertEquals(field, e.details().get("field").getAsString(), "the caller is told which");
+        }
+        assertEquals(400, assertThrows(RpcException.class, () -> edit(t, HOST, "games/a/s.json", "\"set\":{\"a" + ".b".repeat(100_000) + "\":1}")).status(), "deeper than can be written");
     }
 }

@@ -19,7 +19,6 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
@@ -41,8 +40,8 @@ public final class Portable {
     public static final int FORMAT = 2;
     static final String MANIFEST = "manifest.json";
 
-    /** Files that travel as bytes, not through a document store: resource packs, named by their SHA-1. */
-    static final Pattern BINARY = Pattern.compile("packs/[0-9a-f]{40}\\.zip");
+    /** Files that travel as bytes, not through a document store: resource packs, named by their SHA-1, and {@link Media}, by SHA-256. */
+    static final Pattern BINARY = Pattern.compile("packs/[0-9a-f]{40}\\.zip|media/[0-9a-f]{64}");
     /** A GM datapack's document; its name as {@code DataPacks.NAME}. */
     static final Pattern DATAPACK = Pattern.compile("datapacks/almighty-[a-z0-9_-]{1,40}\\.json");
     /** What goes: paths under each root, as regular expressions over the path with {@code /}. */
@@ -99,6 +98,11 @@ public final class Portable {
         return new com.electronwill.nightconfig.toml.TomlWriter().writeToString(c);
     }
 
+    /** The hash a {@link #BINARY} file is named by. */
+    private static String sum(String rel, byte[] bytes) {
+        return rel.startsWith("packs/") ? ua.zentix.almighty.packs.Packs.sha1(bytes) : com.google.common.hash.Hashing.sha256().hashBytes(bytes).toString();
+    }
+
     /** Never, whatever the patterns say: secrets, sign-in state, the journal, histories. */
     static final Pattern NEVER = Pattern.compile("(^|/)(token|voice\\.key|agents|oauth|changes)(/|$)|\\.token$|\\.key$|\\.history/|(^|/)undone/");
 
@@ -141,7 +145,7 @@ public final class Portable {
                     JsonObject f = new JsonObject();
                     f.addProperty("root", root.getKey());
                     f.addProperty("path", rel);
-                    f.addProperty("sha", BINARY.matcher(rel).matches() ? ua.zentix.almighty.packs.Packs.sha1(bytes) : DocumentStore.sha(new String(bytes, StandardCharsets.UTF_8)));
+                    f.addProperty("sha", BINARY.matcher(rel).matches() ? sum(rel, bytes) : DocumentStore.sha(new String(bytes, StandardCharsets.UTF_8)));
                     files.add(f);
                 }
             }
@@ -189,14 +193,24 @@ public final class Portable {
 
     /** As above on a running server: {@code tree} reads each of its files whole, never a text with the readers of the one it replaces. */
     public static JsonObject importFrom(Path zip, Path config, Path world, String uuids, Set<String> agents, FileTree tree) throws IOException, Refused {
-        Map<String, byte[]> entries = new LinkedHashMap<>();
-        try (InputStream in = Files.newInputStream(zip); ZipInputStream z = new ZipInputStream(in)) {
-            for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
-                if (e.isDirectory()) continue;
-                entries.put(e.getName(), z.readAllBytes());
-            }
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(zip.toFile())) {
+            return importFrom(z, config, world, uuids, agents, tree);
+        } catch (java.util.zip.ZipException e) {
+            throw new Refused("not an Almighty export (" + e.getMessage() + ")");
         }
-        byte[] m = entries.get(MANIFEST);
+    }
+
+    private static byte[] entry(java.util.zip.ZipFile zip, String name) throws IOException {
+        ZipEntry e = zip.getEntry(name);
+        if (e == null) return null;
+        try (InputStream in = zip.getInputStream(e)) {
+            return in.readAllBytes();
+        }
+    }
+
+    /** Packs and media are read one at a time, to be checked and again to be written: together they are hundreds of megabytes. */
+    private static JsonObject importFrom(java.util.zip.ZipFile zip, Path config, Path world, String uuids, Set<String> agents, FileTree tree) throws IOException, Refused {
+        byte[] m = entry(zip, MANIFEST);
         if (m == null) throw new Refused("not an Almighty export (no " + MANIFEST + ")");
         JsonObject manifest = JsonParser.parseString(new String(m, StandardCharsets.UTF_8)).getAsJsonObject();
         if (manifest.get("format").getAsInt() != FORMAT) {
@@ -213,7 +227,7 @@ public final class Portable {
         JsonArray imported = new JsonArray(), unloaded = new JsonArray(), scripts = new JsonArray();
         // Everything is read and checked first; nothing is written unless every file passes (no half-applied import).
         List<String[]> todo = new ArrayList<>();
-        List<Object[]> binaries = new ArrayList<>();
+        Map<String, Path> binaries = new LinkedHashMap<>();
         for (JsonElement el : manifest.getAsJsonArray("files")) {
             JsonObject f = el.getAsJsonObject();
             String root = f.get("root").getAsString(), rel = f.get("path").getAsString();
@@ -222,12 +236,12 @@ public final class Portable {
                     || INCLUDE.get(root).stream().noneMatch(x -> x.matcher(rel).matches())) {
                 continue;
             }
-            byte[] bytes = entries.get(root + "/" + rel);
+            byte[] bytes = entry(zip, root + "/" + rel);
             if (bytes == null) continue;
             if (BINARY.matcher(rel).matches()) {
-                // Content-addressed: the bytes must be the pack the name says, or a hand-made archive could swap one in.
-                if (!rel.equals("packs/" + ua.zentix.almighty.packs.Packs.sha1(bytes) + ".zip")) throw new Refused(root + "/" + rel + " in the export does not match its SHA-1; nothing was imported");
-                binaries.add(new Object[] {roots.get(root).resolve(rel), bytes, root + "/" + rel});
+                // Content-addressed: the bytes must be what the name says, or a hand-made archive could swap one in.
+                if (!rel.contains(sum(rel, bytes))) throw new Refused(root + "/" + rel + " in the export does not match its SHA-1 or SHA-256; nothing was imported");
+                binaries.put(root + "/" + rel, roots.get(root).resolve(rel));
                 continue;
             }
             String text = new String(bytes, StandardCharsets.UTF_8);
@@ -261,12 +275,9 @@ public final class Portable {
         }
         // Pack files first: packs.json's reloader pushes what it names. Written only after every document passed; a
         // later write failure may leave a pack file behind, which is content-addressed and inert.
-        for (Object[] b : binaries) {
-            Path target = (Path) b[0];
-            if (!Files.exists(target)) {
-                ua.zentix.almighty.platform.AtomicFiles.write(target, (byte[]) b[1]);
-            }
-            imported.add((String) b[2]);
+        for (var b : binaries.entrySet()) {
+            if (!Files.exists(b.getValue())) ua.zentix.almighty.platform.AtomicFiles.write(b.getValue(), entry(zip, b.getKey()));
+            imported.add(b.getKey());
         }
         Map<String, String[]> files = new LinkedHashMap<>();   // a file of the tree: its root, path, text, metadata
         for (String[] t : todo) {
@@ -284,7 +295,7 @@ public final class Portable {
             String label = t[0] + "/" + FileTree.doc(t[1]);
             Write land = () -> FileTree.land(DocumentStore.at(roots.get(t[0])), t[1], t[2], null, t[3], null);
             if (tree == null) put(land, label);
-            else tree.whole(() -> put(land, label));
+            else if (tree.whole(() -> put(land, label)).changed()) tree.landed(t[1], "write", FileAccess.Who.SERVER);
             imported.add(label);
             if (t[3] != null) imported.add(t[0] + "/" + FileTree.metaDoc(t[1]));
         }
@@ -321,6 +332,6 @@ public final class Portable {
                 unloaded.add(spec.has("name") ? spec.get("name").getAsString() : "#" + unloaded.size());
             }
         }
-        return new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
+        return new com.google.gson.GsonBuilder().serializeNulls().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
     }
 }

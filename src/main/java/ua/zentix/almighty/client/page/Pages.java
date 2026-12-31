@@ -16,7 +16,8 @@ import org.joml.Matrix4f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.client.ClientMc;
-import ua.zentix.almighty.client.page.Page.Place;
+import ua.zentix.almighty.client.page.Sheet.Place;
+import ua.zentix.almighty.web.canvas.CanvasPixels;
 import ua.zentix.almighty.web.client.Client;
 import ua.zentix.almighty.web.element.AbstractText;
 import ua.zentix.almighty.web.element.Body;
@@ -41,6 +42,7 @@ import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.init.Element;
 import ua.zentix.almighty.web.init.Window;
 import ua.zentix.almighty.web.layout.LayoutClock;
+import ua.zentix.almighty.web.layout.Owner;
 import ua.zentix.almighty.web.layout.Position;
 import ua.zentix.almighty.web.layout.Size;
 import ua.zentix.almighty.web.parser.CSS;
@@ -52,6 +54,7 @@ import ua.zentix.almighty.web.platform.RenderService;
 import ua.zentix.almighty.web.platform.ResourceService;
 import ua.zentix.almighty.web.model.ModelRenderService;
 import ua.zentix.almighty.web.render.Base;
+import ua.zentix.almighty.web.render.Drawer;
 import ua.zentix.almighty.web.render.GuiItemDepths;
 import ua.zentix.almighty.web.render.PageGuard;
 import ua.zentix.almighty.web.resource.async.image.ImageAsyncHandler;
@@ -81,9 +84,9 @@ public final class Pages {
     private static final String FLAT = "program.html";
     private static final String BLANK = "<!doctype html><html><head><meta name=\"aui-viewport\" content=\"%s,user-scalable=no\"></head><body></body></html>";
 
-    private static final List<Page> SHOWN = new ArrayList<>();
+    private static final List<Sheet> SHOWN = new ArrayList<>();
     /** Every page that has a document, shown or not: a hidden one changes and is laid out as well. */
-    private static final List<Page> LIVE = new ArrayList<>();
+    private static final List<Sheet> LIVE = new ArrayList<>();
     private static boolean started;
     private static @Nullable Size size;
 
@@ -108,7 +111,7 @@ public final class Pages {
         kinds.forEach((tag, make) -> Element.register(tag, (document, name) -> make.apply(document)));
         ItemElement.read = Pages::item;
         LayoutClock.late = document -> {
-            for (Page p : LIVE) if (p.document() == document) p.fault("timeout: the page held the game too long: nest fewer flex boxes, show and change fewer elements");
+            for (Sheet p : LIVE) if (same(p, document)) p.fault("timeout: the page held the game too long: nest fewer flex boxes, show and change fewer elements");
         };
         PageGuard.fault = Pages::fault;
         HTML.putTemple(FLAT, BLANK.formatted("mode=gui,zoom=0.5"));
@@ -144,23 +147,43 @@ public final class Pages {
         return window;
     }
 
-    static void live(Page page) {
+    static void live(Sheet page) {
         LIVE.add(page);
     }
 
     /** The page is closed: what it had goes now. */
-    static void gone(Page page) {
+    static void gone(Sheet page) {
         LIVE.remove(page);
-        if (page.document() != null) Animation.forget(page.document());
+        if (page.document() != null) {
+            Animation.forget(page.document());
+            CanvasPixels.forget(page.document(), LIVE.isEmpty());
+        }
         if (!LIVE.isEmpty() || !started) return;
         AbstractAsyncHandler.clearAllAndBumpGeneration();
         CSS.clearCompiledStylesheets();
         Selector.clearCompiledCache();
     }
 
+    /** A file under {@code media/} is another now: styles name it by its address, which they keep; an {@code <img>} looks by itself. */
+    public static void mediaChanged() {
+        for (Sheet p : LIVE) {
+            if (p.document() == null) continue;
+            for (Element e : p.document().getElements()) {
+                forget(e);
+                e.getRenderChildren().forEach(Pages::forget);
+            }
+            p.document().markDirty(Drawer.REPAINT);
+        }
+    }
+
+    private static void forget(Element e) {
+        e.getRenderer().background.clear();
+        e.getRenderer().maskLayers.clear();
+    }
+
     // ---- places
 
-    static void show(Page page, Place to) {
+    static void show(Sheet page, Place to) {
         Place was = page.place;
         page.place = to;
         Minecraft mc = Minecraft.getInstance();
@@ -170,7 +193,11 @@ public final class Pages {
             WorldWindow.windows.remove(page.world);
             if (to == Place.WORLD) WorldWindow.windows.add(page.world);
         }
-        if (page.document() != null) page.document().setManuallyRendered(to != Place.WINDOW);
+        if (page.document() != null) {
+            page.document().setManuallyRendered(to != Place.WINDOW);
+            // Hidden, it is what it was: it may come back.
+            if (to != Place.HIDDEN) page.document().window(to == Place.WINDOW);
+        }
         if (to == Place.WINDOW) {
             if (!(ClientMc.screen(mc) instanceof PageScreen s && s.page == page)) ClientMc.setScreen(mc, new PageScreen(page));
             resized(page);
@@ -181,7 +208,7 @@ public final class Pages {
 
     /** The player closed it, or another screen took its place: hidden. The program hears {@code close} from its host. */
     static void closed(PageScreen screen) {
-        Page page = screen.page;
+        Sheet page = screen.page;
         if (page.place != Place.WINDOW) return;
         page.place = Place.HIDDEN;
         SHOWN.remove(page);
@@ -194,6 +221,7 @@ public final class Pages {
     // ---- the game's ticks and frames
 
     public static void tick() {
+        Sounds.tick();
         if (LIVE.isEmpty()) return;
         try {
             var w = Minecraft.getInstance().getWindow();
@@ -210,19 +238,24 @@ public final class Pages {
             fault(null, e);
         }
         // Between frames: a program found at fault while its page was drawn ends here.
-        for (Page p : List.copyOf(LIVE)) p.settle();
+        for (Sheet p : List.copyOf(LIVE)) p.settle();
     }
 
-    private static void resized(Page page) {
+    private static void resized(Sheet page) {
         if (page.document() == null) return;
         Size view = page.document().getViewportSize();
         page.tell(Map.of("type", "resize", "width", view.width(), "height", view.height()));
     }
 
+    /** Whether they are on one program's account: what it measures with is in no sheet. */
+    private static boolean same(Sheet page, Document document) {
+        return page.document() != null && Owner.same(page.document(), document);
+    }
+
     /** What the engine throws ends that page's program, not the game. */
     private static void fault(@Nullable Document document, Throwable e) {
         LOG.warn("Almighty: a program's page could not be shown", e);
-        for (Page p : List.copyOf(LIVE)) if (document == null || p.document() == document) p.fault("error: its page could not be shown: " + e);
+        for (Sheet p : List.copyOf(LIVE)) if (document == null || same(p, document)) p.fault("error: its page could not be shown: " + e);
     }
 
     /** The pages over the game's picture. Under a program's window they are drawn with it. */
@@ -249,12 +282,18 @@ public final class Pages {
     }
 
     //? if >=26.1 {
-    /*private static void draw(GuiGraphicsExtractor g, @Nullable Page window) {
+    /*private static void draw(GuiGraphicsExtractor g, @Nullable Sheet window) {
     *///?} else
-    private static void draw(GuiGraphics g, @Nullable Page window) {
+    private static void draw(GuiGraphics g, @Nullable Sheet window) {
         List<Document> back = new ArrayList<>();
-        for (Page p : SHOWN) if (p.place == Place.HUD) back.add(p.document());
-        if (window != null && window.document() != null) back.add(window.document());
+        for (Sheet p : SHOWN) if (p.place == Place.HUD) {
+            back.add(p.document());
+            p.drawn();
+        }
+        if (window != null && window.document() != null) {
+            back.add(window.document());
+            window.drawn();
+        }
         if (back.isEmpty()) return;
         //? if >=26.1 {
         /*// Recorded here and drawn with the rest of the interface, as one picture (PageGuard holds what a page throws there).
@@ -286,6 +325,7 @@ public final class Pages {
         var kind = com.mojang.blaze3d.systems.RenderSystem.getProjectionType();
         RenderService.INSTANCE.setProjectionMatrix(new Matrix4f(projection));
         *///?}
+        for (Sheet p : SHOWN) if (p.world != null) p.drawn();
         for (WorldWindow w : List.copyOf(WorldWindow.windows)) PageGuard.run(w.document, () -> w.render(pose, view, projection, partial));
         //? if >=26.1 && <26.3
         /*com.mojang.blaze3d.systems.RenderSystem.setProjectionMatrix(before, kind);*/
@@ -294,7 +334,7 @@ public final class Pages {
     // ---- the pointer
 
     /** The item under the pointer in this window, for its tooltip: an {@code <item>}, or the slot around one. */
-    static ItemStack itemAt(Page page, double x, double y) {
+    static ItemStack itemAt(Sheet page, double x, double y) {
         Document d = page.document();
         if (d == null) return ItemStack.EMPTY;
         ItemStack[] found = {ItemStack.EMPTY};
@@ -307,12 +347,12 @@ public final class Pages {
     }
 
     static boolean hearsPointer(WorldWindow w) {
-        for (Page p : SHOWN) if (p.world == w) return p.hearsPointer();
+        for (Sheet p : SHOWN) if (p.world == w) return p.hearsPointer();
         return false;
     }
 
     /** Whether a page's field takes letters now. */
-    static boolean typing(Page page) {
+    static boolean typing(Sheet page) {
         return page.document() != null && page.document().getFocusedElement() instanceof AbstractText t && t.canEditText();
     }
 }

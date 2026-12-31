@@ -161,5 +161,5 @@ running server. To explain more, ship a note at `data/<namespace>/almighty/notes
 
 ## License and credits
 
-Made by ZentixUA. [GPL-3.0-only](../../LICENSE). Includes Groovy 4
-(Apache License 2.0); the Fabric build also includes NightConfig (LGPL-3.0).
+Made by ZentixUA. [GPL-3.0-only](../../LICENSE). Includes Groovy 4,
+QuickJs4J, Endive and webp (Apache License 2.0), JLayer and a changed ApricityUI (LGPL-2.1); the Fabric build also includes NightConfig (LGPL-3.0).

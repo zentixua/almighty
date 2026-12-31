@@ -2,8 +2,7 @@
 // (`[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule …]`, `[mind …]`, `[host …]`, `[event …]`) and the
 // SDK message around it. A person's own line is human input (`origin: {kind: "human"}`); everything else is a declared
 // scheduled run (`origin: task-notification / scheduled-trigger`), which Claude Code frames as a scheduled delivery,
-// never as the user's words, in the middle of a turn too. Both are read at the next tool boundary (`priority: "next"`);
-// a person's line does not wait for work that can step aside (`Mind.handOver`).
+// never as the user's words, in the middle of a turn too. Both are read at the next tool boundary (`priority: "next"`).
 import { randomUUID } from 'node:crypto';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { Delivery, Stop, Touch } from './protocol.js';
@@ -79,7 +78,9 @@ export function deliveryText(d: Delivery, at: Clock): string {
   }
   // A player's long text (the /gm box) keeps its line breaks; each line after the first is marked as theirs, so no line
   // of it can start an envelope and pass for another speaker or a note.
-  return `[${head(d)} · ${at(d.time)} · delivery ${d.delivery}${tail}] ${d.text.replace(/\n/g, '\n│ ')}`;
+  // What others had said comes under it, each on a line of its own that no text of the speaker's can start (theirs start with │).
+  const chat = (d.chat ?? []).map(c => `\nchat before it · ${c.player} · ${at(c.time)}: ${c.text.replace(/\s+/g, ' ')}`).join('');
+  return `[${head(d)} · ${at(d.time)} · delivery ${d.delivery}${tail}] ${d.text.replace(/\n/g, '\n│ ')}${chat}`;
 }
 
 /** What a head `deliveryText` wrote says: its kind (`player`, `rule`, `mind`, `host`, `event`), the name after it,

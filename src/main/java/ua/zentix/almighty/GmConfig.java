@@ -23,7 +23,7 @@ public final class GmConfig {
     public static final Setting<Boolean> BRIDGE_INTEGRATED;
     public static final Setting<Integer> BRIDGE_CALL_THREADS, BRIDGE_CALL_QUEUE, BRIDGE_WAIT_THREADS, BRIDGE_WAIT_QUEUE,
             BRIDGE_POLL_THREADS, BRIDGE_POLL_QUEUE;
-    public static final Setting<Integer> JOBS_PER_WORKER, JOBS_PER_AGENT;
+    public static final Setting<Integer> JOBS_PER_SCOPE, JOBS_PER_AGENT;
     public static final Setting<String> MINDS_HOST_AGENT;
     public static final Setting<Integer> MINDS_OPEN_GUEST, MINDS_OPEN_MEMBER, MINDS_OPEN_BUILDER;
     public static final Setting<Integer> MINDS_QUIET_S;
@@ -33,13 +33,16 @@ public final class GmConfig {
     public static final Setting<Integer> BUILD_MAX_BLOCKS;
     public static final Setting<Integer> MAX_CHUNKS;
     /**
-     * Bytes one loaded chunk is taken to cost: an upper estimate, not a measurement. A chunk of 24 sections holds per
+     * Bytes one loaded chunk is taken to cost: an upper estimate. A chunk of 24 sections holds per
      * section a block palette (at most 8 KiB packed), biomes and two 2 KiB light arrays, plus heightmaps, block entities
      * and entities: about 300 KiB for dense terrain, so 512 KiB leaves room.
+     * Measured on 1.21.1 without other mods, 4 GB of heap and all 4096 chunks held (new terrain): 130 KiB a chunk after a full
+     * collection, 5 ms a tick, at worst 51 ms as they were released.
      */
     static final long CHUNK_BYTES = 512L * 1024;
     /** The work.max_chunks ceiling: half the heap (a fixed 4000 was too low for a large heap),
-     * never below the default 1500, which every heap a server runs on already holds. */
+     * never below 1500, which every heap a server runs on already holds. The default too: a lower one stops honest work
+     * long before the server is in trouble (#989). */
     static final int CHUNK_CEILING = (int) Math.max(1500, Math.min(1_000_000, Runtime.getRuntime().maxMemory() / 2 / CHUNK_BYTES));
     public static final Setting<Integer> LAG_MS;
     public static final Setting<Integer> AUDIT_DAYS;
@@ -62,7 +65,12 @@ public final class GmConfig {
     public static final Setting<Double> BOTS_MS_PER_TICK;
     public static final Setting<Integer> HOLD_SECONDS;
     public static final Setting<Integer> GLOBAL_WINDOW_SECONDS;
-    public static final Setting<Integer> GLOBAL_SETTLE_MS;
+
+    /** work.max_chunks as it holds: what the owner set, else the ceiling this heap gives; never below one chunk with its ring. */
+    public static int maxChunks() {
+        int set = MAX_CHUNKS.get();
+        return set == 0 ? CHUNK_CEILING : Math.max(9, set);
+    }
 
     static {
         Setting.Declarer b = new Setting.Declarer();
@@ -86,10 +94,10 @@ public final class GmConfig {
                         "filming). Loopback only: with another host the bridge does not start there.");
         // No ceiling on players from our side, only the owner's defaults; every queue stays bounded.
         BRIDGE_CALL_THREADS = b.integer("call_threads", 8, 1, 1024, "Threads for ordinary calls (answered at once or after one world call). Measured: 8 serve hundreds of",
-                        "workers at 275 calls a second.");
+                        "conversations at 275 calls a second.");
         BRIDGE_CALL_QUEUE = b.integer("call_queue", 64, 1, 65_536, "Ordinary calls that may wait for a thread; past it the bridge answers 503 busy at once.");
         BRIDGE_WAIT_THREADS = b.integer("wait_threads", 64, 1, 4096, "Threads for calls that wait for a job or a player's answer (build, map, job wait...):",
-                        "one per worker waiting at once.");
+                        "one per call waiting at once.");
         BRIDGE_WAIT_QUEUE = b.integer("wait_queue", 64, 1, 65_536, "Waiting calls that may queue for a thread; past it, 503 busy.");
         BRIDGE_POLL_THREADS = b.integer("poll_threads", 128, 1, 8192, "Threads for parked polls (events and the GM host's host.poll with wait): one per standing poll.");
         BRIDGE_POLL_QUEUE = b.integer("poll_queue", 128, 1, 65_536, "Parked polls that may queue for a thread; past it, 503 busy. Keep it at least poll_threads: an",
@@ -98,11 +106,12 @@ public final class GmConfig {
         WORK_MS_PER_TICK = b.real("ms_per_tick", 3.0, 0.5, 20.0, "Time per server tick for builds, undos and image views, in ms: what they get",
                         "however busy the server is. In the time the server would sleep between ticks they work on, whatever this says.");
         BUILD_MAX_BLOCKS = b.integer("build_max_blocks", 2_000_000, 1, 16_000_000, "Maximum number of block positions in one build.");
-        MAX_CHUNKS = b.integer("max_chunks", 1500, 9, CHUNK_CEILING, "How many chunks the game master keeps loaded at once (builds and prepared areas, including",
-                        "the ring of neighbouring chunks). At most half the server's heap at 512 KiB a chunk (never below 1500).");
-        JOBS_PER_WORKER = b.integer("jobs_per_worker", 32, 1, 65_536, "Jobs (builds, undos, image views) one worker of an agent may have waiting or running; more are",
+        MAX_CHUNKS = b.integer("max_chunks", 0, 0, CHUNK_CEILING, "How many chunks the game master keeps loaded at once (builds and prepared areas, including",
+                        "the ring of neighbouring chunks). 0: as many as fit half the server's heap at 512 KiB a chunk (never below 1500),",
+                        "which is also the most it can be.");
+        JOBS_PER_SCOPE = b.integer("jobs_per_scope", 32, 1, 65_536, "Jobs (builds, undos, image views) one scope of an agent (a mind, a helper of it) may have waiting or running; more are",
                         "answered 429 until some finish.");
-        JOBS_PER_AGENT = b.integer("jobs_per_agent", 256, 1, 1_048_576, "Jobs all of one agent's workers may have waiting or running together.");
+        JOBS_PER_AGENT = b.integer("jobs_per_agent", 256, 1, 1_048_576, "Jobs all of one agent's scopes may have waiting or running together.");
         b.section("feed");
         LAG_MS = b.integer("lag_ms", 1000, 100, 60_000, "Emit a lag event when more than this many ms pass between two server ticks.");
         FEED_GM_MESSAGES = b.integer("gm_messages", 120, 1, 10_000, "How many messages one player may address to the game master per hour; more are answered by the server",
@@ -126,9 +135,7 @@ public final class GmConfig {
                         "this many seconds after: other requests' block work there is refused as busy, naming the holder, so two requests",
                         "never silently overwrite each other. One mind never blocks itself; two do, also for one player. 0: off.");
         GLOBAL_WINDOW_SECONDS = b.integer("global_window_seconds", 60, 0, 3600, "When another request changes the same global setting (time, weather, a game rule, difficulty, the world",
-                        "border) within this many seconds of a player's request, that player is told what holds now. 0: never told.");
-        GLOBAL_SETTLE_MS = b.integer("global_settle_ms", 1000, 0, 5000, "A call that changes a global setting answers after this many ms, with the state then and any later change of",
-                        "the same setting by another request, so the agent tells its player the true end state. Counted in server ticks (50 ms each).");
+                        "border) within this many seconds of a player's request, that player and the mind that did it are told what holds now. 0: never told.");
         // The streams' retention is the owner's; each maximum is the stability bound (kept events live in the heap).
         b.section("streams");
         STREAMS_MAX_EVENTS = b.integer("max_events", ua.zentix.almighty.stream.Streams.MAX_EVENTS, 1_000, 1_000_000,

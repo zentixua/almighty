@@ -17,7 +17,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -252,16 +251,6 @@ public final class Roles {
             .filter(k -> k.is(Kinds.Trait.NEVER_GRANTED))
             .map(Kinds.Kind::id).collect(Collectors.toUnmodifiableSet());
 
-    /** The effect kinds granted to {@code role} now (by grants to it or a role below). */
-    public Set<String> effectKinds(Role role) {
-        long now = clockMillis.getAsLong();
-        Set<String> out = new HashSet<>();
-        kinds.rows.forEach((key, g) -> {
-            if (key.startsWith(EFFECT) && g.live(now) && role.atLeast(g.role())) out.add(key.substring(EFFECT.length()));
-        });
-        return out;
-    }
-
     /** Give effect {@code kind} to {@code role} and above until {@code until} (0: always). Returns null, or why not. */
     public synchronized String grantEffect(String kind, Role role, long until, String by) {
         return grantEffects(List.of(kind), role, until, by);
@@ -279,6 +268,28 @@ public final class Roles {
         for (String kind : kindsToGive) kinds.rows.put(EFFECT + kind, new KindGrant(EFFECT + kind, role, until, by));
         kinds.changed();
         return null;
+    }
+
+    /** The roles that ended after {@code from}, up to {@code to}: a row stays until the next write, so a restart finds it too. */
+    public Map<UUID, Grant> ended(long from, long to) {
+        Map<UUID, Grant> out = new java.util.LinkedHashMap<>();
+        grants.rows.forEach((id, g) -> {
+            if (g.until() > from && g.until() <= to) out.put(id, g);
+        });
+        return out;
+    }
+
+    /** The rights given to a role that ended then. */
+    public List<KindGrant> liftsEnded(long from, long to) {
+        return kinds.rows.values().stream().filter(g -> g.until() > from && g.until() <= to).toList();
+    }
+
+    /** The live roles given to players. */
+    public Map<UUID, Grant> given() {
+        long now = clockMillis.getAsLong();
+        Map<UUID, Grant> out = new java.util.LinkedHashMap<>();
+        grants.rows.entrySet().stream().filter(e -> e.getValue().live(now)).sorted(Comparator.comparing(e -> e.getValue().name())).forEach(e -> out.put(e.getKey(), e.getValue()));
+        return out;
     }
 
     /** The live granted role of a player, or null. */

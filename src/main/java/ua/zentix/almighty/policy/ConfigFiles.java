@@ -67,6 +67,9 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     /** The policy text a granting proposal was made against (set by the server at ask time, never by the agent). */
     static final String BASE = "_policy_base";
 
+    /** The history entry an undo of the policy goes back to (set by the server, kept in a proposal until it is allowed). */
+    static final String UNDO_OF = "_undo_of";
+
     /** Almighty's config folder ({@code config/almighty}). */
     public Path dir() {
         return dir;
@@ -165,7 +168,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                         kindCheck.check(rights, kinds);
                     }
                 }
-                landed(store.write(doc, a.string("text")));
+                landed(store.write(doc, a.string("text"), madeFrom(a), null));
                 JsonObject out = done(path, "write", "written to datapacks/" + ua.zentix.almighty.packs.DataPacks.PREFIX + name
                         + "; enable it with the command datapack enable \"" + ua.zentix.almighty.packs.DataPacks.packId(name) + "\"");
                 out.addProperty("pack", ua.zentix.almighty.packs.DataPacks.packId(name));
@@ -225,7 +228,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                     yield out;
                 }
                 case "write" -> {
-                    JsonObject done = norms.write(a.string("text"), may, world);
+                    JsonObject done = norms.write(a.string("text"), may, world, madeFrom(a));
                     String setup = profiles.setupAfterNorms();
                     if (setup != null) done.addProperty("setup", setup);
                     yield done;
@@ -419,7 +422,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
      * {@code file} on {@code settings.toml} (principle 6): the mod's settings in words, with history and undo through
      * the document store beside the file. Read by any agent; written and walked back only when the owner asks (a
      * request holding {@code almighty.file.settings}, the owner's by default: owner defaults such as the journal's size, the
-     * journal's bounds and message limits live here). Checked against the declared settings; the machine's own keys
+     * journal's bounds and message limits live here). Checked against the declared settings; one the mod does not have is named and passed over; the machine's own keys
      * keep their current values. Both loaders read the file again when it changes.
      */
     private JsonObject writeSettings(Args a) throws IOException, RpcException,
@@ -430,22 +433,37 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         }
         var at = stored(SETTINGS);
         String current = at.store().read(at.path()), text;
+        // What is merged below is the caller's whole text: made from an older one it would take the newer back.
+        if (madeFrom(a) != null && !madeFrom(a).equals(ua.zentix.almighty.documents.DocumentStore.sha(current))) {
+            throw RpcException.conflict(SETTINGS + " changed after it was read: not written; read it again");
+        }
+        List<ua.zentix.almighty.platform.Setting<?>> declared = ua.zentix.almighty.voice.VoiceConfig.with(ua.zentix.almighty.GmConfig.ALL);
+        List<String> unknown;
         try {
-            text = ua.zentix.almighty.documents.Settings.applied(a.string("text"), current.isEmpty() ? null : current);
+            unknown = ua.zentix.almighty.documents.Settings.unknown(a.string("text"), declared);
+            text = ua.zentix.almighty.documents.Settings.applied(a.string("text"), current.isEmpty() ? null : current, declared);
         } catch (RuntimeException e) {
             throw RpcException.badRequest(SETTINGS + " refused, the current one stays: not TOML: " + e.getMessage());
         }
-        String why = ua.zentix.almighty.documents.Settings.error(text,
-                ua.zentix.almighty.voice.VoiceConfig.with(ua.zentix.almighty.GmConfig.ALL));
+        if (!unknown.isEmpty() && !ua.zentix.almighty.documents.Settings.anyKnown(a.string("text"), declared)) {
+            throw RpcException.badRequest(SETTINGS + ": nothing to set in this text: " + String.join("; ", unknown));
+        }
+        // What the text sets, and not what else the file holds: that stands in nobody's way.
+        String why = ua.zentix.almighty.documents.Settings.error(a.string("text"), declared);
         if (why != null) throw RpcException.badRequest(SETTINGS + " refused, the current one stays: " + why);
         List<String> changed = ua.zentix.almighty.documents.Settings.changes(current, text);
         List<String> kept = ua.zentix.almighty.documents.Settings.machineKeys(a.string("text"));
-        if (!changed.isEmpty()) at.store().write(at.path(), text);
-        JsonObject out = done(SETTINGS, "write", (changed.isEmpty() ? "nothing changed" : "applied (the loader reads it again within seconds)")
+        if (!changed.isEmpty()) at.store().write(at.path(), text, ua.zentix.almighty.documents.DocumentStore.sha(current), null);
+        JsonObject out = done(SETTINGS, "write", (changed.isEmpty() ? "nothing changed (a setting the text leaves out keeps its value)" : "applied (the loader reads it again within seconds)")
                 + (kept.isEmpty() ? "" : "; the machine's own keys change only by hand, kept as they were: " + String.join(", ", kept)));
         JsonArray list = new JsonArray();
         changed.forEach(list::add);
         out.add("changed", list);
+        if (!unknown.isEmpty()) {
+            JsonArray passed = new JsonArray();
+            unknown.forEach(passed::add);
+            out.add("passed_over", passed);
+        }
         return out;
     }
 
@@ -489,12 +507,40 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         return new ua.zentix.almighty.documents.FileTree.StoredAt(ua.zentix.almighty.documents.DocumentStore.at(root).declare(doc, emptyDeletes), doc);
     }
 
+    /** The path {@code file} knows the document {@code doc} of {@code store} by, or null when it is none of the owner's tables. */
+    public String table(ua.zentix.almighty.documents.DocumentStore store, String doc) {
+        Path root = store.root();
+        if (root.equals(root(dir))) return doc.equals("policy.toml") || doc.equals(NORMS) || doc.equals(WORLD)
+                || PATHS.stream().anyMatch(p -> p.matcher(doc).matches()) ? doc : null;
+        if (root.equals(root(dir.getParent()))) return doc.equals(ua.zentix.almighty.documents.Settings.FILE) ? SETTINGS : null;
+        if (norms == null || !root.equals(root(norms.file(true).getParent()))) return null;
+        String pack = ua.zentix.almighty.packs.DataPacks.DIR + ua.zentix.almighty.packs.DataPacks.PREFIX;
+        if (doc.startsWith(pack) && doc.endsWith(".json")) {
+            return ua.zentix.almighty.packs.DataPacks.DIR + doc.substring(pack.length(), doc.length() - ".json".length());
+        }
+        return doc.equals(NORMS) || doc.equals(WORLD) ? Setup.path(doc, true) : null;
+    }
+
+    private static Path root(Path folder) {
+        return folder.toAbsolutePath().normalize();
+    }
+
     /** {@code at}, or why {@code file} knows no such table (null). */
     private static ua.zentix.almighty.documents.FileTree.StoredAt known(ua.zentix.almighty.documents.FileTree.StoredAt at) throws RpcException {
         if (at == null) throw RpcException.badRequest("path: policy.toml, " + SETTINGS + ", scripts/<name>.groovy, roles/<agent>.md, rights/<name>.json, "
                 + "effects/<name>.json, profiles/<name>.toml (lowercase letters, digits, - and _), " + NORMS + " or " + WORLD
                 + " (this world's own: " + Setup.path(NORMS, true) + ", " + Setup.path(WORLD, true) + ")");
         return at;
+    }
+
+    /**
+     * The hash of the text a write was made from ({@code base}, which {@code documents/FileTables} gives whole), for the store
+     * to compare as it writes; null: none named.
+     */
+    private static String madeFrom(Args a) throws RpcException {
+        String base = a.string("base", null);
+        if (base == null) return null;
+        return base.equals(ua.zentix.almighty.documents.FileTree.NEW) ? ua.zentix.almighty.documents.DocumentStore.sha("") : base;
     }
 
     /** What a write or an undo of a store came to: 500 when the live state did not follow. */
@@ -682,8 +728,8 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
 
     /**
      * Undo the last policy change: a write of the newest saved version's exact text (so an approval, if it grants,
-     * is bound to that text), with the same friction. The restored entry leaves the history; the undone version is
-     * kept in {@code policy.history/undone/}.
+     * is bound to that text), with the same friction. The restored entry leaves the history; the undone version comes
+     * back with an undo of this change.
      */
     private JsonObject undoPolicy(Args a) throws IOException, RpcException,
             ua.zentix.almighty.documents.DocumentStore.Invalid, ua.zentix.almighty.documents.DocumentStore.Conflict {
@@ -695,7 +741,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
             p.addProperty("action", "write");
             p.addProperty("path", "policy.toml");
             p.addProperty("text", Files.readString(last, StandardCharsets.UTF_8));
-            p.addProperty("undo_of", last.getFileName().toString());
+            p.addProperty(UNDO_OF, last.getFileName().toString());
             if (a.raw().has("for")) p.add("for", a.raw().get("for"));
             return writePolicy(new Args(p, a.caller()), p.get("text").getAsString(), "undo");
         }
@@ -717,7 +763,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         }
         if (path.startsWith("profiles/")) activeProfile(a, path, text);
         boolean removes = text.isEmpty() && (table || role);
-        if (!removes || Files.exists(at.store().file(at.path()))) at.store().write(at.path(), text);
+        if (!removes || Files.exists(at.store().file(at.path()))) at.store().write(at.path(), text, madeFrom(a), null);
         return done(path, "write", table ? removes ? "removed; the mod's or datapacks' table applies again" : "written; read again within seconds"
                 : role ? removes ? "removed; this game master is the Companion again" : "written; it is that game master's role from its next request"
                 : "written; it runs only after the owner approves it (/almighty script approve)");
@@ -782,13 +828,16 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                     throw asker.ask(new Args(proposal, a.caller()), grants);
                 }
             }
+            if (madeFrom(a) != null && !madeFrom(a).equals(ua.zentix.almighty.documents.DocumentStore.sha(Files.isRegularFile(p) ? Files.readString(p, StandardCharsets.UTF_8) : ""))) {
+                throw RpcException.conflict("policy.toml changed after it was read: not written; read it again");
+            }
             if (Confirmations.running() != null && a.raw().has(BASE) && !a.raw().get(BASE).getAsString().equals(base)) {
                 throw RpcException.conflict("policy.toml changed after this was proposed: not applied; the agent proposes it again against the current file");
             }
             // The owner's request applies a grant at once; what it grants, as the server reads the two files (never
             // the agent's summary), goes to them with [Undo], as grant's receipt.
             String ownerGrants = owner && a.caller().agent() != null && a.caller().requester() != null ? PolicyEdits.grants(old, neu) : null;
-            apply(p, text, a.raw().has("undo_of") ? a.raw().get("undo_of").getAsString() : null);
+            apply(p, text, a.raw().has(UNDO_OF) ? a.raw().get(UNDO_OF).getAsString() : null);
             if (ownerGrants != null) {
                 asker.receipt(a.caller().requester(), "policy.toml (sha256 " + sha(text) + ") grants " + ownerGrants,
                         gate.rights(a.caller(), a.raw()).ticket().name() + "'s words via " + a.caller().name());
@@ -817,8 +866,8 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
 
     /**
      * Write the new text through the document store: the old text kept in history, or, with {@code undoOf} naming the
-     * newest entry holding exactly this text, that entry's undo (it leaves the history; the undone text goes to
-     * {@code policy.history/undone/}; refused after a hand edit since).
+     * newest entry holding exactly this text, that entry's undo (it leaves the history; refused after a hand
+     * edit since).
      */
     private void apply(Path p, String text, String undoOf) throws IOException, RpcException {
         try {

@@ -122,6 +122,12 @@ public final class GmLadderGameTests {
             check(gm.decisions().confirmations().decide(asked, owner.getUUID(), "role-owner", false, n -> true) == null, "the owner says no");
             gm.dispatch().invoke(GM, "role", params("{\"player\":\"role-bob\",\"role\":\"clear\"}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
             check(Nodes.role(bob.getUUID()) == Role.MEMBER, "cleared: back to the friends role: " + Nodes.role(bob.getUUID()));
+            check(!done.has("note"), "a role that took effect says no more: " + done);
+            // A role given below what the preset gives anyway changes nothing, and the answer says so.
+            JsonObject lower = gm.dispatch().invoke(GM, "role", params("{\"player\":\"role-bob\",\"role\":\"guest\",\"for\":\"%s\"}", t))
+                    .get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+            check(Nodes.role(bob.getUUID()) == Role.MEMBER && lower.get("holds").getAsString().equals("member")
+                    && lower.get("note").getAsString().contains("never lowers"), "still a member, and told: " + lower);
             // A member's request cannot give roles.
             String bt = ticket(h, gm, bob);
             check(refused(gm, "role", params("{\"player\":\"role-owner\",\"role\":\"builder\",\"for\":\"%s\"}", bt)).status() == 403,
@@ -159,6 +165,73 @@ public final class GmLadderGameTests {
             gm.policies().set(before);
         }
         h.succeed();
+    }
+
+    /**
+     * Below the owner a picture's new maps count as blocks built, the same picture again takes nothing, the largest picture
+     * goes up whole within the default quotas, and such a map may be handed out; a map that shows somebody's world stays the owner's to hand out.
+     */
+    @GameTest(template = "floor", batch = "gm_ladder_picture", timeoutTicks = 30_000)
+    public static void aPicturesMapsCountAsBlocksBuilt(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        BlockPos at = h.absolutePos(new BlockPos(12, 3, 12));
+        var one = new ua.zentix.almighty.view.Png(16, 16);
+        var other = new ua.zentix.almighty.view.Png(16, 16);
+        other.set(3, 3, 0xFF0000);
+        gm.charges().forget();
+        gm.policies().set(Policy.parse("preset = \"friends\"\n[quotas]\nbuild_blocks = 1"));
+        CompletableFuture<JsonElement> first = GmGameTests.media(h, "media/test/one.png", one.encode()).thenCompose(v -> picture(gm, "one")),
+                again = first.thenCompose(v -> picture(gm, "one")),
+                over = again.thenCombine(GmGameTests.media(h, "media/test/other.png", other.encode()), (a, b) -> b).thenCompose(v -> picture(gm, "other"));
+        h.startSequence().thenWaitUntil(() -> GmGameTests.inRealTime(over.isDone(), "the maps are decided")).thenExecute(() -> {
+            try {
+                check(why(again).equals("done") && again.join().equals(first.join()), "the same picture again is free: " + why(again));
+                check(why(over).contains("build.blocks"), "a new one is over the quota: " + why(over));
+                gm.charges().forget();
+                gm.policies().set(Policy.parse("preset = \"friends\""));
+                int id = first.join().getAsJsonObject().getAsJsonArray("maps").get(0).getAsJsonArray().get(0).getAsInt();
+                check(why(framed(gm, at, id)).equals("done"), "a picture's map is anybody's: " + why(framed(gm, at, id)));
+                gm.charges().forget();
+                gm.charges().charge(GM.name(), null, ua.zentix.almighty.policy.Taken.once("blocks", new ua.zentix.almighty.policy.ContentLimits.Amounts(0, 100, 0), 0));
+                String frames = java.util.stream.IntStream.range(0, 100).mapToObj(i -> "\"summon glow_item_frame " + at.getX() + " " + at.getY() + " " + at.getZ()
+                        + " {Fixed:1b,Item:{id:filled_map,count:1,components:{map_id:" + id + "}}}\"").collect(java.util.stream.Collectors.joining(","));
+                JsonElement hung = gm.dispatch().invoke(GM, "command", params("{\"commands\":[%s]}", frames)).join();
+                check(hung.getAsJsonArray().size() == 100 && hung.getAsJsonArray().asList().stream().allMatch(l -> l.getAsJsonObject().get("ok").getAsBoolean()),
+                        "a hundred maps go up: " + hung.getAsJsonArray().get(99));
+                h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.decoration.ItemFrame.class, new net.minecraft.world.phys.AABB(at).inflate(1))
+                        .forEach(net.minecraft.world.entity.Entity::discard);
+                int drawn = net.minecraft.world.item.MapItem.create(h.getLevel(), at.getX(), at.getZ(), (byte) 0, true, false)
+                        .get(net.minecraft.core.component.DataComponents.MAP_ID).id();
+                check(why(framed(gm, at, drawn)).contains("beyond what survival gives"), "a drawn map needs the owner: " + why(framed(gm, at, drawn)));
+            } catch (Policy.Invalid | RpcException e) {
+                throw new GameTestAssertException(e.toString());
+            } finally {
+                gm.policies().set(before);
+                gm.charges().forget();
+            }
+        }).thenSucceed();
+    }
+
+    private static CompletableFuture<JsonElement> picture(GmServer gm, String name) {
+        try {
+            return gm.dispatch().invoke(GM, "picture", params("{\"picture\":\"media/test/%s.png\"}", name));
+        } catch (RpcException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    private static CompletableFuture<JsonElement> framed(GmServer gm, BlockPos at, int map) {
+        try {
+            return gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"summon item_frame %d %d %d {Item:{id:filled_map,count:1,"
+                    + "components:{map_id:%d}}}\"]}", at.getX(), at.getY(), at.getZ(), map));
+        } catch (RpcException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    private static String why(CompletableFuture<?> f) {
+        return f.handle((v, e) -> e == null ? "done" : String.valueOf(e.getCause() == null ? e : e.getCause())).join();
     }
 
     /**

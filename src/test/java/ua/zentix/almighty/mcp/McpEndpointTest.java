@@ -38,8 +38,7 @@ class McpEndpointTest {
     @BeforeEach
     void start() throws Exception {
         Map<String, Method> methods = Map.of(
-                "status", a -> CompletableFuture.completedFuture(new JsonPrimitive("status as " + a.caller().name()
-                        + (a.caller().worker() == null ? "" : " worker " + a.caller().worker()))),
+                "status", a -> CompletableFuture.completedFuture(new JsonPrimitive("status as " + a.caller().name())),
                 "events", a -> CompletableFuture.completedFuture(a.raw()),
                 "file", a -> CompletableFuture.completedFuture(JsonParser.parseString(
                         "{\"files\":[{\"path\":\"notes/almighty/game_master.md\",\"first\":\"How to run the server\"}]}")));
@@ -117,19 +116,6 @@ class McpEndpointTest {
                 "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}").statusCode());
     }
 
-    /** The worker for the call rate, from ?worker= or the header; a malformed one is refused. */
-    @Test
-    void urlOrHeaderNamesTheWorker() throws Exception {
-        String call = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"status\",\"arguments\":{}}}";
-        Map<String, String> legacy = Map.of("MCP-Protocol-Version", "2025-06-18");
-        assertTrue(post("/mcp?worker=w7", "secret-gm", legacy, call).body().contains("status as gm worker w7"));
-        assertTrue(post("/mcp", "secret-gm", Map.of("MCP-Protocol-Version", "2025-06-18", "X-Almighty-Worker", "w8"), call).body()
-                .contains("status as gm worker w8"));
-        String plain = post("/mcp", "secret-gm", legacy, call).body();
-        assertTrue(plain.contains("status as gm") && !plain.contains("worker"), "no worker named: " + plain);
-        assertEquals(400, post("/mcp?worker=bad%20name", "secret-gm", legacy, call).statusCode());
-    }
-
     @Test
     void urlPicksTheProfileAndLongToolsRun() throws Exception {
         String list = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}";
@@ -139,13 +125,13 @@ class McpEndpointTest {
         int compact = JsonParser.parseString(post("/mcp?profile=compact&images=false", "secret-gm", legacy, list).body()).getAsJsonObject()
                 .getAsJsonObject("result").getAsJsonArray("tools").size();
         assertEquals(15, full);
-        assertEquals(5, compact);
+        assertEquals(6, compact);
         assertEquals(400, post("/mcp?profile=huge", "secret-gm", legacy, list).statusCode());
         int codex = JsonParser.parseString(post("/mcp", "secret-codex", legacy, list).body()).getAsJsonObject()
                 .getAsJsonObject("result").getAsJsonArray("tools").size();
         int codexFull = JsonParser.parseString(post("/mcp?profile=full", "secret-codex", legacy, list).body()).getAsJsonObject()
                 .getAsJsonObject("result").getAsJsonArray("tools").size();
-        assertEquals(5, codex, "the agent's policy profile");
+        assertEquals(6, codex, "the agent's policy profile");
         assertEquals(15, codexFull, "the URL overrides it");
         HttpResponse<String> events = post("/mcp", "secret-gm", legacy,
                 "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"events\",\"arguments\":{\"after\":5}}}");

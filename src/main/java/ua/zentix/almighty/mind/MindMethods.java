@@ -47,6 +47,10 @@ public final class MindMethods {
         m.put("mind.close", a -> {
             String name = name(a);
             Caller c = a.caller();
+            String opener = minds.opener(name);
+            // A helper the calling mind opened is its own work. Itself is not: with it go other people's unread lines, so
+            // that needs the right to open and close minds, as anybody else's mind does.
+            gm.gate().requireEnds(c, "mind.close", a.raw(), c.principal().equals(opener) ? opener : null);
             if (!("mind:" + name).equals(c.principal())) mayChange(gm, a, name, true);
             String by = c.principal();
             // Its scope's work ends with it: the root stops on the server thread (Scopes: rules, jobs, bots, minds it opened).
@@ -301,7 +305,7 @@ public final class MindMethods {
     }
 
     /**
-     * {@code drop}: node ids ({@code observe.players}, the rights table's nodes) and {@code file:<path>} (a file or a
+     * {@code drop}: node ids ({@code observe.players}, the rights table's nodes), effect kinds ({@code world.explosive}) and {@code file:<path>} (a file or a
      * folder of the file tree). Anything else is refused, so a drop never silently fails to keep a secret.
      */
     static List<String> drop(Args a) throws RpcException {
@@ -312,18 +316,36 @@ public final class MindMethods {
             String s = d.strip();
             if (s.startsWith("almighty.")) s = s.substring("almighty.".length());
             if (s.startsWith("file:")) {
-                out.add("file:" + ua.zentix.almighty.documents.FileTree.clean(s.substring(5), true));
+                String path = ua.zentix.almighty.documents.FileTree.clean(s.substring(5), true);
+                if ((path + "/").startsWith(ua.zentix.almighty.documents.FileTree.CATALOG)) {
+                    throw RpcException.badRequest("drop: " + d + " hides nothing: the catalog is what this server has, the same for everyone");
+                }
+                out.add("file:" + path);
                 continue;
             }
             String id = s;
+            if (ua.zentix.almighty.policy.effect.Kinds.DROPPABLE.contains(id)) {
+                keptFrom(out, id);
+                continue;
+            }
             if (java.util.Arrays.stream(Node.values()).noneMatch(n -> n.id().equals(id) && !n.playerOnly())) {
                 throw RpcException.badRequest("drop: " + d + " is no right; a node (" + java.util.Arrays.stream(Node.values())
                         .filter(n -> !n.playerOnly()).map(Node::id).collect(java.util.stream.Collectors.joining(", "))
+                        + "), an effect kind (" + ua.zentix.almighty.policy.effect.Kinds.DROPPABLE.stream().sorted().collect(java.util.stream.Collectors.joining(", "))
                         + ") or file:<path>");
             }
             out.add(id);
+            // Whoever may arm no rule arms none for itself either.
+            if (id.equals(Node.RULES.id())) out.add(Node.RULES_TIMER.id());
         }
         return new ArrayList<>(out);
+    }
+
+    /** Drops effect kind {@code kind}. Code, a pack's function and a mod's unknown command do any kind of thing, unread: they go with it. */
+    private static void keptFrom(Set<String> drop, String kind) {
+        drop.add(kind);
+        for (Node code : List.of(Node.ENGINE, Node.SCRIPTS_RUN, Node.PACKS_WRITE)) drop.add(code.id());
+        drop.add(ua.zentix.almighty.policy.effect.Effect.MODS);
     }
 
     /**
@@ -375,6 +397,8 @@ public final class MindMethods {
                 if (parent == null) throw new RpcException(403, "mind", "Mind " + c.mind() + " is closed: it acts no more");
                 capAgent = parent.capAgent();
                 dropAll.addAll(parent.drop());
+                // And what a mind whose words this is on is kept from.
+                for (String k : gm.gate().rights(c, a.raw()).dropped()) if (ua.zentix.almighty.policy.effect.Kinds.DROPPABLE.contains(k)) keptFrom(dropAll, k);
                 if (model == null) model = parent.model();
             } else if (!c.agent().name().equals(minds.hostAgent())) {
                 capAgent = c.agent().name();

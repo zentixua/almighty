@@ -33,13 +33,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
-import java.util.regex.Pattern;
 
 import javax.net.ssl.SSLContext;
 
 /**
- * HTTP bridge: {@code POST /rpc} with body {@code {"method": "...", "params": {...}, "key": "..."}} (key: optional
- * idempotency key, {@link Dispatch}) and header
+ * HTTP bridge: {@code POST /rpc} with body {@code {"method": "...", "params": {...}}} and header
  * {@code Authorization: Bearer <token>} (one token per agent, {@link Agents}); response {@code {"ok": true, "result": ...}}
  * or {@code {"ok": false, "error": {"code": ..., "message": ...}}}. Uses Java's own HTTP server ({@code jdk.httpserver}).
  *
@@ -49,11 +47,9 @@ import javax.net.ssl.SSLContext;
  * Each pool counts what it refused (503), what timed out (504) and what was limited (429) since start, for
  * {@code status} ({@link #saturation}). Bridge threads do not access the world; methods do so through the server thread.
  *
- * <p>A client may name its worker with the header {@value #WORKER_HEADER} (on {@code /mcp} also {@code ?worker=}):
- * many workers can share one token, and the call rate counts per worker ({@link CallRate}).
- *
- * <p>Five failed authentications in a minute lock an address out (429) for 5 s, doubling to 5 min; a valid token
- * always passes, so the lockout cannot be used against agents sharing the address.
+ * <p>Five wrong tokens in a minute lock an address out (429) for 5 s, doubling to 5 min; a valid token always passes, so
+ * the lockout cannot be used against agents sharing the address. A request without a token guesses nothing: it is never
+ * counted nor locked out, since its 401 is how an app finds the sign-in.
  *
  * <p>Requests carrying an {@code Origin} header (browsers) are refused unless the origin is allowed: a web page cannot
  * drive the bridge through the owner's browser (DNS rebinding). Native clients send no {@code Origin}.
@@ -69,9 +65,6 @@ public final class Bridge {
      */
     private static final long TIMEOUT_SECONDS = 60;
     static final int ACCEPT_THREADS = 4;
-    /** The header naming the client's worker: one token may carry many workers, each with its own call rate. */
-    public static final String WORKER_HEADER = "X-Almighty-Worker";
-    private static final Pattern WORKER = Pattern.compile("[A-Za-z0-9._:-]{1,64}");
     /** The pool the current thread belongs to, so a call's failure is counted against its pool. */
     private static final ThreadLocal<Pool> CURRENT = new ThreadLocal<>();
     /** JSON as every answer of this port is written: compact, characters as they are. */
@@ -294,6 +287,13 @@ public final class Bridge {
             if (mind != null) agent = agents.get(m.hostAgent());
             if (agent == null) mind = null;
         }
+        if (agent == null && Token.bearer(authorization) == null) {
+            if (guard.firstUnsigned(address)) {
+                LOG.warn("Almighty bridge: request without a token from {} (an AI app needs no key: it signs in by itself;"
+                        + " Claude Code: claude mcp add --transport http almighty <the /mcp URL>, then sign in; /almighty connect shows it)", address);
+            }
+            throw unauthorized();
+        }
         if (agent == null) {
             long locked = guard.lockedFor(address);
             if (locked > 0) {
@@ -304,10 +304,9 @@ public final class Bridge {
             if (lock > 0) {
                 LOG.warn("Almighty bridge: {} failed authentications from {}; locked out for {} s", AuthGuard.FREE_FAILURES, address, lock / 1000);
             } else if (guard.firstInWindow(address)) {
-                LOG.warn("Almighty bridge: request without a valid token from {} (an AI app needs no key: it signs in by itself;"
-                        + " Claude Code: claude mcp add --transport http almighty <the /mcp URL>, then sign in; /almighty connect shows it)", address);
+                LOG.warn("Almighty bridge: a token no agent has, from {} (removed or replaced: the app signs in again)", address);
             }
-            throw new RpcException(401, "unauthorized", "Header Authorization: Bearer <token> required");
+            throw unauthorized();
         }
         // allow_from: a valid token from an address the owner did not list counts as a failed attempt.
         if (!ua.zentix.almighty.policy.Nodes.policy().allowsFrom(agent.name(), address)) {
@@ -318,19 +317,11 @@ public final class Bridge {
         }
         guard.success(address);
         agent.seen(address);
-        return new Caller(agent, address, null, worker(exchange.getRequestHeaders().getFirst(WORKER_HEADER)), mind);
+        return new Caller(agent, address, null, mind);
     }
 
-    /**
-     * A worker name as a client sent it ({@value #WORKER_HEADER}, or {@code /mcp?worker=}); null when absent. Letters,
-     * digits and {@code . _ : -}, at most 64: it keys a rate window and shows in logs, so nothing else is taken.
-     */
-    public static String worker(String raw) throws RpcException {
-        if (raw == null || raw.isEmpty()) return null;
-        if (!WORKER.matcher(raw).matches()) {
-            throw RpcException.badRequest("worker (" + WORKER_HEADER + "): 1-64 letters, digits, '.', '_', ':' or '-'");
-        }
-        return raw;
+    private static RpcException unauthorized() {
+        return new RpcException(401, "unauthorized", "Header Authorization: Bearer <token> required");
     }
 
     /**
@@ -377,7 +368,7 @@ public final class Bridge {
         }
     }
 
-    private record Request(Caller caller, String method, JsonObject params, String key) {}
+    private record Request(Caller caller, String method, JsonObject params) {}
 
     private Request accept(HttpExchange exchange) throws RpcException, IOException {
         if (!"POST".equals(exchange.getRequestMethod())) throw new RpcException(405, "method_not_allowed", "Only POST /rpc");
@@ -396,15 +387,15 @@ public final class Bridge {
         if (name == null || !name.isJsonPrimitive()) throw RpcException.badRequest("Missing field method");
         JsonElement params = request.get("params");
         if (params != null && !params.isJsonNull() && !params.isJsonObject()) throw RpcException.badRequest("params: expected an object");
-        JsonElement key = request.get("key");
-        if (key != null && !key.isJsonNull() && !key.isJsonPrimitive()) throw RpcException.badRequest("key: expected a string");
-        return new Request(caller, name.getAsString(), params == null || params.isJsonNull() ? null : params.getAsJsonObject(),
-                key == null || key.isJsonNull() ? null : key.getAsString());
+        for (String k : request.keySet()) {
+            if (!k.equals("method") && !k.equals("params")) throw RpcException.badRequest("A request is {\"method\": ..., \"params\": {...}}, not " + k);
+        }
+        return new Request(caller, name.getAsString(), params == null || params.isJsonNull() ? null : params.getAsJsonObject());
     }
 
     private void finish(HttpExchange exchange, Request request) {
         try {
-            send(exchange, 200, ok(call(request.caller, request.method, request.params, request.key)));
+            send(exchange, 200, ok(call(request.caller, request.method, request.params)));
         } catch (RpcException e) {
             trySend(exchange, e);
         } catch (IOException e) {
@@ -412,10 +403,15 @@ public final class Bridge {
         }
     }
 
-    /** Invoke and wait for a method's result, mapping failures to bridge errors; {@code key}: idempotency key or null. */
-    public JsonElement call(Caller caller, String method, JsonObject params, String key) throws RpcException {
+    /** Invoke and wait for a method's result, mapping failures to bridge errors. */
+    public JsonElement call(Caller caller, String method, JsonObject params) throws RpcException {
+        return call(caller, method, params, acting -> { });
+    }
+
+    /** As {@link #call(Caller, String, JsonObject)}; {@code acting} as {@link Dispatch#invoke} tells it. */
+    public JsonElement call(Caller caller, String method, JsonObject params, java.util.function.Consumer<Caller> acting) throws RpcException {
         try {
-            return invoke(caller, method, params, key);
+            return invoke(caller, method, params, acting);
         } catch (RpcException e) {
             Pool pool = CURRENT.get();
             if (pool != null) pool.count(e.status());
@@ -423,9 +419,9 @@ public final class Bridge {
         }
     }
 
-    private JsonElement invoke(Caller caller, String method, JsonObject params, String key) throws RpcException {
+    private JsonElement invoke(Caller caller, String method, JsonObject params, java.util.function.Consumer<Caller> acting) throws RpcException {
         try {
-            return dispatch.invoke(caller, method, params, key).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            return dispatch.invoke(caller, method, params, acting).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
             if (cause instanceof RpcException rpc) throw rpc;

@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.commands.Commands;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -319,10 +320,10 @@ public final class GmStreamsGameTests {
             for (JsonElement e : own) streams.add(e.getAsJsonObject().get("stream").getAsString());
             check(streams.contains("to/wp1-alice") && streams.contains("player/wp1-alice") && streams.contains("mind/scout"),
                     "the sender reads what it sent and its own lines: " + streams);
-            Caller scout = new Caller(AGENTS.get("spy"), "test", null, null, "scout");
+            Caller scout = new Caller(AGENTS.get("spy"), "test", null, "scout");
             JsonArray inbox = gm.dispatch().invoke(scout, "events", params(ask)).join().getAsJsonObject().getAsJsonArray("events");
             check(inbox.size() == 2 && inbox.get(0).getAsJsonObject().get("stream").getAsString().equals("mind/scout") && inbox.get(1).getAsJsonObject().get("stream").getAsString().equals("mind/scout"), "the mind reads its inbox: " + inbox);
-            Caller other = new Caller(AGENTS.get("spy"), "test", null, null, "other");
+            Caller other = new Caller(AGENTS.get("spy"), "test", null, "other");
             check(gm.dispatch().invoke(other, "events", params(ask)).join().getAsJsonObject().getAsJsonArray("events").isEmpty(),
                     "another mind does not");
             // file/<path>: a change only to those who may read the file.
@@ -341,6 +342,20 @@ public final class GmStreamsGameTests {
             check(scoutFiles.equals(List.of("file/games/wp1-secret.md", "file/games/wp1-open.md")), "its reader sees both: " + scoutFiles);
             JsonObject page = gm.dispatch().invoke(SPY, "events", params(ask)).join().getAsJsonObject();
             check(page.get("next").getAsLong() == gm.streams().last(), "the cursor still passes what was hidden: " + page);
+            // where: only what matches, of what the caller may read; the cursor passes the rest, hidden or not.
+            String where = ask.substring(0, ask.length() - 1) + ", \"where\": {\"text\": {\"contains\": \"only for\"}}}";
+            JsonObject found = gm.dispatch().invoke(GM, "events", params(where)).join().getAsJsonObject(), none = gm.dispatch().invoke(SPY, "events", params(where)).join().getAsJsonObject();
+            check(found.getAsJsonArray("events").size() == 1 && found.getAsJsonArray("events").get(0).getAsJsonObject().get("text").getAsString().equals("only for gm")
+                    && found.get("next").getAsLong() == gm.streams().last(), "found by its words: " + found);
+            check(none.getAsJsonArray("events").isEmpty() && none.get("next").equals(found.get("next")) && none.get("dropped").equals(found.get("dropped")), "the filter tells nothing of what is hidden: " + none);
+            for (String bad : new String[] {"games/*", "player", "system/rule.off"}) {
+                try {
+                    gm.dispatch().invoke(GM, "events", params("{\"streams\": [\"" + bad + "\"]}")).join();
+                    throw new GameTestAssertException(bad + " was read");
+                } catch (ua.zentix.almighty.bridge.RpcException e) {
+                    check(e.status() == 400 && e.getMessage().contains(bad.split("/")[0]), bad + ": " + e.getMessage());
+                }
+            }
             // Without a cursor: the latest events, the older ones counted (those the caller may read: both files above, for the scout);
             // after 0 reads the log from its start.
             JsonObject latest = gm.dispatch().invoke(scout, "events", params("{\"streams\": [\"file/*\"], \"limit\": 1}")).join().getAsJsonObject();
@@ -422,7 +437,7 @@ public final class GmStreamsGameTests {
             long after = gm.streams().last();
             //? if neoforge {
             gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\":\"CommandEvent\",\"name\":\"typed-fields\",\"then\":[{\"say\":[{\"to\":\"out/typed\",\"text\":\"{command}\"}]}]}")).join();
-            gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\":\"CommandEvent\",\"name\":\"typed-script\",\"script\":\"gm.emit([typed: event])\"}")).join();
+            gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\":\"CommandEvent\",\"name\":\"typed-script\",\"then\":[{\"script\":\"gm.emit([typed: event])\"}]}")).join();
             //?}
             for (String typed : List.of(
                     // Understood whole: known by its shape.
@@ -498,7 +513,7 @@ public final class GmStreamsGameTests {
             say(gm, name, "said while they stand there");
             ua.zentix.almighty.ui.UiChannel.receive(stranger, ASK);
             check(ua.zentix.almighty.feed.GmCommand.refusal(stranger, "let me in", "gm") != null, "a line of theirs is taken");
-            check(!Nodes.onlineDeciders(ua.zentix.almighty.policy.Node.COMMAND, null).contains(name), "they count as an owner online");
+            check(!Nodes.onlineDeciders(ua.zentix.almighty.policy.Node.COMMAND, ua.zentix.almighty.policy.Role.ADMIN, null).contains(name), "they count as an owner online");
             server.getPlayerList().remove(stranger);
             check(heard.stream().noneMatch(c -> c.getString().contains("code") || c.getString().contains("said while")), "they read: " + heard);
             check(told(gm, after, name, "player/" + name, "game/join", "game/leave") == 0, "their line, join or leave was told");

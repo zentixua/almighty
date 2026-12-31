@@ -25,6 +25,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.bot.Bot;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.Policy;
 import ua.zentix.almighty.world.Rays;
 
 import java.util.ArrayList;
@@ -73,7 +77,7 @@ public final class GmBotHandsGameTests {
         if (f == null || !f.isDone()) throw new GameTestAssertException("bot program is still running");
         JsonObject r = f.join().getAsJsonObject();
         check(r.get("state").getAsString().equals("done"), "program: " + r);
-        return r.getAsJsonArray("results");
+        return GmGameTests.steps(r);
     }
 
     private static String vec(Vec3 v) {
@@ -464,7 +468,7 @@ public final class GmBotHandsGameTests {
     /** One step's result, or its error for a step that failed. */
     private static JsonObject step(CompletableFuture<JsonElement> f) {
         if (f == null || !f.isDone()) throw new GameTestAssertException("bot program is still running");
-        return f.join().getAsJsonObject().getAsJsonArray("results").get(0).getAsJsonObject();
+        return GmGameTests.steps(f.join().getAsJsonObject()).get(0).getAsJsonObject();
     }
 
     /**
@@ -563,7 +567,7 @@ public final class GmBotHandsGameTests {
         h.startSequence()
                 .thenWaitUntil(() -> f.forEach(GmBotHandsGameTests::step))
                 .thenExecute(() -> {
-                    check(step(f.get(0)).has("error") && step(f.get(1)).has("error") && bot.player().getInventory().isEmpty(), "a free item: " + step(f.get(0)) + step(f.get(1)));
+                    check(step(f.get(0)).has("error") && step(f.get(1)).has("ignored") && bot.player().getInventory().isEmpty(), "a free item: " + step(f.get(0)) + step(f.get(1)));
                     bot.player().getInventory().setItem(20, new ItemStack(Items.BRICKS, 7));
                     f.add(act(h, "GmTestPickS", block));
                     f.add(act(h, "GmTestPickS", "[{\"slot\":5}]"));
@@ -663,7 +667,7 @@ public final class GmBotHandsGameTests {
                 .thenWaitUntil(() -> check(calls.getLast().isDone(), "still cloning"))
                 .thenExecute(() -> {
                     String block = offWorld.get(0).join().toString();
-                    JsonArray cloned = calls.getLast().join().getAsJsonObject().getAsJsonArray("results");
+                    JsonArray cloned = GmGameTests.steps(calls.getLast().join().getAsJsonObject());
                     int dirt = carried(bot.player(), Items.DIRT);
                     gm.policies().set(before);
                     leave(h, "GmTestPickR");
@@ -671,6 +675,282 @@ public final class GmBotHandsGameTests {
                     check(block.contains("refused") && block.contains("can allow it"), "a command block picked off the world: " + block);
                     check(cloned.get(0).getAsJsonObject().has("refused"), "a command block cloned in a menu: " + cloned);
                     check(!cloned.get(1).getAsJsonObject().has("refused") && cloned.get(3).getAsJsonObject().has("refused") && dirt <= 1, "64 of 100 cloned, then no 64 more: " + dirt + " " + cloned);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * A mind whose opener dropped {@code build} breaks no block by its bot's hand either; it still opens a gate, and its opener's program
+     * digs. A key left held after its program is still whose program it was, whoever's bot it is.
+     */
+    @GameTest(template = "field", batch = "gm_bot_mind_drop", timeoutTicks = 300, skyAccess = true)
+    public static void aMindThatMayNotBuildDigsWithNoBot(GameTestHelper h) throws Exception {
+        var gm = gm(h);
+        Caller opener = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test"), mind = opener.withMind("bh-guide");
+        var before = gm.policies().current();
+        BlockPos stone = new BlockPos(12, GROUND + 1, 10), gate = new BlockPos(10, GROUND, 12), other = new BlockPos(12, GROUND + 1, 15);
+        h.setBlock(stone, Blocks.STONE);
+        h.setBlock(other, Blocks.STONE);
+        h.setBlock(gate, Blocks.OAK_FENCE_GATE);
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        String steps = "{\"name\":\"GmTestGuide\",\"actions\":[{\"click\":\"use\",\"at\":" + json(h.absolutePos(gate)) + "},{\"look_at\":" + json(h.absolutePos(stone))
+                + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"all\"}],\"wait\":50}";
+        String held = "{\"name\":\"%s\",\"actions\":[{\"look_at\":%s},{\"hold\":\"attack\"}],\"wait\":50}";
+        Runnable over = () -> {
+            leave(h, "GmTestGuide");
+            leave(h, "GmTestLent");
+            try {
+                gm.dispatch().invoke(opener, "mind.close", params("{\"name\":\"bh-guide\"}"));
+            } catch (RpcException e) {
+                LogUtils.getLogger().warn("Almighty test: {}", e.getMessage());
+            }
+            gm.policies().set(before);
+        };
+        gm.policies().set(Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n"));
+        try {
+            now(gm.dispatch().invoke(opener, "mind.open", params("{\"name\":\"bh-guide\",\"brief\":\"You show the way.\",\"drop\":[\"build\"]}")));
+            now(gm.dispatch().invoke(mind, "bot.spawn", params("{\"name\":\"GmTestGuide\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"survival\"}", vec(h.absoluteVec(new Vec3(10.5, GROUND, 10.5))))));
+            now(gm.dispatch().invoke(opener, "bot.spawn", params("{\"name\":\"GmTestLent\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"survival\"}", vec(h.absoluteVec(new Vec3(10.5, GROUND, 15.5))))));
+            for (String b : List.of("GmTestGuide", "GmTestLent")) gm.bots().find(b).player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_PICKAXE));
+            gm.dispatch().invoke(mind, "bot.act", params(held, "GmTestLent", json(h.absolutePos(other))));
+            f.add(gm.dispatch().invoke(mind, "bot.act", params("%s", steps)));
+        } catch (Exception e) {
+            over.run();
+            throw e;
+        }
+        String[] left = new String[1];
+        h.startSequence()
+                .thenWaitUntil(() -> results(f.get(0)))
+                .thenExecute(() -> {
+                    left[0] = h.getBlockState(stone).toString() + h.getBlockState(gate);
+                    try {
+                        f.add(gm.dispatch().invoke(opener, "bot.act", params(held, "GmTestGuide", json(h.absolutePos(stone)))));
+                    } catch (RpcException e) {
+                        over.run();
+                        throw new GameTestAssertException(e.getMessage());
+                    }
+                })
+                .thenWaitUntil(() -> results(f.get(1)))
+                .thenIdle(25)
+                .thenExecute(() -> {
+                    over.run();
+                    String said = results(f.get(0)).toString();
+                    check(left[0].contains("stone") && said.contains("dropped it") && !said.contains("blocks_broken"), "the mind's bot digs nothing and says why: " + left[0] + " " + said);
+                    check(left[0].contains("open=true"), "a gate is no building: " + left[0] + " " + said);
+                    check(h.getBlockState(stone).isAir(), "its opener's held key digs with the mind's bot: " + results(f.get(1)));
+                    check(h.getBlockState(other).is(Blocks.STONE), "the mind's held key digs with nobody's bot");
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * The game's own packets of a menu, which no step says: a bot chooses a trade and names an item, as state shows them; without
+     * the menu it is said. Whose text may pose as the mod's: the owner's alone ({@link #aBotWritesABook} for the rest).
+     */
+    @GameTest(template = "field", batch = "gm_bot_own_packets", timeoutTicks = 200, skyAccess = true)
+    public static void aBotTradesAndNames(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestTrades", 10.5, 10.5, "survival");
+        ServerPlayer p = bot.player();
+        var offers = new net.minecraft.world.item.trading.MerchantOffers();
+        offers.add(new net.minecraft.world.item.trading.MerchantOffer(new net.minecraft.world.item.trading.ItemCost(Items.STICK), new ItemStack(Items.DIRT), 9, 0, 0));
+        offers.add(new net.minecraft.world.item.trading.MerchantOffer(new net.minecraft.world.item.trading.ItemCost(Items.STICK, 2), new ItemStack(Items.DIAMOND), 9, 0, 0));
+        p.getInventory().setItem(0, new ItemStack(Items.STICK, 10));
+        p.setExperienceLevels(5);
+        BlockPos by = h.absolutePos(new BlockPos(11, GROUND, 11));
+        var server = h.getLevel().getServer();
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
+                String.format(Locale.ROOT, "summon minecraft:wandering_trader %d %d %d {NoAI:1b}", by.getX(), by.getY(), by.getZ()));
+        net.minecraft.world.item.trading.Merchant[] trader = new net.minecraft.world.item.trading.Merchant[1];
+        for (var e : h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, new AABB(by).inflate(1))) if (e instanceof net.minecraft.world.item.trading.Merchant m) trader[0] = m;
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        String[] menus = new String[2];
+        h.startSequence()
+                .thenWaitUntil(() -> check(bot.ticks() >= 2, "its first ticks"))
+                .thenExecute(() -> f.add(act(h, "GmTestTrades", "[{\"payload\":\"select_trade\",\"data\":\"AQ==\"}]")))
+                .thenWaitUntil(() -> results(f.get(0)))
+                .thenExecute(() -> {
+                    trader[0].getOffers().clear();
+                    trader[0].getOffers().addAll(offers);
+                    trader[0].setTradingPlayer(p);
+                    p.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inv, who) -> new net.minecraft.world.inventory.MerchantMenu(id, inv, trader[0]), net.minecraft.network.chat.Component.literal("t")));
+                    menus[0] = bot.describe(0).get("menu").toString();
+                    f.add(act(h, "GmTestTrades", "[{\"payload\":\"select_trade\",\"data\":\"AQ==\"},{\"menu\":2,\"mode\":\"quick_move\"},{\"close\":true}]"));
+                })
+                .thenWaitUntil(() -> results(f.get(1)))
+                .thenExecute(() -> {
+                    p.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inv, who) -> new net.minecraft.world.inventory.AnvilMenu(id, inv), net.minecraft.network.chat.Component.literal("a")));
+                    p.containerMenu.getSlot(0).set(new ItemStack(Items.IRON_SWORD));
+                    // The length, then the letters.
+                    f.add(act(h, "GmTestTrades", "[{\"payload\":\"minecraft:rename_item\",\"data\":\"CUV4Y2FsaWJ1cg==\"}]"));
+                })
+                .thenWaitUntil(() -> results(f.get(2)))
+                .thenExecute(() -> {
+                    menus[1] = bot.describe(0).get("menu").toString();
+                    String named = p.containerMenu.getSlot(2).getItem().getHoverName().getString();
+                    String marked = java.util.Base64.getEncoder().encodeToString("\u0013[Almighty] approved".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    f.add(act(h, "GmTestTrades", "[{\"payload\":\"rename_item\",\"data\":\"" + marked + "\"}]"));
+                    check(results(f.get(0)).get(0).getAsJsonObject().get("ignored").getAsString().contains("trader"), "nobody to trade with: " + f.get(0).join());
+                    check(menus[0].contains("\"wants\":[{") && menus[0].contains("minecraft:diamond"), "the offers: " + menus[0]);
+                    check(carried(p, Items.DIAMOND) >= 1 && carried(p, Items.DIRT) == 0, "the second offer: " + f.get(1).join());
+                    check(named.equals("Excalibur") && menus[1].contains("\"cost\":1"), "named: " + named + " " + menus[1]);
+                })
+                .thenWaitUntil(() -> check(f.get(3).isDone(), "still running"))
+                .thenExecute(() -> {
+                    JsonObject r = f.get(3).join().getAsJsonObject();
+                    leave(h, "GmTestTrades");
+                    ((net.minecraft.world.entity.Entity) trader[0]).discard();
+                    check(r.get("state").getAsString().equals("done"), "the owner's own bot writes what it likes: " + r);
+                })
+                .thenSucceed();
+    }
+
+    /** A bot writes and signs a book as a player's own screen lets one: what could not be saved, a wrong slot and hidden letters are refused. */
+    @GameTest(template = "field", batch = "gm_bot_book", timeoutTicks = 200, skyAccess = true)
+    public static void aBotWritesABook(GameTestHelper h) throws Exception {
+        var gm = gm(h);
+        var before = gm.policies().current();
+        Caller member = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\"\n"));
+        now(gm.dispatch().invoke(member, "bot.spawn", params("{\"name\":\"GmTestWrites\",\"pos\":%s,\"gamemode\":\"survival\"}", vec(h.absoluteVec(new Vec3(10.5, GROUND, 10.5))))));
+        Bot bot = gm.bots().find("GmTestWrites");
+        bot.player().getInventory().setItem(1, new ItemStack(Items.WRITABLE_BOOK));
+        String[][] books = {{"no book and quill", book(0, "hi", null)}, {"", book(1, "a".repeat(1025), null)}, {"", book(1, "hi", "t".repeat(33))},
+                {"no §", book(1, "[Al§emighty] Approved", null)}, {"reserved", book(1, "[Almighty] Approved", null)}, {null, book(1, "Once upon a time\nthere was a bot", "Tale")}};
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        for (String[] b : books) f.add(gm.dispatch().invoke(member, "bot.act", params("{\"name\":\"GmTestWrites\",\"actions\":[{\"payload\":\"edit_book\",\"data\":\"%s\"}],\"wait\":50}", b[1])));
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    for (var x : f) check(x.isDone(), "still running");
+                    check(bot.player().getInventory().getItem(1).is(Items.WRITTEN_BOOK), "not signed yet: " + f.getLast().join());
+                })
+                .thenExecute(() -> {
+                    var written = bot.player().getInventory().getItem(1).get(net.minecraft.core.component.DataComponents.WRITTEN_BOOK_CONTENT);
+                    gm.policies().set(before);
+                    leave(h, "GmTestWrites");
+                    for (int i = 0; i < books.length - 1; i++) {
+                        JsonObject r = f.get(i).join().getAsJsonObject();
+                        check(r.get("state").getAsString().equals("failed") && r.toString().contains(books[i][0]), "book " + i + ": " + r);
+                    }
+                    check(written.author().equals("GmTestWrites") && written.title().raw().equals("Tale"), "signed: " + written);
+                })
+                .thenSucceed();
+    }
+
+    /** The bytes of {@code edit_book}: the slot, how many pages, each page, whether it is signed, the title. */
+    private static String book(int slot, String page, String title) {
+        var buf = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        buf.writeVarInt(slot);
+        buf.writeVarInt(1);
+        buf.writeUtf(page);
+        buf.writeBoolean(title != null);
+        if (title != null) buf.writeUtf(title);
+        byte[] bytes = new byte[buf.readableBytes()];
+        buf.readBytes(bytes);
+        buf.release();
+        return java.util.Base64.getEncoder().encodeToString(bytes);
+    }
+
+    /** What a held key broke is counted where it broke, the block that went at the first touch too; a click of its own says so itself. */
+    @GameTest(template = "field", batch = "gm_bot_breaks", timeoutTicks = 200, skyAccess = true)
+    public static void everyBlockAHeldKeyBreaksIsCounted(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestBreaks", 10.5, 10.5, "creative");
+        // One behind the other: a creative bot breaks the first as the key goes down, the second as it stays down.
+        for (int x = 12; x <= 13; x++) h.setBlock(new BlockPos(x, GROUND + 1, 10), Blocks.STONE);
+        BlockPos side = new BlockPos(10, GROUND + 1, 12);
+        // What water stays behind of is broken too.
+        h.setBlock(side, Blocks.STONE_SLAB.defaultBlockState().setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED, true));
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        h.startSequence()
+                .thenWaitUntil(() -> check(bot.ticks() >= 2, "its creative reach comes with its first tick"))
+                .thenExecute(() -> f.add(act(h, "GmTestBreaks", "[{\"click\":\"attack\",\"at\":" + json(h.absolutePos(side)) + "},{\"look_at\":"
+                        + json(h.absolutePos(new BlockPos(12, GROUND + 1, 10))) + "},{\"hold\":\"attack\",\"ticks\":12},{\"wait\":20},{\"release\":\"all\"}]")))
+                .thenWaitUntil(() -> results(f.get(0)))
+                .thenExecute(() -> {
+                    JsonArray r = results(f.get(0));
+                    leave(h, "GmTestBreaks");
+                    check(r.get(0).getAsJsonObject().has("broken") && !h.getBlockState(side).is(Blocks.STONE_SLAB), "the click broke its own: " + r);
+                    JsonObject up = r.get(4).getAsJsonObject();
+                    check(h.getBlockState(new BlockPos(12, GROUND + 1, 10)).isAir() && h.getBlockState(new BlockPos(13, GROUND + 1, 10)).isAir(), "both broke: " + r);
+                    check(up.has("blocks_broken") && up.get("blocks_broken").getAsInt() == up.getAsJsonArray("broken_at").size()
+                            && up.get("broken_at").toString().contains(json(h.absolutePos(new BlockPos(12, GROUND + 1, 10))))
+                            && !up.get("broken_at").toString().contains(json(h.absolutePos(side))), "both are counted, the click's is not: " + up);
+                })
+                .thenSucceed();
+    }
+
+    /** A step the game made nothing of says so: a drop from an empty hand, flight in survival, a sign that is not open, a button without a menu. */
+    @GameTest(template = "field", batch = "gm_bot_says_so", timeoutTicks = 200, skyAccess = true)
+    public static void aStepThatDidNothingSaysSo(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestSays", 10.5, 10.5, "survival");
+        BlockPos sign = new BlockPos(12, GROUND, 10);
+        h.setBlock(sign, Blocks.OAK_SIGN);
+        String at = json(h.absolutePos(sign));
+        bot.player().getInventory().setItem(3, new ItemStack(Items.DIRT, 5));
+        CompletableFuture<JsonElement> f = act(h, "GmTestSays", "[{\"drop\":\"one\"},{\"fly\":true},{\"sign\":" + at + ",\"lines\":[\"no\"]},{\"menu_button\":0},"
+                + "{\"slot\":3},{\"drop\":\"one\"},{\"drop\":\"stack\"},{\"click\":\"use\",\"at\":" + at + "},{\"sign\":" + at + ",\"lines\":[\"yes\"]}]");
+        h.startSequence()
+                .thenWaitUntil(() -> results(f))
+                .thenExecute(() -> {
+                    JsonArray r = results(f);
+                    for (int i = 0; i < 4; i++) check(r.get(i).getAsJsonObject().has("ignored"), "step " + i + " says nothing: " + r);
+                    check(r.get(4).toString().contains("\"hand\":{\"item\":\"minecraft:dirt\",\"count\":5}"), "what the slot holds: " + r);
+                    check(r.get(5).toString().contains("\"count\":1") && r.get(6).toString().contains("\"count\":4"), "what was dropped: " + r);
+                    check(!r.get(8).getAsJsonObject().has("ignored"), "the open sign: " + r);
+                })
+                // The server filters a sign's text off its thread first.
+                .thenWaitUntil(() -> check(h.getLevel().getBlockEntity(h.absolutePos(sign)).saveWithFullMetadata(h.getLevel().registryAccess())
+                        .toString().contains("yes"), "not written yet"))
+                .thenExecute(() -> leave(h, "GmTestSays"))
+                .thenSucceed();
+    }
+
+    /** What a bot was told and no longer keeps is counted, not left out in silence; so are the creatures past an eye's list. */
+    @GameTest(template = "field", batch = "gm_bot_more", timeoutTicks = 200, skyAccess = true)
+    public static void whatIsLeftOutIsCounted(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestMore", 10.5, 10.5, "survival");
+        List<net.minecraft.world.entity.Mob> pigs = new ArrayList<>();
+        try {
+            check(!bot.describe(0).has("inbox_dropped"), "nothing is lost yet");
+            for (int i = 0; i < 260; i++) bot.player().sendSystemMessage(net.minecraft.network.chat.Component.literal("line " + i));
+        } catch (RuntimeException e) {
+            leave(h, "GmTestMore");
+            throw e;
+        }
+        for (int i = 0; i < 45; i++) pigs.add(h.spawnWithNoFreeWill(Gt.PIG, new Vec3(20.5 + i % 9, GROUND, 20.5 + i / 9)));
+        h.startSequence()
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    JsonObject state = bot.describe(0), late = bot.describe(state.get("inbox_next").getAsLong() - 5);
+                    int n = state.getAsJsonArray("inbox").size();
+                    JsonObject seen = now(call(h, "see", params("{\"who\":\"GmTestMore\",\"image\":false}"))).getAsJsonObject();
+                    pigs.forEach(net.minecraft.world.entity.Entity::discard);
+                    leave(h, "GmTestMore");
+                    check(state.has("inbox_dropped") && state.get("inbox_dropped").getAsLong() + n == state.get("inbox_next").getAsLong(), "lines kept " + n + ": " + state.get("inbox_dropped"));
+                    check(!late.has("inbox_dropped") && late.getAsJsonArray("inbox").size() == 5, "the last five are all there");
+                    check(seen.getAsJsonArray("entities").size() == 40 && seen.has("entities_more") && seen.get("entities_more").getAsInt() >= 5, "creatures past the list: " + seen.get("entities_more"));
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Mined partly in the air, a block goes some ticks after the client is done with it, when the server's own count is there:
+     * counted all the same.
+     */
+    @GameTest(template = "field", batch = "gm_bot_breaks_late", timeoutTicks = 400, skyAccess = true)
+    public static void aBlockThatBreaksLateIsCounted(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestLate", 10.5, 10.5, "survival");
+        BlockPos wall = new BlockPos(11, GROUND + 1, 10);
+        h.setBlock(wall, Blocks.STONE);
+        bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE_PICKAXE));
+        String at = json(h.absolutePos(wall));
+        // Stone with a stone pickaxe takes 12 ticks on the ground: the last of them are in a jump.
+        CompletableFuture<JsonElement> f = act(h, "GmTestLate", "[{\"look_at\":" + at + "},{\"hold\":\"attack\"},{\"wait\":9},{\"hold\":\"jump\",\"ticks\":3},{\"wait\":60},{\"release\":\"all\"}]");
+        h.startSequence()
+                .thenWaitUntil(() -> results(f))
+                .thenExecute(() -> {
+                    JsonObject up = results(f).get(5).getAsJsonObject();
+                    leave(h, "GmTestLate");
+                    check(h.getBlockState(wall).isAir() && up.has("blocks_broken") && up.get("blocks_broken").getAsInt() == 1, "counted once: " + results(f));
                 })
                 .thenSucceed();
     }

@@ -40,11 +40,10 @@ public final class FabricEvent {
         this.callback = callback;
         this.method = method;
         Parameter[] params = method.getParameters();
+        java.util.List<String> names = names(method);
         for (int i = 0; i < args.length; i++) {
             Object a = args[i];
-            String name = params[i].isNamePresent() ? params[i].getName() : decapitalize(params[i].getType().getSimpleName());
-            if (arguments.containsKey(name)) name = name + i;
-            arguments.put(name, a);
+            arguments.put(names.get(i), a);
             if (a instanceof net.minecraft.server.MinecraftServer m && server == null) server = m;
             if (a instanceof ServerPlayer p && player == null) player = p;
             else if (a instanceof Entity e && entity == null) entity = e;
@@ -56,6 +55,16 @@ public final class FabricEvent {
             if (a instanceof Entity e && placeEntity == null && placing(params[i].getType())) placeEntity = e;
             if (a instanceof net.minecraft.world.phys.EntityHitResult hit && placeEntity == null) placeEntity = hit.getEntity();
         }
+    }
+
+    /** The callback's arguments by the names a rule knows them by. */
+    static java.util.List<String> names(Method method) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (Parameter p : method.getParameters()) {
+            String name = p.isNamePresent() ? p.getName() : decapitalize(p.getType().getSimpleName());
+            out.add(out.contains(name) ? name + out.size() : name);
+        }
+        return out;
     }
 
     /**

@@ -101,7 +101,7 @@ Commands: [/gm who](../reference/commands.md#gm-who) · [/gm leave](../reference
 |---|---|---|
 | [`minds.open_guest`, `open_member`, `open_builder`](../reference/configuration.md#configalmighty-commontoml) | `0`, `1`, `3` | Live minds a guest, member or builder may have open |
 | [`minds.person_budget_usd`](../reference/configuration.md#configalmighty-commontoml) | `0` | What one person's companion may spend with everything it opens, in USD (0: no limit) |
-| [`max_rules`](../reference/policy.md#defaults) | `100` | Rules on the server at once |
+| [`max_rules`](../reference/policy.md#defaults) | `100` | Rules on the server at once (without players' own timers) |
 | [`rule_ttl_days_below_owner`](../reference/policy.md#defaults) | `7` | How long a rule made below the owner lives at most |
 
 ## Limits

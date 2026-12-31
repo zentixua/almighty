@@ -154,21 +154,24 @@ public final class GmLastingGameTests {
             next = nextMap(h, gm, world);
             check(rule(next, "ls-here") == null, "a world's rule stays with its world");
             next.tick();
+            // With a permission plugin (Ledger brings one on Fabric) their commands wait until they join once, as after any restart
+            // (act/Absent): such a fire did nothing and counts as none.
+            boolean waits = ua.zentix.almighty.platform.Platform.get().permissionPlugin();
+            int once = waits ? 0 : 1;
             JsonObject now = rule(next, "ls-always");
-            check(now != null && now.get("state").getAsString().equals("on") && now.get("fired").getAsInt() == 1 && now.get("errors").getAsInt() == 0,
+            check(now != null && now.get("state").getAsString().equals("on") && now.get("fired").getAsInt() == once && now.get("errors").getAsInt() == 0,
                     "it acts on the next map: " + now);
             var board = h.getLevel().getServer().getScoreboard();
             boolean set = board.listPlayerScores(board.getObjective("ls_score")).stream().anyMatch(s -> s.owner().equals("ls-red") && s.value() == 7);
-            // With a permission plugin (Ledger brings one on Fabric) their commands wait until they join once, as after any restart (act/Absent).
-            check(set != ua.zentix.almighty.platform.Platform.get().permissionPlugin(), "with what the file holds, or, with a plugin, not yet: " + set);
+            check(set != waits, "with what the file holds, or, with a plugin, not yet: " + set);
             // Whoever it acts for is no owner any more: it waits.
             owning(gm, h, UUID.randomUUID(), id);
             next.tick();
             now = rule(next, "ls-always");
-            check(now.get("state").getAsString().equals("held") && now.get("fired").getAsInt() == 1, "held without the right: " + now);
+            check(now.get("state").getAsString().equals("held") && now.get("fired").getAsInt() == once, "held without the right: " + now);
             owning(gm, h, id, id);
             next.tick();
-            check(rule(next, "ls-always").get("state").getAsString().equals("on") && rule(next, "ls-always").get("fired").getAsInt() == 2, "and on again: " + rule(next, "ls-always"));
+            check(rule(next, "ls-always").get("state").getAsString().equals("on") && rule(next, "ls-always").get("fired").getAsInt() == 2 * once, "and on again: " + rule(next, "ls-always"));
         } finally {
             if (next != null) next.stop();
             remove(gm, "ls-always", "ls-here");
@@ -268,6 +271,36 @@ public final class GmLastingGameTests {
             purge(gm, open, secret, note);
         }
         h.succeed();
+    }
+
+    /** A rule's {@code any} may ask one thing of the event and another of a file: either is enough, and nothing is lost by when each is read. */
+    @GameTest(template = "floor", batch = "gm_lasting_either", timeoutTicks = 100)
+    public static void aConditionAsksTheEventOrAFile(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String file = "games/ls/either.json";
+        call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"open\\\":false}\"}", file);
+        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"game/ls_either\",\"name\":\"ls-either\",\"persist\":false,\"budget_ms\":50,\"files\":{\"s\":\"%s\"},"
+                + "\"when\":{\"n\":{\"gte\":1,\"lt\":9},\"any\":[{\"who\":\"ann\"},{\"files.s.open\":true}]},"
+                + "\"then\":[{\"say\":[{\"to\":\"out/ls-either\",\"text\":\"{who}{n}\"}]}]}", file);
+        long after = gm.streams().last();
+        java.util.function.BiConsumer<String, Integer> event = (who, n) -> gm.streams().append("game/ls_either", ua.zentix.almighty.stream.Streams.Source.SERVER,
+                params("{\"type\":\"ls_either\",\"who\":\"" + who + "\",\"n\":" + n + "}"));
+        event.accept("ann", 1);
+        event.accept("bob", 2);
+        event.accept("ann", 9);
+        h.startSequence().thenExecuteAfter(3, () -> {
+            try {
+                call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"open\\\":true}\"}", file);
+            } catch (RpcException e) {
+                throw new GameTestAssertException(e.getMessage());
+            }
+            event.accept("bob", 3);
+        }).thenExecuteAfter(3, () -> {
+            java.util.List<String> said = gm.streams().stream("out/ls-either", after).stream().map(e -> e.get("text").getAsString()).toList();
+            remove(gm, "ls-either");
+            purge(gm, file);
+            check(said.equals(java.util.List.of("ann1", "bob3")), "said: " + said);
+        }).thenSucceed();
     }
 
     /**

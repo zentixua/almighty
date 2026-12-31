@@ -31,8 +31,18 @@ import java.util.List;
  * S→C program.put {name, rev, code, data}        S→C program.data {name, patch}      S→C program.stop {name}
  * S→C program.run {id, code}                     (once; answered by program.result)
  * C→S program.event {name, event}                (what it emits; a console.log line is the event {log: "..."})
- * C→S program.state {name, rev, state: "running" | "ended", reason?}
+ * C→S program.state {name, rev, state: "running" | "ended", reason?, note?,
+ *                    page?: {state: "seen" | "empty" | "closed" | "hidden", place: "window" | "hud" | "world" | "hidden", size, visible, body: [w, h],
+ *                    pictures?: [{picture, reason}]}}   (all that are not shown now; alone when only they changed)
+ *                    ("running" again: something new about its page, which "closed" says showed nothing in a window, or another note)
  * C→S program.result {id, value | error, log?: [lines]}
+ * C→S media.get {path, at, have?}                (a file under media/ from byte {@code at} on; {@code have}: its hash alone, to compare)
+ * S→C media.part {path, at, sha, size, data, limited?}   (data: base64; limited: not for every program)   | {path, sha} | {path, error}
+ * S→C media.changed {path?}                      (this one is another now, or any may be: ask again for what is held)
+ * C→S media.put {id, path, size, readers?, name, rev | run}   (a program, or a run by its id, has a file of so many bytes for the server)
+ * S→C media.want {id, at, most}                  (its bytes from {@code at} on, at most so many: nothing comes unasked)
+ * C→S media.data {id, at, data}  | {id, error}   (data: base64; one for each question)
+ * S→C media.done {id, file}  | {id, error}       (what was written, as a file write answers it)
  * </pre>
  * A message longer than one payload travels in pieces ({@link #pieces}, {@link Pieces}); every other one as it is.
  */
@@ -66,9 +76,18 @@ public final class UiProtocol {
     public static final String FEATURE_PROGRAM = "program";
     public static final String PROGRAM_PUT = "program.put", PROGRAM_DATA = "program.data", PROGRAM_STOP = "program.stop",
             PROGRAM_RUN = "program.run", PROGRAM_EVENT = "program.event", PROGRAM_STATE = "program.state", PROGRAM_RESULT = "program.result";
+    public static final String MEDIA_GET = "media.get", MEDIA_PART = "media.part", MEDIA_CHANGED = "media.changed";
+    /** The same the other way: a program's file, which the server asks for part by part. */
+    public static final String MEDIA_PUT = "media.put", MEDIA_WANT = "media.want", MEDIA_DATA = "media.data", MEDIA_DONE = "media.done";
     public static final String STATE_RUNNING = "running", STATE_ENDED = "ended";
     /** Longest message in pieces, characters: a program with its data to a client, and what a client may send back. */
     public static final int MAX_TO_CLIENT = 1 << 20, MAX_TO_SERVER = 1 << 16;
+    /**
+     * Bytes of one part of a file on its way up: what the player does waits behind it on the line, measured over a throttled one
+     * (20 ms each way) 0.17 s at the most at 10 Mbit/s up, 0.25 s at 5, 0.6 s at 2, and no more however long the file is.
+     * And the longest message that brings it.
+     */
+    public static final int UP_PART = 128 << 10, MAX_PART_MESSAGE = UP_PART * 4 / 3 + 1024;
     /** Deepest nesting of what is read ({@link #json}): Gson writes and copies by recursion, so a deeper one could end the thread that handles it. */
     public static final int MAX_DEPTH = 100;
     /** {@code ask}'s {@code via}: spoken (voice) or written in the long-text box. */

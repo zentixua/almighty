@@ -128,13 +128,9 @@ public final class Nodes {
 
     /**
      * Who online may decide a request for {@code node} at once (any thread, snapshots and the permission handler):
-     * the owners online, and the admins online who hold that node and {@code approve}. Never {@code except}.
+     * the owners online, and the admins online from role {@code needed} up (a right by effect whose lowest holder is higher)
+     * who hold that node and {@code approve}. Never {@code except}.
      */
-    public static List<String> onlineDeciders(Node node, UUID except) {
-        return onlineDeciders(node, Role.ADMIN, except);
-    }
-
-    /** The same, admins only from role {@code needed} up (a right by effect whose lowest holder is higher). */
     public static List<String> onlineDeciders(Node node, Role needed, UUID except) {
         List<Map.Entry<UUID, String>> all = new ArrayList<>(names.entrySet());
         all.sort(Map.Entry.comparingByValue(String.CASE_INSENSITIVE_ORDER));
@@ -327,6 +323,18 @@ public final class Nodes {
      */
     public static Role roleWithoutGrant(UUID id) {
         return role(id, false);
+    }
+
+    /** What makes a player's {@link #role} what it is, in the same order: said beside it to whoever reads it. */
+    public static String roleSource(UUID id) {
+        if (id.equals(host)) return "the host of this world";
+        if (!Identity.verified(id)) return "their UUID is not verified on this server: a guest";
+        Policy p = policy.get();
+        if (p.owners().contains(id)) return "the owners in policy.toml";
+        if (explicitRole(id) != null) return "permission plugin (almighty.role)";
+        Role role = role(id);
+        if (role == p.preset().playerRole()) return "the preset " + p.preset().id();
+        return roleWithoutGrant(id) == role ? "operator level " + opLevel(id) : "role given to a player";
     }
 
     private static Role role(UUID id, boolean withGrant) {
@@ -522,16 +530,6 @@ public final class Nodes {
         ServerPlayer player = server == null ? null : online.get(id);
         Boolean v = Platform.present() && player != null ? Platform.get().permissionIn(id, player, node, zone) : null;
         return Boolean.TRUE.equals(v);
-    }
-
-    /**
-     * A player's hourly limit for {@code counter} ({@code build_blocks}, {@code give_items}): the permission handler's
-     * integer node {@code almighty.quota.<counter>} (LuckPerms meta) for a verified player, else
-     * {@code fallback} (the policy's {@code [quotas]}). Any thread.
-     */
-    public static long quota(UUID id, String counter, long fallback) {
-        Integer v = quotaValue(id, counter);
-        return v != null ? Math.max(0, v) : fallback;
     }
 
     /** The handler's {@code almighty.quota.<counter>} for a verified player, or null when unset. */

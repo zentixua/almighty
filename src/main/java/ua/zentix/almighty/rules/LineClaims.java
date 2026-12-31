@@ -4,12 +4,9 @@ import com.google.gson.JsonObject;
 import ua.zentix.almighty.bridge.RpcException;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
@@ -44,7 +41,7 @@ public final class LineClaims {
         List<Rule> out = new ArrayList<>();
         String lower = stream.toLowerCase(Locale.ROOT);
         for (Rule r : rules.ordered()) {
-            if (!r.spec.claim() || r.off != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
+            if (!r.spec.claim() || r.off != null || r.ending != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
             if (Trigger.bind(s.pattern(), lower) == null) continue;
             // The owner's rule files are never released (a release kept under the name of an earlier rule does not count).
             if (person != null && r.spec.file() == null && rules.released(r.label()).contains(person)) continue;
@@ -66,7 +63,7 @@ public final class LineClaims {
         String stream = "player/" + name.toLowerCase(Locale.ROOT);
         int n = 0;
         for (Rule r : rules.ordered()) {
-            if (!r.spec.claim() || r.off != null || r.spec.file() != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
+            if (!r.spec.claim() || r.off != null || r.ending != null || r.spec.file() != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
             if (Trigger.bind(s.pattern(), stream) == null || !rules.released(r.label()).contains(person)) continue;
             if (!r.byGrant || !covers.test(r.spec.creator())) continue;
             rules.unrelease(r.label(), person);
@@ -82,6 +79,7 @@ public final class LineClaims {
      */
     public String target(String stream, JsonObject event, UUID person) {
         for (Rule r : claimers(stream, person)) {
+            if (!r.goes()) continue;
             Trigger.Stream s = (Trigger.Stream) r.spec.trigger();
             JsonObject f = Rules.fields(event, Trigger.bind(s.pattern(), stream.toLowerCase(Locale.ROOT)));
             try {
@@ -105,36 +103,22 @@ public final class LineClaims {
 
     /**
      * The one taker of a person's line (exactly one): the claiming rules matching
-     * {@code stream} in order ({@link #claimers}); the first whose {@code when} holds and whose actions all succeed
+     * {@code stream} in order ({@link #claimers}); the first whose {@code when} holds and whose actions within the event all succeed
      * takes it, its deliver handing the line on with the person's ticket. A claimer whose actions fail passes it to the
-     * next, also when it first had to wait for a name. Nobody: {@link Taken#rule} null, and the caller tells the person.
-     * {@code event}: the line as appended; {@code taken}: told once, at once unless a claimer waits. Server thread.
+     * next. Nobody: {@link Taken#rule} null, and the caller tells the person. {@code event}: the line as appended. Server thread.
      */
-    public void take(String stream, JsonObject event, Line line, Consumer<Taken> taken) {
-        take(stream, event, line, new HashSet<>(), "route", null, taken);
-    }
-
-    private void take(String stream, JsonObject event, Line line, Set<Long> tried, String nobody, String error,
-                      Consumer<Taken> taken) {
+    public Taken take(String stream, JsonObject event, Line line) {
+        String nobody = "route", error = null;
         for (Rule r : claimers(stream, line.person())) {
-            if (!tried.add(r.id)) continue;
             Trigger.Stream s = (Trigger.Stream) r.spec.trigger();
-            JsonObject f = Rules.fields(event, Trigger.bind(s.pattern(), stream.toLowerCase(Locale.ROOT)));
-            Rule.Fired fired = r.fire(null, f, line, late -> {
-                if (late.done()) taken.accept(new Taken(r.label(), late.delivery(), late.mind(), null, null));
-                else take(stream, event, line, tried, late.nobody() != null ? late.nobody() : "error", late.error(), taken);
-            });
-            if (fired.waits()) return;
-            if (fired.done()) {
-                taken.accept(new Taken(r.label(), fired.delivery(), fired.mind(), null, null));
-                return;
-            }
+            Rule.Fired fired = r.fire(null, Rules.fields(event, Trigger.bind(s.pattern(), stream.toLowerCase(Locale.ROOT))), line);
+            if (fired.done()) return new Taken(r.label(), fired.delivery(), fired.mind(), null, null);
             if (fired.matched()) {
                 nobody = fired.nobody() != null ? fired.nobody() : "error";
                 error = fired.error();
             }
         }
-        taken.accept(new Taken(null, null, null, nobody, error));
+        return new Taken(null, null, null, nobody, error);
     }
 
     /**

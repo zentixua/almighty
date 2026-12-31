@@ -50,6 +50,12 @@ public class Canvas extends Element {
     private NativeImage nativeImage;
     private Object texture;
     private boolean surfaceDirty = true;
+    private int changes, looked = -1;
+    private boolean drawn;
+    /** When the program last used it, and whether it was let go since ({@link ua.zentix.almighty.web.resource.Pictures#canvas}). */
+    public long used;
+    public boolean lost;
+    private boolean begun, plain;
     private boolean repaintMarked;
     private Graphics2D operationGraphics;
     // Accumulated dirty region in device pixels, empty when dirtyX1 <= dirtyX0.
@@ -266,6 +272,7 @@ public class Canvas extends Element {
         dirtyX1 = x1;
         dirtyY1 = y1;
         surfaceDirty = true;
+        changes++;
         if (document != null && !repaintMarked) {
             repaintMarked = true;
             document.markDirty(this, Drawer.REPAINT);
@@ -395,9 +402,9 @@ public class Canvas extends Element {
                 textureLocation,
                 DevicePixelGrid.snap(contentPos.x, scale),
                 DevicePixelGrid.snap(contentPos.y, scale),
-                (float) (bitmapWidth / scale),
-                (float) (bitmapHeight / scale),
-                ImageDrawer.usesLinearFiltering(getComputedStyle(), 1.0d)
+                (float) (Math.abs(bitmapWidth - contentSize.width() * scale) <= 1 ? bitmapWidth / scale : contentSize.width()),
+                (float) (Math.abs(bitmapHeight - contentSize.height() * scale) <= 1 ? bitmapHeight / scale : contentSize.height()),
+                ImageDrawer.usesLinearFiltering(getComputedStyle(), contentSize.width() * scale / bitmapWidth)
         );
     }
 
@@ -410,7 +417,34 @@ public class Canvas extends Element {
         if (document == null) return;
         Size contentSize = Box.of(this).innerSize();
         if (contentSize.width() <= 0 || contentSize.height() <= 0) return;
-        applySurfaceSize(contentSize.width(), contentSize.height(), getDeviceScale(), true);
+        double fine = "pixelated".equals(getComputedStyle().imageRendering) || "crisp-edges".equals(getComputedStyle().imageRendering) ? 1
+                : Math.max(contentSize.width() / intrinsicWidth, contentSize.height() / intrinsicHeight) * getDeviceScale();
+        applySurfaceSize(intrinsicWidth, intrinsicHeight, fine(fine), true);
+    }
+
+    /** How many pixels are kept for one of the canvas's own, along each side: never fewer than one, or what was put in could not be read back. */
+    private double fine(double scale) {
+        double most = Math.min((double) ua.zentix.almighty.web.resource.Pictures.SIDE / Math.max(intrinsicWidth, intrinsicHeight),
+                Math.sqrt((double) ua.zentix.almighty.web.resource.Pictures.roomFor(document, this) / intrinsicWidth / intrinsicHeight));
+        return plain ? 1 : Math.clamp(scale, 1, Math.max(1, most));
+    }
+
+    /** It is drawn on: the first time in the page as fine as the screen, beside it in its own pixels alone. */
+    public void begin(boolean shown) {
+        if (shown && !begun) applySurfaceSize(intrinsicWidth, intrinsicHeight, fine(getDeviceScale()), true);
+        begun = true;
+    }
+
+    /** From now on one pixel is kept for each of its own. */
+    public void plain() {
+        // Its new size is reckoned with the others', which may ask this one again.
+        if (plain || getClass() != Canvas.class) return;
+        plain = true;
+        applySurfaceSize(intrinsicWidth, intrinsicHeight, 1, true);
+    }
+
+    public double getSurfaceScale() {
+        return surfaceScale;
     }
 
     private void syncDimensionsFromAttributes(boolean notifyLayout) {
@@ -429,7 +463,8 @@ public class Canvas extends Element {
      * change resets the canvas like a browser), otherwise it is rescaled onto the new raster.
      */
     protected void resizeSurface(int width, int height, boolean resetState) {
-        applySurfaceSize(Math.max(1, width), Math.max(1, height), getDeviceScale(), !resetState);
+        applySurfaceSize(Math.max(1, width), Math.max(1, height), 1, !resetState);
+        if (resetState) begun = false;
         if (resetState) {
             repaintMarked = false;
             context2d.resetState();
@@ -502,6 +537,7 @@ public class Canvas extends Element {
         dirtyX1 = 0;
         dirtyY1 = 0;
         surfaceDirty = true;
+        changes++;
     }
 
     protected void syncTexture() {
@@ -576,6 +612,15 @@ public class Canvas extends Element {
         destroyTexture();
         surface = null;
         ua.zentix.almighty.web.resource.Pictures.canvas(document, this, 0);
+    }
+
+    /** Whether anything is left on it: a blank one is as good as none. Looked at again only once it has changed. */
+    public boolean drawn() {
+        if (looked == changes || surface == null) return drawn;
+        looked = changes;
+        drawn = false;
+        for (int pixel : ((DataBufferInt) surface.getRaster().getDataBuffer()).getData()) if (pixel >>> 24 != 0) return drawn = true;
+        return false;
     }
 
     private void destroyTexture() {

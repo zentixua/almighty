@@ -73,14 +73,6 @@ public final class GmConsistencyGameTests {
         }
     }
 
-    /** Whether a global change this requester's request made is in the lane. */
-    private static boolean inLane(GmServer gm, UUID requester) {
-        for (JsonElement e : gm.globalChanges().lane().describe(64)) {
-            if (e.getAsJsonObject().get("requester") instanceof com.google.gson.JsonPrimitive r && r.getAsString().equals(requester.toString())) return true;
-        }
-        return false;
-    }
-
     /** What a call failed with, for a failed check; "ok" if it did not. */
     private static String why(CompletableFuture<JsonElement> f) {
         try {
@@ -173,14 +165,10 @@ public final class GmConsistencyGameTests {
     }
 
     /**
-     * Two requests changing one global setting at once: Alex asks for one world border size, Bob for
-     * another, queued right after. Alex's result, after the settle, says Bob's size holds and that Bob's request set
-     * it; the feed's global event names the change it overrides; Alex's receipt goes with the true end state (told);
-     * Bob's own result names no later change. The world border stands in for the time. The settle counts server ticks, so Bob's call,
-     * queued before it ends, always lands before it. The test holds both settles until both calls are in the lane
-     * ({@code GlobalChanges.testUnsettled}): a call's parameters are checked on the server thread before it runs, so on
-     * a loaded runner the worker could spend the first's whole settle before the second call ran, and the two never
-     * overlapped (#565).
+     * Two requests changing one global setting at once: Alex asks for one world border size, Bob for another. Each answers
+     * at once with the state it left; the later one's result and the feed's global event name what it overrides, and the
+     * earlier player's receipt goes with the true end state (told). The world border stands in for the time. Two workers'
+     * calls reach the lane in either order (#565).
      */
     @GameTest(template = "floor", batch = "gm_consistency_day_night", timeoutTicks = 6000, skyAccess = true)
     public static void dayAgainstNightEachLearnsTheTrueEndState(GameTestHelper h) throws Exception {
@@ -192,12 +180,11 @@ public final class GmConsistencyGameTests {
         String ta = ticket(h, gm, alex, "a smaller world"), tb = ticket(h, gm, bob, "a bigger world");
         long feedAt = gm.streams().last();
         int sent = gm.receiptSender().receiptsSent();
-        // As two workers over the bridge: from another thread (the settle applies), both queued at once, in either order.
+        // As two workers over the bridge: from another thread, both queued at once, in either order.
         var day = new CompletableFuture<JsonElement>();
         var night = new CompletableFuture<JsonElement>();
         String[] first = {null};
         long[] firstLane = {0};
-        gm.globalChanges().testUnsettled = true;
         CompletableFuture.runAsync(() -> {
             call(gm, "command", params("{\"commands\":[\"worldborder set 59999000\"],\"for\":\"%s\"}", ta)).whenComplete((v, e) -> {
                 if (e != null) day.completeExceptionally(e);
@@ -209,11 +196,7 @@ public final class GmConsistencyGameTests {
             });
         });
         h.startSequence()
-                // Both ran (in the lane) while their settles wait, or one was refused before it ran.
-                .thenWaitUntil(() -> check(inLane(gm, alex.getUUID()) && inLane(gm, bob.getUUID())
-                        || day.isCompletedExceptionally() || night.isCompletedExceptionally(), "both calls reach the lane"))
-                .thenExecute(() -> gm.globalChanges().testUnsettled = false)
-                .thenWaitUntil(() -> check(day.isDone() && night.isDone(), "both answer after the settle"))
+                .thenWaitUntil(() -> check(day.isDone() && night.isDone(), "both answer"))
                 .thenExecute(() -> {
                     check(!day.isCompletedExceptionally() && !night.isCompletedExceptionally(), "both ran: " + why(day) + " / " + why(night));
                     JsonObject ga = day.join().getAsJsonArray().get(0).getAsJsonObject().getAsJsonObject("global");
@@ -222,15 +205,12 @@ public final class GmConsistencyGameTests {
                     // Two workers' calls reach the lane in either order (#565): the one that ran first learns the other's.
                     boolean alexFirst = ga.get("lane").getAsLong() < gbb.get("lane").getAsLong();
                     JsonObject g = alexFirst ? ga : gbb, gb = alexFirst ? gbb : ga;
-                    String laterPlayer = alexFirst ? "cons-night" : "cons-day";
-                    String laterCommand = alexFirst ? "worldborder set 59999500" : "worldborder set 59999000";
-                    double laterSize = alexFirst ? 59_999_500 : 59_999_000;
+                    double firstSize = alexFirst ? 59_999_000 : 59_999_500, laterSize = alexFirst ? 59_999_500 : 59_999_000;
                     first[0] = alexFirst ? "cons-day" : "cons-night";
                     firstLane[0] = g.get("lane").getAsLong();
-                    check(g.getAsJsonObject("state").get("size").getAsDouble() == laterSize, "the state now is the later size: " + g);
-                    check(g.has("then") && g.getAsJsonObject("then").get("player").getAsString().equals(laterPlayer)
-                            && g.getAsJsonObject("then").get("command").getAsString().equals(laterCommand), "the later change named: " + g);
-                    check(!gb.has("then") && gb.getAsJsonObject("state").get("size").getAsDouble() == laterSize, "the later one holds: " + gb);
+                    check(g.getAsJsonObject("state").get("size").getAsDouble() == firstSize, "the state as it left it: " + g);
+                    check(gb.getAsJsonObject("state").get("size").getAsDouble() == laterSize && gb.has("overrides")
+                            && gb.get("overrides").toString().contains("\"" + first[0] + "\""), "the later one names whose change it overrides: " + gb);
                     boolean overrides = false;
                     JsonArray events;
                     try {
@@ -379,6 +359,57 @@ public final class GmConsistencyGameTests {
     }
 
     /**
+     * A mind whose global change another's request changes back learns it by a note, once, however often the setting goes
+     * on changing: its own call answered at once and names no later change.
+     */
+    @GameTest(template = "floor", batch = "gm_consistency_note", timeoutTicks = 600, skyAccess = true)
+    public static void aMindHearsThatItsSettingWasChangedBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        var server = h.getLevel().getServer();
+        ServerPlayer bob = player(h, "cons-back", UUID.randomUUID());
+        String name = "cons-mind-day", other = "cons-mind-night";
+        long from = gm.streams().last(), time = ua.zentix.almighty.platform.Mc.dayTime(server.overworld());
+        try {
+            gm.policies().set(owners(bob.getUUID()));
+            ua.zentix.almighty.policy.Nodes.refresh(server);
+            for (String mind : new String[] {name, other}) {
+                gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening(mind, "agent:gm", null, null, null, java.util.List.of(),
+                        java.util.Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
+            }
+            gm.dispatch().invoke(GM.withMind(name), "command", params("{\"commands\":[\"time set 2000\"]}")).join();
+            check(notes(gm, name, from).isEmpty(), "nobody changed it yet");
+            // Another mind that nobody asked, then a player's request.
+            JsonObject later = gm.dispatch().invoke(GM.withMind(other), "command", params("{\"commands\":[\"time set 3000\"]}"))
+                    .join().getAsJsonArray().get(0).getAsJsonObject().getAsJsonObject("global");
+            check(later.has("overrides"), "the later answer names what it overrides: " + later);
+            var notes = notes(gm, name, from);
+            check(notes.size() == 1 && notes.get(0).getAsJsonArray("global").get(0).getAsJsonObject().getAsJsonObject("state").get("day_time").getAsLong() == 3000
+                    && notes.get(0).get("text").getAsString().contains("(time, by "), "the earlier mind hears what holds now: " + notes);
+            var again = call(gm, "command", params("{\"commands\":[\"time set 4000\"],\"for\":\"%s\"}", ticket(h, gm, bob, "a bigger world")));
+            check(!again.isCompletedExceptionally(), "the player's request: " + why(again));
+            check(notes(gm, name, from).size() == 1, "one note for one change: " + notes(gm, name, from));
+            var second = notes(gm, other, from);
+            check(second.size() == 1 && second.get(0).get("text").getAsString().contains("cons-back's request"), "the second mind hears whose request it was: " + second);
+            // Nobody is its author: bob asked that mind nothing, so it acts for them no more than before.
+            check(ua.zentix.almighty.stream.Words.of(second.get(0)).isEmpty(), "nobody's words: " + second);
+            check(!second.get(0).toString().contains("time set"), "no command is quoted: " + second);
+        } finally {
+            for (String mind : new String[] {name, other}) gm.minds().close(mind, "test");
+            gm.policies().set(before);
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "time set " + time);
+            server.getPlayerList().remove(bob);
+        }
+        h.succeed();
+    }
+
+    /** The notes of overridden settings {@code mind} has, those of this tick too. */
+    private static java.util.List<JsonObject> notes(GmServer gm, String mind, long from) {
+        gm.globalChanges().tick();
+        return gm.streams().stream("mind/" + mind, from).stream().filter(e -> e.has("global")).toList();
+    }
+
+    /**
      * On a world deciding by effect (survival-friends, two members): Alex's fill holds its box and Bob's overlapping
      * fill is busy; Bob's summon inside it is no block work and runs; time set reaches the lane; a function whose
      * second line meets the held box stops there as busy, its first line's weather already in the lane.
@@ -514,12 +545,12 @@ public final class GmConsistencyGameTests {
             var source = ua.zentix.almighty.act.CommandRunner.sourceFor(h.getLevel().getServer(), h.getLevel(),
                     net.minecraft.world.phys.Vec3.ZERO, ua.zentix.almighty.act.CommandRunner.As.GM);
             var dispatcher = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer());
-            shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher, dispatcher.parse("weather thunder", source), gm.effects().table()));
-            shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher, dispatcher.parse("weather clear", source), gm.effects().table()));
+            shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher.parse("weather thunder", source), gm.effects().table()));
+            shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher.parse("weather clear", source), gm.effects().table()));
             java.util.List<String> lines = java.util.List.of("weather thunder", "weather clear");
             long laneBefore = gm.globalChanges().lane().describe(1).isEmpty() ? 0 : gm.globalChanges().lane().describe(1).get(0).getAsJsonObject().get("lane").getAsLong();
             try {
-                gm.globalChanges().runRecorded(GM, new JsonObject(), shapes, lines, i -> {
+                gm.globalChanges().run(GM, new JsonObject(), shapes, lines, i -> {
                     if (i == 1) throw new IllegalArgumentException("denied: at run time");
                     return ua.zentix.almighty.act.CommandRunner.run(h.getLevel().getServer(), h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, null,
                             java.util.List.of(lines.get(i)), true);
@@ -548,7 +579,7 @@ public final class GmConsistencyGameTests {
     /**
      * The lane reports the weather a command set, not the rain level fading in (right after `weather thunder`
      * the level still reads clear for seconds). Read in the same tick as the command; the call's own result is checked as
-     * well, allowing a later change by another owner (`then`).
+     * well.
      */
     @GameTest(template = "floor", batch = "gm_consistency_weather", timeoutTicks = 200)
     public static void theLaneReportsTheWeatherSetNotTheFadingRain(GameTestHelper h) throws Exception {
@@ -563,9 +594,9 @@ public final class GmConsistencyGameTests {
         check(gm.globalChanges().state("weather").getAsJsonObject().get("weather").getAsString().equals("clear"), "after weather clear");
         java.util.concurrent.CompletableFuture<JsonElement> call = GmGameTests.call(h, "command", GmGameTests.params("{\"commands\":[\"weather thunder\"]}"));
         h.succeedWhen(() -> {
-            check(call.isDone(), "the global answer settles");
+            check(call.isDone(), "the call answers");
             JsonObject g = call.join().getAsJsonArray().get(0).getAsJsonObject().getAsJsonObject("global");
-            check(g != null && (g.getAsJsonObject("state").get("weather").getAsString().equals("thunder") || g.has("then")), "the call's result: " + g);
+            check(g != null && (g.getAsJsonObject("state").get("weather").getAsString().equals("thunder")), "the call's result: " + g);
             // The test server never cycles the weather: leave it clear for the tests after this one.
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "weather clear");
         });

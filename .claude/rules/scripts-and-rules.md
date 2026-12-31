@@ -2,6 +2,7 @@
 paths:
   - "src/main/java/ua/zentix/almighty/script/**"
   - "src/main/java/ua/zentix/almighty/rules/**"
+  - "src/main/java/ua/zentix/almighty/query/**"
   - "src/main/java/ua/zentix/almighty/neoforge/EventTypes.java"
   - "src/main/java/ua/zentix/almighty/fabric/FabricEvents.java"
   - "src/main/resources/data/almighty/almighty/notes/scripts_and_rules.md"
@@ -24,8 +25,8 @@ Details: [scripts-and-rules.md](../../contributing/architecture/scripts-and-rule
   its own `GroovyClassLoader` over the mod's loader; call `Compiled.close` after the last run, or classes never unload.
 - Scripts reach Java classes through one `MetaClassCreationHandle` (`ScriptMetaClasses`), global to the Groovy copy.
   Groovy's fast call path takes only its own metaclass classes, so a subclass goes to the classes that need one, never to all.
-- Script deadline: `@ConditionalInterrupt` with `Scripts.expired()`, checked at loop, method and closure entry
-  (except static methods; the transform leaves them alone, as does `@TimedInterrupt`). The deadline is `ThreadLocal`,
+- Script deadline: `StopChecks` asks `Scripts.expired(place)` at loop, method and closure entry; time counts only on a way (check to
+  check) the script has gone before, so linking and class loading never do. The deadline is `ThreadLocal`,
   present only while `Scripts.run` executes on that thread. Nested runs (a rule triggered by a script command) have
   their own deadline, then restore the outer one. `@TimedInterrupt` measures from instance creation and is unsuitable:
   `DistanceManager.purgeStaleTickets` calls a closure given to the game as a ticket comparator (`TicketType.create`)
@@ -47,7 +48,7 @@ Details: [scripts-and-rules.md](../../contributing/architecture/scripts-and-rule
   plain cancel holds, and the join's event waits for the login. `Logins.here` is "their arrival was handled", never "the
   login mod is waiting": `EntityJoinLevelEvent` and early `PlayerLoggedInEvent` listeners run before it knows that it waits.
 - A person's line is claimed synchronously (`Inbox.deliver` → `PersonLines.heard` → `LineClaims.take`), in the tick it was
-  said, unless its rule's command waits for a player's name (then `take` answers late, once): the status line and "nobody
+  said (a command of its rule that waits for a name waits alone): the status line and "nobody
   is listening" hang on its answer. Only copies to non-claiming rules go through the
   stream queue (next tick). Do not move claims onto the queue.
 - Exactly one taker: every path that hands a person's line to a mind goes through `LineClaims.take`; the default route is

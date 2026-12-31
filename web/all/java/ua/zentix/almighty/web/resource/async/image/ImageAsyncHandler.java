@@ -15,8 +15,8 @@ import ua.zentix.almighty.web.resource.Pictures;
 import ua.zentix.almighty.web.spi.AuiServices;
 import ua.zentix.almighty.web.style.Background;
 import ua.zentix.almighty.web.util.AuiLog;
-import net.minecraft.client.Minecraft;
 
+import java.io.IOException;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Map;
@@ -86,7 +86,7 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
     }
 
     private static void addIfValid(Set<String> target, String path) {
-        if (path == null || path.isBlank() || "unset".equals(path)) return;
+        if (path == null || path.isBlank() || "unset".equals(path) || path.startsWith(ua.zentix.almighty.web.resource.RoundGradient.ADDRESS)) return;
         target.add(path);
     }
 
@@ -130,11 +130,44 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
         long now = System.currentTimeMillis();
         ImageHandle handle = HANDLES.compute(path, (key, existing) -> prepareHandle(existing, key, generation, now));
         handle.asked(now, requester);
+        Wanted.by(requester, handle);
         if (requester != null && handle.state() != AsyncState.READY) {
             handle.addRequester(requester, needRelayout);
         }
-        submitDecodeIfNeeded(handle);
+        if (gradient(handle)) paint(handle);
+        else submitDecodeIfNeeded(handle);
         return handle;
+    }
+
+    /** What a moment has for them on the game's thread; the rest is made beside it, as other pictures are. */
+    private static final long MOMENT = 50_000_000, PAINTING = 8_000_000;
+    private long moment = System.nanoTime() - MOMENT, painted;
+
+    private void paint(ImageHandle handle) {
+        long begin = System.nanoTime();
+        if (begin - moment > MOMENT) {
+            moment = begin;
+            painted = 0;
+            // One that moves is another each frame: those of a moment ago go.
+            long now = System.currentTimeMillis();
+            HANDLES.values().removeIf(old -> old != handle && gradient(old) && old.idle(now) > 500 && old.leave());
+        }
+        if (painted > PAINTING) {
+            submitDecodeIfNeeded(handle);
+            return;
+        }
+        if (!handle.tryEnterLoading()) return;
+        DecodedImage image = Image.gradient(handle.path());
+        if (!handle.hold(Pictures.size(image))) {
+            image.close();
+            handle.markFailed(new IllegalStateException("no room for it"), System.currentTimeMillis());
+        } else if (handle.tryEnterApplying()) applyOnRenderThread(new ApplyTask(handle, image, handle.generation()));
+        else image.close();
+        painted += System.nanoTime() - begin;
+    }
+
+    private static boolean gradient(ImageHandle handle) {
+        return handle.path().startsWith(ua.zentix.almighty.web.resource.RoundGradient.ADDRESS);
     }
 
     public void prefetch(Collection<String> paths) {
@@ -149,33 +182,25 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
         if (handle == null || !handle.tryEnterLoading()) return;
         submitWorker(
                 () -> decodeOnWorker(handle),
-                ex -> {
-                    ApricityUI.LOGGER.error("[AUI Image] decode worker rejected path={}", handle.path(), ex);
-                    handle.markFailed(ex, System.currentTimeMillis());
-                }
+                full -> handle.reset(handle.generation())
         );
     }
 
     private void decodeOnWorker(ImageHandle handle) {
         DecodedImage decodedImage = null;
         try {
-            byte[] bytes = readResourceBytes(handle.path());
-            decodedImage = Image.decode(handle.path(), bytes);
-            if (decodedImage == null) {
-                handle.markFailed(new IllegalStateException("not a picture: " + handle.path()), System.currentTimeMillis());
-                return;
-            }
-        } catch (Exception exception) {
-            if (decodedImage != null) decodedImage.close();
-            ApricityUI.LOGGER.error("[AUI Image] image load/decode failed path={}: {}", AuiLog.source(handle.path()), exception.toString());
+            decodedImage = gradient(handle) ? Image.gradient(handle.path()) : Image.decode(handle.path(), readResourceBytes(handle.path()));
+        } catch (Exception | Error thrown) {
+            Throwable exception = thrown instanceof IOException ? thrown : new IllegalStateException(thrown instanceof OutOfMemoryError ? "no memory for it" : "the file is broken: " + thrown);
+            if (handle.unsaid()) ApricityUI.LOGGER.warn("[AUI Image] not shown: {}: {}", AuiLog.compact(handle.path()), exception.getMessage());
             handle.markFailed(exception, System.currentTimeMillis());
             return;
         }
 
         if (!handle.hold(Pictures.size(decodedImage))) {
             decodedImage.close();
-            if (Pictures.tell()) ApricityUI.LOGGER.warn("[AUI Image] the pages' pictures hold over {} pixels together: {} is not shown", Pictures.ALL, AuiLog.source(handle.path()));
-            handle.markFailed(new IllegalStateException("too many pictures"), System.currentTimeMillis());
+            if (Pictures.tell()) ApricityUI.LOGGER.warn("[AUI Image] the pages' pictures hold over {} pixels together: {} is not shown", Pictures.ALL, AuiLog.compact(handle.path()));
+            handle.markFailed(new IllegalStateException("no room: a page's pictures hold at most " + Pictures.ALL / 2 + " pixels together, all pages' " + Pictures.ALL), System.currentTimeMillis());
             return;
         }
         if (handle.generation() != currentGeneration()) {
@@ -214,7 +239,7 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
         Image.ITexture texture;
         try {
             texture = Image.uploadDecoded(task.handle.path(), task.decodedImage);
-        } catch (Exception exception) {
+        } catch (Exception | Error exception) {
             ApricityUI.LOGGER.error("[AUI Image] texture apply failed path={}", task.handle.path(), exception);
             task.handle.markFailed(exception, System.currentTimeMillis());
             return;
@@ -233,7 +258,7 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
 
         var requesters = task.handle.drainRequesters();
         if (!requesters.isEmpty()) {
-            Minecraft.getInstance().execute(() -> {
+            {
                 for (ImageHandle.RequesterRef requesterRef : requesters) {
                     Element element = requesterRef.getElement();
                     if (element == null || element.document == null) {
@@ -243,7 +268,7 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
                     int dirtyMask = requesterRef.needRelayout() ? Drawer.RELAYOUT : Drawer.REPAINT;
                     element.document.markDirty(element, dirtyMask);
                 }
-            });
+            }
         }
     }
 

@@ -4,8 +4,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.context.CommandContextBuilder;
-import com.mojang.brigadier.context.ParsedCommandNode;
-import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.commands.CommandSourceStack;
@@ -74,14 +72,8 @@ public final class ForcedChunks {
      * {@code execute}), read with the source it was parsed for; null for any other command.
      */
     public static Box asked(ParseResults<CommandSourceStack> parsed) {
-        if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return null;
         CommandContextBuilder<CommandSourceStack> c = parsed.getContext();
-        if (c.getChild() != null || c.getCommand() == null) return null;
-        List<String> literals = new ArrayList<>();
-        for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
-            if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) literals.add(l.getLiteral());
-        }
-        if (!literals.equals(List.of("forceload", "add")) || !c.getArguments().containsKey("from")) return null;
+        if (!CommandWalk.own(parsed).equals(List.of("forceload", "add")) || !c.getArguments().containsKey("from")) return null;
         var context = c.build(parsed.getReader().getString());
         ColumnPos from = ColumnPosArgument.getColumnPos(context, "from");
         ColumnPos to = c.getArguments().containsKey("to") ? ColumnPosArgument.getColumnPos(context, "to") : from;
@@ -91,18 +83,19 @@ public final class ForcedChunks {
 
     /**
      * Run {@code forceload add} for {@code box} the safe way: at once when every chunk is already full, else as a job
-     * that loads them in the background first. The result line of a command call. {@link IllegalArgumentException}:
-     * vanilla's own refusals (too many chunks, out of the world) and an unsafe region.
+     * that loads them in the background first. The result line of a command call, a refusal too (too many chunks, out of
+     * the world, no room among the chunks held), as vanilla's own: the lines after it run. {@link IllegalArgumentException}:
+     * an unsafe region, as the deny list says.
      */
     public JsonObject add(ua.zentix.almighty.GmServer gm, Box box, String command) {
         String text = CommandWalk.unslash(command);
         if (box.chunks() > MAX_PER_COMMAND) {
-            throw new IllegalArgumentException("forceload add takes at most " + MAX_PER_COMMAND + " chunks per command (vanilla's limit); this box has "
+            return refused(text, "forceload add takes at most " + MAX_PER_COMMAND + " chunks per command (vanilla's limit); this box has "
                     + box.chunks() + ": split it into several forceload add lines");
         }
         int[] b = box.blocks();
         for (int v : b) {
-            if (Math.abs(v) >= WORLD_EDGE) throw new IllegalArgumentException("forceload add: " + v + " is outside the world");
+            if (Math.abs(v) >= WORLD_EDGE) return refused(text, "forceload add: " + v + " is outside the world");
         }
         for (int v : b) {
             UnsafeRegions.Region r = UnsafeRegions.at(v);
@@ -143,7 +136,7 @@ public final class ForcedChunks {
             lease.owner("forceload");
             job = gm.jobs().submit(new ForceloadJob(this, box, lease, text));
         } catch (RpcException e) {
-            throw new IllegalArgumentException(e.getMessage());
+            return refused(text, e.getMessage());
         }
         LOG.info("GM: /{} (loading its chunks first, job #{})", text, job.id());
         out.addProperty("ok", true);
@@ -152,6 +145,17 @@ public final class ForcedChunks {
         lines.add("Loading " + lease.chunks() + " chunks (the box and its ring of neighbours) in the background first; job #" + job.id()
                 + " forces them once they are loaded.");
         out.add("output", lines);
+        return out;
+    }
+
+    private static JsonObject refused(String command, String why) {
+        JsonObject out = new JsonObject();
+        out.addProperty("command", command);
+        out.addProperty("ok", false);
+        out.addProperty("result", 0);
+        JsonArray errors = new JsonArray();
+        errors.add(why);
+        out.add("errors", errors);
         return out;
     }
 

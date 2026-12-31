@@ -310,8 +310,8 @@ public final class Minds {
      */
     void handed(Mind m, Mind.Delivery d) {
         boolean open = m.inbox.values().stream().anyMatch(x -> x != d && x.item > 0);
-        if (m.idle && !open) m.work.clear();
-        m.idle = false;
+        if (!m.busy && !open) m.work.clear();
+        m.busy = true;
         Gate.Request q = new Gate.Request(d.line() ? Gate.Request.Kind.LINE : d.rule ? Gate.Request.Kind.RULE : Gate.Request.Kind.NOTE, d.by);
         // No bound but the people themselves: dropping one could drop a limit while their work still runs. The newest last.
         if (!d.by.isEmpty()) {
@@ -326,7 +326,7 @@ public final class Minds {
 
     /** The host's word on whether a mind is busy (a turn runs or a background task lives): idle work ends at the next delivery. */
     void busy(Mind m, boolean busy) {
-        m.idle = !busy;
+        m.busy = busy;
     }
 
     public boolean isLive(String mind) {
@@ -368,7 +368,7 @@ public final class Minds {
             m.effort = o.effort();
             m.budgetUsd = o.budgetUsd();
             m.expires = o.ttlMs() > 0 ? now + o.ttlMs() : 0;
-            m.batch = o.batch();
+            m.delivery = delivery(o.batch());
             m.batchS = o.batchS();
             m.scope = o.scope();
             mint(m);
@@ -385,6 +385,10 @@ public final class Minds {
             out.addProperty("opened", true);
             return out;
         }
+    }
+
+    private static String delivery(boolean batch) {
+        return batch ? "batch" : "live";
     }
 
     /** A change of a live mind ({@code set}); each null field is left as it is. */
@@ -430,8 +434,8 @@ public final class Minds {
             if (c.budgetUsd() != null) m.budgetUsd = c.budgetUsd();
             if (c.ttlMs() != null) m.expires = c.ttlMs() > 0 ? clock.getAsLong() + c.ttlMs() : 0;
             if (c.batch() != null) {
-                m.batch = c.batch();
-                item.addProperty("delivery", m.batch ? "batch" : "live");
+                m.delivery = delivery(c.batch());
+                item.addProperty("delivery", m.delivery);
             }
             if (c.batchS() != null) {
                 m.batchS = c.batchS();
@@ -459,7 +463,7 @@ public final class Minds {
         synchronized (lock) {
             Mind m = live.remove(name);
             if (m == null) return false;
-            m.state = Mind.State.CLOSED;
+            m.closed = true;
             if (m.tokenHash != null) byToken.remove(m.tokenHash);
             m.token = null;
             for (Mind.Delivery d : m.inbox.values()) if (d.line()) unheard.add(d.person);
@@ -676,8 +680,11 @@ public final class Minds {
         return line(mind, person, name, lineSeq, ticket, text, via, where, null);
     }
 
-    /** Where a person stands and what they look at ({@code PersonLines#place}): on their line's event and the host's item. */
-    static final String[] PLACE = {"dimension", "x", "y", "z", "looking_at"};
+    /**
+     * What was around a person as they spoke: where they stood and what they looked at ({@code PersonLines#place}), what others had just
+     * said ({@code PersonLines#chat}). On their line's event and the host's item.
+     */
+    static final String[] AROUND = {"dimension", "x", "y", "z", "looking_at", "chat"};
 
     /** As above, with what touches the person now ({@link Touching}; null or empty: nothing), shown in the line's envelope. */
     public String line(String mind, UUID person, String name, long lineSeq, String ticket, String text, String via, JsonObject where,
@@ -693,7 +700,7 @@ public final class Minds {
             if (via != null) e.addProperty("via", via);
             e.addProperty("text", text);
             e.addProperty("line", lineSeq);
-            if (where != null) for (String k : PLACE) if (where.has(k)) e.add(k, where.get(k));
+            if (where != null) for (String k : AROUND) if (where.has(k)) e.add(k, where.get(k));
             if (touching != null && !touching.isEmpty()) e.add("touching", touching);
             // #618: the box and the web serve everyone the mind serves; the mind treats a speaker who lacks one like for.
             // With each, who can give it to that person, so a refusal says who can allow it (principle 4).
@@ -713,6 +720,16 @@ public final class Minds {
             JsonArray untrusted = new JsonArray();
             untrusted.add("text");
             e.add("untrusted", untrusted);
+            if (e.get("chat") instanceof JsonArray chat) {
+                untrusted.add("chat");
+                List<Gate.Actor> authors = new ArrayList<>(List.of(new Gate.Actor(person, name)));
+                for (JsonElement c : chat) {
+                    JsonObject o = c.getAsJsonObject();
+                    Gate.Actor a = new Gate.Actor(UUID.fromString(o.get("uuid").getAsString()), o.get("player").getAsString());
+                    if (!authors.contains(a)) authors.add(a);
+                }
+                ua.zentix.almighty.stream.Words.by(e, authors);
+            }
             long seq = streams.append("mind/" + mind, Streams.Source.player(name), e);
             String id = "d" + seq;
             long now = clock.getAsLong();
@@ -830,6 +847,28 @@ public final class Minds {
         }
     }
 
+    /**
+     * The mind says lines it was handed were for somebody else ({@code say pass}, by their delivery ids): its turn may end without a word
+     * to their speaker, and what it writes for itself reaches nobody. By name, since another line may have come meanwhile that it has not
+     * read. Only a line that came without calling the game master ({@link PersonLines#uncalled}); one that called is owed an answer.
+     */
+    public void pass(String mind, List<String> deliveries) throws RpcException {
+        synchronized (lock) {
+            Mind m = live.get(mind);
+            List<Mind.Delivery> theirs = new ArrayList<>();
+            for (String id : deliveries) {
+                Mind.Delivery d = m == null ? null : m.inbox.get(id);
+                if (d == null || !d.line() || d.item == 0) throw RpcException.badRequest("pass: " + id + " is no line you have been handed and not answered (delivery d<n> in its envelope)");
+                JsonObject e = streams.get(d.seq);
+                if (e == null || !PersonLines.uncalled(ua.zentix.almighty.platform.JsonFields.string(e, "via"))) {
+                    throw RpcException.badRequest("pass: " + d.personName + " called you with " + id + ", so they are owed an answer");
+                }
+                theirs.add(d);
+            }
+            for (Mind.Delivery d : theirs) d.spokenTo = true;
+        }
+    }
+
     // ---- scopes ----
 
     /**
@@ -942,7 +981,7 @@ public final class Minds {
 
     /** Under the lock. */
     private JsonObject describe(Mind m) {
-        boolean open = m.state == Mind.State.LIVE;
+        boolean open = !m.closed;
         String hold = open ? host.hold(m) : null;
         JsonObject o = new JsonObject();
         o.addProperty("name", m.name);
@@ -951,8 +990,8 @@ public final class Minds {
         o.addProperty("owner", m.owner().toString());
         o.addProperty("model", m.model != null ? m.model : "default");
         if (m.effort != null) o.addProperty("effort", m.effort);
-        o.addProperty("delivery", m.batch ? "batch" : "live");
-        if (m.batch) o.addProperty("batch_s", m.batchS);
+        o.addProperty("delivery", m.delivery);
+        if (m.batch()) o.addProperty("batch_s", m.batchS);
         JsonArray d = new JsonArray();
         m.drop.forEach(d::add);
         if (!d.isEmpty()) o.add("drop", d);
@@ -1000,7 +1039,6 @@ public final class Minds {
                 gone.add(c);
             });
             o.add("closed", gone);
-            o.add("host", host.json());
             return o;
         }
     }
@@ -1016,7 +1054,6 @@ public final class Minds {
                 for (var e : all) {
                     try {
                         Mind m = Mind.from(e.getAsJsonObject());
-                        if (m.state != Mind.State.LIVE) continue;
                         mint(m);
                         live.put(m.name, m);
                         host.token(m);
@@ -1025,7 +1062,6 @@ public final class Minds {
                     }
                 }
             }
-            if (o.get("host") instanceof JsonObject h) host.load(h);
         }
     }
 

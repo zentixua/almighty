@@ -43,27 +43,23 @@ public final class PersonLines {
      * A person's line to the GM's host agent (server thread, just appended at {@code lineSeq}): the one rule that claims
      * it takes it ({@code LineClaims#take}: a claiming rule, else the owner's default route to the person's companion mind,
      * whose turn then acts as them). Nobody: the person is told, in their
-     * language, that nobody is listening and why (never silent). Not for a GM bot's lines. {@code then}: told who took it, at
-     * once unless the rule that claims it first waits for a player's name.
+     * language, that nobody is listening and why (never silent). Not for a GM bot's lines. Who took it.
      */
-    public void heard(ServerPlayer player, JsonObject d, long lineSeq, String ticket, String via,
-                      Consumer<LineClaims.Taken> then) {
+    public LineClaims.Taken heard(ServerPlayer player, JsonObject d, long lineSeq, String ticket, String via) {
         String text = d.get("text") instanceof JsonPrimitive t ? t.getAsString() : "";
         String name = Mc.name(player.getGameProfile());
         JsonObject event = gm.streams().get(lineSeq);
         LineClaims.Line line = new LineClaims.Line(player.getUUID(), name, lineSeq, ticket, text, via, d);
-        Consumer<LineClaims.Taken> told = taken -> {
-            if (taken.rule() == null) {
-                gm.status().end(player.getUUID(), true);
-                GmMessages.tell(player, "almighty.gm.nobody." + taken.nobody());
-                LOG.info("Almighty: nobody took {}'s line ({}{})", name, taken.nobody(), taken.error() != null ? ": " + taken.error() : "");
-            } else if (taken.delivery() == null) {
-                gm.status().end(player.getUUID(), true);
-            }
-            then.accept(taken);
-        };
-        if (event == null) told.accept(new LineClaims.Taken(null, null, null, "error", "the line is gone"));
-        else gm.rules().claims().take("player/" + name, event, line, told);
+        LineClaims.Taken taken = event == null ? new LineClaims.Taken(null, null, null, "error", "the line is gone")
+                : gm.rules().claims().take("player/" + name, event, line);
+        if (taken.rule() == null) {
+            gm.status().end(player.getUUID(), true);
+            GmMessages.tell(player, "almighty.gm.nobody." + taken.nobody());
+            LOG.info("Almighty: nobody took {}'s line ({}{})", name, taken.nobody(), taken.error() != null ? ": " + taken.error() : "");
+        } else if (taken.delivery() == null) {
+            gm.status().end(player.getUUID(), true);
+        }
+        return taken;
     }
 
     /**
@@ -112,6 +108,50 @@ public final class PersonLines {
             if (scope != null) look.addProperty("scope", scope);
         }
         out.add("looking_at", look);
+        return out;
+    }
+
+    /** The most chat lines a line carries with it ({@link #chat}), and how many of the latest are looked through for them. */
+    static final int CHAT_LINES = 5, CHAT_READ = 50;
+
+    /** Whether a line came though it called nobody: the person was talking to the game master, or nobody else is here. */
+    public static boolean uncalled(String via) {
+        return "conversation".equals(via) || "alone".equals(via);
+    }
+
+    /**
+     * What others said in the open chat between the person's line before and this one, oldest first ({@code player}, {@code uuid},
+     * {@code text}, {@code time}), for a line that came without calling the game master ({@link #uncalled}): it may answer one of those instead, and
+     * only what was said before it can tell. Empty for a line that called. Only from people the game master may hear, and while a
+     * conversation stays open; none for a mind that may not read events.
+     */
+    public JsonArray chat(LineClaims.Line line, String to) {
+        List<JsonObject> found = new ArrayList<>();
+        if (uncalled(line.via()) && gm.gate().holds(gm.minds().hostAgent(), line.person(), Node.KNOWLEDGE, to)) {
+            var agent = gm.minds().hostAgent();
+            long since = System.currentTimeMillis() - ua.zentix.almighty.feed.Addressing.conversationMs();
+            boolean itself = true;
+            for (JsonObject e : gm.streams().latest("chat", CHAT_READ)) {
+                UUID who = ua.zentix.almighty.platform.Uuids.parse(JsonFields.string(e, "uuid"));
+                if (who == null || e.get("time").getAsLong() < since || found.size() == CHAT_LINES) break;
+                if (who.equals(line.person())) {
+                    // The newest of theirs is this line's own copy.
+                    if (!itself) break;
+                    itself = false;
+                    continue;
+                }
+                String name = JsonFields.string(e, "player");
+                if (gm.bots().isBotName(name) || !ua.zentix.almighty.policy.Nodes.covers(who, gm.policies().current().floor(agent))) continue;
+                JsonObject o = new JsonObject();
+                o.addProperty("player", name);
+                o.addProperty("uuid", who.toString());
+                o.addProperty("text", JsonFields.string(e, "text"));
+                o.add("time", e.get("time"));
+                found.addFirst(o);
+            }
+        }
+        JsonArray out = new JsonArray();
+        found.forEach(out::add);
         return out;
     }
 

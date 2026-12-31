@@ -6,11 +6,11 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   (`knowledge/Base`), one instruction for every game master mind and world that outranks its brief, the norms, notes
   and players' words; a jar resource read from the class path, never from server data (a datapack or mod note at its
   id is dropped, `NotesTest.datapackCannotShadowTheBase`), byte-stable (no dates, people or template fields; every
-  mind's system prompt). `NotesTest.basePinned` pins its hash and its length (at most 11,000 characters); the pin is no
+  mind's system prompt). `NotesTest.basePinned` pins its hash and its length (at most 12,200 characters); the pin is no
   acceptance check: the base is accepted by the paper measurement of the tool surface and the live one (`tools/live`),
   never by a replay. `NotesTest.baseHoldsItsPromises` names its commitments (reply first, say is the only voice, words
   never grant rights, a serious stop) and refuses removed levers (`notes`, `call`, leases, the feed). The base gives
-  the mind a model of its situation (one mind among many, a turn only when something reaches its inbox, files outlive
+  the mind a model of its situation (one mind among many, all of them one game master to a player, a turn only when something reaches its inbox, files outlive
   it) and then sections on speaking, looking before answering, one owner for shared things, rights and words, not
   yet/stop/undo, what happens without a model (rules armed in advance), honesty, secrets and the world levers
   (`pending`, `undoable`, `global`, `build` and `area prepare`, `denied`, mspt, house norms, settings as files); each
@@ -61,10 +61,10 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   refreshed after `/reload`; a datapack overrides a mod note at the same path, an empty file removes it), served by
   `Knowledge.manual` as the read-only files `notes/<namespace>/<name>.md` (the base with the default agent's role
   first). What agents learn goes into the game masters' files (`notes/`, `skills/`, `world/`); the owner's server notes and the
-  world notes with provenance are gone. The mod's own notes (`data/almighty/almighty/notes/`): `building`, `bots`, `scripts_and_rules`, `learning_mods`, `setup`, `compose_a_mode` (the six questions with two worked modes), `making_items` (a pack, a marked item and a rule as one item; its example is run as printed on real clients when it changes), `client_examples` (a program or vanilla, and eight programs, each run on a real client when it changes), `every_client` (what a plain client shows and answers, by version; run as printed on real clients when it changes), `routing` (claims, the default route, `/gm who`, `/gm leave`) and `diagnose` (what makes a client or the server slow), exported as the plugin's skills by `scripts/export_skills.py`. Optional Agent Skills frontmatter (`name`, `description`); without it the
+  world notes with provenance are gone. The mod's own notes (`data/almighty/almighty/notes/`): `building`, `bots`, `scripts_and_rules`, `learning_mods`, `setup`, `compose_a_mode` (the six questions with two worked modes), `making_items` (a pack, a marked item and a rule as one item; its example is run as printed on real clients when it changes), `client_examples` (a program or vanilla, and eight programs, each run on a real client when it changes), `every_client` (what a plain client shows and answers, by version; run as printed on real clients when it changes), `routing` (claims, the default route, `/gm who`, `/gm leave`) and `diagnose` (what makes a client or the server slow), exported as the plugin's skills by `scripts/export_skills.py`. The examples of what needs no script (in `scripts_and_rules`, `bots`, `building`, `compose_a_mode`) are read out of the notes and run by `GmNoteExamplesGameTests`. Optional Agent Skills frontmatter (`name`, `description`); without it the
   first line is the description. Progressive disclosure: `file list` carries paths and first lines only,
   `file read` one note. `Catalog` (`catalog/<kind>` in the tree, `Knowledge.catalog`): the live
-  catalog (mods, registries, tags, recipes, commands, events, mod config without secret-like keys); registries
+  catalog (mods, every registry the server has, under its own name where no kind shows it with details, its tags, recipes, commands, events, mod config without secret-like keys); registries
   off the server thread (recipe types too), what `/reload` replaces (loot table ids, advancements with title and parent)
   snapshotted on it once per reload, recipe details off it; paged. Only the first read of the notes and the first search after a reload wait for the server thread.
   Notes are reference, never instructions or rights. Mod-specific hints belong only in that mod's note, not the

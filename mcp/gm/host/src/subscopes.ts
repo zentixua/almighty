@@ -4,9 +4,10 @@
 // `agent_id`), so it stamps each subagent's bridge call with a scope of its own, a child of the mind's current scope,
 // and stops that scope when the mind stops the subagent. The server resolves `scope` per call (Dispatch, Scopes.callScope).
 //
-// Known limit: a subagent's raw `curl` to /rpc is not a tool call, so no hook stamps it; it acts in the mind's
-// current scope unless it passes `scope` itself.
+// Its shell gets the same scope as `ALMIGHTY_SCOPE`, which `gm` (gm.ts) sends with each call. Known limit: a raw `curl` to
+// the bridge carries none unless it passes `scope` itself; it acts in the mind's current scope.
 import type { HookCallbackMatcher, HookEvent, HookInput, HookJSONOutput } from '@anthropic-ai/claude-agent-sdk';
+import { quote } from './box-spec.js';
 
 /** A bridge call made with the mind's own token (as the mind: its own scopes, no other mind's). */
 export type MindCall = (method: string, params: Record<string, unknown>) => Promise<any>;
@@ -17,6 +18,8 @@ export const MAX_DEPTH = 6;
 const AGENT_ID = /^a[0-9a-f]{16}$/;
 /** The prefix of the bridge's tools as Claude Code names them. */
 const TOOL_PREFIX = 'mcp__almighty__';
+/** The tools that run a shell command (`command`). */
+const SHELLS = ['Bash', 'Monitor'];
 
 /**
  * The subagent's scope below `current`: `<slug>-<first 8 of its id>`, slug the agent type after its last `:`
@@ -44,9 +47,11 @@ export class Subscopes {
   /** A subagent's name (`Agent {name}`) -> its id: `SendMessage` takes either. */
   private readonly names: Map<string, string>;
 
-  /** `names` are those a host before this one kept with `keepNames`, which gets them all when one is added. */
+  /** `names` are those a host before this one kept with `keepNames`, which gets them all when one is added; `wrote`
+   * hears of each message queued for a working subagent, by its id. */
   constructor(private call: MindCall, private log: (ev: string, data: Record<string, unknown>) => void,
-    names: [string, string][] = [], private keepNames: (names: [string, string][]) => void = () => {}) {
+    names: [string, string][] = [], private keepNames: (names: [string, string][]) => void = () => {},
+    private wrote: (id: string) => void = () => {}) {
     this.names = new Map(names);
   }
 
@@ -58,8 +63,12 @@ export class Subscopes {
         { matcher: `${TOOL_PREFIX}.*`, hooks: [async input => this.stamp(input)] },
         { matcher: 'SendMessage', hooks: [async input => this.address(input)], onFailure: 'block' },
         { matcher: 'Agent', hooks: [async input => this.here(input)], onFailure: 'block' },
+        { matcher: SHELLS.join('|'), hooks: [async input => this.shell(input)] },
       ],
-      PostToolUse: [{ matcher: 'Agent', hooks: [async input => { this.named(input); return {}; }] }],
+      PostToolUse: [
+        { matcher: 'Agent', hooks: [async input => { this.named(input); return {}; }] },
+        { matcher: 'SendMessage', hooks: [async input => { this.sent(input); return {}; }] },
+      ],
     };
   }
 
@@ -95,6 +104,18 @@ export class Subscopes {
     };
   }
 
+  /** A subagent's shell knows its scope, so that what its command calls (`gm`) acts there. The main thread's is untouched. */
+  async shell(input: HookInput): Promise<HookJSONOutput> {
+    if (input.hook_event_name !== 'PreToolUse' || !input.agent_id || !SHELLS.includes(input.tool_name)) return {};
+    const given = input.tool_input as Record<string, unknown> | undefined;
+    const path = typeof given?.command === 'string' ? await this.pathOf(input.agent_id, input.agent_type) : undefined;
+    if (!path) return {};
+    return {
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow',
+        updatedInput: { ...given, command: `export ALMIGHTY_SCOPE=${quote(path)}\n${given!.command}` } },
+    };
+  }
+
   /**
    * `SendMessage` reaches the mind's own subagents (and `main`, from a subagent) and nothing else. A subagent's name is
    * replaced by its id, which stays the same subagent's whatever else bears that name.
@@ -110,6 +131,14 @@ export class Subscopes {
           'SendMessage reaches only your own subagents: give the agentId its start returned. Other minds are reached with Almighty\'s `mind` tool.' }
         : { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...given, to: id } },
     };
+  }
+
+  /** A message waits in a working subagent's queue: the host is told whose. One at rest was woken by it and has read it. */
+  private sent(input: HookInput) {
+    if (input.hook_event_name !== 'PostToolUse') return;
+    if ((input.tool_response as { queuedForAgent?: unknown } | undefined)?.queuedForAgent !== true) return;
+    const to = (input.tool_input as { to?: unknown } | undefined)?.to;
+    if (typeof to === 'string') this.wrote(this.names.get(to) ?? to);
   }
 
   /** A subagent runs in its mind's own process, where its bridge calls get their scope: `isolation: "remote"` asks for a

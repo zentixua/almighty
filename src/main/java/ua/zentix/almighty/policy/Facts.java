@@ -128,14 +128,16 @@ public final class Facts {
         switch (method) {
             case "command", "function" -> commands(method, p, d, out);
             case "build" -> out.add(build(p));
+            case "picture" -> out.add(new Fact("almighty.fact.picture", word(JsonFields.string(p, "picture", "?"))));
             case "script" -> out.add(p.has("name") ? new Fact("almighty.fact.script_named", word(JsonFields.string(p, "name", "?")))
                     : new Fact("almighty.fact.script_code"));
             case "rule.add" -> out.add(new Fact("almighty.fact.rule_add", word(JsonFields.string(p, "on", "?"))));
+            case "rule.set" -> out.add(new Fact("almighty.fact.rule_set", word(JsonFields.string(p, "name", "?"))));
             case "rule.remove" -> out.add(new Fact("almighty.fact.rule_remove", word(JsonFields.string(p, "name", JsonFields.string(p, "id", "?")))));
             case "role" -> out.add(new Fact("almighty.fact.role", word(JsonFields.string(p, "player", "?")), word(JsonFields.string(p, "role", "?"))));
             case "file" -> out.add(new Fact("almighty.fact.file", word(JsonFields.string(p, "path", "?"))));
             case "client", "client.run" -> {
-                String who = p.get("players") instanceof JsonArray names ? String.join(", ", JsonFields.strings(names)) : JsonFields.string(p, "players", JsonFields.string(p, "player"));
+                String who = p.get("players") instanceof JsonArray names ? String.join(", ", JsonFields.strings(names)) : JsonFields.string(p, "players", JsonFields.string(p, "on"));
                 String name = method.equals("client") ? JsonFields.string(p, "name", "?") : "";
                 if (Set.of("remove", "purge").contains(JsonFields.string(p, "action", ""))) out.add(new Fact("almighty.fact.client_remove", word(name)));
                 else if ("all".equals(who)) out.add(new Fact("almighty.fact.client_all", word(name)));

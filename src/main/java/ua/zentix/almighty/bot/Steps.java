@@ -37,6 +37,7 @@ import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.phys.Vec3;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -48,6 +49,8 @@ import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.platform.Platform;
 import ua.zentix.almighty.platform.Uuids;
 import ua.zentix.almighty.policy.DenyList;
+import ua.zentix.almighty.query.Condition;
+import ua.zentix.almighty.world.EntityFields;
 import ua.zentix.almighty.world.Observe;
 
 import java.util.ArrayList;
@@ -65,7 +68,6 @@ import java.util.UUID;
  * execute on the server thread, on bot ticks.
  */
 final class Steps {
-    static final int MAX_STEPS = 256;
     static final int MAX_WAIT = 20 * 60 * 10;
 
     private Steps() {}
@@ -86,30 +88,14 @@ final class Steps {
      */
     interface Walking extends Step {}
 
-    static final class Failed extends RuntimeException {
+    static class Failed extends RuntimeException {
         Failed(String message) {
             super(message);
         }
     }
 
-    static List<Step> parse(JsonArray array) throws RpcException {
-        if (array.isEmpty()) throw RpcException.badRequest("actions: empty list");
-        if (array.size() > MAX_STEPS) throw RpcException.badRequest("actions: at most " + MAX_STEPS + " steps");
-        List<Step> out = new ArrayList<>();
-        for (int i = 0; i < array.size(); i++) {
-            JsonElement e = array.get(i);
-            if (!e.isJsonObject()) throw RpcException.badRequest("actions[" + i + "]: expected an object, for example {\"hold\": \"forward\"}");
-            try {
-                out.add(step(new Args(e.getAsJsonObject())));
-            } catch (RpcException x) {
-                throw RpcException.badRequest("actions[" + i + "]: " + x.getMessage());
-            }
-        }
-        return out;
-    }
-
-    private static Step step(Args a) throws RpcException {
-        if (a.has("wait")) return new Wait(a.integer("wait", 0, MAX_WAIT));
+    /** One step as it is given; checks it (no world access: the bridge thread). */
+    static Step step(Args a) throws RpcException {
         if (a.has("hold")) return new Hold(keys(a, "hold"), a.integer("ticks", 0, 1, MAX_WAIT));
         if (a.has("release")) {
             boolean all = a.raw().get("release").isJsonPrimitive() && a.string("release").equals("all");
@@ -123,6 +109,7 @@ final class Steps {
             double[] v = numbers(a, "turn", 2);
             return new Look(v[0], v[1], true);
         }
+        if (a.has("find")) return new Find(Target.parse(a, "find"));
         if (a.has("look_at")) return new LookAt(Target.parse(a, "look_at"));
         if (a.has("click")) {
             String button = a.string("click");
@@ -130,14 +117,14 @@ final class Steps {
             return new Click(button.equals("attack"), a.has("at") ? Target.parse(a, "at") : null);
         }
         if (a.has("pick")) return Pick.parse(a);
-        if (a.has("slot")) return packet("slot", new ServerboundSetCarriedItemPacket(a.integer("slot", 0, 8)));
+        if (a.has("slot")) return new Slot(a.integer("slot", 0, 8));
         if (a.has("drop")) {
             String what = a.string("drop");
             if (!what.equals("one") && !what.equals("stack")) throw RpcException.badRequest("drop: one or stack");
-            return packet("drop", new ServerboundPlayerActionPacket(what.equals("one")
+            return new Drop(new ServerboundPlayerActionPacket(what.equals("one")
                     ? ServerboundPlayerActionPacket.Action.DROP_ITEM : ServerboundPlayerActionPacket.Action.DROP_ALL_ITEMS, BlockPos.ZERO, Direction.DOWN));
         }
-        if (a.has("swap_hands")) return packet("swap_hands", new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND, BlockPos.ZERO, Direction.DOWN));
+        if (a.has("swap_hands")) return new Swap();
         if (a.has("menu")) {
             ClickType mode;
             try {
@@ -157,18 +144,16 @@ final class Steps {
             String[] four = {"", "", "", ""};
             for (int i = 0; i < lines.size(); i++) four[i] = text(lines.get(i), 384, "lines");
             //? if >=26.3 {
-            /*return packet("sign", new ServerboundSignUpdatePacket(new BlockPos(pos[0], pos[1], pos[2]), List.of(four),
+            /*return new Sign(new BlockPos(pos[0], pos[1], pos[2]), new ServerboundSignUpdatePacket(new BlockPos(pos[0], pos[1], pos[2]), List.of(four),
                     a.bool("front", true) ? net.minecraft.world.level.block.entity.SignTextSlot.FRONT : net.minecraft.world.level.block.entity.SignTextSlot.BACK));
             *///?} else
-            return packet("sign", new ServerboundSignUpdatePacket(new BlockPos(pos[0], pos[1], pos[2]), a.bool("front", true), four[0], four[1], four[2], four[3]));
+            return new Sign(new BlockPos(pos[0], pos[1], pos[2]), new ServerboundSignUpdatePacket(new BlockPos(pos[0], pos[1], pos[2]), a.bool("front", true), four[0], four[1], four[2], four[3]));
         }
         if (a.has("respawn")) return new Respawn();
         if (a.has("press")) return new Press(a.string("press"));
         if (a.has("payload")) return Payload.parse(a);
         if (a.has("fly")) {
-            Abilities abilities = new Abilities();
-            abilities.flying = a.bool("fly", true);
-            return packet("fly", new ServerboundPlayerAbilitiesPacket(abilities));
+            return new Fly(a.bool("fly", true));
         }
         if (a.has("player_command")) {
             ServerboundPlayerCommandPacket.Action action;
@@ -180,10 +165,10 @@ final class Steps {
             return new PlayerCommand(action, a.integer("data", 0, 0, 100));
         }
         if (a.has("walk_to")) return WalkTo.parse(a);
-        throw RpcException.badRequest("unknown step " + a.raw().keySet() + "; steps: wait, hold, release, look, turn, look_at, click, pick, slot, drop, swap_hands, menu, menu_button, close, chat, sign, respawn, press, payload, fly, player_command, walk_to");
+        throw RpcException.badRequest("unknown step " + a.raw().keySet() + "; steps: if, repeat, wait, find, hold, release, look, turn, look_at, click, pick, slot, drop, swap_hands, menu, menu_button, close, chat, sign, respawn, press, payload, fly, player_command, walk_to");
     }
 
-    private static Set<Controls.Key> keys(Args a, String name) throws RpcException {
+    static Set<Controls.Key> keys(Args a, String name) throws RpcException {
         Set<Controls.Key> out = EnumSet.noneOf(Controls.Key.class);
         for (String s : a.strings(name)) {
             Controls.Key key = Controls.Key.parse(s);
@@ -229,22 +214,50 @@ final class Steps {
         p.setYHeadRot(p.getYRot());
     }
 
-    /** Look target: a point ([x, y, z]; three whole numbers name the block, looked at in its center) or an entity (UUID or player name). */
-    record Target(Vec3 point, BlockPos block, String entity) {
+    /**
+     * Whom or what a step is about: a point ([x, y, z]; three whole numbers name the block, looked at in its center), an entity
+     * (UUID or player name), or {@code {"nearest": condition, "within": blocks}}: the nearest one the condition holds for, on
+     * the fields {@code find} answers with.
+     */
+    record Target(Vec3 point, BlockPos block, String entity, Condition nearest, int within) {
+        static final int WITHIN = 24, WITHIN_MOST = 64;
+
         static Target parse(Args a, String name) throws RpcException {
             JsonElement e = a.raw().get(name);
-            if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) return new Target(null, null, e.getAsString());
+            if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) return entity(e.getAsString());
+            if (e instanceof JsonObject o) {
+                Args of = new Args(o);
+                for (String k : o.keySet()) if (!k.equals("nearest") && !k.equals("within")) throw RpcException.badRequest(name + ": nearest (a condition on an entity's fields) and within, not " + k);
+                if (!of.has("nearest")) throw RpcException.badRequest(name + ": {\"nearest\": {\"type\": \"minecraft:zombie\"}, \"within\": 24}");
+                return new Target(null, null, null, near(o.get("nearest"), name + ".nearest"), of.integer("within", WITHIN, 1, WITHIN_MOST));
+            }
             double[] v = numbers(a, name, 3);
             boolean block = v[0] == Math.rint(v[0]) && v[1] == Math.rint(v[1]) && v[2] == Math.rint(v[2]);
             BlockPos named = block ? BlockPos.containing(v[0], v[1], v[2]) : null;
-            return new Target(block ? Vec3.atCenterOf(named) : new Vec3(v[0], v[1], v[2]), named, null);
+            return new Target(block ? Vec3.atCenterOf(named) : new Vec3(v[0], v[1], v[2]), named, null, null, 0);
         }
 
-        Vec3 resolve(ServerPlayer p) {
-            return point != null ? point : find(p).getBoundingBox().getCenter();
+        /** On the fields {@code entities} has, so far as eyes tell them. */
+        private static Condition near(JsonElement given, String at) throws RpcException {
+            Condition c = Condition.parse(EntityFields.types(given, at, true), at);
+            EntityFields.check(c.paths(), at, Eye.ASKED);
+            return c;
         }
 
-        Entity find(ServerPlayer p) {
+        static Target entity(String who) {
+            return new Target(null, null, who, null, 0);
+        }
+
+        Vec3 resolve(Bot bot, ServerPlayer p) {
+            return point != null ? point : find(bot, p).getBoundingBox().getCenter();
+        }
+
+        Entity find(Bot bot, ServerPlayer p) {
+            if (nearest != null) {
+                Entity near = Eye.nearest(bot, p, nearest, within);
+                if (near == null) throw new Nobody("nobody it asks for is within " + within + " blocks" + (nearest.paths().contains("visible") ? " (of the " + Eye.MAX_SIGHT + " nearest that fit in all but sight)" : ""));
+                return near;
+            }
             Entity target = null;
             UUID id = Uuids.parse(entity);
             ServerPlayer player = id == null ? ua.zentix.almighty.policy.Logins.byName(Mc.server(p), entity) : Mc.server(p).getPlayerList().getPlayer(id);
@@ -257,6 +270,34 @@ final class Steps {
         }
     }
 
+    /** Nobody a condition asks for is there now, which is no mistake: a step says so and the program goes on. */
+    static final class Nobody extends Failed {
+        Nobody(String message) {
+            super(message);
+        }
+    }
+
+    /** Looks for somebody and answers with their fields, or {@code found: false}. */
+    private record Find(Target target) implements Step {
+        @Override
+        public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
+            out.addProperty("do", "find");
+            Entity e;
+            try {
+                if (target.point() != null) throw new Failed("find: a player, an entity's UUID or {\"nearest\": condition}");
+                e = target.find(bot, p);
+                if (!Eye.tells(bot, p, e)) throw new Nobody("out of its sight");
+            } catch (Nobody nobody) {
+                out.addProperty("found", false);
+                return true;
+            }
+            out.addProperty("found", true);
+            JsonObject fields = Eye.found(bot, p, e);
+            for (String k : fields.keySet()) out.add(k, fields.get(k));
+            return true;
+        }
+    }
+
     private static Step packet(String kind, Packet<?> packet) {
         return (bot, p, out) -> {
             out.addProperty("do", kind);
@@ -265,26 +306,75 @@ final class Steps {
         };
     }
 
-    private static final class Wait implements Step {
-        private final int ticks;
-        private int left = -1;
-
-        Wait(int ticks) {
-            this.ticks = ticks;
-        }
-
+    /** The hotbar slot in hand, and what is in it. */
+    private record Slot(int slot) implements Step {
         @Override
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
-            if (left < 0) {
-                left = ticks;
-                if (left > 0) return false;
-            } else if (--left > 0) {
-                return false;
-            }
-            out.addProperty("do", "wait");
-            out.addProperty("ticks", ticks);
+            out.addProperty("do", "slot");
+            bot.send(new ServerboundSetCarriedItemPacket(slot));
+            out.add("hand", item(p.getMainHandItem()));
             return true;
         }
+    }
+
+    private record Swap() implements Step {
+        @Override
+        public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
+            out.addProperty("do", "swap_hands");
+            bot.send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND, BlockPos.ZERO, Direction.DOWN));
+            out.add("hand", item(p.getMainHandItem()));
+            out.add("offhand", item(p.getOffhandItem()));
+            return true;
+        }
+    }
+
+    private record Drop(ServerboundPlayerActionPacket packet) implements Step {
+        @Override
+        public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
+            out.addProperty("do", "drop");
+            ItemStack before = p.getMainHandItem().copy();
+            if (before.isEmpty()) return ignored(out, "the hand is empty");
+            bot.send(packet);
+            ItemStack now = p.getMainHandItem();
+            int dropped = before.getCount() - (ItemStack.isSameItemSameComponents(before, now) ? now.getCount() : 0);
+            // Another mod may keep an item from being dropped.
+            if (dropped <= 0) return ignored(out, "the server kept the item in the bot's hand");
+            out.add("dropped", item(before.copyWithCount(dropped)));
+            return true;
+        }
+    }
+
+    /** The text of a sign the bot has open: the server takes it from nobody else, and says nothing. */
+    private record Sign(BlockPos pos, ServerboundSignUpdatePacket packet) implements Step {
+        @Override
+        public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
+            out.addProperty("do", "sign");
+            var chunk = Mc.level(p).getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+            if (chunk == null || !(chunk.getBlockEntity(pos) instanceof SignBlockEntity sign)) return ignored(out, "no sign there");
+            if (sign.isWaxed()) return ignored(out, "the sign is waxed: nobody can write on it");
+            if (!p.getUUID().equals(sign.getPlayerWhoMayEdit())) {
+                return ignored(out, "the sign is not open for the bot: place it, or click use on it, in the step before");
+            }
+            bot.send(packet);
+            return true;
+        }
+    }
+
+    private record Fly(boolean on) implements Step {
+        @Override
+        public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
+            out.addProperty("do", "fly");
+            Abilities abilities = new Abilities();
+            abilities.flying = on;
+            bot.send(new ServerboundPlayerAbilitiesPacket(abilities));
+            if (on && !p.getAbilities().flying) return ignored(out, "the bot may not fly in " + p.gameMode.getGameModeForPlayer().getName());
+            return true;
+        }
+    }
+
+    private static boolean ignored(JsonObject out, String why) {
+        out.addProperty("ignored", why);
+        return true;
     }
 
     /** Hold keys indefinitely until released, or for {@code ticks} ticks (each new step extends the hold). */
@@ -330,6 +420,8 @@ final class Steps {
                 throw RpcException.badRequest("data: packet bytes in base64");
             }
             if (data.length > MAX_BYTES) throw RpcException.badRequest("data: at most " + MAX_BYTES + " bytes");
+            String step = ClientPackets.step(id.toString());
+            if (step != null) throw RpcException.badRequest("payload: " + id + " is what the step " + step + " sends: use that");
             return new Payload(id, data);
         }
 
@@ -337,13 +429,15 @@ final class Steps {
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             out.addProperty("do", "payload");
             out.addProperty("id", id.toString());
+            ClientPackets.Own own = ClientPackets.of(id.toString());
+            if (own != null && !own.open().test(p)) return ignored(out, own.needs() + " is not there");
             RegistryFriendlyByteBuf buf = Platform.get().registryBuffer(Unpooled.buffer(data.length + 64), Mc.server(p).registryAccess());
-            ServerboundCustomPayloadPacket packet;
+            Packet<?> packet;
             int left;
             try {
-                buf.writeResourceLocation(id);
+                if (own == null) buf.writeResourceLocation(id);
                 buf.writeBytes(data);
-                packet = ServerboundCustomPayloadPacket.STREAM_CODEC.decode(buf);
+                packet = own != null ? own.codec().decode(buf) : ServerboundCustomPayloadPacket.STREAM_CODEC.decode(buf);
                 left = buf.readableBytes();
             } catch (Exception | StackOverflowError | LinkageError e) {
                 // Netty catches this for a client and disconnects it; in the server tick a codec error would crash the server.
@@ -351,7 +445,21 @@ final class Steps {
             } finally {
                 buf.release();
             }
-            if (packet.payload() instanceof DiscardedPayload) throw new Failed("no client packet " + id + " among the server's mods");
+            if (packet instanceof ServerboundCustomPayloadPacket mod && mod.payload() instanceof DiscardedPayload) {
+                throw new Failed("no client packet " + id + " among the server's mods; of the game's own: " + String.join(", ", ClientPackets.names()));
+            }
+            if (own != null) {
+                String wrong = own.wrong().of(p, packet);
+                if (wrong != null) throw new Failed(id + ": " + wrong);
+                for (String text : own.texts().apply(packet)) {
+                    // As the chat and sign steps take it, but for the lines of a page.
+                    for (int i = 0; i < text.length(); i++) {
+                        if (text.charAt(i) != '\n' && !StringUtil.isAllowedChatCharacter(text.charAt(i))) throw new Failed(id + ": no § and no control characters");
+                    }
+                    String why = bot.ofOwner() ? null : ua.zentix.almighty.policy.Forgery.text(text, true);
+                    if (why != null) throw new Failed(why);
+                }
+            }
             // The network layer would disconnect a client for a packet longer than the codec consumed.
             if (left > 0) throw new Failed("packet " + id + ": extra bytes after decoding: " + left);
             bot.send(packet);
@@ -390,7 +498,11 @@ final class Steps {
         @Override
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             out.addProperty("do", "look_at");
-            lookAt(p, target.resolve(p));
+            try {
+                lookAt(p, target.resolve(bot, p));
+            } catch (Nobody nobody) {
+                return ignored(out, nobody.getMessage());
+            }
             out.addProperty("yaw", Math.round(p.getYRot() * 10) / 10.0);
             out.addProperty("pitch", Math.round(p.getXRot() * 10) / 10.0);
             return true;
@@ -402,11 +514,22 @@ final class Steps {
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             out.addProperty("do", attack ? "click_attack" : "click_use");
             if (p.isDeadOrDying()) throw new Failed("the bot is dead: respawn first");
-            if (at != null && !Aim.at(p, at, attack ? Aim.Click.ATTACK : Aim.Click.USE, out)) return true;
-            JsonObject r = attack ? bot.controls.attack(p) : bot.controls.use(p);
+            if (at != null && !Aim.at(bot, p, at, attack ? Aim.Click.ATTACK : Aim.Click.USE, out)) return true;
+            JsonObject r = attack ? bot.controls.click(p) : bot.controls.use(p);
             for (String k : r.keySet()) out.add(k, r.get(k));
             return true;
         }
+    }
+
+    /** A click in a menu. */
+    static void click(Bot bot, AbstractContainerMenu menu, int slot, int button, ClickType mode) {
+        // No predicted slots: the server performs the click and sends the true contents back.
+        //? if >=26.1 {
+        /*bot.send(new ServerboundContainerClickPacket(menu.containerId, menu.getStateId(), (short) slot, (byte) button, mode,
+                new Int2ObjectOpenHashMap<>(), net.minecraft.network.HashedStack.EMPTY));
+        *///?} else {
+        bot.send(new ServerboundContainerClickPacket(menu.containerId, menu.getStateId(), slot, button, mode, ItemStack.EMPTY, new Int2ObjectOpenHashMap<>()));
+        //?}
     }
 
     private record MenuClick(int slot, int button, ClickType mode) implements Step {
@@ -419,13 +542,7 @@ final class Steps {
             }
             ItemStack made = made(bot, p, menu);
             if (!made.isEmpty() && Pick.refused(bot, p, made, out)) return true;
-            // No predicted slots: the server performs the click and sends the true contents back.
-            //? if >=26.1 {
-            /*bot.send(new ServerboundContainerClickPacket(menu.containerId, menu.getStateId(), (short) slot, (byte) button, mode,
-                    new Int2ObjectOpenHashMap<>(), net.minecraft.network.HashedStack.EMPTY));
-            *///?} else {
-            bot.send(new ServerboundContainerClickPacket(menu.containerId, menu.getStateId(), slot, button, mode, ItemStack.EMPTY, new Int2ObjectOpenHashMap<>()));
-            //?}
+            click(bot, menu, slot, button, mode);
             if (slot >= 0) out.add("slot", item(p.containerMenu.getSlot(slot).getItem()));
             out.add("carried", item(p.containerMenu.getCarried()));
             return true;
@@ -455,6 +572,7 @@ final class Steps {
         @Override
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             out.addProperty("do", "menu_button");
+            if (p.containerMenu == p.inventoryMenu) return ignored(out, "no menu is open");
             bot.send(new ServerboundContainerButtonClickPacket(p.containerMenu.containerId, id));
             return true;
         }
@@ -464,6 +582,7 @@ final class Steps {
         @Override
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             out.addProperty("do", "close");
+            if (p.containerMenu == p.inventoryMenu) return ignored(out, "no menu is open");
             bot.send(new ServerboundContainerClosePacket(p.containerMenu.containerId));
             return true;
         }
@@ -481,6 +600,14 @@ final class Steps {
             out.addProperty("do", "chat");
             MinecraftServer server = Mc.server(p);
             boolean unsigned = server.enforceSecureProfile() && p.getChatSession() == null;
+            if (!text.startsWith("/") && GmServer.of(server) instanceof GmServer gm) {
+                String why = gm.effectDecisions().botSpeech(bot.agent(), bot.requester());
+                if (why != null) {
+                    out.addProperty("refused", why);
+                    gm.bots().acts().refused(bot, "chat", why, bot.requester());
+                    return true;
+                }
+            }
             if (text.startsWith("/")) {
                 String command = text.substring(1);
                 CommandSourceStack source = p.createCommandSourceStack();
@@ -489,7 +616,7 @@ final class Steps {
                 String denied = DenyList.botCommand(CommandTree.of(server), source, command);
                 // Below the owner, the content limits a GM command gets, on the parse (clicks, the marker; #591).
                 if (denied == null && GmServer.of(server) instanceof GmServer gm) {
-                    denied = gm.effectDecisions().botCommand(bot.agent(), bot.requester(), source, command);
+                    denied = gm.effectDecisions().botCommand(bot.agent(), bot.requester(), bot.mind(), source, command);
                 }
                 if (denied != null) {
                     out.addProperty("refused", denied);

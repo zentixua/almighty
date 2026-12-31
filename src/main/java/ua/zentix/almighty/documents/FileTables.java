@@ -26,12 +26,47 @@ final class FileTables {
         JsonObject p = a.raw().deepCopy();
         p.addProperty("action", action);
         p.addProperty("path", path);
-        for (String k : List.of("base", "readers", "writers", "subject", "query")) p.remove(k);
+        for (String k : List.of("base", "readers", "writers", "subject", "query", "set", "old")) p.remove(k);
         return new Args(p, a.caller());
     }
 
+    /** How often an edit is worked out again on a text that changed under it. */
+    private static final int EDIT_TRIES = 10;
+
+    /**
+     * {@code text} written by the table's own writer. {@code from}: the text it was made from, or null; it goes with the call as
+     * its {@code base}, which the writer compares as it writes, and which still holds when the owner allows it later.
+     */
+    private static JsonObject written(FileTree.Tables t, Args a, String path, String from, String text) throws RpcException {
+        Args whole = tableArgs(a, "write", path);
+        whole.raw().addProperty("text", text);
+        if (from != null) whole.raw().addProperty("base", from.isEmpty() ? FileTree.NEW : DocumentStore.sha(from));
+        JsonObject out = t.call(whole);
+        // As it is kept: a table's writer may lay it out anew.
+        out.addProperty("version", FileTree.version(now(t, a, path)));
+        return out;
+    }
+
+    /** The table's text as this caller reads it; "" for none. */
+    private static String now(FileTree.Tables t, Args a, String path) throws RpcException {
+        try {
+            JsonObject cur = t.call(tableArgs(a, "read", path));
+            return cur.has("text") ? cur.get("text").getAsString() : "";
+        } catch (RpcException e) {
+            if (e.status() != 404) throw e;
+            return "";
+        }
+    }
+
+    /** 409 unless {@code now} is the version the call's {@code base} names. */
+    private static void unchanged(Args a, String path, String now) throws RpcException {
+        String base = a.string("base").strip().toLowerCase(Locale.ROOT);
+        boolean same = base.equals(FileTree.NEW) ? now.isEmpty() : !now.isEmpty() && base.length() >= 6 && DocumentStore.sha(now).startsWith(base);
+        if (!same) throw FileTree.changed(path, base, now);
+    }
+
     /** {@code file} on one of the owner's tables: handed to their own writer ({@code ConfigFiles}), with versions. */
-    static JsonElement table(FileTree.Tables t, Args a, String action, String path) throws IOException, RpcException {
+    static JsonElement table(FileTree.Tables t, Args a, String action, String path, java.util.function.Predicate<String> visible) throws IOException, RpcException {
         if (t == null) throw RpcException.notFound("No owner's tables on this server");
         for (String k : List.of("readers", "writers", "subject")) {
             if (a.has(k)) throw RpcException.badRequest(k + ": the owner's tables are decided by their own rights rows, not by readers and writers");
@@ -44,23 +79,25 @@ final class FileTables {
                 return out;
             }
             case "write" -> {
-                if (a.has("base")) {
-                    // Compare-and-set as for any file; the table's own writer then validates and applies it.
-                    String now;
+                // Compare-and-set as for any file; the table's own writer then validates and applies it.
+                String now = a.has("base") ? now(t, a, path) : null;
+                if (now != null) unchanged(a, path, now);
+                return written(t, a, path, now, a.string("text"));
+            }
+            case "edit" -> {
+                TextEdit.check(a);
+                for (int again = EDIT_TRIES; ; again--) {
+                    String now = now(t, a, path);
+                    if (a.has("base")) unchanged(a, path, now);
+                    // Its writer judges the whole text this makes, exactly as it would one written whole.
+                    String text = TextEdit.apply(a, path, now);
                     try {
-                        JsonObject cur = t.call(tableArgs(a, "read", path));
-                        now = cur.has("text") ? cur.get("text").getAsString() : "";
+                        return written(t, a, path, now, text);
                     } catch (RpcException e) {
-                        if (e.status() != 404) throw e;
-                        now = "";
+                        // Somebody wrote in between: worked out again on theirs, so both stay.
+                        if (e.status() != 409 || again == 0 || a.has("base") || now(t, a, path).equals(now)) throw e;
                     }
-                    String base = a.string("base").strip().toLowerCase(Locale.ROOT);
-                    boolean same = base.equals(FileTree.NEW) ? now.isEmpty() : !now.isEmpty() && base.length() >= 6 && DocumentStore.sha(now).startsWith(base);
-                    if (!same) throw FileTree.changed(path, base, now);
                 }
-                JsonObject out = t.call(tableArgs(a, "write", path));
-                out.addProperty("version", FileTree.version(a.string("text")));
-                return out;
             }
             case "undo" -> {
                 return t.call(tableArgs(a, "undo", path));
@@ -72,18 +109,16 @@ final class FileTables {
                 return FileTree.history(at.store(), at.path(), path, at.store().history(at.path()));
             }
             case "list", "search" -> {
-                return folder(t, path);
+                JsonArray files = new JsonArray();
+                for (JsonElement f : list(t, path)) if (visible.test(f.getAsJsonObject().get("path").getAsString())) files.add(f);
+                JsonObject res = new JsonObject();
+                res.addProperty("path", path);
+                res.add("files", files);
+                return res;
             }
             case "purge" -> throw RpcException.badRequest(path + " is the owner's table: write an empty text to remove it (its history stays)");
-            default -> throw RpcException.badRequest("action: read, write, list, history or undo for the owner's tables");
+            default -> throw RpcException.badRequest("action: read, write, edit, list, history or undo for the owner's tables");
         }
-    }
-
-    static JsonElement folder(FileTree.Tables t, String folder) throws RpcException {
-        JsonObject res = new JsonObject();
-        res.addProperty("path", folder);
-        res.add("files", list(t, folder));
-        return res;
     }
 
     /** The owner's tables under {@code folder} (null tables: none), for a list. */
@@ -157,9 +192,7 @@ final class FileTables {
     static CompletableFuture<JsonElement> catalog(FileTree.Catalog c, Args a, String action) throws RpcException {
         if (c == null) throw RpcException.notFound("No catalog on this server");
         String path = a.has("path") ? FileTree.clean(a.string("path"), true) : FileTree.CATALOG;
-        String kind = path.length() > FileTree.CATALOG.length() ? path.substring(FileTree.CATALOG.length()).replace("/", "") : null;
-        if (kind != null && kind.isEmpty()) kind = null;
-        if (kind != null && !c.kinds().contains(kind)) throw RpcException.badRequest("path: catalog/<kind>, one of " + String.join(", ", c.kinds()));
+        String kind = path.length() > FileTree.CATALOG.length() ? path.substring(FileTree.CATALOG.length()).replaceAll("/$", "") : null;
         switch (action) {
             case "list" -> {
                 // A kind's list pages like its search: next_offset is given back as offset (game 08.12).

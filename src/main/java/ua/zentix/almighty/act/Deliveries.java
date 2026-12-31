@@ -29,6 +29,7 @@ import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Forgery;
 import ua.zentix.almighty.policy.Gate;
+import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.stream.Streams;
 import ua.zentix.almighty.stream.Words;
@@ -115,11 +116,6 @@ public final class Deliveries {
         List<Delivery> out = new ArrayList<>();
         for (int i = 0; i < list.size(); i++) {
             if (!(list.get(i) instanceof JsonObject o)) throw RpcException.badRequest("deliveries[" + i + "]: an object {to, text, ...}");
-            for (String k : o.keySet()) {
-                if (!Set.of("to", "text", "component", "style", "as", "buttons").contains(k)) {
-                    throw RpcException.badRequest("deliveries[" + i + "]: unknown " + k + " (to, text, component, style, as, buttons)");
-                }
-            }
             Args d = new Args(o, a.caller());
             String to = d.string("to");
             Audience audience = audience(to);
@@ -142,6 +138,7 @@ public final class Deliveries {
                 if (bs.size() > MAX_BUTTONS) throw RpcException.badRequest("deliveries[" + i + "].buttons: at most " + MAX_BUTTONS);
                 for (JsonElement b : bs) buttons.add(button(i, b, a.caller()));
             }
+            d.nothingElse("deliveries[" + i + "]: ", "it takes to, text, component, style, as, buttons");
             out.add(new Delivery(to, audience, text, component, style, as, List.copyOf(buttons)));
         }
         return out;
@@ -163,11 +160,12 @@ public final class Deliveries {
         if (label.isBlank() || label.length() > MAX_LABEL || !plainLine(label)) {
             throw RpcException.badRequest("deliveries[" + i + "].buttons.label: 1 to " + MAX_LABEL + " characters on one line");
         }
-        JsonObject call = b.object("call");
-        if (!(call.get("tool") instanceof JsonPrimitive tool) || !tool.isString()) {
+        Args call = new Args(b.object("call"), caller);
+        if (!call.has("tool") || !(call.raw().get("tool") instanceof JsonPrimitive tool) || !tool.isString()) {
             throw RpcException.badRequest("deliveries[" + i + "].buttons.call: {tool, args}");
         }
-        JsonObject args = call.has("args") ? new Args(call, caller).object("args") : new JsonObject();
+        JsonObject args = call.has("args") ? call.object("args") : new JsonObject();
+        call.nothingElse("deliveries[" + i + "].buttons.call: ", "it takes tool, args");
         // The tool call is routed now, as the MCP endpoint routes it: a wrong call is the sender's 400, not a dead button.
         Tools.Call routed;
         try {
@@ -178,6 +176,7 @@ public final class Deliveries {
         // The clicker's own request: the sender's for never rides along.
         routed.params().remove("for");
         long ttl = Math.round(b.number("ttl_minutes", ChatActions.TTL_MS / 60_000.0, 0.1, 10_080) * 60_000);
+        b.nothingElse("deliveries[" + i + "].buttons: ", "each takes label, call, ttl_minutes");
         JsonObject c = new JsonObject();
         c.addProperty("label", label);
         c.addProperty("tool", tool.getAsString());
@@ -259,7 +258,21 @@ public final class Deliveries {
     public static JsonObject deliver(GmServer gm, Caller caller, JsonObject raw, List<Delivery> deliveries, Streams.Source source)
             throws RpcException {
         boolean owner = Chat.owner(gm, caller, raw);
-        return deliver(gm, caller, raw, deliveries, source, owner, owner || Chat.clicksLifted(gm, caller, raw), false, gm.lines().actors(caller));
+        return deliver(gm, caller, raw, deliveries, source, owner, owner || Chat.clicksLifted(gm, caller, raw), false, gm.lines().actors(caller),
+                () -> gm.charges().chargeCounters(caller.name(), caller.requester(), SPOKEN));
+    }
+
+    /** Speech to others, as a command's: what an owner may put an amount on ({@code policy/Taken}). */
+    private static final Map<String, Long> SPOKEN = Map.of("chat.all", 1L);
+
+    /** Counts a call that speaks to others, or refuses it: once nothing else can, before its first line goes out. */
+    private interface Count {
+        void once() throws RpcException;
+    }
+
+    /** Whether anybody hears {@code d} but one of those the call serves ({@code by}): an answer to whoever asked, in any style, is never counted. */
+    private static boolean toOthers(Delivery d, List<Gate.Actor> by) {
+        return d.people() && !(d.audience() instanceof ToPlayer p && by.stream().anyMatch(a -> a.person() != null && Nodes.isSelf(a.person(), a.name(), p.name())));
     }
 
     /**
@@ -268,17 +281,18 @@ public final class Deliveries {
      * player's name), whatever the in-process caller would get.
      */
     public static JsonObject deliverAsRule(GmServer gm, JsonObject raw, List<Delivery> deliveries, Streams.Source source, boolean owner,
-                                           List<Gate.Actor> by) throws RpcException {
+                                           List<Gate.Actor> by, ua.zentix.almighty.rules.Declarative.Creator creator) throws RpcException {
         if (!owner) {
             for (Delivery d : deliveries) {
                 if (!d.buttons().isEmpty()) throw new RpcException(403, "policy", "A rule below the owner sends no buttons (a click runs as whoever clicks)");
             }
         }
-        return deliver(gm, Caller.INTERNAL, raw, deliveries, source, owner, owner, true, by);
+        return deliver(gm, Caller.INTERNAL, raw, deliveries, source, owner, owner, true, by,
+                () -> gm.charges().chargeCounters(creator.agent(), creator.player(), SPOKEN));
     }
 
     private static JsonObject deliver(GmServer gm, Caller caller, JsonObject raw, List<Delivery> deliveries, Streams.Source source,
-                                      boolean owner, boolean clicks, boolean rule, List<Gate.Actor> by) throws RpcException {
+                                      boolean owner, boolean clicks, boolean rule, List<Gate.Actor> by, Count others) throws RpcException {
         MinecraftServer server = gm.server();
         List<Reach> reaches = new ArrayList<>();
         for (Delivery d : deliveries) {
@@ -307,6 +321,7 @@ public final class Deliveries {
             List<UUID> ids = r == null ? List.of() : r.players().stream().map(ServerPlayer::getUUID).toList();
             lines.add(d.people() ? Chat.text(server, caller, raw, d.text(), d.component(), ids, owner, clicks, rule) : null);
         }
+        if (!owner && deliveries.stream().anyMatch(d -> toOthers(d, by))) others.once();
         JsonArray results = new JsonArray();
         String speaker = caller.agent() == null ? GmConfig.name() : GmConfig.displayName(caller.name());
         List<ServerPlayer> direct = new ArrayList<>();

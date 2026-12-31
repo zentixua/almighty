@@ -178,7 +178,7 @@ final class HistoryItems extends LeasedRows {
         number(out, "not_a_block_or_container", taken.other());
         if (!state().finished()) return;
         if (state() == State.DONE) {
-            out.addProperty("undo", "undo {change: " + change.id + "} brings back what this rolled back");
+            out.addProperty("undo", "build {undo_change: " + change.id + "} brings back what this rolled back");
         } else if (wroteNothing()) {
             out.addProperty("undo", "nothing was changed; the rows are given back to the log");
         } else {

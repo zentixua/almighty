@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
@@ -24,6 +25,7 @@ import ua.zentix.almighty.engine.behavior.PathingBehavior;
 import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
 import ua.zentix.almighty.engine.pathing.precompute.Ternary;
 import ua.zentix.almighty.engine.utils.BlockStateInterface;
+import ua.zentix.almighty.engine.utils.Tread;
 import ua.zentix.almighty.platform.Mc;
 
 import java.util.EnumMap;
@@ -53,6 +55,9 @@ final class Walk implements Steps.Walking {
     private static final int RETRY = 40, RETRIES = 5;
     /** Ticks between two searches for a target on the move, and when the way is about to end, so the bot need not stop there. */
     private static final int CHASE = 20, CHASE_ENDING = 8;
+    /** Ticks on the way without getting {@link #GOT_ON} blocks from one place, whatever the reason: it says so and ends. */
+    private static final int STILL = 160;
+    private static final double GOT_ON = 1;
     /** Closer than this the follower stands in their way: a body in the cell they jump to pushes them back down. */
     private static final double ROOM = 1.5;
     /** Ticks from naming the goal to walking the way there. */
@@ -72,6 +77,11 @@ final class Walk implements Steps.Walking {
     private double y;
     private final Level level;
     private int ticks, settling = -1, clickDelay, chase, wait, retries;
+    /** Where it last got on from, and the ticks on the way since then. */
+    private Vec3 from;
+    private int still;
+    /** The keys held now are those of a walk on the bot's own feet. */
+    private boolean afoot;
     /** Where no way was found last; further on, the count of retries starts anew. */
     private Vec3 failedAt;
     /** Following: it stands with them. */
@@ -101,7 +111,7 @@ final class Walk implements Steps.Walking {
             if (p.isPassenger()) return end(bot, p, out, "the bot goes to someone on foot or flying, not riding");
             if (p.getAbilities().flying) return end(bot, p, out, "the bot took off on the way");
             try {
-                target = order.whom().find(p);
+                target = order.whom().find(bot, p);
             } catch (Steps.Failed gone) {
                 // The place they are in may not be loaded yet.
                 if (bot.loading() && ++ticks <= order.maxTicks()) return false;
@@ -114,6 +124,7 @@ final class Walk implements Steps.Walking {
             whomSeen = true;
             z = target.getZ();
         }
+        if (p.isPassenger() && !Vehicles.walks(p)) return end(bot, p, out, "the bot got into a vehicle on the way");
         if (++ticks > order.maxTicks()) return end(bot, p, out, order.follow() && left(p) <= order.within() + SLACK ? null : "did not arrive within " + order.maxTicks() + " ticks");
         // They went on while the bot was coming to a stop: after them again.
         if (target != null && settling >= 0 && left(p) > order.within() + EASE) settling = -1;
@@ -135,6 +146,8 @@ final class Walk implements Steps.Walking {
         }
         aim(p, path, target);
         String why = path.tick();
+        if (why == null && path.getCurrent() != null && held()) why = "stuck: no headway for " + STILL / 20 + " seconds";
+        if (why != null && why.startsWith("stuck")) why += WalkTo.against(p);
         if (order.follow() && why != null) {
             if (why.isEmpty()) {
                 retries = 0;
@@ -168,6 +181,18 @@ final class Walk implements Steps.Walking {
             if (refused != null) return end(bot, p, out, refused);
         }
         return false;
+    }
+
+    /** Whether the walk has got nowhere for {@link #STILL} ticks on its way. */
+    private boolean held() {
+        LivingEntity body = engine.getPlayerContext().mover();
+        // A slow body gets less far in that time.
+        double pace = engine.getPlayerContext().body().speed(), on = pace == 0 ? GOT_ON : Math.min(GOT_ON, STILL * pace / 10);
+        if (from != null && from.distanceTo(body.position()) <= on && ++still <= STILL) return false;
+        boolean held = still > STILL;
+        from = body.position();
+        still = 0;
+        return held;
     }
 
     /** Beside them, as company stands: facing them, and a step back from where they are about to go. */
@@ -244,15 +269,24 @@ final class Walk implements Steps.Walking {
 
     /** Blocks to the point, or to where they stand. */
     private double left(ServerPlayer p) {
-        return new Vec3(x - p.getX(), Double.isNaN(y) ? 0 : y - p.getY(), z - p.getZ()).length();
+        LivingEntity body = engine.getPlayerContext().mover();
+        return new Vec3(x - body.getX(), Double.isNaN(y) ? 0 : y - body.getY(), z - body.getZ()).length();
     }
 
     /** In the right block: straight on to the exact point, sneaking so as not to step off an edge, and down to the ground. */
     private boolean settle(Bot bot, ServerPlayer p, JsonObject out) {
-        double dx = x - p.getX(), dz = z - p.getZ();
-        boolean there = Math.sqrt(dx * dx + dz * dz) <= order.within(), water = p.isInWater();
-        if (there && (p.onGround() || water || p.onClimbable())) return end(bot, p, out, null);
-        if (++settling > SETTLE) return end(bot, p, out, "in the right block, but no nearer to the point: something is in the way");
+        LivingEntity body = engine.getPlayerContext().mover();
+        double dx = x - body.getX(), dz = z - body.getZ();
+        boolean there = Math.sqrt(dx * dx + dz * dz) <= order.within(), water = body.isInWater();
+        if (there && (body.onGround() || water || body.onClimbable())) return end(bot, p, out, null);
+        if (++settling > SETTLE * engine.getPlayerContext().body().slowness()) return end(bot, p, out, "in the right block, but no nearer to the point: something is in the way");
+        if (!there && !water && engine.getPlayerContext().body().speed() > 0) {
+            // Faster or slower than a player: the key goes up in time.
+            Tread tread = Tread.towards(body, x, z, 0, 0, 0, false, body == p);
+            Steps.rotate(p, tread.yaw(), p.getXRot());
+            keys(bot, p, !tread.forward() ? Set.of() : tread.soft() ? Set.of(Input.MOVE_FORWARD, Input.SNEAK) : Set.of(Input.MOVE_FORWARD), false);
+            return false;
+        }
         Steps.rotate(p, (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90.0F, p.getXRot());
         // In water sneaking would sink it: it floats on.
         keys(bot, p, there ? Set.of(Input.SNEAK) : Set.of(Input.MOVE_FORWARD, water ? Input.JUMP : Input.SNEAK), false);
@@ -271,8 +305,8 @@ final class Walk implements Steps.Walking {
         BlockState after = BlockStateInterface.ready(level, pos);
         // An ignored click was not made (an item is in use).
         if (click.has("ignored") || !after.equals(before)) return null;
-        String why = bot.takeRefusal();
-        return "the door at " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + (why == null ? " does not open for the bot" : " stays closed: " + why);
+        Bot.Refusal why = bot.takeRefusal();
+        return "the door at " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + (why == null ? " does not open for the bot" : " stays closed: " + why.why());
     }
 
     /**
@@ -346,10 +380,21 @@ final class Walk implements Steps.Walking {
         }
     }
 
-    private static void keys(Bot bot, ServerPlayer p, Set<Input> down, boolean run) {
+    private void keys(Bot bot, ServerPlayer p, Set<Input> down, boolean run) {
+        if (p.isPassenger()) {
+            // A mount walks by the rider's forward key alone: jump charges a leap, sneak gets off. Another key the pilot holds stays down.
+            // What it held on foot is let go first.
+            if (afoot) bot.controls.steer(p, Set.of());
+            afoot = false;
+            boolean on = down.contains(Input.MOVE_FORWARD), held = bot.controls.held().contains(Controls.Key.FORWARD);
+            if (on && !held) bot.controls.press(p, Controls.Key.FORWARD, null);
+            else if (!on && held) bot.controls.release(p, Controls.Key.FORWARD);
+            return;
+        }
         Set<Controls.Key> want = EnumSet.noneOf(Controls.Key.class);
         for (Input input : down) if (KEYS.containsKey(input)) want.add(KEYS.get(input));
         if (run) want.add(Controls.Key.SPRINT);
+        afoot = true;
         bot.controls.steer(p, want);
     }
 
@@ -372,6 +417,6 @@ final class Walk implements Steps.Walking {
     @Override
     public void cancel(Bot bot, ServerPlayer p) {
         engine.getPathingBehavior().cancel();
-        bot.controls.steer(p, Set.of());
+        keys(bot, p, Set.of(), false);
     }
 }

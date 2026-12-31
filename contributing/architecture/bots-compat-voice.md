@@ -4,7 +4,7 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
 
 - `bot/`: player bots (`Bots`: who is here, their ticks in turns, their end; `BotLogin`: the way in, name protection; `BotActs`: rights for what a bot does in the world; `BotLabels`: the marker; `Bot`: connection, packet reception, inbox,
   hearing; the agent and the requester it was made for, whose it is to remove, `Gate.requireOwn`, #577; `BotPlayer`: bot player class; `BotConnection`: its end and the reason; the login step mods expect: `Platform.preLogin`; `Controls`: client keyboard and mouse; `Vehicles`: the bot's vehicle;
-  `VehicleDriver`: mod vehicle driver; `Steps`/`Program`: `bot.act` steps; `WalkTo`: `walk_to`, which picks the way as it starts and owns the movement keys: `Walk` on foot, driven by `engine/`, `FlyTo` in creative flight, to rest at the point, `Ride` straight on a mount; `Aim`: turns a click so the crosshair is on what it names, or says why not; `Pick`: the pick-block key and the creative inventory; `Eye`: vision without an image).
+  `VehicleDriver`: mod vehicle driver; `Steps`/`Program`: `bot.act` steps; `WalkTo`: `walk_to`, which picks the way as it starts and owns the movement keys: `Walk` on foot or on a mount that walks, driven by `engine/`, `FlyTo` in creative flight, to rest at the point, `Ride` straight in a boat or another vehicle; `Aim`: turns a click so the crosshair is on what it names, or says why not; `Pick`: the pick-block key and the creative inventory; `Eye`: vision without an image).
   `view/EyeView`: first-person image (a map on an item frame drawn as its picture, as players see it); `world/Rays`: rays through ready chunks. Bots know nothing about other mods;
   the mod id is not in bot data (UUID: `AgentBot:<name>`).
 
@@ -42,7 +42,7 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
   (cap + 5) / 15 times its quota, 4× at the default; `[voice]` in
   `almighty-common.toml`, declared in `VoiceConfig`), then an ElevenLabs single-use token minted off the server
   thread (model: `[voice] model`, `auto` = `ScribeModels.NEWEST_KNOWN`, scribe_v3_live, since `/v1/models` lists no
-  speech-to-text models; a realtime Scribe model it ever lists wins, checked once a day off-thread); commits: the provider's (`ScribeModels.commitStrategy`: `turn_prediction` on scribe_v3_live and newer, `vad` before,
+  speech-to-text models to ask for a newer one); commits: the provider's (`ScribeModels.commitStrategy`: `turn_prediction` on scribe_v3_live and newer, `vad` before,
   1.0 s of silence), never `manual` (one growing segment is re-decoded on mic noise and its words keep flipping); the
   client's final commit flushes the tail (padded with 0.3 s of silence: a commit of under 0.3 s of uncommitted audio is
   `commit_throttled` and closes the session) and is followed by a 0.5 s silent marker commit; the provider answers each

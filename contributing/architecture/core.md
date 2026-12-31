@@ -48,19 +48,38 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   last 50 jobs, views' images totaling at most 4 million pixels; a job keeps nothing for undo (E3.1): its
   answer names the journal change it wrote into (`Job.changeId`), which `undo {change}` reverts.
 
-- `world/Areas`: GM chunks, leased as a chunk rectangle with a one-chunk ring of neighbors.
+- `world/Areas`: GM chunks, leased as a chunk rectangle with a one-chunk ring of neighbors. What is held and not used gives way to what is
+  wanted (`Areas.makeRoom`; 30.12: one helper's area left the others none, #989): work that finds too few chunks left takes them from
+  prepared areas nobody has used for 5 minutes, the longest unused first and only if that is enough, and each one's mind hears
+  of it (`area.released`, `unasked`, [minds](minds.md#the-servers-own-changes-to-a-minds-work)). Use is the game master's own work there: another
+  lease, block writes (`Consistency.claim`), the views; a player or bot standing in it loads the place itself. Leases of running work
+  never give way. A script that reads such a place only in `gm.sync` is not seen.
 
+- `ApiPicture` with `view/MapPicture` and `view/PictureMaps`: a picture as maps of the world's own (`MapItemSavedData`,
+  locked, so a restart keeps them and no hand redraws them), for clients with nothing installed. Read, matched, cut and
+  hashed on a pool thread; made on the server's. It answers ids and nothing about places: `command` puts them there, by
+  its own rights, quotas and undo, as the note `every_client` tells (its table is what `GmViewGameTests` places by). The game never
+  deletes a map, so `maps.json` names each by the hash of its colours and one that shows the same is given again, after a look that the
+  world still has it so; a new one counts as a block built below the owner. Undo leaves maps, as it leaves saved templates.
+  Below the owner a map is given only when it is such a picture (`MapPicture.is`): another may show where somebody lives.
 - `building/`: plan (`BuildPlan`: fill/set/layers/template/save, no world needed for unit tests) and build/undo job
   (`BuildJob`). `CellReader` turns block strings and vanilla's structure templates into `Cell`s, each with what the
   content checks ask. A template's blocks are written as an undo's are: exact state and data, no shape updates among
-  themselves, only where the world differs (`GmTemplateGameTests`). `save` reads a box in the job's portions and writes
+  themselves, only where the world differs (`GmTemplateGameTests`). It may be mirrored and turned, by vanilla's transforms; since
+  no shape update mends them, `CellReader.mirrored` swaps the left and right of corner stairs and double chests itself, which
+  vanilla's `mirror` does not always do. `save` reads a box in the job's portions and writes
   vanilla's template file off the server thread (`TemplateSave`): vanilla's own `fillFromWorld` and `/place template` do
   the whole box in one tick, and `/place template` also spawns the template's entities again and is not recorded whole
-  (#563). Entities are neither saved nor placed; the answer counts them. Below the owner a template's block data is left
+  (#563). Its entities (`TemplateEntity`) are saved and laid only where the op says `entities`, after the last block, a few a portion: decided and
+  charged before anything is written as the `summon` commands they are (`EffectDecisions.decide`), recorded as summoned, so the
+  undo takes them away (`entitiesComeBackWithTheirPlace`, `aTemplatesEntitiesAreSummonsToTheRights`); the block each stands in is
+  recorded unchanged, so the undo loads its chunk (`entitiesFarAwayComeAndGoWithTheirRiders`). Each decision parses one command on
+  the server thread, and only for as many as the hourly `summons` quota still has room for. Below the owner a template's block data is left
   out (`data_left_out`), or a saved chest would copy its items.
 
 - `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), eyes (`EyeView`), blocks as text
-  (`BlockText`) or, in a larger box, counted and found (`BlockCount`), PNG without AWT (`Png`). They read blocks through
+  (`BlockText`) or, in a larger box, counted and found (`BlockCount`), what they hold (`BlockContents`: each asked as the `data get
+  block` that reads it, a claimed container left out; a job, as 64 barrels of full shulker boxes took 482 ms at once), a place beside another or a template (`BlockCompare`), a map in numbers (`MapView`, `image: false`), PNG without AWT (`Png`). They read blocks through
   `world/Rays.Chunks`, which asks for each chunk and section once a step.
 
 - Idle time (`Ticks.idle`, #823, #789): where the server would sleep until its next tick (`waitForTasks`, reached once its
@@ -112,10 +131,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   the profile's `[limits]` (10 minutes) and live caps are rows of the rights table (`rate` counter/n/window, `max`,
   `live`), a plugin's value above the rows of its counter; `Charges.amounts` reads them for one subject, `Charges.chargeCounters`
   charges every `rate` row (`Bots` charges its minutes there) and `LiveMobs.check` reads the `live` ones. Tests: `UsageTest`, `LadderTest`,
-  `EffectTableTest.sizeArgumentNamed`, GameTest `GmCapsGameTests`. Idempotency: `/rpc` body `key` (≤ 128 characters): the same agent's repeat of a call
-  with effects within 10 minutes returns the first result (joining it if still running); the same key for a
-  different call → 409; read-only calls (`Methods.readOnly`; `file` write, append, undo and purge are not) ignore keys (images are never kept); a failed call
-  forgets its key. Vanilla caps one `fill`/`clone` at 32 768 blocks; one agent call may fill/clone/fillbiome at most 131 072
+  `EffectTableTest.sizeArgumentNamed`, GameTest `GmCapsGameTests`. Vanilla caps one `fill`/`clone` at 32 768 blocks; one agent call may fill/clone/fillbiome at most 131 072
   positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. The volume is read from the parse
   (E2.10): each box from its parsed corners per `execute` fork, summed over the forks (`CommandWalk.Walked.volume`
   of the two arguments the command's effect-table entry names as its `box`: fill, clone, fillbiome, setblock, a mod's by

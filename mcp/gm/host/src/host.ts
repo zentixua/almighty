@@ -21,10 +21,10 @@ const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 const RECENT = 5000;
 /** A report the mod did not take is sent again after this long (its busy word must arrive). */
 const REPORT_RETRY_MS = 2_000;
+/** How long a stop waits for calls on their way, the longest pause before one is sent again (8 s) included; twice at most. */
+const LAST_CALLS_MS = 10_000;
 /** The host note that starts the turn again after the provider failed one (the lines stay in the session). */
 const RETRY = 'retry';
-/** The host note that sends a mind back to a turn a person's line cut off. */
-const CUT = 'cut';
 /** A provider's later end is told again only when it moves by more than this. */
 const RETELL_MS = 60_000;
 /** A mind whose process failed this many times in a row is reported (`host.limit failed`). */
@@ -75,6 +75,8 @@ export class Host implements MindEvents {
   private gap = false;
   private timers = new Set<NodeJS.Timeout>();
   private reports = new Map<string, Promise<void>>();
+  /** Protocol calls on their way (`call`): the host ends after them. */
+  private calls = new Set<Promise<void>>();
   /** Minds whose next report waits for the one on its way, or for its time to be sent again: it says it all. */
   private toReport = new Set<string>();
   /** Stops whose line was read, per mind, waiting for everything handed over before them to be read too. */
@@ -117,6 +119,7 @@ export class Host implements MindEvents {
     this.intervals.push(setInterval(() => this.folders.dropOldTranscripts(), TRANSCRIPT_EVERY_MS));
     for (const i of this.intervals) i.unref();
     while (!this.stopping) await this.pollOnce();
+    await Promise.allSettled(this.calls);
   }
 
   /** Start or restart: the mod's live minds, and each mind told which background tasks the restart ended. Unacked
@@ -166,10 +169,12 @@ export class Host implements MindEvents {
       m.close();
       if (this.egress.has(m.name) || this.store.mind(m.name).unreported_usd > 0) this.report(m);
     }
-    await Promise.allSettled(this.reports.values());
+    // What follows waits for the server, which may hang: systemd ends a slow stop after 30 s.
+    this.store.save();
+    await atMost(LAST_CALLS_MS, Promise.allSettled(this.reports.values()));
     await Promise.allSettled([...this.relays.values()].map(r => r.close()));
     this.relays.clear();
-    await Promise.allSettled(this.reports.values());
+    await atMost(LAST_CALLS_MS, Promise.allSettled([...this.reports.values(), ...this.calls]));
     this.store.save();
   }
 
@@ -355,7 +360,7 @@ export class Host implements MindEvents {
     if (!m) return;
     // A delivery the mind already holds (the mod sent it again) is not handed over twice; the rest of the group goes.
     const holding = new Set<string>();
-    for (const p of [...m.backlog, ...m.outstanding.values()])
+    for (const p of m.held)
       if (p.kind === 'delivery') for (const id of [p.id, ...(p.also ?? [])]) holding.add(id);
     const ds = fresh.filter(d => !holding.has(d.delivery));
     if (!ds.length) return;
@@ -393,7 +398,7 @@ export class Host implements MindEvents {
       const stopped = interrupted ? await m.stopTasks() : { tasks: [...m.tasks], ok: false };
       tasks = stopped.tasks;
       // Claude Code did not answer in time: end the process (its tasks end with it); the stop line resumes it.
-      if (!interrupted || !stopped.ok) m.kill();
+      if (!interrupted || !stopped.ok) m.kill(true);
     }
     this.store.ev('stop', { mind: m.name, stop: s.stop, by: s.by ?? null, tasks, ms: this.now() - t0 });
     if (m.state === 'down' && !m.sessionId && !m.backlog.length) {
@@ -401,7 +406,7 @@ export class Host implements MindEvents {
       return this.confirmStop(m.name, s.stop);
     }
     // Everything handed over before the stop (the interrupt's still_queued included) is read before it is confirmed.
-    const before = new Set<Pending>([...m.outstanding.values(), ...m.backlog]);
+    const before = new Set<Pending>(m.held);
     this.enqueue(m, {
       kind: 'stop', id: s.stop, before, msg: humanMessage(stopText(s, tasks.map(t => t.description), this.at)),
     }, true);
@@ -411,7 +416,7 @@ export class Host implements MindEvents {
   private checkStops(m: Mind) {
     const read = this.readStops.get(m.name);
     if (!read?.length) return;
-    const pending = new Set<Pending>([...m.outstanding.values(), ...m.backlog]);
+    const pending = new Set<Pending>(m.held);
     const left = read.filter(p => [...(p.before ?? [])].some(b => pending.has(b)));
     for (const p of read) if (!left.includes(p)) this.confirmStop(m.name, p.id);
     this.readStops.set(m.name, left);
@@ -449,6 +454,20 @@ export class Host implements MindEvents {
         'Tell the people they concern what stopped, and continue only what was asked and not cancelled.'
       : 'No background task was running.'}`;
     this.enqueue(m, this.note(reason, body));
+  }
+
+  lost(m: Mind, tasks: Task[]): Pending[] {
+    if (!tasks.length) return [];
+    this.store.mind(m.name).lost.push(...tasks);
+    this.store.save();
+    return [this.lostNote(m, 'A process of yours was ended.')];
+  }
+
+  /** Background tasks ended with the process that ran them (`MindState.lost`). */
+  private lostNote(m: Mind, what: string): Pending {
+    return this.note('crash', `${what} Background tasks that were running are gone, not finished: ` +
+      `${this.store.mind(m.name).lost.map(t => t.description).join('; ')}. Tell the people they concern what stopped, and ` +
+      'continue only what was asked and not cancelled.', 'restart');
   }
 
   /** The host's own words to a mind. */
@@ -492,7 +511,8 @@ export class Host implements MindEvents {
       this.dropWaiting(m.name);
       this.told.delete(`limit:${m.name}`);
       m.state = 'starting';
-      void this.startMind(m);
+      // One mind that cannot be started (a full disk, say) is tried again; it takes no other with it.
+      this.startMind(m).catch(e => m.abort(String(e).slice(0, 300)));
     }
     m.push(m.backlog.splice(0));
   }
@@ -754,8 +774,8 @@ export class Host implements MindEvents {
     // to the person when the turn said and did nothing for them (a reply written as text, not `say`), so a line never
     // ends in silence. A turn that also read another line or a note names no sure addressee, and an interrupted one
     // has no text: no reply (the mod tells the person instead).
-    // The host's own notes that only start or resume a turn are not something the turn read for anyone.
-    consumed = consumed.filter(p => !(p.kind === 'notice' && (p.id === RETRY || p.id === CUT)));
+    // The host's own note that only starts a turn again is not something the turn read for anyone.
+    consumed = consumed.filter(p => !(p.kind === 'notice' && p.id === RETRY));
     const only = consumed.length === 1 && consumed[0].kind === 'delivery' && !isNote(consumed[0]) ? consumed[0] : undefined;
     const reply = only && r.subtype === 'success' && r.result.trim() ? r.result : undefined;
     for (const p of consumed) {
@@ -765,7 +785,8 @@ export class Host implements MindEvents {
     }
     this.checkStops(m);
     this.spent(m, spendUsd, consumed, r);
-    if (consumed.some(p => p.kind !== 'control')) this.compactIfLarge(m);
+    // Nothing read: a finished background task woke the turn.
+    if (!consumed.length || consumed.some(p => p.kind !== 'control')) this.compactIfLarge(m);
     this.afterIdle(m);
   }
 
@@ -774,11 +795,10 @@ export class Host implements MindEvents {
    * (handed over after what it already holds). Every model request re-reads the whole context, so a long conversation
    * grows slower and dearer per line (31 k → 292 k tokens, 7 s → 15 s to a reply, no compaction).
    * The base is the session's system prompt, which compaction keeps. Ours rather than Claude Code's own at a smaller
-   * window (`autoCompactWindow`): that one runs inside a turn, where a person's line waits for all of it, while this
-   * one runs between turns and gives way to a line (`Mind.handOver`). Never after a control's own result, never with a
-   * `/compact` already waiting; asked again only after another quarter of the threshold of growth, over what the last
-   * compaction left (a session whose summary and tools alone pass the threshold is not compacted every turn) or over
-   * the last ask (one that failed or gave way).
+   * window (`autoCompactWindow`): that one runs inside a turn, whose people wait for all of it, while this one runs
+   * between turns. Never after a control's own result, never with a `/compact` already waiting; asked again only after
+   * another quarter of the threshold of growth, over what the last compaction left (a session whose summary and tools
+   * alone pass the threshold is not compacted every turn) or over the last ask (one that failed).
    */
   private compactIfLarge(m: Mind) {
     const at = this.cfg.compact_at_tokens;
@@ -789,13 +809,6 @@ export class Host implements MindEvents {
     m.compactAskedAt = m.context;
     this.store.ev('compact_auto', { mind: m.name, context: m.context });
     this.compact(m.name);
-  }
-
-  cut(m: Mind): Pending {
-    const p = this.note(CUT, 'A person\'s line cut your work short above. Go on with what is still unfinished there, unless ' +
-      'they have changed or stopped it.');
-    this.enqueue(m, p);
-    return p;
   }
 
   failedTurn(m: Mind, read: Pending[], spendUsd: number, r: SDKResultMessage): Pending | undefined {
@@ -815,14 +828,13 @@ export class Host implements MindEvents {
   }
 
   private spent(m: Mind, spendUsd: number, consumed: Pending[], r: SDKResultMessage) {
-    const st = this.store.mind(m.name);
     const wasOver = this.budget.exceeded(this.now());
     // A boxed mind's spend is counted at its relay (every call from the box); its result only teaches the meter
     // the models' rates, and pays for what waited for one.
     this.meter.learn(r.modelUsage);
     if (m.shape?.boxed) spendUsd = this.meter.flush(m.name);
     if (spendUsd > 0) {
-      st.unreported_usd += spendUsd;
+      this.store.mind(m.name).unreported_usd += spendUsd;
       this.budget.add(this.now(), spendUsd);
     }
     this.store.save();
@@ -921,9 +933,7 @@ export class Host implements MindEvents {
       st.tasks = [];
       this.store.save();
       this.report(m);
-      m.backlog.push(this.note('crash', 'This session\'s process ended unexpectedly and was resumed. Background tasks that ' +
-        `were running are gone, not finished: ${st.lost.map(t => t.description).join('; ')}. Tell the people they concern ` +
-        'what stopped, and continue only what was asked and not cancelled.', 'restart'));
+      m.backlog.push(this.lostNote(m, 'This session\'s process ended unexpectedly and was resumed.'));
     }
     this.retryLater(m, error);
     this.drain();
@@ -976,7 +986,7 @@ export class Host implements MindEvents {
 
   /** A protocol call that must reach the mod: retried a few times, logged when it never does. */
   private call(what: string, f: () => Promise<unknown>) {
-    void (async () => {
+    const sent = (async () => {
       for (let i = 0; i < 4; i++) {
         try {
           await f();
@@ -990,7 +1000,16 @@ export class Host implements MindEvents {
         }
       }
     })();
+    this.calls.add(sent);
+    void sent.finally(() => this.calls.delete(sent));
   }
+}
+
+/** Waits for `p`, but no longer than `ms`. */
+async function atMost(ms: number, p: Promise<unknown>) {
+  let t: NodeJS.Timeout | undefined;
+  await Promise.race([p, new Promise(r => { t = setTimeout(r, ms); })]);
+  clearTimeout(t);
 }
 
 /**

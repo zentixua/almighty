@@ -24,18 +24,22 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.concurrent.CompletionException;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -223,6 +227,119 @@ final class GuardTest {
         }
     }
 
+    /** A class over raw memory answers questions; what writes, touches memory, calls a way out or gives more than a plain value stays shut. */
+    @Test
+    void aRawClassMayOnlyBeAsked() {
+        ClassNode raw = new ClassNode();
+        raw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "game/Raw", null, "java/lang/Object", null);
+        method(raw, "touches", "()I", Opcodes.INVOKESTATIC, "org/lwjgl/system/MemoryUtil", "memGetInt", "(J)I");
+        method(raw, "width", "()I", 0, null, null, null);
+        method(raw, "twice", "()I", Opcodes.INVOKEVIRTUAL, "game/Raw", "width", "()I");
+        method(raw, "through", "()I", Opcodes.INVOKEVIRTUAL, "game/Raw", "touches", "()I");
+        method(raw, "most", "()I", Opcodes.INVOKESTATIC, "java/lang/Math", "max", "(II)I");
+        method(raw, "handle", "()I", Opcodes.INVOKEVIRTUAL, "java/lang/invoke/MethodHandle", "invokeExact", "()I");
+        method(raw, "map", "()I", Opcodes.INVOKEINTERFACE, "java/util/Map", "size", "()I");
+        method(raw, "address", "()J", 0, null, null, null);
+        method(raw, "places", "()[I", 0, null, null, null);
+        method(raw, "at", "(J)I", 0, null, null, null);
+        Addresses.note(raw);
+        assertTrue(Addresses.raw("game/Raw"));
+        for (String open : List.of("width", "twice", "most")) assertTrue(Addresses.asks("game/Raw", open, "()I"), open);
+        for (String shut : List.of("touches", "through", "handle", "map")) assertFalse(Addresses.asks("game/Raw", shut, "()I"), shut);
+        assertFalse(Addresses.asks("game/Raw", "address", "()J"));
+        assertFalse(Addresses.asks("game/Raw", "places", "()[I"));
+        assertFalse(Addresses.asks("game/Raw", "at", "(J)I"));
+        // What a class below puts in the place of a question may do more, and the inherited one leads to it.
+        ClassNode between = new ClassNode(), below = new ClassNode();
+        between.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "game/Between", null, "game/Raw", null);
+        below.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "game/Below", null, "game/Between", null);
+        method(below, "width", "()I", Opcodes.INVOKESTATIC, "org/lwjgl/system/MemoryUtil", "memGetInt", "(J)I");
+        method(below, "most", "()I", 0, null, null, null);
+        Addresses.note(between);
+        Addresses.note(below);
+        for (String shut : List.of("width", "twice")) assertFalse(Addresses.asks("game/Raw", shut, "()I"), shut);
+        assertTrue(Addresses.asks("game/Raw", "most", "()I"));
+    }
+
+    /** Another thread may give an image back while a program reads it: both under one lock. */
+    @Test
+    void anImageIsNotGivenBackWhileItIsRead() {
+        ClassNode image = new ClassNode();
+        image.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "com/mojang/blaze3d/platform/NativeImage", null, "java/lang/Object", null);
+        method(image, "close", "()V", 0, null, null, null);
+        assertTrue(Rewriter.rewrite(image));
+        assertTrue((image.methods.getFirst().access & Opcodes.ACC_SYNCHRONIZED) != 0);
+    }
+
+    /** A sign-in token never leaves; what only begins like one does, and a long run of such beginnings takes no longer than its letters. */
+    @Test
+    void aTokenIsHiddenInOneWalk() {
+        Values values = new Values(() -> true, Set.of());
+        String token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl";
+        assertEquals("a (hidden) b", values.hide("a " + token + " b"));
+        assertEquals("(hidden)", values.hide("eyJeyJeyJ" + token));
+        for (String plain : List.of("eyJhbGciOiJIUzI1NiJ9 alone", "eyJhbGciOiJIUzI1NiJ9.abc", "eyJshort.abcdef", "$1 eyJhbGciOiJIUzI1NiJ9")) assertEquals(plain, values.hide(plain));
+        String run = "eyJ".repeat((1 << 20) / 3);
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> assertEquals(run, values.hide(run)));
+    }
+
+    /** Letters that come in an array are a program's words as well. */
+    @Test
+    void lettersInAnArrayAreWords() {
+        assertEquals("evil", new String((char[]) Bytes.as("e\0v\0i\0l\0".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1), char[].class)));
+        assertTrue(Words.brought("evil"));
+    }
+
+    /** Nothing large stays in Java's memory once it is read, and what a program leaves half read is bounded. */
+    @Test
+    void whatIsReadInPiecesIsLetGo() {
+        Bytes.Waiting waiting = new Bytes.Waiting();
+        byte[] all = new byte[(5 << 20) / 2];
+        for (int i = 0; i < all.length; i++) all[i] = (byte) (i * 31 >> 3);
+        List<?> r = (List<?>) waiting.whole(all);
+        byte[] back = new byte[(Integer) r.get(1)];
+        for (int at = 0; at < back.length; ) {
+            byte[] p = waiting.piece((Integer) r.get(0), at);
+            System.arraycopy(p, 0, back, at, p.length);
+            at += p.length;
+        }
+        assertArrayEquals(all, back);
+        assertEquals(0, waiting.size());
+        for (int i = 0; i < 20; i++) waiting.whole(all);
+        assertEquals(4, waiting.size());
+    }
+
+    /** 26.1 alone has this copy; its caller's own check overflows. */
+    @Test
+    void aPartOnItsWayToTheCardIsAskedAbout() {
+        ClassNode node = new ClassNode();
+        node.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "com/mojang/blaze3d/opengl/GlCommandEncoder", null, "java/lang/Object", null);
+        method(node, "writeToTexture", "(Lcom/mojang/blaze3d/textures/GpuTexture;Lcom/mojang/blaze3d/platform/NativeImage;IIIIIIII)V", 0, null, null, null);
+        assertTrue(Rewriter.rewrite(node));
+        List<Integer> shown = new ArrayList<>();
+        for (var i : node.methods.getFirst().instructions) {
+            if (i instanceof org.objectweb.asm.tree.VarInsnNode v) shown.add(v.var);
+            if (i instanceof org.objectweb.asm.tree.MethodInsnNode c && c.name.equals("part")) break;
+        }
+        assertEquals(List.of(2, 2, 9, 10, 7, 8), shown, "the image twice, where its part begins, how large it is");
+    }
+
+    @Test
+    void aPartLiesInItsImage() {
+        Guard.part(16, 16, 0, 0, 16, 16);
+        for (int[] at : new int[][]{{-1, 0, 1, 1}, {0, -1, 1, 1}, {1, 0, 16, 1}, {Integer.MAX_VALUE, 0, 1, 1}, {0, Integer.MAX_VALUE, 1, 2}, {0, 0, -1, 1}}) {
+            assertThrows(IllegalArgumentException.class, () -> Guard.part(16, 16, at[0], at[1], at[2], at[3]));
+        }
+    }
+
+    private static void method(ClassNode in, String name, String desc, int op, String owner, String called, String as) {
+        var m = in.visitMethod(Opcodes.ACC_PUBLIC, name, desc, null, null);
+        m.visitCode();
+        if (owner != null) m.visitMethodInsn(op, owner, called, as, op == Opcodes.INVOKEINTERFACE);
+        m.visitInsn(Opcodes.RETURN);
+        m.visitEnd();
+    }
+
     /** The game as shipped, unlike a development run's: {@code this} is in no late frame, and its place is used again. */
     @Test
     void aConstructorWhoseLastFrameHasNoThisStillLoads() throws Exception {
@@ -390,6 +507,75 @@ final class GuardTest {
         }
     }
 
+    /** A program sets the scale of the interface: the display is laid out anew, and a mod answers with a library nobody has rewritten. */
+    @Test
+    void layingTheDisplayOutIsTheGamesOwn() throws Exception {
+        ClassWriter game = new ClassWriter(0);
+        game.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "net/minecraft/client/Minecraft", null, "java/lang/Object", null);
+        for (String name : new String[]{"<init>", "resizeDisplay", "resizeGui", "other"}) {
+            MethodVisitor m = game.visitMethod(Opcodes.ACC_PUBLIC, name, "()V", null, null);
+            if (name.equals("<init>")) {
+                m.visitVarInsn(Opcodes.ALOAD, 0);
+                m.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+            } else {
+                m.visitMethodInsn(Opcodes.INVOKESTATIC, "java/util/logging/LogManager", "getLogManager", "()Ljava/util/logging/LogManager;", false);
+                m.visitInsn(Opcodes.POP);
+            }
+            m.visitInsn(Opcodes.RETURN);
+            m.visitMaxs(1, 1);
+        }
+        try {
+            ClassNode node = new ClassNode();
+            new ClassReader(game.toByteArray()).accept(node, 0);
+            assertTrue(Rewriter.rewrite(node));
+            // Under another name from here on: NeoForge's loader answers this one with the game's own class.
+            ClassWriter w = new ClassWriter(0);
+            node.accept(new ClassRemapper(w, new Remapper(Opcodes.ASM9) {
+                @Override
+                public String map(String type) {
+                    return type.equals(node.name) ? "some/mod/Display" : type;
+                }
+            }));
+            Class<?> made = new ClassLoader(GuardTest.class.getClassLoader()) {
+                Class<?> define(byte[] b) {
+                    return defineClass("some.mod.Display", b, 0, b.length);
+                }
+            }.define(w.toByteArray());
+            Object mc = made.getConstructor().newInstance();
+            Guard.hold();
+            try {
+                made.getMethod("resizeDisplay").invoke(mc);
+                made.getMethod("resizeGui").invoke(mc);
+                assertTrue(Guard.held(), "the program is held again");
+                assertThrows(InvocationTargetException.class, () -> made.getMethod("other").invoke(mc));
+            } finally {
+                Guard.release();
+            }
+        } finally {
+            Rewriter.forget();
+        }
+    }
+
+    /** Within it, a program's own window is laid out held, and what is refused there ends there. */
+    @Test
+    void aProgramsWindowIsLaidOutHeld() {
+        Object window = new Object();
+        Guard.hold();
+        Guard.mark(window);
+        int own = Guard.own(null);
+        assertFalse(Guard.held());
+        int entered = Guard.rebuild(window);
+        assertTrue(Guard.held());
+        Throwable refusal = assertThrows(Throwable.class, () -> Guard.out("closed", "a library"));
+        Guard.unlaid(refusal, entered);
+        assertFalse(Guard.held());
+        assertEquals(0, Guard.rebuild(new Object()), "the player's window is not");
+        Guard.sent(own);
+        assertTrue(Guard.held());
+        Guard.release();
+        assertFalse(Guard.held());
+    }
+
     /** A key in a program's window: a refusal ends there, since the game above would end with it; a fault of the game goes on. */
     @Test
     void aRefusedKeyDoesNotEndTheGame() {
@@ -468,6 +654,20 @@ final class GuardTest {
         for (String inert : new String[]{"java/util/ArrayList", "java/lang/Math", "java/lang/String", "com/google/gson/JsonObject", "org/joml/Matrix4f", "it/unimi/dsi/fastutil/ints/IntList"}) {
             assertNull(Exits.kind(inert, "size", "()I"), inert);
         }
+    }
+
+    /** NeoForge's packs from 26.1 on: what a mod's jar holds is read, and no jar is made of a file or a folder of the player's. */
+    @Test
+    void aPackReadsWhatIsInAModsJar() {
+        String jar = "net/neoforged/fml/jarcontents/JarContents", file = "net/neoforged/fml/jarcontents/JarResource";
+        assertNull(Exits.kind(jar, "get", "(Ljava/lang/String;)L" + file + ";"));
+        assertNull(Exits.kind(jar, "visitContent", "(Ljava/lang/String;Lnet/neoforged/fml/jarcontents/JarResourceVisitor;)V"));
+        assertNull(Exits.kind(file, "open", "()Ljava/io/InputStream;"));
+        assertNull(Exits.kind(file, "retain", "()L" + file + ";"));
+        assertEquals("file", Exits.kind(jar, "ofPath", "(Ljava/nio/file/Path;)L" + jar + ";"));
+        assertEquals("file", Exits.kind(jar, "getPrimaryPath", "()Ljava/nio/file/Path;"));
+        assertEquals("file", Exits.kind(jar, "getContentRoots", "()Ljava/util/Collection;"));
+        assertEquals("closed", Exits.kind("net/neoforged/fml/jarcontents/FolderJarContents", "<init>", "(Ljava/nio/file/Path;)V"));
     }
 
     /** No loader has put the guard in here: the door is shut, and says so. */

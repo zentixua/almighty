@@ -1,8 +1,6 @@
 package ua.zentix.almighty.policy;
 
-import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
-import com.mojang.brigadier.context.StringRange;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.MessageArgument;
 import ua.zentix.almighty.GmConfig;
@@ -58,22 +56,17 @@ public final class Forgery {
      * ({@code function almighty_test:god} names no one), and no {@code say}/{@code me} under a name that prints as the
      * marker. A text vanilla does not parse as a whole command never runs, so it is not refused here.
      */
-    public static String refusal(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
+    public static String refusal(ParseResults<CommandSourceStack> parsed) {
         if (!CommandWalk.complete(parsed)) return null;
-        String input = parsed.getReader().getString();
-        String[] why = {null};
-        CommandWalk.read(dispatcher, parsed, new CommandWalk.Reader() {
-            @Override
-            public void argument(String name, Object value, StringRange range, boolean inExecute) {
-                String written = range.get(input);
-                if (why[0] == null && !(ID.matcher(written).matches() && !(value instanceof MessageArgument.Message))) why[0] = text(written, true);
-            }
-        });
-        if (why[0] != null) return why[0];
+        for (CommandWalk.Part p : CommandWalk.parts(parsed)) {
+            if (p.literal() || ID.matcher(p.text()).matches() && !(p.value() instanceof MessageArgument.Message)) continue;
+            String why = text(p.text(), true);
+            if (why != null) return why;
+        }
         // The game master's own command source carries its display name: with the default "Almighty", vanilla say
         // prints "[Almighty] …", the server's own marker (review of the UI pass); me prints "* Almighty …". Named here,
         // not in data: how these two vanilla commands print their source's name is the game's code, not a classification.
-        List<String> path = CommandWalk.path(dispatcher, parsed);
+        List<String> path = CommandWalk.path(parsed);
         if (!path.isEmpty() && (path.get(0).equals("say") || path.get(0).equals("me")) && spellsMarker(fold(GmConfig.name()))) {
             return "Below owner, say and me print the game master's name in brackets, as the server's own [Almighty] lines read:"
                     + " use the say method instead";
@@ -90,6 +83,11 @@ public final class Forgery {
      */
     static boolean spellsMarker(String folded) {
         return loose(lettersOf(folded)).contains(LOOSE);
+    }
+
+    /** The same of text as the client draws it, a {@code §} and the character after it hidden: "Al§emighty" shows the word whole. */
+    static boolean drawsMarker(String raw) {
+        return raw.indexOf('§') >= 0 && spellsMarker(fold(PlainText.noFormatting(raw)));
     }
 
     /**
@@ -193,7 +191,8 @@ public final class Forgery {
         String decoded = decode(shown);
         String text = fold(decoded);
         String flat = text.replace("\\", "");
-        if (strict || decoded.indexOf('§') >= 0 ? spellsMarker(flat) : marker(decoded.replace("\\", ""), flat)) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
+        boolean marked = strict || decoded.indexOf('§') >= 0 ? spellsMarker(flat) || drawsMarker(decoded.replace("\\", "")) : marker(decoded.replace("\\", ""), flat);
+        if (marked) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
         if (speakerAny(flat)) {
             return "Below owner, text may not write the game master's name as a speaker (" + GmConfig.name()
                     + ": or " + GmConfig.name() + " →): that is the shape of its own lines";

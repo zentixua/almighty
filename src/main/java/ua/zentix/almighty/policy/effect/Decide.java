@@ -1,7 +1,5 @@
 package ua.zentix.almighty.policy.effect;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
 import ua.zentix.almighty.policy.ContentLimits;
 
 import java.util.ArrayList;
@@ -60,24 +58,7 @@ public final class Decide {
     }
 
     /** The decision and how it was reached: one line per layer, the deciding one named. */
-    public record Decision(Outcome outcome, String layer, String reason, Set<String> missing, int level, List<String> trace) {
-        public JsonObject json() {
-            JsonObject o = new JsonObject();
-            o.addProperty("outcome", outcome.id());
-            o.addProperty("layer", layer);
-            if (reason != null) o.addProperty("reason", reason);
-            if (!missing.isEmpty()) {
-                JsonArray m = new JsonArray();
-                missing.forEach(m::add);
-                o.add("missing", m);
-            }
-            o.addProperty("level", level);
-            JsonArray t = new JsonArray();
-            trace.forEach(t::add);
-            o.add("trace", t);
-            return o;
-        }
-    }
+    public record Decision(Outcome outcome, String layer, String reason, Set<String> missing, int level, List<String> trace) {}
 
     /** A command as written in a refusal: one slash, at most 80 characters. */
     static String slash(String command) {

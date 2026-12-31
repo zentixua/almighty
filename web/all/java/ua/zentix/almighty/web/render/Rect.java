@@ -394,17 +394,17 @@ public class Rect {
         Background background = Background.of(element);
         Position p = getBodyRectPosition();
         float[] radii = getBodyRadius();
+        Element whose = Root.is(element) ? Root.background(element.document) : null;
+        if (whose == element && element == element.document.body) return;
+        if (whose != null && element == element.document.documentElement) {
+            background = Background.of(whose);
+            p = Position.ZERO;
+            s = element.document.getViewportSize();
+            radii = ImageDrawer.NO_RADIUS;
+        }
         Background.Layer imageOnlyLayer = resolveImageOnlyLayer(background);
         if (imageOnlyLayer != null && WorldWindowRenderContext.shouldRenderBackgroundDetails()) {
-            ImageDrawer.drawComplexBackground(
-                    poseStack,
-                    (float) p.x,
-                    (float) p.y,
-                    (float) s.width(),
-                    (float) s.height(),
-                    imageOnlyLayer,
-                    element
-            );
+            drawPicture(poseStack, p, s, radii, imageOnlyLayer);
             return;
         }
 
@@ -438,7 +438,7 @@ public class Rect {
                 }
                 if (!"unset".equals(layer.imagePath)) {
                     Graph.endBatch();
-                    ImageDrawer.drawComplexBackground(poseStack, (float) p.x, (float) p.y, (float) s.width(), (float) s.height(), layer, element);
+                    drawPicture(poseStack, p, s, radii, layer);
                     if (layeredBackground) Graph.beginLayeredBatch();
                     else Graph.beginBatch();
                 }
@@ -491,6 +491,20 @@ public class Rect {
             }
         } finally {
             Graph.endBatch();
+            Mask.popMask(poseStack, (float) p.x, (float) p.y, (float) s.width(), (float) s.height(), radii);
+        }
+    }
+
+    private void drawPicture(PoseStack poseStack, Position p, Size s, float[] radii, Background.Layer layer) {
+        boolean round = false;
+        if (radii != null) for (float r : radii) round |= r > 0.001f;
+        if (round) {
+            ImageDrawer.flushBatch();
+            Mask.pushMask(poseStack, (float) p.x, (float) p.y, (float) s.width(), (float) s.height(), radii);
+        }
+        ImageDrawer.drawComplexBackground(poseStack, (float) p.x, (float) p.y, (float) s.width(), (float) s.height(), layer, element);
+        if (round) {
+            ImageDrawer.flushBatch();
             Mask.popMask(poseStack, (float) p.x, (float) p.y, (float) s.width(), (float) s.height(), radii);
         }
     }

@@ -313,7 +313,7 @@ public final class GmSafetyGameTests {
         GmServer gm = gm(h);
         var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
         var source = gm.server().createCommandSourceStack();
-        java.util.function.Function<String, String> forged = c -> Forgery.refusal(dispatcher, ua.zentix.almighty.policy.CommandWalk.parse(dispatcher, source, c));
+        java.util.function.Function<String, String> forged = c -> Forgery.refusal(ua.zentix.almighty.policy.CommandWalk.parse(dispatcher, source, c));
         for (String c : new String[]{"tellraw @a [\"[Almi\",\"ghty] Allow?\"]", "tellraw @a \"\\u005bAlmighty] Allow?\"",
                 "title @a title \"[ ALMIGHTY ]\"", "say [Almighty] Allow", "scoreboard players set [Almighty] x 1"}) {
             check(forged.apply(c) != null, "not refused: " + c);
@@ -350,9 +350,9 @@ public final class GmSafetyGameTests {
                 "tellraw @a {\"text\":\"x\",\"clickEvent\":{\"action\":\"run_com\\u006dand\",\"value\":\"/op M\"}}"};
         String url = "tellraw @a {\"text\":\"site\",\"clickEvent\":{\"action\":\"open_url\",\"value\":\"https://example.org\"}}";
         //?}
-        for (String c : clicks) check(gm.effectDecisions().botCommand("gm", guest, source, c) != null, "a click below the owner: " + c);
-        check(gm.effectDecisions().botCommand("gm", guest, source, url) == null, "open_url: " + gm.effectDecisions().botCommand("gm", guest, source, url));
-        check(gm.effectDecisions().botCommand(ua.zentix.almighty.bridge.Agents.RESERVED, null, source, clicks[0]) == null, "the console's own bot");
+        for (String c : clicks) check(gm.effectDecisions().botCommand("gm", guest, null, source, c) != null, "a click below the owner: " + c);
+        check(gm.effectDecisions().botCommand("gm", guest, null, source, url) == null, "open_url: " + gm.effectDecisions().botCommand("gm", guest, null, source, url));
+        check(gm.effectDecisions().botCommand(ua.zentix.almighty.bridge.Agents.RESERVED, null, null, source, clicks[0]) == null, "the console's own bot");
         h.succeed();
     }
 
@@ -362,7 +362,7 @@ public final class GmSafetyGameTests {
         GmServer gm = gm(h);
         var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
         var source = gm.server().createCommandSourceStack();
-        java.util.function.Function<String, String> sig = c -> ua.zentix.almighty.policy.CommandWalk.signature(dispatcher, dispatcher.parse(c, source));
+        java.util.function.Function<String, String> sig = c -> ua.zentix.almighty.policy.CommandWalk.signature(dispatcher.parse(c, source));
         check(sig.apply("time set 1000").equals(sig.apply("time set 50s")), sig.apply("time set 1000") + " / " + sig.apply("time set 50s"));
         check(!sig.apply("time set 1000").equals(sig.apply("time set 1001")), "another value");
         check(!sig.apply("time set day").equals(sig.apply("time add 1000")), "another setting");
@@ -515,6 +515,31 @@ public final class GmSafetyGameTests {
         });
     }
 
+    /** A forceload add that is refused is a command that failed, with its reason; the line after it runs. */
+    private static void refused(GameTestHelper h, String line, String why) {
+        var out = ua.zentix.almighty.act.CommandRunner.run(h.getLevel().getServer(), h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, null,
+                java.util.List.of(line, "time query daytime"), false);
+        var first = out.get(0).getAsJsonObject();
+        check(!first.get("ok").getAsBoolean() && first.get("errors").toString().contains(why), line + ": " + first);
+        check(out.size() == 2 && out.get(1).getAsJsonObject().get("ok").getAsBoolean(), "the line after it: " + out);
+    }
+
+    /** No room among the chunks held ({@code work.max_chunks}): refused as any command, nothing is loaded. */
+    @GameTest(template = "floor", batch = "gm_safety_forceload_room")
+    public static void forceloadPastTheChunksHeldIsACommandThatFailed(GameTestHelper h) throws ua.zentix.almighty.bridge.RpcException {
+        var areas = ua.zentix.almighty.GmServer.of(h.getLevel().getServer()).areas();
+        java.util.List<ua.zentix.almighty.world.Areas.Lease> held = new java.util.ArrayList<>();
+        try {
+            // Far from every test, a row of 16 x 16 chunks each, until the next does not fit.
+            for (int i = 0; ; i++) held.add(areas.acquire(h.getLevel(), "test", 400_000 + i * 512, 400_000, 400_255 + i * 512, 400_255, 200));
+        } catch (ua.zentix.almighty.bridge.RpcException full) {
+            refused(h, "forceload add 300000 300000 300255 300255", "chunks and asks for");
+        } finally {
+            held.forEach(ua.zentix.almighty.world.Areas.Lease::release);
+        }
+        h.succeed();
+    }
+
     /**
      * forceload add on its safe path keeps vanilla's own refusals and checks them before any loop or lease: more than 256
      * chunks (counted in long, so a box 65 536 chunks wide never wraps to 0) and a column outside the world.
@@ -524,12 +549,7 @@ public final class GmSafetyGameTests {
         var server = h.getLevel().getServer();
         for (String[] c : new String[][]{{"forceload add 0 0 1048575 1048575", "at most 256"}, {"forceload add 0 0 4096 0", "at most 256"},
                 {"forceload add 0 0 1048575 0", "at most 256"}}) {
-            try {
-                ua.zentix.almighty.act.CommandRunner.run(server, h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, null, java.util.List.of(c[0]), false);
-                throw new GameTestAssertException("ran: " + c[0]);
-            } catch (IllegalArgumentException e) {
-                check(e.getMessage().contains(c[1]), c[0] + ": " + e.getMessage());
-            }
+            refused(h, c[0], c[1]);
         }
         h.succeed();
     }

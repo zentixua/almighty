@@ -16,7 +16,8 @@ without an answer.
   its `[agents.<name>]` table in `policy.toml`. Stretched letters still count ("almiiighty"), and a name in
   `typo_names` ("almighty" by default) is heard with one typo.
 - **A conversation** stays open for 3 minutes after the player addressed the game master or got an answer: their
-  chat lines reach it without the name.
+  chat lines reach it without the name. With such a line it sees what others had just said in chat, so when you answer
+  another player it can tell and stays silent.
 - **A player alone on the server** reaches it with any chat line.
 
 Server lines follow the player's game language: Russian for a Russian game, English otherwise. A renamed game master
@@ -35,9 +36,16 @@ A longer message is refused whole, never cut: "Not sent: a message is at most 20
 
 ### While it works
 
+You can write while the game master is in the middle of something: your line cuts nothing and is not lost. The game master
+reads it when it has finished its current step, so an answer sometimes waits: for a long reply it is writing, for one
+command to end, or while it sums up a long conversation, which can take about a minute. Work of
+more than one or two quick steps it hands to a helper in the background, and it goes on talking meanwhile.
+Several of its minds and helpers may talk to you; to you they are one game master, and each one working for you can
+look up what the others told you.
+
 The player's action bar shows "Almighty heard you · thinking…" until the first answer, and "Almighty is on it…" once
 work for them starts. When the GM host holds the line back, it says why: "Almighty is busy · you are #2 in line", or
-that it has used its budget, waits for its model provider, waits for the server to catch up, or has no room for another
+that it has used its budget, waits for its model provider, or has no room for another
 conversation. When a hold will be long (the model provider's usage limit, the owner's budget) the player also reads it
 once in chat: about how long, and that their message is kept. Long is more than a minute; a hold with no known end is
 told once it has lasted one. A build or undo made for the player shows them alone a boss bar, "Building · 43%". A
@@ -137,9 +145,10 @@ Every command: [Commands](../reference/commands.md#gm).
 - One `say` call: at most 32 deliveries; a line at most 8 buttons, each label at most 48 characters. A button works
   for 60 minutes by default (from 6 seconds to 7 days).
 - One string in a line (its text, or any string of a JSON component): at most 65,535 bytes of UTF-8, the most the game
-  can send. A longer one is refused to the game master, also in its commands and builds (a title, a sign, an item's name),
-  whoever asked. One that got into the world another way (a script, another mod) shows as an empty text in the game's own
-  lines, titles, signs and names, or not at all, and disconnects nobody. A name (a team, an objective): 32,767 characters.
+  can send. A longer one is refused to the game master, also in its commands and builds (a title, a sign, an item's
+  name), whoever asked. One that got into the world another way (a script, another mod) shows as an empty text in the
+  game's own lines, titles, signs and names, or not at all, and disconnects nobody. A name (a team, an objective):
+  32,767 characters.
 - Markup over 8192 characters, a tag over 512 characters or more than 32 open tags stays plain text.
 - A display name: 2 to 24 letters, digits, spaces, `_`, `'` or `-`.
 

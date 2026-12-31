@@ -9,6 +9,7 @@ import ua.zentix.almighty.policy.Gate.Actor;
 import ua.zentix.almighty.policy.Gate.MindCap;
 import ua.zentix.almighty.policy.Gate.Request;
 import ua.zentix.almighty.policy.Gate.Rights;
+import ua.zentix.almighty.policy.effect.Kinds;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * On whose authority a call runs: whom a ticket, a mind's work or an admin's yes makes it act as, and so its {@link
@@ -243,6 +245,58 @@ final class Authority {
         return rights(agent, ticket(cap.owner(), agent), cap);
     }
 
+    /** The rights of a mind's own turn, whoever's words its work holds; null: no live mind. */
+    Rights own(Caller caller) {
+        MindCap cap = caller.mind() == null ? null : minds.apply(caller.mind());
+        return cap == null ? null : owned(caller.name(), cap);
+    }
+
+    /**
+     * Whether {@code for} names the mind's own person although nothing they asked is in its work, in a call whose request
+     * is not fixed yet: without it the call is the same, bound by the same people.
+     */
+    boolean ownFor(Caller caller, JsonObject params) {
+        String given = given(params);
+        MindCap cap = given == null || caller.mind() == null || caller.acts() != null ? null : minds.apply(caller.mind());
+        if (cap == null || cap.owner().person() == null || !given.equalsIgnoreCase(cap.owner().name())) return false;
+        try {
+            request(caller.mind(), given);
+            return false;
+        } catch (RpcException nothingAsked) {
+            return true;
+        }
+    }
+
+    /**
+     * Why a mind's call lacks a right, in order: whose words it serves, the one that started the work first, whom the mind
+     * works for, and which of them lack it. {@code may}: whether one of them alone holds it.
+     */
+    String because(Caller caller, JsonObject params, Predicate<Rights> may) throws RpcException {
+        MindCap cap = cap(caller.mind());
+        List<Actor> acts = caller.acts() != null ? caller.acts() : request(caller.mind(), given(params));
+        List<String> words = new ArrayList<>(), lack = new ArrayList<>();
+        for (Actor a : acts) {
+            Rights r = rights(caller.name(), a, cap);
+            words.add(who(a) + " (" + r.effective().id() + ")");
+            if (!may.test(r)) lack.add(who(a));
+        }
+        Actor owner = cap.owner();
+        StringBuilder out = new StringBuilder(words.isEmpty() ? "this is the mind's own turn" : "this work serves the words of " + String.join(", then ", words));
+        if (words.isEmpty() || owner.person() != null && !acts.contains(owner)) {
+            Rights r = rights(caller.name(), owner, cap);
+            String name = owner.person() == null ? "the game master itself" : owner.name();
+            out.append(words.isEmpty() ? ", as " : "; the mind works for ").append(name).append(" (").append(r.effective().id()).append(")");
+            if (!may.test(r)) lack.add(name);
+        }
+        if (lack.isEmpty()) return out.toString();
+        return out.append("; ").append(String.join(" and ", lack)).append(lack.size() == 1 ? " lacks it" : " lack it").toString();
+    }
+
+    /** An actor in a sentence: a person, an agent that wrote without a person behind it, or an author the server does not know. */
+    private static String who(Actor a) {
+        return a.person() != null ? a.name() : a.via() != null ? "agent " + a.via() + " on its own" : "somebody unknown";
+    }
+
     /** A live mind's caps, null for none; 403 for a mind that is not live. */
     private MindCap cap(String mind) throws RpcException {
         MindCap cap = mind == null ? null : minds.apply(mind);
@@ -274,12 +328,19 @@ final class Authority {
         }
     }
 
-    /** The table's keys of a mind's drops: each node's key ({@code file:} entries are not the table's). */
+    /** What the opener took from a live mind, as the table's keys; nothing for no mind, or one that is closed (it acts no more). */
+    Set<String> dropped(String mind) {
+        MindCap cap = mind == null ? null : minds.apply(mind);
+        return cap == null ? Set.of() : dropKeys(cap.drop());
+    }
+
+    /** The table's keys of a mind's drops: each node's key and each effect kind ({@code file:} entries are not the table's). */
     static Set<String> dropKeys(Collection<String> drop) {
         Set<String> out = new HashSet<>();
         for (String d : drop) {
             Node n = Node.byId(d);
             if (n != null) out.add(n.kind());
+            else if (Kinds.DROPPABLE.contains(d)) out.add(d);
         }
         return out;
     }

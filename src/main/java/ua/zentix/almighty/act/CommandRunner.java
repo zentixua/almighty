@@ -5,7 +5,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.mojang.brigadier.ParseResults;
-import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.logging.LogUtils;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandResultCallback;
@@ -13,8 +12,6 @@ import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.FunctionInstantiationException;
-import net.minecraft.commands.execution.ExecutionContext;
-import net.minecraft.commands.functions.InstantiatedFunction;
 import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
@@ -70,6 +67,7 @@ public final class CommandRunner {
      * and run after the rule exits. The game master runs its commands immediately in a separate execution.
      */
     private static final ThreadLocal<Object> CURRENT_EXECUTION = currentExecution();
+    private static final ResourceLocation INLINE = ResourceLocation.fromNamespaceAndPath(Almighty.ID, "inline");
     public static final int MAX_COMMANDS = 100;
     public static final int MAX_LINES = 10_000;
     private static final TextColor RED = TextColor.fromLegacyFormat(ChatFormatting.RED);
@@ -80,6 +78,8 @@ public final class CommandRunner {
         final List<String> output = new ArrayList<>();
         final List<String> errors = new ArrayList<>();
         Boolean success;
+        /** Whether any branch of a line that forks succeeded: {@link #success} is its last one's. */
+        boolean any;
         int result;
 
         @Override
@@ -106,6 +106,7 @@ public final class CommandRunner {
         CommandResultCallback callback() {
             return (ok, value) -> {
                 success = ok;
+                any |= ok;
                 result = value;
             };
         }
@@ -156,12 +157,6 @@ public final class CommandRunner {
     private final As who;
     /** Logged at DEBUG instead of INFO: a rule may run a command every tick. */
     private final boolean quiet;
-    /**
-     * Whether the caller records each line's global setting into its change (an agent's {@code command} call, the
-     * journal's own restores). Otherwise (scripts, rules) a global setting a command changes inside a change is not
-     * recorded, so that change's undo is partial (never a receipt claiming a full undo).
-     */
-    private final boolean laneRecords;
     /** Whether the open change records what the lines do ({@code audit/CommandRecord}). */
     private final boolean records;
     /** Takes the searches off the tick for a call that waits for them ({@link Searches}); null: they are refused. */
@@ -169,7 +164,7 @@ public final class CommandRunner {
     /** Why a script may do no more, asked before a line that had to wait ({@link ProfileNames#later}) runs; null: nothing stops it. */
     private final Supplier<String> rests;
 
-    private CommandRunner(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, As who, boolean quiet, boolean laneRecords, boolean records,
+    private CommandRunner(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, As who, boolean quiet, boolean records,
                           Searches.Call searches, Supplier<String> rests) {
         this.gm = GmServer.of(server);
         if (gm == null) throw new IllegalStateException("the game master is not running");
@@ -179,16 +174,20 @@ public final class CommandRunner {
         this.as = as;
         this.who = who;
         this.quiet = quiet;
-        this.laneRecords = laneRecords;
         this.records = records;
         this.searches = searches;
         this.rests = rests;
     }
 
-    /** The lines of an agent's call, {@code dimension} and {@code pos} its source location; the caller records each line's global setting. */
+    /** The lines of an agent's call, {@code dimension} and {@code pos} its source location. */
     public static CommandRunner call(MinecraftServer server, Args args, As who, Searches.Call searches) throws RpcException {
+        return call(server, args, who, searches, false);
+    }
+
+    /** As above; {@code quiet}: the lines of a function already logged as one ({@link #checkFunction}). */
+    public static CommandRunner call(MinecraftServer server, Args args, As who, Searches.Call searches, boolean quiet) throws RpcException {
         ServerLevel level = Dims.level(server, args);
-        return new CommandRunner(server, level, origin(level, args), null, who, false, true, true, searches, null);
+        return new CommandRunner(server, level, origin(level, args), null, who, quiet, true, searches, null);
     }
 
     /** Commands in order as the game master at {@code level} and {@code pos} or, if {@code as} is set, as that entity. */
@@ -198,20 +197,19 @@ public final class CommandRunner {
 
     /** As above for a script ({@link #rests}). */
     public static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet, Supplier<String> rests) {
-        return new CommandRunner(server, level, pos, as, As.GM, quiet, false, true, null, rests).run(commands);
+        return new CommandRunner(server, level, pos, as, As.GM, quiet, true, null, rests).run(commands);
     }
 
     /** Commands as {@code who} at a place (declarative rules: as the rule's creator). */
     public static JsonArray runAs(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands, As who) {
-        return new CommandRunner(server, level, pos, null, who, true, false, true, null, null).run(commands);
+        return new CommandRunner(server, level, pos, null, who, true, true, null, null).run(commands);
     }
 
     /**
-     * The journal's and the lane's own commands as the GM (restores, reads): never marked nor recorded (the undo's
-     * own record of a setting is the lane's).
+     * The journal's and the lane's own commands as the GM (restores, reads): never marked nor recorded.
      */
     public static JsonArray runInternal(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands) {
-        return new CommandRunner(server, level, pos, null, As.GM, true, true, false, null, null).run(commands);
+        return new CommandRunner(server, level, pos, null, As.GM, true, false, null, null).run(commands);
     }
 
     private JsonArray run(List<String> commands) {
@@ -222,7 +220,7 @@ public final class CommandRunner {
 
     /** An {@code execute} whose last command is not {@code function}/{@code return}: no result back means no branch ran. */
     public static boolean mayRunNothing(MinecraftServer server, ParseResults<CommandSourceStack> parsed) {
-        List<String> roots = CommandWalk.roots(CommandTree.of(server), parsed);
+        List<String> roots = CommandWalk.roots(parsed);
         if (roots.isEmpty() || !roots.get(0).equals("execute")) return false;
         String last = roots.get(roots.size() - 1);
         return !last.equals("function") && !last.equals("return");
@@ -239,6 +237,11 @@ public final class CommandRunner {
 
     /** One command line (with or without {@code /}) and its result. {@link IllegalArgumentException}: it is refused, as the deny list says. */
     public JsonObject run(String command) {
+        return run(command, null);
+    }
+
+    /** As above for a line of a function: {@code returned} hears what its {@code return} said, once it was reached. */
+    public JsonObject run(String command, CommandResultCallback returned) {
         if (DenyList.plainStop(command)) return stop();
         String text = CommandWalk.unslash(command);
         Capture capture = new Capture();
@@ -254,7 +257,7 @@ public final class CommandRunner {
         ForcedChunks.Box box = ForcedChunks.asked(parsed);
         if (box != null) return gm.forced().add(gm, box, command);
         // Scripts and rules reach here without the bridge's per-call check: the deny list holds for every GM command.
-        Searches.Line search = searches != null && Searches.asked(CommandTree.of(server), parsed) ? new Searches.Line(command, capture) : null;
+        Searches.Line search = searches != null && Searches.asked(parsed) ? new Searches.Line(command, capture) : null;
         String denied = search != null ? null : DenyList.command(CommandTree.of(server), command, parsed);
         if (denied != null) {
             LOG.warn("GM: refused /{}: {}", text, denied);
@@ -276,7 +279,7 @@ public final class CommandRunner {
         Set<String> names = ProfileNames.unknown(server, parsed);
         if (!names.isEmpty()) {
             LOG.info("GM: /{} (looking up {} first)", text, names);
-            var then = new CommandRunner(server, level, pos, as, who, quiet, false, records, null, rests);
+            var then = new CommandRunner(server, level, pos, as, who, quiet, records, null, rests);
             return ProfileNames.later(gm, command, names, rests, () -> then.run(command));
         }
         LOG.atLevel(quiet ? Level.DEBUG : Level.INFO).log("GM: /{}", text);
@@ -284,14 +287,19 @@ public final class CommandRunner {
         CommandSourceStack from = source;
         JsonObject result;
         try {
-            outsideCurrentExecution(() -> CommandTree.run(server, from, parsed, text, search == null ? null : search::instead));
+            if (returned != null && CommandWalk.roots(parsed).contains("return")) {
+                // One whose command answered nothing (no branch of it ran) returns a failure.
+                if (returns(from, parsed, text)) returned.onResult(Boolean.TRUE.equals(capture.success), capture.result);
+            } else {
+                outsideCurrentExecution(() -> CommandTree.run(server, from, parsed, text, search == null ? null : search::instead));
+            }
         } finally {
             result = capture.describe("command", command, capture.success == null && capture.errors.isEmpty() && mayRunNothing(server, parsed));
-            if (recording != null) recording.after(ran(result), capture.success != null);
+            if (!ran(result) && capture.any) result.addProperty("partly", true);
+            if (recording != null) recording.after(ran(result) || capture.any, capture.success != null);
         }
         if (search != null && search.reached()) return searches.add(search);
         if (!ran(result)) hint(result, source, text);
-        else if (!laneRecords && change != null && gm.globalChanges().unrecordedGlobal(parsed)) change.unrecorded();
         return result;
     }
 
@@ -352,33 +360,39 @@ public final class CommandRunner {
     }
 
     /**
-     * {@code lines}: function lines; {@code args}: an object (numbers without a fractional part are integers)
-     * or an SNBT string for {@code $(...)} macros.
+     * What a function is checked for as a whole before its first line runs, as vanilla does when it loads one: every line parses
+     * and passes the deny list. {@code lines}: function lines; {@code args}: an object of values for
+     * {@code $(...)} macros (numbers without a fractional part are integers).
      */
-    public static JsonElement function(MinecraftServer server, Args args, As who) throws RpcException {
+    public static void checkFunction(MinecraftServer server, Args args, As who) throws RpcException {
         List<String> lines = args.strings("lines");
         if (lines.size() > MAX_LINES) throw RpcException.badRequest("lines: at most " + MAX_LINES + " lines");
         CompoundTag macro = args.has("args") ? macroArgs(args.raw().get("args")) : null;
-        ServerLevel level = Dims.level(server, args);
-        Vec3 pos = origin(level, args);
-        Capture capture = new Capture();
-        CommandSourceStack source = source(server, level, pos, capture, who);
-        // Vanilla runs the whole function: the deny list reads each line first (continued lines joined, macros filled),
-        // whoever calls (the bridge's check before anyone is asked may have timed out).
+        CommandSourceStack source = sourceFor(server, args, who);
         DenyList.commands(CommandTree.of(server), source, "function", args.raw());
-        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(Almighty.ID, "inline");
-        InstantiatedFunction<CommandSourceStack> instance;
         try {
-            instance = CommandTree.function(server, source, id, lines, macro);
+            CommandTree.function(server, source, INLINE, lines, macro);
         } catch (IllegalArgumentException e) {
             throw RpcException.badRequest("Function failed to parse: " + e.getMessage());
         } catch (FunctionInstantiationException e) {
             throw RpcException.badRequest("Macro substitution failed: " + e.messageComponent().getString());
         }
         LOG.info("GM: function of {} lines", lines.size());
-        outsideCurrentExecution(() -> Commands.executeCommandInContext(source,
-                context -> ExecutionContext.queueInitialFunctionCall(context, instance, source, capture.callback())));
-        return capture.describe("function", lines.size() + " lines");
+    }
+
+    /** Whether the line's {@code return} was reached. What a mod's command throws is this line's failure, as vanilla has it. */
+    private boolean returns(CommandSourceStack from, ParseResults<CommandSourceStack> parsed, String text) {
+        boolean[] out = {false};
+        outsideCurrentExecution(() -> {
+            try {
+                out[0] = CommandTree.returns(server, from, parsed, text);
+            } catch (RuntimeException e) {
+                LOG.warn("GM: /{} threw an exception", text, e);
+                from.sendFailure(Component.translatable("command.failed"));
+                out[0] = true;   // it ends a function there
+            }
+        });
+        return out[0];
     }
 
     private static void outsideCurrentExecution(Runnable run) {
@@ -436,15 +450,26 @@ public final class CommandRunner {
     }
 
     static CompoundTag macroArgs(JsonElement json) throws RpcException {
-        if (json.isJsonPrimitive() && json.getAsJsonPrimitive().isString()) {
-            try {
-                return Mc.parseCompound(json.getAsString());
-            } catch (CommandSyntaxException e) {
-                throw RpcException.badRequest("args: " + e.getMessage());
-            }
-        }
-        if (!json.isJsonObject()) throw RpcException.badRequest("args: expected an object or an SNBT string");
+        if (!json.isJsonObject()) throw RpcException.badRequest("args: an object of macro values");
         return (CompoundTag) tag(json);
+    }
+
+    /** A macro argument's text in a line, as {@code MacroFunction} writes it: 5.0 is 5, true is 1, no exponents. */
+    public static String macroValue(JsonElement json) {
+        if (json instanceof JsonPrimitive p) {
+            if (p.isBoolean()) return p.getAsBoolean() ? "1" : "0";
+            if (p.isString()) return p.getAsString();
+            double d = p.getAsDouble();
+            if (d == Math.rint(d) && Math.abs(d) < 1e15) return String.valueOf((long) d);
+            var format = new java.text.DecimalFormat("#", java.text.DecimalFormatSymbols.getInstance(java.util.Locale.US));
+            format.setMaximumFractionDigits(15);
+            return format.format(d);
+        }
+        try {
+            return tag(json).toString();
+        } catch (RpcException e) {
+            return json.toString();   // no value vanilla takes: the call is refused for it
+        }
     }
 
     /** JSON to NBT for macros: integers remain integers ({@code 5}, rather than {@code 5.0} in substitutions). */

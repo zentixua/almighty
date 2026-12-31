@@ -4,6 +4,7 @@
 // process tree in one process group, so ending the mind ends everything in its box (U3: killing the runner alone
 // leaves bubblewrap's tree running).
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -12,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import {
-  buildSpec, CLOSED_ROOT, closedCanary, hostTmp, mindDirs, programRoots, readOnlyDirs, RUNTIME_SHARED_TMP, socketDir,
+  buildSpec, CLOSED_ROOT, closedCanary, commandsDir, hostTmp, mindDirs, programRoots, quote, readOnlyDirs, RUNTIME_SHARED_TMP, socketDir,
   under, type BoxSpec, type MindDirs, type WebPolicy,
 } from './box-spec.js';
 import type { Config } from './config.js';
@@ -39,7 +40,26 @@ export interface Egress {
 /** Makes a mind's folders (the runtime needs write grants to exist before launch) and returns them. */
 export function prepareDirs(d: MindDirs): MindDirs {
   for (const p of [d.root, d.work, d.home, d.claude, d.tmp]) fs.mkdirSync(p, { recursive: true, mode: 0o700 });
+  installCommands(d.bin);
   return d;
+}
+
+/**
+ * The commands every box has beside the machine's: `gm`, the bridge's tools in a mind's shell (gm.ts). In a folder of the
+ * host's own that boxes read and never write: written into a mind's home, it would go wherever a link the mind made there leads.
+ */
+function installCommands(dir: string) {
+  const put = (name: string, text: string, mode: number) => {
+    const file = path.join(dir, name);
+    try { if (fs.readFileSync(file, 'utf8') === text) return; } catch { /* not there yet */ }
+    // As a whole or not at all: a mind may be running it.
+    const half = `${file}.${randomUUID()}`;
+    fs.writeFileSync(half, text, { mode });
+    fs.renameSync(half, file);
+  };
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  put('gm.mjs', fs.readFileSync(path.join(HERE, 'gm.js'), 'utf8').replace(/^\/\/# sourceMappingURL=.*$/m, ''), 0o600);
+  put('gm', `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(path.join(dir, 'gm.mjs'))} "$@"\n`, 0o700);
 }
 
 /** Claude Code's own variables for models, requests and limits, which an owner sets in the host's environment: a boxed Claude Code
@@ -74,7 +94,7 @@ export function boxEnv(d: MindDirs, relayPort: number, key: string, credential: 
     env[k] = v;
   }
   Object.assign(env, {
-    PATH: boxPath(),
+    PATH: `${d.bin}:${boxPath()}`,
     HOME: d.home,
     TMPDIR: d.tmp,
     CLAUDE_CODE_TMPDIR: d.tmp,
@@ -103,6 +123,7 @@ export function boxPath(home = os.homedir()): string {
  * `[workspace] read_only`. */
 export function boxReadOnly(cfg: Config): string[] {
   return readOnlyDirs([...programRoots(), ...PACKAGES, path.dirname(path.dirname(process.execPath)), cfg.plugin_dir,
+    commandsDir(cfg.state_dir),
     '~/.local/bin', '~/.local/lib', '~/.local/share/uv', ...cfg.workspace.read_only]);
 }
 

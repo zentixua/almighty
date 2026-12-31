@@ -9,6 +9,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
@@ -26,6 +27,9 @@ import net.minecraft.world.level.block.entity.SignBlockEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.client.ClientMc;
+import ua.zentix.almighty.client.page.Pages;
+import ua.zentix.almighty.client.program.MediaFiles;
+import ua.zentix.almighty.client.program.MediaPuts;
 import ua.zentix.almighty.client.program.Programs;
 import ua.zentix.almighty.ui.UiProtocol;
 
@@ -71,10 +75,14 @@ public final class ClientTests {
     private static final AtomicInteger KNOCKS = new AtomicInteger();
     private static Map<String, String> files;
     private static JsonElement remembered;
+    /** What a kept program's last state noted. */
+    private static String note;
     private static String waiting;
     private static long since;
-    private static int passed, skipped;
-    private static boolean started, done;
+    private static int passed, skipped, asks;
+    /** Waits until the client says that it closed a page's window. */
+    private static final String CLOSED = "a window that shows nothing closed";
+    private static boolean started, done, closed;
 
     private ClientTests() {}
 
@@ -118,12 +126,22 @@ public final class ClientTests {
         knocks.setDaemon(true);
         knocks.start();
         Programs.init(ClientTests::heard);
+        MediaFiles.init(ClientTests::serve, mc::isSameThread, () -> mc.execute(Pages::mediaChanged));
         mc.options.save(); // whole once, as the game writes it
         files = files(mc.gameDirectory.toPath());
 
+        // While one is written: ALMIGHTY_CLIENT_TESTS=canvas,media runs these alone.
+        if (System.getenv("ALMIGHTY_CLIENT_TESTS") instanceof String only) {
+            for (String name : only.split(",")) STEPS.add(() -> once(name, ""));
+            return;
+        }
         Path settings = mc.gameDirectory.toPath().resolve("options.txt");
         String own = Files.readString(settings);
-        for (String name : List.of("values", "game", "events", "settings", "screens")) STEPS.add(() -> once(name, ""));
+        for (String name : List.of("values", "game", "events", "settings", "screens", "media", "bytes", "canvas", "canvas_beside", "canvas_parts", "sound", "pages", "habits")) STEPS.add(() -> once(name, ""));
+        STEPS.add(() -> {
+            if (asks == 2) passed++;
+            else fail("media", asks + " questions for two files");
+        });
         // What a program changed is back after it: one looks before, one changes and is stopped, one looks after.
         STEPS.add(() -> once("undo_before", ""));
         STEPS.add(() -> keep("undo", read("undo")));
@@ -137,7 +155,7 @@ public final class ClientTests {
         for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged")) STEPS.add(() -> once(name, ""));
         // The player's own Enter in a window of a program's.
         STEPS.add(() -> spy(mc));
-        for (String way : List.of("shown", "written", "layer", "typed", "resized", "swapped", "sign", "history", "suggested")) {
+        for (String way : List.of("shown", "scaled", "written", "layer", "typed", "resized", "swapped", "sign", "history", "suggested")) {
             switch (way) {
                 case "typed", "resized" -> STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
                 case "sign" -> STEPS.add(() -> ClientMc.setScreen(mc, sign(mc)));
@@ -210,8 +228,70 @@ public final class ClientTests {
             if (SPOKEN.size() == 3) passed++;
             else fail("window", "of the player's own command block, sign and chat line were sent: " + SPOKEN);
         });
+        // A key the player has bound is theirs: the server is told whose it is, and anew after the player binds it elsewhere.
+        KeyMapping mapping = mc.options.keyAdvancements;
+        InputConstants.Key before = mapping.getDefaultKey();
+        STEPS.add(() -> {
+            bind(mapping, InputConstants.getKey("key.keyboard.j"));
+            keep("keys", "on('key:J', () => 0); on('key:F8', () => 0); on('key:F3', () => 0)");
+        });
+        STEPS.add(() -> {
+            if (note != null && note.startsWith("key:J is not heard: ") && note.contains("(" + mapping.getName() + "); free: ") && !note.contains("key:F8") && note.contains("key:F3 is not heard: ")) passed++;
+            else fail("keys", "a key of the player's: " + note);
+            ClientMc.setScreen(mc, chat());
+        });
+        STEPS.add(() -> once("pause", ""));
+        STEPS.add(() -> {
+            bind(mapping, before);
+            waiting = "keys";
+            since = System.currentTimeMillis();
+            ClientMc.setScreen(mc, null);
+        });
+        STEPS.add(() -> {
+            if (note != null && !note.contains("key:J")) passed++;
+            else fail("keys", "a key that is free again: " + note);
+        });
+        STEPS.add(() -> stop("keys"));
+        // A window of blocks that stand by themselves stays; one that shows nothing gives the player the game back without a key.
+        STEPS.add(() -> ClientMc.setScreen(mc, null));
+        STEPS.add(() -> keep("page", "page.style('.a { position: absolute; left: 50%; top: 50%; width: 200px; height: 100px; background: #f00 }'); render(html`<div><div class=\"a\" /></div>`, document.body); page.window();"));
+        for (int i = 0; i < 2; i++) STEPS.add(() -> once("pause", ""));
+        STEPS.add(() -> {
+            if (ClientMc.screen(mc) == null) fail("page", "its window was closed though it shows a block");
+            else passed++;
+        });
+        STEPS.add(() -> stop("page"));
+        // One whose program still computes is not empty, whatever it takes.
+        STEPS.add(() -> keep("page", "page.window(); const busy = (n) => { const to = Date.now() + 1500; while (Date.now() < to); if (n) setTimeout(() => busy(n - 1)); else render(html`<b>done</b>`, document.body); }; busy(2);"));
+        for (int i = 0; i < 4; i++) STEPS.add(() -> once("pause", ""));
+        STEPS.add(() -> {
+            if (ClientMc.screen(mc) == null) fail("page", "its window was closed while its program computed");
+            else passed++;
+        });
+        STEPS.add(() -> stop("page"));
+        STEPS.add(() -> keep("page", "render(html`<div><b></b></div>`, document.body); page.window();"));
+        STEPS.add(() -> {
+            since = System.currentTimeMillis();
+            waiting = closed ? null : CLOSED;
+        });
+        STEPS.add(() -> {
+            if (ClientMc.screen(mc) != null) fail("page", "its window shows nothing and holds the player: " + ClientMc.screen(mc));
+            key(mc, InputConstants.KEY_T);
+        });
+        STEPS.add(() -> once("pause", ""));
+        STEPS.add(() -> {
+            if (ClientMc.screen(mc) instanceof ChatScreen) passed++;
+            else fail("page", "after it the player's key does not open the chat: " + ClientMc.screen(mc));
+            ClientMc.setScreen(mc, null);
+        });
+        STEPS.add(() -> stop("page"));
         // What was left for later has had its time.
         STEPS.add(() -> once("later", ""));
+    }
+
+    private static void bind(KeyMapping mapping, InputConstants.Key key) {
+        mapping.setKey(key);
+        KeyMapping.resetMapping();
     }
 
     /** The player's click on a line of the chat. */
@@ -339,12 +419,68 @@ public final class ClientTests {
             }
             case UiProtocol.PROGRAM_STATE -> {
                 String name = m.get("name").getAsString(), reason = m.has("reason") ? m.get("reason").getAsString() : "";
+                note = m.has("note") ? m.get("note").getAsString() : null;
                 if (!reason.isEmpty() && !reason.equals("stopped")) fail(name, reason);
-                waiting = null;
+                closed |= m.has("page") && m.getAsJsonObject("page").get("state").getAsString().equals("closed");
+                // Word of its page may come long after its start, while another is waited for.
+                if (name.equals(waiting) || closed && CLOSED.equals(waiting)) waiting = null;
             }
             case UiProtocol.PROGRAM_EVENT -> LOG.info("{}: {}", m.get("name").getAsString(), m.get("event"));
             default -> { }
         }
+    }
+
+    /** The server's files under media/, as these tests have them. */
+    private static void serve(String text) {
+        JsonObject o = JsonParser.parseString(text).getAsJsonObject();
+        if (!o.get("type").getAsString().equals(UiProtocol.MEDIA_GET)) {
+            take(o);
+            return;
+        }
+        String path = o.get("path").getAsString();
+        o.remove("type");
+        String file = switch (path) {
+            case "media/dot.png" -> "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+            case "media/t.json" -> "eyJuIjpbMSwyXX0=";
+            default -> null;
+        };
+        if (file == null) o.addProperty("error", "there is none");
+        else {
+            asks++;
+            o.addProperty("sha", path);
+            o.addProperty("size", java.util.Base64.getDecoder().decode(file).length);
+            o.addProperty("data", file);
+        }
+        Minecraft.getInstance().execute(() -> MediaFiles.receive(new UiProtocol.Message(UiProtocol.MEDIA_PART, o)));
+    }
+
+    private static JsonObject offer;
+    private static final java.io.ByteArrayOutputStream TAKEN = new java.io.ByteArrayOutputStream();
+
+    /** What a program puts, taken part by part as the server does; the answer says its sum, for the program to compare. */
+    private static synchronized void take(JsonObject o) {
+        if (o.get("type").getAsString().equals(UiProtocol.MEDIA_PUT)) {
+            offer = o;
+            TAKEN.reset();
+        } else {
+            TAKEN.writeBytes(java.util.Base64.getDecoder().decode(o.get("data").getAsString()));
+        }
+        JsonObject answer = new JsonObject();
+        answer.add("id", offer.get("id"));
+        boolean all = TAKEN.size() == offer.get("size").getAsInt();
+        if (all) {
+            long sum = 0;
+            for (byte b : TAKEN.toByteArray()) sum += b & 255;
+            JsonObject file = new JsonObject();
+            file.add("path", offer.get("path"));
+            file.addProperty("bytes", TAKEN.size());
+            file.addProperty("sum", sum);
+            answer.add("file", file);
+        } else {
+            answer.addProperty("at", TAKEN.size());
+            answer.addProperty("most", UiProtocol.UP_PART);
+        }
+        Minecraft.getInstance().execute(() -> MediaPuts.receive(new UiProtocol.Message(all ? UiProtocol.MEDIA_DONE : UiProtocol.MEDIA_WANT, answer)));
     }
 
     private static void verdict(String name, JsonObject v) {

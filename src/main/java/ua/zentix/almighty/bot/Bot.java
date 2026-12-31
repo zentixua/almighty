@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.Component;
@@ -36,12 +37,15 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.feed.Inbox;
+import ua.zentix.almighty.flow.Flow;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.platform.Platform;
 import ua.zentix.almighty.platform.Reflect;
@@ -80,6 +84,8 @@ public final class Bot {
     private static final Logger LOG = LogUtils.getLogger();
     static final int INBOX = 200;
     static final int SOUNDS = 64;
+    /** Lines of an item's lore in a menu's description. */
+    private static final int MAX_LORE = 12;
     /** The client acknowledges signed chat messages above this count (otherwise the server disconnects at 4096). */
     static final int CHAT_ACK_AFTER = 64;
 
@@ -87,7 +93,7 @@ public final class Bot {
     final String name;
     final UUID uuid;
     final boolean marked;
-    private final Bots bots;
+    final Bots bots;
     private final BotConnection connection = new BotConnection();
     private final EmbeddedChannel channel;
     private final BotSink sink = new BotSink();
@@ -96,6 +102,8 @@ public final class Bot {
     /** A drag begun with the middle button, which in creative puts a full new stack in every slot it adds. */
     boolean cloneDrag;
     boolean autoRespawn;
+    /** Creatures its program looked at in this tick ({@link Eye#nearest}). */
+    int looked;
 
     private final ArrayDeque<Program> programs = new ArrayDeque<>();
     private Program current, last;
@@ -108,6 +116,9 @@ public final class Bot {
     public volatile UUID spawnedFor;
     /** The scope its spawn joined ({@code scope/Scopes}): a stop of it removes the bot. */
     public volatile String scope;
+    /** The scope of the last program that began, once one has (server thread). */
+    private String driver;
+    private boolean driven;
     /** Its program is held by a paused scope: keys released once, steps wait (server thread). */
     private boolean holding;
     /** The agent charged for this bot's online minutes (spawned below owner), or null; server thread. */
@@ -117,7 +128,7 @@ public final class Bot {
     long loginTick;
     private long inboxSeq;
     private final ArrayDeque<Heard> heard = new ArrayDeque<>();
-    private String refusal;
+    private Refusal refusal;
     private int chatAcks, deadTicks;
     /** Its ticks run so far: bots take turns within the tick budget, so this can lag the server's ticks (#654). */
     private long ticks;
@@ -202,7 +213,7 @@ public final class Bot {
             throw RpcException.badRequest("act: steps " + e.getMessage());
         }
         if (!(given instanceof JsonArray array)) throw RpcException.badRequest("act: expected a list of steps");
-        List<Steps.Step> parsed = Steps.parse(array);
+        Flow<Program.Leaf> parsed = Program.parse(array);
         driven();
         return start(parsed, replace).id;
     }
@@ -218,6 +229,11 @@ public final class Bot {
         if (set == null) DRIVEN.remove();
         else DRIVEN.set(set);
         return previous;
+    }
+
+    /** The keys it holds down now, by name. */
+    public Set<String> controls() {
+        return controls.held().stream().map(Controls.Key::id).collect(java.util.stream.Collectors.toSet());
     }
 
     /** The agent whose call gave this bot its last program ({@code internal} for scripts and rules). */
@@ -237,7 +253,7 @@ public final class Bot {
      * Submit a program (parsed steps). Not named {@code act}: Groovy ignores access restrictions and would select
      * this method from a script's {@code act(list, true)}, passing a list of maps instead of steps.
      */
-    Program start(List<Steps.Step> steps, boolean replace) {
+    Program start(Flow<Program.Leaf> steps, boolean replace) {
         Caller caller = Dispatch.current();
         String by = caller.name();
         // Paused (including a rule started inside a paused agent's call): no new program for the bot.
@@ -246,7 +262,7 @@ public final class Bot {
         // Replace takes back only what this same request's player (or the agent unasked) started; another player's program
         // goes on and the new one waits its turn.
         if (replace) cancel(p -> Objects.equals(caller.requester(), p.requester), "replaced by a new program");
-        Program program = new Program(++programIds, steps, caller.requester(), by, bots.scopeHere());
+        Program program = new Program(++programIds, this, steps, caller.requester(), by, bots.scopeHere());
         programs.add(program);
         return program;
     }
@@ -270,7 +286,7 @@ public final class Bot {
 
     private void end(Program program, String why, List<String> ids) {
         ids.add(name + "#" + program.id);
-        program.cancel(this, why);
+        program.cancel(why);
         finished(program);
     }
 
@@ -286,6 +302,20 @@ public final class Bot {
         return p == null ? null : p.requester;
     }
 
+    /**
+     * The mind the bot acts for, or null: what it may not do, its bot may not. Whose program runs (or is next), else ran last,
+     * since a key it left held goes on after it; whose bot this is before any.
+     */
+    String mind() {
+        Program p = current != null ? current : programs.peek();
+        return ua.zentix.almighty.scope.ScopePaths.mind(p != null ? p.scope : driven ? driver : scope);
+    }
+
+    /** Whether its program runs with the owner's rights: the console's and in-process ones do. */
+    boolean ofOwner() {
+        return bots.owner(agent(), requester(), mind());
+    }
+
     /** The agent whose call gave the running (or next) program. */
     String agent() {
         Program p = current != null ? current : programs.peek();
@@ -294,6 +324,29 @@ public final class Bot {
 
     /** Bot tick at server tick end; false means the bot left (kicked, error, shutdown). */
     boolean tick() {
+        long began = System.nanoTime();
+        try {
+            return ticked();
+        } finally {
+            lastTickNanos = System.nanoTime() - began;
+        }
+    }
+
+    private long lastTickNanos;
+
+    /** How long its last tick took (GameTest). */
+    public long lastTickNanos() {
+        return lastTickNanos;
+    }
+
+    private Runnable nextPress;
+
+    /** GameTest: run at the next key pressed again after a pause, as a rule on its click would be. */
+    public void onNextPress(Runnable r) {
+        nextPress = r;
+    }
+
+    private boolean ticked() {
         if (!channel.isOpen()) return false;
         ticks++;
         try {
@@ -376,16 +429,30 @@ public final class Bot {
             if (current == null) {
                 current = programs.poll();
                 if (current == null) return;
+                driver = current.scope;
+                driven = true;
             }
             // Its scope paused (scope pause): the bot stands in place, keys up, until resume; the program waits as it is.
             if (bots.scopePaused(current.scope)) {
-                if (!holding) controls.releaseAll(player());
+                if (!holding) controls.rest(player());
                 holding = true;
                 return;
             }
-            holding = false;
             Program program = current;
-            if (!program.tick(this)) return;
+            if (holding) {
+                // Its keys would do nothing until its level is there.
+                if (loading()) return;
+                holding = false;
+                // A pressed button clicks, and a rule on that may give the bot another program.
+                controls.goOn(player(), () -> {
+                    Runnable r = nextPress;
+                    nextPress = null;
+                    if (r != null) r.run();
+                    return current == program;
+                });
+                if (current != program) continue;
+            }
+            if (!program.tick()) return;
             // A step may trigger a rule that calls act(..., true) on this same bot: the removed program has already ended.
             if (current != program) continue;
             finished(program);
@@ -586,17 +653,20 @@ public final class Bot {
         }
     }
 
-    /** Why the last act was refused, and forget it: read right after the click that asked ({@link Walk}). */
-    String takeRefusal() {
-        String why = refusal;
+    /** The last act the rights refused, as the inbox has it, and why alone. */
+    record Refusal(String text, String why) {}
+
+    /** The last refusal, once: for the click that asked ({@link Walk}) or the step it fell in ({@link Program}); null: none. */
+    Refusal takeRefusal() {
+        Refusal last = refusal;
         refusal = null;
-        return why;
+        return last;
     }
 
     /** A world act the rights refused: cancelled at its event, told in the inbox as the server's own line. */
     void refused(String act, String why) {
-        refusal = why;
         String text = act + ": " + why;
+        refusal = new Refusal(text, why);
         // Holding a key repeats the act every few ticks: one line per refusal, not per repeat.
         if (!inbox.isEmpty() && "refused".equals(inbox.peekLast().get("kind").getAsString())
                 && text.equals(inbox.peekLast().get("text").getAsString())) return;
@@ -675,20 +745,81 @@ public final class Bot {
         return describe(after, id -> true);
     }
 
+    /** What {@link #describe} adds to a player's own details, and what of those is at hand without a look round or the whole bag. */
+    static final Set<String> LIGHT = Set.of("health", "food", "gamemode", "dimension", "pos", "yaw", "pitch", "dead", "xp_level", "carries",
+            "keys", "on_ground", "in_water", "on_fire", "using_item", "attack_strength", "vehicle");
+    static final Set<String> HEAVY = Set.of("name", "uuid", "op_level", "ping_ms", "selected_slot", "inventory", "effects", "respawn", "looking_at", "menu");
+
+    /**
+     * What the conditions of its program see of it: its state without programs, mail and what is written for a reader.
+     * {@code all}: they ask for more than {@link #LIGHT}, and the whole of it is worked out.
+     */
+    JsonObject fields(boolean all) {
+        ServerPlayer p = player();
+        JsonObject o;
+        if (all) {
+            o = body();
+            o.remove("inventory_slots");
+        } else {
+            o = new JsonObject();
+            o.addProperty("health", Observe.round(p.getHealth(), 1));
+            o.addProperty("food", p.getFoodData().getFoodLevel());
+            o.addProperty("gamemode", p.gameMode.getGameModeForPlayer().getName());
+            o.addProperty("dimension", Mc.id(p.level().dimension()).toString());
+            o.add("pos", Observe.vec(p.position()));
+            o.addProperty("yaw", Observe.round(p.getYRot(), 1));
+            o.addProperty("pitch", Observe.round(p.getXRot(), 1));
+            if (p.isDeadOrDying()) o.addProperty("dead", true);
+            o.addProperty("xp_level", p.experienceLevel);
+            now(p, o);
+        }
+        return o;
+    }
+
+    private JsonObject body() {
+        ServerPlayer p = player();
+        JsonObject o = Observe.details(Mc.server(p), p, true);
+        now(p, o);
+        o.add("menu", menu(p.containerMenu));
+        return o;
+    }
+
+    private void now(ServerPlayer p, JsonObject o) {
+        o.add("keys", keys());
+        o.addProperty("on_ground", p.onGround());
+        if (p.isInWater()) o.addProperty("in_water", true);
+        if (p.isOnFire()) o.addProperty("on_fire", true);
+        if (p.isUsingItem()) o.addProperty("using_item", true);
+        // The client's own bar under the crosshair: 1 is a full blow.
+        o.addProperty("attack_strength", Observe.round(p.getAttackStrengthScale(0), 2));
+        JsonObject vehicle = vehicles.describe(p);
+        if (vehicle != null) o.add("vehicle", vehicle);
+        Set<String> has = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+            ItemStack stack = p.getInventory().getItem(i);
+            if (!stack.isEmpty()) has.add(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+        }
+        JsonArray carries = new JsonArray();
+        has.forEach(carries::add);
+        o.add("carries", carries);
+    }
+
+    /** Whether the running program's caller may know where other players are (a rule's and the console's program: the owner's). */
+    boolean seesPlayers() {
+        Program p = current != null ? current : programs.peek();
+        return bots.seesPlayers(agent(), requester(), p == null ? scope : p.scope);
+    }
+
     /** The bot's state; chat in its inbox only from players {@code heard} lets the reading agent hear. */
     public JsonObject describe(long after, Predicate<UUID> heard) {
-        JsonObject o = Observe.details(Mc.server(player()), player(), true);
+        JsonObject o = body();
         o.addProperty("bot", true);
         o.addProperty("marked", marked);
         o.addProperty("auto_respawn", autoRespawn);
-        o.add("keys", keys());
         JsonObject leases = new JsonObject();
         controls.leases().forEach((k, left) -> leases.addProperty(k.id(), left));
         if (!leases.isEmpty()) o.add("keys_ticks_left", leases);
         if (teleportPending) o.addProperty("loading", "waiting for the chunks at its position to load; stands still until they are ready");
-        JsonObject vehicle = vehicles.describe(player());
-        if (vehicle != null) o.add("vehicle", vehicle);
-        o.add("menu", menu(player().containerMenu));
         if (current != null) o.add("program", current.describe());
         if (last != null) o.add("last_program", last.describe());
         o.addProperty("programs_queued", programs.size());
@@ -700,6 +831,9 @@ public final class Bot {
         }
         o.add("inbox", mail);
         o.addProperty("inbox_next", inboxSeq);
+        // It keeps the newest lines: what the reader asked for and will not find.
+        long first = inbox.isEmpty() ? inboxSeq + 1 : inbox.peekFirst().get("n").getAsLong();
+        if (first > after + 1) o.addProperty("inbox_dropped", first - after - 1);
         return o;
     }
 
@@ -719,15 +853,68 @@ public final class Bot {
         JsonArray items = new JsonArray();
         for (Slot slot : menu.slots) {
             if (!slot.hasItem()) continue;
-            JsonObject s = Steps.item(slot.getItem()).getAsJsonObject();
+            JsonObject s = shown(slot.getItem());
             s.addProperty("slot", slot.index);
             s.addProperty("of", slot.container == null ? "?" : slot.container.getClass().getSimpleName().toLowerCase(Locale.ROOT));
             items.add(s);
         }
         o.add("items", items);
         o.add("carried", Steps.item(menu.getCarried()));
+        // What the screen says beside its slots, and a choice is made by.
+        if (menu instanceof net.minecraft.world.inventory.MerchantMenu trader) {
+            JsonArray offers = new JsonArray();
+            for (net.minecraft.world.item.trading.MerchantOffer offer : trader.getOffers()) {
+                JsonObject one = new JsonObject();
+                JsonArray wants = new JsonArray();
+                wants.add(shown(offer.getCostA()));
+                if (!offer.getCostB().isEmpty()) wants.add(shown(offer.getCostB()));
+                one.add("wants", wants);
+                one.add("gives", shown(offer.getResult()));
+                if (offer.isOutOfStock()) one.addProperty("out_of_stock", true);
+                offers.add(one);
+            }
+            o.add("offers", offers);
+        }
+        if (menu instanceof net.minecraft.world.inventory.AnvilMenu anvil) o.addProperty("cost", anvil.getCost());
+        if (menu instanceof net.minecraft.world.inventory.EnchantmentMenu table) {
+            JsonArray costs = new JsonArray();
+            for (int cost : table.costs) costs.add(cost);
+            o.add("costs", costs);
+        }
         if (menu.containerId == 0) o.addProperty("layout", "0 crafting result, 1–4 crafting grid, 5–8 armor (head…feet), 9–35 main inventory, 36–44 hotbar, 45 offhand");
         return o;
+    }
+
+    /** An item as whoever looks at it sees it: what is written on it, and its enchantments, which tell one book from another. */
+    private static JsonObject shown(ItemStack stack) {
+        JsonObject o = Steps.item(stack).getAsJsonObject();
+        worded(o, stack);
+        JsonObject levels = new JsonObject();
+        for (var kind : List.of(DataComponents.ENCHANTMENTS, DataComponents.STORED_ENCHANTMENTS)) {
+            var of = stack.get(kind);
+            if (of != null) for (var e : of.entrySet()) levels.addProperty(e.getKey().getRegisteredName(), e.getIntValue());
+        }
+        if (!levels.isEmpty()) o.add("enchantments", levels);
+        return o;
+    }
+
+    /** What is written on an item (its given name, its lore): in a menu a plugin or datapack makes of items, that is what each does. */
+    private static void worded(JsonObject o, ItemStack stack) {
+        List<String> untrusted = new ArrayList<>();
+        if (stack.has(DataComponents.CUSTOM_NAME) || stack.has(DataComponents.ITEM_NAME)
+                && !stack.getHoverName().equals(stack.getItem().getDefaultInstance().getHoverName())) {
+            o.addProperty("name", stack.getHoverName().getString());
+            // The other kind is the item's own, or a datapack's.
+            if (stack.has(DataComponents.CUSTOM_NAME)) untrusted.add("name");
+        }
+        ItemLore lore = stack.get(DataComponents.LORE);
+        if (lore != null && !lore.lines().isEmpty()) {
+            JsonArray lines = new JsonArray();
+            for (Component line : lore.lines()) if (lines.size() < MAX_LORE) lines.add(line.getString());
+            o.add("lore", lines);
+            untrusted.add("lore");
+        }
+        if (!untrusted.isEmpty()) o.add("untrusted", Inbox.untrusted(untrusted.toArray(String[]::new)));
     }
 
     private static MenuType<?> menuType(AbstractContainerMenu menu) {

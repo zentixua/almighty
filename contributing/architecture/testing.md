@@ -6,6 +6,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   named mistakes; hourly quota; the fresh-install template is friends); GameTest `GmLadderGameTests` (a zone denies
   building; an arena lets a guest-floor agent build inside only; the marker cannot be forged; a granted role, the
   block quota, a permission handler and a claim source decide a guest's request).
+- The manual: GameTest `GmNoteExamplesGameTests` (the notes' examples of what needs no script, run as printed: entities by field, a part of a file, rules
+  that look and wait, a place mirrored and turned, a bot's fight and patrol, a game shown to its tag alone, a raid's kills).
 - Journal: GameTest `GmJournalGameTests` (a command's fill recorded with before/after on disk; revert leaves a
   position changed since; a script's write recorded and reverted; mid-build the change is on disk and a journal
   reopened on the directory lists it as interrupted and reads it; redstone wire beside a redstone block reverts with
@@ -40,9 +42,9 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Scopes: `ScopesTest`; GameTest `GmScopeGameTests` (a stop in one tick and only the subtree, a call in flight,
   pause and resume, a scope's undo, `/gm stop` of one player's scopes, each call in its own `scope`: builds, rules and
   a script's own calls, a stop of one leaving the other); `ToolsTest.everyToolTakesTheCallsScope`; the host's
-  `subscopes.test.ts` and its host test (a subagent's calls stamped, its `TaskStop` stops exactly its scope).
-- Deny list: `DenyListTest` (scripts, regions, the plain stop and reload lines), `DispatchTest` (checks first,
-  idempotency); GameTest `GmSafetyGameTests` (one case per command entry and near misses on the
+  `subscopes.test.ts` and its host test (a subagent's calls stamped, its `TaskStop` stops exactly its scope). `gm` in the shell: `gm.test.ts` (exit codes, whole answers,
+  the box's proxy, no token printed) and `engine.test.ts` (Claude Code's own shell and a subagent's, in a real box in CI).
+- Deny list: `DenyListTest` (scripts, regions, the plain stop and reload lines), `DispatchTest` (checks first); GameTest `GmSafetyGameTests` (one case per command entry and near misses on the
   node's own parse, `deniedAndAllowedCommands`; choke point, a string too long to send refused to the owner too and, once in the
   world, sent by the real packet encoder and codec, a script's run-time `gm.command`, compile guard, queued
   world calls). `GmGameTests.call` goes through `Dispatch`; `direct` bypasses it for tests of the layers below.
@@ -66,7 +68,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   script, a stuck thread is abandoned and keeps its slot), what scripts read of classes that name missing ones
   (`ScriptMetaClassesTest`), writes to the running world's region files (`LiveRegionsTest`).
 - Eye view GameTest: `GmViewGameTests` (a map on a frame drawn as its picture, invisible frames too, oriented as
-  vanilla draws it and turned by the frame's rotation; a frame with another item keeps its box).
+  vanilla draws it and turned by the frame's rotation; a frame with another item keeps its box; a picture's
+  maps placed on all six sides as the note `every_client` tells, read back square by square).
 - Bot and vision GameTest: `GmBotGameTests`: sprinting, mining and building, chest, chat and whisper (14 messages
   without a spam kick), death and respawn (same class), Nether, vehicles (horse gallops and jumps; boat reaches
   client speed 0.3993 per tick after 60 ticks and turns; Immersive Aircraft biplane: throttle, takeoff roll, brake,
@@ -94,9 +97,13 @@ The unit tests and GameTests behind the promises in the other architecture pages
   and a goal 2000 blocks off with 1, 4 and 8 bots. Each walk checks that the bot is unhurt and that no chunk was
   loaded inside the engine or a bot's tick (`ChunkLoads`; its positive control is in `farGoalLoadsNothing`).
   `EngineSourceTest`: no engine source reads the level directly or names a client class.
+- Bot body GameTest: `GmBotBodyGameTests` (#986): bodies of other sizes each through the gap they fit, one that grows on the way,
+  steps, jumps and falls beyond a player's, very fast and very slow ones, the same course for five sizes, random rubble that is crossed or
+  refused but never walked on the spot, a horse, two that meet, a bot that something holds, and one that cannot walk at all.
 - Bot hands GameTest: `GmBotHandsGameTests`: clicks at thousands of points (faces, edges, corners; block, slab, stairs,
   ladder, snow layer; near to the edge of reach; standing, sprinting, flying) land where aimed or say why, clicks of one
-  tick build on each other, empty cells; `pick` in creative and survival, and decided exactly as `give`. It logs its hit
+  tick build on each other, empty cells; what a held key breaks is counted (at once, late, under water), steps that came to
+  nothing say so, mail and creatures left out are counted; `pick` in creative and survival, and decided exactly as `give`. It logs its hit
   rates (`Almighty #689`).
 - Bot flight GameTest: `GmBotFlightGameTests`: `walk_to` in creative flight over measured legs (with and without sprint, up,
   down, steep, `[x, z]`, drifting with held keys, onto the floor by whole numbers) stays within a block of
@@ -126,7 +133,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   `aTorchInALaterPieceWaitsForItsTurn`, `GmJournalGameTests.whatAChangeClearedAndPlacedAgainComesBackWhole`, `GmJournalGameTests.aPlaceTheUndoLeavesHearsWhatChangedBesideIt`,
   `GmJournalGameTests.whatAnUndoPutBackWaitsForWhatHoldsIt`, `aVineWaitsForItsWallInALaterPiece`. Loot nobody has rolled:
   `GmTemplateGameTests.anUnopenedChestKeepsItsLootUnrolled`; a template's blocks: `GmTemplateGameTests.aTemplatesRailWaitsForItsSlope`,
-  `GmTemplateGameTests.aSaveFindsATemplateSettled`.
+  `GmTemplateGameTests.aSaveFindsATemplateSettled`; turned and mirrored beside vanilla's `/place template`, corner stairs and
+  double chests whole: `GmTemplateGameTests.aTemplateIsTurnedAsVanillaTurnsIt`.
 - Sable ship GameTest: `GmSableGameTests`: assemble with `sable assemble area`, a lease on its plot places no
   tickets, building there refuses immediately, releasing the lease leaves the live ship's chunk level unchanged;
   remove the ship with a lease active, then lease nearby again without a generation crash. Autopilot ship:

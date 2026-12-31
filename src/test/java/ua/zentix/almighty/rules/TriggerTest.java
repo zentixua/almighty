@@ -5,12 +5,14 @@ import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.query.Condition;
 import ua.zentix.almighty.stream.Streams;
 
 import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -71,6 +73,12 @@ class TriggerTest {
                 "a relative time is kept as the time it named");
         assertEquals(20, assertInstanceOf(Trigger.Ticks.class, parse("tick:20")).every());
         assertThrows(RpcException.class, () -> parse("tick:0"));
+        assertEquals("if entity @s[scores={Wins=3..}]", assertInstanceOf(Trigger.Becomes.class, parse("becomes: if entity @s[scores={Wins=3..}]")).question(), "names keep their case");
+        assertEquals("becomes:if loaded 0 0 0", Trigger.text(parse("becomes:if loaded 0 0 0"), ""));
+        assertEquals("time:18000", Trigger.text(parse("time:midnight"), ""));
+        for (String bad : new String[] {"becomes:", "becomes:score a b matches 1", "becomes:execute if entity @s", "becomes:if entity {player}", "time:24000", "time:-1", "time:dusk"}) {
+            assertThrows(RpcException.class, () -> parse(bad), bad);
+        }
         assertThrows(RpcException.class, () -> Trigger.parse("player/{p}", "once", NOW, n -> null), "missed only for clocks");
         assertThrows(RpcException.class, () -> Trigger.parse("clock:every 1m", "sometimes", NOW, n -> null));
     }
@@ -80,8 +88,8 @@ class TriggerTest {
         // The fields a rule on a stream sees: the event, its bindings, and from (the speaker) on a person's line.
         JsonObject line = event("{\"stream\":\"player/alex\",\"type\":\"line\",\"player\":\"Alex\",\"text\":\"let's play a duel\"}");
         JsonObject f = Rules.fields(line, Map.of("p", "alex"));
-        assertTrue(Declarative.matches(event("{\"p\":\"alex\",\"from\":\"Alex\",\"text\":{\"contains\":\"duel\"}}"), f));
-        assertTrue(!Declarative.matches(event("{\"text\":{\"contains\":\"trade\"}}"), f));
+        assertTrue(Condition.parse(event("{\"p\":\"alex\",\"from\":\"Alex\",\"text\":{\"contains\":\"duel\"}}"), "when").holds(f));
+        assertTrue(!Condition.parse(event("{\"text\":{\"contains\":\"trade\"}}"), "when").holds(f));
         assertTrue(!line.has("p"), "the event itself is not changed");
     }
 
@@ -92,6 +100,26 @@ class TriggerTest {
         p.addProperty("persist", false);
         if (when != null) p.add("when", event(when));
         return RuleSpec.parse(new Args(p));
+    }
+
+    /** Note: "the world's time of day passes it, by itself, by sleep or by a command that moves it on". */
+    @Test
+    void theTimeOfDayPasses() {
+        Trigger.DayTime night = new Trigger.DayTime(13_000);
+        assertTrue(night.passed(12_999, 13_000));
+        assertFalse(night.passed(13_000, 13_001));
+        assertTrue(night.passed(5_000, 13_000 + 24_000), "a day skipped is once");
+        assertFalse(night.passed(14_000, 24_000), "sleep over the rest of the night");
+        assertTrue(night.passed(5 * 24_000 + 6_000, 13_000), "time set night on a later day counts from the first");
+        assertTrue(new Trigger.DayTime(1_000).passed(14_000, 1_000), "time set day at night");
+        assertFalse(night.passed(37_500, 13_500), "the same time of an earlier day");
+        assertFalse(night.passed(6_100, 6_000), "a pack that holds the noon");
+        assertFalse(new Trigger.DayTime(6_000).passed(6_100, 6_000), "nor is it noon anew");
+        assertTrue(night.passed(5 * 24_000 + 500, 13_000), "time set night just after sleep");
+        assertTrue(night.passed(5 * 24_000 + 1_000, 13_001));
+        assertFalse(night.passed(5 * 24_000 + 6_000, 1_000), "morning at noon");
+        assertFalse(night.passed(13_500, 1_000), "from night to morning no night falls");
+        assertTrue(new Trigger.DayTime(0).passed(23_999, 24_000));
     }
 
     @Test

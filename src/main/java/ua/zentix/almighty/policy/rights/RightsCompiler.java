@@ -3,6 +3,7 @@ package ua.zentix.almighty.policy.rights;
 import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Policy;
+import ua.zentix.almighty.policy.PolicyNumbers;
 import ua.zentix.almighty.policy.Profiles;
 import ua.zentix.almighty.policy.Role;
 import ua.zentix.almighty.policy.Roles;
@@ -47,6 +48,8 @@ public final class RightsCompiler {
     /** Whom an ask row asks: the requester, an admin who holds the right, the owners (and admins holding it) at once (not principle 5's "owner"). */
     public static final String ASK_REQUESTER = "requester", ASK_ADMIN = "admin", ASK_OWNER = "owner_now";
 
+    /** What the source of a right lifted for a role begins with; whoever gave it follows. */
+    static final String GIVEN = "grant by ";
     /** The source the owner's own copy of a profile ({@code config/almighty/profiles/}) gives its rows. */
     public static final String OWNER_COPY = " (owner's copy)";
 
@@ -70,7 +73,7 @@ public final class RightsCompiler {
         // The owner's [Tonight]/[Always]: a node or an effect kind to a role and up, never to an unverified name.
         for (Roles.KindGrant g : grants) {
             String kind = g.node().startsWith(Roles.EFFECT) ? g.node().substring(Roles.EFFECT.length()) : Node.KIND + g.node();
-            c.rows.add(new Row(new AtLeast(g.role()), kind, ANYWHERE, null, Grant.ALLOW, null, "grant by " + g.by(), g.until(), true));
+            c.rows.add(new Row(new AtLeast(g.role()), kind, ANYWHERE, null, Grant.ALLOW, null, GIVEN + g.by(), g.until(), true));
         }
         for (Policy.Zone z : policy.zones().values()) c.zone(z);
         if (profile != null) c.profile(profile);
@@ -84,12 +87,12 @@ public final class RightsCompiler {
                 c.through(role -> new ForAgent(agent, role), a.deny(), a.grant(), a.denyIn(), "policy.toml agents." + agent, 0));
         policy.agents().forEach((agent, a) -> a.minds().forEach((mind, m) ->
                 c.through(role -> new ForMind(agent, mind, role), m.deny(), m.grant(), m.denyIn(), "policy.toml agents." + agent + ".minds." + mind, m.until())));
-        Policy.Limits l = policy.limits();
-        c.quota("give.items", l.giveItems());
-        c.quota("build.blocks", l.buildBlocks());
-        c.quota("summons", l.summons());
+        c.quota("give.items", PolicyNumbers.Key.GIVE_ITEMS);
+        c.quota("build.blocks", PolicyNumbers.Key.BUILD_BLOCKS);
+        c.quota("summons", PolicyNumbers.Key.SUMMONS);
         // The agent's bots spawned below owner: online minutes per hour, charged to the agent (Bots.chargeMinute).
-        c.quota("bot_minutes", l.botMinutes());
+        c.quota("bot_minutes", PolicyNumbers.Key.BOT_MINUTES);
+        policy.numbers().kinds().forEach((kind, n) -> c.amount(BELOW_OWNER, new HowMuch("rate", kind, n, HOUR), "policy.toml quotas"));
         return new RightsTable(c.rows, policy.zones().values(), live);
     }
 
@@ -183,7 +186,7 @@ public final class RightsCompiler {
         rows.add(new Row(who, "*", ANYWHERE, howMuch, null, null, source, 0, false));
     }
 
-    private void quota(String counter, long n) {
-        amount(BELOW_OWNER, new HowMuch("rate", counter, n, HOUR), "policy.toml quotas");
+    private void quota(String counter, PolicyNumbers.Key limit) {
+        amount(BELOW_OWNER, new HowMuch("rate", counter, policy.numbers().get(limit), HOUR), "policy.toml quotas");
     }
 }

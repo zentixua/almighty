@@ -326,7 +326,7 @@ public final class GmInboxGameTests {
 
     /**
      * Refusals never shut a player out. The /gm cool-down after five refused requests is deleted: ten refused
-     * builds later the player's /gm still reaches the agent (refusals are still counted as friction).
+     * builds later the player's /gm still reaches the agent (each refusal is a line of the audit).
      */
     @GameTest(template = "floor", batch = "gm_inbox_cool")
     public static void refusalsNeverCoolGmDown(GameTestHelper h) throws Exception {
@@ -348,8 +348,8 @@ public final class GmInboxGameTests {
     }
 
     /**
-     * Never silent: a /gm the server does not pass on is a gm_dropped feed event (no text), an audit line, a
-     * friction count, and a line to the player that says why.
+     * Never silent: a /gm the server does not pass on is a gm_dropped feed event (no text), an audit line,
+     * and a line to the player that says why.
      */
     @GameTest(template = "floor", batch = "gm_inbox_drop")
     public static void dropEmitsEventAndTellsPlayer(GameTestHelper h) throws Exception {
@@ -368,20 +368,12 @@ public final class GmInboxGameTests {
             check(gm.inbox().toldAt(a.getUUID(), "almighty.gm.not_heard") > 0, "the player was told why in chat");
             check(gm.audit().recent(5, e -> e.get("outcome").getAsString().equals("dropped")
                     && e.has("player") && e.get("player").getAsString().equals("drop-a")).size() == 1, "an audit line");
-            // Public: heard; refused actions are friction, never a cool-down.
+            // Public: heard; refused actions are lines of the audit, never a cool-down.
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
             String t = ticketOf(h, gm, a, "build");
             for (int i = 0; i < 5; i++) refusedCall(gm, "build", params("{\"ops\":[],\"for\":\"%s\"}", t));
-            JsonObject mine = null;
-            for (JsonElement p : gm.inbox().friction().snapshot(3_600_000L).getAsJsonArray("players")) {
-                if (p.getAsJsonObject().get("uuid").getAsString().equals(a.getUUID().toString())) mine = p.getAsJsonObject();
-            }
-            check(mine != null && mine.get("drops").getAsInt() == 1 && mine.get("refusals").getAsInt() == 5
-                    && mine.get("messages").getAsInt() == 1, "friction counts: " + mine);
-            // status.friction for an agent that may read the audit (private: the agent is the owner).
-            gm.policies().set(Policy.parse("preset = \"private\""));
-            JsonObject st = gm.dispatch().invoke(AGENT, "status", params("{\"detail\":[\"friction\"]}")).join().getAsJsonObject();
-            check(st.has("friction") && st.toString().contains("drop-a"), "status.friction: " + st.get("friction"));
+            check(gm.audit().recent(20, e -> e.get("outcome").getAsString().equals("policy") && e.has("player") && e.get("player").getAsString().equals("drop-a") && e.has("requester")
+                    && e.get("requester").getAsString().equals(a.getUUID().toString())).size() == 5, "each refusal, by whose request");
         } finally {
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(a);

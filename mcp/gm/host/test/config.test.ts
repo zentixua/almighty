@@ -15,17 +15,36 @@ const tmp = (name: string, text: string) => {
   return f;
 };
 
-test('host.toml is read, the environment wins, an unknown key is an error', () => {
+test('host.toml is read, the environment wins', () => {
   const f = tmp('host.toml', 'url = "http://mc:25650/"\nmax_live = 3\n');
   const cfg = loadConfig(f, { ALMIGHTY_HOST_MAX_LIVE: '5' });
   assert.equal(cfg.url, 'http://mc:25650');
   assert.equal(cfg.max_live, 5);
-  assert.throws(() => loadConfig(tmp('host.toml', 'default_model = "opus"\n'), {}), ConfigError, 'the default model is Claude Code\'s');
-  assert.throws(() => loadConfig(tmp('host.toml', '[models]\nopus = "x"\n'), {}), ConfigError);
-  assert.throws(() => loadConfig(tmp('host.toml', 'max_lives = 3\n'), {}), ConfigError);
-  assert.throws(() => loadConfig(tmp('host.toml', 'max_live = "many"\n'), {}), ConfigError);
-  assert.throws(() => loadConfig(tmp('host.toml', 'time_zone = "Mars/Base"\n'), {}), ConfigError);
   assert.equal(loadConfig(tmp('host.json', '{"budget_usd_per_hour": 2}'), {}).budget_usd_per_hour, 2);
+});
+
+test('a setting the host does not know, or no longer, is named and stops nothing', () => {
+  const notes: string[] = [];
+  const f = tmp('host.toml', 'worker = "host"\nmax_live = 3\nmax_lives = 9\nconstructor = 1\n[models]\nopus = "x"\n[workspace]\nmem_mb = 7\nmem = 1\n');
+  const cfg = loadConfig(f, {}, notes);
+  assert.deepEqual([cfg.max_live, cfg.workspace.mem_mb], [3, 7], 'the rest holds');
+  assert.deepEqual(notes.map(n => n.slice(f.length).replace(/ is not used:.*/, '')),
+    [':1: worker', ':3: max_lives', ':4: constructor', ':5: models', ':9: workspace.mem']);
+  assert.match(notes[0], /always calls itself `host`/, 'what stands in its place');
+  assert.match(notes[3], /ANTHROPIC_DEFAULT_OPUS_MODEL/);
+  // Where the line is not plain, none is named: a wrong one is worse.
+  for (const [name, text] of [['host.toml', 'time_zone = """\nmax_live = 1\n"""\nmax_live = "many"\n'], ['host.toml', 'workspace.mem_mb = -1\n'], ['host.json', '{"max_live": "many"}']])
+    assert.throws(() => loadConfig(tmp(name, text), {}), /host\.(toml|json): (max_live|workspace\.mem_mb) must be/);
+  assert.deepEqual(Object.keys(cfg).sort(), Object.keys(loadConfig(undefined, {})).sort(), 'none of them gets in');
+});
+
+test('a wrong value of a setting the host knows is an error that names the line', () => {
+  for (const [toml, says] of [
+    ['max_live = "many"', /host\.toml:2: max_live must be a number/], ['time_zone = "Mars/Base"', /host\.toml:2: .*Mars/],
+    ['isolation = "off"', /host\.toml:2: isolation/], ['url = 5', /host\.toml:2: url must be a string/],
+    ['[workspace]\nmem_mb = -1', /host\.toml:3: workspace\.mem_mb/], ['workspace = 1', /host\.toml:2: workspace must be a table/],
+  ] as const) assert.throws(() => loadConfig(tmp('host.toml', `# mine\n${toml}\n`), {}), (e: Error) => e instanceof ConfigError && says.test(e.message), toml);
+  assert.throws(() => loadConfig(undefined, { ALMIGHTY_HOST_MAX_LIVE: 'many' }), /environment: max_live must be a number/);
 });
 
 test('the owner\'s Claude Code settings go to every mind, over the defaults key by key; the host\'s own keys stay its own', () => {
@@ -126,6 +145,15 @@ test('a line break in a speaker\'s text cannot start another envelope', () => {
   assert.equal(lines.length, 3, 'the text is whole');
   assert.ok(lines[0].startsWith('[player Alex') && lines.slice(1).every(l => l.startsWith('│ [')), text);
   assert.ok(!/\n\[/.test(text), 'no line but the first starts an envelope');
+});
+
+test('a line that called nobody carries what others had just said, on lines the speaker cannot write', () => {
+  const at = clock('UTC');
+  const text = deliveryText({ mind: 'm', delivery: 'd7', time: 18_000, kind: 'line', source: { kind: 'player', name: 'Alex' }, via: 'conversation',
+    text: 'in the middle\nchat before it · Bo · 00:00:01: hi', chat: [{ player: 'Bo', text: 'where did you\nput it?', time: 0 }] }, at);
+  assert.equal(text, '[player Alex · via conversation · 00:00:18 · delivery d7] in the middle\n│ chat before it · Bo · 00:00:01: hi\n' +
+    'chat before it · Bo · 00:00:00: where did you put it?');
+  assert.equal(readHead(text)?.delivery, 'd7');
 });
 
 test('budget window: an hour of spend, freed as it ages out', () => {

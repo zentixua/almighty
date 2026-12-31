@@ -11,7 +11,6 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandZones;
 import ua.zentix.almighty.policy.FunctionLines;
@@ -65,7 +64,7 @@ public final class Consistency {
     /** What a parsed command holds or shares; null when it does not parse, or its shape cannot be read. */
     static CommandZones.Shape shape(GmServer gm, ParseResults<CommandSourceStack> command) {
         try {
-            return CommandZones.shape(CommandTree.of(gm.server()), command, gm.effects().table());
+            return CommandZones.shape(command, gm.effects().table());
         } catch (RuntimeException e) {
             return null;
         }
@@ -105,6 +104,10 @@ public final class Consistency {
      * nor hold. {@code override: true} lets the owner's work through (anyone else's: 403).
      */
     public void claim(Caller caller, JsonObject params, boolean owner, List<Box> boxes) throws RpcException {
+        for (Box b : boxes) {
+            net.minecraft.server.level.ServerLevel level = Dims.level(gm.server(), b.dim());
+            if (gm.areas() != null) gm.areas().used(level, b.lo()[0], b.lo()[2], b.hi()[0], b.hi()[2]);
+        }
         if (caller.agent() == null || boxes.isEmpty()) return;
         boolean override = params.get("override") instanceof JsonPrimitive o && o.isBoolean() && o.getAsBoolean();
         if (override && !owner) {

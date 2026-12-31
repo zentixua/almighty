@@ -56,8 +56,8 @@ public abstract class Job {
     /** Why its change is not fully undoable, kept once the change is released ({@code truncated}, {@code failed}). */
     String partial;
     private java.util.UUID requester;
-    /** The worker the submitting client named ({@code X-Almighty-Worker}), or null. */
-    private String worker;
+    /** Whose share of its agent's jobs it counts in ({@code Caller.share}). */
+    private String share = "";
     /** The scope it joined ({@code scope/Scopes}): its call's, or its rule's; null when submitted outside any. */
     String scope;
 
@@ -70,11 +70,11 @@ public abstract class Job {
         this.kind = kind;
     }
 
-    void assign(long id, String agent, java.util.UUID requester, String worker) {
+    void assign(long id, String agent, java.util.UUID requester, String share) {
         this.id = id;
         this.agent = agent;
         this.requester = requester;
-        this.worker = worker;
+        this.share = share;
         submitted();
     }
 
@@ -139,9 +139,9 @@ public abstract class Job {
         return agent;
     }
 
-    /** The worker of its agent that submitted it (the client's {@code X-Almighty-Worker}); null when unnamed. */
-    public String worker() {
-        return worker;
+    /** Whose share of its agent's jobs it counts in ({@code Caller.share}). */
+    String share() {
+        return share;
     }
 
     /**
@@ -230,6 +230,21 @@ public abstract class Job {
      */
     protected void payload(JsonObject out) {}
 
+    /** What it answered is told no more, only how it ended. */
+    protected final void withoutPayload() {
+        if (done.isDone()) done.obtrudeValue(describe());
+    }
+
+    /** Whether its {@link #payload} was decided for its starter place by place (claims, zones): then it is theirs and the owner's alone. */
+    public boolean payloadOwn() {
+        return false;
+    }
+
+    /** The right a call other than its starter's needs to be answered its {@link #payload}; null: anyone's may. */
+    public ua.zentix.almighty.policy.Node payloadNeeds() {
+        return null;
+    }
+
     /** How much the job retains in memory after completion (a view's image, in pixels); 0 means none. */
     public long retained() {
         return 0;
@@ -292,7 +307,15 @@ public abstract class Job {
         return java.util.List.of();
     }
 
-    /** Its end as an event: {@link #describe}, saying which of it may be somebody's words ({@code stream/Words}). */
+    /** {@code told}, its {@link #describe} or its answer, as one it was not made for reads it: how it goes and ended, not what it read or printed. */
+    public final JsonObject forOthers(JsonObject told) {
+        JsonObject out = told.deepCopy();
+        quotes().forEach(out::remove);
+        if (brief != null) out.addProperty("error", brief);
+        return out;
+    }
+
+    /** Its end as an event: {@link #describe}, saying which of it may be somebody's words ({@code stream/Words}) and who may read those. */
     final JsonObject ending() {
         JsonObject out = describe();
         java.util.List<String> quoted = new java.util.ArrayList<>(quotes());
@@ -301,7 +324,7 @@ public abstract class Job {
             quoted.add("error");
         }
         quoted.removeIf(f -> !out.has(f));
-        return quoted.isEmpty() ? out : ua.zentix.almighty.stream.Words.unknown(out, quoted.toArray(String[]::new));
+        return quoted.isEmpty() ? out : ua.zentix.almighty.stream.Words.readBy(ua.zentix.almighty.stream.Words.unknown(out, quoted.toArray(String[]::new)), requester);
     }
 
     final void cancel() {

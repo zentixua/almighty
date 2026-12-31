@@ -10,6 +10,8 @@ import ua.zentix.almighty.Api;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.documents.DocumentStore;
+import ua.zentix.almighty.documents.FileAccess;
+import ua.zentix.almighty.documents.FileTree;
 import ua.zentix.almighty.feed.FeedListeners;
 import ua.zentix.almighty.feed.Inbox;
 import ua.zentix.almighty.platform.JsonFields;
@@ -65,8 +67,8 @@ public final class Clients implements UiChannel.Programs {
     static final int MAX_REASON = 1000;
     /** Programs run once that one client may still owe an answer to. */
     static final int MAX_RUNS = 4;
-    /** How long a write waits for its clients to say that the program runs, and a run for its answer (the client ends one after 30 s). */
-    static final int START_S = 5, RUN_S = 35;
+    /** How long a write waits for its clients to say that the program runs, and a run for its answer (the client ends one after 30 s). The first page after a join takes a slow client some 5 s. */
+    static final int START_S = 8, RUN_S = 35;
 
     /** Whose call or rule acts: who it is, and what it may ({@code require} refuses). */
     interface Who {
@@ -92,13 +94,19 @@ public final class Clients implements UiChannel.Programs {
         final long rev;
         /** The program's start that was sent ({@link Live#start}). */
         final long start;
+        /** Whose program it is, for what it may be told ({@link #listeners}). */
+        final Creator maker;
         JsonObject data;
         State state = State.SENT;
-        String reason;
+        /** Why it ended; and what its maker should know while it runs. */
+        String reason, note;
+        /** What its player has of its page, as their client says, or null. */
+        JsonObject page;
 
-        Sent(long rev, long start, JsonObject data) {
+        Sent(long rev, long start, Creator maker, JsonObject data) {
             this.rev = rev;
             this.start = start;
+            this.maker = maker;
             this.data = data;
         }
     }
@@ -116,7 +124,7 @@ public final class Clients implements UiChannel.Programs {
         }
     }
 
-    private record Run(UUID player, CompletableFuture<JsonObject> answer) {}
+    private record Run(UUID player, Creator maker, CompletableFuture<JsonObject> answer) {}
 
     private record Starting(String name, long start, CompletableFuture<Void> done) {}
 
@@ -128,6 +136,8 @@ public final class Clients implements UiChannel.Programs {
     private final Map<UUID, Allowance> rates = new HashMap<>();
     private final Map<Long, Run> runs = new HashMap<>();
     private final List<Starting> starting = new ArrayList<>();
+    private final MediaParts media;
+    private final MediaPuts puts;
     private long revs, starts, ids;
     /** The program being written: its document need not be read again. */
     private Program writing;
@@ -139,6 +149,8 @@ public final class Clients implements UiChannel.Programs {
     public Clients(GmServer gm, Path worldAlmighty) {
         this.gm = gm;
         this.store = DocumentStore.at(worldAlmighty);
+        this.media = new MediaParts(gm);
+        this.puts = new MediaPuts(gm);
         try {
             // Removed ones too: an undo after a restart puts them back through this reloader.
             List<String> docs = new ArrayList<>(store.removed(Program.DIR));
@@ -184,7 +196,7 @@ public final class Clients implements UiChannel.Programs {
                     if (!now.equals(scope)) p = p.by(p.maker().in(now));
                 }
                 if (l == null) live.put(name, l = new Live(p, ++starts));
-                else if (name.equals(again) || !l.program.code().equals(p.code())) l.start = ++starts;
+                else if (name.equals(again) || !l.program.code().equals(p.code()) || !sameMaker(l.program.maker(), p.maker())) l.start = ++starts;
                 l.program = p;
                 l.off = off(l);
             }
@@ -193,6 +205,11 @@ public final class Clients implements UiChannel.Programs {
         }
         sync();
         return null;
+    }
+
+    /** Whose words a program carries: under another maker it is another program, and what the client kept for the first is decided anew ({@link #listeners}). */
+    private static boolean sameMaker(Creator a, Creator b) {
+        return java.util.Objects.equals(a.agent(), b.agent()) && java.util.Objects.equals(a.player(), b.player()) && java.util.Objects.equals(a.mind(), b.mind());
     }
 
     // ---- what a client should run --------------------------------------------------------------------------------------
@@ -216,6 +233,33 @@ public final class Clients implements UiChannel.Programs {
     /** Every tick: what did not fit into the last one goes on. */
     public void tick() {
         if (more) sync();
+        media.tick();
+        puts.tick();
+    }
+
+    /**
+     * The file under {@code media/} is another now (null: any may be); {@code meta}: whom it is for. Every client hears that one is,
+     * also one that runs nothing just now and keeps what it was given; which, only a client that would get it.
+     */
+    public void mediaChanged(String path, FileAccess.Meta meta) {
+        for (ServerPlayer p : Logins.players(gm.server())) {
+            if (clients.containsKey(p.getUUID())) UiChannel.send(p, Wire.mediaChanged(path != null && FileTree.serves(meta, listeners(p)) ? path : null));
+        }
+    }
+
+    /** Whoever a file on this client is told to: its player, and the maker of every program there, which could pass it on. */
+    private List<FileAccess.Who> listeners(ServerPlayer p) {
+        List<FileAccess.Who> out = new ArrayList<>();
+        out.add(new FileAccess.Who(false, null, null, Mc.name(p.getGameProfile()), Nodes.role(p.getUUID()) == ua.zentix.almighty.policy.Role.OWNER, p.getUUID(), false));
+        clients.getOrDefault(p.getUUID(), Map.of()).forEach((name, s) -> {
+            if (s.state != State.ENDED) out.add(who(s.maker));
+        });
+        for (Run r : runs.values()) if (r.player().equals(p.getUUID())) out.add(who(r.maker()));
+        return out;
+    }
+
+    private FileAccess.Who who(Creator maker) {
+        return gm.asker().of(maker, maker.agent() == null || gm.gate().role(maker.agent(), maker.player(), maker.mind()) == ua.zentix.almighty.policy.Role.OWNER);
     }
 
     /** Once a second: a pause, a resume or a changed right takes programs off the clients or puts them on again. */
@@ -264,7 +308,7 @@ public final class Clients implements UiChannel.Programs {
                     continue;
                 }
                 String body = out.bodies.computeIfAbsent(name, k -> Wire.body(l.program));
-                Sent now = new Sent(++revs, l.start, l.program.data());
+                Sent now = new Sent(++revs, l.start, l.program.maker(), l.program.data());
                 if (UiChannel.send(p, Wire.put(body, now.rev))) {
                     out.chars += body.length();
                     sent.put(name, now);
@@ -292,6 +336,8 @@ public final class Clients implements UiChannel.Programs {
     public void left(ServerPlayer p) {
         forget(p.getUUID(), "the player left");
         rates.remove(p.getUUID());
+        media.left(p.getUUID());
+        puts.left(p.getUUID());
         started();
     }
 
@@ -305,6 +351,22 @@ public final class Clients implements UiChannel.Programs {
     public void receive(ServerPlayer p, UiProtocol.Message m) {
         Map<String, Sent> sent = clients.get(p.getUUID());
         if (sent == null) return;
+        if (m.type().equals(UiProtocol.MEDIA_GET)) {
+            // For a program's sake, never for a client that runs none.
+            List<FileAccess.Who> all = listeners(p);
+            if (all.size() > 1) media.ask(p, all, m);
+            return;
+        }
+        if (m.type().equals(UiProtocol.MEDIA_DATA)) {
+            puts.data(p, m);
+            return;
+        }
+        if (m.type().equals(UiProtocol.MEDIA_PUT) && m.body().has("run")) {
+            long id = (long) m.number("run", -1);
+            Run r = runs.get(id);
+            if (r != null && r.player().equals(p.getUUID())) puts.offer(p, m, null, r.maker(), () -> runs.get(id) == r);
+            return;
+        }
         if (m.type().equals(UiProtocol.PROGRAM_RESULT)) {
             Run r = runs.get((long) m.number("id", -1));
             if (r == null || !r.player().equals(p.getUUID())) return;
@@ -315,18 +377,31 @@ public final class Clients implements UiChannel.Programs {
         Sent s = name == null ? null : sent.get(name);
         Live l = s == null ? null : wanted(name, p.getUUID());
         if (l == null || s.state == State.ENDED) return;
+        if (m.type().equals(UiProtocol.MEDIA_PUT)) {
+            if (m.number("rev", -1) == s.rev) puts.offer(p, m, name, s.maker, () -> s.state != State.ENDED && clients.getOrDefault(p.getUUID(), Map.of()).get(name) == s);
+            return;
+        }
         if (m.type().equals(UiProtocol.PROGRAM_STATE)) {
             if (m.number("rev", -1) != s.rev) return;
             boolean ended = UiProtocol.STATE_ENDED.equals(m.string("state"));
-            if (!ended && (!UiProtocol.STATE_RUNNING.equals(m.string("state")) || s.state == State.RUNNING)) return;
+            if (!ended && !UiProtocol.STATE_RUNNING.equals(m.string("state"))) return;
+            String note = ended || m.string("note") == null ? null : PlainText.clip(m.string("note"), MAX_REASON);
+            JsonObject page = PageSeen.read(m.object("page"));
+            boolean again = !ended && s.state == State.RUNNING, noted = !java.util.Objects.equals(note, s.note);
+            s.note = note;
+            if (page != null) s.page = PageSeen.with(s.page, page);
+            // Once running, only something new is an event, at an event's rate; the client says it once, so it is kept above in any case.
+            if (again && (page == null && !noted || !rate(p).take(1))) return;
             s.state = ended ? State.ENDED : State.RUNNING;
             s.reason = ended && m.string("reason") != null ? PlainText.clip(m.string("reason"), MAX_REASON) : null;
             JsonObject e = new JsonObject();
             if (s.reason != null) e.addProperty("reason", s.reason);
-            append(p, l, ended ? "ended" : "running", e, "reason");
+            if (note != null) e.addProperty("note", note);
+            if (!ended && page != null) e.add("page", page.deepCopy());
+            append(p, l, ended ? "ended" : again && !noted ? "page" : "running", e, "reason", "note", "page");
             started();
         } else if (m.type().equals(UiProtocol.PROGRAM_EVENT)) {
-            Allowance rate = rates.computeIfAbsent(p.getUUID(), k -> new Allowance(EVENTS_PER_SECOND, EVENTS_BURST, System::nanoTime));
+            Allowance rate = rate(p);
             JsonElement value = m.body().get("event");
             if (value == null) return;
             String log = value instanceof JsonObject o && o.size() == 1 ? JsonFields.string(o, "log") : null;
@@ -345,13 +420,18 @@ public final class Clients implements UiChannel.Programs {
         }
     }
 
+    private Allowance rate(ServerPlayer p) {
+        return rates.computeIfAbsent(p.getUUID(), k -> new Allowance(EVENTS_PER_SECOND, EVENTS_BURST, System::nanoTime));
+    }
+
     /** On the program's stream: from which player, whose program ({@code by}, for who may read it), their words marked. */
-    private void append(ServerPlayer p, Live l, String type, JsonObject fields, String words) {
+    private void append(ServerPlayer p, Live l, String type, JsonObject fields, String... words) {
         JsonObject e = FeedListeners.who(p);
         e.addProperty("type", type);
         e.addProperty("by", by(l.program.maker()));
         for (var f : fields.entrySet()) e.add(f.getKey(), f.getValue());
-        if (fields.has(words)) e.add("untrusted", Inbox.untrusted(words));
+        String[] said = java.util.Arrays.stream(words).filter(fields::has).toArray(String[]::new);
+        if (said.length > 0) e.add("untrusted", Inbox.untrusted(said));
         gm.streams().append("client/" + l.program.name(), Streams.Source.player(Mc.name(p.getGameProfile())), e);
     }
 
@@ -368,8 +448,8 @@ public final class Clients implements UiChannel.Programs {
 
     // ---- once ----------------------------------------------------------------------------------------------------------
 
-    /** Runs {@code code} once on this player's client: {@code {value}} or {@code {error}}, within {@link #RUN_S} seconds. */
-    CompletableFuture<JsonObject> run(ServerPlayer p, String code) throws RpcException {
+    /** Runs {@code code} once on this player's client: {@code {value}} or {@code {error}}, within {@code wait} seconds (at most {@link #RUN_S}). */
+    CompletableFuture<JsonObject> run(ServerPlayer p, Creator maker, String code, int wait) throws RpcException {
         if (!ua.zentix.almighty.GmConfig.CLIENTS_ENABLED.get()) throw new RpcException(403, "policy", "Not run: " + OFF);
         String name = Mc.name(p.getGameProfile());
         if (!clients.containsKey(p.getUUID())) return CompletableFuture.completedFuture(error(name + " plays without the client part (Almighty is not installed on their client, or is older), so nothing runs there"));
@@ -378,9 +458,9 @@ public final class Clients implements UiChannel.Programs {
         }
         long id = ++ids;
         CompletableFuture<JsonObject> answer = new CompletableFuture<>();
-        runs.put(id, new Run(p.getUUID(), answer));
+        runs.put(id, new Run(p.getUUID(), maker, answer));
         if (!UiChannel.send(p, Wire.run(id, code))) answer.complete(error(name + "'s client cannot be reached"));
-        return answer.completeOnTimeout(error("no answer from " + name + "'s client in " + RUN_S + " s"), RUN_S, java.util.concurrent.TimeUnit.SECONDS)
+        return answer.completeOnTimeout(error("no answer from " + name + "'s client in " + wait + " s"), wait, java.util.concurrent.TimeUnit.SECONDS)
                 .whenComplete((v, e) -> {
                     if (gm.server().isSameThread()) runs.remove(id);
                     else gm.server().execute(() -> runs.remove(id));
@@ -396,7 +476,7 @@ public final class Clients implements UiChannel.Programs {
         if (out.has("error")) return out;
         JsonElement value = m.body().has("value") ? m.body().get("value") : com.google.gson.JsonNull.INSTANCE;
         if (Program.deeper(value, Program.MAX_DEPTH)) return error("the value is nested deeper than " + Program.MAX_DEPTH + " levels");
-        if (value.toString().length() > MAX_EVENT) return error("the value is longer than " + MAX_EVENT + " characters: return less of it");
+        if (value.toString().length() > MAX_EVENT) return error("the value is longer than " + MAX_EVENT + " characters: return less of it, or hand it up as a file, return await media.put('media/<name>', value), and read that");
         out.add("value", value);
         return out;
     }
@@ -425,7 +505,7 @@ public final class Clients implements UiChannel.Programs {
             if (before != null) own(who, before);
         }
         if (was == null && code == null) throw RpcException.notFound("No program client/" + name + ": a new one needs code");
-        if (code != null && code.length() > Program.MAX_CODE) throw RpcException.badRequest("code: at most " + Program.MAX_CODE / 1024 + " KB");
+        if (code != null && code.length() > Program.MAX_CODE) throw RpcException.badRequest("code: at most " + Program.MAX_CODE / 1024 + " KB; a picture or other large data goes by name: write it as a file under media/ (note client_programs)");
         List<Program.Person> to = all ? null : players != null ? players : was != null ? was.players() : null;
         if (!all && players == null && was == null) {
             if (me.player() == null) throw RpcException.badRequest("players: \"all\" or names (without a request there is no one asking)");
@@ -434,7 +514,7 @@ public final class Clients implements UiChannel.Programs {
         if (Program.deeper(data, Program.MAX_DEPTH)) throw RpcException.badRequest("data: nested deeper than " + Program.MAX_DEPTH + " levels");
         JsonObject now = data == null ? was == null ? new JsonObject() : was.data()
                 : MergePatch.apply(code != null || was == null ? new JsonObject() : was.data(), data);
-        if (now.toString().length() > Program.MAX_DATA) throw RpcException.badRequest("data: at most " + Program.MAX_DATA / 1024 + " KB together");
+        if (now.toString().length() > Program.MAX_DATA) throw RpcException.badRequest("data: at most " + Program.MAX_DATA / 1024 + " KB together; larger goes by name: write it as a file under media/ (note client_programs)");
         // Data alone leaves the program its maker's; new code or new players make it the writer's.
         Program next = new Program(name, to, code != null ? code : was.code(), now, was != null && code == null && !all && players == null ? was.maker() : me);
         allowed(who, next);
@@ -618,7 +698,7 @@ public final class Clients implements UiChannel.Programs {
     private JsonObject report(String name, UUID only) {
         JsonObject out = new JsonObject();
         out.addProperty("name", name);
-        JsonArray running = new JsonArray(), failed = new JsonArray(), without = new JsonArray();
+        JsonArray running = new JsonArray(), failed = new JsonArray(), without = new JsonArray(), pages = new JsonArray(), hidden = new JsonArray(), notes = new JsonArray();
         Live l = live.get(name);
         if (l != null) {
             if (only == null) out.add("players", l.program.playersJson());
@@ -633,24 +713,35 @@ public final class Clients implements UiChannel.Programs {
                 Map<String, Sent> sent = clients.get(id);
                 Sent s = sent == null ? null : sent.get(name);
                 if (sent == null) without.add(player);
-                else if (s != null && s.state == State.RUNNING) running.add(player);
-                else if (l.off == null) failed.add(failure(player, s == null ? "it could not be sent" : s.state == State.SENT ? "no answer from the client yet"
+                else if (s != null && s.state == State.RUNNING) {
+                    running.add(player);
+                    if (s.note != null) notes.add(about(player, "note", s.note));
+                    if (PageSeen.wrong(s.page) instanceof String wrong) pages.add(about(player, "reason", wrong));
+                    if (PageSeen.hidden(s.page)) hidden.add(player);
+                }
+                else if (l.off == null) failed.add(about(player, "reason", s == null ? "it could not be sent" : s.state == State.SENT ? "no answer from the client yet"
                         : s.reason != null ? s.reason : "it ended"));
             });
             if (only == null && l.program.players() != null) for (Program.Person p : l.program.players()) {
-                if (!here.containsKey(p.id())) failed.add(failure(p.name(), "not online: it starts when they join"));
+                if (!here.containsKey(p.id())) failed.add(about(p.name(), "reason", "not online: it starts when they join"));
             }
         }
         out.add("running", running);
+        if (!notes.isEmpty()) out.add("notes", notes);
         out.add("failed", failed);
         out.add("without", without);
+        // Only what a player lacks: a page that is seen is no news.
+        if (!hidden.isEmpty()) out.add("hidden", hidden);
+        if (!pages.isEmpty()) out.add("not_shown", pages);
+        String[] said = java.util.stream.Stream.of("notes", "not_shown").filter(out::has).toArray(String[]::new);
+        if (said.length > 0) out.add("untrusted", Inbox.untrusted(said));
         return out;
     }
 
-    private static JsonObject failure(String player, String reason) {
+    private static JsonObject about(String player, String field, String text) {
         JsonObject o = new JsonObject();
         o.addProperty("player", player);
-        o.addProperty("reason", reason);
+        o.addProperty(field, text);
         return o;
     }
 

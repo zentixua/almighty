@@ -4,6 +4,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
+import ua.zentix.almighty.engine.utils.Room;
 
 /**
  * Written for Almighty: the engine's classes loaded, and every block state's collision shape asked once, off the server
@@ -42,14 +43,12 @@ public final class Warm {
             "behavior.InventoryBehavior",
             "behavior.LookBehavior",
             "behavior.PathingBehavior",
-            "cache.WorldData",
             "pathing.calc.AStarPathFinder",
             "pathing.calc.AbstractNodeCostSearch",
             "pathing.calc.Path",
             "pathing.calc.PathNode",
             "pathing.calc.openset.BinaryHeapOpenSet",
             "pathing.calc.openset.IOpenSet",
-            "pathing.calc.openset.LinkedListOpenSet",
             "pathing.movement.CalculationContext",
             "pathing.movement.Movement",
             "pathing.movement.MovementHelper",
@@ -61,26 +60,24 @@ public final class Warm {
             "pathing.movement.movements.MovementDiagonal",
             "pathing.movement.movements.MovementDownward",
             "pathing.movement.movements.MovementFall",
-            "pathing.movement.movements.MovementParkour",
             "pathing.movement.movements.MovementPillar",
+            "pathing.movement.movements.MovementStride",
             "pathing.movement.movements.MovementTraverse",
             "pathing.path.CutoffPath",
             "pathing.path.PathExecutor",
-            "pathing.path.SplicedPath",
-            "pathing.path.SprintJump",
             "pathing.precompute.PrecomputedData",
             "pathing.precompute.Ternary",
             "utils.BlockStateInterface",
             "utils.BlockStateInterfaceAccessWrapper",
+            "utils.Body",
             "utils.InputOverrideHandler",
-            "utils.ToolSet",
+            "utils.Room",
+            "utils.Tread",
             "utils.accessor.IBlockStateFlags",
-            "utils.pathing.Avoidance",
             "utils.pathing.BetterWorldBorder",
             "utils.pathing.Favoring",
             "utils.pathing.MutableMoveResult",
-            "utils.pathing.PathBase",
-            "utils.pathing.PathingBlockType"};
+            "utils.pathing.PathBase"};
 
     private Warm() {}
 
@@ -90,6 +87,7 @@ public final class Warm {
             for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
                 MovementHelper.canWalkOnBlockState(state);
                 MovementHelper.canWalkThroughBlockState(state);
+                Room.warm(state);
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             // Only a head start: the first walk loads what is missing.

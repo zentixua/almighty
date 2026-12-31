@@ -99,13 +99,13 @@ class RightsTableDiffTest {
         for (String m : GateTest.METHODS) out.add(new String[]{m, "{}"});
         for (String m : List.of("host.poll", "host.ack", "role")) out.add(new String[]{m, "{}"});
         out.add(new String[]{"entities", "{\"type\":\"minecraft:cow\"}"});
-        out.add(new String[]{"see", "{\"name\":\"Robo\"}"});
-        out.add(new String[]{"see", "{\"name\":\"Someone\"}"});
-        out.add(new String[]{"player", "{\"name\":\"" + ticketName + "\"}"});
+        out.add(new String[]{"see", "{\"who\":\"Robo\"}"});
+        out.add(new String[]{"see", "{\"who\":\"Someone\"}"});
+        out.add(new String[]{"player", "{\"player\":\"" + ticketName + "\"}"});
         out.add(new String[]{"say", "{\"deliveries\":[{\"to\":\"to/" + ticketName + "\",\"text\":\"hi\"}]}"});
         out.add(new String[]{"script", "{\"code\":\"1\"}"});
         out.add(new String[]{"script", "{\"name\":\"approved\"}"});
-        out.add(new String[]{"rule.add", "{\"script\":\"1\"}"});
+        out.add(new String[]{"rule.add", "{\"then\":[{\"script\":\"1\"}]}"});
         out.add(new String[]{"bot.spawn", "{\"gamemode\":\"creative\"}"});
         out.add(new String[]{"bot.act", "{\"actions\":[{\"payload\":\"x\"}]}"});
         out.add(new String[]{"file", "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"x\"}"});
@@ -297,8 +297,8 @@ class RightsTableDiffTest {
                     // The allowance a command call runs with, before (Effects.allowance by profile, grants and plugin)
                     // and from the live table, compared whole.
                     Decide.Allowance before = p == null
-                            ? BeforeTable.allowance(profile, effective, op(p), ceiling, 0, roles.effectKinds(effective))
-                            : BeforeTable.allowance(profile, effective, op(p), ceiling, 0, roles.effectKinds(effective), p);
+                            ? BeforeTable.allowance(profile, effective, op(p), ceiling, 0, RolesTest.effectKinds(roles, effective))
+                            : BeforeTable.allowance(profile, effective, op(p), ceiling, 0, RolesTest.effectKinds(roles, effective), p);
                     Decide.Allowance after = Effects.allowance(live.table(profile), profile,
                             new RightsTable.Subject(effective, p, p == null || Identity.verified(p), "gm", ceiling, op(p)), Effects.ALL, 0, clock.get());
                     allowanceCases++;
@@ -311,7 +311,7 @@ class RightsTableDiffTest {
                             Effect e = new Effect("x", true, List.of("x"), kind.equals(Effect.MODS) ? null : "x", kind, Set.of(),
                                     EffectTable.Target.NONE, Map.of(), false, "minecraft:overworld", List.of(), ContentLimits.Amounts.NONE, 0, 1, null);
                             Decide.Decision d = Decide.decide(List.of(e), BeforeTable.allowance(profile, effective, op(p), ceiling, needed,
-                                    roles.effectKinds(effective), p));
+                                    RolesTest.effectKinds(roles, effective), p));
                             int level = level(table, s, kind, clock.get());
                             Decide.Outcome neu = table.allows(s, kind, null, clock.get()) && needed <= level ? Decide.Outcome.RUN : Decide.Outcome.REFUSE;
                             boolean levelDiff = d.outcome() == Decide.Outcome.RUN && neu == Decide.Outcome.RUN && d.level() != level;
@@ -392,7 +392,7 @@ class RightsTableDiffTest {
 
     static String charged(Charges c, UUID p, ContentLimits.Amounts a, long explosions) {
         try {
-            c.charge("gm", p, a, explosions, 0);
+            c.charge("gm", p, new Taken(a, explosions, 0, java.util.Map.of()));
             return "ok";
         } catch (RpcException e) {
             return e.status() + " " + e.code() + " " + e.getMessage();

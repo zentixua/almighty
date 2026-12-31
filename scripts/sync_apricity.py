@@ -98,6 +98,7 @@ DROP: dict[str, list[str]] = {
     "render/SampledDynamicTexture.java": ["?public void dump("],
     "platform/ItemRenderService.java": ["?private static final class EmptyDecorators"],
     "render/Operation.java": ["private static boolean handleFrameworkShortcut("],
+    "canvas/CanvasRenderingContext2D.java": ["private void renderPatternShape(Graphics2D g, Shape shape, CanvasPattern pattern) {"],
     "style/Animation.java": ["public static boolean affectsTransform("],
 }
 FILES: dict[str, list[tuple[str, str, int]]] = {
@@ -118,9 +119,79 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         com.sighs.apricityui.resource.Pictures.canvas(document, this, 0);
     }
 
+    /** Whether anything is left on it: a blank one is as good as none. Looked at again only once it has changed. */
+    public boolean drawn() {
+        if (looked == changes || surface == null) return drawn;
+        looked = changes;
+        drawn = false;
+        for (int pixel : ((DataBufferInt) surface.getRaster().getDataBuffer()).getData()) if (pixel >>> 24 != 0) return drawn = true;
+        return false;
+    }
+
     private void destroyTexture() {
-""", 1)],
+""", 1),
+                            # As in a browser, what is drawn counts in the canvas's own pixels, whatever its size on the page; it is kept as fine as the screen shows it.
+                            ("        applySurfaceSize(contentSize.width(), contentSize.height(), getDeviceScale(), true);\n", """        double fine = "pixelated".equals(getComputedStyle().imageRendering) || "crisp-edges".equals(getComputedStyle().imageRendering) ? 1
+                : Math.max(contentSize.width() / intrinsicWidth, contentSize.height() / intrinsicHeight) * getDeviceScale();
+        applySurfaceSize(intrinsicWidth, intrinsicHeight, fine(fine), true);
+    }
+
+    /** How many pixels are kept for one of the canvas's own, along each side: never fewer than one, or what was put in could not be read back. */
+    private double fine(double scale) {
+        double most = Math.min((double) com.sighs.apricityui.resource.Pictures.SIDE / Math.max(intrinsicWidth, intrinsicHeight),
+                Math.sqrt((double) com.sighs.apricityui.resource.Pictures.roomFor(document, this) / intrinsicWidth / intrinsicHeight));
+        return plain ? 1 : Math.clamp(scale, 1, Math.max(1, most));
+    }
+
+    /** It is drawn on: the first time in the page as fine as the screen, beside it in its own pixels alone. */
+    public void begin(boolean shown) {
+        if (shown && !begun) applySurfaceSize(intrinsicWidth, intrinsicHeight, fine(getDeviceScale()), true);
+        begun = true;
+    }
+
+    /** From now on one pixel is kept for each of its own. */
+    public void plain() {
+        // Its new size is reckoned with the others', which may ask this one again.
+        if (plain || getClass() != Canvas.class) return;
+        plain = true;
+        applySurfaceSize(intrinsicWidth, intrinsicHeight, 1, true);
+    }
+
+    public double getSurfaceScale() {
+        return surfaceScale;
+""", 1),
+                            ("        applySurfaceSize(Math.max(1, width), Math.max(1, height), getDeviceScale(), !resetState);\n", "        applySurfaceSize(Math.max(1, width), Math.max(1, height), 1, !resetState);\n        if (resetState) begun = false;\n", 1),
+                            ("""                (float) (bitmapWidth / scale),
+                (float) (bitmapHeight / scale),
+                ImageDrawer.usesLinearFiltering(getComputedStyle(), 1.0d)
+""", """                (float) (Math.abs(bitmapWidth - contentSize.width() * scale) <= 1 ? bitmapWidth / scale : contentSize.width()),
+                (float) (Math.abs(bitmapHeight - contentSize.height() * scale) <= 1 ? bitmapHeight / scale : contentSize.height()),
+                ImageDrawer.usesLinearFiltering(getComputedStyle(), contentSize.width() * scale / bitmapWidth)
+""", 1),
+                            ("    private boolean surfaceDirty = true;\n", "    private boolean surfaceDirty = true;\n    private int changes, looked = -1;\n    private boolean drawn;\n    /** When the program last used it, and whether it was let go since ({@link com.sighs.apricityui.resource.Pictures#canvas}). */\n    public long used;\n    public boolean lost;\n    private boolean begun, plain;\n", 1),
+                            ("        surfaceDirty = true;\n", "        surfaceDirty = true;\n        changes++;\n", 2)],
     "canvas/CanvasRenderingContext2D.java": [("Math.max(0, shadowBlur)", "Math.clamp(shadowBlur, 0, com.sighs.apricityui.resource.Pictures.SHADOW)", 1),
+                                             ("double scale = canvas.getDeviceScale();", "double scale = canvas.getSurfaceScale();", 1),
+                                             # A part of another canvas is named in that one's own pixels.
+                                             ("""        if (source == null) return;
+        drawImageInternal(source, sx, sy, sw, sh, dx, dy, dw, dh);
+""", """        if (source == null) return;
+        double of = image instanceof Canvas c ? c.getSurfaceScale() : 1;
+        drawImageInternal(source, sx * of, sy * of, sw * of, sh * of, dx, dy, dw, dh);
+""", 1),
+                                             # Whole pixels as before; what lies between them, or is scaled, as it is asked.
+                                             ("""                layer.drawImage(source, dstX1, dstY1, dstX2, dstY2, srcX1, srcY1, srcX2, srcY2, null);
+""", """                if (state.transform.getDeterminant() == 1 && isIntegral(dx) && isIntegral(dy) && isIntegral(dw) && isIntegral(dh)) {
+                    layer.drawImage(source, dstX1, dstY1, dstX2, dstY2, srcX1, srcY1, srcX2, srcY2, null);
+                    return;
+                }
+                int x1 = Math.max(0, srcX1), y1 = Math.max(0, srcY1), x2 = Math.min(source.getWidth(), srcX2), y2 = Math.min(source.getHeight(), srcY2);
+                if (x2 <= x1 || y2 <= y1) return;
+                AffineTransform place = AffineTransform.getTranslateInstance(dx, dy);
+                place.scale(dw / sw, dh / sh);
+                place.translate(x1 - sx, y1 - sy);
+                layer.drawImage(source.getSubimage(x1, y1, x2 - x1, y2 - y1), place, null);
+""", 1),
                                              ("        stack.push(state.copy());", "        if (stack.size() >= 1024) throw new IllegalStateException(\"a canvas is saved at most 1024 times without a restore\");\n        stack.push(state.copy());", 1),
                                              ("    private void renderShape(Graphics2D g, Shape shape, boolean fill) {\n", """    private void renderShape(Graphics2D g, Shape shape, boolean fill) {
         double[] dash = state.lineDash;
@@ -133,8 +204,35 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         }
     }
 
+    /** As one paint: drawn tile by tile, one of a pixel took as many drawings as the canvas has pixels. */
+    private void renderPatternShape(Graphics2D g, Shape shape, CanvasPattern pattern) {
+        BufferedImage image = pattern.getImage();
+        Graphics2D to = (Graphics2D) g.create();
+        try {
+            applyTransformAndClip(to);
+            to.clip(shape);
+            to.setComposite(resolveComposite((float) state.globalAlpha));
+            to.transform(pattern.getTransform());
+            applyImageSmoothing(to);
+            Rectangle2D area = pattern.getTransform().createInverse().createTransformedShape(shape.getBounds2D()).getBounds2D();
+            String way = pattern.getRepetition();
+            boolean across = way.equals("repeat") || way.equals("repeat-x"), down = way.equals("repeat") || way.equals("repeat-y");
+            Rectangle2D.intersect(area, new Rectangle2D.Double(across ? area.getX() : 0, down ? area.getY() : 0,
+                    across ? area.getWidth() : image.getWidth(), down ? area.getHeight() : image.getHeight()), area);
+            if (area.isEmpty()) return;
+            to.setPaint(pattern.toPaint());
+            to.fill(area);
+        } catch (java.awt.geom.NoninvertibleTransformException flat) {
+            // A pattern without a width or a height shows nothing.
+        } finally {
+            to.dispose();
+        }
+    }
+
     private void paintShape(Graphics2D g, Shape shape, boolean fill) {
 """, 1)],
+    # A colour in a shadow has brackets of its own, and is not the px before it.
+    "canvas/CanvasFilterSupport.java": [('"([a-zA-Z-]+)\\\\(([^)]*)\\\\)"', '"([a-zA-Z-]+)\\\\(((?:[^()]|\\\\([^()]*\\\\))*)\\\\)"', 1), ("|[a-zA-Z]+)", "|(?<![\\\\w.])[a-zA-Z]+)", 1)],
     # A see-through or filtered element is drawn into a layer as large as the window: how many, and each given back once it is drawn.
     "render/FilterRenderer.java": [("            mainRenderTarget = getCurrentTarget();\n            poolPointer = 0;\n        }\n", "            mainRenderTarget = getCurrentTarget();\n        }\n        PageGuard.layer(fboStack.size());\n        poolPointer = fboStack.size();\n", 1),
                                    ("        backdropPoolPointer = 0;\n        // The", "        backdropPoolPointer = 0;\n        PageGuard.layers = 0;\n        // The", 1),
@@ -193,7 +291,23 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         ("renderFrame(element, style, config.name,", "renderFrame(element, style, frames,", 3),
         ("import com.sighs.apricityui.init.Element;\n", "import com.sighs.apricityui.init.Document;\nimport com.sighs.apricityui.init.Element;\n", 1)],
     "render/Drawer.java": [("Animation.affectsFilter(style)", "Animation.affectsFilter(element.document, style)", 1)],
+    # The semicolon of a data: address ends no declaration, in a sheet as in an element's own style.
+    "style/InlineStyleDeclaration.java": [
+        ("""        List<Entry> entries = new ArrayList<>();
+        if (source == null || source.isBlank()) return entries;
+""", """        List<Entry> entries = new ArrayList<>();
+        for (String raw : split(source)) addEntry(entries, raw);
+        return entries;
+    }
+
+    /** The declarations of a rule: a semicolon in quotes or brackets is part of one. */
+    public static List<String> split(String source) {
+        List<String> entries = new ArrayList<>();
+        if (source == null || source.isBlank()) return entries;
+""", 1), ("                addEntry(entries, declaration.toString());\n", "                entries.add(declaration.toString());\n", 1)],
     "parser/CSS.java": [("Animation.registerKeyframe(", "Animation.found(", 1),
+                        ("                case \"transition\" -> {\n                    ShorthandParser", "                case \"font\" -> com.sighs.apricityui.style.FontShorthand.expand(declaration.value()).forEach((longhand, value) ->\n                        putDeclaration(properties, longhand, new Declaration(value, declaration.important())));\n                case \"transition\" -> {\n                    ShorthandParser", 1),
+                        ("            String[] pairs = rules.split(\";\");\n            for (String pair : pairs) {\n", "            for (String pair : com.sighs.apricityui.style.InlineStyleDeclaration.split(rules)) {\n", 1),
                         ("        int ruleCount = Parser.parse(css, rules, debugRules, contextPath, 0, viewport);\n", "        Animation.found();\n        int ruleCount = Parser.parse(css, rules, debugRules, contextPath, 0, viewport);\n        List<Animation.Keyframe> keyframes = Animation.found();\n", 1),
                         ("                Set.copyOf(fontFamilies.keySet())\n", "                Set.copyOf(fontFamilies.keySet()),\n                keyframes\n", 1),
                         ("            Set<String> fontFamilies\n    ) {\n", "            Set<String> fontFamilies,\n            List<Animation.Keyframe> keyframes\n    ) {\n", 1),
@@ -201,6 +315,70 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
                         # A page may write a new sheet every moment.
                         ("        return COMPILED_STYLESHEETS.computeIfAbsent(", "        if (COMPILED_STYLESHEETS.size() >= 32 && !COMPILED_STYLESHEETS.containsKey(key)) {\n            COMPILED_STYLESHEETS.clear();\n            Selector.clearCompiledCache();\n        }\n        return COMPILED_STYLESHEETS.computeIfAbsent(", 1)],
     "parser/Selector.java": [("        SELECTOR_CACHE.clear();\n", "        SELECTOR_CACHE.clear();\n        SELECTOR_DIAGNOSTICS.clear();\n", 1)],
+    "init/Element.java": [("            Svg.applyPresentationAttributes(this, computedStyle);\n", "            Svg.applyPresentationAttributes(this, computedStyle);\n            com.sighs.apricityui.render.Root.present(this, computedStyle);\n            if (this instanceof com.sighs.apricityui.element.Img picture) picture.present(computedStyle);\n", 1)],
+    # A box off the screen, or of no height, hides what is in it only where it clips: its blocks may stand elsewhere (position: absolute).
+    # One that opens a layer (opacity, a filter) is worth a look at all that is in it: a layer costs the whole screen, and a page has 64.
+    "render/Base.java": [
+        ("enteredSubtrees.add(target) && shouldSkipSubtree(target)", "enteredSubtrees.add(target) && shouldSkipSubtree(target, !(node instanceof RenderNode.ElementPhaseNode))", 1),
+        ("    private static boolean shouldSkipSubtree(Element target) {\n", """    /** Whether something in it meets the clip though its own box does not. */
+    private static boolean reaches(Element target, AABB clip) {
+        for (Element child : target.getRenderChildren()) {
+            if ("none".equals(child.getComputedStyle().display)) continue;
+            if (!RenderNode.isFullyCulled(Rect.of(child), clip)) return true;
+            if (!child.getComputedStyle().clipsOverflow() && reaches(child, clip)) return true;
+        }
+        return false;
+    }
+
+    private static boolean shouldSkipSubtree(Element target, boolean layer) {
+""", 1),
+        ("        Rect cachedRect = RectFrameCache.get(target);\n", "        Rect cachedRect = layer ? Rect.of(target) : RectFrameCache.get(target);\n", 1),
+        ("        return RenderNode.isFullyCulled(cachedRect, currentClip);", """        return RenderNode.isFullyCulled(cachedRect, currentClip)
+                && (target.getComputedStyle().clipsOverflow() || target.getRenderChildren().isEmpty() || layer && !reaches(target, currentClip));""", 1)],
+    # In a window the root's background is the page's (render/Root).
+    # A picture behind a rounded box is as round as the box.
+    "render/Rect.java": [("""            ImageDrawer.drawComplexBackground(
+                    poseStack,
+                    (float) p.x,
+                    (float) p.y,
+                    (float) s.width(),
+                    (float) s.height(),
+                    imageOnlyLayer,
+                    element
+            );
+""", "            drawPicture(poseStack, p, s, radii, imageOnlyLayer);\n", 1),
+        ("ImageDrawer.drawComplexBackground(poseStack, (float) p.x, (float) p.y, (float) s.width(), (float) s.height(), layer, element);", "drawPicture(poseStack, p, s, radii, layer);", 1),
+        ("    private Background.Layer resolveImageOnlyLayer(Background background) {\n", """    private void drawPicture(PoseStack poseStack, Position p, Size s, float[] radii, Background.Layer layer) {
+        boolean round = false;
+        if (radii != null) for (float r : radii) round |= r > 0.001f;
+        if (round) {
+            ImageDrawer.flushBatch();
+            Mask.pushMask(poseStack, (float) p.x, (float) p.y, (float) s.width(), (float) s.height(), radii);
+        }
+        ImageDrawer.drawComplexBackground(poseStack, (float) p.x, (float) p.y, (float) s.width(), (float) s.height(), layer, element);
+        if (round) {
+            ImageDrawer.flushBatch();
+            Mask.popMask(poseStack, (float) p.x, (float) p.y, (float) s.width(), (float) s.height(), radii);
+        }
+    }
+
+    private Background.Layer resolveImageOnlyLayer(Background background) {
+""", 1),
+        ("""        Background background = Background.of(element);
+        Position p = getBodyRectPosition();
+        float[] radii = getBodyRadius();
+""", """        Background background = Background.of(element);
+        Position p = getBodyRectPosition();
+        float[] radii = getBodyRadius();
+        Element whose = Root.is(element) ? Root.background(element.document) : null;
+        if (whose == element && element == element.document.body) return;
+        if (whose != null && element == element.document.documentElement) {
+            background = Background.of(whose);
+            p = Position.ZERO;
+            s = element.document.getViewportSize();
+            radii = ImageDrawer.NO_RADIUS;
+        }
+""", 1)],
     # What one page throws under the pointer or in its tick is that page's fault, not the others'.
     "event/MouseEvent.java": [("    public static boolean tiggerEvent(MouseEvent event, Document document) {\n", """    public static boolean tiggerEvent(MouseEvent event, Document document) {
         boolean[] consumed = {false};
@@ -213,11 +391,231 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     "task/FrameScheduler.java": [("            document.tickFrame();", "            com.sighs.apricityui.render.PageGuard.run(document, document::tickFrame);", 1)],
     "render/GlyphCache.java": [("int width = entry.inkW + entry.pad * 2;", "int width = com.sighs.apricityui.resource.Pictures.side(entry.inkW + entry.pad * 2);", 1),
                                ("int height = entry.inkH + entry.pad * 2;", "int height = com.sighs.apricityui.resource.Pictures.side(entry.inkH + entry.pad * 2);", 1)],
-    "resource/Image.java": [("""        String fileName = cacheKey == null ? "" :""", """        if (!Pictures.fits(data)) {
-            ApricityUI.LOGGER.warn("[AUI Image] over {} pixels, or broken: {}", Pictures.MOST, com.sighs.apricityui.util.AuiLog.source(cacheKey));
+    # Why a picture is not shown is told, so nothing is logged here for it; the game reads PNG alone, Java the rest (its window system stays closed: the game sets it headless).
+    # Round gradients are pictures of the box they fill; a gradient's tile repeats, as every background of the standard does.
+    "style/Style.java": [("        if (\"mask\".equals(styleName)) {\n            ShorthandParser", "        if (\"font\".equals(styleName)) {\n            FontShorthand.expand(value).forEach(this::update);\n            return;\n        }\n        if (\"mask\".equals(styleName)) {\n            ShorthandParser", 1)],
+    "resource/Font.java": [("    private static java.awt.Font resolveSingleFamily(String family) {\n        if (family == null || family.isBlank()) return null;\n", "    private static java.awt.Font resolveSingleFamily(String family) {\n        if (family == null || family.isBlank()) return null;\n        SystemFonts.ready();\n", 1),
+                           ("    private static java.awt.Font resolveInstalledFont(String family) {\n        if (family == null || family.isBlank()) return null;\n", "    private static java.awt.Font resolveInstalledFont(String family) {\n        if (family == null || family.isBlank()) return null;\n        SystemFonts.ready();\n", 1)],
+    "style/Background.java": [("        int urlStart = lowered.indexOf(\"url(\");\n", """        String round = com.sighs.apricityui.resource.RoundGradient.address(image, currentColor);
+        if (round != null) {
+            layer.imagePath = round;
+            return layer;
+        }
+        int urlStart = lowered.indexOf("url(");
+""", 1),
+        ("            layer.repeat = normalizeLayerValue(pickLayerToken(repeats, i, defaultRepeat), defaultRepeat);\n", """            String usual = layer.gradient != null || layer.imagePath.startsWith(com.sighs.apricityui.resource.RoundGradient.ADDRESS) ? "repeat" : defaultRepeat;
+            layer.repeat = normalizeLayerValue(pickLayerToken(repeats, i, usual), usual);
+""", 1)],
+    "render/ImageDrawer.java": [("        String path = layer.imagePath;\n", """        String path = layer.imagePath;
+        GradientTile tile = path != null && path.startsWith(com.sighs.apricityui.resource.RoundGradient.ADDRESS) ? resolveGradientTile(layer, width, height) : null;
+        if (tile != null) path = com.sighs.apricityui.resource.RoundGradient.sized(path, tile.width(), tile.height());
+""", 1),
+        ("        float[] renderSize = resolveRenderSize(layer.size, width, height, tw, th);\n", "        float[] renderSize = tile != null ? new float[]{tile.width(), tile.height()} : resolveRenderSize(layer.size, width, height, tw, th);\n", 1)],
+    # A percentage of a circle is of the box's diagonal (CSS shapes), not of its nearest side.
+    "render/ClipPath.java": [("        float r = parseLength(args.split(\" at \")[0], closestSide);\n", """        String radius = args.split(" at ")[0].trim();
+        float r = radius.isEmpty() || radius.startsWith("closest") || radius.startsWith("at ") ? closestSide : parseLength(radius, (float) (Math.hypot(w, h) / Math.sqrt(2)));
+""", 1)],
+    # A place before the last one is that one's (CSS images 3.5.1): `red 25%, blue 0` is a sharp edge at 25%.
+    "parser/Gradient.java": [("        Collections.sort(stops);\n", """        for (int i = 1; i < stops.size(); i++) {
+            // Pixels and parts are compared once the length is known (scaledTo).
+            if (stops.get(i).absolutePx != stops.get(i - 1).absolutePx || stops.get(i).position >= stops.get(i - 1).position) continue;
+            stops.get(i).position = stops.get(i - 1).position;
+        }
+""", 1)],
+    "canvas/CanvasPattern.java": [("    private final BufferedImage image;\n", "    private BufferedImage image;\n", 1),
+                                  ("    BufferedImage getImage() {\n", """    public long pixels() {
+        return image == null ? 0 : (long) image.getWidth() * image.getHeight();
+    }
+
+    /** Let go: whoever draws with it hears so. */
+    public void gone() {
+        image = null;
+    }
+
+    BufferedImage getImage() {
+        if (image == null) throw new IllegalStateException("this pattern was let go: a page's patterns hold at most 4194304 pixels together, a canvas of 2048 x 2048. Make one once, and smaller");
+""", 1)],
+    "resource/Image.java": [
+        ("    private static DecodedImage loadStaticTexture(byte[] data) {\n", """    /** A radial or conic gradient, by its address. */
+    public static DecodedImage gradient(String address) {
+        try {
+            return DecodedImage.ofStatic(convertToNative(RoundGradient.picture(address)));
+        } catch (RuntimeException wrong) {
+            return DecodedImage.ofStatic(convertToNative(new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB)));
+        }
+    }
+
+    private static DecodedImage loadStaticTexture(byte[] data) {
+""", 1),
+        # A canvas draws the same: only this thread may reckon what an SVG has in it.
+        ("if (fileName.endsWith(\".gif\") || ImageFormatSniffer.isGif(data)) {\n", "if (Pictures.webp(data)) {\n            format = \"webp\";\n            decoded = loadWebp(data);\n        } else if (fileName.endsWith(\".gif\") || ImageFormatSniffer.isGif(data)) {\n", 1),
+        ("    private static DecodedImage loadGifTexture(byte[] data) {\n", """    private static DecodedImage loadWebp(byte[] data) throws IOException {
+        List<NativeImage> frames = new ArrayList<>();
+        List<Integer> delays = new ArrayList<>();
+        boolean made = false;
+        int turn = Pictures.turn(data);
+        try (org.glavo.webp.WebPImageReader in = org.glavo.webp.WebPImageReader.open(new ByteArrayInputStream(Pictures.sound(data)))) {
+            for (org.glavo.webp.WebPFrame f; (f = in.readNextFrame()) != null; delays.add(f.getDurationMillis())) {
+                frames.add(convertToNative(Pictures.turned(Pictures.frame(f), turn)));
+                // Its head may name fewer than it has.
+                if (frames.size() * (long) f.getWidth() * f.getHeight() > Pictures.MOST) throw new IOException("too large");
+            }
+            if (frames.isEmpty()) return null;
+            DecodedImage all = frames.size() == 1 ? DecodedImage.ofStatic(frames.get(0)) : DecodedImage.ofAnimated(frames, delays);
+            made = all != null;
+            return all;
+        } finally {
+            if (!made) frames.forEach(NativeImage::close);
+        }
+    }
+
+    private static DecodedImage loadGifTexture(byte[] data) {
+""", 1),
+        ("decoded = loadSvgTexture(data);", "decoded = loadSvgTexture(cacheKey, data);", 1), ("loadSvgTexture(byte[] data) {", "loadSvgTexture(String address, byte[] data) {", 1),
+        ("convertToNative(SvgImageDecoder.rasterize(data))", "convertToNative(com.sighs.apricityui.canvas.CanvasPixels.svg(address, SvgImageDecoder.rasterize(data)))", 1),
+        ("    public static DecodedImage decode(String cacheKey, byte[] data) {\n", "    public static DecodedImage decode(String cacheKey, byte[] data) throws IOException {\n        Pictures.check(data);\n", 1),
+        ("""        if (data == null || data.length == 0) {
+            ApricityUI.LOGGER.warn("[AUI Image] image data is empty path={}", cacheKey);
             return null;
         }
-        String fileName = cacheKey == null ? "" :""", 1)],
+        if (ImageFormatSniffer.looksLikeHtmlOrJsonError(data)) {
+            ApricityUI.LOGGER.warn("[AUI Image] rejected HTML/JSON payload path={} bytes={}", cacheKey, data.length);
+            return null;
+        }
+""", "", 1),
+        ("""        if (decoded == null) {
+            ApricityUI.LOGGER.warn(
+                    "[AUI Image] image decode returned no result path={} format={} bytes={}",
+                    cacheKey,
+                    format,
+                    data.length
+            );
+        }
+        return decoded;
+""", """        if (decoded == null) throw new IOException("the file is broken, or a " + format + " of a kind that is not read here");
+        return decoded;
+""", 1),
+        ("            NativeImage image = NativeImage.read(bis);\n            return DecodedImage.ofStatic(image);\n", """            if (ImageFormatSniffer.isPng(data)) return DecodedImage.ofStatic(NativeImage.read(bis));
+            BufferedImage image = Pictures.read(data);
+            return image == null ? null : DecodedImage.ofStatic(convertToNative(image));
+""", 1),
+        ("        } catch (IOException e) {\n            ApricityUI.LOGGER.error(\"[AUI Image] static image decode failed bytes={}\", data.length, e);\n", "        } catch (IOException | RuntimeException e) {\n", 1),
+        ('            ApricityUI.LOGGER.error("[AUI Image] SVG decode failed bytes={}", data.length, e);\n', "", 1),
+        ('            ApricityUI.LOGGER.error("[AUI Image] GIF decode failed bytes={}", data.length, e);\n', "", 1),
+        ('            ApricityUI.LOGGER.error("[AUI Image] ANI decode failed bytes={}", data.length, e);\n', "", 1),
+        # A picture of 8 million pixels is not held three times over.
+        ("""        int[] argb = bi.getRGB(0, 0, w, h, null, 0, w);
+        int[] abgr = new int[argb.length];
+        for (int i = 0; i < argb.length; i++) {
+            int pixel = argb[i];
+            abgr[i] = (pixel & 0xFF00FF00) | ((pixel >>> 16) & 0xFF) | ((pixel & 0xFF) << 16);
+        }
+        AuiServices.render().writeImagePixels(nativeImage, 0, 0, w, h, abgr);
+""", """        for (int y = 0; y < h; y += 64) {
+            int lines = Math.min(64, h - y);
+            int[] pixels = bi.getRGB(0, y, w, lines, null, 0, w);
+            for (int i = 0; i < pixels.length; i++) {
+                int pixel = pixels[i];
+                pixels[i] = (pixel & 0xFF00FF00) | ((pixel >>> 16) & 0xFF) | ((pixel & 0xFF) << 16);
+            }
+            AuiServices.render().writeImagePixels(nativeImage, 0, y, w, lines, pixels);
+        }
+""", 1),
+        # By its first bytes, as a browser: a name says nothing of what is in the file.
+        ("""fileName.endsWith(".svg") || ImageFormatSniffer.looksLikeSvg(data)""", "ImageFormatSniffer.looksLikeSvg(data)", 1),
+        ("""fileName.endsWith(".gif") || ImageFormatSniffer.isGif(data)""", "ImageFormatSniffer.isGif(data)", 1),
+        ("""fileName.endsWith(".cur")""", "ImageFormatSniffer.isPointer(data)", 1),
+        ("""fileName.endsWith(".ani") || ImageFormatSniffer.isAni(data)""", "ImageFormatSniffer.isAni(data)", 1),
+        ("""        String fileName = cacheKey == null ? "" : cacheKey.toLowerCase(Locale.ROOT).split("[?#]", 2)[0];\n""", "", 1),
+        ("""        try (InputStream bis = new ByteArrayInputStream(data);
+             ImageInputStream stream = ImageIO.createImageInputStream(bis)) {
+            var readers = ImageIO.getImageReadersBySuffix("gif");
+            if (!readers.hasNext()) {
+                ApricityUI.LOGGER.error("[AUI Image] no GIF ImageIO reader is installed");
+                return null;
+            }
+
+            ImageReader reader = readers.next();
+""", """        try (ImageInputStream stream = Pictures.input(data)) {
+            ImageReader reader = Pictures.reader("gif");
+""", 1),
+        # The size inside a pointer's file is its own word as well.
+        ("            try (InputStream input = new ByteArrayInputStream(imageData)) {\n                return NativeImage.read(input);\n", "            try (InputStream input = new ByteArrayInputStream(imageData)) {\n                Pictures.check(imageData);\n                return NativeImage.read(input);\n", 1),
+        ("        if (height <= 0) height = entryHeight;\n", "        if (height <= 0) height = entryHeight;\n        if ((long) width * height > Pictures.MOST) return null;\n", 1),
+        ("                frames.add(frame.image);\n", "                frames.add(frame.image);\n                pixels += (long) frame.image.getWidth() * frame.image.getHeight();\n                if (pixels > Pictures.MOST || frames.size() > Pictures.FRAMES) throw new IOException(\"too large\");\n", 1),
+        # The game, and mods that name textures for a debugger, keep the name: a picture's whole data: address is none.
+        ("    public static ITexture uploadDecoded(String cacheKey, DecodedImage decodedImage) {\n", "    public static ITexture uploadDecoded(String address, DecodedImage decodedImage) {\n        String cacheKey = Pictures.name(address);\n", 1),
+        # A step names an icon by its number: a broken one ends the picture, or a small file could name it a million times.
+        ("            for (int i = 0; i < steps; i++) {\n                int iconIndex", "            if (steps > Pictures.FRAMES) throw new IOException(\"too long\");\n            for (int i = 0; i < steps; i++) {\n                int iconIndex", 1),
+        ("                if (frame == null || frame.image == null) continue;\n", "                if (frame == null || frame.image == null) throw new IOException(\"a broken icon\");\n", 1),
+        ("""            } catch (IOException e) {
+                ApricityUI.LOGGER.error(
+                        "[AUI Image] cursor PNG frame decode failed bytes={} entry={}x{}",
+                        imageData.length,
+                        entryWidth,
+                        entryHeight,
+                        e
+                );
+""", "            } catch (IOException e) {\n", 1),
+        # Out of memory, too, what is unpacked already goes.
+        ("""        } catch (Exception e) {
+            frames.forEach(NativeImage::close);
+            return null;
+""", """        } catch (Throwable e) {
+            frames.forEach(NativeImage::close);
+            if (e instanceof Error error) throw error;
+            return null;
+""", 2),
+        ("        int hotspotX = 0;\n        int hotspotY = 0;\n\n        try {\n", "        int hotspotX = 0;\n        int hotspotY = 0;\n        long pixels = 0;\n\n        try {\n", 1)],
+    "resource/ImageFormatSniffer.java": [("    public static boolean isGif(byte[] data) {\n", """    public static boolean isPng(byte[] data) {
+        return starts(data, 1, "PNG");
+    }
+
+    /** Whether the bytes at {@code at} are these letters. */
+    static boolean starts(byte[] data, int at, String letters) {
+        if (data.length < at + letters.length()) return false;
+        for (int i = 0; i < letters.length(); i++) if (data[at + i] != letters.charAt(i)) return false;
+        return true;
+    }
+
+    /** A pointer's file (.cur, .ico). */
+    static boolean isPointer(byte[] data) {
+        return data.length > 3 && data[0] == 0 && data[1] == 0 && (data[2] == 1 || data[2] == 2) && data[3] == 0;
+    }
+
+    public static boolean isGif(byte[] data) {
+""", 1)],
+    # An img is as large as its attributes say, else as its picture is, and keeps the picture's proportions; the page's rules win.
+    "element/Img.java": [
+        ("    public boolean isComplete() {\n", """    public Size getIntrinsicSize() {
+        return new Size(getNaturalWidth(), getNaturalHeight());
+    }
+
+    /** What the attributes and the picture say of its size, before the page's rules (HTML 15.4.3, presentational hints). */
+    public void present(Style style) {
+        Matcher width = DIMENSION.matcher(String.valueOf(getAttribute("width"))), height = DIMENSION.matcher(String.valueOf(getAttribute("height")));
+        boolean across = width.lookingAt(), down = height.lookingAt();
+        if (across) style.update("width", width.group(1) + (width.group(2).isEmpty() ? "px" : "%"));
+        if (down) style.update("height", height.group(1) + (height.group(2).isEmpty() ? "px" : "%"));
+        Size natural = getIntrinsicSize();
+        if (natural.width() > 0 && natural.height() > 0) style.update("aspect-ratio", natural.width() + " / " + natural.height());
+        else if (across && down && width.group(2).isEmpty() && height.group(2).isEmpty()) style.update("aspect-ratio", width.group(1) + " / " + height.group(1));
+    }
+
+    /** The picture is another one, or has come: what was open in its size is worked out anew. */
+    private void pictured() {
+        Style style = getComputedStyle();
+        if (style.widthLength().hasNumber() && style.heightLength().hasNumber()) return;
+        invalidateStyle();
+        document.markDirty(this, Drawer.RELAYOUT | Drawer.REPAINT);
+    }
+
+    public boolean isComplete() {
+""", 1),
+        ("    private void dispatchResourceEvent(String type) {\n", "    private void dispatchResourceEvent(String type) {\n        pictured();\n", 1),
+        ("    private ResourceState resourceState = ResourceState.IDLE;\n", "    private static final Pattern DIMENSION = Pattern.compile(\"\\\\s*(\\\\d{1,5}(?:\\\\.\\\\d{1,5})?)(%?)\");\n    private ResourceState resourceState = ResourceState.IDLE;\n", 1),
+        ("import com.sighs.apricityui.render.Base;\n", "import com.sighs.apricityui.layout.Size;\nimport com.sighs.apricityui.render.Base;\nimport com.sighs.apricityui.render.Drawer;\n", 1),
+        ("import com.sighs.apricityui.resource.async.image.ImageHandle;\n", "import com.sighs.apricityui.resource.async.image.ImageHandle;\nimport com.sighs.apricityui.style.Style;\n\nimport java.util.regex.Matcher;\nimport java.util.regex.Pattern;\n", 1)],
     # Layout runs on the render thread, and nested flex boxes cost it twice as much a level: here every size is worked out.
     "layout/Size.java": [("    private static Size computeSize(Element element, boolean allowFlexAdjustments, boolean naturalCacheMiss) {\n", """    private static Size computeSize(Element element, boolean allowFlexAdjustments, boolean naturalCacheMiss) {
         if (!LayoutClock.enter(element.document)) return ZERO;
@@ -229,12 +627,54 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     }
 
     private static Size measureSize(Element element, boolean allowFlexAdjustments, boolean naturalCacheMiss) {
-""", 1)],
+""", 1),
+                         # The page's height is the body's with its margins, borders and padding, as in a browser whose page says no doctype.
+                         ("        return Math.max(0, parentOwnHeight);\n    }\n", """        return Math.max(0, parentOwnHeight - bodyEdges(element));
+    }
+
+    /** Whether a box is as high as what is in it, not as another box makes it: a part of its height is then no height (CSS 2.1, 10.5). */
+    private static boolean growsWithContent(Element box) {
+        Element parent = box.parentElement;
+        return Layout.isInFlow(box.getComputedStyle()) && (parent == null || !parent.getComputedStyle().isFlexDisplay() && !parent.getComputedStyle().isGridDisplay());
+    }
+
+    private static double bodyEdges(Element element) {
+        if (element.document == null || element != element.document.body) return 0;
+        Box box = Box.of(element);
+        return box.getMarginVertical() + (box.isBorderBox() ? 0 : box.getBorderVertical() + box.getPaddingVertical());
+    }
+""", 1),
+                         ("            contentSize = canvas.getIntrinsicSize();\n", "            contentSize = canvas.getIntrinsicSize();\n        } else if (element instanceof com.sighs.apricityui.element.Img picture) {\n            contentSize = picture.getIntrinsicSize();\n", 1),
+                         ("        return element instanceof com.sighs.apricityui.element.Canvas\n", "        return element instanceof com.sighs.apricityui.element.Canvas\n                || element instanceof com.sighs.apricityui.element.Img\n", 1),
+                         ("        boolean unsetHeight = heightLength.resolve(parentHeight) == null;\n", "        boolean unsetHeight = heightLength.resolve(parentHeight) == null\n                || element instanceof com.sighs.apricityui.element.Img && heightLength.isPercent() && explicitParentHeight == null && growsWithContent(element.parentElement);\n", 1),
+                         # CSS 2.1, 10.4: a picture's limits leave its proportions alone.
+                         ("        contentWidth = constrainedContentWidth;\n", """        if (element instanceof com.sighs.apricityui.element.Img && unsetWidth && unsetHeight && aspectRatio != null && aspectRatio > 0
+                && !flexMainHeightAssigned && !flexCrossHeightStretched) {
+            constrainedContentHeight = clampContentExtent(aspectHeightFromWidth(constrainedContentWidth, aspectRatio, borderBox, horizontalBox, verticalBox),
+                    verticalBox, minHeightLength, maxHeightLength, parentHeight, definiteParentHeight != null);
+            constrainedContentWidth = clampContentExtent(aspectWidthFromHeight(constrainedContentHeight, aspectRatio, borderBox, horizontalBox, verticalBox),
+                    horizontalBox, minWidthLength, maxWidthLength, parentWidth, true);
+        }
+        contentWidth = constrainedContentWidth;
+""", 1),
+                         ("        return Math.max(0, parentSize.height() - parentBox.getBorderVertical() - parentBox.getPaddingVertical());", "        return Math.max(0, parentSize.height() - parentBox.getBorderVertical() - parentBox.getPaddingVertical() - bodyEdges(element));", 1)],
     "canvas/CanvasImageSupport.java": [("""        if (image instanceof Window.FetchResponse response) {
             return readImageBytes(response.bytes());
         }
-""", "", 1), ("BufferedImage result = ImageIO.read(stream);", "BufferedImage result = readImageBytes(stream.readAllBytes());", 2),
-                                       ("        try (ByteArrayInputStream stream = new ByteArrayInputStream(bytes)) {", "        if (!com.sighs.apricityui.resource.Pictures.fits(bytes)) return null;\n        try (ByteArrayInputStream stream = new ByteArrayInputStream(bytes)) {", 1)],
+""", "", 1), ("""                BufferedImage result = ImageIO.read(stream);
+""", """                BufferedImage kept = CanvasPixels.kept(img, resolvedPath);
+                if (kept == null) kept = CanvasPixels.svg(resolvedPath);
+                if (kept != null) return kept;
+                BufferedImage result = CanvasPixels.keep(img, resolvedPath, readImageBytes(stream.readAllBytes()));
+""", 1), ("            BufferedImage result = ImageIO.read(stream);\n", "            BufferedImage result = readImageBytes(stream.readAllBytes());\n", 1),
+                                       ("""        try (ByteArrayInputStream stream = new ByteArrayInputStream(bytes)) {
+            return ImageIO.read(stream);
+        } catch (IOException exception) {
+            ApricityUI.LOGGER.error("[AUI Canvas] failed to decode image bytes size={}", bytes.length, exception);
+""", """        try {
+            return com.sighs.apricityui.resource.Pictures.read(bytes);
+        } catch (IOException | RuntimeException refused) {
+""", 1)],
     "spi/DeveloperTools.java": [("TOOLS = load()", "TOOLS = new DeveloperTools()", 1)],
     # A page's words are never code of the engine: scripts of a page, and what they would have been run by, are not here.
     "parser/HTML.java": [
@@ -244,6 +684,18 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         ("                jsExtractor.sourceSnapshot(),\n                jsExtractor.loadScripts(),\n", "", 1),
         ("            List<String> externalScriptSrcs,\n            List<String> scripts,\n", "", 1)],
     "init/Document.java": [
+        ("    public Html documentElement;\n", """    public Html documentElement;
+    /** Whether this page is a window now (render/Root). */
+    public boolean window;
+
+    public void window(boolean now) {
+        if (window == now) return;
+        window = now;
+        documentElement.invalidateStyle();
+        body.invalidateStyle();
+        markDirty(documentElement, Drawer.RELAYOUT | Drawer.REPAINT);
+    }
+""", 1),
         ("    public final List<String> JSCache = new ArrayList<>();\n", "", 1), ("            JSCache.clear();\n", "", 1),
         ("""                String globalJS = Loader.readGlobalJS();
                 if (globalJS != null && !globalJS.isBlank()) {
@@ -286,11 +738,12 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
             return stream.readAllBytes();
         }
 """, "        return Loader.bytes(path);\n", 1), ("图片解码失败: ", "not a picture: ", 1),
+        ("        if (requester != null && handle.state() != AsyncState.READY) {\n", "        Wanted.by(requester, handle);\n        if (requester != null && handle.state() != AsyncState.READY) {\n", 1),
         # What all pages' pictures may hold together, and what none asks for any more goes.
         ("        if (handle.generation() != currentGeneration()) {\n", """        if (!handle.hold(Pictures.size(decodedImage))) {
             decodedImage.close();
-            if (Pictures.tell()) ApricityUI.LOGGER.warn("[AUI Image] the pages' pictures hold over {} pixels together: {} is not shown", Pictures.ALL, AuiLog.source(handle.path()));
-            handle.markFailed(new IllegalStateException("too many pictures"), System.currentTimeMillis());
+            if (Pictures.tell()) ApricityUI.LOGGER.warn("[AUI Image] the pages' pictures hold over {} pixels together: {} is not shown", Pictures.ALL, AuiLog.compact(handle.path()));
+            handle.markFailed(new IllegalStateException("no room: a page's pictures hold at most " + Pictures.ALL / 2 + " pixels together, all pages' " + Pictures.ALL), System.currentTimeMillis());
             return;
         }
         if (handle.generation() != currentGeneration()) {
@@ -305,11 +758,74 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
 """, 1),
         ("        long generation = currentGeneration();\n        long now = System.currentTimeMillis();\n        ImageHandle handle = HANDLES.compute(path, (key, existing) -> prepareHandle(existing, key, generation, now));\n",
          "        long generation = currentGeneration();\n        long now = System.currentTimeMillis();\n        ImageHandle handle = HANDLES.compute(path, (key, existing) -> prepareHandle(existing, key, generation, now));\n        handle.asked(now, requester);\n", 1),
-        ('image load/decode failed path={}", handle.path(), exception);', 'image load/decode failed path={}: {}", AuiLog.source(handle.path()), exception.toString());', 1),
-        ("import com.sighs.apricityui.resource.Image;\n", "import com.sighs.apricityui.resource.Image;\nimport com.sighs.apricityui.resource.Pictures;\n", 1), ("上传纹理失败: ", "no texture for ", 1)],
+        ('            ApricityUI.LOGGER.error("[AUI Image] image load/decode failed path={}", handle.path(), exception);', '            if (handle.unsaid()) ApricityUI.LOGGER.warn("[AUI Image] not shown: {}: {}", AuiLog.compact(handle.path()), exception.getMessage());', 1),
+        ("import com.sighs.apricityui.resource.Image;\n", "import com.sighs.apricityui.resource.Image;\nimport com.sighs.apricityui.resource.Pictures;\n", 1), ("上传纹理失败: ", "no texture for ", 1),
+        # An Error too: else it is on its way for ever, and nobody hears why. The page's own lack of memory is no end of the game.
+        ("        } catch (Exception exception) {\n            if (decodedImage != null) decodedImage.close();\n", """        } catch (Exception | Error thrown) {
+            Throwable exception = thrown instanceof IOException ? thrown : new IllegalStateException(thrown instanceof OutOfMemoryError ? "no memory for it" : "the file is broken: " + thrown);
+""", 1),
+        ("        } catch (Exception exception) {\n            ApricityUI.LOGGER.error(\"[AUI Image] texture apply failed", "        } catch (Exception | Error exception) {\n            ApricityUI.LOGGER.error(\"[AUI Image] texture apply failed", 1),
+        # No room in the queue is no fault of the picture's: it is asked for again in the next frame.
+        ("""                ex -> {
+                    ApricityUI.LOGGER.error("[AUI Image] decode worker rejected path={}", handle.path(), ex);
+                    handle.markFailed(ex, System.currentTimeMillis());
+                }
+""", "                full -> handle.reset(handle.generation())\n", 1),
+        ("import java.util.Collection;\n", "import java.io.IOException;\nimport java.util.Collection;\n", 1),
+        # This runs on the client's thread already.
+        ("            Minecraft.getInstance().execute(() -> {\n                for (ImageHandle.RequesterRef requesterRef : requesters) {\n", "            {\n                for (ImageHandle.RequesterRef requesterRef : requesters) {\n", 1),
+        ("                    element.document.markDirty(element, dirtyMask);\n                }\n            });\n", "                    element.document.markDirty(element, dirtyMask);\n                }\n            }\n", 1),
+        # A round gradient is made at once: one that turns is another picture each frame, and would blink.
+        ("        submitDecodeIfNeeded(handle);\n        return handle;\n", """        if (gradient(handle)) paint(handle);
+        else submitDecodeIfNeeded(handle);
+        return handle;
+""", 1),
+        ("    public void prefetch(Collection<String> paths) {\n", """    /** What a moment has for them on the game's thread; the rest is made beside it, as other pictures are. */
+    private static final long MOMENT = 50_000_000, PAINTING = 8_000_000;
+    private long moment = System.nanoTime() - MOMENT, painted;
+
+    private void paint(ImageHandle handle) {
+        long begin = System.nanoTime();
+        if (begin - moment > MOMENT) {
+            moment = begin;
+            painted = 0;
+            // One that moves is another each frame: those of a moment ago go.
+            long now = System.currentTimeMillis();
+            HANDLES.values().removeIf(old -> old != handle && gradient(old) && old.idle(now) > 500 && old.leave());
+        }
+        if (painted > PAINTING) {
+            submitDecodeIfNeeded(handle);
+            return;
+        }
+        if (!handle.tryEnterLoading()) return;
+        DecodedImage image = Image.gradient(handle.path());
+        if (!handle.hold(Pictures.size(image))) {
+            image.close();
+            handle.markFailed(new IllegalStateException("no room for it"), System.currentTimeMillis());
+        } else if (handle.tryEnterApplying()) applyOnRenderThread(new ApplyTask(handle, image, handle.generation()));
+        else image.close();
+        painted += System.nanoTime() - begin;
+    }
+
+    private static boolean gradient(ImageHandle handle) {
+        return handle.path().startsWith(com.sighs.apricityui.resource.RoundGradient.ADDRESS);
+    }
+
+    public void prefetch(Collection<String> paths) {
+""", 1),
+        ("        if (path == null || path.isBlank() || \"unset\".equals(path)) return;\n        target.add(path);\n", "        if (path == null || path.isBlank() || \"unset\".equals(path) || path.startsWith(com.sighs.apricityui.resource.RoundGradient.ADDRESS)) return;\n        target.add(path);\n", 1),
+        # Why it is not shown (Wanted) is said by what threw.
+        ("""            if (decodedImage == null) {
+                handle.markFailed(new IllegalStateException("not a picture: " + handle.path()), System.currentTimeMillis());
+                return;
+            }
+""", "", 1),
+        ("            byte[] bytes = readResourceBytes(handle.path());\n            decodedImage = Image.decode(handle.path(), bytes);\n", "            decodedImage = gradient(handle) ? Image.gradient(handle.path()) : Image.decode(handle.path(), readResourceBytes(handle.path()));\n", 1)],
+    "task/AbstractAsyncHandler.java": [("            ApricityUI.LOGGER.error(\n                    \"[AUI Async] worker queue rejected task handler={} queued={}\",\n                    id,\n                    workers.getQueue().size(),\n                    ex\n            );\n", "", 1)],
     "resource/async/image/ImageHandle.java": [
         ("    private volatile long failedAtMs;\n", """    private volatile long failedAtMs;
     private volatile long asked;
+    private boolean said;
     private long held;
 
     private volatile java.lang.ref.WeakReference<Document> by;
@@ -326,6 +842,13 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         if (requester == null || state == AbstractAsyncHandler.AsyncState.READY) return;
         Document payer = page();
         if (payer == null || !Pictures.room(payer, wanted) && Pictures.room(requester.document, wanted)) by = new java.lang.ref.WeakReference<>(requester.document);
+    }
+
+    /** Whether its failure is not in the log yet: it is tried again every few seconds. */
+    synchronized boolean unsaid() {
+        boolean first = !said;
+        said = true;
+        return first;
     }
 
     long idle(long now) {

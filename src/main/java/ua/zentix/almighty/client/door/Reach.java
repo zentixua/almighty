@@ -52,6 +52,8 @@ final class Reach {
             "net\\.neoforged\\.neoforge\\.event\\.(server\\..*|tick\\.ServerTick.*|ServerChatEvent|CommandEvent|RegisterCommandsEvent|entity\\.player\\.PlayerEvent\\$PlayerLogged.*)",
             "net\\.fabricmc\\.fabric\\.api\\.(event\\.lifecycle|message|entity\\.event|networking)\\.v1\\.([a-z]+\\.)*(Fabric)?Server(?!bound).*",
             "net\\.fabricmc\\.fabric\\.api\\.command\\.v2\\.CommandRegistrationCallback",
+            // A mod's jar as a whole: a program reads what is in it as the game does, by a resource's name.
+            "net\\.neoforged\\.fml\\.jarcontents\\..*",
             // Where the player connects is the player's to choose.
             "net\\.minecraft\\.client\\.gui\\.screens\\.ConnectScreen",
             "net\\.minecraft\\.server\\.(MinecraftServer|level\\.Server|players\\.|commands\\.|network\\.|dedicated\\.|rcon\\.).*"));
@@ -92,7 +94,7 @@ final class Reach {
         if (name.startsWith("java") || c.getModule() == Object.class.getModule()) return PLAIN.matcher(name).matches();
         if (c.isHidden() || SHUT.matcher(name).matches()) return false; // a hidden class is reached through what it implements
         if (Exits.library.test(internal)) return Exits.inert(internal);
-        return Rewriter.seen(internal) && !Addresses.raw(internal);
+        return Rewriter.seen(internal);
     }
 
     /** The door's rule for one member. */
@@ -101,10 +103,11 @@ final class Reach {
         if (!open(c)) return false;
         String internal = Type.getInternalName(c);
         return switch (m) {
-            case Field f -> !SECRET.contains(c.getName() + "." + f.getName());
+            case Field f -> !SECRET.contains(c.getName() + "." + f.getName()) && (!Addresses.raw(internal) || Addresses.plain(Type.getDescriptor(f.getType())));
             // Its function would run on threads nobody holds.
             case Executable e when internal.startsWith("java/") && (name(e).startsWith("parallel") || internal.contains("/Concurrent") && descriptor(e).startsWith("(J")) -> false;
             case Executable e when Exits.library.test(internal) || internal.startsWith("java/") -> Exits.kind(internal, name(e), descriptor(e)) == null;
+            case Executable e when Addresses.raw(internal) -> Addresses.asks(internal, name(e), descriptor(e));
             case Executable e -> !Addresses.reaches(internal, name(e), descriptor(e));
             default -> false;
         };
@@ -114,6 +117,7 @@ final class Reach {
     static void checkWrite(Field f) {
         if (Modifier.isFinal(f.getModifiers())) throw new IllegalArgumentException(f.getName() + " is final");
         String owner = Type.getInternalName(f.getDeclaringClass());
+        if (Addresses.raw(owner)) throw new SecurityException(f.getName() + " belongs to a class that works on raw memory: it is read-only");
         if (f.getType() == long.class && Addresses.holds(owner)) throw new SecurityException(f.getName() + " may be an address in memory: it is read-only");
     }
 
@@ -140,11 +144,17 @@ final class Reach {
 
     private static List<Method> findMethods(Class<?> in, boolean isStatic, String name) {
         List<Method> found = new ArrayList<>();
-        Set<String> descriptors = new HashSet<>();
+        Set<String> descriptors = new HashSet<>(), shut = new HashSet<>();
         for (Class<?> c : family(in)) {
             if (!open(c) || c == Object.class && !OF_ANY.matcher(name).matches()) continue;
             for (Method m : c.getDeclaredMethods()) {
                 if (!m.getName().equals(name) || m.isBridge() || Modifier.isStatic(m.getModifiers()) != isStatic) continue;
+                // What it overrides leads to it as well; an interface's methods are judged by themselves.
+                if (Addresses.raw(Type.getInternalName(c)) && !open(m)) {
+                    shut.add(Type.getMethodDescriptor(m));
+                    continue;
+                }
+                if (!c.isInterface() && shut.contains(Type.getMethodDescriptor(m))) continue;
                 if (!m.trySetAccessible()) continue; // of the JDK only what its public interfaces show
                 if (descriptors.add(Type.getMethodDescriptor(m))) found.add(m);
             }

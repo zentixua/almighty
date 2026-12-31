@@ -2,26 +2,32 @@
 // an object of JavaScript: o.field, o.field = v, o.method(...), new Class(...), for (const x of list), array[i]. Below
 // the door itself stand the helpers for events, settings, commands, screens and keys: each is a few lines through the
 // same door, and shows how to go past it.
-const proxies = new WeakSet();
-call.wrap = (handle) => {
-  const methods = {};
-  const p = new Proxy(function () {}, {
-    get(t, n) {
-      if (n === Symbol.iterator) return () => call('list', handle)[Symbol.iterator]();
-      if (n === Symbol.toPrimitive) return () => call('call', handle, 'toString', []);
-      if (typeof n === 'symbol' || n === 'then' || n === 'toJSON') return undefined;
-      if (Object.hasOwn(methods, n)) return methods[n];
-      const v = call('get', handle, n);
-      return typeof v === 'object' && v?.method ? methods[n] = (...a) => call('call', handle, n, a) : v; // an object of the game is a 'function'
-    },
-    set(t, n, v) { call('set', handle, n, v); return true; },
-    apply() { throw new Error(String(p) + ' is an object, not a method'); },
-    construct: (t, a) => Object(call('new', handle, a)),
-    has: () => true,
-  });
-  proxies.add(p);
-  return p;
-};
+// A program holds thousands of them in its 32 MiB (Box.MAX_HANDLES), so each is as small as can be: a Proxy over one shared
+// target, with its handle for the traps. `this` is the handle; under '.name' it remembers that name is a method.
+const target = function () {};
+class GameObject extends call.Handle {
+  get(t, n) {
+    if (n === Symbol.iterator) return () => call('list', this)[Symbol.iterator]();
+    if (n === Symbol.toPrimitive) return () => call('call', this, 'toString', []);
+    if (typeof n === 'symbol' || n === 'then' || n === 'toJSON') return undefined;
+    if (!this['.' + n]) {
+      const v = call('get', this, n);
+      if (typeof v !== 'object' || !v?.method) return v; // an object of the game is a 'function'
+      this['.' + n] = true;
+    }
+    return (...a) => call('call', this, n, a);
+  }
+  set(t, n, v) { call('set', this, n, v); return true; }
+  apply() { throw new Error(call('call', this, 'toString', []) + ' is an object, not a method'); }
+  construct(t, a) { return Object(call('new', this, a)); }
+  has() { return true; }
+  // What would change the shared target.
+  defineProperty() { return false; }
+  preventExtensions() { return false; }
+  setPrototypeOf() { return false; }
+}
+call.Handle = GameObject;
+call.wrap = (handle) => new Proxy(target, handle);
 
 const game = (name) => call('class', name);                     // a class of the game, a mod or the JDK's plain data
 game.look = (o) => call('look', o);                              // what an object or a class has
@@ -30,6 +36,27 @@ game.like = (o, v) => call('like', o, v);                        // v as a Java 
 game.as = (type, fn) => call('as', type, fn);                    // a function as an object of that interface, or of what that array holds
 game.read = (o, ...paths) => call('read', o, paths);              // several values in one go: game.read(player, 'getHealth()', 'position().x')
 game.table = (list, ...paths) => call('table', list, paths);     // the same of every element: rows; '' is the element itself
+const Bytes = Uint8Array, viewed = (v) => v instanceof ArrayBuffer ? new Bytes(v) : new Bytes(v.buffer, v.byteOffset, v.byteLength);
+const taken = (r) => {                                            // a large one comes piece by piece: in one go its text would not fit into the program's memory
+  if (r instanceof Bytes) return r;
+  const all = new Bytes(r[1]);
+  for (let i = 0; i < all.length;) { const p = call('piece', r[0], i); all.set(p, i); i += p.length; }
+  return all;
+};
+game.bytes = (o, ...at) => taken(call('bytes', o, ...at));       // an image (RGBA, by rows), an array of numbers or a stream as Uint8Array; of an image also a part: x, y, width, height
+game.png = (image, side = 1008) => taken(call('png', image, side)); // an image as a PNG file, its longer side at most that many pixels
+game.paint = (o, bytes, ...at) => {                              // RGBA bytes into an image, or a part of it; its texture shows them after upload()
+  const [x, y, w, h] = call('part', o, ...at), b = ArrayBuffer.isView(bytes) || bytes instanceof ArrayBuffer ? viewed(bytes) : [];
+  if (b.length !== 4 * w * h) throw new RangeError(`paint takes ${4 * w * h} bytes for ${w} x ${h} pixels: red, green, blue, alpha of each`);
+  const rows = Math.max(1, Math.floor((1 << 20) / (4 * w)));
+  for (let i = 0; i < h; i += rows) { const n = Math.min(rows, h - i); call('paint', o, b.subarray(4 * w * i, 4 * w * (i + n)), x, y + i, w, n); }
+};
+game.close = (image) => { call('close', image); };                // gives back the memory of an image your call made: do it with every screenshot
+game.shot = async () => {                                        // the last frame as an image of your own: game.close it. 1.21.1 answers at once, later versions a frame later
+  const S = game('net.minecraft.client.Screenshot'), old = maybe(() => game.mc.getMainRenderTarget()), target = old ?? game.mc.gameRenderer.mainRenderTarget();
+  try { return S.takeScreenshot(target); } catch (e) { if (!/takes other values/.test(e.message)) throw e; }
+  return new Promise((ok) => S.takeScreenshot(target, ok));
+};
 game.atEnd = (o, n, ...a) => { call('atEnd', o, n, a); };        // a call to make when the program ends
 const maybe = (f) => { try { return f(); } catch { return null; } };
 const has = (name) => maybe(() => game(name));
@@ -51,7 +78,7 @@ game.on = (event, fn) => {
 
 // ---- settings: the game's by their names in options.txt, a NeoForge mod's as 'modid/file/path.to.value' ----
 // They change in memory only: the player's file keeps the player's own values, and those come back when the program ends.
-const plain = (v) => proxies.has(v) ? String(v) : v;
+const plain = (v) => typeof v === 'function' ? String(v) : v;
 const JSON_OPS = () => game('com.mojang.serialization.JsonOps').INSTANCE;
 const vanilla = once(() => new Map(call('options')));
 const option = (v) => ({

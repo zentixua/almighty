@@ -353,6 +353,8 @@ public record Size(double width, double height) {
         Size contentSize;
         if (element instanceof ua.zentix.almighty.web.element.Canvas canvas) {
             contentSize = canvas.getIntrinsicSize();
+        } else if (element instanceof ua.zentix.almighty.web.element.Img picture) {
+            contentSize = picture.getIntrinsicSize();
         } else if (element instanceof EmbeddedFrame iframe) {
             contentSize = iframe.getIntrinsicSize();
         } else if (element instanceof Select select) {
@@ -420,7 +422,8 @@ public record Size(double width, double height) {
                 && element.parentElement != null
                 && (element.parentElement.getComputedStyle().isGridDisplay() || !hasDefiniteAutoResolvedWidthInternal(element.parentElement));
         boolean unsetWidth = percentWidthIndefinite || widthLength.resolve(parentWidth) == null;
-        boolean unsetHeight = heightLength.resolve(parentHeight) == null;
+        boolean unsetHeight = heightLength.resolve(parentHeight) == null
+                || element instanceof ua.zentix.almighty.web.element.Img && heightLength.isPercent() && explicitParentHeight == null && growsWithContent(element.parentElement);
         // width:auto on a block-level box still resolves to the containing block width, so the
         // used width is definite; an aspect-ratio height may be derived from it.
         boolean widthDefinite = !unsetWidth;
@@ -540,6 +543,13 @@ public record Size(double width, double height) {
                         constrainedContentHeight, aspectRatio, borderBox, horizontalBox, verticalBox);
                 constrainedContentWidth = clampContentExtent(constrainedContentWidth, horizontalBox, minWidthLength, maxWidthLength, parentWidth, true);
             }
+        }
+        if (element instanceof ua.zentix.almighty.web.element.Img && unsetWidth && unsetHeight && aspectRatio != null && aspectRatio > 0
+                && !flexMainHeightAssigned && !flexCrossHeightStretched) {
+            constrainedContentHeight = clampContentExtent(aspectHeightFromWidth(constrainedContentWidth, aspectRatio, borderBox, horizontalBox, verticalBox),
+                    verticalBox, minHeightLength, maxHeightLength, parentHeight, definiteParentHeight != null);
+            constrainedContentWidth = clampContentExtent(aspectWidthFromHeight(constrainedContentHeight, aspectRatio, borderBox, horizontalBox, verticalBox),
+                    horizontalBox, minWidthLength, maxWidthLength, parentWidth, true);
         }
         contentWidth = constrainedContentWidth;
         contentHeight = constrainedContentHeight;
@@ -793,7 +803,19 @@ public record Size(double width, double height) {
 
         Double parentOwnHeight = resolveOwnExplicitContentHeight(parent);
         if (parentOwnHeight == null) return null;
-        return Math.max(0, parentOwnHeight);
+        return Math.max(0, parentOwnHeight - bodyEdges(element));
+    }
+
+    /** Whether a box is as high as what is in it, not as another box makes it: a part of its height is then no height (CSS 2.1, 10.5). */
+    private static boolean growsWithContent(Element box) {
+        Element parent = box.parentElement;
+        return Layout.isInFlow(box.getComputedStyle()) && (parent == null || !parent.getComputedStyle().isFlexDisplay() && !parent.getComputedStyle().isGridDisplay());
+    }
+
+    private static double bodyEdges(Element element) {
+        if (element.document == null || element != element.document.body) return 0;
+        Box box = Box.of(element);
+        return box.getMarginVertical() + (box.isBorderBox() ? 0 : box.getBorderVertical() + box.getPaddingVertical());
     }
 
     private static boolean usesNormalLineHeight(Element element) {
@@ -840,7 +862,7 @@ public record Size(double width, double height) {
         Size parentSize = parent.getLayout().size.get();
         if (parentSize == null) return null;
         Box parentBox = Box.of(parent);
-        return Math.max(0, parentSize.height() - parentBox.getBorderVertical() - parentBox.getPaddingVertical());
+        return Math.max(0, parentSize.height() - parentBox.getBorderVertical() - parentBox.getPaddingVertical() - bodyEdges(element));
     }
 
     public static Double getContainingBlockPaddingBoxWidth(Element element) {
@@ -943,6 +965,7 @@ public record Size(double width, double height) {
 
     static boolean hasIntrinsicSize(Element element) {
         return element instanceof ua.zentix.almighty.web.element.Canvas
+                || element instanceof ua.zentix.almighty.web.element.Img
                 || element instanceof EmbeddedFrame
                 || element instanceof Select;
     }

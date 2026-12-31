@@ -93,6 +93,15 @@ public final class GmRuleGameTests {
         throw new GameTestAssertException(method + " was allowed: " + json);
     }
 
+    /** {@code then} of one step, this script. */
+    private static com.google.gson.JsonArray step(String script) {
+        JsonObject one = new JsonObject();
+        one.addProperty("script", script);
+        com.google.gson.JsonArray then = new com.google.gson.JsonArray();
+        then.add(one);
+        return then;
+    }
+
     private static boolean breaks(GameTestHelper h, BlockPos at, ServerPlayer by) {
         return Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), by);
     }
@@ -481,6 +490,47 @@ public final class GmRuleGameTests {
     }
 
     /**
+     * What a rule's commands set for the whole server comes back with its change as after a call: a setting, set again and again,
+     * goes back to what it was before the first fire, and a team and a boss bar it added go.
+     */
+    @GameTest(template = "floor", batch = "gm_rule_settings_undone", timeoutTicks = 100)
+    public static void aRulesSettingsAreUndone(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        ServerPlayer p = player(h, "rule-settings", UUID.randomUUID());
+        List<String> kinds = List.of("difficulty", "weather", "gamerule " + Gt.RULES[1], "worldborder");
+        List<String> before = kinds.stream().map(k -> ua.zentix.almighty.world.Globals.fingerprint(server, k)).toList();
+        String difficulty = before.get(0).equals("hard") ? "easy" : "hard", weather = before.get(1).equals("rain") ? "thunder" : "rain";
+        try {
+            callOwner(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"pb2-settings\",\"then\":[{\"command\":\"difficulty %s\"},"
+                    + "{\"command\":\"weather %s\"},{\"command\":\"gamerule %s 7\"},{\"command\":\"gamerule %s 8\"},{\"command\":\"team add pb2rule\"},{\"command\":\"scoreboard objectives add pb2rule dummy\"},{\"command\":\"worldborder set 1500\"},"
+                    + "{\"command\":\"execute positioned 0 64 0 run bossbar add almighty:pb2rule \\\"Bar\\\"\"}]}",
+                    Gt.BREAK_EVENT, difficulty, weather, Gt.RULES[1], Gt.RULES[1]));
+            breaks(h, h.absolutePos(new BlockPos(3, 2, 3)), p);
+            breaks(h, h.absolutePos(new BlockPos(3, 2, 3)), p);
+            check(ua.zentix.almighty.world.Globals.fingerprint(server, kinds.get(2)).equals("8")
+                    && ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(difficulty)
+                    && Gt.teams(server).contains("pb2rule"), "the rule ran");
+            gm.ruleChanges().close();
+            JsonObject change = gm.journal().list(5).asList().stream().map(JsonElement::getAsJsonObject)
+                    .filter(o -> o.get("method").getAsString().equals("rule pb2-settings")).findFirst().orElseThrow();
+            check(!change.has("undo"), "its change is whole: " + change);
+            JsonElement undone = callOwner(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", change.get("id").getAsLong()));
+            check(kinds.stream().map(k -> ua.zentix.almighty.world.Globals.fingerprint(server, k)).toList().equals(before), "back to " + before + ": " + undone);
+            check(!Gt.teams(server).contains("pb2rule") && !Gt.objectives(server).contains("pb2rule")
+                    && !Gt.bossbars(server).contains("almighty:pb2rule"), "the team and the bar are gone: " + undone);
+        } finally {
+            callOwner(gm, "rule.remove", "{\"name\":\"pb2-settings\"}");
+            for (String c : List.of("difficulty " + before.get(0), "weather " + before.get(1), "gamerule " + Gt.RULES[1] + " " + before.get(2),
+                    "team remove pb2rule", "scoreboard objectives remove pb2rule", "worldborder set " + before.get(3).substring(before.get(3).lastIndexOf(',') + 1), "bossbar remove almighty:pb2rule")) {
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), c);
+            }
+            server.getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /**
      * A script rule's fires go to the rule's journal change: its commands are recorded (each at the command) and
      * undone; its own Java write is not recorded (undo reverts what the GM's own operations recorded), so the change
      * says it is partial ({@code script}) and that block stays.
@@ -495,9 +545,9 @@ public final class GmRuleGameTests {
             JsonObject spec = new JsonObject();
             spec.addProperty("on", Gt.BREAK_EVENT);
             spec.addProperty("name", "script-journal");
-            spec.addProperty("script", String.format(Locale.ROOT,
+            spec.add("then", step(String.format(Locale.ROOT,
                     "gm.command('setblock %d %d %d minecraft:gold_block'); event.level.setBlock(new BlockPos(%d, %d, %d), Blocks.DIAMOND_BLOCK.defaultBlockState(), 3)",
-                    mark.getX(), mark.getY(), mark.getZ(), own.getX(), own.getY(), own.getZ()));
+                    mark.getX(), mark.getY(), mark.getZ(), own.getX(), own.getY(), own.getZ())));
             callOwner(gm, "rule.add", spec.toString());
             breaks(h, at, p);
             check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK) && h.getLevel().getBlockState(own).is(Blocks.DIAMOND_BLOCK), "the rule's script wrote");
@@ -545,9 +595,9 @@ public final class GmRuleGameTests {
             JsonObject spec = new JsonObject();
             spec.addProperty("on", Gt.BREAK_EVENT);
             spec.addProperty("name", "script-when");
-            spec.add("when", com.google.gson.JsonParser.parseString("{\"no_such_field\": {\"exists\": true}}"));
-            spec.addProperty("script", String.format(Locale.ROOT,
-                    "event.level.setBlock(new BlockPos(%d, %d, %d), Blocks.GOLD_BLOCK.defaultBlockState(), 3)", mark.getX(), mark.getY(), mark.getZ()));
+            spec.add("when", com.google.gson.JsonParser.parseString("{\"player.name\": \"somebody-else\"}"));
+            spec.add("then", step(String.format(Locale.ROOT,
+                    "event.level.setBlock(new BlockPos(%d, %d, %d), Blocks.GOLD_BLOCK.defaultBlockState(), 3)", mark.getX(), mark.getY(), mark.getZ())));
             JsonObject added = callOwner(gm, "rule.add", spec.toString()).getAsJsonObject();
             check(added.toString().contains("script"), "a script rule with when is accepted: " + added);
             breaks(h, at, p);
@@ -630,7 +680,7 @@ public final class GmRuleGameTests {
         GmServer gm = gm(h);
         long after = gm.streams().last();
         callOwner(gm, "rule.add", "{\"on\":\"tick:1\",\"name\":\"over-budget\",\"budget_ms\":0.1,"
-                + "\"script\":\"long t = System.nanoTime(); while (System.nanoTime() - t < 5_000_000L) {}\"}");
+                + "\"then\":[{\"script\":\"long t = System.nanoTime(); while (System.nanoTime() - t < 5_000_000L) {}\"}]}");
         h.startSequence()
                 .thenWaitUntil(() -> check("off".equals(state(gm, "over-budget")), "still on: " + state(gm, "over-budget")))
                 .thenExecute(() -> {
@@ -660,8 +710,8 @@ public final class GmRuleGameTests {
     public static void aColdStartDoesNotTurnARuleOff(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         callOwner(gm, "rule.add", "{\"on\":\"tick:1\",\"name\":\"cold-start\",\"persist\":false,\"budget_ms\":2.5,"
-                + "\"script\":\"state.coldRuns = (state.coldRuns ?: 0) + 1; long t = ua.zentix.almighty.work.CpuTime.nanos();"
-                + " while (state.coldRuns == 2 && ua.zentix.almighty.work.CpuTime.nanos() - t < 200_000_000L) {}\"}");
+                + "\"then\":[{\"script\":\"state.coldRuns = (state.coldRuns ?: 0) + 1; long t = ua.zentix.almighty.work.CpuTime.nanos();"
+                + " while (state.coldRuns == 2 && ua.zentix.almighty.work.CpuTime.nanos() - t < 200_000_000L) {}\"}]}");
         Runnable cleanup = () -> {
             remove(gm, "cold-start");
             gm.state().remove("coldRuns");
@@ -690,8 +740,8 @@ public final class GmRuleGameTests {
         long after = gm.streams().last();
         // The first run links Groovy's calls and is not timed: the third pauses.
         callOwner(gm, "rule.add", "{\"on\":\"tick:1\",\"name\":\"jvm-pause\",\"persist\":false,\"budget_ms\":2.5,"
-                + "\"script\":\"state.pauseRuns = (state.pauseRuns ?: 0) + 1; long t = System.nanoTime();"
-                + " while (state.pauseRuns == 3 && System.nanoTime() - t < 60_000_000L) System.gc(); if (state.pauseRuns == 3) state.pauseMs = (System.nanoTime() - t) / 1e6\"}");
+                + "\"then\":[{\"script\":\"state.pauseRuns = (state.pauseRuns ?: 0) + 1; long t = System.nanoTime();"
+                + " while (state.pauseRuns == 3 && System.nanoTime() - t < 60_000_000L) System.gc(); if (state.pauseRuns == 3) state.pauseMs = (System.nanoTime() - t) / 1e6\"}]}");
         Runnable cleanup = () -> {
             remove(gm, "jvm-pause");
             gm.state().remove("pauseRuns");
@@ -719,7 +769,7 @@ public final class GmRuleGameTests {
         GmServer gm = gm(h);
         long after = gm.streams().last();
         callOwner(gm, "rule.add", "{\"on\":\"tick:1\",\"name\":\"waits\",\"persist\":false,\"budget_ms\":0.5,"
-                + "\"script\":\"java.util.concurrent.locks.LockSupport.parkNanos(15_000_000L)\"}");
+                + "\"then\":[{\"script\":\"java.util.concurrent.locks.LockSupport.parkNanos(15_000_000L)\"}]}");
         h.runAtTickTime(195, () -> remove(gm, "waits"));
         h.startSequence()
                 .thenWaitUntil(() -> check("off".equals(state(gm, "waits")), "still on: " + state(gm, "waits")))
@@ -897,8 +947,8 @@ public final class GmRuleGameTests {
                         + "},\"then\":[{\"say\":[{\"to\":\"" + out + "\",\"text\":\"" + e.getKey() + "\"}]}]}");
                 rules.add("early-" + e.getKey());
             }
-            callOwner(gm, "rule.add", "{\"on\":\"ServerChatEvent\",\"name\":\"early-script\",\"priority\":100,\"script\":\"if (event.player.scoreboardName == '"
-                    + name + "') gm.emit([early: event.rawText])\"}");
+            callOwner(gm, "rule.add", "{\"on\":\"ServerChatEvent\",\"name\":\"early-script\",\"priority\":100,\"then\":[{\"script\":\"if (event.player.scoreboardName == '"
+                    + name + "') gm.emit([early: event.rawText])\"}]}");
             rules.add("early-script");
             callOwner(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"early-keep\",\"when\":{\"pos.0\":" + at.getX() + ",\"pos.2\":" + at.getZ()
                     + "},\"then\":[\"cancel\",{\"say\":[{\"to\":\"" + out + "\",\"text\":\"broke\"}]}]}");

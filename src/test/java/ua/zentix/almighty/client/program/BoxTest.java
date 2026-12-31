@@ -156,6 +156,116 @@ final class BoxTest {
         assertEquals("5000", new Run("let n = 0; for (let i = 0; i < 5000; i++) { await null; n++ } return n").result());
     }
 
+    /** The server's files by name: text, JSON, bytes as they are, and the reason of one that does not come; the largest is read within a turn. */
+    @Test
+    void readsTheServersFiles() {
+        byte[] all = new byte[MediaPart.MAX_READ];
+        for (int i = 0; i < all.length; i++) all[i] = (byte) i;
+        java.util.Map<String, byte[]> files = java.util.Map.of("media/a.json", "{\"é\": [1, 2]}".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "media/all.bin", all, "media/over.bin", new byte[all.length + 1],
+                "media/table.json", ("[" + "1234567,".repeat(all.length / 8 - 2) + "7]").getBytes());
+        MediaFiles.init(m -> {
+            var ask = JsonParser.parseString(m).getAsJsonObject();
+            byte[] file = files.get(ask.get("path").getAsString());
+            var o = new com.google.gson.JsonObject();
+            o.add("path", ask.get("path"));
+            if (file == null) o.addProperty("error", "there is none");
+            else {
+                o.addProperty("sha", ask.get("path").getAsString());
+                o.add("at", ask.get("at"));
+                o.addProperty("size", file.length);
+                o.addProperty("data", java.util.Base64.getEncoder().encodeToString(file));
+            }
+            CompletableFuture.runAsync(() -> MediaFiles.receive(new ua.zentix.almighty.ui.UiProtocol.Message("media.part", o)));
+        }, () -> false, () -> { });
+        try {
+            List<Function<Box, BoxPart>> parts = List.of(MediaPart::new);
+            assertEquals("[2,\"{\\\"é\\\": [1, 2]}\"]", new Run("return [(await media.json('media/a.json')).é[1], await media.text('media/a.json')]", parts).result());
+            assertEquals("[" + all.length + ",255,true]", new Run("const b = await media.bytes('media/all.bin'); return [b.length, b[511], b instanceof Uint8Array]", parts).result());
+            assertEquals("" + (all.length / 8 - 1), new Run("return (await media.json('media/table.json')).length", parts).result());
+            for (var no : java.util.Map.of("media/none.txt", "there is none", "media/over.bin", "split it", "options.txt", "under media/").entrySet()) {
+                String why = new Run("try { await media.text('" + no.getKey() + "') } catch (e) { return e.message }", parts).result();
+                assertTrue(why.contains(no.getValue()), why);
+            }
+        } finally {
+            MediaFiles.left();
+            ua.zentix.almighty.web.loader.Loader.media = null;
+        }
+    }
+
+    /** The server's side of {@code media.put}: asks for part after part, checks each and says what it got. */
+    private static final class Taken {
+        final java.util.Map<String, byte[]> files = new java.util.concurrent.ConcurrentHashMap<>();
+        final List<com.google.gson.JsonObject> offers = new java.util.concurrent.CopyOnWriteArrayList<>();
+        private com.google.gson.JsonObject offer;
+        private java.io.ByteArrayOutputStream data;
+
+        synchronized void hears(String m) {
+            var o = JsonParser.parseString(m).getAsJsonObject();
+            var UP = ua.zentix.almighty.ui.UiProtocol.UP_PART;
+            if (o.get("type").getAsString().equals("media.put")) {
+                offers.add(offer = o);
+                data = new java.io.ByteArrayOutputStream();
+            } else {
+                assertEquals(data.size(), o.get("at").getAsInt());
+                assertTrue(m.length() <= ua.zentix.almighty.ui.UiProtocol.MAX_PART_MESSAGE, "a part's message: " + m.length());
+                data.writeBytes(java.util.Base64.getDecoder().decode(o.get("data").getAsString()));
+            }
+            var answer = new com.google.gson.JsonObject();
+            answer.add("id", offer.get("id"));
+            boolean all = data.size() == offer.get("size").getAsInt(), no = offer.get("path").getAsString().endsWith("no.bin");
+            if (no) answer.addProperty("error", "not yours");
+            else if (all) {
+                files.put(offer.get("path").getAsString(), data.toByteArray());
+                answer.add("file", JsonParser.parseString("{\"path\":" + offer.get("path") + ",\"bytes\":" + data.size() + "}"));
+            } else {
+                answer.addProperty("at", data.size());
+                answer.addProperty("most", UP);
+            }
+            String type = no || all ? "media.done" : "media.want";
+            CompletableFuture.runAsync(() -> MediaPuts.receive(new ua.zentix.almighty.ui.UiProtocol.Message(type, answer)));
+        }
+    }
+
+    /** Bytes, texts and objects go up as they are and one after the other, the largest file too, no turn near its two seconds; what is refused is told. */
+    @Test
+    void putsFilesOnTheServer() {
+        Taken server = new Taken();
+        MediaFiles.init(server::hears, () -> false, () -> { });
+        try {
+            List<Function<Box, BoxPart>> parts = List.of(MediaPart::new);
+            String all = "const b = new Uint8Array(" + MediaFiles.MAX_BYTES + "); for (let i = 0; i < 1000; i++) b[i] = i; b[b.length - 1] = 9; return await media.put('media/all.bin', b)";
+            assertEquals("{\"path\":\"media/all.bin\",\"bytes\":" + MediaFiles.MAX_BYTES + "}", new Run(all, parts).result());
+            byte[] got = server.files.get("media/all.bin");
+            for (int i = 0; i < 1000; i++) assertEquals((byte) i, got[i]);
+            assertEquals(9, got[got.length - 1]);
+            new Run("""
+                    const o = { n: [1] }, w = new Uint16Array([258, 772]);
+                    const all = [media.put('media/o.json', o, { readers: ['Ann'] }), media.put('media/t.txt', 'Привет 😀'.repeat(20000)), media.put('media/w.bin', new Uint8Array(w.buffer, 1, 2)),
+                      media.put('media/b.bin', { arrayBuffer: async () => new Uint8Array([7, 0, 255]).buffer })];
+                    o.n = 2;
+                    await Promise.all(all);""", parts).result();
+            assertEquals("{\"n\":[1]}", new String(server.files.get("media/o.json"), java.nio.charset.StandardCharsets.UTF_8), "as it was when it was put");
+            assertEquals("[\"Ann\"]", server.offers.get(1).get("readers").toString());
+            assertEquals("Привет 😀".repeat(20000), new String(server.files.get("media/t.txt"), java.nio.charset.StandardCharsets.UTF_8));
+            org.junit.jupiter.api.Assertions.assertArrayEquals(new byte[] {1, 4}, server.files.get("media/w.bin"));
+            org.junit.jupiter.api.Assertions.assertArrayEquals(new byte[] {7, 0, -1}, server.files.get("media/b.bin"));
+            int before = server.offers.size();
+            for (var no : java.util.Map.of("'media/no.bin', 'x'", "not yours", "'media/a.txt', undefined", "value is", "'options.txt', 'x'", "under media/",
+                    "'media/over.txt', 'é'.repeat(5e6)", "at most", "'media/over.bin', new Uint8Array(8388609)", "at most").entrySet()) {
+                String why = new Run("try { await media.put(" + no.getKey() + ") } catch (e) { return e.message }", parts).result();
+                assertTrue(why.contains(no.getValue()), why);
+            }
+            assertEquals(before + 1, server.offers.size(), "what cannot be is not offered");
+            // The raw words of the part, as a program that goes past its JavaScript would say them.
+            assertTrue(new Run("emit('x'.repeat(40000))", parts).end().contains("media.put"));
+        } finally {
+            MediaFiles.left();
+            MediaPuts.left();
+            ua.zentix.almighty.web.loader.Loader.media = null;
+        }
+    }
+
     @Test
     void dataIsLive() {
         Run r = new Run("on('data', d => emit(d)); emit('up')");
@@ -193,6 +303,19 @@ final class BoxTest {
         assertEquals("[true,true,0]", r.result());
         assertSame(p[0].thing, p[0].kept.get(0));
         assertSame(p[0].kept, ((List<?>) p[0].kept.get(1)).get(0));
+    }
+
+    @Test
+    void bytesCrossInOnePiece() {
+        // By samples: letter by letter a large one takes a slow machine longer than a program's turn may.
+        String same = "const u = new Uint8Array(%d); for (let i = 0; i < u.length; i += 997) u[i] = i * 7; const b = probe.echo(u); let ok = b instanceof Uint8Array && b.length === u.length; for (let i = 0; i < u.length; i += 997) ok &&= b[i] === u[i]; return ok";
+        assertEquals("true", withProbe(same.formatted(1), probe()).result());
+        assertEquals("true", withProbe(same.formatted(0), probe()).result());
+        // More than a question's letters: bytes are not counted among them.
+        assertEquals("true", withProbe(same.formatted(2 << 20), probe()).result());
+        assertEquals("[4,63]", withProbe("const f = probe.echo(new Float32Array([1]).subarray(0)); return [f.length, f[3]]", probe()).result());
+        // What a program does to the engine's own words changes nothing for others, and broken bytes are its own error.
+        assertEquals("true", withProbe("Uint8Array.fromBase64 = Uint8Array.prototype.toBase64 = () => 'x'; return probe.echo(new Uint8Array([9]))[0] === 9", probe()).result());
     }
 
     @Test
@@ -296,6 +419,55 @@ final class BoxTest {
     void memoryEndsAtItsLimit() {
         ends("out of memory", "const a = []; for (;;) a.push(new Array(1000).fill(1.5))");
         ends("out of memory", "'x'.repeat(1 << 24) + 'y'.repeat(1 << 24)");
+        // Little by little, until not even an error fits.
+        for (String what : new String[]{"[i]", "() => i", "new Map()", "Promise.resolve(i)"}) {
+            ends("out of memory", "const a = []; setInterval(() => { for (let i = 0; i < 1000; i++) a.push(" + what + ") }, 1)");
+        }
+        ends("the program threw null, not an Error", "throw null");
+        // And none of it is kept: on Fabric the game holds an ended program's listeners, and they its box, for the session.
+        Run r = new Run("on('x', () => 0)");
+        r.until(r.box::running);
+        assertTrue(r.box.memory != null);
+        r.box.stop("stopped");
+        r.until(() -> r.box.memory == null);
+    }
+
+    /** A program that hears every frame gets an object with each: those not let go yet leave room for the program's own. */
+    @Test
+    void theObjectsOfEveryFrameFit() throws Exception {
+        String js;
+        try (var in = Box.class.getResourceAsStream("/assets/almighty/client/game.js")) {
+            js = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String code = """
+                const own = new Uint8Array(6 << 20)
+                let n = 0
+                const i = setInterval(() => {
+                  for (let k = 0; k < 50; k++) { const e = game('x'); e.a(); e.b(); e.c(); e.d(); e.e(); e.f() }
+                  if ((n += 50) > %d) { clearInterval(i); emit(own.length) }
+                }, 1)""".formatted(2 * Box.MAX_HANDLES);
+        Run r = new Run(code, List.of(b -> new BoxPart() {
+            @Override
+            public String name() {
+                return "game";
+            }
+
+            @Override
+            public String js() {
+                return js;
+            }
+
+            @Override
+            public Object call(String op, List<Object> args) {
+                return op.equals("get") ? java.util.Map.of("method", true) : op.equals("class") ? new Object() : null;
+            }
+
+            @Override
+            public void close() {}
+        }));
+        r.until(() -> !r.emitted.isEmpty() || r.box.ended() != null);
+        assertNull(r.box.ended());
+        r.box.stop("stopped");
     }
 
     @Test
@@ -349,6 +521,11 @@ final class BoxTest {
         }
         assertTrue(slow.box.ended().contains("waited too long"), slow.box.ended());
         assertNull(f.call(), "after its end a function answers nothing");
+    }
+
+    @Test
+    void aProgramWithoutAPageMeasuresTime() {
+        assertEquals("true", new Run("const t = performance.now(); await new Promise(ok => setTimeout(ok, 20)); return t >= 0 && performance.now() - t >= 19").result());
     }
 
     @Test

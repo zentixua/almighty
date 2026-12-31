@@ -28,12 +28,29 @@ template and lays it down again, writing only the blocks that differ, with chest
 whatever changed the place in between: explosions, players or other mods. Like any build it runs in portions and is one
 change, so it can be undone.
 
-- Entities are not saved: item frames, paintings, armor stands and mobs. The answer counts them.
+- It can be laid down elsewhere, mirrored and turned by quarter turns, as often as asked: "copy the red base to the other
+  side, facing ours".
+- Item frames, paintings, armor stands and mobs are saved and laid down when you ask for them ("with the pictures and
+  stands"); players never are. One that still stands in its place gets no second one, and the undo takes away those laid.
+  Laying them down is summoning them, with its limits and rights: below the owner each counts toward the hourly
+  quota, one that stands there already too, and so do the items they wear or hold; a creature or an item that may not be
+  summoned refuses the whole build. What only passes through (items on the ground, arrows) is never saved, nor is a lead.
+  Without asking they are all left out, and the answer counts them.
 - Below the owner, chests, signs and other blocks with data come back without it, or their items would exist twice. Those
   still standing are left as they are.
 - A save never replaces an earlier one: each has its own name. The files are in the world folder
   under `generated/<namespace>/structures/` (Minecraft 26.x: `generated/<namespace>/structure/`), `minecraft` when the
   name gives no namespace. `/place template` reads them too. Undo does not remove them; delete those you no longer need.
+
+### Hang a picture
+
+"Hang our logo over the gate", "lay this map out on the floor", "give me this photo": the game master turns a PNG,
+JPEG, GIF (its first frame) or BMP into the game's own maps and puts them where you ask: in frames on a wall, a floor
+or a ceiling, in your hand, in a chest. Every player sees them, whatever they have installed, and nothing has to be
+accepted or loaded. The maps belong to the world, so the picture stays across restarts. An undo takes down the frames
+or takes the map back; the maps' small files stay in the world folder, and the same picture at the same size uses them
+again. It has 128 pixels a block in the colours vanilla maps have, so large words read well and small ones do not. A
+hand shows one map.
 
 ### Undo
 
@@ -57,15 +74,18 @@ skipped, never replaced with air.
 ### What undo puts back, and what it cannot
 
 Undo reverts what the game master's own operations recorded: blocks from builds and block commands (`fill`,
-`setblock`, `clone`, `place template`, block data and loot), items it gave online players or took from them, the
-creatures it summoned, scores, global settings (time, weather, game rules, difficulty, the world border), and its
-files, rules, settings, datapacks, resource packs and programs kept on clients.
+`setblock`, `clone`, `place template`, block data and loot), what it did to online players (items given or taken,
+place, game mode, effects, tags, experience, health, food), the creatures it summoned, scores, what the whole server
+shares (time, weather, game rules, difficulty, the world border, the world's spawn, the tick rate, teams, objectives,
+boss bars, command storage), and its files, rules, settings, datapacks, resource packs and programs kept on clients.
 
-Some things are `undoable: none`: explosions, fire and spreading fluids, mobs killed, moved or changed, a player's
-place, effects, experience and game mode, `setblock` and `fill` in `destroy` mode, what a bot mines or builds, and what
-a script changes in its own code. Below the owner, such an action that touches other players or the world waits for the
-owner's yes first. What a [program run once on a client](client-programs.md) did is not undone either; it needs the
-right to run programs there, not the owner's yes. The full list is in [Audit, undo and the stop
+Some things are `undoable: none`: explosions, fire and spreading fluids, mobs killed, moved or changed, `setblock` and
+`fill` in `destroy` mode, what a bot mines or builds, and what a script changes in its own code. Others are `partial`:
+a player who was moved goes back only while they are still near where they were sent, and one who was in creative
+keeps what they took. An effect given to another player ends with the undo, but what it did to them meanwhile stays,
+so it counts as the first kind. Below the owner, either kind of action on another player, and the first kind on the
+world, waits for the owner's yes first. What a [program run once on a client](client-programs.md) did is not undone
+either; it needs the right to run programs there, not the owner's yes. The full list is in [Audit, undo and the stop
 button](../admin/audit-and-undo.md).
 
 ### Roll back what others did
@@ -138,7 +158,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 |---|---|---|
 | `work.ms_per_tick` | `3.0` | Time per server tick that builds, undos and pictures get however busy the server is, in ms (0.5 to 20) |
 | `work.build_max_blocks` | `2000000` | Most block positions in one build, and logged rows in one rollback |
-| `work.max_chunks` | `1500` | Most chunks the game master keeps loaded at once |
+| `work.max_chunks` | `0` | Most chunks the game master keeps loaded at once; `0`: as many as half the server's heap holds |
 | `journal.max_days` | `30` | Days a change stays undoable |
 | `journal.max_mb` | `256` | Megabytes of changes kept on disk; past it the oldest go first |
 | `consistency.hold_seconds` | `60` | How long finished block work keeps its place from other requests (0: off) |
@@ -147,6 +167,8 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 
 - One build: at most `work.build_max_blocks` positions (2,000,000), in any number of operations. The game master sends a
   whole structure as one build, so one undo takes all of it back.
+- One picture: at most 100 maps (10 by 10 blocks) and 8 million pixels. Below the owner each new map counts as
+  one block toward the hourly quota, each map handed out or framed as an item given, and each frame as a summoned entity.
 - One saved place: at most `work.build_max_blocks` positions too; a larger one is saved as several. Saving counts toward
   the hourly block quota below the owner, and so does putting back, by the size of the whole place.
 - One command call reaches at most 131,072 positions across its commands; one `fill` or `clone` also keeps vanilla's

@@ -189,6 +189,11 @@ public final class FileAccess {
             writers = writers == null ? null : List.copyOf(writers);
         }
 
+        /** What one person and the owner may read. */
+        static Meta of(String name, UUID person) {
+            return new Meta(List.of(new Name(name, null, Name.proven(person)), new Name(OWNER)), null, null, null, null, null, null);
+        }
+
         /** As stored: the names as they read, and under {@code ids} whom each stood for. */
         public JsonObject json() {
             JsonObject o = shown(), ids = new JsonObject();

@@ -11,12 +11,11 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.PlainText;
 import ua.zentix.almighty.policy.effect.Effect;
+import ua.zentix.almighty.policy.rights.RightsCompiler;
+import ua.zentix.almighty.policy.rights.Usage;
 
-import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -48,6 +47,7 @@ public final class Confirmations {
     public static final long ADMIN_TTL_MS = 30 * 60_000;
     /** The window of wrong nonce guesses that lock a player's lookups (a guard, not a product default). */
     static final long GUESS_WINDOW_MS = 10 * 60_000;
+    static final int WRONG_GUESSES = 5;
     static final int MAX = 1000;
     /** Characters all waiting calls may have together, for a long one to join them: four of the largest requests. */
     static final int MAX_HELD = 64 << 20;
@@ -55,7 +55,7 @@ public final class Confirmations {
     public enum Kind { REQUESTER, ADMIN }
 
     /** {@code ASKED_AGAIN}: allowed, and the run met another check that asks a person (its own question, {@code result}). */
-    public enum State { WAITING, ALLOWED, DENIED, EXPIRED, DONE, FAILED, ASKED_AGAIN }
+    public enum State { WAITING, ALLOWED, DENIED, EXPIRED, WITHDRAWN, DONE, FAILED, ASKED_AGAIN }
 
     static final int PER_REQUESTER = 3;
 
@@ -120,6 +120,8 @@ public final class Confirmations {
         volatile JsonElement result;
         volatile String decidedBy;
         volatile int count = 1;
+        /** Who asked for it, and who else asked the same since ({@link #count}): then it is not one asker's to take back. */
+        final Set<UUID> askers, joined = java.util.concurrent.ConcurrentHashMap.newKeySet();
         final CompletableFuture<JsonObject> done = new CompletableFuture<>();
 
         Pending(Kind kind, Caller caller, String method, JsonObject params, String whole, UUID confirmer, Node node,
@@ -143,6 +145,7 @@ public final class Confirmations {
             this.node = node;
             this.requester = requester;
             this.requesterName = requesterName;
+            this.askers = Set.copyOf(caller.acts() == null && requester != null ? Set.of(requester) : caller.askers());
             this.same = digest(params);
         }
 
@@ -214,28 +217,44 @@ public final class Confirmations {
 
     private final LongSupplier clockMillis;
     private final Map<String, Pending> byId = new LinkedHashMap<>();
-    private final Map<UUID, Long> lastAsk = new LinkedHashMap<>();
-    private final Deque<Long> asks = new ArrayDeque<>();
+    /** What was asked of people and guessed: admin asks per asker and of all, wrong nonces, and {@link Decisions}' direct questions. */
+    private final Usage asked;
 
     /**
      * GameTest: the hourly cap on admin asks is server-wide and every test shares one server; an ask with
      * nobody online also counts (it waits in the inbox), so every test starts its hour, and each asker's last ask,
      * from none.
      */
-    public synchronized void forgetHourForTests() {
-        asks.clear();
-        lastAsk.clear();
+    public void forgetHourForTests() {
+        asked.clear();
     }
-    /** Unknown nonces typed per player (wrong guesses), for {@link #guessLocked}. */
-    private final Map<UUID, Deque<Long>> wrong = new LinkedHashMap<>();
+
+    /** The counts behind the limits on asking (the server forgets old ones). */
+    public Usage asked() {
+        return asked;
+    }
+
+    /** One admin request more of one asker, by the owner's defaults ({@code policy.toml [defaults]}). */
+    private static List<Usage.Need> ofAsker() {
+        return List.of(Usage.Need.one("admin_ask", 1, PolicyNumbers.live(PolicyNumbers.Key.ADMIN_ASK_MINUTES) * 60_000));
+    }
+
+    /** One admin request more of all askers together. */
+    private static List<Usage.Need> ofAll() {
+        return List.of(Usage.Need.one("admin_asks", PolicyNumbers.live(PolicyNumbers.Key.ADMIN_ASKS_PER_HOUR), RightsCompiler.HOUR));
+    }
+
+    /** One unknown nonce more typed by a player. */
+    private static final List<Usage.Need> GUESS = List.of(Usage.Need.one("wrong_nonce", WRONG_GUESSES, GUESS_WINDOW_MS));
+
     /** A nonce is 8 hex characters: short to type, and with expiry, binding and the guess limit enough. */
     static final int NONCE_BYTES = 4;
-    static final int WRONG_GUESSES = 5;
     /** Set while a confirmed call runs again: the confirmation check lets it through. */
     private static final ThreadLocal<Pending> RUNNING = new ThreadLocal<>();
 
     public Confirmations(LongSupplier clockMillis) {
         this.clockMillis = clockMillis;
+        this.asked = new Usage(clockMillis);
     }
 
     private static String hex(int bytes) {
@@ -387,6 +406,9 @@ public final class Confirmations {
     public Pending ask(Kind kind, Caller caller, String method, JsonObject params, UUID confirmer, Node node,
                        UUID requester, String requesterName, String display,
                        List<Effect> effects) throws RpcException {
+        if (caller.standing()) {
+            throw new RpcException(403, "policy", "This needs a yes, and a rule asks nobody: " + method + " runs by itself only for whoever may do it without being asked");
+        }
         // Read and written out outside the lock, which the server thread takes too: a large call takes its time. Not for
         // one that merges or that the limits refuse.
         Pending same = waiting(kind, caller, method, digest(params), requester, requesterName, 0);
@@ -397,28 +419,27 @@ public final class Confirmations {
     }
 
     /** List a question within the limits; an identical waiting admin request is returned instead. */
-    private synchronized Pending ask(Pending asked) throws RpcException {
-        Pending same = waiting(asked.kind, asked.caller, asked.method, asked.same, asked.requester, asked.requesterName, asked.length);
+    private synchronized Pending ask(Pending p) throws RpcException {
+        Pending same = waiting(p.kind, p.caller, p.method, p.same, p.requester, p.requesterName, p.length);
         if (same != null) return same;
         long now = clockMillis.getAsLong();
-        if (asked.kind == Kind.ADMIN) {
-            lastAsk.put(asker(asked.caller, asked.requester), now);
-            asks.addLast(now);
+        if (p.kind == Kind.ADMIN) {
+            asked.charge(asker(p.caller, p.requester), ofAsker());
+            asked.charge("all", ofAll());
         }
-        if (byId.size() >= MAX) byId.values().removeIf(p -> p.state != State.WAITING);
+        if (byId.size() >= MAX) byId.values().removeIf(old -> old.state != State.WAITING);
         if (byId.size() >= MAX) throw cap("Too many questions waiting");
         String nonce;
         do nonce = hex(NONCE_BYTES); while (byNonce(nonce) != null);
-        asked.nonce = nonce;
-        asked.expires = now + (asked.kind == Kind.ADMIN ? ADMIN_TTL_MS : REQUESTER_TTL_MS);
-        byId.put(asked.id, asked);
-        return asked;
+        p.nonce = nonce;
+        p.expires = now + (p.kind == Kind.ADMIN ? ADMIN_TTL_MS : REQUESTER_TTL_MS);
+        byId.put(p.id, p);
+        return p;
     }
 
     /** Whose admin asks count together: the player's, or, unasked, the agent's own. */
-    private static UUID asker(Caller caller, UUID requester) {
-        return requester != null ? requester
-                : UUID.nameUUIDFromBytes(("agent:" + caller.name()).getBytes(StandardCharsets.UTF_8));
+    private static String asker(Caller caller, UUID requester) {
+        return requester != null ? requester.toString() : "agent:" + caller.name();
     }
 
     /**
@@ -434,7 +455,8 @@ public final class Confirmations {
         if (kind == Kind.REQUESTER) {
             int mine = 0;
             for (Pending p : byId.values()) {
-                if (p.state != State.WAITING) continue;
+                // One taken back keeps its place until it would have run out: asking again and again chimes nobody.
+                if (p.state != State.WAITING && !(p.state == State.WITHDRAWN && now < p.expires)) continue;
                 if (p.kind == Kind.REQUESTER && Objects.equals(p.requester, requester)) mine++;
             }
             // A stability cap, not an owner default: a player reads a few questions at once. Marked hard, so the
@@ -447,19 +469,16 @@ public final class Confirmations {
                 if (p.kind == Kind.ADMIN && p.state == State.WAITING && p.same.equals(same) && p.method.equals(method)
                         && p.caller.principal().equals(caller.principal())) {
                     p.count++;
+                    for (UUID who : caller.acts() == null && requester != null ? Set.of(requester) : caller.askers()) if (!p.askers.contains(who)) p.joined.add(who);
                     return p;
                 }
             }
             // The agent's own ask (no requester) is limited per agent, as a player's per player.
-            Long last = lastAsk.get(asker(caller, requester));
-            // The owner's defaults (policy.toml [defaults] admin_ask_minutes, admin_asks_per_hour).
-            Policy.Defaults limits = Policy.Defaults.live();
-            if (last != null && now - last < limits.adminAskMs()) {
+            if (asked.over(asker(caller, requester), ofAsker()) != null) {
                 throw new RpcException(429, "ask_limit", (requester != null ? "This player" : "This agent")
-                        + " asked the admins less than " + limits.adminAskMinutes() + " minutes ago; try again later");
+                        + " asked the admins less than " + PolicyNumbers.live(PolicyNumbers.Key.ADMIN_ASK_MINUTES) + " minutes ago; try again later");
             }
-            while (!asks.isEmpty() && now - asks.peekFirst() >= 3_600_000) asks.pollFirst();
-            if (asks.size() >= limits.adminAsksPerHour()) throw new RpcException(429, "ask_limit", "The admins are busy (too many requests this hour)");
+            if (asked.over("all", ofAll()) != null) throw new RpcException(429, "ask_limit", "The admins are busy (too many requests this hour)");
         }
         if (length > MAX_SHOWN && held > MAX_HELD) throw cap("Too many long questions waiting");
         return null;
@@ -484,25 +503,20 @@ public final class Confirmations {
         if (by == null) return byNonce(nonce);
         if (guessLocked(by)) return null;
         Pending p = byNonce(nonce);
-        if (p == null) wrong.computeIfAbsent(by, k -> new ArrayDeque<>()).addLast(clockMillis.getAsLong());
+        if (p == null) asked.charge(by.toString(), GUESS);
         return p;
     }
 
     /** Whether player {@code by} typed {@value #WRONG_GUESSES} unknown nonces in the last 10 minutes. */
-    public synchronized boolean guessLocked(UUID by) {
-        Deque<Long> d = by == null ? null : wrong.get(by);
-        if (d == null) return false;
-        long now = clockMillis.getAsLong();
-        while (!d.isEmpty() && now - d.peekFirst() >= GUESS_WINDOW_MS) d.pollFirst();
-        if (d.isEmpty()) wrong.remove(by);
-        return d.size() >= WRONG_GUESSES;
+    public boolean guessLocked(UUID by) {
+        return by != null && asked.over(by.toString(), GUESS) != null;
     }
 
-    /** Every waiting question (tests, setup's second check). */
+    /** Every waiting question. Looking ends none: the tick that expires one tells so. */
     public synchronized List<Pending> waiting() {
-        expire(clockMillis.getAsLong());
+        long now = clockMillis.getAsLong();
         List<Pending> out = new ArrayList<>();
-        for (Pending p : byId.values()) if (p.state == State.WAITING) out.add(p);
+        for (Pending p : byId.values()) if (p.state == State.WAITING && now < p.expires) out.add(p);
         return out;
     }
 
@@ -551,6 +565,18 @@ public final class Confirmations {
         }
         p.state = allow ? State.ALLOWED : State.DENIED;
         if (!allow) p.end();
+        return null;
+    }
+
+    /** Whoever asked it ({@code byName}) takes a waiting question back. Returns null if it ended so, else why not. */
+    synchronized String withdraw(Pending p, String byName) {
+        if (p.state != State.WAITING) return "it is " + p.state.name().toLowerCase(Locale.ROOT) + " already";
+        // Its end is told by the tick that expires it.
+        if (clockMillis.getAsLong() >= p.expires) return "it is expired already";
+        if (!p.joined.isEmpty() || p.askers.size() > 1) return "somebody else asked the same";
+        p.decidedBy = byName;
+        p.state = State.WITHDRAWN;
+        p.end();
         return null;
     }
 

@@ -205,7 +205,7 @@ class PortableTest {
         // The world's documents: norms, the profile choice, the file tree and its metadata, rules, mutes, the GM's datapacks and packs.
         for (String w : java.util.List.of("norms.md", "world.toml", "files/world/x.md", "files/games/ann/a/b/c/d/e/f/g.json", "rules.json", "mutes.json",
                 "files.meta/games/raid/state.json.json", "datapacks/almighty-x.json", "packs.json",
-                "packs/" + "a".repeat(40) + ".zip")) {
+                "packs/" + "a".repeat(40) + ".zip", "media/" + "a".repeat(64))) {
             assertTrue(Portable.travels("world", w), "<world>/almighty/" + w + " must travel");
         }
         for (String c : java.util.List.of("files/notes/x.md", "files/memory/ann/a/b/c/d/e/f/g.json", "files.meta/skills/raid.md.json", "rules.json")) {
@@ -246,7 +246,13 @@ class PortableTest {
         put(to, "files/notes/q.md", "closed");
         put(to, "files.meta/notes/q.md.json", "{\"readers\":[\"keeper\"]}");
         Portable.export(from, tmp.resolve("from/world/almighty"), "online", Set.of(), zip);
+        List<String> heard = new java.util.ArrayList<>();
+        tree.listen((path, action, version, by, meta) -> heard.add(path + " " + action + " " + version + " " + meta.json().get("readers")));
         Portable.importFrom(zip, to, world, "online", Set.of(), tree);
+        assertEquals(List.of("notes/q.md write " + FileTree.version("open") + " [\"all\"]"), heard, "an import is a change of the file as any other, told with its readers of now");
+        heard.clear();
+        Portable.importFrom(zip, to, world, "online", Set.of(), tree);
+        assertEquals(List.of(), heard, "the same again changes nothing");
         DocumentStore st = DocumentStore.at(to);
         assertEquals("open", st.read("files/notes/q.md"));
         assertTrue(st.beside("files/notes/q.md", st.history("files/notes/q.md").getLast()).contains("keeper"));

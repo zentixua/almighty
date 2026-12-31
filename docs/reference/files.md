@@ -20,7 +20,7 @@ the server folder; `<world>` is the world folder (`world/` by default).
 | `config/almighty/kind-grants.json` | Rights given to roles by answering an ask (`/almighty grants`) | No | Yes |
 | `config/almighty/pause.json` | Which agents are paused; a pause outlasts a restart | No | No |
 | `config/almighty/rules/` | Your own rules as JSON files; `default-route.json` here replaces the default route of players' lines to their companion minds (`{"rules": []}` turns it off) | No | Yes |
-| `config/almighty/rules.json`, `rules.state.json` | Rules the game master keeps for the server, on every map; beside them, their next times and who took their lines back | No | Yes |
+| `config/almighty/rules.json`, `rules.state.json` | Rules the game master keeps for the server, on every map; beside them, their next times, those the server turned off and who took their lines back | No | Yes |
 | `config/almighty/scripts/` | Scripts you approve to run by name; `approved.json` holds their hashes | No | Yes |
 | `config/almighty/rights/`, `effects/`, `profiles/` | Your own default roles, effect tables and world profiles | No | Yes |
 | `config/almighty/roles/<agent>.md` | Your copy of one game master's role | No | Yes |
@@ -44,6 +44,8 @@ the server folder; `<world>` is the world folder (`world/` by default).
 | `<world>/almighty/streams/` | The streams: what players said to the game master, chat, game and server events, what each player was shown; one JSON event per line, kept for `streams.days` and up to `streams.max_events` | No | Optional |
 | `<world>/almighty/packs.json`, `packs/` | The game master's resource packs and who has them | No | With the world |
 | `<world>/almighty/client/` | The [programs kept on players' clients](../features/client-programs.md): whose clients, code, data | No | With the world |
+| `<world>/almighty/media/` | The bytes of the game masters' files under `media/`: pictures and data for programs, pages and resource packs, up to 8 MB each and 512 MB together with their earlier versions (what programs on players' clients hand up: at most 64 MB from one player and 256 MB from all); what they are and their history: `files/media/` | No | With the world |
+| `<world>/almighty/maps.json` | Which of the world's maps shows which picture, so the same picture is not made twice | No | With the world |
 | `<world>/almighty/datapacks/` | The game master's datapacks, written out to `<world>/datapacks/almighty-<name>/` | No | With the world |
 
 ## Logs and exports

@@ -236,7 +236,7 @@ class McpProtocolTest {
     }
 
     @Test
-    void compactProfileHasFiveShortTools() {
+    void compactProfileHasSixShortTools() {
         McpProtocol.Settings compact = new McpProtocol.Settings(Profile.COMPACT, false, "almighty", "test");
         JsonArray tools = Tools.list(Profile.COMPACT);
         assertEquals(Tools.COMPACT.size(), tools.size());
@@ -341,5 +341,19 @@ class McpProtocolTest {
         assertTrue(full.contains("more: file {action: \"list\", path: \"notes/\"}"), "notes that do not fit are named by count");
         String none = McpEndpoint.compose(null, new JsonArray());
         assertTrue(none.length() < 2_000, "core rules alone " + none.length() + " chars, room left for notes");
+    }
+
+    /** Arguments that are no object are refused: read as none, a call would run as something else than was asked. */
+    @Test
+    void argumentsAreAnObject() {
+        for (String given : List.of("\"{\\\"player\\\": \\\"Alex\\\"}\"", "[1]", "5")) {
+            FakeBackend b = new FakeBackend();
+            byte[] body = ("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"status\",\"arguments\":" + given + "}}")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            McpProtocol.Prepared p = McpProtocol.prepare(java.util.Map.of(), body, FULL, b);
+            JsonObject r = McpProtocol.finish(p, FULL, b).body().getAsJsonObject("result");
+            assertTrue(r.get("isError").getAsBoolean(), given);
+            assertEquals(List.of(), b.calls, given);
+        }
     }
 }

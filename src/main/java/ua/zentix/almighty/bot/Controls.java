@@ -89,7 +89,7 @@ final class Controls {
     /*private net.minecraft.world.entity.player.Input inputSent = net.minecraft.world.entity.player.Input.EMPTY;*/
     /** As of the last {@link #track}. */
     private boolean spectator;
-    /** Blocks finished by holding attack since the last read (step result). */
+    /** Blocks broken since the last read (step result). */
     private int broken;
 
     Controls(Bot bot) {
@@ -123,6 +123,25 @@ final class Controls {
         return out;
     }
 
+    /**
+     * A block the server did not take as finished yet: where its own count of the progress is behind (the bot was in the air
+     * for a moment), it breaks the block some ticks later by itself ({@code ServerPlayerGameMode.tick}).
+     */
+    private BlockPos late;
+    private net.minecraft.world.level.block.Block lateBlock;
+    private long lateUntil;
+    private static final int LATE = 200;
+
+    private void late(ServerPlayer p) {
+        if (late == null) return;
+        var chunk = ((ServerLevel) p.level()).getChunkSource().getChunkNow(late.getX() >> 4, late.getZ() >> 4);
+        if (chunk == null || bot.ticks() > lateUntil) late = null;
+        else if (chunk.getBlockState(late).getBlock() != lateBlock) {
+            broke(late);
+            late = null;
+        }
+    }
+
     private void broke(BlockPos pos) {
         broken++;
         if (brokenAt.size() < 16) brokenAt.add(pos.immutable());
@@ -136,6 +155,7 @@ final class Controls {
             if (t != null && now >= t) release(p, key);
         }
         attackedThisTick = false;
+        late(p);
         if (missTime > 0) missTime--;
         if (rightClickDelay > 0) rightClickDelay--;
         if (p.isUsingItem() && !held.contains(Key.USE)) bot.send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM, BlockPos.ZERO, Direction.DOWN));
@@ -166,7 +186,30 @@ final class Controls {
         if (key == Key.ATTACK) stopDestroyBlock();
     }
 
+    /** What was held when its program's scope was paused, with the ticks left of each (0: until released). */
+    private final EnumMap<Key, Long> resting = new EnumMap<>(Key.class);
+
+    /** A pause: every key up, to be held again when it goes on. */
+    void rest(ServerPlayer p) {
+        resting.clear();
+        for (Key key : held) resting.put(key, 0L);
+        leases().forEach((key, left) -> resting.put(key, Math.max(1, left)));
+        EnumMap<Key, Long> keep = new EnumMap<>(resting);
+        releaseAll(p);
+        resting.putAll(keep);
+    }
+
+    /** {@code still}: whether the program they are for is still the bot's (a click of one may end it). */
+    void goOn(ServerPlayer p, java.util.function.BooleanSupplier still) {
+        EnumMap<Key, Long> keep = new EnumMap<>(resting);
+        resting.clear();
+        keep.forEach((key, left) -> {
+            if (still.getAsBoolean()) hold(p, key, (int) (long) left, new JsonObject());
+        });
+    }
+
     void releaseAll(ServerPlayer p) {
+        resting.clear();
         for (Key key : Key.values()) release(p, key);
     }
 
@@ -176,6 +219,16 @@ final class Controls {
             if (want.contains(key)) press(p, key, null);
             else release(p, key);
         }
+    }
+
+    /** A left click of its own: its result says what broke, so the count of a held key leaves it out. */
+    JsonObject click(ServerPlayer p) {
+        int before = broken, listed = brokenAt.size();
+        JsonObject out = attack(p);
+        if (broken > before) out.addProperty("broken", true);
+        broken = before;
+        while (brokenAt.size() > listed) brokenAt.removeLast();
+        return out;
     }
 
     /** Left click: attack an entity, start mining, or swing at air. */
@@ -199,7 +252,6 @@ final class Controls {
                     startDestroyBlock(p, block.getBlockPos(), block.getDirection());
                     if (p.level().getBlockState(block.getBlockPos()).isAir()) {
                         attackedThisTick = true;
-                        out.addProperty("broken", true);
                     }
                 } else miss(p);
             }
@@ -302,7 +354,6 @@ final class Controls {
         if (p.gameMode.getGameModeForPlayer().isCreative() && p.level().getWorldBorder().isWithinBounds(pos)) {
             destroyDelay = 5;
             action(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pos, face);
-            broke(pos);
             return true;
         }
         if (!sameTarget(p, pos)) return startDestroyBlock(p, pos, face);
@@ -315,9 +366,13 @@ final class Controls {
         if (destroyProgress >= 1.0F) {
             destroying = false;
             action(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, face);
+            if (p.level().getBlockState(pos).getBlock() == state.getBlock()) {
+                late = pos.immutable();
+                lateBlock = state.getBlock();
+                lateUntil = bot.ticks() + LATE;
+            }
             destroyProgress = 0;
             destroyDelay = 5;
-            broke(pos);
         }
         return true;
     }
@@ -338,8 +393,15 @@ final class Controls {
         *///?}
     }
 
+    /**
+     * A block is broken when it is another one after the packet: the server may refuse it (a claim, a right, another mod,
+     * spawn protection), whatever the client reckoned.
+     */
     private void action(ServerboundPlayerActionPacket.Action action, BlockPos pos, Direction face) {
+        ServerPlayer p = bot.player();
+        BlockState before = p.level().getBlockState(pos);
         bot.send(new ServerboundPlayerActionPacket(action, pos, face, ++sequence));
+        if (!before.isAir() && p.level().getBlockState(pos).getBlock() != before.getBlock()) broke(pos);
     }
 
     /**

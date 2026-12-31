@@ -65,6 +65,23 @@ class ConfirmationsTest {
         assertSame(p, c.byNonce(p.nonce(), guesser), "after 10 minutes");
     }
 
+    /** "The question is taken back by whoever asked it; nobody can answer it any more", unless somebody else asked the same. */
+    @Test
+    void aQuestionTakenBackIsAnsweredByNobody() throws Exception {
+        var p = c.ask(Confirmations.Kind.ADMIN, gm, "command", cmd("time set 1"), null, Node.COMMAND, alex, "Alex");
+        assertNull(c.withdraw(p, "Alex"));
+        assertEquals(Confirmations.State.WITHDRAWN, p.state());
+        assertEquals("withdrawn", p.done.join().get("state").getAsString(), "whoever waits hears it");
+        assertEquals("already withdrawn", c.decide(p, null, "the console", true, n -> true));
+        assertEquals("it is withdrawn already", c.withdraw(p, "Alex"));
+        c.forgetHourForTests();
+        UUID bob = UUID.randomUUID();
+        var both = c.ask(Confirmations.Kind.ADMIN, gm, "command", cmd("time set 2"), null, Node.COMMAND, alex, "Alex");
+        assertSame(both, c.ask(Confirmations.Kind.ADMIN, gm, "command", cmd("time set 2"), null, Node.COMMAND, bob, "Bob"));
+        assertEquals("somebody else asked the same", c.withdraw(both, "Alex"));
+        assertEquals(Confirmations.State.WAITING, both.state());
+    }
+
     @Test
     void requesterQuestionsAreLimited() throws Exception {
         for (int i = 0; i < Confirmations.PER_REQUESTER; i++) c.ask(Confirmations.Kind.REQUESTER, gm, "command", cmd("kill @e" + i), alex, Node.COMMAND, alex, "Alex");
@@ -227,13 +244,13 @@ class ConfirmationsTest {
                 JsonParser.parseString("{\"ops\":[2]}").getAsJsonObject(), null, Node.BUILD, alex, "Alex"));
         assertEquals(429, e.status());
         // At most 20 per hour overall.
-        for (int i = 0; i < Policy.Defaults.DEFAULT.adminAsksPerHour() - 1; i++) {
+        for (int i = 0; i < PolicyNumbers.DEFAULT.get(PolicyNumbers.Key.ADMIN_ASKS_PER_HOUR) - 1; i++) {
             c.ask(Confirmations.Kind.ADMIN, gm, "build", JsonParser.parseString("{\"ops\":[" + (10 + i) + "]}").getAsJsonObject(),
                     null, Node.BUILD, UUID.randomUUID(), "P" + i);
         }
         assertThrows(RpcException.class, () -> c.ask(Confirmations.Kind.ADMIN, gm, "build",
                 JsonParser.parseString("{\"ops\":[99]}").getAsJsonObject(), null, Node.BUILD, UUID.randomUUID(), "Late"));
-        assertEquals(Policy.Defaults.DEFAULT.adminAsksPerHour(), c.waitingForAdmins().size());
+        assertEquals(PolicyNumbers.DEFAULT.get(PolicyNumbers.Key.ADMIN_ASKS_PER_HOUR), c.waitingForAdmins().size());
         // Only a verified holder of the right decides.
         assertTrue(c.decide(first, UUID.randomUUID(), "Nobody", true, n -> false).contains("do not hold"));
         // Holding the call's own node is not enough: deciding for others needs almighty.approve (final audit m2).

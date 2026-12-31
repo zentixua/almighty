@@ -44,11 +44,6 @@ public final class Mcp {
             }
 
             @Override
-            public boolean exists(String name) {
-                return agents.get(name) != null;
-            }
-
-            @Override
             public boolean elevated(String name) {
                 ua.zentix.almighty.GmServer gm = ua.zentix.almighty.GmServer.of(server);
                 if (gm == null) return false;
@@ -73,6 +68,11 @@ public final class Mcp {
             public Boolean images(String agent) {
                 ua.zentix.almighty.GmServer gm = ua.zentix.almighty.GmServer.of(server);
                 return gm == null ? null : gm.policies().current().images(agent);
+            }
+
+            public Answers answers() {
+                ua.zentix.almighty.GmServer gm = ua.zentix.almighty.GmServer.of(server);
+                return gm == null ? null : gm.answers();
             }
 
             public McpEndpoint.Facts facts() {

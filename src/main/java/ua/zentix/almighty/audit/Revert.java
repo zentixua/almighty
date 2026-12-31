@@ -17,14 +17,18 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
 import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.building.BuildJob;
 import ua.zentix.almighty.building.RevertPlan;
 import ua.zentix.almighty.documents.DocumentChanges;
+import ua.zentix.almighty.documents.FileAccess;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.rules.RuleUndo;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.world.Globals;
+import ua.zentix.almighty.world.SharedSettings;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -54,6 +58,8 @@ final class Revert {
     /** Of a rollback of a logging mod's rows ({@link HistoryUndo}) that is undone whole: what the journal keeps of it, else null. */
     private final JsonObject history;
     private final Journal.Part only;
+    /** Whom it may put back into creative or spectator mode. */
+    private final Predicate<UUID> creative;
     private JournalFiles.Records rec;
     private final List<Piece> pieces = new ArrayList<>();
     /** Positions left for a block whose mod is gone: the change then stays revertible (the owner may force it, or the mod come back). */
@@ -67,7 +73,8 @@ final class Revert {
     /** One piece, ready to run: its dimension, its blocks and how many positions they are. */
     private record Piece(String dim, RevertPlan blocks, int positions) {}
 
-    Revert(GmServer gm, DocumentChanges documents, long id, JsonObject meta, Journal.Part only) {
+    Revert(GmServer gm, DocumentChanges documents, long id, JsonObject meta, Journal.Part only, Predicate<UUID> creative) {
+        this.creative = creative;
         this.gm = gm;
         this.server = gm.server();
         this.journal = gm.journal();
@@ -75,6 +82,12 @@ final class Revert {
         this.id = id;
         this.only = only;
         this.history = only == null ? meta.getAsJsonObject("history") : null;
+    }
+
+    /** Who undoes it, as the files' events name them. */
+    private static FileAccess.Who by() {
+        Caller c = Dispatch.current();
+        return c == null || c.agent() == null ? FileAccess.Who.SERVER : new FileAccess.Who(false, c.mind(), c.agent().name(), null, false);
     }
 
     JsonObject history() {
@@ -162,7 +175,7 @@ final class Revert {
         boolean reached = !others.has("incomplete");
         if (only == null) {
             if (!rec.globals().isEmpty()) others.add("globals", globals());
-            put(others, "files", () -> documents.has(id) ? gm.fileTree().whole(() -> documents.revert(id)) : null);
+            put(others, "files", () -> documents.has(id) ? gm.fileTree().revert(documents, id, by()) : null);
             put(others, "rules", () -> rec.rules().isEmpty() ? null : RuleUndo.revert(rec.rules(), gm.rules()));
             // One in an unloaded chunk leaves the change revertible (undo it again once that chunk is loaded).
             if (history == null && !edits.isEmpty()) reached &= edits(others);
@@ -182,7 +195,7 @@ final class Revert {
             out.addProperty("skipped", skipped);
         }
         for (String k : others.keySet()) out.add(k, others.get(k));
-        out.addProperty("note", "what changed since is left: positions as conflicts in each job, player slots and effects as conflicts per player; "
+        out.addProperty("note", "what changed since is left: positions as conflicts in each job, what is a player's as conflicts per player (named in kept); "
                 + "summoned entities in unloaded chunks (entities.missing) or holding what a player gave them (entities.kept) stay"
                 + (whole ? "" : "; players offline (incomplete) are put back by undoing it again once they are online"));
         return out;
@@ -245,30 +258,33 @@ final class Revert {
      */
     private JsonObject globals() {
         JsonArray restored = new JsonArray(), conflicts = new JsonArray(), missing = new JsonArray();
-        // A score has a record for each stretch of steps: it counts once, and once it is found changed its older steps are left.
-        Map<String, Globals.Found> scores = new LinkedHashMap<>();
-        List<JournalFiles.Global> others = new ArrayList<>();
-        java.util.function.BiConsumer<String, Globals.Found> say = (kind, found) -> {
-            switch (found) {
+        // A setting has a record for each stretch of steps: it counts once, and once it is found changed its older steps are left.
+        Map<String, Globals.Found> found = new LinkedHashMap<>();
+        Map<String, String> left = new LinkedHashMap<>(), first = new LinkedHashMap<>();
+        // Last first, as they were made: a score before the objective it is in goes, a team's member after the team is back.
+        for (JournalFiles.Global g : rec.globals().reversed()) {
+            left.putIfAbsent(g.kind(), g.after());
+            first.put(g.kind(), String.join("\n", g.restore()));
+            boolean score = g.kind().startsWith("score ");
+            Globals.Found last = found.get(g.kind());
+            // Gone though its objective is there: somebody took it away since, so what it was before the change stays away too.
+            if (score && last == Globals.Found.NOTHING && Globals.hasObjective(server, g.kind())) last = Globals.Found.KEPT;
+            // What it was in is somebody else's by now.
+            String in = SharedSettings.in(new Globals.Recorded(g.kind(), g.after(), g.restore()));
+            if (in != null && found.get(in) == Globals.Found.KEPT) last = Globals.Found.KEPT;
+            Globals.Found now = last == Globals.Found.KEPT || last == Globals.Found.MISSED ? last : global(g);
+            if (score || now != Globals.Found.NOTHING || last == null) found.put(g.kind(), now);
+        }
+        found.forEach((kind, how) -> {
+            // One the change made and took away again was not there before and is not there now.
+            if (SharedSettings.passed(kind, first.get(kind), left.get(kind))) return;
+            switch (how) {
                 case RESTORED -> restored.add(kind);
                 case KEPT -> conflicts.add(kind);
                 case MISSED -> missing.add(kind);
                 case NOTHING -> { }
             }
-        };
-        // Scores before the objectives they are in, which an undo may take away.
-        for (JournalFiles.Global g : rec.globals().reversed()) {
-            if (!g.kind().startsWith("score ")) {
-                others.add(g);
-                continue;
-            }
-            Globals.Found last = scores.get(g.kind());
-            // Gone though its objective is there: somebody took it away since, so what it was before the change stays away too.
-            if (last == Globals.Found.NOTHING && Globals.hasObjective(server, g.kind())) scores.put(g.kind(), last = Globals.Found.KEPT);
-            if (last != Globals.Found.KEPT && last != Globals.Found.MISSED) scores.put(g.kind(), global(g));
-        }
-        scores.forEach(say);
-        for (JournalFiles.Global g : others) say.accept(g.kind(), global(g));
+        });
         JsonObject out = new JsonObject();
         out.add("restored", restored);
         if (!conflicts.isEmpty()) out.add("conflicts", conflicts);
@@ -277,7 +293,13 @@ final class Revert {
     }
 
     private Globals.Found global(JournalFiles.Global g) {
-        return Globals.revert(server, new Globals.Recorded(g.kind(), g.after(), g.restore()));
+        // The undo's own change holds what it sets back, so that it can be undone as well.
+        Journal.Change own = Journal.current();
+        Globals.Recorded was = own == null ? null : Globals.now(server, g.kind());
+        Globals.Found found = Globals.revert(server, new Globals.Recorded(g.kind(), g.after(), g.restore()));
+        if (found == Globals.Found.RESTORED && was != null) own.setting(was, Globals.fingerprint(server, g.kind()));
+        else if (found == Globals.Found.RESTORED && own != null) own.unrecorded();
+        return found;
     }
 
     /**
@@ -319,15 +341,25 @@ final class Revert {
      * Fingerprints#changed}).
      */
     private Summons takeSummoned(UUID player) {
-        Summons out = new Summons();
+        List<JournalFiles.Summoned> which = new ArrayList<>(rec.entities().reversed());
+        if (player != null) which.removeIf(s -> !player.equals(s.at()));
+        return take(which, new Summons());
+    }
+
+    /** Takes those of {@code which} that are there; the rest stays in it. */
+    private Summons take(List<JournalFiles.Summoned> which, Summons out) {
         String tag = Journal.summonTag(id);
-        for (JournalFiles.Summoned s : rec.entities().reversed()) {
-            if (player != null && !player.equals(s.at())) continue;
+        out.missing = 0;
+        for (var it = which.iterator(); it.hasNext(); ) {
+            JournalFiles.Summoned s = it.next();
             ServerLevel level = PlayerSnapshot.level(server, s.dim());
             Entity e = level == null ? null : level.getEntity(s.id());
             if (e == null || e.isRemoved() || !Mc.tags(e).contains(tag)) {
                 out.missing++;
-            } else if (Fingerprints.changed(e, s.held())) {
+                continue;
+            }
+            it.remove();
+            if (Fingerprints.changed(e, s.held())) {
                 out.kept++;
             } else {
                 // What it was summoned with goes with it: vanilla lets a chest minecart or boat spill it however it is removed.
@@ -337,6 +369,18 @@ final class Revert {
             }
         }
         return out;
+    }
+
+    private JsonObject said(Summons s, JsonObject en) {
+        en.addProperty("removed", s.removed);
+        for (var e : Map.of("missing", s.missing, "kept", s.kept).entrySet()) {
+            if (e.getValue() > 0) en.addProperty(e.getKey(), e.getValue());
+            else en.remove(e.getKey());
+        }
+        // Each that stays keeps its tag.
+        if (s.missing + s.kept > 0) en.addProperty("tag", Journal.summonTag(id));
+        else en.remove("tag");
+        return en;
     }
 
     /** The change's player deltas that {@code which} players' parts are still to put back. */
@@ -361,28 +405,50 @@ final class Revert {
     private JsonObject others() {
         JsonObject out = new JsonObject();
         if (!rec.entities().isEmpty() && !journal.restored(id, null)) {
-            Summons s = takeSummoned(null);
-            JsonObject en = new JsonObject();
-            en.addProperty("removed", s.removed);
-            if (s.missing > 0) en.addProperty("missing", s.missing);
-            if (s.kept > 0) en.addProperty("kept", s.kept);
-            // Each that stays keeps its tag.
-            if (s.missing + s.kept > 0) en.addProperty("tag", Journal.summonTag(id));
+            List<JournalFiles.Summoned> left = new ArrayList<>(rec.entities().reversed());
+            Summons s = take(left, new Summons());
+            JsonObject en = said(s, new JsonObject());
             out.add("entities", en);
-            journal.markRestored(id, null);
+            // A build lays far from anyone: the pieces load its chunks, and take what is there before they write. Until each of
+            // them has, an undo run again (one was cancelled) looks for the rest once more.
+            List<BuildJob> pending = new ArrayList<>();
+            if (!left.isEmpty()) for (Job j : jobs) if (j instanceof BuildJob piece) pending.add(piece);
+            if (pending.isEmpty()) journal.markRestored(id, null);
+            for (BuildJob piece : List.copyOf(pending)) piece.takesFirst(() -> {
+                said(take(left, s), en);
+                pending.remove(piece);
+                if (left.isEmpty() || pending.isEmpty()) journal.markRestored(id, null);
+            });
         }
-        List<PlayerSnapshot.Delta> deltas = deltas(p -> !journal.restored(id, p));
+        Set<String> taken = journal.takenSlots(id);
+        List<PlayerSnapshot.Delta> deltas = new ArrayList<>();
+        for (var d : deltas(p -> true)) {
+            if (!journal.restored(id, d.player())) deltas.add(d);
+            // Their things are back (their own restore, or a place that was not reached): only their state is left.
+            else if (!PlayerSnapshot.left(d, taken).isEmpty()) deltas.add(new PlayerSnapshot.Delta(d.player(), d.name(), List.of(), d.state()));
+        }
         if (deltas.isEmpty()) return out;
         JsonArray players = new JsonArray(), offline = new JsonArray();
         // The undo's own slot changes go into its change (a redo gives them back), recorded here at the operation.
         Map<UUID, ServerPlayer> online = new LinkedHashMap<>();
         for (var d : deltas) if (server.getPlayerList().getPlayer(d.player()) instanceof ServerPlayer p) online.put(p.getUUID(), p);
         var outcome = PlayerSnapshot.around(server, Journal.current(), online.values(),
-                () -> PlayerSnapshot.restore(server, deltas, null, journal.takenSlots(id)));
+                () -> PlayerSnapshot.restore(server, deltas, null, taken, jobs.isEmpty(), creative));
+        Journal.Change own = Journal.current();
+        if (own != null) for (var d : outcome.fallen()) own.player(server, d);
+        journal.markTaken(id, outcome.taken());
         for (var r : outcome.players()) {
             players.add(r.json());
-            if (r.online()) journal.markRestored(id, r.player());
-            else offline.add(r.name());
+            if (!r.online()) {
+                offline.add(r.name());
+                continue;
+            }
+            if (!outcome.waits().contains(r.player())) journal.markRestored(id, r.player());
+            if (!outcome.later().containsKey(r.player())) journal.markTaken(id, List.of(PlayerSnapshot.stateOf(r.player())));
+        }
+        if (!outcome.later().isEmpty()) {
+            jobs.add(gm.jobs().submit(new PlacesBack(gm, Journal.current(), jobs, outcome.later(), creative, p -> journal.markTaken(id, List.of(PlayerSnapshot.stateOf(p))))));
+            out.addProperty("places_pending", outcome.later().size());
         }
         out.add("players", players);
         if (!offline.isEmpty()) out.add("incomplete", offline);
@@ -405,7 +471,7 @@ final class Revert {
         // Another player's part already put back whole stays as it is.
         List<PlayerSnapshot.Delta> deltas = deltas(p -> p.equals(player) || !journal.restored(id, p));
         if (!deltas.isEmpty()) {
-            var outcome = PlayerSnapshot.restore(server, deltas, player, journal.takenSlots(id));
+            var outcome = PlayerSnapshot.restore(server, deltas, player, journal.takenSlots(id), true, creative);
             journal.markTaken(id, outcome.taken());
             for (var r : outcome.players()) {
                 if (!r.player().equals(player)) continue;

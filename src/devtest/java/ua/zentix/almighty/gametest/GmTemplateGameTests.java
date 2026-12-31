@@ -10,6 +10,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -176,6 +177,224 @@ public final class GmTemplateGameTests {
                     JsonObject r = f.get().join().getAsJsonObject().getAsJsonObject("job");
                     check(r.get("state").getAsString().equals("done") && !r.has("conflicts") && states(h, lo, hi).equals(wreck.get()), "the undo brings the wreck back: " + r);
                     check(Gt.blockEntity(h, robbed, ChestBlockEntity.class).isEmpty(), "with the chest empty");
+                    delete(h, name);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * A template mirrored and turned stands as vanilla's own {@code /place template} lays it down, its lowest corner at the origin,
+     * and holds together: no stair, chest or door in it would take another shape from its neighbours.
+     */
+    @GameTest(template = "floor", batch = "gm_template_turned", timeoutTicks = 30_000, skyAccess = true)
+    public static void aTemplateIsTurnedAsVanillaTurnsIt(GameTestHelper h) {
+        load(h);
+        String name = name("turned"), p = "{\"op\":\"set\",\"pos\":%s,\"block\":\"%s\"}";
+        BlockPos lo = new BlockPos(6, 2, 6), far = new BlockPos(3, 1, 3);
+        List<String> room = new ArrayList<>();
+        java.util.function.BiConsumer<BlockPos, String> set = (at, block) -> room.add(String.format(p, json(h.absolutePos(lo.offset(at))), block));
+        // A ring of stairs looking in and one looking out: outer and inner corners, each side of them, facing every way.
+        for (int i = 0; i < 4; i++) for (int y = 0; y < 2; y++) {
+            boolean in = y == 0;
+            if (i < 3) {
+                set.accept(new BlockPos(i, y, 0), "oak_stairs[facing=" + (in ? "south" : "north") + "]");
+                set.accept(new BlockPos(3, y, i), "oak_stairs[facing=" + (in ? "west" : "east") + "]");
+                set.accept(new BlockPos(3 - i, y, 3), "oak_stairs[facing=" + (in ? "north" : "south") + "]");
+                set.accept(new BlockPos(0, y, 3 - i), "oak_stairs[facing=" + (in ? "east" : "west") + "]");
+            }
+        }
+        set.accept(new BlockPos(1, 0, 1), "chest[facing=north,type=left]");
+        set.accept(new BlockPos(2, 0, 1), "chest[facing=north,type=right]");
+        set.accept(new BlockPos(1, 0, 2), "oak_door[facing=south,half=lower,hinge=right]");
+        set.accept(new BlockPos(1, 1, 2), "oak_door[facing=south,half=upper,hinge=right]");
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, String.join(",", room)));
+        var shape = net.minecraft.world.level.block.state.properties.BlockStateProperties.STAIRS_SHAPE;
+        var half = net.minecraft.world.level.block.state.properties.BlockStateProperties.CHEST_TYPE;
+        var seq = h.startSequence()
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    check(states(h, lo, lo.offset(far)).stream().filter(b -> b.hasProperty(shape)).map(b -> b.getValue(shape)).distinct().count() >= 3, "corners in it: " + states(h, lo, lo.offset(far)));
+                    check(states(h, lo, lo.offset(far)).stream().filter(b -> b.hasProperty(half) && b.getValue(half) != net.minecraft.world.level.block.state.properties.ChestType.SINGLE).count() == 2,
+                            "a double chest in it: " + states(h, lo, lo.offset(far)));
+                    f.set(build(h, Caller.INTERNAL, save(h, lo, lo.offset(far), name)));
+                })
+                .thenWaitUntil(() -> done(f.get()));
+        BlockPos ours = new BlockPos(1, 2, 1), theirs = new BlockPos(11, 2, 11);
+        for (var way : List.of(List.of("none", "none"), List.of("clockwise_90", "none"), List.of("none", "front_back"), List.of("none", "left_right"),
+                List.of("180", "front_back"), List.of("counterclockwise_90", "left_right"))) {
+            seq = seq.thenExecute(() -> {
+                String laid = template(h, ours, name);
+                f.set(build(h, Caller.INTERNAL, laid.substring(0, laid.length() - 1) + ",\"rotation\":\"" + way.get(0) + "\",\"mirror\":\"" + way.get(1) + "\"}"));
+            }).thenWaitUntil(() -> done(f.get())).thenExecute(() -> {
+                var server = h.getLevel().getServer();
+                var settings = new net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings()
+                        .setRotation(java.util.Arrays.stream(net.minecraft.world.level.block.Rotation.values()).filter(r -> r.getSerializedName().equals(way.get(0))).findFirst().orElseThrow())
+                        .setMirror(java.util.Arrays.stream(net.minecraft.world.level.block.Mirror.values()).filter(m -> m.getSerializedName().equals(way.get(1))).findFirst().orElseThrow());
+                var box = Mc.templates(server).get(ResourceLocation.parse(name)).orElseThrow().getBoundingBox(settings, BlockPos.ZERO);
+                BlockPos at = h.absolutePos(theirs).offset(-box.minX(), 0, -box.minZ());
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withLevel(h.getLevel()).withSuppressedOutput(),
+                        String.format(Locale.ROOT, "place template %s %d %d %d %s %s", name, at.getX(), at.getY(), at.getZ(), way.get(0), way.get(1)));
+                int blocks = 0;
+                for (BlockPos b : BlockPos.betweenClosed(BlockPos.ZERO, far)) {
+                    BlockState mine = h.getBlockState(ours.offset(b)), vanilla = h.getBlockState(theirs.offset(b));
+                    // Vanilla's own mirror breaks a double chest apart on Fabric (MC-134110).
+                    check(mine.equals(vanilla) || mine.is(Blocks.CHEST) && vanilla.is(Blocks.CHEST), way + " at " + b + ": " + mine + " but vanilla " + vanilla);
+                    check(Block.updateFromNeighbourShapes(mine, h.getLevel(), h.absolutePos(ours.offset(b))).equals(mine), way + " at " + b + ": " + mine + " does not fit its neighbours");
+                    if (!mine.isAir()) blocks++;
+                }
+                check(blocks == 28, "all of it: " + blocks);
+                for (BlockPos corner : List.of(ours, theirs)) for (BlockPos b : BlockPos.betweenClosed(corner, corner.offset(far))) {
+                    h.getLevel().setBlock(h.absolutePos(b), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS);
+                }
+            });
+        }
+        seq.thenExecute(() -> {
+            check(refusal(build(h, Caller.INTERNAL, template(h, ours, name).replace("}", ",\"rotation\":\"left\"}"))).status() == 400, "a rotation vanilla has no name for");
+            delete(h, name);
+        }).thenSucceed();
+    }
+
+    /** A save or template op that asks for the entities too. */
+    private static String withEntities(String op) {
+        return op.substring(0, op.length() - 1) + ",\"entities\":true}";
+    }
+
+    private static List<net.minecraft.world.entity.Entity> entities(GameTestHelper h, BlockPos corner, int size) {
+        BlockPos at = h.absolutePos(corner);
+        return h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, AABB.encapsulatingFullBlocks(at, at.offset(size, 3, size)),
+                e -> e.isAlive() && !(e instanceof ItemEntity) && !(e instanceof net.minecraft.world.entity.player.Player));
+    }
+
+    /**
+     * A place saved with its entities comes back with them, mirrored and turned as its blocks are: a frame looks the way of the
+     * torch beside it, with its item, a stand wears what it wore. What stands there already gets no twin, and the undo takes
+     * away what was laid.
+     */
+    @GameTest(template = "floor", batch = "gm_template_with_entities", timeoutTicks = 30_000, skyAccess = true)
+    public static void entitiesComeBackWithTheirPlace(GameTestHelper h) {
+        load(h);
+        String name = name("gallery");
+        BlockPos lo = new BlockPos(1, 2, 1), wall = lo.offset(2, 1, 0), to = new BlockPos(9, 2, 9);
+        h.setBlock(wall, Blocks.STONE);
+        h.setBlock(wall.below(), Blocks.STONE);
+        var facing = net.minecraft.world.level.block.WallTorchBlock.FACING;
+        h.setBlock(wall.west().below(), Blocks.WALL_TORCH.defaultBlockState().setValue(facing, net.minecraft.core.Direction.WEST));
+        var frame = new net.minecraft.world.entity.decoration.ItemFrame(h.getLevel(), h.absolutePos(wall.west()), net.minecraft.core.Direction.WEST);
+        frame.setItem(new ItemStack(Items.DIAMOND));
+        h.getLevel().addFreshEntity(frame);
+        var stand = h.spawn(Gt.ARMOR_STAND, lo.offset(0, 0, 2));
+        stand.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+        stand.addTag("almighty.c1");
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, withEntities(save(h, lo, lo.offset(2, 1, 2), name))));
+        String laid = withEntities(template(h, to, name)), turned = laid.substring(0, laid.length() - 1) + ",\"rotation\":\"clockwise_90\",\"mirror\":\"front_back\"}";
+        long[] change = {0};
+        h.startSequence()
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    JsonObject saved = done(f.get()).getAsJsonArray("saved").get(0).getAsJsonObject();
+                    check(saved.toString().contains("\"entities\":2") && !saved.has("entities_left_out"), "both are saved: " + saved);
+                    f.set(build(h, Caller.INTERNAL, turned));
+                })
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    JsonObject r = done(f.get());
+                    change[0] = r.get("change").getAsLong();
+                    var there = entities(h, to, 3);
+                    check(r.toString().contains("\"entities\":2") && there.size() == 2, "both are laid: " + r + " " + there);
+                    BlockPos torch = null;
+                    for (BlockPos b : BlockPos.betweenClosed(to, to.offset(2, 1, 2))) if (h.getBlockState(b).is(Blocks.WALL_TORCH)) torch = b.immutable();
+                    for (var e : there) {
+                        if (e instanceof net.minecraft.world.entity.decoration.ItemFrame hung) {
+                            check(torch != null && hung.getDirection() == h.getBlockState(torch).getValue(facing) && hung.getPos().equals(h.absolutePos(torch.above())) && hung.survives()
+                                    && hung.getItem().is(Items.DIAMOND), "the frame hangs over the torch: " + hung + " " + hung.getDirection() + " torch " + torch);
+                        } else if (e instanceof net.minecraft.world.entity.LivingEntity worn) {
+                            check(worn.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).is(Items.IRON_HELMET) && !Mc.tags(worn).contains("almighty.c1"), "the stand: " + worn);
+                        }
+                    }
+                    check(entities(h, lo, 3).size() == 2, "the place saved keeps its own");
+                    f.set(build(h, Caller.INTERNAL, turned));
+                })
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    JsonObject r = done(f.get());
+                    check(!r.has("entities") && r.toString().contains("\"entities_standing\":2") && entities(h, to, 3).size() == 2, "no twins: " + r);
+                    f.set(GmGameTests.call(h, "undo", params("{\"change\":%d,\"wait\":50}", change[0])));
+                })
+                .thenWaitUntil(() -> inRealTime(f.get().isDone(), "the undo is still running"))
+                .thenExecute(() -> {
+                    check(entities(h, to, 3).isEmpty() && entities(h, lo, 3).size() == 2 && h.getBlockState(to).isAir(), "undone: " + f.get().join() + " " + entities(h, to, 3));
+                    check(items(h, to).isEmpty(), "and nothing dropped: " + items(h, to));
+                    delete(h, name);
+                })
+                .thenSucceed();
+    }
+
+    /** Laying an entity down is summoning it: below the owner what a summon may not bring, a template may not either. */
+    @GameTest(template = "floor", batch = "gm_template_entity_rights", timeoutTicks = 30_000, skyAccess = true)
+    public static void aTemplatesEntitiesAreSummonsToTheRights(GameTestHelper h) throws Exception {
+        load(h);
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        String armed = name("armed"), plain = name("plain");
+        BlockPos one = new BlockPos(3, 2, 3), two = new BlockPos(6, 2, 3), to = new BlockPos(10, 2, 10);
+        h.spawn(Gt.COMMAND_MINECART, one);
+        h.spawn(Gt.ARMOR_STAND, two);
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(
+                build(h, Caller.INTERNAL, withEntities(save(h, one, one, armed)) + "," + withEntities(save(h, two, two, plain))));
+        h.startSequence()
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    try {
+                        gm.policies().set(Policy.parse("preset = \"friends\""));
+                        f.set(build(h, GM, withEntities(template(h, to, armed))));
+                    } catch (Policy.Invalid e) {
+                        throw new GameTestAssertException(e.getMessage());
+                    }
+                })
+                .thenWaitUntil(() -> check(f.get().isDone(), "not answered yet"))
+                .thenExecute(() -> {
+                    RpcException why = refusal(f.get());
+                    check(why.code().equals("policy") && entities(h, to, 1).isEmpty(), "a command block on wheels: " + why.getMessage());
+                    f.set(build(h, GM, withEntities(template(h, to, plain))));
+                })
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    gm.policies().set(before);
+                    check(done(f.get()).has("entities") && entities(h, to, 1).size() == 1, "a bare stand is fine: " + done(f.get()));
+                    delete(h, armed);
+                    delete(h, plain);
+                })
+                .thenSucceed();
+    }
+
+    /** A place far from everyone: its entities come with their riders, and the undo takes them once their chunks are loaded again. */
+    @GameTest(template = "floor", batch = "gm_template_entities_far", timeoutTicks = 200_000, skyAccess = true)
+    public static void entitiesFarAwayComeAndGoWithTheirRiders(GameTestHelper h) {
+        load(h);
+        String name = name("riders");
+        BlockPos one = new BlockPos(3, 2, 3), far = new BlockPos(6003, 2, 6003);
+        var cart = h.spawn(Gt.MINECART, one);
+        var stand = h.spawn(Gt.ARMOR_STAND, one);
+        check(stand.startRiding(cart), "it rides");
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, withEntities(save(h, one, one, name))));
+        long[] change = {0};
+        h.startSequence()
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    check(done(f.get()).toString().contains("\"entities\":1"), "the rider is its mount's: " + done(f.get()));
+                    f.set(build(h, Caller.INTERNAL, withEntities(template(h, far, name))));
+                })
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    check(done(f.get()).toString().contains("\"entities\":1"), "laid: " + done(f.get()));
+                    change[0] = done(f.get()).get("change").getAsLong();
+                })
+                .thenWaitUntil(() -> inRealTime(entities(h, far, 2).isEmpty(), "its chunk is still loaded"))
+                .thenExecute(() -> f.set(GmGameTests.call(h, "undo", params("{\"change\":%d,\"wait\":50}", change[0]))))
+                .thenWaitUntil(() -> inRealTime(f.get().isDone(), "the undo is still running"))
+                .thenExecute(() -> {
+                    JsonObject en = f.get().join().getAsJsonObject().getAsJsonObject("entities");
+                    check(en.get("removed").getAsInt() == 2 && !en.has("missing"), "the cart and its rider: " + f.get().join());
                     delete(h, name);
                 })
                 .thenSucceed();

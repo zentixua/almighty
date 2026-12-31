@@ -78,6 +78,11 @@ public final class Areas {
     private static final Field TICKETS = ticketsField();
     //?}
     static final int RELEASE_PER_TICK = 64;
+    /**
+     * A prepared area nobody has used for this long gives its chunks to work that finds too few left: as long as an area is
+     * held by default ({@code area.prepare ttl_seconds}).
+     */
+    static final long IDLE_TICKS = 300 * 20L;
     /** Neighbor ring around the lease rectangle, in chunks. */
     static final int MARGIN = 1;
 
@@ -88,6 +93,8 @@ public final class Areas {
         private String owner;
         private final int minX, minZ, maxX, maxZ;
         private long expires;
+        /** When the game master's work last read or wrote in it, or it was made (server tick). */
+        private long used = now;
         private boolean released;
 
         private Lease(long id, ServerLevel level, String owner, int minX, int minZ, int maxX, int maxZ, long expires) {
@@ -132,6 +139,12 @@ public final class Areas {
                     return false;
                 }
             }
+            return true;
+        }
+
+        /** Whether the entities of every leased chunk are there too: vanilla loads them apart from its blocks, some ticks later. */
+        public boolean hasEntities() {
+            for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) if (!level.areEntitiesLoaded(Mc.chunkKey(x, z))) return false;
             return true;
         }
 
@@ -195,6 +208,19 @@ public final class Areas {
             return released;
         }
 
+        /** How long nobody has used it, in ticks. */
+        public long idle() {
+            return now - used;
+        }
+
+        private boolean givesWay() {
+            return agent != null && idle() >= IDLE_TICKS;
+        }
+
+        private boolean meets(ServerLevel l, int x1, int z1, int x2, int z2) {
+            return l == level && x1 <= maxX && x2 >= minX && z1 <= maxZ && z2 >= minZ;
+        }
+
         public void release() {
             Areas.this.release(this);
         }
@@ -214,6 +240,7 @@ public final class Areas {
             String refusal = refusal();
             if (refusal != null) out.addProperty("refusal", refusal);
             if (expires != Long.MAX_VALUE) out.addProperty("expires_in_ticks", Math.max(0, expires - now));
+            if (agent != null) out.addProperty("unused_s", idle() / 20);
             return out;
         }
     }
@@ -227,6 +254,18 @@ public final class Areas {
     private final Map<Long, Lease> leases = new LinkedHashMap<>();
     private long nextId = 1;
     private long now;
+    /** Hears of each prepared area that gave way ({@link #makeRoom}). */
+    private java.util.function.Consumer<Lease> gaveWay = l -> { };
+
+    public void gaveWay(java.util.function.Consumer<Lease> listener) {
+        gaveWay = listener;
+    }
+
+    /** The game master's work reads or writes blocks {@code [x1..x2] x [z1..z2]} (any order): the areas there are in use. */
+    public void used(ServerLevel level, int x1, int z1, int x2, int z2) {
+        int minX = Math.min(x1, x2) >> 4, maxX = Math.max(x1, x2) >> 4, minZ = Math.min(z1, z2) >> 4, maxZ = Math.max(z1, z2) >> 4;
+        for (Lease l : leases.values()) if (l.meets(level, minX, minZ, maxX, maxZ)) l.used = now;
+    }
 
     public Areas(int maxChunks) {
         this.maxChunks = maxChunks;
@@ -240,16 +279,12 @@ public final class Areas {
         int minX = (Math.min(x1, x2) >> 4) - MARGIN, maxX = (Math.max(x1, x2) >> 4) + MARGIN;
         int minZ = (Math.min(z1, z2) >> 4) - MARGIN, maxZ = (Math.max(z1, z2) >> 4) + MARGIN;
         long area = (long) (maxX - minX + 1) * (maxZ - minZ + 1);
+        used(level, x1, z1, x2, z2);
         Long2IntOpenHashMap counts = refs.computeIfAbsent(level, l -> new Long2IntOpenHashMap());
-        long fresh = 0;
-        if (area <= maxChunks) {
-            for (int x = minX; x <= maxX; x++) {
-                for (int z = minZ; z <= maxZ; z++) if (!counts.containsKey(Mc.chunkKey(x, z))) fresh++;
-            }
-        }
-        if (area > maxChunks || held() + fresh > maxChunks) {
-            throw RpcException.conflict("The game master holds " + held() + " chunks and asks for " + (area > maxChunks ? area : fresh)
-                    + " more (with the ring of neighbours); the limit is " + maxChunks + ": release areas (area.release) or take a smaller one");
+        long fresh = area > maxChunks ? area : fresh(counts, minX, minZ, maxX, maxZ);
+        if (area > maxChunks || held() + fresh > maxChunks && !makeRoom(level, minX, minZ, maxX, maxZ)) {
+            throw RpcException.conflict("The game master holds " + held() + " chunks and asks for " + fresh
+                    + " more (with the ring of neighbours); the limit is " + maxChunks + ", and the prepared areas unused for " + IDLE_TICKS / 1200 + " minutes do not make room enough: release areas nobody needs any more (area.release; area {action: \"list\"} says whose each is) or take a smaller one");
         }
         LongLinkedOpenHashSet queue = releasing.computeIfAbsent(level, l -> new LongLinkedOpenHashSet());
         LongOpenHashSet no = refused.computeIfAbsent(level, l -> new LongOpenHashSet());
@@ -278,6 +313,40 @@ public final class Areas {
                 ttlTicks <= 0 ? Long.MAX_VALUE : now + ttlTicks);
         leases.put(lease.id, lease);
         return lease;
+    }
+
+    /** How many chunks of a rectangle no lease holds yet. */
+    private static long fresh(Long2IntOpenHashMap counts, int minX, int minZ, int maxX, int maxZ) {
+        long n = 0;
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) if (!counts.containsKey(Mc.chunkKey(x, z))) n++;
+        }
+        return n;
+    }
+
+    /**
+     * Room for these chunks from the prepared areas nobody uses ({@link #IDLE_TICKS}), the longest unused first and no more than it
+     * takes: what is held and not used gives way to what is wanted, whoever holds it. False, with nothing released, when all of them would
+     * not be enough. Each one's owner is told.
+     */
+    private boolean makeRoom(ServerLevel level, int minX, int minZ, int maxX, int maxZ) {
+        List<Lease> idle = leases.values().stream().filter(Lease::givesWay).sorted(java.util.Comparator.comparingLong(l -> l.used)).toList();
+        if (idle.isEmpty()) return false;
+        Map<ServerLevel, LongOpenHashSet> stay = new HashMap<>();
+        for (Lease l : leases.values()) if (!l.givesWay()) keys(stay, l.level, l.minX, l.minZ, l.maxX, l.maxZ);
+        keys(stay, level, minX, minZ, maxX, maxZ);
+        if (stay.values().stream().mapToLong(LongOpenHashSet::size).sum() > maxChunks) return false;
+        for (Lease l : idle) {
+            if (held() + fresh(refs.get(level), minX, minZ, maxX, maxZ) <= maxChunks) break;
+            release(l);
+            gaveWay.accept(l);
+        }
+        return true;
+    }
+
+    private static void keys(Map<ServerLevel, LongOpenHashSet> into, ServerLevel level, int minX, int minZ, int maxX, int maxZ) {
+        LongOpenHashSet set = into.computeIfAbsent(level, l -> new LongOpenHashSet());
+        for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) set.add(Mc.chunkKey(x, z));
     }
 
     /** Prepared areas still held, by id, with the scope each joined (a scope's list). */

@@ -2,6 +2,8 @@ package ua.zentix.almighty.web.render;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import ua.zentix.almighty.web.init.Document;
+import ua.zentix.almighty.web.layout.LayoutClock;
 import ua.zentix.almighty.web.resource.Pictures;
 
 import java.awt.geom.Line2D;
@@ -31,6 +33,30 @@ final class PageGuardTest {
                 throw (RuntimeException) t;
             });
             assertEquals(t, told.getLast());
+        }
+    }
+
+    /** A wait for the computer's fonts, in a layout or in the drawing, ends no page; as long a one of its own does. */
+    @Test
+    void whatIsNotThePagesIsNotCounted() {
+        for (boolean layout : new boolean[]{true, false}) {
+            for (boolean own : new boolean[]{false, true}) {
+                Document page = Document.create("test.html");
+                PageGuard.run(page, () -> {
+                    if (layout) assertTrue(LayoutClock.enter(page));
+                    long from = System.nanoTime();
+                    try {
+                        Thread.sleep(1300);
+                    } catch (InterruptedException e) {
+                        throw new IllegalStateException(e);
+                    }
+                    if (!own) LayoutClock.outside(System.nanoTime() - from);
+                    if (layout) LayoutClock.leave();
+                });
+                boolean goes = LayoutClock.enter(page);
+                if (goes) LayoutClock.leave();
+                assertEquals(!own, goes, "layout " + layout + ", its own " + own);
+            }
         }
     }
 

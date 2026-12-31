@@ -9,7 +9,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   never one in `#almighty:never_give` nor a spawn egg (any `SpawnEggItem`), within 128 items per player per hour
   (`policy/rights/Usage`); `undo` of a build
   made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
-  data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5); a bot that looks like a
+  data) needs the owner; creative/spectator/unmarked/skinned bots and a mod's `payload` need `bots.admin` (step 5); a bot that looks like a
   player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
   checked in `BotLogin.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`); a blank `[bots] marker` is the default `[bot]`, never an unlabelled server, G60, `BotLabels.marker`; a marker must be readable and never the server's (G96, `BotLabels.visible`, a string setting's own validator, checked where `settings.toml` is written and when read); a marked bot
   wears it over its head as the prefix of the scoreboard team `almighty_bots`, G76, put back once a second if a command empties the prefix or leaves the bot in no team, G90; a bot in another team stays there). A lifted default that
@@ -86,14 +86,13 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   below the owner; `particle` `count` 10 000, its kind by who sees it), `box` (the two coordinate arguments of the box it
   writes: the tick's volume bound and the blocks quota), and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
   undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
-  by target win; an unnamed kind is none; shown in `/almighty check`, the effect JSON and each command's result line;
-  `world.explosive` is none; of a player only the items the GM gives or takes are recorded, so `self.move`,
-  `self.state`, `self.creative`, `others.move` and `others.prank` default to none and `teleport`, `spreadplayers`,
-  `rotate`, `ride`, `effect`, `gamemode`, `experience` and `trigger` are none for every target: below the owner,
-  teleporting, pranking, giving effects to or changing the game mode of another player asks the owner, one's own
+  by target win; an unnamed kind is none; shown in `/almighty check` and each command's result line;
+  `world.explosive` is none; what of a player comes back whole is journal (items, experience, a given effect), in part partial (a move, a mode, damage: `audit/PlayerState`, [journal](journal.md)), an effect taken from someone or one that acts at once
+  on them none, and `self.move`, `self.state`, `self.creative`,
+  `others.move` and `others.prank` default to none: below the owner, what is none or partial on another player asks the owner, one's own
   does not, nor does a visit, where the other player is only named as where it lands, what it faces or rides
   (`Effect.visit`: `EffectReader`'s `othersChanged` leaves out `NOT_CHANGED` arguments;
-  `GmUndoGameTests.onlyItemsComeBackAndMovingOthersAsksTheOwner`); and any command that summons or places an explosive, or places fire, a fluid (a source or
+  `GmPlayerUndoGameTests.whatComesBackInPartStillAsks`); and any command that summons or places an explosive, or places fire, a fluid (a source or
   a waterlogged block), is none whatever its entry says, `Hazards.spreads` (a falling block is ordinary building:
   undoable, where it lands is kept; but one whose `BlockState` NBT, or a passenger's, carries fire, a fluid or TNT lands
   as that block, #562, `Hazards.carriedBlocks`, also when `data modify entity … BlockState[.Name] set value` writes
@@ -114,7 +113,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   under the ceiling; `mods` only at the player's own level, which takes the whole call with it; a refusal of a `command` call of
   several commands names the refused ones, and the mod command that lowered the call with the way out, a call of its own
   (`Effects.levelsNeeded`; 06.12 B4, `DecideTest.aBatchRefusalNamesTheRefusedCommands`) → owner limits → undo cannot restore (principle 5, E3.9,
-  ADR-2: below the owner, an effect whose `undoable` is `none` and that lands on another player or the world, a world kind
+  ADR-2: below the owner, an effect whose `undoable` is `none` and that lands on another player or the world (a move, a mode or a hurt of another player if `partial` too; an effect on another and levels taken from them are `none`), a world kind
   with no entity target, `Effect.unrestorable`, asks an owner first: the rights table's row `undoable.none`, compiled
   from the profile's `owner_decides_unrestorable`, which minigames and single-player lift; never the owner's own request;
   a cow killed or `time set` runs at once; chat kinds never, G57: a message, title or sound to another player or everyone runs within the speaker's rights) → run). The ask goes to the first owner online, whose yes runs that very call
@@ -132,9 +131,11 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   lists it. No requester is asked anything but what the owner listed in `[safety] confirm_first` (the default
   questions are deleted, E1.5); a `command` call is decided by `EffectDecisions.decide` in the server task that then
   runs it (selectors resolved once), as the requester's own source at `Decision.level` (a chat button's own tp too:
-  the clicker's request, kind `self.move`, E0.7); a `function` below the owner runs line by line (at most `CommandRunner.MAX_LINES`; `FunctionRun`: past the GM's share of
+  the clicker's request, kind `self.move`, E0.7); a `function` runs line by line (at most `CommandRunner.MAX_LINES`; `FunctionRun`), and a `return` that is reached ends it
+  (`CommandTree.line`, `GmDecideGameTests.aReachedReturnEndsAFunction`); the owner's is parsed, checked and decided as a whole first
+  and runs whole in its call's tick. Below the owner, past the GM's share of
   the call's tick the rest goes on as a job, in order, `GmDecideGameTests.aLongFunctionGoesOnOverTicks`; it ends when
-  its caller loses the right to commands, and is never held or adopted), each line
+  its caller loses the right to commands, and is never held or adopted; each line is
   decided at its turn: a refused first line refuses the call, a later one stops the rest and the call answers with
   what ran (`ok: false`, `stopped` with `ran_lines`); what undo cannot restore asks an owner once (only the owner's yes to
   that call passes), never after other lines of a function (409). Refusals are 403
@@ -146,7 +147,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   GameTest `GmEffectsGameTests`, `GmDecideGameTests`.
 
 - `policy/DenyList`: built-in deny list, refused for every agent and harness. Commands are read on vanilla's parse
-  (`CommandWalk.read`, nothing resolved): the command that finally runs after `execute … run` and `return run`,
+  (`CommandWalk.parts`, nothing resolved): the command that finally runs after `execute … run` and `return run`,
   aliases named by their target, its numbers and coordinates as parsed; a text vanilla does not parse as a whole
   command never runs and is not refused (`minecraft:save-off`; but any spelling of the bare word `stop`, `STOP` too, is
   refused rather than left to fail, E6.1), and words that only mention a command (`say
@@ -181,7 +182,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
 
 - The kinds (`policy/effect/Kinds`): one source for the vocabulary (`Profiles.KINDS`, `EffectTable.KINDS`), each
   kind's refusal words (`Effect.words`) and setup words (`Setup`), and its traits: `READS` (the journal records
-  nothing: `EffectTable.readLike`), `ITEMS` (the journal diffs the targets' slots), `NEVER_GRANTED` (`Roles`: no click
+  nothing: `EffectTable.readLike`), `PLAYERS` (the journal diffs what it keeps of the targets), `NEVER_GRANTED` (`Roles`: no click
   gives it). Java, not the tables: the vocabulary is closed (a table naming another kind is an error) and the traits
   name the mod's mechanisms and a safety floor no datapack may lower. What a table may tune per kind is data: its undo
   default, `lane`, `holds`, and `claims` (G95: the kinds whose commands' entity targets and places claims guard,

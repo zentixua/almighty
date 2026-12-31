@@ -147,12 +147,12 @@ public final class Undo {
      * reported in {@code failed} and the rest go on. Completes on the server thread with {@code summary} plus
      * {@code reverted}, the sums of the changes' reports ({@link RevertReport}): {@code kept} (changed since) and
      * {@code missed}, each by part ({@code missed.unrecorded}: the changes the journal held only in part), {@code conflicts}
-     * (all of {@code kept}), and {@code missing_mod} and {@code failed}.
+     * (all of {@code kept}), {@code moved} (the players it put back where they were), {@code missing_mod} and {@code failed}.
      */
     private CompletableFuture<JsonObject> chain(List<Long> ids, Caller caller, JsonObject params, JsonObject summary) {
         JsonArray reverted = new JsonArray(), failed = new JsonArray();
         JsonObject missing = new JsonObject(), kept = new JsonObject(), missed = new JsonObject();
-        JsonArray unrecorded = new JsonArray();
+        JsonArray unrecorded = new JsonArray(), moved = new JsonArray();
         CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
         for (long id : ids) {
             chain = chain.thenCompose(v -> CompletableFuture.supplyAsync(() -> {
@@ -191,6 +191,7 @@ public final class Undo {
                         RevertReport.sum(kept, report.getAsJsonObject("kept"));
                         RevertReport.sum(missed, report.getAsJsonObject("missed"));
                         if (report.getAsJsonObject("missed").has("unrecorded")) unrecorded.add(id);
+                        if (report.has("moved")) for (JsonElement who : report.getAsJsonArray("moved")) if (!moved.contains(who)) moved.add(who);
                         if (ok) reverted.add(id);
                         else {
                             JsonObject f = new JsonObject();
@@ -210,6 +211,7 @@ public final class Undo {
             if (!unrecorded.isEmpty()) missed.add("unrecorded", unrecorded);
             if (!kept.isEmpty()) summary.add("kept", kept);
             if (!missed.isEmpty()) summary.add("missed", missed);
+            if (!moved.isEmpty()) summary.add("moved", moved);
             if (!missing.isEmpty()) summary.add("missing_mod", missing);
             if (!failed.isEmpty()) summary.add("failed", failed);
             return summary;
@@ -226,9 +228,13 @@ public final class Undo {
         return result.getAsJsonObject("report");
     }
 
-    /** Says in a revert's result what it did, by its jobs' descriptions (a rollback's block entities are a job's work). */
+    /** Says in a revert's result what it did, by its jobs' descriptions (a rollback's block entities and a player's way back are a job's work). */
     private static void report(JsonObject result, List<JsonObject> jobs, String partial) {
-        for (JsonObject d : jobs) if (d.has("block_entities")) result.add("block_entities", d.get("block_entities"));
+        for (JsonObject d : jobs) {
+            if (d.has("block_entities")) result.add("block_entities", d.get("block_entities"));
+            // Whoever went back to their place by a job (PlacesBack).
+            if (d.has("players")) result.add("places", d.get("players"));
+        }
         result.add("report", RevertReport.of(result, jobs, partial));
     }
 
@@ -265,6 +271,20 @@ public final class Undo {
      */
     public CompletableFuture<JsonElement> revert(long id, Caller caller, JsonObject params, int waitSeconds, Journal.Part given)
             throws RpcException {
+        return revert(id, caller, params, waitSeconds, given, caller == null || caller.agent() == null || gate.rights(caller, params).owner());
+    }
+
+    /**
+     * What a person undoes by their own typing or click ({@code /gm undo}, a receipt's [Undo]); that it is theirs to undo was
+     * seen to before. {@code owners}: an owner, an operator of level 4 or the console.
+     */
+    public CompletableFuture<JsonElement> typed(long id, boolean owners) throws RpcException {
+        return revert(id, null, new JsonObject(), 0, null, owners);
+    }
+
+    /** {@code owners}: below them nobody comes back to creative or spectator mode without the right to it (any more). */
+    private CompletableFuture<JsonElement> revert(long id, Caller caller, JsonObject params, int waitSeconds, Journal.Part given, boolean owners)
+            throws RpcException {
         JsonObject meta = journal.describe(id);
         if (meta == null) throw RpcException.notFound("No change " + id + " (old changes are dropped beyond the journal's days and size)");
         // Undone by an owner's /almighty undo, outside any call, the change id is 0: no "by change 0".
@@ -273,20 +293,22 @@ public final class Undo {
             throw RpcException.conflict("Change " + id + " was already undone" + (by > 0 ? " by change " + by : ""));
         }
         if (meta.has("open")) {
-            throw RpcException.conflict(meta.get("method").getAsString().startsWith("rule ")
-                    ? "Change " + id + " still collects its rule's writes (up to a minute after it opened); retry then"
+            throw RpcException.conflict(ua.zentix.almighty.rules.RuleChanges.collects(meta.get("method").getAsString())
+                    ? "Change " + id + " still collects writes of its rule or program (up to a minute after it opened); retry then"
                     : "Change " + id + " is still running (a job of it has not finished): cancel it first");
         }
         boolean checked = given == null && caller != null && caller.agent() != null;
         Journal.Part part = checked ? mayRevert(id, meta, caller, params) : given;
         checked &= part == null;
+        if (caller != null && caller.standing()) standing(id);
         if (checked) mayPutBackDocuments(id, caller, params);
         if (part != null && journal.restored(id, part.player())) {
             throw RpcException.conflict("Change " + id + ": that player's part was already put back");
         }
         // Claimed before the file is read (final audit: parallel undos of one large change each read it whole).
         if (!reverting.add(id)) throw RpcException.conflict("Change " + id + " is being undone already");
-        Revert revert = new Revert(gm, documents, id, meta, part);
+        Revert revert = new Revert(gm, documents, id, meta, part,
+                p -> owners || gate.allows(meta.get("agent").getAsString(), p, "self.creative"));
         try {
             revert.read(caller == null && params != null && params.has("force") && params.get("force").getAsBoolean());
             if (checked) mayPutBackRules(id, revert.rules(), caller, params);
@@ -371,12 +393,23 @@ public final class Undo {
         // A redo replays what the undo took away, block-entity data and any block included: its content kinds
         // decide, which no row grants by default, so below the owner it is refused as before.
         Gate.Rights rights = gate.rights(caller, params);
+        if (rights.kept()) throw new RpcException(403, "policy", "Reverting an undo (a redo) does unread what this mind may be kept from. " + Gate.DROPPED);
         if (rights.owner()) return null;
         var lifted = gate.contentLifted(rights);
         for (String kind : List.of(ContentLimits.BLOCKS_DATA, ContentLimits.NEVER_BUILT)) {
             if (!lifted.test(kind)) throw ContentLimits.refusal(kind, "Reverting an undo (a redo) replays block data: needs the owner");
         }
         return null;
+    }
+
+    /** A rule's undo puts back neither the owner's tables nor anybody's consent, as it writes neither: also the owner's rule, for nobody is there. */
+    private void standing(long id) throws RpcException {
+        try {
+            if (documents.restricted(id).isEmpty() && documents.treeFiles(id).keySet().stream().noneMatch(ua.zentix.almighty.rules.Declarative::grants)) return;
+        } catch (IOException e) {
+            throw RpcException.notFound("Change " + id + "'s documents cannot be read: " + e.getMessage());
+        }
+        throw new RpcException(403, "policy", "Change " + id + " wrote the owner's tables or somebody's consent: no rule puts those back; undo it yourself");
     }
 
     /**

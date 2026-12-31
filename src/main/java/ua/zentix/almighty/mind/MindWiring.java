@@ -60,7 +60,12 @@ public final class MindWiring {
                 own.remove("for");
                 params = own;
             }
-            return method.equals("script") && params.has("path") ? Api.scriptFile(gm, caller, params) : params;
+            // A mind that names its own person on its own business says no more than whose mind it is.
+            if (gm.gate().ownFor(caller, method, params)) {
+                params = params.deepCopy();
+                params.remove("for");
+            }
+            return Api.SCRIPTS.contains(method) && params.has("path") ? Api.scriptFile(gm, caller, method, params) : params;
         });
         gm.dispatch().as((caller, params) -> gm.gate().as(caller, params));
         // A call's own scope (a mind's subagent): resolved in the caller's tree, before anything reads where it acts.
@@ -69,10 +74,12 @@ public final class MindWiring {
                 !ua.zentix.almighty.policy.Methods.readOnly(method, params) && !ua.zentix.almighty.policy.Methods.passesFence(method)));
         gm.dispatch().delivery((caller, params) -> caller.mind() == null ? null : gm.minds().deliveryOf(caller.mind(), caller.requester()));
         gm.dispatch().listen((caller, method, params, text, result, error, nanos, change) -> {
-            if (error != null || caller.mind() == null || ua.zentix.almighty.policy.Methods.readOnly(method, params)) return;
+            if (error != null || caller.mind() == null || caller.standing() || ua.zentix.almighty.policy.Methods.readOnly(method, params)) return;
             String d = gm.minds().deliveryOf(caller.mind(), caller.requester());
             if (d == null) return;
             String summary = JsonFields.string(params, Summary.PARAM);
+            // Lines passed over are no work for the person, whose newest line this would count as served.
+            if (method.equals("say") && !params.has("deliveries")) return;
             gm.minds().effect(caller.mind(), d, method + (summary != null ? ": " + summary : "") + (change > 0 ? " (change " + change + ")" : ""));
         });
         gm.status().waiting(p -> gm.minds().host().waiting(p));

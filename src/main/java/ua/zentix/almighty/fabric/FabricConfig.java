@@ -3,7 +3,6 @@ package ua.zentix.almighty.fabric;
 import com.electronwill.nightconfig.core.file.CommentedFileConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.platform.Setting;
 
 import java.nio.file.Path;
@@ -11,61 +10,65 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * {@link GmConfig} as {@code config/almighty-common.toml} on Fabric, the same file NeoForge writes: sections, keys,
- * comments and ranges from the declared {@link Setting}s. Missing or invalid values get their default and the file is
- * rewritten; values are read once at load (as NeoForge does for common config) and {@link Setting#set} saves.
+ * One settings file on Fabric ({@code config/almighty-common.toml}, {@code config/almighty-client.toml}), the same file
+ * NeoForge writes: sections, keys, comments and ranges from the declared {@link Setting}s. Missing or invalid values get
+ * their default and the file is rewritten; values are read once at load (as NeoForge does for common config) and
+ * {@link Setting#set} saves.
  */
 final class FabricConfig {
     private static final Logger LOG = LoggerFactory.getLogger("almighty");
 
-    private FabricConfig() {}
-
     /** One loaded setting: where it is in the file and the value the game reads. */
     private record Bound(Setting<?> setting, List<String> path, java.util.concurrent.atomic.AtomicReference<Object> cell) {}
 
-    private static CommentedFileConfig file;
-    private static final List<Bound> BOUND = new ArrayList<>();
-    private static long modified;
+    /** The file as messages name it. */
+    private final String name;
+    private final CommentedFileConfig file;
+    private final List<Bound> bound = new ArrayList<>();
+    private long modified;
 
+    /** Reads {@code path} and binds {@code settings} to it; one that cannot be read throws, and they stay unbound: at their defaults. */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    static void load(Path file) {
-        CommentedFileConfig config = CommentedFileConfig.builder(file).sync().preserveInsertionOrder().build();
-        config.load();
-        FabricConfig.file = config;
+    FabricConfig(Path path, List<Setting<?>> settings) {
+        name = "config/" + path.getFileName();
+        ua.zentix.almighty.documents.Settings.tellUnknown(path, settings);
+        file = CommentedFileConfig.builder(path).sync().preserveInsertionOrder().build();
+        file.load();
+        ua.zentix.almighty.documents.Settings.makeRoom(file, settings);
         boolean changed = false;
-        for (Setting<?> s : ua.zentix.almighty.voice.VoiceConfig.with(GmConfig.ALL)) {
-            List<String> path = path(s);
-            Object raw = config.get(path);
+        for (Setting<?> s : settings) {
+            List<String> key = path(s);
+            Object raw = file.get(key);
             Object value = valid(s, raw);
             if (value == null) {
                 value = s.fallback();
-                config.set(path, value);
+                file.set(key, value);
                 changed = true;
-                if (raw != null) LOG.warn("config/almighty-common.toml: {} = {} is invalid; using {}", String.join(".", path), raw, value);
+                if (raw != null) LOG.warn("{}: {} = {} is invalid; using {}", name, String.join(".", key), raw, value);
             }
             String comment = comment(s);
-            if (!comment.equals(config.getComment(path))) {
-                config.setComment(path, comment);
+            if (!comment.equals(file.getComment(key))) {
+                file.setComment(key, comment);
                 changed = true;
             }
             java.util.concurrent.atomic.AtomicReference<Object> cell = new java.util.concurrent.atomic.AtomicReference<>(
                     s.kind() == Setting.Kind.STRING_LIST ? List.copyOf((List<String>) value) : value);
-            BOUND.add(new Bound(s, path, cell));
+            bound.add(new Bound(s, key, cell));
             ((Setting) s).bind(cell::get, v -> {
                 cell.set(v);
-                synchronized (config) {
+                synchronized (file) {
                     // After a failed reload the in-memory file may be partial: never write it over the owner's file.
                     if (unreadable) return;
-                    config.set(path, v instanceof List<?> l ? new ArrayList<>(l) : v);
-                    config.save();
+                    file.set(key, v instanceof List<?> l ? new ArrayList<>(l) : v);
+                    file.save();
                 }
             });
         }
-        if (changed) config.save();
+        if (changed) file.save();
         modified = lastModified();
     }
 
-    private static long lastModified() {
+    private long lastModified() {
         try {
             return java.nio.file.Files.getLastModifiedTime(file.getNioPath()).toMillis();
         } catch (java.io.IOException | RuntimeException e) {
@@ -74,14 +77,13 @@ final class FabricConfig {
     }
 
     /** The last reload failed: the file on disk is the owner's to fix; nothing is saved over it until it loads. */
-    private static volatile boolean unreadable;
+    private volatile boolean unreadable;
 
     /**
      * Server thread, now and then: an owner's edit of the file applies without a restart, as NeoForge's config watcher
      * does (the emergency switch {@code scripts.enabled} included). An invalid value keeps the current one.
      */
-    static void reloadIfChanged() {
-        if (file == null) return;
+    void reloadIfChanged() {
         long now = lastModified();
         if (now == modified) return;
         modified = now;
@@ -92,20 +94,21 @@ final class FabricConfig {
                 unreadable = false;
             } catch (RuntimeException e) {
                 unreadable = true;
-                LOG.error("config/almighty-common.toml cannot be read ({}); keeping the current settings until it is fixed", e.toString());
+                LOG.error("{} cannot be read ({}); keeping the current settings until it is fixed", name, e.toString());
                 return;
             }
-            for (Bound b : BOUND) {
+            for (Bound b : bound) {
                 Object raw = file.get(b.path());
                 Object value = valid(b.setting(), raw);
                 if (value == null) {
-                    LOG.warn("config/almighty-common.toml: {} = {} is invalid; keeping {}", String.join(".", b.path()), raw, b.cell().get());
+                    LOG.warn("{}: {} = {} is invalid; keeping {}", name, String.join(".", b.path()), raw, b.cell().get());
                     continue;
                 }
                 b.cell().set(value instanceof List<?> l ? List.copyOf(l) : value);
             }
         }
-        LOG.info("config/almighty-common.toml reloaded");
+        ua.zentix.almighty.documents.Settings.tellUnknown(file.getNioPath(), bound.stream().<Setting<?>>map(Bound::setting).toList());
+        LOG.info("{} reloaded", name);
     }
 
     private static List<String> path(Setting<?> s) {

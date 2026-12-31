@@ -54,8 +54,9 @@ Per hour, below the owner ([Quotas](../admin/limits.md#quotas)).
 | `build_blocks` | `50000` | Blocks one player's requests may build. |
 | `give_items` | `128` | Items one player may be given. |
 | `summons` | `300` | Entities one player's requests may summon. |
-| `calls_per_minute` | `1200` | Bridge calls per minute of each worker of an agent (0: no limit); more get 429. |
-| `agent_calls_per_minute` | 20 × `calls_per_minute` | Calls per minute of all of an agent's workers together (0: no limit). |
+| any effect kind, in quotes | no limit | Times an hour one player's requests may do it: `"others.move" = 20`, `"chat.all" = 30` ([Quotas](../admin/limits.md#quotas)). |
+| `calls_per_minute` | `1200` | Bridge calls per minute in each scope of an agent (a mind, a helper of it) (0: no limit); more get 429. |
+| `agent_calls_per_minute` | 20 × `calls_per_minute` | Calls per minute in all of an agent's scopes together (0: no limit). |
 | `bot_minutes` | `240` | Minutes per hour the bots an agent spawned below the owner may be online. |
 
 ## `[safety]`
@@ -77,7 +78,8 @@ game master proposes the change, so it waits for you.
 | `script_ms_below_owner` | `50` | How long one `gm.sync` block of a script you approved may hold the server thread when someone below the owner runs it, in ms. Your own blocks may take up to 1 s. |
 | `rule_budget_ms_below_owner` | `2.5` | A rule's time per tick, in ms, when it was made below the owner. |
 | `rule_ttl_days_below_owner` | `7` | How long a rule made below the owner lives at most, in days. |
-| `max_rules` | `100` | Rules on the server at once. |
+| `max_rules` | `100` | Rules on the server at once, without the timers below. |
+| `max_timers_per_mind` | `5` | Timers one mind may have waiting for a player without `almighty.rules`. Each wakes it once, which costs a turn of the model. |
 | `max_areas_per_agent` | `16` | Areas one agent may keep loaded at once. |
 | `conversation_seconds` | `180` | After a player addressed the game master or it spoke to them, how long that player's chat is meant for it without its name. |
 | `admin_asks_per_hour` | `20` | Requests above a player's rights put to the admins per hour, all players together. |

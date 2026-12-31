@@ -49,14 +49,14 @@ public final class Rewriter implements Opcodes {
             TASK_CLASS = Pattern.compile("java/lang/Thread|java/util/TimerTask|java/util/concurrent/(ForkJoinTask|Recursive.*|FutureTask|CountedCompleter)|kotlin/jvm/internal/Lambda"),
             TASK_RUNS = Pattern.compile("run|call|get(As.*)?|accept|apply(As.*)?|test|invoke|compute|exec");
     private static final Pattern INPUT = Pattern.compile("net/minecraft/client/(MouseHandler\\.(onPress|onButton|onScroll|onMove|handleAccumulatedMovement)"
-            + "|KeyboardHandler\\.(keyPress|charTyped|textEditing|preedit\\w*)|Minecraft\\.(resizeDisplay|framebufferSizeChanged|resizeGui))");
+            + "|KeyboardHandler\\.(keyPress|charTyped|textEditing|preedit\\w*))");
     /** Where a mod learns who wrote to its socket. A packet it made itself names a place it was let to already. */
     private static final Pattern HEARD = Pattern.compile("java/net/DatagramPacket\\.get(Socket)?Address|java/nio/channels/DatagramChannel\\.receive");
     /**
      * Whole works of the game that a program may start and that start threads or read files of their own ({@link Guard#own}). A
      * Fabric event makes the one function that calls all its listeners anew at each new listener: made held, it would hold every mod's.
      */
-    private static final Pattern OWN = Pattern.compile("net/minecraft/client/(Minecraft\\.reloadResourcePacks|sounds/SoundEngine\\.(stopAll|reload))"
+    private static final Pattern OWN = Pattern.compile("net/minecraft/client/(Minecraft\\.(reloadResourcePacks|resizeDisplay|resizeGui|framebufferSizeChanged)|sounds/SoundEngine\\.(stopAll|reload))"
             + "|net/fabricmc/fabric/impl/base/event/ArrayBackedEvent\\.update");
     /** Where a window makes its widgets anew; the last one every window may have of its own. */
     private static final Pattern REBUILDS = Pattern.compile("(rebuildWidgets|repositionElements)\\(\\)V|(init|resize)\\((Lnet/minecraft/client/Minecraft;)?II\\)V");
@@ -204,6 +204,22 @@ public final class Rewriter implements Opcodes {
             case "net/minecraft/network/chat/ClickEvent$RunCommand", "net/minecraft/network/chat/ClickEvent$Custom", "net/minecraft/network/chat/ClickEvent$ShowDialog" -> {
                 if (m.name.equals("<init>")) atStart(m, new LdcInsnNode(node.name.substring(node.name.indexOf('$') + 1)), ask("click", OBJECT));
             }
+            case "com/mojang/blaze3d/platform/NativeImage" -> { // whose it is to give back (Bytes.close)
+                if (m.name.equals("<init>")) made(m, "mark");
+                // It frees first and forgets the place after: Bytes, on the client thread, must not read between the two.
+                if (m.name.equals("close") && m.desc.equals("()V")) {
+                    m.access |= ACC_SYNCHRONIZED;
+                    changed = true;
+                }
+                // 26.x hands these to the card without asking whether the image still has its memory.
+                if (m.name.matches("getPointer|getPixelBytes")) atStart(m, new VarInsnNode(ALOAD, 0), new MethodInsnNode(INVOKESPECIAL, node.name, "checkAllocated", "()V", false));
+                // 1.21.1 trusts sizes that come from elsewhere: a render target's, a sprite's.
+                if (m.name.equals("downloadTexture") && m.desc.equals("(IZ)V")) sizes(m, "whole", 0, 1);
+                if (m.name.equals("_upload") && m.desc.startsWith("(IIIIIII")) sizes(m, "part", 0, 4, 5, 6, 7);
+            }
+            case "com/mojang/blaze3d/opengl/GlCommandEncoder" -> { // 26.1: its caller adds the numbers up without a thought of an overflow
+                if (m.name.equals("writeToTexture") && m.desc.endsWith("Lcom/mojang/blaze3d/platform/NativeImage;IIIIIIII)V")) sizes(m, "part", 2, 9, 10, 7, 8);
+            }
             case "net/minecraft/client/User" -> {
                 for (AbstractInsnNode i : m.instructions.toArray()) {
                     if (i instanceof FieldInsnNode f && f.getOpcode() == GETFIELD && f.name.equals("accessToken")) {
@@ -223,6 +239,17 @@ public final class Rewriter implements Opcodes {
 
     private void atStart(MethodNode m, AbstractInsnNode... first) {
         m.instructions.insert(list(first));
+        changed = true;
+    }
+
+    /** Shows the guard the width and height of the image in that place, and these numbers the method was given, before anything else. */
+    private void sizes(MethodNode m, String question, int image, int... numbers) {
+        String type = "com/mojang/blaze3d/platform/NativeImage";
+        InsnList l = list(new VarInsnNode(ALOAD, image), new MethodInsnNode(INVOKEVIRTUAL, type, "getWidth", "()I", false),
+                new VarInsnNode(ALOAD, image), new MethodInsnNode(INVOKEVIRTUAL, type, "getHeight", "()I", false));
+        for (int n : numbers) l.add(new VarInsnNode(ILOAD, n));
+        l.add(new MethodInsnNode(INVOKESTATIC, GUARD, question, "(" + "I".repeat(numbers.length + 2) + ")V", false));
+        m.instructions.insert(l);
         changed = true;
     }
 
@@ -426,8 +453,8 @@ public final class Rewriter implements Opcodes {
         outer.visitLabel(thrown);
         outer.visitFrame(F_NEW, locals.size(), locals.toArray(), 1, new Object[]{"java/lang/Throwable"});
         outer.visitVarInsn(ILOAD, entered);
-        if (before.equals("screen")) { // a key or a click: nobody above it would handle a refusal, and the game would end
-            outer.visitMethodInsn(INVOKESTATIC, GUARD, "refused", "(Ljava/lang/Throwable;I)V", false);
+        if (before.equals("screen") || before.equals("rebuild")) { // nobody above a key, a click or a layout would handle a refusal, and the game would end
+            outer.visitMethodInsn(INVOKESTATIC, GUARD, before.equals("screen") ? "refused" : "unlaid", "(Ljava/lang/Throwable;I)V", false);
             outer.visitInsn(RETURN);
         } else {
             outer.visitMethodInsn(INVOKESTATIC, GUARD, after, "(I)V", false);

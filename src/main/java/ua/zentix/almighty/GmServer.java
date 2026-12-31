@@ -87,6 +87,11 @@ public final class GmServer {
     private final ua.zentix.almighty.mind.Minds minds;
     /** The game masters' file tree (the server's memory, skills and notes, the world's games and facts) beside the owner's tables. */
     private ua.zentix.almighty.documents.FileTree fileTree;
+    /** Whole answers of calls whose answer went out cut. */
+    private final ua.zentix.almighty.mcp.Answers answers = new ua.zentix.almighty.mcp.Answers(System::currentTimeMillis);
+    private ua.zentix.almighty.documents.Media media;
+    /** The maps made of pictures, given again for the same picture. */
+    private final ua.zentix.almighty.view.PictureMaps pictureMaps;
     /** People's consent to minds and games ({@code rights/grants/} of the file tree), read live by the gate. */
     private volatile ua.zentix.almighty.policy.Grants grants;
     private final Inbox inbox;
@@ -169,8 +174,17 @@ public final class GmServer {
         this.jobs = new Jobs(streams, Ticks::jobNanos);
         this.scriptWorkers = new ua.zentix.almighty.script.ScriptWorkers(GmConfig.SCRIPTS_THREADS::get,
                 d -> streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("script_abandoned", d)));
-        jobs.bounds(GmConfig.JOBS_PER_WORKER.get(), GmConfig.JOBS_PER_AGENT.get());
-        this.areas = new Areas(GmConfig.MAX_CHUNKS.get());
+        jobs.bounds(GmConfig.JOBS_PER_SCOPE.get(), GmConfig.JOBS_PER_AGENT.get());
+        this.areas = new Areas(GmConfig.maxChunks());
+        areas.gaveWay(l -> {
+            JsonObject d = new JsonObject();
+            d.addProperty("area", l.id());
+            if (l.scope() != null) d.addProperty("scope", l.scope());
+            d.addProperty("state", "released");
+            d.addProperty("reason", "nobody had used it for " + l.idle() / 1200 + " minutes and other work needed its chunks; prepare it again before you use the place");
+            d.addProperty("unasked", true);
+            streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("area.released", d));
+        });
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), streams, state,
                 worldAlmighty.resolve("rules.json"),
                 configDir.resolve("rules.json"));
@@ -178,6 +192,7 @@ public final class GmServer {
         // GameTest keeps the tree in memory, as the audit: a failed run never leaves a scope paused for the next.
         this.scopes = new ua.zentix.almighty.scope.Scopes(gametest ? null : worldAlmighty.resolve("scopes.json"), System::currentTimeMillis);
         jobs.scopes(scopes::here, scopes::ticks);
+        this.pictureMaps = new ua.zentix.almighty.view.PictureMaps(gametest ? null : worldAlmighty.resolve("maps.json"));
         // A person's work scope is named for them (for-<name>); the profile cache is safe off the server thread.
         scopes.names(id -> ua.zentix.almighty.platform.Mc.cachedName(server, id));
         rules.scopes(scopes::paused, scopes::ticks);
@@ -194,17 +209,6 @@ public final class GmServer {
                 configDir.resolve("effects"));
         this.journal = new Journal(worldAlmighty.resolve("changes"),
                 journalBytes(), journalAge());
-        // What an edited block entity holds when its change ends: read on the server thread, in a loaded chunk only.
-        Journal.reader(dim -> {
-            net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, dim);
-            return at -> {
-                if (level == null) return null;
-                net.minecraft.core.BlockPos p = net.minecraft.core.BlockPos.of(at);
-                if (level.getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4) == null) return null;
-                net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(p);
-                return be == null ? null : be.saveWithFullMetadata(level.registryAccess());
-            };
-        });
         rules.declareDocument();
         // Document writes become file pointers of the change that made them: undo {change} restores files too.
         this.documents = new ua.zentix.almighty.documents.DocumentChanges(journal,
@@ -213,6 +217,7 @@ public final class GmServer {
             documents.changed(store, path, change);
             // A grant's file put back by a journal undo (not the file tree's own write): read the grants again.
             if (grants != null && path.contains(ua.zentix.almighty.policy.Grants.DIR)) grants.stale();
+            tableChanged(store, path, change);
         });
         // Which chunks a change wrote in were claimed then (only those can be a victim's claim later).
         journal.claims((dim, key) -> {
@@ -274,6 +279,7 @@ public final class GmServer {
         this.dispatch = new Dispatch(Api.methods(this),
                 new ua.zentix.almighty.policy.CallChecks(policies, callRate, streams, minds, effectDecisions, pause, scopes, gate).inOrder(),
                 Methods::readOnly);
+        dispatch.takes(Methods::takes);
         decisions.dispatch(dispatch);
         decisions.owners(() -> policies.current().owners());
         rules.guard(ruleActions, System::currentTimeMillis);
@@ -328,9 +334,14 @@ public final class GmServer {
             });
         });
         ua.zentix.almighty.mind.MindWiring.wire(this);
-        this.fileTree = new ua.zentix.almighty.documents.FileTree(configDir, worldAlmighty, server.getWorldData().getLevelName()).tables(files)
+        this.media = new ua.zentix.almighty.documents.Media(worldAlmighty,
+                a -> gate.require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.WEB, "the server reads a web address"), server::isSameThread);
+        this.fileTree = new ua.zentix.almighty.documents.FileTree(configDir, worldAlmighty, server.getWorldData().getLevelName()).tables(files).media(media)
+                .answers(answers::read)
                 .manual(() -> ua.zentix.almighty.knowledge.Knowledge.manual(this))
                 .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this))
+                .logs(new ua.zentix.almighty.documents.Logs(server.getServerDirectory().resolve("logs"), (a, audit) -> gate.require(a.caller(), a.raw(),
+                        audit ? ua.zentix.almighty.policy.Node.AUDIT : ua.zentix.almighty.policy.Node.LOGS, "the server's logs")))
                 .minds(minds::openedAt)
                 .known(new ua.zentix.almighty.documents.FileAccess.Known() {
                     @Override
@@ -352,6 +363,10 @@ public final class GmServer {
         fileTree.listen((path, action, version, by, meta) -> {
             ruleActions.fileChanged(path);
             if (ua.zentix.almighty.policy.Grants.isGrant(path)) consent.changed(path);
+            if (path.startsWith(ua.zentix.almighty.documents.Media.DIR)) {
+                server.execute(() -> clients.mediaChanged(path, meta));
+                if (action.equals("purge")) media.sweepLater();
+            }
             JsonObject d = new JsonObject();
             d.addProperty("path", path);
             if (version != null) d.addProperty("version", version);
@@ -367,6 +382,24 @@ public final class GmServer {
         ua.zentix.almighty.ui.UiChannel.programs(clients);
         // A mind's drop: file:<path> hides that file or folder from it, beyond the file's own readers.
         fileTree.hide((who, path) -> who.mind() != null && minds.hidden(who.mind(), path));
+    }
+
+    /**
+     * An owner's table was written or walked back, whoever did it (a call, a command, an undo): an event on
+     * {@code file/<path>} as for any other file. Its place is the store, the one way they all go; an edit by hand is none.
+     */
+    private void tableChanged(ua.zentix.almighty.documents.DocumentStore store, String path, ua.zentix.almighty.documents.DocumentStore.Changed change) {
+        String table = files == null ? null : files.table(store, path);
+        if (table == null) return;
+        // The version a read of it gives (norms are read without the line break they end with).
+        String after = table.equals("norms.md") || table.equals("world/norms.md") ? change.after().strip() : change.after();
+        JsonObject d = new JsonObject();
+        d.addProperty("path", table);
+        d.addProperty("version", ua.zentix.almighty.documents.FileTree.version(after));
+        ua.zentix.almighty.bridge.Caller by = ua.zentix.almighty.bridge.Dispatch.current();
+        d.addProperty("by", by == null || by.agent() == null ? "server" : by.principal());
+        streams.append("file/" + table, by == null ? ua.zentix.almighty.stream.Streams.Source.SERVER : ua.zentix.almighty.stream.Streams.Source.of(by),
+                typed(after.isEmpty() ? "remove" : "write", d));
     }
 
     public ua.zentix.almighty.bridge.CallRate callRate() {
@@ -418,6 +451,7 @@ public final class GmServer {
         JsonObject up = new JsonObject();
         long down = gm.streams.lastTime();
         if (down > 0) up.addProperty("down_since", down);
+        gm.endedRights = new ua.zentix.almighty.policy.rights.EndedRights(gm, down);
         gm.streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("start", up));
         // Packs are served on the game port of a dedicated server (players of a LAN world reach no such port).
         if (!gametest && server.isDedicatedServer() && GmConfig.PACKS_HOST.get()) ua.zentix.almighty.packs.PackHost.install(server, gm.packs.dir());
@@ -448,12 +482,21 @@ public final class GmServer {
         journal.flush();
         inbox.tick(tick);
         status.tick(tick, jobs.active());
-        // Settled global changes answer before receipts are due.
         globalChanges.tick();
         receiptSender.tick();
         decisions.tick(tick);
         if (tick % 20 == 0) everySecond();
-        if (tick % 72_000 == 0) usage.prune();
+        if (tick % 72_000 == 0) {
+            usage.prune();
+            decisions.confirmations().asked().prune();
+        }
+    }
+
+    /** Null until the world is up. */
+    private ua.zentix.almighty.policy.rights.EndedRights endedRights;
+
+    public ua.zentix.almighty.policy.rights.EndedRights endedRights() {
+        return endedRights;
     }
 
     /** What follows files, settings, rights and end times: a second late is soon enough. */
@@ -472,6 +515,7 @@ public final class GmServer {
         clients.recheck();
         lifted.tick(this, ua.zentix.almighty.policy.Logins.players(server));
         Nodes.refresh(server);
+        if (endedRights != null) endedRights.tick();
         ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), rightsDir, System.currentTimeMillis());
         rules.files(server.getResourceManager(), rulesDir, System.currentTimeMillis());
     }
@@ -493,7 +537,7 @@ public final class GmServer {
      * that only reads is answered in a paused server's idle time and wakes nothing. Server thread, once per tick.
      */
     public boolean awake() {
-        boolean now = acted || ticks.waiting() || jobs.goingOn() || bots.arriving() || globalChanges.settling() || areas.ticketed() > 0;
+        boolean now = acted || ticks.waiting() || jobs.goingOn() || bots.arriving() || areas.ticketed() > 0;
         acted = false;
         return now;
     }
@@ -520,6 +564,7 @@ public final class GmServer {
         ticks.runQueued();
         bots.stop();
         rules.stop();
+        ruleActions.stop();
         jobs.cancelAll();
         searches.stop();
         ua.zentix.almighty.ui.UiChannel.programs(null);
@@ -527,13 +572,13 @@ public final class GmServer {
         scriptWorkers.stopAll();
         status.stop();
         ruleChanges.close();
-        globalChanges.stop();
         journal.stop();
         audit.stop();
         streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("stop", new JsonObject()));
         streams.stop();
         minds.close();
         scopes.close();
+        pictureMaps.close();
         areas.releaseAll();
     }
 
@@ -563,8 +608,20 @@ public final class GmServer {
         return minds;
     }
 
+    public ua.zentix.almighty.mcp.Answers answers() {
+        return answers;
+    }
+
     public ua.zentix.almighty.documents.FileTree fileTree() {
         return fileTree;
+    }
+
+    public ua.zentix.almighty.documents.Media media() {
+        return media;
+    }
+
+    public ua.zentix.almighty.view.PictureMaps pictureMaps() {
+        return pictureMaps;
     }
 
     public ua.zentix.almighty.policy.Grants grants() {

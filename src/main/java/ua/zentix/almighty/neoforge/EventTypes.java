@@ -7,6 +7,7 @@ import net.neoforged.fml.event.IModBusEvent;
 import net.neoforged.neoforgespi.language.IModInfo;
 import net.neoforged.neoforgespi.language.ModFileScanData;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.GameEvents;
 import ua.zentix.almighty.platform.GameEvents.Found;
 
 import java.util.ArrayList;
@@ -120,7 +121,8 @@ final class EventTypes {
         Class<?> type;
         try {
             type = Class.forName(className, false, EventTypes.class.getClassLoader());
-        } catch (ClassNotFoundException | LinkageError e) {
+        } catch (ClassNotFoundException | LinkageError | RuntimeException e) {
+            // A client's event asked for on a server is a plain RuntimeException of the loader's.
             throw RpcException.notFound("Event class " + className + " failed to load: " + e);
         }
         if (!Event.class.isAssignableFrom(type)) throw RpcException.badRequest(className + " is not an event");
@@ -132,10 +134,9 @@ final class EventTypes {
 
     /** Events whose names contain {@code query} (case-insensitive): name, full class, mod, cancelable status. */
     public static List<Map<String, Object>> search(String query, int limit) {
-        String q = query.toLowerCase(Locale.ROOT).replace('$', '.');
         List<Map<String, Object>> out = new ArrayList<>();
         for (Map.Entry<String, String> e : index().entrySet()) {
-            if (!e.getKey().replace('$', '.').toLowerCase(Locale.ROOT).contains(q)) continue;
+            if (!GameEvents.matches(e.getKey(), query)) continue;
             if (out.size() == limit) break;
             Map<String, Object> row = new java.util.LinkedHashMap<>();
             row.put("event", shortName(e.getKey()));
@@ -146,12 +147,34 @@ final class EventTypes {
                 row.put("cancellable", ICancellableEvent.class.isAssignableFrom(type));
                 if (IModBusEvent.class.isAssignableFrom(type)) row.put("mod_bus", true);
                 if (java.lang.reflect.Modifier.isAbstract(type.getModifiers())) row.put("abstract", true);
-            } catch (ClassNotFoundException | LinkageError ex) {
+            } catch (ClassNotFoundException | LinkageError | RuntimeException ex) {
+                // A client's event on a dedicated server too: the loader refuses it with a RuntimeException.
                 row.put("error", "failed to load");
             }
             out.add(row);
         }
         return out;
+    }
+
+    /** By event type; the index they are made from never changes. */
+    private static final Map<Class<?>, java.util.Set<String>> BELOW = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The properties of the event types below {@code type} that can be read here. */
+    static java.util.Set<String> fieldsBelow(Class<?> type) {
+        return BELOW.computeIfAbsent(type, t -> fieldsBelow(t, index().keySet()));
+    }
+
+    static java.util.Set<String> fieldsBelow(Class<?> type, java.util.Collection<String> among) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (String name : among) {
+            try {
+                Class<?> t = Class.forName(name, false, EventTypes.class.getClassLoader());
+                if (t != type && type.isAssignableFrom(t)) out.addAll(ua.zentix.almighty.script.Json.properties(t));
+            } catch (ClassNotFoundException | LinkageError | RuntimeException e) {
+                // A client's event, or one of a mod that is not here (its getters may name what is missing): none of it comes.
+            }
+        }
+        return java.util.Set.copyOf(out);
     }
 
     private static String similar(String dotted, Map<String, String> all) {

@@ -24,6 +24,7 @@ import org.slf4j.Logger;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.feed.Inbox;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.query.Condition;
 import ua.zentix.almighty.query.Fields;
 
 import java.util.ArrayList;
@@ -77,35 +78,10 @@ public final class EntityFields {
      * {@code late}: a value may be filled in when it is asked ({@code {name.field}}), and is left as it stands until then.
      */
     public static JsonElement types(JsonElement given, String at, boolean late) throws RpcException {
-        if (given instanceof JsonArray a) {
-            JsonArray out = new JsonArray();
-            for (JsonElement e : a) out.add(types(e, at, late));
-            return out;
-        }
-        if (!(given instanceof JsonObject o)) return given;
-        JsonObject out = new JsonObject();
-        for (var e : o.entrySet()) {
-            JsonElement v = e.getValue();
-            String here = at + "." + e.getKey();
-            if (Set.of("all", "any", "not").contains(e.getKey())) v = types(v, here, late);
-            else if (e.getKey().matches("type|vehicle\\.type|passengers\\.\\d+\\.type")) {
-                if (v instanceof JsonObject ops) {
-                    JsonObject of = new JsonObject();
-                    for (var op : ops.entrySet()) of.add(op.getKey(), Set.of("ne", "in").contains(op.getKey()) ? whole(op.getValue(), here, late) : op.getValue());
-                    v = of;
-                } else v = whole(v, here, late);
-            }
-            out.add(e.getKey(), v);
-        }
-        return out;
+        return Condition.swapped(given, at, path -> path.matches("type|vehicle\\.type|passengers\\.\\d+\\.type"), Set.of("ne", "in"), (type, here) -> whole(type, here, late));
     }
 
     private static JsonElement whole(JsonElement type, String at, boolean late) throws RpcException {
-        if (type instanceof JsonArray a) {
-            JsonArray out = new JsonArray();
-            for (JsonElement e : a) out.add(whole(e, at, late));
-            return out;
-        }
         if (!(type instanceof JsonPrimitive p) || !p.isString() || late && p.getAsString().contains("{")) return type;
         String text = p.getAsString();
         if (text.startsWith("#")) throw RpcException.badRequest(at + ": a condition reads no tags: name the types with in (entities takes a tag in its argument type)");

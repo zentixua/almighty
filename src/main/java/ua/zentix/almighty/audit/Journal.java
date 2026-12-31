@@ -338,7 +338,7 @@ public final class Journal {
             }
             if (!recording()) return;
             p.edited.put(pos.asLong(), before);
-            p.spot(pos);
+            p.edits.add(Mc.chunkKey(pos.getX() >> 4, pos.getZ() >> 4));
             editedCount++;
             out.edited(dim, pos.asLong(), before);
         }
@@ -519,7 +519,7 @@ public final class Journal {
             this.server = server;
             players.add(delta.player());
             if (server.getPlayerList().getPlayer(delta.player()) instanceof net.minecraft.server.level.ServerPlayer p) {
-                place(Mc.id(Mc.level(p).dimension()).toString()).spot(p.blockPosition());
+                acted(Mc.id(Mc.level(p).dimension()).toString(), p.blockPosition());
             }
             if (times.merge(delta.player(), 1, Integer::sum) <= AT_ONCE) {
                 write(server, delta);
@@ -533,6 +533,15 @@ public final class Journal {
                 since.put(delta.player(), both);
             }
             if (!delta.slots().isEmpty()) items.add(delta.player());
+        }
+
+        /** Where something was done that its own record does not place ({@link ChangeChoice}): one record a position. */
+        void acted(String dim, BlockPos pos) {
+            if (closed || failed) return;
+            Place p = place(dim);
+            if (!p.acted.add(pos.asLong())) return;
+            p.edits.add(Mc.chunkKey(pos.getX() >> 4, pos.getZ() >> 4));
+            out.acted(dim, pos.asLong());
         }
 
         /** An item that cannot be written (a mod's) leaves the change partial, never open. */
@@ -557,7 +566,7 @@ public final class Journal {
             UUID at = nearest(entity);
             int held = Fingerprints.held(entity);
             out.summoned(dim, entity.getUUID(), held, at);
-            place(dim).spot(entity.blockPosition());
+            acted(dim, entity.blockPosition());
             if (requester != null && entity.hasCustomName() && !ownId) list(id, entity.getUUID(), held);
             if (at != null && near.size() < 64) near.add(at);
             entities++;
@@ -589,18 +598,16 @@ public final class Journal {
         final Long2ObjectOpenHashMap<CompoundTag> left = new Long2ObjectOpenHashMap<>();
         /** Positions its build writes left a full container at ({@link Change#left}): an emptying later is recorded. */
         final it.unimi.dsi.fastutil.longs.LongOpenHashSet full = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
-        /** Where it did what is no block write (a block's data edited, a summon, a player changed), for {@link ChangeChoice}: the first {@link #SPOTS}. */
-        final it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet spots = new it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet();
+        /** Where it summoned and changed players: fewer than its records of these. */
+        final it.unimi.dsi.fastutil.longs.LongOpenHashSet acted = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        /** The chunks of that and of the block entities it edited. */
+        final java.util.SortedSet<Long> edits = new java.util.TreeSet<>();
         /** The section written last. */
         private long section;
         private java.util.BitSet inSection;
 
         Place(String dim) {
             this.dim = dim;
-        }
-
-        void spot(BlockPos pos) {
-            if (spots.size() < SPOTS) spots.add(pos.asLong());
         }
 
         void write(BlockPos pos) {
@@ -640,8 +647,6 @@ public final class Journal {
 
     /** Chunks per dimension a change's index entry lists one by one; more are listed as their box. */
     static final int AREA_CHUNKS = 64;
-    /** Places per dimension of what is no block write that its entry lists ({@code spots}); a change with more is found by these. */
-    static final int SPOTS = 256;
 
     /**
      * Where a change wrote blocks, from its index entry: per dimension, either its chunks or (more than
@@ -687,11 +692,16 @@ public final class Journal {
             return chunks != null ? chunks.length : ((long) box[2] - box[0] + 1) * ((long) box[3] - box[1] + 1);
         }
 
-        /** The areas an index entry lists. */
+            /** The areas an index entry lists. */
         public static List<Area> of(JsonObject meta) {
+            return of(meta, "area");
+        }
+
+        /** {@code acted}: where it did what is no block write. */
+        static List<Area> of(JsonObject meta, String field) {
             List<Area> out = new ArrayList<>();
-            if (meta == null || !meta.has("area")) return out;
-            for (var el : meta.getAsJsonArray("area")) {
+            if (meta == null || !meta.has(field)) return out;
+            for (var el : meta.getAsJsonArray(field)) {
                 JsonObject a = el.getAsJsonObject();
                 if (a.has("chunks")) {
                     JsonArray cs = a.getAsJsonArray("chunks");
@@ -931,17 +941,8 @@ public final class Journal {
         }
         JsonArray area = area(c);
         if (area != null) e.add("area", area);
-        JsonArray spots = new JsonArray();
-        for (Place p : c.places.values()) {
-            if (p.spots.isEmpty()) continue;
-            JsonObject s = new JsonObject();
-            s.addProperty("dim", p.dim);
-            JsonArray at = new JsonArray();
-            for (long pos : p.spots) at.add(pos);
-            s.add("at", at);
-            spots.add(s);
-        }
-        if (!spots.isEmpty()) e.add("spots", spots);
+        JsonArray acted = acted(c);
+        if (acted != null) e.add("acted", acted);
         if (!c.players.isEmpty()) {
             JsonArray ps = new JsonArray();
             for (UUID u : c.players) ps.add(u.toString());
@@ -1053,6 +1054,34 @@ public final class Journal {
         return area.isEmpty() ? null : area;
     }
 
+    /** As {@link #area}, the chunks of what is no block write: summons, players changed, block entities edited. */
+    private static JsonArray acted(Change c) {
+        JsonArray out = new JsonArray();
+        for (Place p : c.places.values()) {
+            if (p.edits.isEmpty()) continue;
+            JsonObject a = new JsonObject();
+            a.addProperty("dim", p.dim);
+            JsonArray list = new JsonArray();
+            if (p.edits.size() <= AREA_CHUNKS) {
+                for (long k : p.edits) list.add(k);
+                a.add("chunks", list);
+            } else {
+                int[] box = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+                for (long k : p.edits) {
+                    var at = Mc.chunkPos(k);
+                    box[0] = Math.min(box[0], Mc.chunkX(at));
+                    box[1] = Math.min(box[1], Mc.chunkZ(at));
+                    box[2] = Math.max(box[2], Mc.chunkX(at));
+                    box[3] = Math.max(box[3], Mc.chunkZ(at));
+                }
+                for (int v : box) list.add(v);
+                a.add("box", list);
+            }
+            out.add(a);
+        }
+        return out.isEmpty() ? null : out;
+    }
+
     /**
      * Changes listed at most, a safety bound beside age and bytes: restore lists walk the index on the server thread, and it
      * is in memory, so its length stays bounded (one busy rule's minute changes: about 14 days).
@@ -1128,7 +1157,7 @@ public final class Journal {
             JsonObject e = c.deepCopy();
             // Where it wrote and whom it named is for the server's own lookups, not for agents' listings.
             e.remove("area");
-            e.remove("spots");
+            e.remove("acted");
             e.remove("named");
             out.add(e);
         }

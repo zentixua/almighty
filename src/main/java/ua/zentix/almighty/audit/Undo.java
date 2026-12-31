@@ -109,25 +109,38 @@ public final class Undo {
      * {@code scope undo}: every change acting in {@code scope} or below it that {@code select} accepts,
      * not yet undone and not itself an undo (a redo is the owner's), newest first through the same chain as
      * {@link #undoSince}, each with {@code caller}'s own right to revert it (another requester's change still needs
-     * {@code undo.any}: a scope never widens rights; such a change is listed in {@code failed}). Open rule changes of
-     * the scope close first; changes still being written are named in {@code open}. Server thread.
+     * {@code undo.any}: a scope never widens rights; such a change is listed in {@code failed}). Changes still being written are named
+     * in {@code open}, those nobody can say of whether they are meant in {@code undecided}. Server thread.
      */
     public CompletableFuture<JsonObject> undoScope(String scope, Caller caller, ChangeChoice select) {
-        gm.ruleChanges().close(p -> ScopePaths.within(p, scope));
-        return ofScope(scope, select).thenCompose(entries -> {
+        return ofScope(scope, select).thenCompose(chosen -> {
             JsonObject summary = new JsonObject();
-            summary.addProperty("scope", scope);
-            return chain(concerned(entries, summary), caller, new JsonObject(), summary);
+            if (scope != null) summary.addProperty("scope", scope);
+            List<Long> ids = concerned(chosen.changes(), summary);
+            unjudged(chosen, summary);
+            return chain(ids, caller, new JsonObject(), summary);
         });
     }
 
+    /** Names in {@code out} what of {@code chosen} no undo takes: changes still being written, and those nobody can judge. */
+    public static void unjudged(ChangeChoice.Chosen chosen, JsonObject out) {
+        for (var e : java.util.Map.of("open", chosen.open(), "undecided", chosen.undecided()).entrySet()) {
+            if (e.getValue().isEmpty()) continue;
+            JsonArray ids = new JsonArray();
+            e.getValue().forEach(ids::add);
+            out.add(e.getKey(), ids);
+        }
+    }
+
     /**
-     * What {@link #undoScope} would take, newest first, as index entries: looked for on another thread, answered on the server's.
+     * What {@link #undoScope} takes ({@code scope} null: of every tree): looked for on another thread, answered on the server's. The open minute
+     * changes of its rules close first, asked for a list too, so that both judge the same (the next fire opens a new one). Server thread.
      */
-    public CompletableFuture<List<JsonObject>> ofScope(String scope, ChangeChoice select) {
-        return CompletableFuture.supplyAsync(() -> journal.search(e -> e.get("scope") instanceof JsonPrimitive sp && ScopePaths.within(sp.getAsString(), scope)
-                && !e.has("undone_by") && !Journal.isUndo(e) && select.may(e))
-                .stream().filter(e -> select.is(e, journal, states(server))).toList()).thenApplyAsync(in -> in, server);
+    public CompletableFuture<ChangeChoice.Chosen> ofScope(String scope, ChangeChoice select) {
+        Predicate<String> in = p -> scope == null || ScopePaths.within(p, scope);
+        gm.ruleChanges().close(in);
+        return CompletableFuture.supplyAsync(() -> select.in(journal, e -> e.get("scope") instanceof JsonPrimitive sp && in.test(sp.getAsString())
+                && !e.has("undone_by") && !Journal.isUndo(e), states(server))).thenApplyAsync(chosen -> chosen, server);
     }
 
     /** The changes of {@code entries} that can be undone; {@code summary} hears them ({@code changes}) and those still written ({@code open}). */

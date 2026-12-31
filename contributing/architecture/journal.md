@@ -73,7 +73,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   entity`, `enchant`) copies the slots of the online non-bot players its selectors match (all online players for a
   random selector) before and after (type 5); `SETTINGS` are the shared settings (below) and, where a score holder argument names
   someone, their scores in the objectives it names (#576; also those an `execute store … score` writes), as type 9 records
-  (`Change.setting`: a score's first step at once, all after it as one record at the end, so a rule's count stays small, a setting's likewise; a trigger open to its player opens again, a score's own name or number format is lost and said; an undo puts scores back
+  (`Change.setting`: a score's first step at once, all after it as one record at the end, so a rule's count stays small, a setting's likewise (`Globals.then`: a time set again and again too, the ticks the clock ran in between kept); an undo that finds the last of them changed since leaves the older ones; a trigger open to its player opens again, a score's own name or number format is lost and said; an undo puts scores back
   before the objectives they are in; over 1000 scores (`Journal.SETTINGS_MAX`) none of the command's are read and the change is partial, since an undo sets each back by a command, in one tick); `PARTIAL` (the table says none or
   partial) and `UNRECORDED` (journal with nothing named to record it, a mod's entry without a box) record nothing and
   mark the change partial. Where it runs is read as vanilla runs it: the parse's `execute` modifiers are applied to the
@@ -203,11 +203,11 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   difficulty, the world border), whoever runs it (a call, a rule, a script), records (type 9, `CommandRecord.settings`) the fingerprint it left and the vanilla commands that restore the value
   before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective, a team or a boss bar it
   adds, whatever runs the command (`execute … run`, `return run`), records its removal (G17: `team add` and `bossbar add` are journal in the vanilla table); an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
-  `conflicts`); other objective, team and boss bar edits make the change's undo partial (`unrecorded`). A command call that ran an
+  `conflicts`); other objective and team edits make the change's undo partial by their table entries (`effects`), as do a clock paused, sped up or named (26.x); other boss bar edits, whose kind is chat, and a setting `Globals` cannot set back (a mod's own of a shared kind, another dimension's clock) by `unrecorded`. A command call that ran an
   effect whose table `undoable` is none or partial (not a read or chat) marks its change partial too (`effects`, G59, `ApiCommands.markUnrestorable`;
   the receipt then says "not fully undoable"; `GmJournalGameTests.anUnrestorableEffectLeavesItsChangePartial`). A rule's
   commands and a script's are recorded as a call's are (`GmRuleGameTests.aRulesSettingsAreUndone`,
-  `GmJournalGameTests.aScriptsGlobalSettingIsRecordedByTheLane`); a function the owner runs in one go records the settings its lines name, read around the whole run
+  `GmJournalGameTests.aScriptsGlobalSettingIsUndone`); a function the owner runs in one go records the settings its lines name, read around the whole run
   (`CommandRecord.around`); the border is per dimension on 26.x (`worldborder <dim>`), its size the target it moves to
   (`GmJournalGameTests.undoRestoresGlobalSettings`, `undoRestoresAFunctionsGlobalSettings`).
   Block-entity-only edits (E3.3): a command whose box copy finds a block entity changed under the same state

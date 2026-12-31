@@ -72,7 +72,8 @@ import java.util.function.Supplier;
  * are copied before and after (type 5).</li>
  * <li>{@code SETTINGS}: the setting the command shares with the whole server (the time, the weather, a game rule, the
  * difficulty, the border: {@link Globals}) is read before and after it (type 9), and the objectives and teams there are, as are the
- * boss bars around {@code bossbar add}: what is new after it is recorded with what removes it.</li>
+ * boss bars around {@code bossbar add}: what is new after it is recorded with what removes it. Cost: a game rule is read by vanilla's own query, twice; an
+ * addition lists the names there are, twice; the rest are a few field reads.</li>
  * <li>{@code PARTIAL}, {@code UNRECORDED}: nothing is recorded and the change says its undo is partial.</li>
  * </ul>
  * Beside these, the scores of whoever a journaled command's score holder arguments name (and those of an {@code execute store
@@ -624,14 +625,15 @@ public final class CommandRecord {
         Collection<ServerPlayer> targets = plan.allPlayers ? server.getPlayerList().getPlayers() : plan.players.values();
         List<PlayerSnapshot.Live> players = PlayerSnapshot.capture(targets);
         Map<ScoreAt, Globals.Score> scores = plan.holders.isEmpty() ? null : scores(server, plan);
-        // Null: a setting nothing sets back, whose table entry says so.
         List<Globals.Recorded> settings = plan.settings.stream().map(k -> Globals.before(server, k)).filter(java.util.Objects::nonNull).toList();
+        // A setting nothing here can set back (a mod's or a datapack's own, another dimension's clock).
+        boolean unknown = settings.size() < plan.settings.size();
         Map<String, Set<String>> added = plan.adds ? Globals.added(server) : null;
         Copied copied = new Copied(copies);
         WRITING.get().push(copied);
         return (ran, answered) -> {
             WRITING.get().remove(copied);
-            if (ran && plan.unrecorded || answered && plan.storesUnrecorded) change.unrecorded();
+            if (ran && (plan.unrecorded || unknown) || answered && plan.storesUnrecorded) change.unrecorded();
             if (ran && plan.unrestorable) change.unrestorable();
             for (Copy c : copies) c.record(change);
             Set<UUID> seen = new HashSet<>();

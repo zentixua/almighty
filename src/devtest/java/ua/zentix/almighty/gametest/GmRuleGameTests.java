@@ -489,12 +489,12 @@ public final class GmRuleGameTests {
         GmServer gm = gm(h);
         var server = h.getLevel().getServer();
         ServerPlayer p = player(h, "rule-settings", UUID.randomUUID());
-        List<String> kinds = List.of("difficulty", "weather", "gamerule " + Gt.RULES[1]);
+        List<String> kinds = List.of("difficulty", "weather", "gamerule " + Gt.RULES[1], "worldborder");
         List<String> before = kinds.stream().map(k -> ua.zentix.almighty.world.Globals.fingerprint(server, k)).toList();
         String difficulty = before.get(0).equals("hard") ? "easy" : "hard", weather = before.get(1).equals("rain") ? "thunder" : "rain";
         try {
             callOwner(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"pb2-settings\",\"then\":[{\"command\":\"difficulty %s\"},"
-                    + "{\"command\":\"weather %s\"},{\"command\":\"gamerule %s 7\"},{\"command\":\"gamerule %s 8\"},{\"command\":\"team add pb2rule\"},"
+                    + "{\"command\":\"weather %s\"},{\"command\":\"gamerule %s 7\"},{\"command\":\"gamerule %s 8\"},{\"command\":\"team add pb2rule\"},{\"command\":\"scoreboard objectives add pb2rule dummy\"},{\"command\":\"worldborder set 1500\"},"
                     + "{\"command\":\"execute positioned 0 64 0 run bossbar add almighty:pb2rule \\\"Bar\\\"\"}]}",
                     Gt.BREAK_EVENT, difficulty, weather, Gt.RULES[1], Gt.RULES[1]));
             breaks(h, h.absolutePos(new BlockPos(3, 2, 3)), p);
@@ -508,12 +508,12 @@ public final class GmRuleGameTests {
             check(!change.has("undo"), "its change is whole: " + change);
             JsonElement undone = callOwner(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", change.get("id").getAsLong()));
             check(kinds.stream().map(k -> ua.zentix.almighty.world.Globals.fingerprint(server, k)).toList().equals(before), "back to " + before + ": " + undone);
-            check(!ua.zentix.almighty.world.Globals.teams(server).contains("pb2rule")
+            check(!ua.zentix.almighty.world.Globals.teams(server).contains("pb2rule") && !ua.zentix.almighty.world.Globals.objectives(server).contains("pb2rule")
                     && !ua.zentix.almighty.world.Globals.bossbars(server).contains("almighty:pb2rule"), "the team and the bar are gone: " + undone);
         } finally {
             callOwner(gm, "rule.remove", "{\"name\":\"pb2-settings\"}");
             for (String c : List.of("difficulty " + before.get(0), "weather " + before.get(1), "gamerule " + Gt.RULES[1] + " " + before.get(2),
-                    "team remove pb2rule", "bossbar remove almighty:pb2rule")) {
+                    "team remove pb2rule", "scoreboard objectives remove pb2rule", "worldborder set " + before.get(3).substring(before.get(3).lastIndexOf(',') + 1), "bossbar remove almighty:pb2rule")) {
                 server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), c);
             }
             server.getPlayerList().remove(p);

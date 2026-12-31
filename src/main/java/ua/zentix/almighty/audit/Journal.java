@@ -242,7 +242,7 @@ public final class Journal {
             unrestorable = true;
         }
 
-        /** It changed what the journal does not record (objectives, teams, boss bars; what execute store or summon wrote, a write too large to copy; a script's or rule's global setting): its undo is partial. */
+        /** It changed what the journal does not record (a boss bar's settings; what execute store or summon wrote; a write too large to copy; a setting nothing sets back): its undo is partial. */
         public void unrecorded() {
             unrecorded = true;
         }
@@ -276,8 +276,9 @@ public final class Journal {
         public void setting(ua.zentix.almighty.world.Globals.Recorded before, String after) {
             String kind = before.kind();
             var held = settings.get(kind);
-            if (held != null && held.after().equals(before.after())) {
-                settings.put(kind, new ua.zentix.almighty.world.Globals.Recorded(kind, after, held.restore().isEmpty() ? before.restore() : held.restore()));
+            var both = held == null ? null : ua.zentix.almighty.world.Globals.then(held, before, after);
+            if (both != null) {
+                settings.put(kind, both);
                 return;
             }
             if (held == null && settings.size() >= SETTINGS_MAX) {
@@ -893,9 +894,9 @@ public final class Journal {
     public static String partialWords(String why) {
         return switch (why) {
             case "truncated" -> "it wrote more positions than the journal keeps for one change: undo puts back only the first ones it recorded";
-            case "unrecorded" -> "it changed what the journal does not record (objectives, teams, boss bars, what execute store or execute summon wrote, a write too large to copy, or a script's or rule's global setting such as time, weather or a game rule): undo does not put that back";
+            case "unrecorded" -> "it changed what the journal does not record (a boss bar's settings, what execute store or execute summon wrote, a write too large to copy, or a setting of a mod's or datapack's own): undo does not put that back";
             case "script" -> "a script ran: undo puts back what its commands recorded, not what its own code changed in the world";
-            case "effects" -> "some of its commands change what undo does not bring back (an advancement, a spawn point, a recipe, a biome, a placed structure or feature; each command's undoable says which): undo restores the rest";
+            case "effects" -> "some of its commands change what undo does not bring back (an advancement, a spawn point, a recipe, a biome, an objective's or a team's settings, a clock paused or sped up, a placed structure or feature; each command's undoable says which): undo restores the rest";
             default -> "its journal could not be written to disk: undo puts back only what was written before that";
         };
     }

@@ -27,7 +27,7 @@ class FlowTest {
     }
 
     /** Its fields: {@code n} counts the leaves done. */
-    private static final class Host implements Run.Host<String> {
+    private static class Host implements Run.Host<String> {
         final JsonObject fields = new JsonObject();
         final List<String> did = new ArrayList<>();
         Run<String> run;
@@ -132,14 +132,48 @@ class FlowTest {
         assertTrue(f.run.over() && f.did.equals(List.of("a", "fail")), "a failure ends it");
     }
 
+    /** A host lets go of what a loop holds, however the loop ends: the inner one first. */
+    @Test
+    void aLoopThatIsOverIsSaidOnce() throws Exception {
+        List<Integer> left = new ArrayList<>();
+        class Told extends Host {
+            @Override
+            public void left(Flow.Repeat<String> loop) {
+                left.add(loop.times());
+            }
+        }
+        String nested = "[{\"repeat\":[{\"repeat\":[\"a\"],\"times\":2}],\"times\":1},\"b\"]";
+        ticks(new Told(), nested);
+        assertEquals(List.of(2, 1), left);
+        left.clear();
+        Told h = new Told();
+        h.run = new Run<>(flow(nested), h);
+        assertFalse(h.run.tick());
+        h.run.stop();
+        h.run.stop();
+        assertEquals(List.of(2, 1), left, "stopped within both");
+        left.clear();
+        assertThrows(IllegalStateException.class, () -> ticks(new Told(), "[{\"repeat\":[\"fail\"],\"times\":3}]"));
+        assertEquals(List.of(3), left, "failed within it");
+    }
+
+    @Test
+    void howManyStepsIsTheHosts() throws Exception {
+        JsonElement three = JsonParser.parseString("[\"a\",{\"wait\":0},\"a\"]");
+        Flow.Leaves<String> words = (e, at) -> e.getAsString();
+        assertEquals(3, Flow.parse(three, "x", words, 3).steps().size());
+        assertThrows(RpcException.class, () -> Flow.parse(three, "x", words, 2));
+        assertEquals(List.of("a a"), ticks(new Host(), "[\"a\",{\"wait\":0},\"a\"]"), "no wait at all");
+    }
+
     @Test
     void aProgramThatIsNoneIsRefusedWithItsPlace() throws Exception {
         for (String bad : new String[] {"[]", "[1]", "[{\"if\":{\"n\":1}}]", "[{\"if\":{},\"then\":[\"a\"]}]", "[{\"repeat\":[\"a\"]}]", "[{\"repeat\":[],\"times\":1}]",
-                "[{\"repeat\":[\"a\"],\"times\":0}]", "[{\"wait\":0}]", "[{\"wait\":1.5}]", "[{\"wait\":\"5\"}]", "[{\"wait\":72001}]", "[{\"wait\":1,\"as\":\"x\"}]",
+                "[{\"repeat\":[\"a\"],\"times\":0}]", "[{\"wait\":-1}]", "[{\"wait\":1.5}]", "[{\"wait\":\"5\"}]", "[{\"wait\":72001}]", "[{\"wait\":1,\"as\":\"x\"}]",
                 "[{\"do\":\"a\",\"as\":\"a.b\"}]", "[{\"if\":{\"n\":1},\"then\":[\"a\"],\"times\":3}]"}) {
             assertThrows(RpcException.class, () -> flow(bad), bad);
         }
-        String said = assertThrows(RpcException.class, () -> flow("[\"a\",{\"if\":{\"n\":1},\"then\":[\"a\",{\"wait\":0}]}]")).getMessage();
+        String said = assertThrows(RpcException.class, () -> flow("[\"a\",{\"if\":{\"n\":1},\"then\":[\"a\",{\"wait\":-1}]}]")).getMessage();
         assertTrue(said.contains("then.1.then.1.wait"), said);
         assertThrows(RpcException.class, () -> flow("[" + "\"a\",".repeat(64) + "\"a\"]"));
         assertThrows(RpcException.class, () -> flow("{\"repeat\":".repeat(10) + "[\"a\"]" + ",\"times\":1}".repeat(10)));

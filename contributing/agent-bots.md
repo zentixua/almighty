@@ -183,7 +183,8 @@ again (a new click for `attack`/`use`).
   empty (26.x).
 - Saves (`BotAdvancementsMixin`): vanilla writes every player's advancements at each save and goes over all of the
   server's to do it, so with thousands of them bots made up most of an autosave's pause. A bot's are written only when it earned
-  or lost one since the last write (a failed write counts as none). They are not left out altogether: `/reload` saves
+  or lost one since the last write (a failed write counts as none), or when the file is missing; one changed by hand while
+  its bot is online stays so until the bot's next change. They are not left out altogether: `/reload` saves
   everybody and reads the files again, and a bot that comes back would earn, and be rewarded for, everything anew. Its
   data and statistics change every tick and are written each time, as a player's. Measured on 1.21.1 (31.12.2026, 4 cores,
   5,301 advancements, `PlayerList.saveAll`, median ms, two runs each): 50 bots 131 and 134 before, 80 and 63 after; 100 bots 280 and

@@ -86,7 +86,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Bot login GameTest: `GmBotLoginGameTests`: a listener on the loader's pre-login step sees the bot and holds its join, a
   refusal there or at the join fails the spawn with its reason and leaves no ghost, a failing mod, a mod that never
   finishes, a second spawn, a player taking the name and a scope stop meanwhile, a question to the client does not hold the bot (NeoForge);
-  a bot's advancements are written only when they changed, and are there after a failed write, a reload and its coming back.
+  a bot's advancements are written only when they changed, and are there after its death, a failed write, a lost file, a reload and its coming back.
   LuckPerms itself is not in the run: checked on real servers (#762). MixAuth neither (it would refuse every mock player): `Gt.loginMod` stands in
   for it, and #874 holds the check on a real server.
 - Bot walk GameTest: `GmBotWalkGameTests` on every node: a course (wall, hill, door; walking and sprinting), a cave

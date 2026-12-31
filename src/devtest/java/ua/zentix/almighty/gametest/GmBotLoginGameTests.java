@@ -315,7 +315,7 @@ public final class GmBotLoginGameTests {
 
     /**
      * A bot's advancements are written when it earned or lost something, never otherwise ({@code BotAdvancementsMixin}),
-     * and nothing is lost by it: what it earned outlasts a write that failed, a reload's own reading and the bot's leaving,
+     * and nothing is lost by it: what it earned outlasts its death, a write that failed, a file that vanished, a reload's own reading and the bot's leaving,
      * and what was taken from it does not come back. A person's are written at every save, as vanilla does.
      */
     @GameTest(template = "floor", batch = "gm_bot_advancements", timeoutTicks = 4000)
@@ -330,17 +330,33 @@ public final class GmBotLoginGameTests {
         Path theirs = folder.resolve(person.getUUID() + ".json");
         CompletableFuture<JsonElement> first = spawn(h, name);
         AtomicReference<CompletableFuture<JsonElement>> second = new AtomicReference<>();
+        AtomicReference<ServerPlayer> died = new AtomicReference<>();
         h.startSequence()
                 .thenWaitUntil(() -> finished(first))
                 .thenExecute(() -> written(() -> {
                     joined(h, name, first);
                     award(h, name, "story/mine_stone");
+                    // It dies before the next save: the new body has to write what the old one earned.
+                    died.set(player(h, name));
+                }))
+                .thenWaitUntil(() -> {
+                    ServerPlayer body = died.get();
+                    // 26.x: nothing hurts it until its level is loaded.
+                    if (body.isAlive()) Gt.hurt(body, body.damageSources().genericKill(), Float.MAX_VALUE);
+                    GmGameTests.inRealTime(player(h, name) != died.get() && player(h, name).isAlive(), "not respawned yet");
+                })
+                .thenExecute(() -> written(() -> {
                     // The first write fails, a folder being in its place; the next save has to make up for it.
                     Files.createDirectories(file);
                     players.saveAll();
                     Files.delete(file);
+                    Files.writeString(file, "stale");
                     players.saveAll();
                     check(Files.readString(file).contains("story/mine_stone"), "not written after a failed write: " + Files.readString(file));
+                    // Gone while the bot is online: written again, though nothing changed.
+                    Files.delete(file);
+                    players.saveAll();
+                    check(Files.readString(file).contains("story/mine_stone"), "a missing file was not written again");
                     // Nothing new: neither file is as the game would write it, and only the person's is written over.
                     String mark = Files.readString(file) + "\n\n";
                     Files.writeString(file, mark);

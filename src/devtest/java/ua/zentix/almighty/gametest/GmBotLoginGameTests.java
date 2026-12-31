@@ -10,7 +10,12 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
@@ -311,6 +316,175 @@ public final class GmBotLoginGameTests {
                 leave(h, name);
             }
         }).thenSucceed();
+    }
+
+    private static CompletableFuture<JsonElement> spawnAt(GameTestHelper h, String name, Vec3 at, String more) {
+        Vec3 v = h.absoluteVec(at);
+        return call(h, "bot.spawn", params("{\"name\":\"%s\",\"pos\":[%s,%s,%s]%s}", name, v.x, v.y, v.z, more));
+    }
+
+    private static final Vec3 PLACE = new Vec3(10.5, 2, 10.5), HIGH = new Vec3(20.5, 30, 20.5);
+
+    /**
+     * Placed by a spawn with {@code pos}, a bot that left in the middle of a fall, burning, freezing, out of breath and gliding is a
+     * body standing there: nothing of that moment comes along, and what is its own (health, things) does.
+     */
+    @GameTest(template = "field", batch = "gm_bot_fall_placed", timeoutTicks = 4000, skyAccess = true)
+    public static void aBotPlacedAnewLeavesItsFallBehind(GameTestHelper h) {
+        String name = "GmTestFell";
+        AtomicReference<CompletableFuture<JsonElement>> spawn = new AtomicReference<>(spawnAt(h, name, HIGH, ",\"gamemode\":\"survival\""));
+        h.startSequence()
+                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenExecute(() -> {
+                    joined(h, name, spawn.get());
+                    ServerPlayer p = player(h, name);
+                    p.getInventory().add(new ItemStack(Items.STICK, 3));
+                    p.setHealth(15);
+                    p.fallDistance = 100;
+                    p.setDeltaMovement(1, -2, 0);
+                    p.setRemainingFireTicks(2000);
+                    p.setTicksFrozen(1000);
+                    p.setAirSupply(-10);
+                    p.startFallFlying();
+                    leave(h, name);
+                    spawn.set(spawnAt(h, name, PLACE, ""));
+                })
+                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenExecute(() -> {
+                    joined(h, name, spawn.get());
+                    ServerPlayer p = player(h, name);
+                    check(p.fallDistance < 1 && p.getDeltaMovement().horizontalDistance() < 0.01 && !p.isOnFire() && p.getTicksFrozen() == 0 && p.getAirSupply() > 0 && !p.isFallFlying(),
+                            "carried along: fall " + p.fallDistance + ", motion " + p.getDeltaMovement() + ", fire " + p.getRemainingFireTicks() + ", frozen " + p.getTicksFrozen()
+                                    + ", air " + p.getAirSupply() + ", gliding " + p.isFallFlying());
+                })
+                .thenWaitUntil(() -> GmGameTests.inRealTime(player(h, name).onGround(), "not on the floor yet"))
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    ServerPlayer p = player(h, name);
+                    float health = p.getHealth();
+                    int sticks = p.getInventory().countItem(Items.STICK);
+                    double off = p.position().distanceTo(h.absoluteVec(PLACE));
+                    leave(h, name);
+                    check(health >= 15 && sticks == 3 && off < 0.1, "health " + health + ", sticks " + sticks + ", " + off + " off");
+                })
+                .thenSucceed();
+    }
+
+    /** Without {@code pos} it comes back as it left, like a player who logs in in mid-air: a fall goes on, creative flight hangs, a glide glides. */
+    @GameTest(template = "field", batch = "gm_bot_fall_goes_on", timeoutTicks = 8000, skyAccess = true)
+    public static void aBotThatComesBackGoesOnFalling(GameTestHelper h) {
+        String name = "GmTestFalls";
+        AtomicReference<CompletableFuture<JsonElement>> spawn = new AtomicReference<>(spawnAt(h, name, HIGH, ",\"gamemode\":\"creative\""));
+        Runnable again = () -> {
+            leave(h, name);
+            spawn.set(spawn(h, name));
+        };
+        Vec3 at = h.absoluteVec(HIGH);
+        h.startSequence()
+                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenExecute(() -> {
+                    joined(h, name, spawn.get());
+                    player(h, name).getAbilities().flying = true;
+                    player(h, name).setDeltaMovement(Vec3.ZERO);
+                    again.run();
+                })
+                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    ServerPlayer p = player(h, name);
+                    check(p.getAbilities().flying && p.position().distanceTo(at) < 0.5, "creative flight hangs where it was: " + p.getAbilities().flying + ", " + p.position().distanceTo(at) + " off");
+                    // The GameTest server puts who joins into survival but leaves them what creative allowed: only a change of mode takes that away.
+                    p.setGameMode(GameType.CREATIVE);
+                    p.setGameMode(GameType.SURVIVAL);
+                    // NeoForge lets go of flight only in the next tick.
+                    p.getAbilities().flying = false;
+                    p.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.ELYTRA));
+                    p.startFallFlying();
+                    p.fallDistance = 5;
+                    again.run();
+                })
+                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    ServerPlayer p = player(h, name);
+                    check(p.isFallFlying(), "it glides on: " + p.position());
+                    p.stopFallFlying();
+                    p.setItemSlot(EquipmentSlot.CHEST, ItemStack.EMPTY);
+                    p.fallDistance = 10;
+                    p.setDeltaMovement(Vec3.ZERO);
+                    again.run();
+                })
+                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenExecute(() -> {
+                    check(player(h, name).fallDistance >= 10, "the fall it was in is not forgotten: " + player(h, name).fallDistance);
+                })
+                // Not by its wounds: vanilla spares who has just joined for three seconds, a dedicated server not from falls.
+                .thenWaitUntil(() -> GmGameTests.inRealTime(player(h, name).getY() < at.y - 5 && player(h, name).fallDistance > 14, "it does not fall on: " + player(h, name).position() + ", " + player(h, name).fallDistance))
+                .thenExecute(() -> leave(h, name))
+                .thenSucceed();
+    }
+
+    /** One that left in the saddle is on its own feet where it is placed, its mount stays behind; without {@code pos} it is in the saddle again. */
+    @GameTest(template = "field", batch = "gm_bot_fall_rider", timeoutTicks = 4000, skyAccess = true)
+    public static void aRiderPlacedAnewStandsOnItsFeet(GameTestHelper h) {
+        String name = "GmTestRode";
+        AtomicReference<CompletableFuture<JsonElement>> spawn = new AtomicReference<>(spawnAt(h, name, new Vec3(30.5, 2, 30.5), ""));
+        h.startSequence()
+                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenExecute(() -> {
+                    joined(h, name, spawn.get());
+                    var pig = h.spawnWithNoFreeWill(Gt.PIG, new Vec3(30.5, 2, 30.5));
+                    pig.setPersistenceRequired();
+                    Gt.ride(player(h, name), pig);
+                    check(player(h, name).isPassenger(), "it rides");
+                    leave(h, name);
+                    spawn.set(spawn(h, name));
+                })
+                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenExecute(() -> {
+                    check(player(h, name).isPassenger(), "back in the saddle");
+                    leave(h, name);
+                    spawn.set(spawnAt(h, name, PLACE, ""));
+                })
+                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    boolean rides = player(h, name).isPassenger();
+                    double off = player(h, name).position().distanceTo(h.absoluteVec(PLACE));
+                    leave(h, name);
+                    check(!rides && off < 0.1, "on its feet where it was placed: riding " + rides + ", " + off + " off");
+                })
+                .thenSucceed();
+    }
+
+    /** One that left dead is placed alive, also when it does not come back by itself: a body lies nowhere it is placed. */
+    @GameTest(template = "field", batch = "gm_bot_fall_dead", timeoutTicks = 4000, skyAccess = true)
+    public static void aDeadBotIsPlacedAlive(GameTestHelper h) {
+        String name = "GmTestDied";
+        AtomicReference<CompletableFuture<JsonElement>> spawn = new AtomicReference<>(spawnAt(h, name, PLACE, ",\"gamemode\":\"survival\",\"auto_respawn\":false"));
+        h.startSequence()
+                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenWaitUntil(() -> {
+                    // 26.x: nothing hurts it until its level is loaded.
+                    ServerPlayer p = player(h, name);
+                    if (p.isAlive()) Gt.hurt(p, p.damageSources().genericKill(), Float.MAX_VALUE);
+                    GmGameTests.inRealTime(p.isDeadOrDying(), "still alive");
+                })
+                .thenExecute(() -> {
+                    leave(h, name);
+                    spawn.set(spawnAt(h, name, new Vec3(30.5, 2, 30.5), ",\"auto_respawn\":false"));
+                })
+                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    joined(h, name, spawn.get());
+                    ServerPlayer p = player(h, name);
+                    float health = p.getHealth();
+                    double off = p.position().distanceTo(h.absoluteVec(new Vec3(30.5, 2, 30.5)));
+                    leave(h, name);
+                    check(health == p.getMaxHealth() && off < 0.1, "alive where it was placed: health " + health + ", " + off + " off");
+                })
+                .thenSucceed();
     }
 
     /**

@@ -125,8 +125,9 @@ bot {"action": "act", "name": "Watch", "wait": 0, "actions": [{"repeat": [
 - A marked bot in no team is in `almighty_bots`, which puts the marker over its head. Put it in a team of your own
   (`team join`) and it stays there; out of that team it is back in `almighty_bots` within a second.
 - Bots leave when the server stops, and nothing spawns them again by itself. `spawn` with the same name and no `pos`
-  brings one back where it was, with its inventory; repeat `skin`, `marker` and `auto_respawn` if you had set them. For
-  a bot that must be there after every start keep a rule, which needs nobody awake:
+  brings one back where it was and as it left (in mid-air it goes on falling), with its inventory; with `pos` it
+  stands there, free of a fall, a fire or a saddle; repeat `skin`, `marker` and `auto_respawn` if you had set them.
+  For a bot that must be there after every start keep a rule, which needs nobody awake:
   `rule {action: "add", name: "guard-back", on: "server/restart", then: [`
   `{"call": {"tool": "bot", "args": {"action": "spawn", "name": "Guard"}}},`
   `{"call": {"tool": "bot", "args": {"action": "act", "name": "Guard", "actions": [...], "wait": 0}}}]}`.

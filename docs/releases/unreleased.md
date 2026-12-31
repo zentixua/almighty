@@ -30,6 +30,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   by which it can be removed.
 - A rule can change an event, not only stop it: a blast that spares one house or, by the owner, a blow of a set strength
   (`alter`).
+- One rule can be paused and go on later, and one thing about it changed without sending the whole again; how often it
+  has fired and its lifetime stay (`rule {action: "set"}`).
 - A rule can wait for something to become so, without a script that keeps looking: a score reached, a player in a place,
   low health (`becomes:`), or a time of day in the world (`time:night`).
 - A rule can ask the world before it stops something, in the words of the game's `execute if`: a score, a tag, a block,

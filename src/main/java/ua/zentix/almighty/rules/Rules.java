@@ -402,7 +402,7 @@ public final class Rules {
         Rule rule = byName(name);
         if (from.paused() != on) {
             rule.spec = from.paused(on);
-            RuleUndo.record("added", rule.id, name, rule.spec.params(), from.params(), null, rule.fired, rule.off);
+            RuleUndo.record("added", rule.id, name, rule.spec.params(), from.params(), null, rule.fired, rule.off, rule.so);
             if (from.persist()) save();
         }
         return rule.describe(false);

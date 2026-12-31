@@ -135,6 +135,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   nobody asked for runs at the event's place.
 - `every` (ticks between fires), `limit` (fires, then removed), `name` (replaces the rule with that name), `budget_ms`,
   `persist` (how long it is kept, below). `rule {action: "list"}` shows your rules and every claiming rule.
+- `rule {action: "set", name, limit: 5, when: null}` changes only these fields; the rest, its count and lifetime stay, a program
+  under way ends. `paused: true` alone lets it rest with its programs, `paused: false` lets it go on.
 - `persist`: `true` (the default) keeps a rule across restarts of this world; a new map starts without it. `"server"`
   keeps it on every map; it needs a `name` and `almighty.rules.server`, the owner's by default. `false`: until the
   server restarts. The answer's `kept` says which it is: promise no more than that, and below the owner no more than
@@ -148,7 +150,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   `budget_ms` per tick on average (default 5, at most 2.5 below owner) for the third time, a run stopped for computing
   over 20 x budget counted (code that runs for the first time is slow), it keeps the server waiting past that budget 10 times, 10 errors in a row, it writes over 200 events in a second, or its event fires off the
   server thread. A pause of the whole server now and then does not count. Bots it drove stop. A turned-off rule keeps its
-  text: `rule {action: "list", query, detail: true}`; fix it and add it again under the same name;
+  text: `rule {action: "list", query, detail: true}`; fix it with `rule {action: "set", name, then: [...]}`;
   until then it stays off, over restarts too.
   The owner's rule files without a script (the default route) only say `rule.slow` past their budget and stay on. So does a
   rule that only cancels, and errors do not turn it off either: if it says so, narrow its `on` or `when`

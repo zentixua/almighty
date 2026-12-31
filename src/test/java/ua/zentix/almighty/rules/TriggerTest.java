@@ -114,6 +114,9 @@ class TriggerTest {
         assertTrue(new Trigger.DayTime(1_000).passed(14_000, 1_000), "time set day at night");
         assertFalse(night.passed(37_500, 13_500), "the same time of an earlier day");
         assertFalse(night.passed(6_100, 6_000), "a pack that holds the noon");
+        assertFalse(new Trigger.DayTime(6_000).passed(6_100, 6_000), "nor is it noon anew");
+        assertTrue(night.passed(5 * 24_000 + 500, 13_000), "time set night just after sleep");
+        assertTrue(night.passed(5 * 24_000 + 1_000, 13_001));
         assertFalse(night.passed(5 * 24_000 + 6_000, 1_000), "morning at noon");
         assertFalse(night.passed(13_500, 1_000), "from night to morning no night falls");
         assertTrue(new Trigger.DayTime(0).passed(23_999, 24_000));

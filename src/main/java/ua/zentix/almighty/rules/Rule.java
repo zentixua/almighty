@@ -832,10 +832,7 @@ final class Rule {
             }
             if (answers > 0) refusedSaid = false;
             // Everybody in the lobby is no fault to repeat.
-            else if (refused != null && !refusedSaid) {
-                refusedSaid = true;
-                if (why == null) why = refused;
-            }
+            else if (why == null && !refusedSaid) why = refused;
             if (heldFor != null && heldAsking) unhold();
         } catch (RpcException e) {
             if (e.details() != null && e.details().has(Guard.TURNS_OFF)) {
@@ -854,6 +851,7 @@ final class Rule {
         if (why != null && (!why.code().equals(unsure) || tick - unsureTick >= 1200)) {
             unsureTick = tick;
             unsure = why.code();
+            refusedSaid |= why.status() == 403;
             outage(why.getMessage(), tick);
         } else if (why == null && tick - unsureTick >= 1200) {
             unsure = null;

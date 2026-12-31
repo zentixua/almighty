@@ -548,12 +548,6 @@ public final class GmProgramGameTests {
             for (int i = 0; i < 2; i++) {
                 gm.rules().add(RuleSpec.parse(new Args(params("{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"pg-away\",\"persist\":false,\"budget_ms\":50," + asks("if entity @s[tag=caught]", "\"cancel\"") + "}")),
                         new Declarative.Creator("gm", ids[i], "pg-" + roles[i], "agent:gm"), false, System.currentTimeMillis()));
-                if (i == 0) {
-                    var asker = gm.ruleActions().asker(new Declarative.Creator("gm", ids[0], "pg-admin", "agent:gm"), "if entity @s[scores={x=3..}]");
-                    long t = System.nanoTime();
-                    for (int n = 0; n < 10_000; n++) asker.is(other);
-                    com.mojang.logging.LogUtils.getLogger().info("MEASURE a hundred players: {} us", (System.nanoTime() - t) / 100_000);
-                }
                 other.removeTag("caught");
                 check(breaks.getAsBoolean(), "not caught: " + described(gm, "pg-away"));
                 other.addTag("caught");
@@ -692,6 +686,76 @@ public final class GmProgramGameTests {
             org.apache.commons.io.FileUtils.deleteQuietly(dir.toFile());
         }
         h.succeed();
+    }
+
+    /** A rule that waited for something, brought back by an undo: for whom it was so already it is no news, for a new player it is. */
+    @GameTest(template = "floor", batch = "gm_program_becomes_undo", timeoutTicks = 100)
+    public static void anUndoneRemovalPaysNobodyTwice(GameTestHelper h) {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        var one = GmGameTests.player(h, "pgUndoOne", new UUID(10, 1));
+        one.addTag("pg_undo");
+        add(gm, "pg-undo", "becomes:if entity @s[tag=pg_undo]", "\"then\":[" + say("pg-undo", "{player}") + "]");
+        ServerPlayer[] two = {null};
+        h.startSequence().thenExecuteAfter(3, () -> {
+            check(said(gm, "pg-undo", after).equals(List.of("pgUndoOne")), "so already: " + said(gm, "pg-undo", after));
+            call(gm, "rule.remove", "{\"name\":\"pg-undo\"}");
+            call(gm, "undo", "{\"change\":" + gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong() + "}");
+            two[0] = GmGameTests.player(h, "pgUndoTwo", new UUID(10, 2));
+            two[0].addTag("pg_undo");
+        }).thenExecuteAfter(3, () -> {
+            check(said(gm, "pg-undo", after).equals(List.of("pgUndoOne", "pgUndoTwo")), "only who is new: " + said(gm, "pg-undo", after));
+            remove(gm, "pg-undo");
+            for (var p : List.of(one, two[0])) h.getLevel().getServer().getPlayerList().remove(p);
+        }).thenSucceed();
+    }
+
+    /** One field changed leaves the rest of the rule, its count and its time; one at rest keeps its program where it is; an undo brings back what it was. */
+    @GameTest(template = "floor", batch = "gm_program_set", timeoutTicks = 200)
+    public static void oneFieldOfARuleIsChanged(GameTestHelper h) {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        add(gm, "pg-set", "game/pg_set", "\"limit\":3,\"ttl_hours\":5,\"when\":{\"n\":1},\"then\":[{\"wait\":3}," + say("pg-set", "one") + "]");
+        String expires = described(gm, "pg-set").get("expires").toString();
+        event(gm, "pg_set", "{\"n\":1}");
+        h.startSequence().thenExecuteAfter(2, () -> {
+            check(described(gm, "pg-set").has("running"), "under way: " + described(gm, "pg-set"));
+            call(gm, "rule.set", "{\"name\":\"pg-set\",\"paused\":true}");
+            check(described(gm, "pg-set").get("state").getAsString().equals("paused") && described(gm, "pg-set").has("running"), "at rest: " + described(gm, "pg-set"));
+        }).thenExecuteAfter(8, () -> {
+            check(said(gm, "pg-set", after).isEmpty(), "it stands still");
+            event(gm, "pg_set", "{\"n\":1}");
+            call(gm, "rule.set", "{\"name\":\"pg-set\",\"paused\":false}");
+        }).thenExecuteAfter(6, () -> {
+            check(said(gm, "pg-set", after).equals(List.of("one")), "and goes on: " + said(gm, "pg-set", after));
+            call(gm, "rule.set", "{\"name\":\"pg-set\",\"when\":null,\"then\":[" + say("pg-set", "two") + "]}");
+            JsonObject now = described(gm, "pg-set");
+            check(!now.has("when") && now.get("limit").getAsInt() == 3 && now.get("fired").getAsInt() == 1 && now.get("expires").toString().equals(expires), "the rest stays: " + now);
+            long change = gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
+            call(gm, "undo", "{\"change\":" + change + "}");
+            check(described(gm, "pg-set").has("when") && described(gm, "pg-set").get("fired").getAsInt() == 1, "undone: " + described(gm, "pg-set"));
+            for (String[] no : new String[][] {{"{\"name\":\"pg-set\"}", "the fields to change"}, {"{\"name\":\"pg-set\",\"creator\":{}}", "no field of a rule"}, {"{\"name\":\"pg-gone\",\"limit\":1}", "No such rule"},
+                    {"{\"name\":\"pg-set\",\"on\":null}", "on"}, {"{\"name\":\"pg-set\",\"paused\":\"x\"}", "paused"}}) {
+                try {
+                    call(gm, "rule.set", no[0]);
+                } catch (Exception | AssertionError e) {
+                    check(String.valueOf(e.getMessage()).contains(no[1]), no[0] + ": " + e.getMessage());
+                    continue;
+                }
+                throw new GameTestAssertException("changed: " + no[0]);
+            }
+            check(described(gm, "pg-set").has("when"), "a refused change changes nothing");
+            // Another's rule is theirs to change; the console's is no agent's.
+            try {
+                callAs(gm, GM, "rule.set", "{\"name\":\"pg-set\",\"limit\":9}");
+                throw new IllegalStateException("changed by another");
+            } catch (IllegalStateException e) {
+                throw new GameTestAssertException(e.getMessage());
+            } catch (Exception | AssertionError e) {
+                check(String.valueOf(e.getMessage()).contains("only they change it"), "whose: " + e.getMessage());
+            }
+            remove(gm, "pg-set");
+        }).thenSucceed();
     }
 
     /** What happens to a mob is about the player who did it: each one's program runs. */

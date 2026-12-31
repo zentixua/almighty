@@ -180,7 +180,8 @@ turn true: a score, health (an objective of the criterion `health`), a tag, a te
 
 - With `@s` it is asked of every player online, and the event is about the one for whom it turned true: `player`,
   `uuid`, `x`, `y`, `z`, `dimension`. Without, it is asked once, at the world's spawn.
-- It is asked every tick. Between two ticks it may turn true and false again unseen; its time counts toward `budget_ms`.
+- It is asked every tick (about 0.5 ms a tick for 100 players, below the owner; less for the owner), which counts toward
+  `budget_ms`. Between two ticks it may turn true and false again unseen.
 - A new rule fires at once for what is so already, and for a player it meets for the first time. It remembers for whom it
   was so: coming back to the server or a restart is no news, only turning false and true again is.
 - With `every`, or while a player's earlier program still runs, the next one waits its turn as long as it is so.
@@ -392,6 +393,20 @@ Its return value is ignored.
 ```json
 {"method": "rule.add", "params": {"name": "count-ticks", "on": "tick:20", "script": "state.n = (state.n ?: 0) + 1"}}
 ```
+
+### Changing a rule
+
+```json
+{"method": "rule.set", "params": {"name": "raid", "limit": 5, "when": null}}
+```
+
+`rule.set` changes the fields given and leaves the rest; `null` takes a field away. How often it has fired, its lifetime
+and, unless `on` changes, its next time and for whom a `becomes:` was so stay as they were. A program under way ends,
+and a rule that had turned itself off is on. Only whoever the rule was made for changes it; it is checked as a new one is.
+
+`paused: true` alone lets the rule rest, with its programs where they are; `paused: false` lets it go on. It is kept
+over a restart. Times that come meanwhile count as missed (`missed`). Whoever may remove a rule may pause it. An `undo` of
+the change brings back what it was.
 
 ### When a rule turns itself off
 

@@ -356,14 +356,37 @@ public final class GmBotBodyGameTests {
         });
     }
 
-    /** Across a pool three deep, in from one bank and out at the other: at its surface, without going round or to the floor. */
+    /** Across a pool three deep rather than the longer dry way round: a swimmer stays at the surface and is not charged for sinking. */
     @GameTest(template = "field", batch = "gm_bot_body_deep", timeoutTicks = 4000, skyAccess = true)
     public static void acrossAPool(GameTestHelper h) {
-        box(h, Blocks.STONE, 12, 2, 6, 34, 5, 14);
-        box(h, Blocks.WATER, 14, 3, 9, 30, 5, 11);
-        Bot bot = spawn(h, "GmBodyDeep", 12.5, 6, 10.5, "survival");
+        box(h, Blocks.STONE, 12, 2, 0, 30, 5, 20);
+        box(h, Blocks.WATER, 19, 3, 1, 22, 5, 19);
+        // Round by the bank at 20 it is 14 blocks more: dearer than the swim, cheaper than one with 40 ticks for sinking a block.
+        Bot bot = spawn(h, "GmBodyDeep", 14.5, 6, 13.5, "survival");
         set(bot, Attributes.SCALE, 1.5);
-        walk(h, "deep pool", bot, "{\"wait\":3}," + to(h, 33, 6, 10, ""), GmBotWalkGameTests::arrived);
+        boolean[] wet = {false};
+        double floor = h.absoluteVec(new Vec3(0, 4, 0)).y;
+        double[] low = {Double.MAX_VALUE};
+        h.onEachTick(() -> {
+            if (!bot.online()) return;
+            wet[0] |= bot.player().isInWater();
+            low[0] = Math.min(low[0], bot.player().getY());
+        });
+        walk(h, "pool", bot, "{\"wait\":3}," + to(h, 27, 6, 13, ""), r -> {
+            arrived(r);
+            check(wet[0] && low[0] > floor, "swam across, at the surface: " + wet[0] + ", " + (low[0] - floor));
+        });
+    }
+
+    /** In a passage one of them wide there is no way round: one stands aside, and is let or pushed out of it. */
+    @GameTest(template = "field", batch = "gm_bot_body_lane", timeoutTicks = 6000, skyAccess = true)
+    public static void twoThatMeetInAPassage(GameTestHelper h) {
+        box(h, Blocks.STONE_BRICKS, 20, 2, 0, 28, 8, 63);
+        box(h, Blocks.AIR, 20, 2, 20, 28, 7, 21);
+        Bot a = sized(h, "GmBodyLaneA", 12.5, 21, 2.5), b = sized(h, "GmBodyLaneB", 36.5, 21, 2.5);
+        var f = act(h, a.name(), "{\"wait\":3}," + to(h, 36, 2, 26, ""));
+        var g = act(h, b.name(), "{\"wait\":3}," + to(h, 12, 2, 26, ""));
+        walked(h, walked(h, h.startSequence(), "lane one", a, f, GmBotWalkGameTests::arrived), "lane two", b, g, GmBotWalkGameTests::arrived).thenSucceed();
     }
 
     /** What the blocks say is open and still does not let the body through is left alone after a while: it takes the next gap. */

@@ -298,19 +298,29 @@ public final class PathingBehavior {
 
     /** Somebody holds the body up: the present way is given up for one round them. */
     public void goRound() {
+        // One found meanwhile knows nothing of them.
+        forget();
         round = true;
     }
 
     /** Forgets the way and the search, not how the walk has gone so far. */
     private void drop() {
         ctx.startAt(null);
+        ctx.goRound(false);
+        round = false;
+        standing = 0;
+        forget();
+        current = null;
+        baritone.getInputOverrideHandler().clearAllKeys();
+    }
+
+    /** The search under way, not the way: that one may be in the middle of its tick. */
+    private void forget() {
         if (search != null) search.cancel();
         if (result != null) result.cancel(false);
         search = null;
         result = null;
         copy = null;
-        current = null;
-        baritone.getInputOverrideHandler().clearAllKeys();
     }
 
     /** "No way found", and for which body when it is not a player's. */

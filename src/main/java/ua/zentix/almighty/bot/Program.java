@@ -46,7 +46,9 @@ final class Program implements Run.Host<Program.Leaf> {
         Flow<Leaf> flow = Flow.parse(steps, "actions", (step, at) -> {
             if (!(step instanceof JsonObject o)) throw RpcException.badRequest(at + ": expected an object, for example {\"hold\": \"forward\"}");
             try {
-                Steps.step(new Args(o));
+                Args a = new Args(o);
+                Steps.step(a);
+                a.nothingElse("", "a step is one action with its own fields; another action is the next step");
             } catch (RpcException x) {
                 throw RpcException.badRequest(at + ": " + x.getMessage());
             }

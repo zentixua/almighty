@@ -58,7 +58,7 @@ public final class Methods {
 
     private record Row(Needs needs, Set<Trait> traits, Predicate<JsonObject> reads) {}
 
-    private static final Set<String> FILE_WRITES = Set.of("write", "append", "undo", "purge");
+    private static final Set<String> FILE_WRITES = Set.of("write", "append", "edit", "undo", "purge");
     private static final Map<String, Row> ROWS = new LinkedHashMap<>();
 
     static {
@@ -193,7 +193,7 @@ public final class Methods {
      */
     static boolean mindsOwn(String method, JsonObject params) {
         return is(method, Trait.ENDS) || Set.of("scope.pause", "scope.stop", "player", "see").contains(method)
-                || method.equals("file") && Set.of("write", "append").contains(action(params, "list"));
+                || method.equals("file") && Set.of("write", "append", "edit").contains(action(params, "list"));
     }
 
     /** Whether a call has no effects on the world. */

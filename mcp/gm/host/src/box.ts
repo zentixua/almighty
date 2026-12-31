@@ -4,6 +4,7 @@
 // process tree in one process group, so ending the mind ends everything in its box (U3: killing the runner alone
 // leaves bubblewrap's tree running).
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -147,7 +148,8 @@ export function boxSpawner(b: BoxStart): (o: SpawnOptions) => SpawnedProcess {
       dirs: d, stateDir: b.cfg.state_dir, relayPort: b.relayPort, web: b.web, command: o.command, args: o.args,
       env: boxEnv(d, b.relayPort, b.relayKey, b.credential, o.env), denyRead: b.denyRead, readOnly: boxReadOnly(b.cfg),
     });
-    const file = path.join(d.root, 'box.json');
+    // A name of its own: a mind's copies start boxes beside its own. The runner removes the file once it has read it.
+    const file = path.join(d.root, `box.${randomUUID()}.json`);
     fs.writeFileSync(file, JSON.stringify(spec), { mode: 0o600 });
     return startRunner(file, spec.cwd, b.onEgress, o.signal);
   };
@@ -347,7 +349,7 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
 
 // ---- resources ------------------------------------------------------------------------------------------------------
 
-interface Proc {
+export interface Proc {
   pid: number;
   comm: string;
   rssKb: number;
@@ -359,17 +361,23 @@ interface Proc {
   inside?: boolean;
 }
 
+/** The processes of a mind (`boxProcesses`) box by box: a mind's copies run in boxes of their own. */
+export function boxes(procs: Proc[]): Proc[][] {
+  const out: Proc[][] = [];
+  for (const p of procs) if (p.runner) out.push([p]); else out.at(-1)?.push(p);
+  return out;
+}
+
 /** The box's machinery and Claude Code itself: never chosen when memory runs over. */
 const MACHINERY = new Set(['claude', 'bwrap', 'socat', 'apply-seccomp']);
 /** Shells and Node, chosen only when no other work process is left to blame. */
 const LAST = new Set(['node', 'bash', 'sh', 'env']);
 
-/** Every process of the mind whose folder is `root`: its runner (the one started with `root/box.json`) and all its
+/** Every process of the mind whose folder is `root`: its runners (those started with a `root/box….json`) and all its
  * descendants (a box's processes stay below bubblewrap whatever folder they move to), with their resident memory. */
 export function boxProcesses(root: string, proc = '/proc'): Proc[] {
   let base: string;
   try { base = fs.realpathSync(root); } catch { return []; }
-  const spec = path.join(base, 'box.json');
   let entries: string[] = [];
   try { entries = fs.readdirSync(proc).filter(e => /^\d+$/.test(e)); } catch { return []; }
   const children = new Map<number, number[]>();
@@ -380,7 +388,7 @@ export function boxProcesses(root: string, proc = '/proc'): Proc[] {
       const ppid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
       children.set(ppid, [...(children.get(ppid) ?? []), Number(e)]);
       const cmd = fs.readFileSync(path.join(proc, e, 'cmdline'), 'utf8').split('\0');
-      if (cmd.includes(RUNNER) && cmd.includes(spec)) runners.push(Number(e));
+      if (cmd.includes(RUNNER) && cmd.some(a => path.dirname(a) === base && /^box\..*json$/.test(path.basename(a)))) runners.push(Number(e));
     } catch { /* gone */ }
   }
   const out: Proc[] = [];

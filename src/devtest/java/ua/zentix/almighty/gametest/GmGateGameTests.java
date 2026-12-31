@@ -263,7 +263,7 @@ public final class GmGateGameTests {
         GmServer gm = gm(h);
         BlockPos at = h.absolutePos(new BlockPos(5, 2, 5));
         for (int i = 0; i < 80; i++) {
-            var stand = h.spawn(net.minecraft.world.entity.EntityType.ARMOR_STAND, new BlockPos(5, 2, 5));
+            var stand = h.spawn(Gt.ARMOR_STAND, new BlockPos(5, 2, 5));
             if (i % 2 == 0) stand.addTag("em_even");
         }
         var asked = gm.dispatch().invoke(GM, "entities", params("{\"center\":[%d,%d,%d],\"radius\":6,\"where\":{\"data.Tags\":{\"contains\":\"em_even\"}},\"limit\":3}",

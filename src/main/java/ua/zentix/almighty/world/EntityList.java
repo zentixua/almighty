@@ -111,7 +111,7 @@ public final class EntityList extends Job {
         all.addAll(shown);
         this.fields = new EntityFields(all, players, requester, isBot);
         Predicate<EntityType<?>> type = type(asked.type());
-        this.leavesPlayersOut = !players && type.test(EntityType.PLAYER);
+        this.leavesPlayersOut = !players && BuiltInRegistries.ENTITY_TYPE.stream().anyMatch(t -> EntityType.getKey(t).toString().equals("minecraft:player") && type.test(t));
         for (ServerLevel level : dimension == null ? server.getAllLevels() : List.of(dimension)) {
             // Alive only, as vanilla's selectors (@e): a mob killed in a chunk that does not tick keeps its body in the level
             // with no health and never finishes dying; counted, it read as a live mob that a kill had missed.
@@ -137,7 +137,7 @@ public final class EntityList extends Job {
             ResourceLocation id = ResourceLocation.tryParse(type.substring(1));
             if (id != null) {
                 TagKey<EntityType<?>> tag = TagKey.create(Registries.ENTITY_TYPE, id);
-                for (EntityType<?> t : BuiltInRegistries.ENTITY_TYPE) if (t.is(tag)) any.add(t);
+                for (EntityType<?> t : BuiltInRegistries.ENTITY_TYPE) if (BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(t).is(tag)) any.add(t);
             }
         } else {
             for (EntityType<?> t : BuiltInRegistries.ENTITY_TYPE) {

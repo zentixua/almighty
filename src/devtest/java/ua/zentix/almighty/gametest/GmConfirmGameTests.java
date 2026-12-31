@@ -707,6 +707,17 @@ public final class GmConfirmGameTests {
             String both = list.apply(mind.withActs(java.util.List.of(g, o), other.getUUID()));
             check(!both.contains(q.id) && both.contains("name in for"), "for two at once nobody's own: " + both);
             check(!list.apply(mind.withActs(java.util.List.of(), null)).contains(q.id), "nor on its own turn");
+            try {
+                gm.dispatch().invoke(mind.withActs(java.util.List.of(g, o), other.getUUID()), "withdraw", params("{\"id\":\"%s\"}", q.id)).join();
+                throw new GameTestAssertException("taken back for two at once");
+            } catch (RpcException | java.util.concurrent.CompletionException e) {
+                check(q.state() == Confirmations.State.WAITING, "it stays");
+            }
+            try {
+                gm.dispatch().invoke(mind.withActs(java.util.List.of(g), other.getUUID()), "command", params("{\"commands\":[\"op asked-other\"]}")).join();
+            } catch (RpcException | java.util.concurrent.CompletionException e) {
+                check(asked(gm, "refused", "", mine).contains("op asked-other") && !asked(gm, "refused", "", theirs).contains("op asked-other"), "a refusal is whose request it was");
+            }
             // What was refused.
             check(asked(gm, "command", ",\"commands\":[\"op asked-guest\"]", mine).equals("403"), "refused");
             check(asked(gm, "refused", "", mine).contains("op asked-guest") && asked(gm, "refused", "", mine).contains("\"why\""), "their own: " + asked(gm, "refused", "", mine));

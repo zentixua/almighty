@@ -75,6 +75,17 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Giving a player a role that changes nothing says so: a role below what the preset or their operator level gives, a player
   whose UUID is not verified, or a permission plugin's role above it. It used to read as done
   ([/almighty role](../reference/commands.md#almighty-role)).
+- Ask the game master what somebody may do and until when: it reads every right they have in one form, says who gave
+  it and what ends it, and a right given to a role can be ended before its time as a role can. When a role, such a
+  right or a player's consent runs out, the player is told and the game masters who may read it hear an `end` event
+  ([Asking the owner](../admin/permissions.md#asking-the-owner)).
+- A separate mind can be kept from a kind of effect, not only from a right or a file: "may build, but never with TNT"
+  (`drop: ["world.explosive"]`). It holds for commands, builds, rules, buttons and bots, whoever the mind works for, and
+  such a mind runs nothing the server cannot read beforehand, such as scripts
+  ([Whose rights a request uses](../admin/permissions.md#whose-rights-a-request-uses)).
+- Ask the game master what waits for a person's yes, and what was refused and why: each player hears about their own, the
+  owner about all. A question can be taken back by whoever asked it
+  ([Confirmations](../admin/permissions.md#confirmations)).
 - What the game master hides from a mind by path (`drop`: `file:<path>`) is hidden wherever it lives: resource packs
   (`packs/<name>`), programs on players' clients (`client/<name>`) and notes a mod or datapack ships were still shown.
 - An amount an hour can be put on any kind of action, not only blocks, items and creatures: `"others.move" = 20` or
@@ -97,14 +108,3 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - `/almighty friction` and the `friction` section of the game master's status are gone. What was refused, for whom and
   why, and which messages were not passed on is in the audit log, which the game master now searches when you ask; how
   long replies took is no longer counted.
-- Ask the game master what somebody may do and until when: it reads every right they have in one form, says who gave
-  it and what ends it, and a right given to a role can be ended before its time as a role can. When a role, such a
-  right or a player's consent runs out, the player is told and the game masters who may read it hear an `end` event
-  ([Asking the owner](../admin/permissions.md#asking-the-owner)).
-- A separate mind can be kept from a kind of effect, not only from a right or a file: "may build, but never with TNT"
-  (`drop: ["world.explosive"]`). It holds for commands, builds, rules, buttons and bots, whoever the mind works for, and
-  such a mind runs nothing the server cannot read beforehand, such as scripts
-  ([Whose rights a request uses](../admin/permissions.md#whose-rights-a-request-uses)).
-- Ask the game master what waits for a person's yes, and what was refused and why: each player hears about their own, the
-  owner about all. A question can be taken back by whoever asked it
-  ([Confirmations](../admin/permissions.md#confirmations)).

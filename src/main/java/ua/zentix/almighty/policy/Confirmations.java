@@ -573,7 +573,7 @@ public final class Confirmations {
         if (p.state != State.WAITING) return "it is " + p.state.name().toLowerCase(Locale.ROOT) + " already";
         // Its end is told by the tick that expires it.
         if (clockMillis.getAsLong() >= p.expires) return "it is expired already";
-        if (!p.joined.isEmpty()) return "somebody else asked the same";
+        if (!p.joined.isEmpty() || p.askers.size() > 1) return "somebody else asked the same";
         p.decidedBy = byName;
         p.state = State.WITHDRAWN;
         p.end();

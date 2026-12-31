@@ -318,7 +318,7 @@ public final class Api {
             boolean admin = owner || gm.gate().holds(creator.agent(), creator.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, creator.mind());
             java.util.List<String> templates = new java.util.ArrayList<>();
             // At the owner's level unasked, the templates meet the owner's line (EffectDecisions.ownersLineOfRule).
-            if (!owner || creator.player() == null && creator.agent() != null) {
+            if (!owner || creator.agent() != null && (creator.player() == null || !gm.gate().dropped(creator.mind()).isEmpty())) {
                 for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
             }
             return gm.<JsonElement>onMain(() -> {
@@ -425,6 +425,11 @@ public final class Api {
         if (owner && spec.decl().scripts() && a.caller().agent() != null
                 && gm.effectDecisions().unaskedOwner(gm.gate().rights(a.caller(), a.raw()))) {
             throw ua.zentix.almighty.policy.effect.EffectDecisions.codeRefused("A rule with a script", a.caller().name());
+        }
+        java.util.Set<String> dropped = gm.gate().dropped(creator.mind());
+        if (spec.decl().scripts() && dropped.contains(ua.zentix.almighty.policy.Node.ENGINE.kind())) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.ENGINE, "a rule with a script");
+        if (spec.decl().sets() && dropped.stream().anyMatch(ua.zentix.almighty.policy.effect.Kinds.DROPPABLE::contains)) {
+            throw new RpcException(403, "policy", "alter: giving an event's property a value may be any kind of effect. " + ua.zentix.almighty.policy.Gate.DROPPED);
         }
         if (!owner) {
             // Taking a person's lines: their own (the rule made for their request); one person's whose live lines

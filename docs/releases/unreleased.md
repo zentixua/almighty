@@ -97,4 +97,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ([Asking the owner](../admin/permissions.md#asking-the-owner)).
 - A separate mind can be kept from a kind of effect, not only from a right or a file: "may build, but never with TNT"
   (`drop: ["world.explosive"]`). It holds for commands, builds, rules, buttons and bots, whoever the mind works for, and
-  such a mind runs no scripts ([Whose rights a request uses](../admin/permissions.md#whose-rights-a-request-uses)).
+  such a mind runs nothing the server cannot read beforehand, such as scripts
+  ([Whose rights a request uses](../admin/permissions.md#whose-rights-a-request-uses)).

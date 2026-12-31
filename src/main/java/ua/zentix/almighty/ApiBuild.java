@@ -150,14 +150,20 @@ final class ApiBuild {
                 }
             }
             // What the opener took from a mind holds for the owner's build through it too.
-            else if (buildRights != null) ua.zentix.almighty.policy.effect.EffectDecisions.undropped(buildRights.dropped(), List.of(read.effect()));
+            else if (buildRights != null) {
+                Set<String> dropped = buildRights.dropped();
+                ua.zentix.almighty.policy.effect.EffectDecisions.undropped(dropped, List.of(read.effect()));
+                if (dropped.contains("world.explosive") && cells.any(Cell::explosive)) {
+                    throw new RpcException(403, "policy", "Not built: " + ua.zentix.almighty.policy.effect.EffectDecisions.droppedWords("world.explosive"));
+                }
+            }
             // Laying an entity down is summoning it: decided, limited and counted as that command, before anything is written.
             ua.zentix.almighty.policy.Taken all = takes;
             ua.zentix.almighty.policy.effect.EffectDecisions.ByEffect decided = null;
             boolean lasting = cells.entities().stream().anyMatch(ApiBuild::explodes);
-            if ((limited || buildRights != null && !buildRights.dropped().isEmpty()) && !cells.entities().isEmpty()) {
+            if ((limited || buildRights != null && buildRights.kept()) && !cells.entities().isEmpty()) {
                 // Read only where the quota has room for them: each is a command to parse.
-                gm.charges().affords(a.caller().name(), requester, takes.with(takes.amounts().plus(new ContentLimits.Amounts(0, 0, cells.entities().size()))));
+                if (limited) gm.charges().affords(a.caller().name(), requester, takes.with(takes.amounts().plus(new ContentLimits.Amounts(0, 0, cells.entities().size()))));
                 var summons = gm.effectDecisions().decide(a.caller(), buildRights, "build", a.raw(),
                         cells.entities().stream().map(ua.zentix.almighty.building.TemplateEntity::summon).toList(), true);
                 gm.effectDecisions().places().call(a, summons);

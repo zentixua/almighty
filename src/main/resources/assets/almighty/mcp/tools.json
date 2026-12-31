@@ -880,7 +880,7 @@
       "items": {
        "type": "string"
       },
-      "description": "Taken from the mind for good, whoever it works for: rights (observe.players), kinds of effects (world.explosive, others.harm; it then runs no scripts either) and file:<path>"
+      "description": "Taken from the mind for good, whoever it works for: rights (observe.players), kinds of effects (world.explosive, others.harm; it then runs no script, pack function or /place) and file:<path>"
      },
      "budget_usd": {
       "type": "number",

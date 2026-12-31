@@ -170,14 +170,19 @@ public final class EffectDecisions {
     public static void undropped(Set<String> dropped, Collection<Effect> effects) throws RpcException {
         if (dropped.isEmpty()) return;
         for (Effect e : effects) {
-            for (String k : e.kinds()) if (k != null && dropped.contains(k)) throw new RpcException(403, "policy", droppedWords(k) + " (" + e.command() + ")");
+            for (String k : e.kinds()) if (k != null && dropped.contains(k)) throw new RpcException(403, "policy", "Not allowed: " + e.command() + ": " + droppedWords(k));
+            if (dropped.stream().noneMatch(Kinds.DROPPABLE::contains)) continue;
+            for (String c : UNREAD) if (e.content().containsKey(c)) throw new RpcException(403, "policy", "Not allowed: " + e.command() + ": what it brings is not read before it runs, and this mind is kept from a kind of effect. " + Gate.DROPPED);
         }
     }
 
     /** Why a dropped kind is refused, in words. */
     public static String droppedWords(String kind) {
-        return "Not allowed: whoever opened this mind took " + kind + " (" + Effect.words(kind) + ") from it, for everyone it works for";
+        return "this mind is kept from " + kind + " (" + Effect.words(kind) + "). " + Gate.DROPPED;
     }
+
+    /** Content whose effects no parse tells: a structure or template laid down, data that cannot be read. */
+    private static final List<String> UNREAD = List.of(ContentLimits.PLACE, ContentLimits.UNCHECKED);
 
     /** A rule's command decided by effect: who it runs as, what it takes, what it does. */
     public record RuleDecision(CommandRunner.As as, Taken takes, List<Effect> effects) {}

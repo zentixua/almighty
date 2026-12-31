@@ -803,6 +803,14 @@ public final class Journal {
         return c;
     }
 
+    /** Keeps with {@code c} the kinds of effect its mind was kept from ({@code dropped}, node keys left out): its mobs outlive the mind. */
+    public synchronized void dropped(Change c, java.util.Set<String> dropped) {
+        JsonArray kinds = new JsonArray();
+        dropped.stream().filter(ua.zentix.almighty.policy.effect.Kinds.DROPPABLE::contains).sorted().forEach(kinds::add);
+        JsonObject e = index.get(c.id);
+        if (e != null && !kinds.isEmpty()) e.add("dropped", kinds);
+    }
+
     /**
      * Told on the server thread when a change ends (its call and every job of it), before it leaves the index if empty
      * (box holds, {@code world/Holds}).

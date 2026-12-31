@@ -32,7 +32,7 @@ import java.util.concurrent.CompletableFuture;
  * <p>The owner's, and one called in-process, is read as a whole first, as vanilla loads one (every line parses, passes the
  * deny list and is decided before any runs), then runs whole in the call's tick.
  *
- * <p>Below the owner each line is decided by effect at its turn, since a line's targets depend on the lines before it. A refusal of the
+ * <p>Below the owner, and for a mind kept from a kind of effect, each line is decided by effect at its turn, since a line's targets depend on the lines before it. A refusal of the
  * first line is the call's (403); a later refused line stops the rest, and the call answers with what ran ({@code ok:
  * false}, {@code stopped}: the line, its refusal and {@code ran_lines}), so the requester's receipt and [Undo] cover the
  * lines that ran and a retry under the same key does not run them again. A map reset asks before any line runs: one after
@@ -84,7 +84,7 @@ final class FunctionRun extends Job {
 
     /** Runs {@code lines}, those of a function that run a command, for its caller. Server thread. */
     static CompletableFuture<JsonElement> run(GmServer gm, Begun begun, Args a, Gate.Rights r, List<String> lines) throws RpcException {
-        Whole whole = r == null || r.owner() ? Whole.read(gm, a, r, lines) : null;
+        Whole whole = r == null || r.owner() && !r.kept() ? Whole.read(gm, a, r, lines) : null;
         FunctionRun run = new FunctionRun(gm, begun, a, r, lines, whole);
         // A call made on the server thread (GameTest, gm.sync) could not wait for the next tick: it runs whole. An approved
         // one is begun there by the yes, and whoever asked hears of its end when it comes.
@@ -169,7 +169,7 @@ final class FunctionRun extends Job {
         volume += CommandVolume.of(decided.effects());
         CommandVolume.check(volume);
         // Box holds: a line meeting another request's held box stops here as a refusal would.
-        var shapes = gm.consistency().commands(a.caller(), a.raw(), List.of(line), decided.lines(), false);
+        var shapes = gm.consistency().commands(a.caller(), a.raw(), List.of(line), decided.lines(), r.owner());
         gm.effectDecisions().places().call(call, decided);
         ApiCommands.charge(gm, a, decided);
         run(line, CommandRunner.call(gm.server(), call, decided.as(), null), shapes, decided.effects());

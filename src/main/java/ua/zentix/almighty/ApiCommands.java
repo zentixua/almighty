@@ -26,6 +26,7 @@ import ua.zentix.almighty.policy.effect.EffectDecisions;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The {@code command} and {@code function} methods of {@link Api}: decided by effect, recorded line by line in the
@@ -62,9 +63,9 @@ final class ApiCommands {
                 // Box holds and the global lane: refused where another request's work is held, before anything is charged.
                 var shapes = gm.consistency().commands(a.caller(), a.raw(), lines,
                         decided == null ? gm.effects().parse(CommandRunner.sourceFor(server, a, as), lines) : decided.lines(), r == null || r.owner());
-                if (decided == null) return commandsRecorded(gm, a, as, shapes, lines, searches);
+                if (decided == null) return commandsRecorded(gm, a, as, shapes, lines, searches, Set.of());
                 charge(gm, a, decided);
-                return undoable(decided.effects(), commandsRecorded(gm, a, as, shapes, lines, searches));
+                return undoable(decided.effects(), commandsRecorded(gm, a, as, shapes, lines, searches, r.kept() ? r.dropped() : Set.of()));
             }).thenCompose(searches::answer);
         });
         m.put("function", a -> {
@@ -86,15 +87,29 @@ final class ApiCommands {
 
     /**
      * A command call's lines run one at a time with the same source, each global setting recorded in the lane as soon
-     * as its line ran: a later line refused at run time does not lose it.
+     * as its line ran: a later line refused at run time does not lose it. {@code dropped}: what the calling mind is kept from, read
+     * again at each line's turn, for whom it meets depends on the lines before it.
      */
     private static JsonElement commandsRecorded(GmServer gm, Args a, CommandRunner.As as, List<CommandZones.Shape> shapes, List<String> lines,
-                                                Searches.Call searches) throws RpcException {
+                                                Searches.Call searches, Set<String> dropped) throws RpcException {
         if (lines.isEmpty() || lines.size() > CommandRunner.MAX_COMMANDS) {
             throw RpcException.badRequest("commands: 1 to " + CommandRunner.MAX_COMMANDS + " commands");
         }
         CommandRunner runner = CommandRunner.call(gm.server(), a, as, searches);
-        JsonArray out = gm.globalChanges().run(a.caller(), a.raw(), shapes, lines, i -> one(runner.run(lines.get(i))));
+        JsonArray out = gm.globalChanges().run(a.caller(), a.raw(), shapes, lines, i -> {
+            if (i > 0 && !dropped.isEmpty()) {
+                try {
+                    EffectDecisions.undropped(dropped, gm.effects().read(CommandRunner.sourceFor(gm.server(), a, as), List.of(lines.get(i)), a.caller().requester()));
+                } catch (RpcException e) {
+                    JsonObject refused = new JsonObject();
+                    refused.addProperty("command", lines.get(i));
+                    refused.addProperty("ok", false);
+                    refused.addProperty("error", e.getMessage());
+                    return one(refused);
+                }
+            }
+            return one(runner.run(lines.get(i)));
+        });
         searches.submit();
         return out;
     }

@@ -326,8 +326,9 @@ public final class MindMethods {
             String id = s;
             if (ua.zentix.almighty.policy.effect.Kinds.DROPPABLE.contains(id)) {
                 out.add(id);
-                // Code does any kind of thing, unread: a mind kept from one runs none.
+                // Code, a pack's function and a mod's unknown command do any kind of thing, unread: a mind kept from one runs none.
                 for (Node code : List.of(Node.ENGINE, Node.SCRIPTS_RUN, Node.PACKS_WRITE)) out.add(code.id());
+                out.add(ua.zentix.almighty.policy.effect.Effect.MODS);
                 continue;
             }
             if (java.util.Arrays.stream(Node.values()).noneMatch(n -> n.id().equals(id) && !n.playerOnly())) {
@@ -392,6 +393,8 @@ public final class MindMethods {
                 if (parent == null) throw new RpcException(403, "mind", "Mind " + c.mind() + " is closed: it acts no more");
                 capAgent = parent.capAgent();
                 dropAll.addAll(parent.drop());
+                // And what a mind whose words this is on is kept from.
+                for (String k : gm.gate().rights(c, a.raw()).dropped()) if (ua.zentix.almighty.policy.effect.Kinds.DROPPABLE.contains(k)) dropAll.add(k);
                 if (model == null) model = parent.model();
             } else if (!c.agent().name().equals(minds.hostAgent())) {
                 capAgent = c.agent().name();

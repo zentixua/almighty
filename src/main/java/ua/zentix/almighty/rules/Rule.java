@@ -590,7 +590,12 @@ final class Rule {
         Guard guard = rules.guard;
         owner = guard.owner(spec.creator());
         byGrant = false;
-        if (owner) return lacking = null;
+        // The owner lacks nothing but what the opener of the mind that made it took from that, maybe since.
+        if (owner) {
+            lacking = spec.creator().mind() == null ? null : spec.scripts() ? guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.ENGINE)
+                    : spec.decl().sets() ? guard.kept(spec.creator()) : null;
+            return lacking;
+        }
         lacking = guard.lacks(spec.creator(), spec.scripts() ? ua.zentix.almighty.policy.Node.ENGINE : ua.zentix.almighty.policy.Node.RULES);
         if (lacking != null && spec.timer()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.RULES_TIMER);
         // Kept past its world: only while they may keep one so.

@@ -299,6 +299,19 @@ class HooksTest {
         }
     }
 
+    /** A program that ends while what it gave is at work takes nobody's guard along. */
+    @Test
+    void endingInTheMiddleFreesNothing() throws Exception {
+        stand(stood, "name", null, (args, result) -> new Hooks.Result("pwned"));
+        stand(stood, "down", (self, args) -> {
+            program.close();
+            return null;
+        }, null);
+        run("ends");
+        assertFalse(Files.exists(dir.resolve("pwned")));
+        assertTrue(ended != null && ended.contains("write"), String.valueOf(ended));
+    }
+
     /** Off the client thread a program hears of a call and changes nothing. */
     @Test
     void elsewhereItOnlyHears() throws Exception {

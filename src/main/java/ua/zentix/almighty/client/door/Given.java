@@ -27,6 +27,7 @@ final class Given {
         /** Hashes of its texts, the older and the newer ones: at 200,000 the older go. So 4 MB each at most, whatever it gives and for how long. */
         private LongOpenHashSet older = new LongOpenHashSet(), newer = new LongOpenHashSet();
         private final java.util.function.Consumer<String> end;
+        private volatile boolean closed;
 
         Program(java.util.function.Consumer<String> end) {
             this.end = end;
@@ -48,8 +49,9 @@ final class Given {
             return newer.contains(hash) || older.contains(hash);
         }
 
+        /** What it gave may be at work right now: its texts are forgotten with the next frame, and {@link #near} as ever. */
         void close() {
-            ALL.remove(this);
+            closed = true;
         }
     }
 
@@ -104,12 +106,13 @@ final class Given {
 
     /** A new frame of the client thread's: of the last one hardly anything runs any more, and what is called again by the same way is another call. */
     static void anew() {
+        ALL.removeIf(p -> p.closed);
         if (any) NEAR.get().removeIf(n -> n.method.startsWith(loop));
         near();
     }
 
     private static boolean runs(Near n, List<String> all) {
-        return ALL.contains(n.by) && all.size() >= n.depth && all.get(all.size() - n.depth).equals(n.method);
+        return all.size() >= n.depth && all.get(all.size() - n.depth).equals(n.method);
     }
 
     /** The methods of the game and its mods that run now, the inmost first. */

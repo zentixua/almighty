@@ -385,7 +385,7 @@ public final class GmServer {
         String table = files == null ? null : files.table(store, path);
         if (table == null) return;
         // The version a read of it gives (norms are read without the line break they end with).
-        String after = table.endsWith("norms.md") ? change.after().strip() : change.after();
+        String after = table.equals("norms.md") || table.equals("world/norms.md") ? change.after().strip() : change.after();
         JsonObject d = new JsonObject();
         d.addProperty("path", table);
         d.addProperty("version", ua.zentix.almighty.documents.FileTree.version(after));

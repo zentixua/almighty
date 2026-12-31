@@ -432,7 +432,7 @@ final class Revert {
                 offline.add(r.name());
                 continue;
             }
-            journal.markRestored(id, r.player());
+            if (!outcome.waits().contains(r.player())) journal.markRestored(id, r.player());
             if (!outcome.later().containsKey(r.player())) journal.markTaken(id, List.of(PlayerSnapshot.stateOf(r.player())));
         }
         if (!outcome.later().isEmpty()) {

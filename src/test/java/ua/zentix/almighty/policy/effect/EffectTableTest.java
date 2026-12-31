@@ -309,7 +309,7 @@ class EffectTableTest {
         // Another player's pet is theirs and is not put back either.
         assertEquals("none", u(t, others, "data", "merge", "entity"));
         assertEquals("none", u(t, others, "attribute"), "a player's attributes are not recorded");
-        assertEquals("none", u(t, others, "tag"), "a player's tags are not recorded");
+        assertEquals("journal", u(t, others, "tag"), "a player's tags come back whole");
         assertEquals("journal", u(t, none, "gamerule"));
         assertEquals("journal", u(t, none, "time", "set"));
         assertEquals("journal", u(t, none, "scoreboard", "objectives", "add"));

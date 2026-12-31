@@ -142,7 +142,7 @@
     "stopwatch.query": "read",
     "summon": {"kind": "spawn", "undoable": "journal", "at": "pos"},
     "swing": {"self": "self.move", "others": "others.move", "entities": "spawn", "none": "self.move", "undoable": "none"},
-    "tag": {"self": "self.state", "others": "others.take", "entities": "spawn", "none": "self.state", "undoable": {"self": "none", "others": "none", "entities": "none", "none": "none"}},
+    "tag": {"self": "self.state", "others": "others.take", "entities": "spawn", "none": "self.state", "undoable": {"self": "journal", "others": "journal", "entities": "none", "none": "journal"}},
     "tag.list": "read",
     "team": {"kind": "world.rules", "undoable": "partial", "lane": false},
     "team.add": {"kind": "world.rules", "undoable": "journal", "lane": false},

@@ -28,7 +28,7 @@ import java.util.UUID;
 /**
  * What an undo gives back to players: a command the GM runs on players (a kind with the trait {@code PLAYERS} in
  * {@code policy/effect/Kinds}) has those it targets copied before and after it ({@code CommandRecord}): their slots and the
- * rest of their state ({@link PlayerState}: place, game mode, effects, experience, health, food); what differs is written
+ * rest of their state ({@link PlayerState}: place, game mode, effects, tags, experience, health, food); what differs is written
  * into its journal change as one delta per player, and an undo's own changes likewise. Undo restores each slot and value
  * only where it still holds what the change left (conflict-aware, as blocks): a slot that holds more of the same item since
  * keeps the later items. Every slot such a command reaches is copied: the inventory, the ender chest, and the cursor and the crafting grid,
@@ -253,11 +253,18 @@ public final class PlayerSnapshot {
 
     /**
      * What a restore did: per player; what is settled for good and no later restore of the change looks at again ({@code taken}:
-     * the slots it took back from others than the victim, {@code "<player>:<slot>"}, and the amounts, {@code "<player>:<name>"});
+     * the slots it took back from others than the victim, {@code "<player>:<slot>"}, and the amounts, {@code "<player>:<name>"}, and {@link #GONE});
+     * {@code waits}: whose part is not settled, as something they gave for it waits for a player who is away: a later undo looks again;
      * {@code fallen}: the gifts it took from the ground, which no look at the players' slots shows: its own change records them;
      * {@code later}: by player the state that goes back once their place is ready ({@link PlacesBack}).
      */
-    public record Outcome(List<Restored> players, List<String> taken, List<Delta> fallen, Map<UUID, List<PlayerState.Part<?>>> later) {}
+    public record Outcome(List<Restored> players, List<String> taken, List<Delta> fallen, Map<UUID, List<PlayerState.Part<?>>> later, Set<UUID> waits) {}
+
+    /**
+     * Beside the slots a change's undo took back ({@code Journal.takenSlots}): something the change gave could not be taken back for good, so what it
+     * took stays where it went in every undo of it to come, too.
+     */
+    static final String GONE = "gone";
 
     /** Beside the slots a change's undo took back ({@code Journal.takenSlots}): this player's state is back, whatever their items wait for. */
     static String stateOf(UUID player) {
@@ -286,7 +293,7 @@ public final class PlayerSnapshot {
      * <p>Items and amounts (experience, health, food) are one plan for the whole change: what the change took from someone comes
      * back only if everything it gave (to anyone involved) can be taken back, so undoing half a trade never duplicates (the
      * elytra stashed in a chest, or the levels spent, keep the diamonds away too). An offline or dead player is left as is and
-     * reported; what they were given counts as not taken back.
+     * reported; what they were given counts as not taken back, and what is held for it waits with them.
      */
     public static Outcome restore(MinecraftServer server, List<Delta> deltas, UUID victim, Set<String> skip, boolean blocksDone,
                                   java.util.function.Predicate<UUID> creative) {
@@ -302,7 +309,8 @@ public final class PlayerSnapshot {
         List<Plan> plans = new ArrayList<>();
         Map<UUID, int[]> counts = new java.util.LinkedHashMap<>();
         List<Restored> offline = new ArrayList<>();
-        boolean takesOk = true;
+        // gone: not to be had back, now or later; takesOk: that, or with somebody who is away.
+        boolean gone = skip.contains(GONE), takesOk = !gone;
         record Sum(ServerPlayer player, PlayerState.Part<?> part) {}
         List<Sum> sums = new ArrayList<>();
         Map<UUID, List<String>> back = new java.util.HashMap<>(), kept = new java.util.HashMap<>();
@@ -318,7 +326,7 @@ public final class PlayerSnapshot {
             if (p == null || p.isDeadOrDying()) {
                 if (state.stream().anyMatch(PlayerState.Part::gave)) takesOk = false;
                 for (Slot sl : d.slots()) {
-                    if (takes(sl) && (full || lost.stream().anyMatch(l -> ItemStack.isSameItemSameComponents(l, sl.after())))) takesOk = false;
+                    if (takes(sl) && !skip.contains(d.player() + ":" + sl.key()) && (full || lost.stream().anyMatch(l -> ItemStack.isSameItemSameComponents(l, sl.after())))) takesOk = false;
                 }
                 if (full) offline.add(new Restored(d.player(), d.name(), false, 0, 0, 0, List.of(), List.of()));
                 continue;
@@ -331,14 +339,14 @@ public final class PlayerSnapshot {
                 ItemStack stack = sl.dropped().isEmpty() ? slotBack(get(p, sl.slot()), sl.before(), sl.after())
                         // What an undo took from the ground (a redo) comes back.
                         : !takes(sl) ? sl.before().copy() : gifts.get(sl.key()).whole() ? ItemStack.EMPTY : null;
-                if (stack == null && takes(sl)) takesOk = false;
+                if (stack == null && takes(sl)) takesOk = !(gone = true);
                 plans.add(new Plan(p, sl, stack, full, gifts.get(sl.key())));
             }
             int[] c = new int[3];
             counts.put(d.player(), c);
             for (var part : state) {
                 if (!part.amount()) continue;
-                if (part.gave() && !part.can(p)) takesOk = false;
+                if (part.gave() && !part.can(p)) takesOk = !(gone = true);
                 sums.add(new Sum(p, part));
             }
             List<PlayerState.Part<?>> rest = state.stream().<PlayerState.Part<?>>filter(x -> !x.amount()).toList();
@@ -354,9 +362,15 @@ public final class PlayerSnapshot {
         Set<ServerPlayer> touched = new java.util.HashSet<>();
         List<Plan> hands = new ArrayList<>();
         List<Delta> fallen = new ArrayList<>();
-        List<String> taken = new ArrayList<>();
+        List<String> taken = new ArrayList<>(), settled = new ArrayList<>();
+        Set<UUID> waits = new java.util.HashSet<>();
         for (Plan pl : plans) {
             int[] c = counts.get(pl.player().getUUID());
+            // Held for somebody who is away: it waits. All else of a full undo is settled, whatever became of it.
+            if (victim == null) {
+                if (pl.back() != null && gives(pl.slot()) && !takesOk && !gone) waits.add(pl.player().getUUID());
+                else settled.add(pl.player().getUUID() + ":" + pl.slot().key());
+            }
             // A gift that cannot be taken back keeps everything this change took (from anyone) where it went.
             if (pl.back() == null || gives(pl.slot()) && !takesOk) {
                 c[1]++;
@@ -388,8 +402,14 @@ public final class PlayerSnapshot {
             c[done ? 0 : 1]++;
             if (held) c[2]++;
             (done ? back : kept).computeIfAbsent(id, k -> new ArrayList<>()).add(s.part().name());
+            if (held && !gone && victim == null) waits.add(id);
             // A victim's restore may be asked for again while something is held.
-            if (done || victim == null) taken.add(amountOf(id, s.part()));
+            else if (done || victim == null) taken.add(amountOf(id, s.part()));
+        }
+        if (victim == null) {
+            // Of whoever waits, slot by slot; the others are settled whole ({@code Journal.markRestored}).
+            for (String s : settled) if (waits.contains(UUID.fromString(s.substring(0, 36)))) taken.add(s);
+            if (gone && !skip.contains(GONE)) taken.add(GONE);
         }
         // Once every slot has its own back: into any free one, as closing the screen does.
         for (Plan pl : hands) give(pl.player(), pl.back());
@@ -401,7 +421,7 @@ public final class PlayerSnapshot {
             out.add(new Restored(en.getKey(), Mc.name(p.getGameProfile()), true, c[0], c[1], c[2],
                     back.getOrDefault(en.getKey(), List.of()), kept.getOrDefault(en.getKey(), List.of())));
         }
-        return new Outcome(out, taken, fallen, later);
+        return new Outcome(out, taken, fallen, later, waits);
     }
 
     /** The change's fallen gifts of one item: how many it gave, and what of them still lies there (vanilla merges two into one). */

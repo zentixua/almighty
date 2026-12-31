@@ -52,6 +52,8 @@ public final class Journal {
     /** Settings and scores one change records at most ({@link Change#setting}): an undo sets them back in one tick, by a few commands
      * each (GmUndoGameTests logs the time: about 35 ms for a thousand). */
     static final int SETTINGS_MAX = 1000;
+    /** Writes to one player a change records as they happen ({@link Change#player}); more are a rule's, and wait for its end as one. */
+    private static final int AT_ONCE = 16;
     /** The end of the name of a change's document pointers in the journal's folder ({@code documents/DocumentChanges}). */
     public static final String DOCUMENTS = ".files.json";
     /** The position budget of this journal ({@link #MAX_POSITIONS}; smaller only in tests, on a journal of their own). */
@@ -420,7 +422,7 @@ public final class Journal {
         public synchronized void release() {
             if (--refs > 0 || closed) return;
             settings.values().forEach(this::rest);
-            for (var d : since.values()) if (!d.slots().isEmpty() || !d.state().isEmpty()) out.player(PlayerSnapshot.encoded(server, d));
+            for (var d : since.values()) if (!d.slots().isEmpty() || !d.state().isEmpty()) write(server, d);
             for (Place p : places.values()) p.left.forEach((at, after) -> out.editedAfter(p.dim, at, after));
             closed = true;
             open.decrementAndGet();
@@ -476,20 +478,23 @@ public final class Journal {
             blocks++;
         }
 
-        /** What this change did to each player after the first time, as one delta: written at its end. */
+        /** How often this change did something to each player, and what it did after the first {@link #AT_ONCE} times, as one delta: written at its end. */
+        private final Map<UUID, Integer> times = new java.util.HashMap<>();
         private final Map<UUID, PlayerSnapshot.Delta> since = new LinkedHashMap<>();
         private MinecraftServer server;
 
         /**
-         * What this change's call did to one player ({@link PlayerSnapshot}). A rule may do it each tick: as with a score
-         * ({@link #setting}), the first is recorded at once and all that follow as one at the end. Past {@link #SETTINGS_MAX} slots
+         * What this change's call did to one player ({@link PlayerSnapshot}). A rule may do it each tick: the first few are
+         * recorded at once, so a crash leaves both halves of a trade, and all that follow as one at the end, as a score's steps are
+         * ({@link #setting}). Past {@link #SETTINGS_MAX} slots
          * (gifts that fell beside them) the change is partial. Server thread.
          */
         public void player(MinecraftServer server, PlayerSnapshot.Delta delta) {
             if (!recording()) return;
             this.server = server;
-            if (players.add(delta.player())) {
-                out.player(PlayerSnapshot.encoded(server, delta));
+            players.add(delta.player());
+            if (times.merge(delta.player(), 1, Integer::sum) <= AT_ONCE) {
+                write(server, delta);
             } else {
                 var held = since.get(delta.player());
                 var both = held == null ? delta : PlayerSnapshot.merge(List.of(held, delta));
@@ -500,6 +505,16 @@ public final class Journal {
                 since.put(delta.player(), both);
             }
             if (!delta.slots().isEmpty()) items.add(delta.player());
+        }
+
+        /** An item that cannot be written (a mod's) leaves the change partial, never open. */
+        private void write(MinecraftServer server, PlayerSnapshot.Delta delta) {
+            try {
+                out.player(PlayerSnapshot.encoded(server, delta));
+            } catch (RuntimeException e) {
+                unrecorded();
+                LOG.warn("Almighty journal: what change {} did to {} cannot be written: {}", id, delta.name(), e.toString());
+            }
         }
 
         /**

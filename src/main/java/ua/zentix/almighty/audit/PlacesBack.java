@@ -98,7 +98,8 @@ final class PlacesBack extends Job {
         if (level == null) return;
         int x = (int) Math.floor(at.x()), z = (int) Math.floor(at.z());
         try {
-            leases.add(gm.areas().acquire(level, "undo", x, z, x, z, ChunkWait.TICKS + 200));
+            // Their body may reach over a chunk's edge.
+            leases.add(gm.areas().acquire(level, "undo", x - 1, z - 1, x + 1, z + 1, ChunkWait.TICKS + 200));
         } catch (RpcException e) {
             // No room for one more area: they are missed, and it is said so.
         }

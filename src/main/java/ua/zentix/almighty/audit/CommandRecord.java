@@ -566,10 +566,6 @@ public final class CommandRecord {
 
     private static void players(Plan plan, CommandContextBuilder<CommandSourceStack> last, List<CommandSourceStack> sources, EffectTable t,
                                 EffectTable.Match match) {
-        for (EffectTable.Target who : List.of(EffectTable.Target.SELF, EffectTable.Target.OTHERS)) {
-            // Only some of it comes back (a move once they have walked on, a mode with what was done in it).
-            if (t.undoable(match, who, match.entry().kind(who)) != EffectTable.Undoable.JOURNAL) plan.unrestorable = true;
-        }
         boolean named = false;
         for (ParsedArgument<CommandSourceStack, ?> a : last.getArguments().values()) {
             if (PlayerState.acts(a.getResult())) plan.unrestorable = true;
@@ -600,6 +596,12 @@ public final class CommandRecord {
         for (CommandSourceStack src : sources) {
             if (src.getEntity() instanceof ServerPlayer p) plan.players.put(p.getUUID(), p);
             else if (!named && src.getEntity() != null) plan.unrestorable = true;
+        }
+        UUID asker = Journal.current() == null ? null : Journal.current().requester;
+        for (EffectTable.Target who : List.of(EffectTable.Target.SELF, EffectTable.Target.OTHERS)) {
+            boolean there = plan.allPlayers || plan.players.keySet().stream().anyMatch(p -> p.equals(asker) == (who == EffectTable.Target.SELF));
+            // Only some of it comes back (a move once they have walked on, a mode with what was done in it, an effect on another).
+            if (there && t.undoable(match, who, match.entry().kind(who)) != EffectTable.Undoable.JOURNAL) plan.unrestorable = true;
         }
     }
 

@@ -75,7 +75,7 @@ skipped, never replaced with air.
 
 Undo reverts what the game master's own operations recorded: blocks from builds and block commands (`fill`,
 `setblock`, `clone`, `place template`, block data and loot), what it did to online players (items given or taken,
-place, game mode, effects, experience, health, food), the creatures it summoned, scores, global settings (time,
+place, game mode, effects, tags, experience, health, food), the creatures it summoned, scores, global settings (time,
 weather, game rules, difficulty, the world border), and its files, rules, settings, datapacks, resource packs and
 programs kept on clients.
 

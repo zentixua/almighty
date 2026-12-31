@@ -331,6 +331,55 @@ public final class GmPlayerUndoGameTests {
         h.succeed();
     }
 
+    /**
+     * The same over two undos, when one of them is away for the first: what is held waits with them, and a gift that was gone then keeps the
+     * other half taken later too. For levels and for items, whichever of the two is away.
+     */
+    @GameTest(template = "floor", batch = "gm_player_undo_trade_later", timeoutTicks = 100)
+    public static void aTradeIsWholeOverTwoUndos(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        UUID annId = UUID.randomUUID(), benId = UUID.randomUUID();
+        for (boolean items : new boolean[] {false, true}) {
+            for (boolean spent : new boolean[] {false, true}) {
+                String of = (items ? "diamonds" : "levels") + (spent ? ", spent" : ", kept") + ": ";
+                ServerPlayer ann = player(h, "pupayer", annId), ben = player(h, "pupayee", benId);
+                try {
+                    for (ServerPlayer p : List.of(ann, ben)) {
+                        p.getInventory().clearContent();
+                        p.setExperienceLevels(0);
+                    }
+                    if (items) ann.getInventory().setItem(3, new ItemStack(Items.DIAMOND, 10));
+                    else ann.setExperienceLevels(10);
+                    long id = items ? command(gm, "clear pupayer minecraft:diamond", "give pupayee minecraft:diamond 10") : command(gm, "xp add pupayer -10 levels", "xp add pupayee 10 levels");
+                    if (spent) {
+                        // Ben has none left, and Ann is away.
+                        ben.getInventory().clearContent();
+                        ben.setExperienceLevels(0);
+                        leave(h, ann);
+                    } else {
+                        // Ben has all of it, and is away.
+                        leave(h, ben);
+                    }
+                    JsonObject r = undo(gm, id);
+                    check(r.has("incomplete") && !gm.journal().describe(id).has("undone_by"), of + "still to undo: " + r);
+                    if (spent) ann = player(h, "pupayer", annId);
+                    else ben = player(h, "pupayee", benId);
+                    int had = held(ann, items) + held(ben, items);
+                    check(had == (spent ? 0 : 10), of + "nothing moved in the first: " + had + " " + r);
+                    r = undo(gm, id);
+                    check(held(ann, items) == (spent ? 0 : 10) && held(ben, items) == 0, of + held(ann, items) + " and " + held(ben, items) + " " + r);
+                } finally {
+                    leave(h, ann, ben);
+                }
+            }
+        }
+        h.succeed();
+    }
+
+    private static int held(ServerPlayer p, boolean items) {
+        return items ? p.getInventory().countItem(Items.DIAMOND) : p.experienceLevel;
+    }
+
     /** Whoever restores their own things gives back what they were paid for them, once: a full undo later takes nothing twice. */
     @GameTest(template = "floor", batch = "gm_player_undo_paid", timeoutTicks = 100)
     public static void aRestoreGivesBackThePay(GameTestHelper h) throws Exception {
@@ -398,9 +447,9 @@ public final class GmPlayerUndoGameTests {
         return MobEffectInstance.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, p.getEffect(Gt.JUMP)).getOrThrow().toString();
     }
 
-    /** A rule that does something to a player each tick fills no journal: after the first time all of it is one record, undone as one. */
+    /** A rule that does something to a player each tick fills no journal: after the first few times all of it is one record, undone as one. */
     @GameTest(template = "floor", batch = "gm_player_undo_often", timeoutTicks = 100)
-    public static void manyTimesAreTwoRecords(GameTestHelper h) throws Exception {
+    public static void manyTimesAreAFewRecords(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ServerPlayer p = player(h, "puoften", UUID.randomUUID());
         try {
@@ -415,11 +464,43 @@ public final class GmPlayerUndoGameTests {
             }
             c.release();
             int records = gm.journal().read(c.id, t -> Blocks.AIR.defaultBlockState()).players().size();
-            check(records == 2, "records: " + records);
+            check(records == 17, "the first few as they happen, the rest as one: " + records);
             undo(gm, c.id);
             check(p.experienceLevel == 0 && p.experienceProgress == 0 && p.getInventory().isEmpty(), "all of it went: " + p.experienceLevel + " " + p.getInventory().getItem(0));
         } finally {
             leave(h, p);
+        }
+        h.succeed();
+    }
+
+    /**
+     * A tag on another player runs without a question where others.take is theirs, and an undo takes it off (or puts it back on);
+     * who changed it since has settled it. Without others.take it stays refused.
+     */
+    @GameTest(template = "floor", batch = "gm_player_undo_tags", timeoutTicks = 100)
+    public static void aTagRunsAndComesOff(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        UUID owner = UUID.randomUUID();
+        ServerPlayer alex = player(h, "putagger", UUID.randomUUID()), bob = player(h, "putagged", UUID.randomUUID());
+        try {
+            GmDecideGameTests.byEffect(h, gm, "creative-friends", owner);
+            bob.addTag("old");
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "teams"),
+                    "tag putagged add red", "tag putagged add blue", "tag putagged remove old"))), "tags run at once");
+            long id = gm.journal().list(1, e -> e.get("method").getAsString().equals("command")).get(0).getAsJsonObject().get("id").getAsLong();
+            check(Mc.tags(bob).equals(java.util.Set.of("red", "blue")), "tagged: " + Mc.tags(bob));
+            bob.removeTag("blue");
+            bob.addTag("own");
+            gm.undo().typed(id, true).join();
+            check(Mc.tags(bob).equals(java.util.Set.of("old", "own")), "off, back on, and their own stays: " + Mc.tags(bob));
+
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", owner);
+            var no = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "teams again"), "tag putagged add red"));
+            check(no.status() == 403 && !Mc.tags(bob).contains("red"), "not theirs to do: " + no.status() + " " + no.getMessage());
+        } finally {
+            GmDecideGameTests.restore(h, gm, before);
+            leave(h, alex, bob);
         }
         h.succeed();
     }

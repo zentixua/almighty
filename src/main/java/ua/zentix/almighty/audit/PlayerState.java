@@ -6,12 +6,18 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
 import ua.zentix.almighty.platform.Mc;
 
 import java.util.ArrayList;
@@ -33,7 +39,7 @@ import java.util.function.Predicate;
  * health, food) gives back only the change's own difference, so what the player earned or lost since stays; it stays
  * whole when the difference can no longer be taken (the given levels were spent, taking the health would kill).
  *
- * <p>Not kept: attributes, advancements, recipes, the respawn point, scoreboard tags, what someone rides, a player's own data
+ * <p>Not kept: attributes, advancements, recipes, the respawn point, what someone rides, a player's own data
  * of a mod, and what a value led to while it held (items taken out in creative, a fall after a flight, the health an effect
  * gave or took on later ticks: also one that acts at once does so a tick after its command, {@link #acts}).
  */
@@ -177,17 +183,36 @@ public final class PlayerState {
             }
             ServerLevel level = PlayerSnapshot.level(Mc.server(p), before.dimension);
             if (level == null) return Back.KEPT;
-            // A teleport loads its chunk on the spot where it is not there yet: never from here.
-            if (!blocksDone || level.getChunkSource().getChunkNow((int) Math.floor(before.x) >> 4, (int) Math.floor(before.z) >> 4) == null) return Back.LATER;
-            // Somebody built there since: they would stand in the blocks. The room of someone crawling, the least they need.
-            var room = p.getDimensions(Pose.SWIMMING).makeBoundingBox(before.x, before.y, before.z).deflate(1.0E-5);
-            if (level.getBlockCollisions(p, room).iterator().hasNext()) return Back.KEPT;
+            if (!blocksDone) return Back.LATER;
+            // Somebody built there since: they would stand in the blocks. A teleport loads its chunk on the spot where it is not
+            // there yet: never from here.
+            Boolean room = room(p, level, before);
+            if (room == null) return Back.LATER;
+            if (!room) return Back.KEPT;
             // A fall they are in ends here, not on that floor.
             p.resetFallDistance();
             Mc.teleport(p, level, before.x, before.y, before.z, before.yaw, before.pitch);
             return Back.DONE;
         }
     };
+
+    /**
+     * Whether the blocks leave {@code p} room at {@code at}: that of someone crawling, the least they need. Null while a chunk it touches
+     * is not ready; read from ready chunks only (vanilla's own look at collisions waits for one that is loading).
+     */
+    private static Boolean room(ServerPlayer p, ServerLevel level, Place at) {
+        AABB box = p.getDimensions(Pose.SWIMMING).makeBoundingBox(at.x, at.y, at.z).deflate(1.0E-5);
+        var body = Shapes.create(box);
+        boolean free = true;
+        // From one below: a fence or a wall reaches up out of its block.
+        for (BlockPos pos : BlockPos.betweenClosed(Mth.floor(box.minX), Mth.floor(box.minY) - 1, Mth.floor(box.minZ), Mth.floor(box.maxX), Mth.floor(box.maxY), Mth.floor(box.maxZ))) {
+            var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+            if (chunk == null) return null;
+            var shape = chunk.getBlockState(pos).getCollisionShape(chunk, pos, CollisionContext.of(p));
+            free &= shape.isEmpty() || !Shapes.joinIsNotEmpty(shape.move(pos.getX(), pos.getY(), pos.getZ()), body, BooleanOp.AND);
+        }
+        return free;
+    }
 
     private static final Field<GameType> MODE = new Field<>("game mode", GameType.CODEC) {
         @Override
@@ -284,6 +309,22 @@ public final class PlayerState {
                 p.addEffect(new MobEffectInstance(e.getEffect(), e.isInfiniteDuration() ? e.getDuration() : e.getDuration() - ran, e.getAmplifier(), e.isAmbient(), e.isVisible(), e.showIcon()));
             }
             return Back.DONE;
+        }
+    };
+
+    /** A scoreboard tag, which a player has or has not. */
+    private static final Field<Boolean> TAG = new Field<>("tag", Codec.BOOL) {
+        @Override
+        void read(ServerPlayer p, BiConsumer<String, Boolean> out) {
+            for (String tag : Mc.tags(p)) out.accept(tag, true);
+        }
+
+        /** With two states, whoever changed it since has put it back themselves. */
+        @Override
+        Back restore(ServerPlayer p, String key, Boolean before, Boolean after, boolean blocksDone) {
+            if (before != null) p.addTag(key);
+            else p.removeTag(key);
+            return Mc.tags(p).contains(key) == (before != null) ? Back.DONE : Back.KEPT;
         }
     };
 
@@ -448,7 +489,7 @@ public final class PlayerState {
      * In the order they go back: the place first, so nobody loses flight or a slow fall in the air there; effects before the
      * health they may cap.
      */
-    private static final List<Field<?>> FIELDS = List.of(PLACE, MODE, EFFECT, EXPERIENCE, HEALTH, FOOD);
+    private static final List<Field<?>> FIELDS = List.of(PLACE, MODE, EFFECT, TAG, EXPERIENCE, HEALTH, FOOD);
 
     private static DataResult<Field<?>> field(String name) {
         for (Field<?> f : FIELDS) if (f.name.equals(name)) return DataResult.success(f);

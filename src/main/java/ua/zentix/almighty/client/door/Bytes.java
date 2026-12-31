@@ -83,14 +83,14 @@ final class Bytes {
         return at;
     }
 
-    static byte[] of(Object o, int[] at) {
+    static byte[] of(Object o, int[] at, AtomicInteger reads) {
         if (o instanceof NativeImage image) {
             synchronized (image) { // its close() takes the same lock (Rewriter): a screenshot is given back by the thread that saved it
                 return pixels(image, at);
             }
         }
         if (at != null) throw new IllegalArgumentException("only an image has parts");
-        if (o instanceof InputStream in) return read(in, READ_MS);
+        if (o instanceof InputStream in) return read(in, READ_MS, reads);
         int size = size(o.getClass());
         if (size == 0) throw new IllegalArgumentException("no bytes in " + o.getClass().getName() + ": an image, an array of numbers or a stream has them");
         int n = Array.getLength(o);
@@ -110,14 +110,16 @@ final class Bytes {
 
     /** Longest wait of the game for a stream: a large file of a pack comes within a few hundredths of a second. */
     private static final long READ_MS = 1000;
-    private static final AtomicInteger READS = new AtomicInteger();
 
     /**
-     * All of a stream, read on a thread of its own: one that has nothing to give for now would hold the game. Such a one is left to that
-     * thread, held as a program's work is, which closes it when it comes back.
+     * All of a stream, read on a thread of its own: one that has nothing to give for now would hold the game. Past its time it is closed, on
+     * another thread, for that may wait as well; its reader ends with it, or is left behind, held as a program's work is.
+     *
+     * @param reads the program's own streams that are still being read
      */
-    static byte[] read(InputStream in, long ms) {
-        if (READS.getAndUpdate(n -> Math.min(n + 1, AT_ONCE)) >= AT_ONCE) throw new IllegalStateException(AT_ONCE + " streams are still being read");
+    static byte[] read(InputStream in, long ms, AtomicInteger reads) {
+        if (reads.get() >= AT_ONCE) throw new IllegalStateException(AT_ONCE + " streams of the program's are still being read");
+        reads.incrementAndGet();
         CompletableFuture<byte[]> all = new CompletableFuture<>();
         Thread reader = new Thread(() -> {
             Guard.hold();
@@ -127,7 +129,7 @@ final class Bytes {
                 all.completeExceptionally(t);
             } finally {
                 Guard.release();
-                READS.decrementAndGet();
+                reads.decrementAndGet();
             }
         }, "almighty-program-stream");
         reader.setDaemon(true);
@@ -137,15 +139,29 @@ final class Bytes {
             enough(b.length);
             return b;
         } catch (TimeoutException e) {
-            reader.interrupt();
+            giveUp(in, reader);
             throw new IllegalStateException("the stream gave no end within " + ms + " ms");
         } catch (InterruptedException e) {
-            reader.interrupt();
+            giveUp(in, reader);
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted");
         } catch (ExecutionException e) {
             throw e.getCause() instanceof IOException io ? new UncheckedIOException(io) : new IllegalStateException(e.getCause());
         }
+    }
+
+    private static void giveUp(InputStream in, Thread reader) {
+        reader.interrupt();
+        WORK.execute(() -> {
+            Guard.hold();
+            try {
+                in.close();
+            } catch (IOException | RuntimeException e) {
+                GamePart.LOG.debug("A stream was not closed: {}", e.toString());
+            } finally {
+                Guard.release();
+            }
+        });
     }
 
     private static void enough(long bytes) {
@@ -245,7 +261,7 @@ final class Bytes {
 
     /** A frame of a 4K screen: its copy takes 32 MB until the picture is made. */
     private static final int PICTURE = 1 << 23;
-    /** Pictures in the making and streams being read at once, of all programs together. */
+    /** Pictures in the making, of all programs together, and streams being read, of one. */
     private static final int AT_ONCE = 4;
     private static final AtomicInteger PICTURES = new AtomicInteger();
     private static final ExecutorService WORK = Executors.newCachedThreadPool(work -> {

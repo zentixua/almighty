@@ -18,6 +18,7 @@ import java.lang.reflect.Type;
 import java.nio.file.FileSystems;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -553,6 +554,38 @@ public final class Guard {
     public static long still(long place, int moved, int then) {
         if (place != -1 && moved != then) throw new IllegalStateException("the memory of this mesh has moved since its last vertex was begun");
         return place;
+    }
+
+    /** What a sorter answers: as many numbers as there are points, each the number of one. */
+    public static int[] sorted(int[] order, Object points) {
+        int n = points instanceof Object[] a ? a.length : count(points);
+        if (order.length != n) throw new IllegalArgumentException(order.length + " in order, of " + n);
+        for (int i : order) if (i < 0 || i >= n) throw new IllegalArgumentException("number " + i + " of " + n);
+        return order;
+    }
+
+    private static int count(Object points) {
+        //? if >=26.1 {
+        /*if (points instanceof com.mojang.blaze3d.vertex.CompactVectorArray a) return a.size();
+        *///?}
+        throw new IllegalArgumentException("no points");
+    }
+
+    /** Images whose pixels are being walked through by the thread that asks a function about each. */
+    private static final ThreadLocal<List<Object>> WALKED = ThreadLocal.withInitial(ArrayList::new);
+
+    public static int walk(Object image) {
+        WALKED.get().add(image);
+        return 0;
+    }
+
+    public static void walked(int ignored) {
+        WALKED.get().removeLast();
+    }
+
+    /** Before an image gives its memory back. */
+    public static void closing(Object image) {
+        for (Object walked : WALKED.get()) if (walked == image) throw new IllegalStateException("its pixels are being read");
     }
 
     /** Where in a vertex a part of it lies. */

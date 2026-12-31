@@ -32,6 +32,9 @@ import java.util.Set;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
@@ -324,7 +327,8 @@ final class GuardTest {
     void aBufferOfRawMemoryIsNotTaken() {
         Values values = new Values(() -> true, Set.of());
         assertThrows(SecurityException.class, () -> values.in(new Values.Ref(java.nio.ByteBuffer.allocateDirect(4)), java.nio.ByteBuffer.class));
-        assertNotNull(values.in(new Values.Ref(java.nio.ByteBuffer.allocate(4)), java.nio.ByteBuffer.class));
+        assertThrows(SecurityException.class, () -> values.in(new Values.Ref(java.nio.ByteBuffer.allocate(4)), java.nio.ByteBuffer.class));
+        assertThrows(SecurityException.class, () -> values.in(new Values.Ref(new java.nio.ByteBuffer[1]), Object[].class));
     }
 
     /** Before a mesh is written, whatever its layout says and whatever became of its memory meanwhile. */
@@ -410,7 +414,8 @@ final class GuardTest {
     /** A stream with nothing to give for now does not hold the game. */
     @Test
     void aSilentStreamIsNotWaitedFor() throws Exception {
-        assertArrayEquals(new byte[]{1, 2, 3}, Bytes.read(new java.io.ByteArrayInputStream(new byte[]{1, 2, 3}), 60_000));
+        AtomicInteger reads = new AtomicInteger();
+        assertArrayEquals(new byte[]{1, 2, 3}, Bytes.read(new java.io.ByteArrayInputStream(new byte[]{1, 2, 3}), 60_000, reads));
         var closed = new java.util.concurrent.CountDownLatch(1);
         var held = new java.util.concurrent.atomic.AtomicBoolean();
         InputStream silent = new InputStream() {
@@ -430,7 +435,7 @@ final class GuardTest {
                 closed.countDown();
             }
         };
-        assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertThrows(IllegalStateException.class, () -> Bytes.read(silent, 200)));
+        assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertThrows(IllegalStateException.class, () -> Bytes.read(silent, 200, reads)));
         assertTrue(closed.await(60, java.util.concurrent.TimeUnit.SECONDS), "it is closed once its reader comes back");
         assertTrue(held.get(), "its code runs held as in the call");
         assertThrows(java.io.UncheckedIOException.class, () -> Bytes.read(new InputStream() {
@@ -438,7 +443,95 @@ final class GuardTest {
             public int read() throws IOException {
                 throw new IOException("gone");
             }
-        }, 60_000));
+        }, 60_000, reads));
+        for (int i = 0; i < 6000 && reads.get() > 0; i++) Thread.sleep(10);
+        assertEquals(0, reads.get());
+    }
+
+    /** One that takes no notice of an interruption ends as it is closed; one that ends by nothing counts for its own program alone. */
+    @Test
+    void whatIsLeftOfAStreamIsItsProgramsOwn() throws Exception {
+        CountDownLatch closed = new CountDownLatch(1), never = new CountDownLatch(1);
+        AtomicInteger one = new AtomicInteger(), other = new AtomicInteger();
+        assertThrows(IllegalStateException.class, () -> Bytes.read(deaf(closed, closed::countDown), 50, one));
+        for (int i = 0; i < 6000 && one.get() > 0; i++) Thread.sleep(10);
+        assertEquals(0, one.get(), "closed, it is over");
+        try {
+            for (int i = 0; i < 4; i++) assertThrows(IllegalStateException.class, () -> Bytes.read(deaf(never, () -> { }), 50, one));
+            InputStream more = new java.io.ByteArrayInputStream(new byte[]{7});
+            assertThrows(IllegalStateException.class, () -> Bytes.read(more, 60_000, one));
+            assertArrayEquals(new byte[]{7}, Bytes.read(more, 60_000, other));
+        } finally {
+            never.countDown();
+        }
+    }
+
+    private static InputStream deaf(CountDownLatch until, Runnable close) {
+        return new InputStream() {
+            @Override
+            public int read() {
+                while (true) {
+                    try {
+                        if (until.await(1, TimeUnit.MINUTES)) return -1;
+                    } catch (InterruptedException e) {
+                        // It goes on.
+                    }
+                }
+            }
+
+            @Override
+            public void close() {
+                close.run();
+            }
+        };
+    }
+
+    /** Whoever sorts the parts of a mesh: as many come back as went in, and no other. */
+    @Test
+    void aSorterGivesWhatItWasGiven() {
+        Object[] points = new Object[3];
+        assertArrayEquals(new int[]{2, 0, 1}, Guard.sorted(new int[]{2, 0, 1}, points));
+        for (int[] wrong : new int[][]{{0, 1}, {0, 1, 2, 0}, {0, 1, 3}, {-1, 0, 1}}) assertThrows(IllegalArgumentException.class, () -> Guard.sorted(wrong, points));
+    }
+
+    /** In this version's own classes: the sizes of what a mesh takes are reckoned without an overflow, and its sorter is asked about. */
+    @Test
+    void whatASorterGivesIsMeasured() throws Exception {
+        try {
+            assertEquals(Set.of("sorted"), asked("com/mojang/blaze3d/vertex/MeshData$SortState"));
+            ClassNode node = new ClassNode();
+            try (InputStream in = GuardTest.class.getClassLoader().getResourceAsStream("com/mojang/blaze3d/vertex/MeshData$SortState.class")) {
+                new ClassReader(in).accept(node, 0);
+            }
+            Rewriter.rewrite(node);
+            MethodNode m = node.methods.stream().filter(x -> x.name.equals("buildSortedIndexBuffer")).findFirst().orElseThrow();
+            List<String> before = new ArrayList<>();
+            for (var i : m.instructions) {
+                if (i.getOpcode() == Opcodes.IMUL) before.add("a product as it comes");
+                if (!(i instanceof org.objectweb.asm.tree.MethodInsnNode c)) continue;
+                if (c.name.equals("reserve")) break;
+                before.add(c.name);
+            }
+            assertEquals(List.of("sort", "sorted", "multiplyExact", "multiplyExact"), before);
+        } finally {
+            Rewriter.forget();
+        }
+    }
+
+    /** A function that is asked about each pixel cannot have the image give its memory back meanwhile. */
+    @Test
+    void anImageKeepsItsMemoryWhileItsPixelsAreWalked() throws Exception {
+        try {
+            assertTrue(asked("com/mojang/blaze3d/platform/NativeImage").containsAll(Set.of("walk", "walked", "closing")));
+        } finally {
+            Rewriter.forget();
+        }
+        Object image = new Object();
+        int entered = Guard.walk(image);
+        assertThrows(IllegalStateException.class, () -> Guard.closing(image));
+        Guard.closing(new Object());
+        Guard.walked(entered);
+        Guard.closing(image);
     }
 
     /** Each pixel of a smaller picture is the mean of what it covers. */

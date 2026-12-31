@@ -48,6 +48,11 @@ public final class McpProtocol {
 
         /** Server instructions: the core rules first, then the notes index. */
         String instructions();
+
+        /** Keeps the whole answer of the call just made, which goes out cut: the path it is read at, or null when it is not kept. */
+        default String keep(String json) {
+            return null;
+        }
     }
 
     /** What the connection asked for in its URL. */
@@ -202,7 +207,7 @@ public final class McpProtocol {
         if (p.reply != null) return p.reply;
         JsonObject r;
         try {
-            r = content(p.call.method(), backend.call(p.call.method(), p.call.params()), settings.images());
+            r = content(p.call.method(), backend.call(p.call.method(), p.call.params()), settings.images(), backend::keep);
             r.addProperty("isError", false);
         } catch (RpcException e) {
             r = e.status() == 202 ? waiting(e) : toolError(errorText(e));
@@ -224,6 +229,10 @@ public final class McpProtocol {
      * summary would be lost. Add it per tool, with an {@code outputSchema}, once both clients keep the text beside it.
      */
     static JsonObject content(String method, JsonElement result, boolean images) {
+        return content(method, result, images, json -> null);
+    }
+
+    static JsonObject content(String method, JsonElement result, boolean images, java.util.function.UnaryOperator<String> keep) {
         JsonArray content = new JsonArray();
         JsonElement rest = result;
         if (result != null && result.isJsonObject() && result.getAsJsonObject().has("png_base64")) {
@@ -241,7 +250,7 @@ public final class McpProtocol {
             rest = copy;
         }
         if (rest == null) rest = com.google.gson.JsonNull.INSTANCE;
-        ResultBudget.Fitted fitted = ResultBudget.fit(method, rest);
+        ResultBudget.Fitted fitted = ResultBudget.fit(method, rest, keep);
         // After a cut a page's summary names the kept cursor and counts; a list's counts the whole list.
         String brief = rest.isJsonNull() ? null : Brief.of(method, rest.isJsonArray() ? rest : fitted.result());
         if (brief != null) content.add(text(brief));

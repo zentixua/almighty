@@ -138,6 +138,8 @@ class CeilingsTest {
             Map.entry("documents/FileTree.MAX_CONFLICT_TEXT", OUTPUT + " (the current text a write conflict carries; a longer one is read again)"),
             Map.entry("documents/FileTree.MAX_FOUND", OUTPUT + " (files one search answers with)"),
             Map.entry("documents/FileTree.MAX_LISTED", OUTPUT + " (files one list answers with)"),
+            Map.entry("mcp/Answers.MAX_ALL", HEAP + " (whole answers kept after a cut; the oldest go)"),
+            Map.entry("mcp/Answers.MAX_OWN", HEAP + " (the same, of one agent or mind)"),
             Map.entry("mcp/McpEndpoint.MAX_INSTRUCTIONS", OUTPUT + " (the MCP instructions)"),
             Map.entry("mcp/ResultBudget.MAX", OUTPUT + " (the largest budget any tool result may have; Claude Code's own 25,000-token cut holds only for tools that declare no size)"),
             Map.entry("mcp/McpEndpoint.MAX", OUTPUT + " (this server's facts in the MCP instructions: profile, replies, norms clipped)"),

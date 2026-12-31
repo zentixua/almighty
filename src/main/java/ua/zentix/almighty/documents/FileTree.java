@@ -97,6 +97,8 @@ public final class FileTree {
     /** The mod's own manual: read-only whatever the namespaces in data. */
     public static final String MANUAL = "notes/almighty/";
     public static final String CATALOG = "catalog/";
+    /** Answers that went out cut ({@code mcp/Answers}): no files of the tree, only read here. */
+    public static final String ANSWERS = "answers/";
 
     /** Told of every change to a file of the tree (the {@code file/<path>} stream; its readers filter who hears it). */
     public interface Listener {
@@ -138,6 +140,7 @@ public final class FileTree {
     private volatile Tables tables;
     private volatile Supplier<List<Manual>> manual = List::of;
     private volatile Catalog catalog;
+    private volatile Kept answers;
     private volatile Listener listener;
     private volatile Hide hide = (who, path) -> false;
     private volatile Media media;
@@ -235,6 +238,16 @@ public final class FileTree {
     /** The manual, asked on the thread of the call. */
     public FileTree manual(Supplier<List<Manual>> m) {
         this.manual = m;
+        return this;
+    }
+
+    /** Answers that went out cut, read whole ({@code mcp/Answers}): who asks, and at which path. */
+    public interface Kept {
+        String read(ua.zentix.almighty.bridge.Caller caller, String path) throws RpcException;
+    }
+
+    public FileTree answers(Kept k) {
+        this.answers = k;
         return this;
     }
 
@@ -345,6 +358,16 @@ public final class FileTree {
                 // A mind's file: drop hides a table as it hides a world file: 404, like a missing one.
                 if (!who.server() && hide.hidden(who, path)) throw RpcException.notFound("No file " + path);
                 return done(FileTables.table(tables, a, action, path));
+            }
+            if ((path + "/").startsWith(ANSWERS)) {
+                if (!action.equals("read")) throw RpcException.badRequest(ANSWERS + ": the server keeps cut answers here for a while; read one by the path that came with it");
+                if (answers == null) throw RpcException.notFound("No " + path);
+                JsonObject kept = new JsonObject();
+                kept.addProperty("path", path);
+                kept.addProperty("text", answers.read(a.caller(), path));
+                // No version: it is no file to write back.
+                kept.addProperty("chars", kept.get("text").getAsString().length());
+                return done(a.has("offset") ? part(kept, a.integer("offset", 0, 0, Integer.MAX_VALUE)) : kept);
             }
             if (path.startsWith(CATALOG) || path.equals("catalog")) return FileTables.catalog(catalog, a, action);
             if (!folderAction) named(path);

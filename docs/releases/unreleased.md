@@ -55,3 +55,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
   items show their given names and lore.
+- **Nothing of a long answer is lost.** When an answer is too long for one message, the game master now reads the rest of
+  it, whatever the tool, instead of asking again more narrowly or doing the work twice.

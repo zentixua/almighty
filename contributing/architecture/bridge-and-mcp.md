@@ -107,7 +107,13 @@ cut; a `file` read comes whole, up to `WHOLE_FILE`, since it is needed whole to 
 the result to a file and shows its first 2 KB. The declared size also replaces the client's token cut for these two tools, so the
 mod's own bounds are all that protects the context there. Past its budget the result keeps its shape: the largest array keeps its leading items (the largest string is cut where
 no array is), the object says `truncated {cut, rest}` and a plain line after the JSON names the call that reads the
-rest (a script, job or command is never told to run again for it); a cut `events` page moves `next` to its last kept event (read without `after` it is the latest events and loses its oldest),
+rest (a script, job or command is never told to run again for it): beside a narrower call where the method has one, the
+whole answer, which `mcp/Answers` keeps for 15 minutes as `answers/<id>.json` of the file tree, read in parts like any long file.
+So every tool is read on in one way, on every profile and in scripts. It is in memory only and bounded (4 million characters an agent
+or mind, 16 million in all, the oldest go; one longer than the first bound is not kept, and the note then names what there was
+before: the job in a script, a narrower call), read only by the principal that got it, and only while its call acts for people
+among those the answer was made for (`Dispatch.invoke` hands back the caller it worked out), since their rights decided it.
+Tests: `AnswersTest`, `ResultBudgetTest.aCutAnswerIsKeptWholeWhateverTheTool`; a cut `events` page moves `next` to its last kept event (read without `after` it is the latest events and loses its oldest),
 events say who their player is once per type and player, and the summary line is made from the kept result (a list's from the whole list); a line to the game
 master that a page of the latest events leaves out is named (`earlier_lines_after`) and not counted as read. `status` is concise by default (players, tick rate, measured tps
 and mspt, the caller's work and guards, who it is and whose rights it carries, `reply_privately`, and only when

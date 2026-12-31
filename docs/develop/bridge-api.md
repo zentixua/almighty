@@ -47,6 +47,10 @@ A request without a valid token gets 401 with a `WWW-Authenticate` header that p
 JSON-RPC error whose message says no key is needed and gives the `claude mcp add` and `codex mcp add` commands for
 this address.
 
+An answer over its tool's size limit comes cut: `truncated` in it says what was left out and names the call that reads
+the whole, `file {action: "read", path: "answers/<id>.json"}`, for 15 minutes and only for the agent that got it. `/rpc`
+never cuts.
+
 ## Sign-in
 
 Agent apps sign in without a key: the mod is a small OAuth 2.1 authorization server on the bridge port.

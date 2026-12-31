@@ -330,7 +330,12 @@ public final class Dispatch {
     }
 
     /** Call a method as {@code caller}; parse errors and refusals throw at once, server-thread errors complete the future. */
-    public CompletableFuture<JsonElement> invoke(Caller agentCaller, String name, JsonObject params) throws RpcException {
+    public CompletableFuture<JsonElement> invoke(Caller caller, String name, JsonObject params) throws RpcException {
+        return invoke(caller, name, params, acting -> { });
+    }
+
+    /** As {@link #invoke(Caller, String, JsonObject)}; {@code acting} is told the caller with whom the call acts for, once that is worked out. */
+    public CompletableFuture<JsonElement> invoke(Caller agentCaller, String name, JsonObject params, java.util.function.Consumer<Caller> acting) throws RpcException {
         long start = System.nanoTime();
         JsonObject given = params == null ? new JsonObject() : params;
         JsonObject bound;
@@ -347,6 +352,7 @@ public final class Dispatch {
         }
         JsonObject p = bound;
         Caller caller = agentCaller;
+        acting.accept(caller);
         // Made here (a bridge thread): the call may end on the server thread, which should not serialize a big plan.
         JsonObject shown = heard(name, p);
         String text = listeners.isEmpty() ? "" : clipped(shown, MAX_PARAMS_TEXT);

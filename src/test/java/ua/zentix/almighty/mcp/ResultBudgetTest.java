@@ -142,11 +142,11 @@ class ResultBudgetTest {
         String[][] calls = {{"events", "{\"after\": 5}"}, {"view", "{\"kind\": \"blocks\", \"start\": [0, 0, 0], \"end\": [1, 1, 1]}"},
                 {"view", "{\"kind\": \"history\", \"start\": [0, 0, 0], \"end\": [1, 1, 1], \"since\": 60}"},
                 {"entities", "{\"type\": \"minecraft:cow\", \"radius\": 8, \"center\": [0, 64, 0]}"},
-                {"file", "{\"action\": \"search\", \"path\": \"notes/\", \"query\": \"x\"}"}, {"job", "{\"id\": 3}"}, {"file", "{\"action\": \"read\", \"path\": \"packs/items\"}"}, {"file", "{\"action\": \"read\", \"path\": \"client/shop\"}"},
+                {"file", "{\"action\": \"search\", \"path\": \"notes/\", \"query\": \"x\"}"}, {"job", "{\"id\": 3}"}, {"file", "{\"action\": \"read\", \"path\": \"answers/0a1b2c3d.json\"}"},
                 {"file", "{\"action\": \"read\", \"path\": \"datapacks/arena/data/arena/function/load.mcfunction\", \"offset\": 64000}"},
                 {"rule", "{\"action\": \"list\", \"query\": \"raid\"}"}, {"status", "{\"detail\": [\"rights\"]}"}};
         for (String[] c : calls) Tools.route(c[0], JsonParser.parseString(c[1]).getAsJsonObject());
-        assertEquals(java.util.Set.of("events", "blocks", "client", "command", "entities", "file", "function", "history", "job", "jobs", "pack", "rules", "script", "status"), ResultBudget.REST.keySet(),
+        assertEquals(java.util.Set.of("events", "blocks", "entities", "file", "history", "job", "jobs", "pack", "rules", "script", "status"), ResultBudget.REST.keySet(),
                 "a new hint gets its call here");
     }
 
@@ -160,6 +160,26 @@ class ResultBudgetTest {
             String note = ResultBudget.fit(method, r).note();
             assertTrue(note.contains("do not r") && !note.contains("narrow the call"), method + ": " + note);
         }
+    }
+
+    /** Whatever the tool, a cut answer is kept whole once, and both the JSON and the line after it name where it is read; an uncut one is not kept. */
+    @Test
+    void aCutAnswerIsKeptWholeWhateverTheTool() {
+        JsonObject r = new JsonObject();
+        r.addProperty("output", "x".repeat(90_000));
+        for (String method : List.of("script", "entities", "status", "bot.look", "pack")) {
+            List<String> kept = new java.util.ArrayList<>();
+            ResultBudget.Fitted f = ResultBudget.fit(method, r, json -> {
+                kept.add(json);
+                return "answers/0a1b2c3d.json";
+            });
+            assertEquals(List.of(r.toString()), kept, method);
+            String way = "file {action: \"read\", path: \"answers/0a1b2c3d.json\"}";
+            assertTrue(f.note().contains(way) && ((JsonObject) f.result()).getAsJsonObject("truncated").get("rest").getAsString().contains(way), f.note());
+        }
+        ResultBudget.fit("status", new JsonObject(), json -> {
+            throw new AssertionError("kept, though whole");
+        });
     }
 
     /** One item larger than the budget is cut inside: the JSON stays valid. */

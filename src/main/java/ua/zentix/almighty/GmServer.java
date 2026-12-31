@@ -87,6 +87,8 @@ public final class GmServer {
     private final ua.zentix.almighty.mind.Minds minds;
     /** The game masters' file tree (the server's memory, skills and notes, the world's games and facts) beside the owner's tables. */
     private ua.zentix.almighty.documents.FileTree fileTree;
+    /** Whole answers of calls whose answer went out cut. */
+    private final ua.zentix.almighty.mcp.Answers answers = new ua.zentix.almighty.mcp.Answers(System::currentTimeMillis);
     private ua.zentix.almighty.documents.Media media;
     /** People's consent to minds and games ({@code rights/grants/} of the file tree), read live by the gate. */
     private volatile ua.zentix.almighty.policy.Grants grants;
@@ -321,6 +323,7 @@ public final class GmServer {
         this.media = new ua.zentix.almighty.documents.Media(worldAlmighty,
                 a -> gate.require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.WEB, "the server reads a web address"), server::isSameThread);
         this.fileTree = new ua.zentix.almighty.documents.FileTree(configDir, worldAlmighty, server.getWorldData().getLevelName()).tables(files).media(media)
+                .answers(answers::read)
                 .manual(() -> ua.zentix.almighty.knowledge.Knowledge.manual(this))
                 .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this))
                 .minds(minds::openedAt)
@@ -561,6 +564,10 @@ public final class GmServer {
 
     public ua.zentix.almighty.mind.Minds minds() {
         return minds;
+    }
+
+    public ua.zentix.almighty.mcp.Answers answers() {
+        return answers;
     }
 
     public ua.zentix.almighty.documents.FileTree fileTree() {

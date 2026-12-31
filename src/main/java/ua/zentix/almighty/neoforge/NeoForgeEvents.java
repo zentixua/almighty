@@ -53,8 +53,8 @@ final class NeoForgeEvents implements GameEvents {
     }
 
     @Override
-    public boolean subtypeHas(Found event, String property) {
-        return EventTypes.below(event.type()).anyMatch(t -> ua.zentix.almighty.script.Json.properties(t).contains(property));
+    public java.util.Set<String> fieldsBelow(Found event) {
+        return EventTypes.fieldsBelow(event.type());
     }
 
     @Override

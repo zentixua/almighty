@@ -28,7 +28,7 @@ final class RuleState {
     private final Map<String, Set<UUID>> released = new HashMap<>();
     private volatile JsonObject snapshot = new JsonObject();
 
-    private record Off(String reason, int of) {}
+    private record Off(String reason, String of) {}
 
     /** {@code file} null: in memory only (a rules copy without a store). */
     RuleState(Path file) {
@@ -43,7 +43,9 @@ final class RuleState {
         }
         if (saved.get("off") instanceof JsonObject f) {
             for (var e : f.entrySet()) {
-                if (e.getValue() instanceof JsonObject o) off.put(e.getKey(), new Off(o.get("reason").getAsString(), o.get("of").getAsInt()));
+                if (!(e.getValue() instanceof JsonObject o)) continue;
+                String reason = ua.zentix.almighty.platform.JsonFields.string(o, "reason"), of = ua.zentix.almighty.platform.JsonFields.string(o, "of");
+                if (reason != null && of != null) off.put(e.getKey(), new Off(reason, of));
             }
         }
         if (saved.get("released") instanceof JsonObject r) {
@@ -85,7 +87,7 @@ final class RuleState {
     /** Why the server turned off the rule of this name, if it is still the same rule; else null. */
     String off(String rule, RuleSpec spec) {
         Off o = off.get(rule);
-        return o != null && o.of() == mark(spec) ? o.reason() : null;
+        return o != null && o.of().equals(mark(spec)) ? o.reason() : null;
     }
 
     /** Somebody made the rule anew or took it away. */
@@ -94,11 +96,38 @@ final class RuleState {
     }
 
     /** Tells a changed rule from the same one: all it was given but whom it acts for and until when. */
-    private static int mark(RuleSpec spec) {
+    private static String mark(RuleSpec spec) {
         JsonObject p = spec.params().deepCopy();
         p.remove("creator");
         p.remove("expires");
-        return p.hashCode();
+        StringBuilder text = new StringBuilder();
+        write(p, text);
+        return UUID.nameUUIDFromBytes(text.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    }
+
+    /** One text for equal values: a number made in code and the same one read from a file, fields in any order (Gson's hash codes tell them apart). */
+    private static void write(JsonElement e, StringBuilder out) {
+        switch (e) {
+            case JsonObject o -> {
+                out.append('{');
+                for (String k : new java.util.TreeSet<>(o.keySet())) {
+                    out.append(new com.google.gson.JsonPrimitive(k)).append(':');
+                    write(o.get(k), out);
+                    out.append(',');
+                }
+                out.append('}');
+            }
+            case JsonArray a -> {
+                out.append('[');
+                for (JsonElement x : a) {
+                    write(x, out);
+                    out.append(',');
+                }
+                out.append(']');
+            }
+            case com.google.gson.JsonPrimitive p when p.isNumber() -> out.append(p.getAsDouble());
+            default -> out.append(e);
+        }
     }
 
     Set<UUID> released(String rule) {

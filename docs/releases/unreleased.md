@@ -33,11 +33,13 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A rule's program is each player's own: a greeting that waits reaches the second player who joins as well as the first.
   A rule made below the owner opens no minds, and an entity list that had to leave players out stops it instead of
   reading as "nobody is there".
-- A rule that could never act is refused as it is made, and the reason names the wrong field: a condition on what its
-  event does not have, a message that would be refused each time. On a stream, whose events may hold anything, the
-  game master is told when no event so far had the field.
-- A rule the server turned off, after ten errors for example, stays off after a restart, until it is made anew or its
-  rule file changes.
+- A rule that could never act is refused as it is made, and the reason names the wrong field: a condition that needs
+  what its event does not have, a message that would be refused each time. On a stream, whose events may hold
+  anything, the game master is told when no event so far had the field.
+- A rule the server turned off, after ten errors for example, stays off after a restart, until it is made anew or, for a
+  script in a rule file, the file changes. Messages that came while the game master was away no longer turn off the rule
+  that hands them on.
+- A saved rule whose condition says "is not there" with `null` keeps that condition after a restart; it was lost.
 - `voice.model = "auto"` is the newest model this release knows: the server no longer asks ElevenLabs once a day for a
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was

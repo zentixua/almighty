@@ -35,9 +35,9 @@ public interface GameEvents {
     /** The names of the properties events of this type have ({@link ua.zentix.almighty.script.Json#fields}). */
     java.util.Set<String> fields(Found event);
 
-    /** Whether a type of event below this one, which its listeners get too, has that property. */
-    default boolean subtypeHas(Found event, String property) {
-        return false;
+    /** What the types of event below this one, which its listeners get too, have besides. */
+    default java.util.Set<String> fieldsBelow(Found event) {
+        return java.util.Set.of();
     }
 
     /** Short name: class without its package, nested classes separated by dots ({@code BlockEvent.BreakEvent}). */

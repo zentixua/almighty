@@ -26,31 +26,54 @@ public final class NeverFires {
 
     private NeverFires() {}
 
-    /** Refuses {@code decl} on {@code trigger} for what is known beforehand: loader events, times and ticks have fields of their type. */
+    /** Refuses {@code decl} on {@code trigger} for what is known beforehand. */
     static void check(Trigger trigger, Declarative.Decl decl, Caller caller) throws RpcException {
+        Set<String> absent = absent(trigger, decl);
+        if (!absent.isEmpty() && !decl.when().mayHold(absent::contains)) throw RpcException.badRequest("when never holds: " + lacks(trigger, decl, absent));
+        for (Declarative.Action a : decl.actions("say")) says(a.deliveries(), caller);
+    }
+
+    /** The paths in {@code when} that can never be there: loader events, times and ticks have the fields of their type, a rule the files it names. */
+    private static Set<String> absent(Trigger trigger, Declarative.Decl decl) {
+        Set<String> out = new LinkedHashSet<>(), below = null, has = has(trigger);
         for (String path : decl.when().paths()) {
+            String[] parts = path.split("\\.");
             // Without files of its own a rule's files.<name> is a field of the event as any other.
-            if (decl.files().isEmpty() || !Declarative.ofFile(path) || decl.files().containsKey(path.split("\\.")[1])) continue;
-            throw RpcException.badRequest("when: " + path + ": files names no such file; it has " + String.join(", ", decl.files().keySet()));
+            if (!decl.files().isEmpty() && Declarative.ofFile(path)) {
+                if (!decl.files().containsKey(parts[1])) out.add(path);
+                continue;
+            }
+            if (has == null || has.contains(parts[0]) || parts[0].equals(Words.UNTRUSTED)) continue;
+            if (below == null) below = trigger instanceof Trigger.Bus b ? ua.zentix.almighty.platform.Platform.get().events().fieldsBelow(b.event()) : Set.of();
+            if (!below.contains(parts[0])) out.add(path);
         }
-        Set<String> has = switch (trigger) {
-            case Trigger.Bus b -> ua.zentix.almighty.platform.Platform.get().events().fields(b.event());
+        return out;
+    }
+
+    /** The fields of the trigger's events, or null when they may hold anything. */
+    private static Set<String> has(Trigger trigger) {
+        return switch (trigger) {
+            case Trigger.Bus b -> {
+                try {
+                    yield ua.zentix.almighty.platform.Platform.get().events().fields(b.event());
+                } catch (LinkageError | RuntimeException e) {
+                    // Its getters name a class that is not here.
+                    yield null;
+                }
+            }
             case Trigger.Clock c -> Set.of("type", "time", "scheduled", "missed");
             case Trigger.Ticks t -> Set.of("type", "tick");
             // What a stream's events hold is whoever appends them's to say: see note.
             case Trigger.Stream s -> null;
         };
-        if (has != null) {
-            for (String field : decl.asked()) {
-                if (has.contains(field) || field.equals(Words.UNTRUSTED)) continue;
-                if (trigger instanceof Trigger.Bus b && ua.zentix.almighty.platform.Platform.get().events().subtypeHas(b.event(), field)) continue;
-                String what = trigger instanceof Trigger.Bus b ? b.event().name() : trigger instanceof Trigger.Clock ? "a clock" : "tick:<n>";
-                throw RpcException.badRequest("when: " + what + " has no field " + field + "; it has "
-                        + String.join(", ", new TreeSet<>(has).stream().limit(NAMED).toList())
-                        + (field.equals(Declarative.FILES) ? " (a file the rule reads is named in files: {\"<name>\": \"<path>\"})" : ""));
-            }
-        }
-        for (Declarative.Action a : decl.actions("say")) says(a.deliveries(), caller);
+    }
+
+    private static String lacks(Trigger trigger, Declarative.Decl decl, Set<String> absent) {
+        List<String> files = decl.files().isEmpty() ? List.of() : absent.stream().filter(Declarative::ofFile).toList();
+        if (!files.isEmpty()) return "files names no " + String.join(", ", files) + "; it has " + String.join(", ", decl.files().keySet());
+        String what = trigger instanceof Trigger.Bus b ? b.event().name() : trigger instanceof Trigger.Clock ? "a clock" : "tick:<n>";
+        return what + " has no field " + String.join(", ", absent) + "; it has " + String.join(", ", new TreeSet<>(has(trigger)).stream().limit(NAMED).toList())
+                + (absent.stream().anyMatch(Declarative::ofFile) ? " (a file the rule reads is named in files: {\"<name>\": \"<path>\"})" : "");
     }
 
     /** The deliveries as {@code say} takes them, an address filled from fields standing for any it may become. */
@@ -60,7 +83,8 @@ public final class NeverFires {
         for (JsonElement e : probe) {
             JsonObject d = e.getAsJsonObject();
             String to = d.get("to").getAsString();
-            if (Declarative.hasFields(to)) d.addProperty("to", to.startsWith("{") ? "to/@all" : Declarative.filledWith(to, "1"));
+            // A selector's parts take words and numbers, each its own: what a field makes of one is known at the fire.
+            if (Declarative.hasFields(to)) d.addProperty("to", to.startsWith("{") || to.startsWith("to/@") && !to.startsWith("to/@near(") ? "to/@all" : Declarative.filledWith(to, "1"));
         }
         p.add("deliveries", probe);
         try {
@@ -72,10 +96,12 @@ public final class NeverFires {
     }
 
     /**
-     * What to tell whoever makes a rule on a stream whose {@code when} names fields that no event kept there has, as {@code reader}
-     * (theirs) sees them; null when every field was met, or no event came yet.
+     * What to tell whoever makes a rule whose {@code when} names fields that are never there though it can hold without them, or,
+     * on a stream, that no event kept there has, as {@code reader} (theirs) sees them, when it cannot; null when there is nothing to tell.
      */
     public static String note(Streams streams, RuleSpec spec, Streams.Reader reader) throws RpcException {
+        Set<String> never = absent(spec.trigger(), spec.decl());
+        if (!never.isEmpty()) return "when: " + lacks(spec.trigger(), spec.decl(), never) + ": it is decided without that";
         if (!(spec.trigger() instanceof Trigger.Stream s)) return null;
         Set<String> missing = new LinkedHashSet<>(spec.decl().when().paths());
         missing.removeIf(p -> !spec.decl().files().isEmpty() && Declarative.ofFile(p) || p.split("\\.", 2)[0].equals(Words.UNTRUSTED));
@@ -95,7 +121,7 @@ public final class NeverFires {
             Thread.currentThread().interrupt();
             throw RpcException.unavailable("The bridge is stopping");
         }
-        if (missing.isEmpty() || met[0] == 0) return null;
+        if (missing.isEmpty() || met[0] == 0 || spec.decl().when().mayHold(missing::contains)) return null;
         return "when: none of the " + met[0] + " events on " + s.pattern() + " so far has " + String.join(", ", missing)
                 + ": if that is a slip, the rule never fires (events shows what they hold)";
     }

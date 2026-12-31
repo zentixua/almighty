@@ -154,16 +154,25 @@ final class EventTypes {
         return out;
     }
 
-    /** The event types below {@code type} that load here. */
-    static java.util.stream.Stream<Class<?>> below(Class<?> type) {
-        return index().keySet().stream().<Class<?>>mapMulti((name, out) -> {
+    /** By event type; the index they are made from never changes. */
+    private static final Map<Class<?>, java.util.Set<String>> BELOW = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The properties of the event types below {@code type} that can be read here. */
+    static java.util.Set<String> fieldsBelow(Class<?> type) {
+        return BELOW.computeIfAbsent(type, t -> fieldsBelow(t, index().keySet()));
+    }
+
+    static java.util.Set<String> fieldsBelow(Class<?> type, java.util.Collection<String> among) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (String name : among) {
             try {
                 Class<?> t = Class.forName(name, false, EventTypes.class.getClassLoader());
-                if (t != type && type.isAssignableFrom(t)) out.accept(t);
-            } catch (ClassNotFoundException | LinkageError e) {
-                // Not on this side: no event of it comes.
+                if (t != type && type.isAssignableFrom(t)) out.addAll(ua.zentix.almighty.script.Json.properties(t));
+            } catch (ClassNotFoundException | LinkageError | RuntimeException e) {
+                // A client's event, or one of a mod that is not here (its getters may name what is missing): none of it comes.
             }
-        });
+        }
+        return java.util.Set.copyOf(out);
     }
 
     private static String similar(String dotted, Map<String, String> all) {

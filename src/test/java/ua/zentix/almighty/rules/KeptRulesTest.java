@@ -67,32 +67,42 @@ class KeptRulesTest {
     @Test
     void whatWasTurnedOffStaysOff(@TempDir Path tmp) throws Exception {
         Path server = tmp.resolve("config"), one = tmp.resolve("one"), files = tmp.resolve("files");
-        String owners = "{\"on\":\"chat\",\"then\":[{\"command\":\"say %s\"}]}";
+        String owners = "{\"on\":\"chat\",\"every\":20,\"script\":\"%s\"}", route = "{\"on\":\"chat\",\"then\":[{\"command\":\"say x\"}]}";
         Files.createDirectories(files);
-        Files.writeString(files.resolve("own.json"), owners.formatted("a"));
+        Files.writeString(files.resolve("own.json"), owners.formatted("1"));
+        Files.writeString(files.resolve("route.json"), route);
         Rules first = on(server, one);
         add(first, "here", "true");
+        // As a script gives it: a number made in Java, a null that says "is not there".
+        JsonObject made = json("{\"on\":\"chat\",\"name\":\"made\",\"when\":{\"winner\":null},\"then\":[{\"command\":\"say x\"}]}");
+        made.addProperty("every", 20);
+        first.add(RuleSpec.parse(new Args(made)));
         add(first, "always", "\"server\"");
         first.files(null, files, 0);
         for (Rule r : java.util.List.copyOf(first.ordered())) r.turnOff("ten errors");
         first.stop();
         Rules next = on(server, one);
         next.files(null, files, 0);
-        assertEquals("always:off here:off own:off", sorted(next));
+        assertEquals("always:off here:off made:off own:off route:on", sorted(next), "all but the owner's standing order");
+        assertTrue(next.describe().toString().contains("\"winner\":null"), "what it was given: " + next.describe());
         assertTrue(next.describe().toString().contains("ten errors"), "why: " + next.describe());
+        JsonObject taken = next.ordered().stream().filter(r -> r.label().equals("made")).findFirst().orElseThrow().spec.params().deepCopy();
+        remove(next, "made");
+        assertEquals(null, next.putBack(taken, 0, "ten errors"), "an undo brings it back as it was: off");
+        assertEquals("always:off here:off made:off own:off route:on", sorted(next));
         add(next, "here", "true");
         remove(next, "own");
         next.stop();
         Rules after = on(server, one);
         after.files(null, files, 0);
-        assertEquals("always:off here:on own:on", sorted(after), "made anew, or removed and read again");
+        assertEquals("always:off here:on made:off own:on route:on", sorted(after), "made anew, or removed and read again");
         for (Rule r : java.util.List.copyOf(after.ordered())) r.turnOff("again");
         after.stop();
-        Files.writeString(files.resolve("own.json"), owners.formatted("b"));
+        Files.writeString(files.resolve("own.json"), owners.formatted("2"));
         Rules last = on(server, one);
         try {
             last.files(null, files, 0);
-            assertEquals("always:off here:off own:on", sorted(last), "a file that changed is another rule");
+            assertEquals("always:off here:off made:off own:on route:on", sorted(last), "a file that changed is another rule");
         } finally {
             last.stop();
         }
@@ -108,15 +118,19 @@ class KeptRulesTest {
         String then = ",\"then\":[{\"command\":\"say x\"}]}";
         for (String[] c : new String[][] {
                 {"{\"on\":\"tick:20\",\"when\":{\"player\":\"Ann\"}" + then, "tick:<n> has no field player; it has tick, type"},
-                {"{\"on\":\"clock:every 60s\",\"when\":{\"any\":[{\"missed\":1},{\"hour\":3}]}" + then, "a clock has no field hour"},
-                {"{\"on\":\"chat\",\"files\":{\"war\":\"war.json\"},\"when\":{\"files.wars.on\":true}" + then, "files names no such file; it has war"},
+                {"{\"on\":\"clock:every 60s\",\"when\":{\"any\":[{\"time\":{\"exists\":false},\"hour\":3},{\"hour\":3}]}" + then, "a clock has no field hour"},
+                {"{\"on\":\"chat\",\"files\":{\"war\":\"war.json\"},\"when\":{\"files.wars.on\":true}" + then, "files names no files.wars.on; it has war"},
                 {"{\"on\":\"chat\",\"then\":[{\"say\":[{\"to\":\"to/{player}\",\"txt\":\"x\"}]}]}", "say: deliveries[0]"},
                 {"{\"on\":\"chat\",\"then\":[{\"wait\":1},{\"say\":[{\"to\":\"to/@near({pos.0},{pos.1},{pos.2},9)\",\"text\":\"x\",\"style\":\"big\"}]}]}", "chat, title"}}) {
             RpcException e = assertThrows(RpcException.class, () -> RuleSpec.parse(new Args(json(c[0]))), c[0]);
             assertTrue(e.status() == 400 && e.getMessage().contains(c[1]), e.getMessage());
             RuleSpec.saved(json(c[0]), 0);
         }
-        RuleSpec.parse(new Args(json("{\"on\":\"chat\",\"then\":[{\"say\":[{\"to\":\"to/{player}\",\"text\":\"x\",\"style\":\"title\"},{\"to\":\"{to}\",\"text\":\"x\"}]}]}")));
+        RuleSpec.parse(new Args(json("{\"on\":\"chat\",\"then\":[{\"say\":[{\"to\":\"to/{player}\",\"text\":\"x\",\"style\":\"title\"},{\"to\":\"{to}\",\"text\":\"x\"},"
+                + "{\"to\":\"to/@a[gamemode={mode}]\",\"text\":\"x\"},{\"to\":\"to/@{who}\",\"text\":\"x\"}]}]}")));
+        // One that holds without the field is told, not refused.
+        RuleSpec holds = RuleSpec.parse(new Args(json("{\"on\":\"clock:every 60s\",\"when\":{\"any\":[{\"missed\":1},{\"hour\":3}]}" + then)));
+        assertTrue(NeverFires.note(new Streams(), holds, Streams.ALL).contains("a clock has no field hour"));
     }
 
     /** A stream's events hold what whoever appends them says: what none has had is told, not refused. */
@@ -132,6 +146,8 @@ class KeptRulesTest {
         assertEquals(null, NeverFires.note(s, slip, e -> null), "nothing of what the caller may not read");
         s.append("game/duel", Streams.Source.SERVER, json("{\"type\":\"duel\",\"winer\":\"Bob\"}"));
         assertEquals(null, NeverFires.note(s, slip, Streams.ALL));
+        RuleSpec without = RuleSpec.parse(new Args(json("{\"on\":\"game/duel\",\"when\":{\"draw\":{\"exists\":false}},\"then\":[{\"command\":\"say x\"}]}")));
+        assertEquals(null, NeverFires.note(s, without, Streams.ALL), "it holds for what is not there");
         RuleSpec bound = RuleSpec.parse(new Args(json("{\"on\":\"player/{p}\",\"when\":{\"p\":\"ann\",\"from\":\"Ann\"},\"then\":[{\"command\":\"say x\"}]}")));
         s.append("player/ann", Streams.Source.SERVER, json("{\"player\":\"Ann\"}"));
         assertEquals(null, NeverFires.note(s, bound, Streams.ALL), "what the rule adds itself");
@@ -218,7 +234,7 @@ class KeptRulesTest {
     /** What the change of {@code id} did is put back as {@code RuleUndo} does it. */
     private static void undone(Rules r, JsonObject added, JsonObject replaced, JsonObject unloaded) {
         assertEquals(Rules.Back.DONE, r.takeBack(added.get("rule").getAsLong(), added.get("name").getAsString(), r.spec(added.get("rule").getAsLong())));
-        if (replaced != null) assertEquals(null, r.putBack(replaced, 0));
+        if (replaced != null) assertEquals(null, r.putBack(replaced, 0, null));
         if (unloaded != null) assertEquals(null, r.putBackUnloaded(unloaded));
     }
 

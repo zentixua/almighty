@@ -183,10 +183,11 @@ only `null` and is neither less nor more; `ne` a value and `exists: false` hold 
 of value, such as `lt` with a text, is refused. On a person's line the fields also include `from` and `text`.
 Read a few events of the stream with `events` first to see their fields.
 
-A field that can never be there is refused as the rule is made: one that a loader event, a clock or `tick:<n>` does
-not have (the refusal lists those it has), or a file that `files` does not name. What a stream's events hold is not
-fixed, so there the answer carries a `note` when none of the events so far has the field. A rule file of the owner is not checked
-this way.
+A condition that can never hold is refused as the rule is made, because it needs a field that a loader event, a clock or
+`tick:<n>` does not have (the refusal lists those it has), or a file that `files` does not name. If it can hold without
+that field, as in an `any`, the rule is made and the answer carries a `note`. What a stream's events hold is not fixed:
+there a `note` says when the condition needs a field that none of the events so far has. A rule file of the owner is
+not checked this way.
 
 ```json
 {"any": [{"pos.1": {"gte": 0, "lt": 60}}, {"not": {"entity.name": {"in": ["Alex", "Rin"]}}}]}
@@ -366,8 +367,11 @@ day; it also gets one when the rule turns off. For a script the note names the e
 may quote a player, is in the event.
 
 Bots its script drove stop. A turned-off rule stays listed with its text (`rules {detail: true}`): fix it and add it
-again under the same name. It stays off after a restart too, until somebody adds it again or, for a rule file of the
-owner, the rule in it changes; `rule remove` of such a rule also lets it start anew at the next start. A rule whose
+again under the same name. It stays off after a restart too, until somebody adds it again or, for a script in a
+rule file of the owner, the rule in the file changes; `rule remove` of such a rule also lets it start anew at the next
+start. The owner's rule files without a script are on again after a restart.
+A person's line that nobody could take, because no host is connected or their companion could not open, is a
+`rule.error`, but never one of the ten that turn a rule off. A rule whose
 creator no longer holds a right it needs is held instead, and goes on when the right comes back.
 
 Two kinds of rules stay on:

@@ -74,7 +74,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
 - `when`: conditions on the event's fields, all of which must hold: `{"path": value}` or `{"path": {"gte": 0, "lt": 60}}`
   (`ne`, `lt`, `lte`, `gt`, `gte`, `in` a list, `contains`, `exists` true or false), dotted paths (`entity.name`, `pos.1`),
   and `"all": [...]`, `"any": [...]`, `"not": {...}` of such conditions; on a person's line also `from` and `text`.
-  A field a loader event, a clock or a tick does not have is refused; on a stream a `note` in the answer says that no event so far had it: check the spelling with `events`. A typed command (`game/command`, and
+  A condition that needs a field the loader event, clock or tick does not have is refused; on a stream a `note` in the
+  answer says that no event so far had it: check the spelling with `events`. A typed command (`game/command`, and
   the one field of `CommandEvent`) is `command`: only one the server understood, its free text by the argument's name
   (`login <password>`), since it may be a password. A script reads the event itself; pass on `gm.fields(event)`, not the line.
 - `files`: `{name: path}`, at most 8 of your files (never the owner's tables or the catalog) the rule reads at each

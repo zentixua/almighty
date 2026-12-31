@@ -2,6 +2,7 @@ package ua.zentix.almighty.gametest;
 
 import com.google.gson.JsonElement;
 import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -14,6 +15,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -453,6 +455,71 @@ public final class GmBotLoginGameTests {
                     double off = player(h, name).position().distanceTo(h.absoluteVec(PLACE));
                     leave(h, name);
                     check(!rides && off < 0.1, "on its feet where it was placed: riding " + rides + ", " + off + " off");
+                })
+                .thenSucceed();
+    }
+
+    /** One saved asleep, as a crash leaves it (a bot that leaves wakes first), is placed awake and is not pulled back to its bed. */
+    @GameTest(template = "field", batch = "gm_bot_fall_asleep", timeoutTicks = 4000, skyAccess = true)
+    public static void aSleeperPlacedAnewIsAwake(GameTestHelper h) {
+        String name = "GmTestSlept";
+        MinecraftServer server = h.getLevel().getServer();
+        Path data = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(Bots.uuid(name) + ".dat");
+        // The game wakes a sleeper as it reads the data (ServerPlayer.readAdditionalSaveData): this holds that it does so before the bot is
+        // placed, since waking puts the sleeper beside the bed, a real one here.
+        for (int i = 0; i < 2; i++) {
+            BlockPos half = h.absolutePos(new BlockPos(30, 2, 30 + i));
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),
+                    "setblock " + half.getX() + " " + half.getY() + " " + half.getZ() + " minecraft:red_bed[facing=north,part=" + (i == 0 ? "head" : "foot") + "]");
+        }
+        AtomicReference<CompletableFuture<JsonElement>> spawn = new AtomicReference<>(spawnAt(h, name, new Vec3(30.5, 2, 30.5), ""));
+        h.startSequence()
+                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenExecute(() -> written(() -> {
+                    joined(h, name, spawn.get());
+                    player(h, name).startSleeping(h.absolutePos(new BlockPos(30, 2, 30)));
+                    server.getPlayerList().saveAll();
+                    byte[] asleep = Files.readAllBytes(data);
+                    leave(h, name);
+                    Files.write(data, asleep);
+                    spawn.set(spawnAt(h, name, PLACE, ""));
+                }))
+                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenExecute(() -> check(!player(h, name).isSleeping(), "it still sleeps"))
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    double off = player(h, name).position().distanceTo(h.absoluteVec(PLACE));
+                    leave(h, name);
+                    check(off < 0.1, "it stays where it was placed: " + off + " off");
+                })
+                .thenSucceed();
+    }
+
+    /** Another dimension without {@code pos} is another place too: the fall and the fire stay behind, creative flight does not. */
+    @GameTest(template = "field", batch = "gm_bot_fall_dimension", timeoutTicks = 20000, skyAccess = true)
+    public static void aBotSentToAnotherDimensionLeavesItsFallBehind(GameTestHelper h) {
+        String name = "GmTestFellFar";
+        AtomicReference<CompletableFuture<JsonElement>> spawn = new AtomicReference<>(spawnAt(h, name, HIGH, ",\"gamemode\":\"creative\""));
+        h.startSequence()
+                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenExecute(() -> {
+                    joined(h, name, spawn.get());
+                    ServerPlayer p = player(h, name);
+                    p.getAbilities().flying = true;
+                    p.fallDistance = 100;
+                    p.setRemainingFireTicks(2000);
+                    leave(h, name);
+                    spawn.set(call(h, "bot.spawn", params("{\"name\":\"%s\",\"dimension\":\"minecraft:the_nether\"}", name)));
+                })
+                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenExecute(() -> {
+                    joined(h, name, spawn.get());
+                    ServerPlayer p = player(h, name);
+                    String is = p.level().dimension() + ", fall " + p.fallDistance + ", fire " + p.getRemainingFireTicks() + ", flying " + p.getAbilities().flying;
+                    // Lava may be where it comes to, and lights it for 300 ticks.
+                    boolean afresh = p.level().dimension() == Level.NETHER && p.fallDistance < 50 && p.getRemainingFireTicks() <= 300 && p.getAbilities().flying;
+                    leave(h, name);
+                    check(afresh, "in " + is);
                 })
                 .thenSucceed();
     }

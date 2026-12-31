@@ -135,16 +135,9 @@ export function shapeOf(cfg: Config, powers: string[] | undefined, box: { ok: bo
   return { boxed: true, full: has('workspace'), web: has('web'), allow };
 }
 
-/** What a mind is told of lines that come while it works. Claude Code reads one at the next step of the running turn, so
- * what takes long is better out of the conversation. A fork is Claude Code's own subagent with the whole conversation:
- * starting it is one sentence, where the `worker` needs a brief. */
-const HAND_OVER = 'A line that comes while you work reaches you at your next step. Work that needs planning or more than a ' +
-  'few calls (a build, a script, a game, a search) can run in the background, which leaves you free to talk: hand it over ' +
-  'before you plan it, right after the ' +
-  'short answer: `Agent` with `subagent_type: "fork"` and a sentence or two (what to do, for whom, whom to tell when it is ' +
-  'done). A fork is you with this whole conversation, working in the background, so it needs no brief; the short answer ' +
-  'was given, so its own first words to the person are news. ' +
-  '`almighty:worker` knows only what you write to it: take it when the work wants another model or effort than yours.';
+/** When a mind takes the `worker` and not a fork. That long work goes to a fork, and why, is in the mod's base instruction. */
+const WORKER = 'Beside a fork there is `almighty:worker`: it knows only what you write to it. Take it when the work wants another ' +
+  'model or effort than yours.';
 
 /** What stands under a line that called nobody (`deliveryText`). */
 const CHAT_BEFORE = 'Lines `chat before it` under a person\'s line are what others had said in the open chat just before. The person ' +
@@ -152,7 +145,7 @@ const CHAT_BEFORE = 'Lines `chat before it` under a person\'s line are what othe
 
 /** What the host tells a mind about its own tools and what reaches it (appended to its instruction). */
 export function shapeText(s: Shape, work: string): string {
-  return `${toolsText(s, work)}\n\n${HAND_OVER}\n\n${CHAT_BEFORE}`;
+  return `${toolsText(s, work)}\n\n${WORKER}\n\n${CHAT_BEFORE}`;
 }
 
 function toolsText(s: Shape, work: string): string {

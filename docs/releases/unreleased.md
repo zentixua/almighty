@@ -6,7 +6,10 @@ What `main` has that the latest release does not. Every pull request that change
 agent sees adds its line here and to the Russian twin; at release this file becomes `<version>.md`.
 
 - A message you write while the game master works interrupts neither its work nor the shortening of a long conversation:
-  it reads it when it has finished its current step, so an answer sometimes waits ([While it works](../features/chat.md#while-it-works)).
+  it reads it when it has finished its current step, so an answer sometimes waits
+  ([While it works](../features/chat.md#while-it-works)).
+- The game master hands work of more than one or two quick steps to a background helper at once, instead of starting on
+  it itself, so it stays free to answer you ([While it works](../features/chat.md#while-it-works)).
 - The game master finds events by player, type or words instead of reading a whole stream (`events` with `where`), and a
   stream that does not exist is refused by name instead of being empty.
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the

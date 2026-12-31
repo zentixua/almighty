@@ -503,6 +503,23 @@ class FileTreeTest {
         assertFalse(call(t, OTHER, "{\"action\":\"list\"}").get("files").toString().contains("settings.toml"), "and its line in the root list");
         assertFalse(call(t, OTHER, "{\"action\":\"search\",\"query\":\"voice\"}").toString().contains("settings.toml"), "a file: drop hides it");
         assertTrue(call(t, OTHER, "{\"action\":\"list\"}").get("folders").getAsString().contains("settings.toml"), "the root hint names the tables");
+        assertTrue(call(t, OTHER, "{\"action\":\"list\",\"path\":\"rights/\"}").toString().contains("rights/secret.json"), "a folder of tables lists them");
+        t.hide((who, path) -> path.equals("rights/secret.json"));
+        assertFalse(call(t, OTHER, "{\"action\":\"list\",\"path\":\"rights/\"}").toString().contains("secret"), "but not a dropped one");
+    }
+
+    /** A mind's drop (file:&lt;path&gt;) hides a note of the manual, a mod's or datapack's, from every way to it. */
+    @Test
+    void aDropHidesANoteOfTheManual() throws Exception {
+        FileTree t = tree().manual(() -> List.of(new FileTree.Manual("notes/quest/traitor.md", "The traitor is zebra."),
+                new FileTree.Manual("notes/quest/rules.md", "How zebra quests go.")));
+        t.hide((who, path) -> "companion-bob".equals(who.mind()) && path.equals("notes/quest/traitor.md"));
+        assertEquals(404, refused(t, OTHER, "{\"action\":\"read\",\"path\":\"notes/quest/traitor.md\"}").status());
+        for (String look : List.of("{\"action\":\"list\",\"path\":\"notes/\"}", "{\"action\":\"search\",\"query\":\"zebra\"}")) {
+            String found = call(t, OTHER, look).toString();
+            assertTrue(found.contains("rules.md") && !found.contains("traitor"), found);
+        }
+        assertTrue(call(t, HOST, "{\"action\":\"read\",\"path\":\"notes/quest/traitor.md\"}").get("text").getAsString().contains("zebra"));
     }
 
     // ---- whom a name stands for (FileAccess.Name) ----

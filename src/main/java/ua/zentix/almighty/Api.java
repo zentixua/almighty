@@ -369,6 +369,7 @@ public final class Api {
         ApiStreams.register(gm, m);
         // The minds and the host protocol.
         ua.zentix.almighty.mind.MindMethods.add(gm, m);
+        ua.zentix.almighty.mind.Drops.hold(m, gm.minds()::hidden);
         return m;
     }
 

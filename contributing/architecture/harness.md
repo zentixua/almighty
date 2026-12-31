@@ -63,37 +63,15 @@ shows as `speaker lacks: …` in the envelope, with the mod's `allow` (who can g
 goes into its instruction where it lacks a power. The plugin is loaded by path without its own MCP server
 (`skipMcpDiscovery`), its skills and Claude Code's own, and its
 `worker` subagent (Opus at medium effort by default, background; the mind may pass `model` and `effort` per task).
-**A person's line never waits for the conversation** (`Mind.passOn`, `aside.ts`). Claude Code reads a line at the next
-step of a running turn, so whatever a step is (a long answer, a bridge call, a shell command, several in a row, a
-compaction, its own or ours), the line waits for its end. One rule for all of them: a line still unread after
-`timing.unreadMs` (3 s; at once while the session says it is compacting) is taken back out of the queue
-(`cancelAsyncMessage`, whose answer says whether Claude Code still had it: one reader) and answered by a copy of the
-conversation, a fork of the session (`resume`, `forkSession`, `persistSession: false`) in a process and a box of its own.
-Its system prompt, tools and history are the same, so the model reads them from its cache. Nothing running is touched.
-The conversation gets the line in a note when a copy takes it, so that a "stop" or a change still reaches the work it is
-about, its subagents' too, which a copy cannot write to (read at the next step; a turn of its own only when the running one
-had no further step); and then what the copy said and did as `context` (`shouldQuery: false`: read with whatever comes next,
-it starts no turn). The copy ends once its line is answered and its background tasks are over; the line of one that
-fails, or that a stop, a crash or a stopped box ended, goes back to the conversation, after what the copy had already done
-for it. Copies hear of each other: a new one is told of what the conversation has not read yet of others, and those at work
-get the note of each line taken after theirs. Background work that ends with a process of the mind (a copy that dies, a box stopped at
-its cap, the hourly budget) is told to the conversation, which tells the people. Why a copy and not something
-lighter, all tried on Claude Code 2.1.358 (`engine.test.ts` holds the copy's side):
+**A person's line goes into Claude Code's own queue** and is read when Claude Code reads it: at the next step of the running
+turn. Whatever a step is (a long answer, a bridge call, a shell command, several calls in a row, a compaction, its own or
+ours), the line waits for its end; it cuts nothing, is not lost and is read once (`engine.test.ts`, with the real Claude
+Code). Background work that ends with the process because the host ended it (a box stopped at its cap) is told to the
+conversation, which tells the people.
 
-| Way | What it does |
-|---|---|
-| `priority: now` | cuts the turn: the answer being written is lost, and so is the result of a running bridge call |
-| `backgroundTasks()` | moves shell commands (from about 3 s) and subagents only, not bridge calls or what the model writes |
-| `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS`, `CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS` | move every call at a time limit, cleanly, but whether or not anybody waits (an extra request for 5 to 9 % of all), one after another, and not what the model writes, which is most of the long waits left |
-| a side question | sees the conversation, but has no tools and no `say` |
-
-Replayed over the lines of two games (29.12.2026: 236 lines; 30.12: 96): the longest wait to be read 113 s and 41 s -> 4 s,
-the 95th percentile 55 s and 14 s -> 4 s, for 2 to 4 % more requests (one a copy; at most twice that, when the note finds no running turn to be read in). In a box a copy asks the model about 0.5 s after it
-took the line and holds about 280 MB while it lives.
-
-**Long work still leaves the conversation** (`HAND_OVER` in `mind.ts`): the mind is told to hand it to a `fork` before it
-plans it, a subagent with the whole conversation, so starting one is a sentence. A copy costs a process and knows only the
-finished steps, so it is for what the mind did not foresee. The `almighty` MCP server is `alwaysLoad` (deferred, its tools were
+**Long work can leave the conversation** (`HAND_OVER` in `mind.ts`): the mind is told that a line reaches it at its next
+step and that long work can go to a `fork` before it is planned, a subagent with the whole conversation, so starting one
+is a sentence. The `almighty` MCP server is `alwaysLoad` (deferred, its tools were
 looked up again after every compaction). A person's line is human input (`origin: human`); a note
 (rule, mind, timer, server, host) a declared scheduled run (`origin: task-notification / scheduled-trigger`,
 `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`). Both are `client_composed`: Claude Code reads no syntax of its own in their text (the host's `/compact` is not, being

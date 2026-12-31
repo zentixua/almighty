@@ -51,10 +51,8 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 - **Deliveries.** A person's line goes in as human input (`origin: {kind: "human"}`); a note from a rule, another
   mind, a timer or the server goes in as a declared scheduled run (`origin: task-notification / scheduled-trigger`,
   `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`), never as a person's words. A mind hears both while it works, at the next tool
-  boundary (`priority: "next"`). A person's line does not wait for whatever the mind is busy with (a long
-  answer, a call, a command, a compaction): one still unread after three seconds, or at once during a compaction, is
-  taken back out of Claude Code's queue and answered by a copy of the conversation (`aside.ts`), while the running work
-  goes on untouched. See "Copies" below. Each carries the envelope the
+  boundary (`priority: "next"`). It waits in Claude Code's own queue until then, so a line can wait for the end
+  of a long answer, a call, a command or a compaction; it cuts nothing. Each carries the envelope the
   base instruction describes: `[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule dusk · …]`, `[mind
   judge · …]`, `[event server restart · …]`, `[host · 10:02:15] …`. A person's line names what touches them now when
   anything does (the mod's `touching`): `[player Alex · via chat · 10:02:15 · delivery d7 · in: scope
@@ -96,13 +94,6 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   note, and resumes by its session id. A process that dies on its own is resumed the same way (after 1 s, doubling
   up to 5 min); the turn it had not answered goes again. After three failures in a row the mod hears
   `host.limit failed`.
-- **Copies.** A copy is Claude Code's own fork of the session (`resume` with `forkSession`, not kept on disk): a second
-  process with the same instruction, tools, rights and history, in a box of its own beside the mind's, told that the
-  other work is not its own. It answers the line, acks it, and lives until what it started in the background has ended.
-  The conversation is told which line a copy took (so that it follows a "stop" or a change, or passes it on to its
-  subagents, which a copy cannot reach), then, in words that start no turn, what the copy said and did. Claude Code says whether it still had the line, so a line has one reader; a
-  copy that fails gives the line back, with what it had already done for it. Copies hear of each other's lines. A stop, a crash or a stopped box ends the copies too. Each counts toward
-  `max_live` (with no room the line waits for the conversation); no copy starts while a limit or the budget holds turns.
 - **Room (`max_live`).** Each live process is about 200–250 MB. Past `max_live`, the least recently used mind with
   no turn running and no background task is parked (its process ends; its next delivery resumes the session). When
   every live mind is busy, a new one waits for the first to go idle and the mod hears `host.limit limit`, so the

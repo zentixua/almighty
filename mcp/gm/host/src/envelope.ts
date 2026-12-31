@@ -2,8 +2,7 @@
 // (`[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule …]`, `[mind …]`, `[host …]`, `[event …]`) and the
 // SDK message around it. A person's own line is human input (`origin: {kind: "human"}`); everything else is a declared
 // scheduled run (`origin: task-notification / scheduled-trigger`), which Claude Code frames as a scheduled delivery,
-// never as the user's words, in the middle of a turn too. Both are read at the next tool boundary (`priority: "next"`);
-// a person's line does not wait for work that can step aside (`Mind.handOver`).
+// never as the user's words, in the middle of a turn too. Both are read at the next tool boundary (`priority: "next"`).
 import { randomUUID } from 'node:crypto';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { Delivery, Stop, Touch } from './protocol.js';

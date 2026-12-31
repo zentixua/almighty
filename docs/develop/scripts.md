@@ -189,11 +189,20 @@ Read a few events of the stream with `events` first to see their fields.
 
 ### `then`
 
-1 to 8 actions, run in order:
+A program of up to 64 steps, run in order. These steps decide and wait:
 
-| Action | What it does |
+| Step | What it does |
 |---|---|
-| `"cancel"` | The loader event does not happen (event rules only; below the owner, only where the creator may build) |
+| `{"if": condition, "then": [steps], "else": [steps]}` | Runs one of the two lists; conditions as in `when`, `else` may be left out |
+| `{"repeat": [steps], "until": condition, "times": n}` | Runs the steps, then asks `until`; at least one of the two. At most one round a tick |
+| `{"wait": ticks, "until": condition}` | Goes on after that many ticks (1 to 72,000), or as soon as the condition holds |
+
+These act:
+
+| Step | What it does |
+|---|---|
+| `{"call": {"tool": "…", "args": {…}}, "as": "r"}` | Calls any tool with the arguments the game master would give it, as the creator. `as` keeps the answer as the field `r` for the steps after it |
+| `"cancel"` | The loader event does not happen (event rules only, before the first `wait`, `call` or `repeat`; below the owner, only where the creator may build) |
 | `{"command": "…"}` | Runs a command as the creator |
 | `{"script": "…"}` | Runs Groovy on the server thread ([A rule's script](#a-rules-script)) |
 | `{"say": [deliveries]}` | Deliveries as in the `say` method |
@@ -203,6 +212,27 @@ Read a few events of the stream with `events` first to see their fields.
 `{path}` in an action fills in the event's field of that path. In `say` text any value is filled; in addresses and
 commands only plain names, ids and numbers, so chat text never becomes a command. A top-level `script` is the same as
 a last `{"script"}` action.
+
+A call is decided when it runs, by the same rights, limits and deny list as any call of the creator's, and its writes
+belong to the rule's change. The steps after it wait for its answer (up to 65,536 characters with `as`). A refusal ends
+the program and is an error of the rule. A rule asks nobody: a call that needs a yes is refused. No call of a rule
+writes the owner's tables or a player's consent, changes roles or moves to another scope, and a rule made below the
+owner makes no rules. Fields fill a call's arguments only with plain names, ids and numbers, inside lists and objects
+too.
+
+What waits for nothing happens within the event. The rest goes on after it, one program at a time for each rule: while
+it does, further events run only the rule's cancels and are counted as `busy` in the list. A program stands still while
+the rule is paused, and ends with the rule, with a stop of its scope, after 72,000 ticks (an hour) or at a server
+restart. A rule removed by its `limit` still finishes what it began.
+
+```json
+{"method": "rule.add", "params": {"name": "raid", "on": "game/raid", "then": [
+  {"repeat": [
+    {"call": {"tool": "command", "args": {"commands": ["execute positioned 100 70 200 run function raid:wave"]}}},
+    {"wait": 1200, "until": {"files.raid.cleared": true}},
+    {"say": [{"to": "to/@all", "text": "The next wave is coming"}]}
+  ], "times": 3}], "files": {"raid": "games/raid.json"}}}
+```
 
 ### Other keys
 

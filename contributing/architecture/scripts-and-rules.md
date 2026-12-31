@@ -242,7 +242,7 @@ cached per rule for a second or until the policy or a role changes (`Policies.CH
 (`Forgery.text`: no `[Almighty]`, no game master's name as a speaker; #593, `GmRuleGameTests.aRuleSayMayNotSpeakAsAGameMaster`); a say is a
 reply only as a chat line to the creator themself. A cancel tells the player it stopped which rule and whose, at most once a minute per rule
 (`almighty.rule.canceled`, or `almighty.rule.instead` when a command or script of the rule ran in its place, told once its
-actions ended, also when they first waited for a player's name ([levers](levers.md)); `GameEvents.player`, `GmRuleGameTests.aRuleThatActsInsteadSaysSo`), and `/almighty whoami` lists the live rules that cancel
+actions within the event ended, and those of its commands that waited for a player's name ([levers](levers.md)); `GameEvents.player`, `GmRuleGameTests.aRuleThatActsInsteadSaysSo`), and `/almighty whoami` lists the live rules that cancel
 (`Rules.cancelling`; `GmRuleGameTests`). Pause of one agent stops its rules; pause of all stops every rule an agent made. A rule is never made
 through an admin's one-call approval. Saved rules keep their file's `expires` verbatim; any rule's `ttl_hours`
 expires. Time counts toward `budget_ms` from the rights check on, a non-matching `when` included. Owner-approved scripts: `script {name, args}` (node
@@ -295,3 +295,17 @@ within the first call, and at most one round of a loop ends per tick, so a tick 
 Conditions are `query/Condition`s on the fields the host gives at that moment. A leaf that takes time is a `Run.Doing`: asked
 `ended()` once a tick, `cancel()`led when the run stops before that. How long a run lasts, what it may cost and when it pauses
 (no `tick`: its waits stand still too) are the host's. Tests: `FlowTest`, `ConditionTest`.
+
+A rule's `then` is one (`Declarative.Decl.then`), `rules/Firing` its host. The first `tick` runs within the event, up to the first
+wait or call; `Declarative.late` knows which actions come after that, so a `cancel` there is refused as the rule is added. What is
+left is kept in `Rules.going` and goes on each tick (`Rule.goOn`), one for each rule: a further event only runs the cancels it
+reaches (`Rule.cancels`, as for somebody who has not logged in) and counts as `busy`, so a rule that protects something has no gap.
+Brakes: `budget_ms` counts every tick of it, `Rule.MAX_LIFE`, the rule's own end (removed, off, expired, held, its scope stopped;
+one its `limit` removed goes on, and the scope's stop still reaches it), a pause holds it. A failed step ends the run and is one
+error of the rule. Every action records into the rule's change; waiting opens none.
+`rules/RuleCalls` makes a `call`: `Tools.route`, then `Dispatch.invoke` as the creator (`Caller.acts`, `Caller.STANDING`) on a thread of its own,
+as every call runs off the server thread, joined to the rule's change (`Change.joinsCalls`) as a script's calls are. A standing call asks
+nobody: `Confirmations.ask` refuses it; it makes no receipt. What a rule never did it does not do through a call
+(`RuleCalls.allowed`). An answer kept with `as` is a field nobody is known to have written: whatever hands the fields on to a mind
+adds the unknown author (`Words.alsoUnknown`), a name kept for an answer is never read from the event, and arguments take only plain
+values from any field (`Declarative.fillArgs`). A command that names an unknown player waits alone (`Firing.command`). Tests: `GmProgramGameTests`.

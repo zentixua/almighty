@@ -84,7 +84,20 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   `file/games/{g}/score.json`). A file that is not there, or not theirs to read, is no field
   (`{"files.war": {"exists": true}}`). They are read only when the conditions on the event hold, and the time counts
   toward `budget_ms`. A note to a mind carries no file's text: name the file, the mind reads it.
-- `then`, in order: `"cancel"` (a loader event only), `{"command": "..."}`, `{"script": "groovy"}`,
+- `then`: up to 64 steps in order, and what no script is needed for:
+  - `{"call": {"tool": "...", "args": {...}}, "as": "r"}`: any of your tools with the arguments you would give it, as whoever the rule
+    acts for, decided when it runs. `as` keeps the answer: `{r.0.ok}` in later steps, `r` in their conditions. The next step waits
+    for the answer. A refused call ends the program and is an error of the rule; what would ask somebody for a yes is refused.
+    Fields fill arguments only with plain names, ids and numbers. No `for`, no `scope`; never the owner's tables, people's grants or
+    another scope; below the owner no new rules.
+  - `{"if": condition, "then": [steps], "else": [steps]}`, with conditions as in `when`.
+  - `{"repeat": [steps], "until": condition, "times": n}`: `until` is asked after each round; at most one round a tick, so put a
+    `wait` in it where a tick is too often. `{"wait": 100}` waits that many ticks, `{"wait": 1200, "until": condition}` at most
+    that many. A condition on `files.*` asks the file as it is then: another rule or you can end a loop by writing it.
+  - A program that waits goes on after its event, one at a time for each rule: events meanwhile only run the rule's `cancel`s and count
+    as `busy` in `rule list`. It pauses and stops with the rule and its scope, ends after an hour of ticks and at a server
+    restart: what must last is a rule on `clock:every`.
+  - The actions of its own: `"cancel"` (a loader event only, before the first wait, call or repeat), `{"command": "..."}`, `{"script": "groovy"}`,
   `{"say": [deliveries as in say]}` (to several audiences at once: `to/{p}`, `to/@all`, `out/log`; styling renders, a
   field's value shows exactly as typed, action and coords buttons stay text),
   `{"deliver": "mind/<m>", "note"?: "..."}` (a note with the event's fields wakes that mind; the companion of whoever
@@ -92,8 +105,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   as `game/join`), opens for it as for their own line, once the game master's host is connected; any other mind must be open),
   `{"file": {"path": "world/...", "set" | "append": "text"}}` (never the owner's tables, the manual, people's
   grants or `media/`: change a client program's `data`, path `client/<name>`). `{path}` fills text with any value, but addresses and commands only with plain names, ids and numbers.
-  A command that names a player the server does not know yet (`whitelist add`) waits for the lookup, and what comes with
-  it too; only a loader event's cancel and scripts run at once, within the event.
+  A command that names a player the server does not know yet (`whitelist add`) runs once the server has asked who that is;
+  the steps after it do not wait for it.
 - `claim: true` with `priority` (on `player/...`): the rule is the one taker of a person's line - it goes only where
   this rule delivers it, as the person's own line (the turn it wakes acts as them). Among claiming rules the highest priority whose
   `when` holds takes it (ties: the newest); a claim that fails passes it on. When no rule claims a line, the owner's

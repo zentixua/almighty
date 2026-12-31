@@ -42,6 +42,10 @@ class ToolsTest {
         call("view", "{\"kind\":\"map\",\"center\":[0,0],\"size\":64}", "map", "{\"center\":[0,0],\"size\":64}");
         call("view", "{\"kind\":\"map\",\"start\":[0,0],\"end\":[9,9],\"size\":128}", "map", "{\"from\":[0,0],\"to\":[9,9]}");
         call("view", "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"north\"}", "look", "{\"from\":[0,0,0],\"to\":[1,1,1],\"look\":\"north\"}");
+        call("view", "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1],\"contents\":true}", "blocks", "{\"from\":[0,0,0],\"to\":[1,1,1],\"contents\":true}");
+        call("view", "{\"kind\":\"blocks\",\"start\":[0,0,0],\"with\":{\"template\":\"a:b\"}}", "blocks", "{\"from\":[0,0,0],\"with\":{\"template\":\"a:b\"}}");
+        assertThrows(Tools.ToolError.class, () -> route("view", "{\"kind\":\"blocks\",\"start\":[0,0,0],\"with\":{\"start\":[5,0,0]}}"));
+        assertThrows(Tools.ToolError.class, () -> route("view", "{\"kind\":\"map\",\"center\":[0,0],\"contents\":true}"));
         call("view", "{\"kind\":\"eye\",\"who\":\"Alex\"}", "see", "{\"name\":\"Alex\"}");
         call("view", "{\"kind\":\"map\",\"center\":[0,0],\"image\":false}", "map", "{\"center\":[0,0],\"image\":false}");
         call("view", "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"up\",\"image\":false}", "look",

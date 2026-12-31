@@ -192,9 +192,7 @@ final class FileTables {
     static CompletableFuture<JsonElement> catalog(FileTree.Catalog c, Args a, String action) throws RpcException {
         if (c == null) throw RpcException.notFound("No catalog on this server");
         String path = a.has("path") ? FileTree.clean(a.string("path"), true) : FileTree.CATALOG;
-        String kind = path.length() > FileTree.CATALOG.length() ? path.substring(FileTree.CATALOG.length()).replace("/", "") : null;
-        if (kind != null && kind.isEmpty()) kind = null;
-        if (kind != null && !c.kinds().contains(kind)) throw RpcException.badRequest("path: catalog/<kind>, one of " + String.join(", ", c.kinds()));
+        String kind = path.length() > FileTree.CATALOG.length() ? path.substring(FileTree.CATALOG.length()).replaceAll("/$", "") : null;
         switch (action) {
             case "list" -> {
                 // A kind's list pages like its search: next_offset is given back as offset (game 08.12).

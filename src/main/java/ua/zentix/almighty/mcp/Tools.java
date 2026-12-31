@@ -24,7 +24,7 @@ import java.util.Set;
  * would name {@code from}/{@code to} instead of {@code start}/{@code end} and silently ignore extra parameters).
  * The 15 tools of the surface: nine world tools and the six mechanisms. Methods no tool reaches stay
  * on {@code /rpc} for the owner's CLI ({@code changes}, {@code undo {change}}, {@code audit}, {@code players},
- * {@code ships}, {@code pending}); a few levers live under {@code file} paths ({@link #fileLever}).
+ * {@code pending}); a few levers live under {@code file} paths ({@link #fileLever}).
  */
 public final class Tools {
     static final String RESOURCE = "/assets/almighty/mcp/tools.json";
@@ -228,10 +228,10 @@ public final class Tools {
                 yield call("status", "detail", a.get("detail"));
             }
             case "entities" -> {
-                a.allow("center", "radius", "start", "end", "type", "limit", "dimension");
+                a.allow("center", "radius", "start", "end", "type", "where", "fields", "limit", "dimension");
                 a.points(3, "center", "start", "end");
                 yield call("entities", "center", a.get("center"), "radius", a.get("radius"), "from", a.get("start"),
-                        "to", a.get("end"), "type", a.get("type"), "limit", a.get("limit"), "dimension", a.get("dimension"));
+                        "to", a.get("end"), "type", a.get("type"), "where", a.get("where"), "fields", a.get("fields"), "limit", a.get("limit"), "dimension", a.get("dimension"));
             }
             case "command" -> {
                 a.allow("commands", "lines", "args", "pos", "dimension", "override");
@@ -377,7 +377,7 @@ public final class Tools {
                     "list query detail", "types query"),
             AREA = actions("prepare start end dimension ttl_seconds wait", "release id", "list"),
             VIEW = actions("map center size start end below image dimension wait", "look start end direction image dimension wait",
-                    "blocks start end properties find dimension wait", "eye who eye yaw pitch image width height fov distance radius dimension wait",
+                    "blocks start end properties find contents with dimension wait", "eye who eye yaw pitch image width height fov distance radius dimension wait",
                     "history start end since until by page dimension"),
             BOT = actions("spawn name pos dimension yaw pitch gamemode skin marker auto_respawn", "remove name", "list", "state name after", "act name actions replace wait"),
             SCOPES = actions("open name budget_usd", "use name", "list name", "pause name", "resume name", "stop name", "undo name select"),
@@ -448,10 +448,11 @@ public final class Tools {
                         "wait", a.get("wait"), "image", a.get("image"));
             }
             case "blocks" -> {
-                a.need("start", "end");
+                a.need("start");
+                if (!(a.get("with") instanceof JsonObject with && with.has("template"))) a.need("end");
                 a.points(3, "start", "end");
                 return call("blocks", "from", a.get("start"), "to", a.get("end"), "properties", a.get("properties"), "find", a.get("find"),
-                        "dimension", a.get("dimension"), "wait", a.get("wait"));
+                        "contents", a.get("contents"), "with", a.get("with"), "dimension", a.get("dimension"), "wait", a.get("wait"));
             }
             case "history" -> {
                 a.need("start", "end");

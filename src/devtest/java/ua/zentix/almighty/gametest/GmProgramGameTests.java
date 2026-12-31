@@ -765,6 +765,7 @@ public final class GmProgramGameTests {
         add(gm, "pg-back", "game/pg_back", "\"then\":[{\"wait\":60}," + say("pg-back", "x") + "]");
         add(gm, "pg-clock", "clock:every 1h", "\"then\":[" + say("pg-back", "x") + "]");
         event(gm, "pg_back", "{}");
+        long[] raised = {0};
         h.startSequence().thenExecuteAfter(3, () -> {
             String next = described(gm, "pg-clock").get("next").getAsString();
             java.util.function.LongSupplier last = () -> gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
@@ -785,6 +786,14 @@ public final class GmProgramGameTests {
             remove(gm, "pg-clock");
             call(gm, "undo", "{\"change\":" + gone + "}");
             check(described(gm, "pg-clock") == null, "gone stays gone: " + described(gm, "pg-clock"));
+            add(gm, "pg-count", "game/pg_count", "\"limit\":2,\"then\":[" + say("pg-count", "x") + "]");
+            call(gm, "rule.set", "{\"name\":\"pg-count\",\"limit\":9}");
+            raised[0] = last.getAsLong();
+            for (int i = 0; i < 3; i++) event(gm, "pg_count", "{}");
+        }).thenExecuteAfter(2, () -> {
+            JsonElement undone = call(gm, "undo", "{\"change\":" + raised[0] + "}");
+            check(described(gm, "pg-count").get("limit").getAsInt() == 9 && described(gm, "pg-count").get("fired").getAsInt() == 3 && undone.toString().contains("times since"), "more than it may: " + undone);
+            remove(gm, "pg-count");
             remove(gm, "pg-back");
         }).thenSucceed();
     }

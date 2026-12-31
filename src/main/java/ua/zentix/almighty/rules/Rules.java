@@ -450,7 +450,7 @@ public final class Rules {
         JsonObject a = now.deepCopy(), b = was.deepCopy();
         a.remove("paused");
         b.remove("paused");
-        if (a.equals(b) && !was.equals(now)) {
+        if (a.equals(b) && !was.equals(now) && java.util.Objects.equals(off, rule.off)) {
             rest(rule, was.has("paused"));
         } else if (rule.ending != null) {
             return Back.GONE;

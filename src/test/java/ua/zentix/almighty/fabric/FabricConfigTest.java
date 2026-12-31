@@ -23,11 +23,8 @@ class FabricConfigTest {
             String now = Files.readString(file);
             assertTrue(now.contains("jobs_per_worker = 8") && now.contains("max_days") && !now.contains("journal = 5"), now);
         } finally {
-            for (Setting<?> s : GmConfig.ALL) unbind(s);
+            // As other tests of this JVM find them: at their defaults, and changeable.
+            for (Setting<?> s : GmConfig.ALL) s.bind(null, null);
         }
-    }
-
-    private static <T> void unbind(Setting<T> s) {
-        s.bind(s::fallback, v -> { });
     }
 }

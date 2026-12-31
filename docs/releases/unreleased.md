@@ -55,3 +55,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
   items show their given names and lore.
+- A program on a player's client can read and paint pictures of the running game: the frame the player sees, textures and other large data,
+  up to 12 MB at once (`game.bytes`, `game.paint`). It may use 32 MiB of memory, twice as much as before. Files and other programs of
+  the computer stay out of its reach.

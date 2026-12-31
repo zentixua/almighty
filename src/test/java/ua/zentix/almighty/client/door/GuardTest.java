@@ -224,6 +224,38 @@ final class GuardTest {
     }
 
     /** The game as shipped, unlike a development run's: {@code this} is in no late frame, and its place is used again. */
+    /** A class over raw memory answers questions; what writes, touches memory, calls a way out or gives more than a plain value stays shut. */
+    @Test
+    void aRawClassMayOnlyBeAsked() {
+        ClassNode raw = new ClassNode();
+        raw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "game/Raw", null, "java/lang/Object", null);
+        method(raw, "touches", "()I", Opcodes.INVOKESTATIC, "org/lwjgl/system/MemoryUtil", "memGetInt", "(J)I");
+        method(raw, "width", "()I", 0, null, null, null);
+        method(raw, "twice", "()I", Opcodes.INVOKEVIRTUAL, "game/Raw", "width", "()I");
+        method(raw, "through", "()I", Opcodes.INVOKEVIRTUAL, "game/Raw", "touches", "()I");
+        method(raw, "most", "()I", Opcodes.INVOKESTATIC, "java/lang/Math", "max", "(II)I");
+        method(raw, "handle", "()I", Opcodes.INVOKEVIRTUAL, "java/lang/invoke/MethodHandle", "invokeExact", "()I");
+        method(raw, "map", "()I", Opcodes.INVOKEINTERFACE, "java/util/Map", "size", "()I");
+        method(raw, "address", "()J", 0, null, null, null);
+        method(raw, "places", "()[I", 0, null, null, null);
+        method(raw, "at", "(J)I", 0, null, null, null);
+        Addresses.note(raw);
+        assertTrue(Addresses.raw("game/Raw"));
+        for (String open : List.of("width", "twice", "most")) assertTrue(Addresses.asks("game/Raw", open, "()I"), open);
+        for (String shut : List.of("touches", "through", "handle", "map")) assertFalse(Addresses.asks("game/Raw", shut, "()I"), shut);
+        assertFalse(Addresses.asks("game/Raw", "address", "()J"));
+        assertFalse(Addresses.asks("game/Raw", "places", "()[I"));
+        assertFalse(Addresses.asks("game/Raw", "at", "(J)I"));
+    }
+
+    private static void method(ClassNode in, String name, String desc, int op, String owner, String called, String as) {
+        var m = in.visitMethod(Opcodes.ACC_PUBLIC, name, desc, null, null);
+        m.visitCode();
+        if (owner != null) m.visitMethodInsn(op, owner, called, as, op == Opcodes.INVOKEINTERFACE);
+        m.visitInsn(Opcodes.RETURN);
+        m.visitEnd();
+    }
+
     @Test
     void aConstructorWhoseLastFrameHasNoThisStillLoads() throws Exception {
         ClassNode task = new ClassNode();

@@ -62,8 +62,7 @@ rule   {"action": "add", "name": "bb-end", "on": "clock:at +20m",
                  {"deliver": "mind/bb-judge", "note": "Time is up: judge now."}]}
 ```
 
-After the result: `tag @a[tag=bb] remove bb`, `mind {"action": "close", "name": "bb-judge"}` and `scope {"action": "stop", "name": "bb"}`
-(rules, bots and areas of the game go in one tick); `scope {"action": "undo", "name": "bb"}` clears the arena if
+After the result: `tag @a[tag=bb] remove bb`, `mind {"action": "close", "name": "bb-judge"}` and `scope {"action": "stop", "name": "bb"}`; `scope {"action": "undo", "name": "bb"}` clears the arena if
 the organiser wants it back.
 
 ## Example: a raid saved as a skill and run again
@@ -71,7 +70,7 @@ the organiser wants it back.
 A raid that worked is written down once, with its parameters and their defaults:
 
 ```
-file {"action": "write", "path": "skills/raid.md", "base": "new", "text": "---\nname: raid\ndescription: A raid, waves of mobs at a place for the players who joined; use it when someone asks for a raid.\nparameters: center (the asker), waves (3), mob (zombie), per_wave (6)\n---\n\n# Raid\nWho: the players who joined (their words or the Join button), or whom the asker named; the server decides what the asker may do to them.\n\nSteps:\n1. scope open raid; area prepare around center; command scoreboard objectives add raid minecraft.killed:minecraft.<mob>: the game counts each player's kills.\n2. rule clock:every 60s with limit = waves: command summon per_wave mob around center.\n3. After the last wave: command scoreboard players list <player> for the score of each who joined, say it to them; command scoreboard objectives remove raid; scope stop raid."}
+file {"action": "write", "path": "skills/raid.md", "base": "new", "text": "---\nname: raid\ndescription: A raid, waves of mobs at a place for the players who joined; use it when someone asks for a raid.\nparameters: center (the asker), waves (3), mob (zombie), per_wave (6)\n---\n\n# Raid\nWho: the players who joined (their words or the Join button), or whom the asker named; the server decides what the asker may do to them.\n\nSteps:\n1. scope open raid; area prepare around center; command scoreboard objectives remove raid (one left over), scoreboard objectives add raid minecraft.killed:minecraft.<mob> (a mod's: <mod>.<mob>): the game counts each player's kills.\n2. rule clock:every 60s with limit = waves: command summon per_wave mob around center.\n3. After the last wave: command scoreboard players list <player> for the score of each who joined, say it to them; command scoreboard objectives remove raid; scope stop raid."}
 ```
 
 Next week someone says "do the raid again, but skeletons, 5 waves": find it and run it with the new parameters.

@@ -1,6 +1,6 @@
 ---
 name: scripts_and_rules
-description: What needs no script (looking by any field, one field of a file, a rule that looks and decides), then Groovy scripts and event rules in Almighty - what the script variables are, the rules that keep the server alive (no closures handed to the game, no chunk loads, no sleeping on the server thread), budgets, and when a rule turns itself off.
+description: What needs no script (looking by any field, one field of a file, a rule that looks and decides), then Groovy scripts and event rules in Almighty - what the script variables are, the rules that keep the server alive, budgets, and when a rule turns itself off.
 ---
 
 # Scripts and rules

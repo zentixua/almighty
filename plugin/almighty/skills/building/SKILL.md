@@ -30,7 +30,7 @@ build {"ops": [{"op": "save", "from": [0, 64, 0], "to": [3, 66, 5], "template": 
 build {"ops": [{"op": "template", "origin": [4, 64, 0], "template": "arena_west", "mirror": "front_back"}]}
 build {"ops": [{"op": "template", "origin": [0, 64, 8], "template": "arena_west", "rotation": "clockwise_90"}]}
 ```
-- A build waits for its chunks by itself. To look at or read a place where no player is, first
+- To look at or read a place where no player is, first
   `area {action: "prepare", from: [x,z], to: [x,z], wait: 30}`; release it when done. One nobody has looked at or
   worked in for 5 minutes may give its chunks to other work that finds too few left: a note tells you, prepare it again.
 - Check your work: `view {kind: "blocks", from, to}` returns the blocks as text in the same layer format as

@@ -39,6 +39,9 @@ All of it is there as globals; there is nothing to import.
   all). Nest flex boxes at most about ten deep. A page that holds the game over a second ends, with the reason in `ended`.
 - **Limits,** past which the program ends and says which: 5000 elements, 100 deep; 8 million letters of attributes and texts
   together (a `data:` picture in a hundred rows counts a hundred times: name a file instead). Canvases: 3840 by 2160 pixels
-  together; a path of about 3 million divided by the canvas's height lines (half with a shadow); 256 lines of clips; 200 letters in one text; no `filter`, no
-  patterns, no canvas outside the page. A picture may have 8 million pixels, a page's 16 million together: past that it is not shown.
-- **A canvas** taken out and put back in a later turn is blank: draw it again, or hide it with `display: none`.
+  together; a path of about 3 million divided by the canvas's height lines (half with a shadow); 256 lines of clips; 200 letters in one text; a
+  `filter` of one function on a canvas of 1920 by 1080, of more on a smaller one. A picture may have 8 million pixels, a page's 16 million together: past that it is not shown.
+- **A canvas is the web's,** in the page or beside it (`new OffscreenCanvas(w, h)`, `document.createElement('canvas')`, `new Image()`): `getImageData`,
+  `putImageData`, `toDataURL`, `toBlob` (PNG, JPEG), `filter`, `createPattern`, `Path2D`, `isPointInPath`, `createImageBitmap`, `Blob`, `URL.createObjectURL`.
+  A drawing the player made as bytes: `await (await canvas.convertToBlob()).bytes()`. Pixels cross at about a million bytes a second and a turn has
+  two: read the part you need. Of canvases beside the page the 64 used last are kept, and as many as fit under the limit above.

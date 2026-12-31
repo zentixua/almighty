@@ -1,7 +1,9 @@
 package ua.zentix.almighty.web.resource;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import ua.zentix.almighty.web.element.Canvas;
 import ua.zentix.almighty.web.init.Document;
+import ua.zentix.almighty.web.init.Element;
 import ua.zentix.almighty.web.resource.async.image.DecodedImage;
 
 import javax.imageio.ImageIO;
@@ -40,7 +42,7 @@ public final class Pictures {
     private static long held;
     /** Of them, each page's own: none takes more than half of the room. */
     private static final Map<Document, Long> OWN = new WeakHashMap<>();
-    private static final Map<Document, Map<Object, Long>> DRAWN = new WeakHashMap<>();
+    private static final Map<Document, Map<Canvas, Long>> DRAWN = new WeakHashMap<>();
 
     private static long told;
 
@@ -84,14 +86,29 @@ public final class Pictures {
         return all;
     }
 
-    /** A canvas of this page takes this many pixels now, 0 when it is gone. Render thread. */
-    public static void canvas(Document page, Object canvas, long pixels) {
-        Map<Object, Long> of = DRAWN.computeIfAbsent(page, p -> new WeakHashMap<>());
-        long all = pixels;
-        for (var c : of.entrySet()) if (c.getKey() != canvas) all += c.getValue();
-        if (pixels > 0 && all > CANVASES) throw new IllegalStateException("the canvases of a page hold at most " + CANVASES + " pixels together, as one of 3840 x 2160");
+    /**
+     * A canvas of this page takes this many pixels now, 0 when it is gone. Without room for it those kept beside the page go,
+     * the one not used for longest first: whether a program still holds one cannot be known. Render thread.
+     */
+    public static void canvas(Document page, Canvas canvas, long pixels) {
+        Map<Canvas, Long> of = DRAWN.computeIfAbsent(page, p -> new WeakHashMap<>());
         if (pixels > 0) of.put(canvas, pixels);
         else of.remove(canvas);
+        while (pixels > 0 && of.values().stream().mapToLong(Long::longValue).sum() > CANVASES) {
+            Canvas oldest = null;
+            for (Canvas c : of.keySet()) if (c != canvas && beside(c, page) && (oldest == null || c.used < oldest.used)) oldest = c;
+            if (oldest == null) {
+                of.remove(canvas);
+                throw new IllegalStateException("the canvases of a page hold at most " + CANVASES + " pixels together, as one of 3840 x 2160");
+            }
+            oldest.lost = true;
+            oldest.gone();
+        }
+    }
+
+    private static boolean beside(Element e, Document page) {
+        for (Element up = e; up != null; up = up.parentElement) if (up == page.getHead()) return true;
+        return false;
     }
 
     /**
@@ -166,11 +183,17 @@ public final class Pictures {
         return new MemoryCacheImageInputStream(new ByteArrayInputStream(data));
     }
 
-    /** The picture, the first of several, once {@link #check} let it pass; null for what Java does not read. */
+    /** The picture, the first of several, once {@link #check} let it pass; null for a pointer. */
     public static BufferedImage read(byte[] data) throws IOException {
         check(data);
         String format = format(data);
-        if (format == null) return null;
+        if (format == null) {
+            try {
+                return ImageFormatSniffer.looksLikeSvg(data) ? SvgImageDecoder.rasterize(data) : null;
+            } catch (Exception broken) {
+                throw new IOException("the file is broken", broken);
+            }
+        }
         ImageReader reader = reader(format);
         try (ImageInputStream in = input(data)) {
             // Its texts are not wanted, and may unpack to anything.

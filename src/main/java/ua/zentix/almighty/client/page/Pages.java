@@ -17,6 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.client.ClientMc;
 import ua.zentix.almighty.client.page.Page.Place;
+import ua.zentix.almighty.web.canvas.CanvasPixels;
 import ua.zentix.almighty.web.client.Client;
 import ua.zentix.almighty.web.element.AbstractText;
 import ua.zentix.almighty.web.element.Body;
@@ -157,6 +158,7 @@ public final class Pages {
         AbstractAsyncHandler.clearAllAndBumpGeneration();
         CSS.clearCompiledStylesheets();
         Selector.clearCompiledCache();
+        CanvasPixels.forget();
     }
 
     /** A file under {@code media/} is another now: styles name it by its address, which they keep; an {@code <img>} looks by itself. */

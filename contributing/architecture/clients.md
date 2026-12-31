@@ -121,7 +121,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **Reading**: a page by `src` and `url()`, on the engine's worker, which waits; a canvas gets one only once it is there. A program by the part `media`
   (`text`, `json`, `bytes`, 2 MB: its memory is 16). A pack by `{file: "media/<name>"}` in its `files`.
 - Tests: `MediaTest`, `MediaFilesTest`, `FetchTest`, `PageLoaderTest`, `BoxTest.readsTheServersFiles`, GameTest
-  `aFileByNameReachesAClientThatRunsAProgram`, `aWebAddressNeedsTheWebRight`, `client_tests/media.js` on a real client.
+  `aFileByNameReachesAClientThatRunsAProgram`, `aWebAddressNeedsTheWebRight`, `client_tests/media.js`, `canvas.js` on a real client.
 
 ## The server's side
 
@@ -226,7 +226,7 @@ newest version when it changes.
   the engine and sends its events back; the box's own DOM finds the listeners. So `preventDefault` comes too late to stop the engine.
 - **An element is spoken of only while it is in the page**: what is set or drawn before waits in the box. One moved within a turn
   stays the same element here, with its picture and value (`PageTree.put`); one that comes back in a later turn is built anew, and a
-  field is told its value again, a canvas is blank.
+  field is told its value again.
 - **The engine** (`web/`) is ApricityUI, cut and relocated by `scripts/sync_apricity.py` from a pinned commit; its
   folders are named by the game versions that share a file (`gradle/web.gradle` picks a node's). Change it in the script only.
   Files that say "Written for Almighty" are ours. After `web/js/`: `npm ci && npm run build` there, and commit the bundle.
@@ -239,7 +239,15 @@ newest version when it changes.
   game's thread together, one second at once and a quarter of the time lasting, for a hidden page as well; of a frame's drawing only what is over 50 ms.
   `PageTree` holds elements, their nesting, all their letters, and weighs each step of a canvas before it is done (`weigh`: lines times height, clips, words), as a step cannot be cut short; `Pictures` the size of a picture, all pages' pictures together, at most half for one page
   (what no page asks for goes; a picture without room is not shown), a page's canvases, shadows and dashes; `PageGuard` the layers of opacity, filters and
-  masks. A canvas has no `filter`, no patterns and no way to read pixels.
+  masks.
+- **A canvas counts in its own pixels**, whatever its size on the page; the engine keeps several for each where the screen is finer (`Canvas.fine`), and
+  `CanvasPixels` reads and writes them as the canvas's own, so that what `putImageData` put in comes back exact. Files are made by Java's own writers, in memory
+  (ImageIO's short way goes over a file). A filter weighs every kept pixel once for each function: 40 to 130 ns each here, hence `MAX_FILTERED`.
+- **Beside the page**: a canvas or an `<img>` a program draws on, loads or reads without having put it in the page goes into an unseen element of the head
+  (`beside` in `page.js`), so it is an element like any other. So does a canvas that left the page, with the elements it left in. Whether the program still holds it cannot
+  be known (the box has no `WeakRef`): the 64 used last stay, and without room `Pictures.canvas` lets go the one longest unused. Drawing on one let go ends the program with the reason, never on a blank one in silence.
+- **Bytes**: a part hands them over as letters 0 to 255 (`Page.Bytes`, `take`; the other way `give`). `URL.createObjectURL` keeps them in `Loader` behind an
+  address nobody can guess, until `revokeObjectURL` or the program's end, 16 MiB a program.
 - **What the player has of a page** (`Seen`): it is looked at four times a second until something of it was seen (`web/render/Visible`: the boxes and
   clips the painting goes by), and each change is told with `program.state`; the program's start is told with the first word, a bounded time later.
   A window in which nothing can be seen for 2 s is closed, whatever the page does: it would hold the player's mouse and keys for nothing. Only time

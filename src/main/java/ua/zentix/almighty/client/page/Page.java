@@ -6,15 +6,23 @@ import ua.zentix.almighty.client.program.Box;
 import ua.zentix.almighty.client.program.BoxFunction;
 import ua.zentix.almighty.client.program.BoxPart;
 import ua.zentix.almighty.client.program.Programs;
+import ua.zentix.almighty.web.canvas.CanvasPixels;
 import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.layout.LayoutClock;
+import ua.zentix.almighty.web.loader.Loader;
 import ua.zentix.almighty.web.world.WorldWindow;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 /**
@@ -24,7 +32,7 @@ import java.util.regex.Pattern;
  */
 public final class Page implements BoxPart {
     /** How a program that has a page is told from one that has none, which then does not pay for the library. */
-    private static final Pattern USED = Pattern.compile("\\b(page|html|render|document|Slot|useState)\\b"), CHART = Pattern.compile("\\bpage\\s*\\.\\s*chart\\b");
+    private static final Pattern USED = Pattern.compile("\\b(page|html|render|document|Slot|useState|Image|OffscreenCanvas|createImageBitmap|Path2D|Blob)\\b"), CHART = Pattern.compile("\\bpage\\s*\\.\\s*chart\\b");
     public static final String LIBRARY = "/almighty/page/page.js", CHARTS = "/almighty/page/chart.js";
 
     enum Place { HIDDEN, WINDOW, HUD, WORLD }
@@ -37,6 +45,34 @@ public final class Page implements BoxPart {
     private @Nullable BoxFunction happened;
     /** Why the page must end, found where the program cannot be ended at once: in the middle of its drawing. */
     private @Nullable String fault;
+    /** Bytes the program hands over at once, or keeps behind {@code blob:} addresses: as much as its whole memory. */
+    private static final int MAX_GIVEN = 16 << 20;
+    private static final int MAX_FILING = 4;
+    private final ByteArrayOutputStream given = new ByteArrayOutputStream();
+    private final AtomicInteger filing = new AtomicInteger();
+    private final Map<String, Integer> urls = new HashMap<>();
+
+    /** Bytes on their way into the box, piece by piece, as letters 0 to 255; nothing once the last is there. */
+    private static final class Bytes {
+        private static final int PIECE = 1 << 18;
+        private byte[] all;
+        private int at;
+
+        static Map<String, Object> lend(byte[] all) {
+            Bytes b = new Bytes();
+            b.all = all;
+            return Map.of("lent", b, "size", all.length);
+        }
+
+        String take() {
+            String piece = new String(all, at, Math.min(PIECE, all.length - at), StandardCharsets.ISO_8859_1);
+            if ((at += piece.length()) == all.length) {
+                all = new byte[0];
+                at = 0;
+            }
+            return piece;
+        }
+    }
 
     public Page(Box box) {
         this.box = box;
@@ -80,6 +116,53 @@ public final class Page implements BoxPart {
             case "measure" -> {
                 return tree().measure((String) args.get(0), (String) args.get(1));
             }
+            case "canvas" -> {
+                return tree().askCanvas((String) args.get(0), (String) args.get(1), (String) args.get(2));
+            }
+            case "pixels" -> {
+                return Bytes.lend(tree().pixels((String) args.get(0), whole(args.get(1)), whole(args.get(2)), whole(args.get(3)), whole(args.get(4))));
+            }
+            // toDataURL is answered at once, toBlob beside the game.
+            case "dataURL" -> {
+                return tree().dataURL((String) args.get(0), "image/jpeg".equals(args.get(1)), quality(args.get(2)));
+            }
+            case "blob" -> {
+                boolean jpeg = "image/jpeg".equals(args.get(1));
+                double quality = quality(args.get(2));
+                if (filing.get() >= MAX_FILING) throw new IllegalStateException("over " + MAX_FILING + " pictures are being made into files: await some first");
+                BufferedImage picture = tree().picture((String) args.get(0), jpeg);
+                filing.incrementAndGet();
+                return CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return Bytes.lend(CanvasPixels.file(picture, jpeg, quality));
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    } finally {
+                        filing.decrementAndGet();
+                    }
+                });
+            }
+            case "take" -> {
+                return ((Bytes) args.get(0)).take();
+            }
+            case "give" -> {
+                if (Boolean.TRUE.equals(args.get(1))) given.reset();
+                given.writeBytes(((String) args.get(0)).getBytes(StandardCharsets.ISO_8859_1));
+                if (given.size() > MAX_GIVEN) throw new IllegalArgumentException("over " + MAX_GIVEN + " bytes at once");
+            }
+            case "given" -> tree().given(given.toByteArray());
+            case "url" -> {
+                byte[] file = given.toByteArray();
+                if (urls.values().stream().mapToLong(Integer::longValue).sum() + file.length > MAX_GIVEN || urls.size() >= 1000) {
+                    throw new IllegalStateException("the files behind URL.createObjectURL hold at most " + MAX_GIVEN + " bytes together: URL.revokeObjectURL lets one go");
+                }
+                String url = Loader.blob(file);
+                urls.put(url, file.length);
+                return url;
+            }
+            case "revoke" -> {
+                if (args.get(0) instanceof String url && urls.remove(url) != null) Loader.revoke(url);
+            }
             // A program that comes to Chart.js by a way its text does not show: compiled there and then.
             case "library" -> {
                 try (InputStream in = Page.class.getResourceAsStream(CHARTS)) {
@@ -89,6 +172,14 @@ public final class Page implements BoxPart {
             default -> throw new IllegalArgumentException("page has no " + op);
         }
         return null;
+    }
+
+    private static int whole(Object v) {
+        return (int) number(v);
+    }
+
+    private static double quality(Object v) {
+        return v instanceof Double d ? d : -1;
     }
 
     private PageTree tree() {
@@ -194,6 +285,8 @@ public final class Page implements BoxPart {
             tree.document.remove();
             Pages.gone(this);
         }
+        urls.keySet().forEach(Loader::revoke);
+        urls.clear();
         tree = null;
         seen = null;
         world = null;

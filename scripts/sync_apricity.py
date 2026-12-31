@@ -98,6 +98,7 @@ DROP: dict[str, list[str]] = {
     "render/SampledDynamicTexture.java": ["?public void dump("],
     "platform/ItemRenderService.java": ["?private static final class EmptyDecorators"],
     "render/Operation.java": ["private static boolean handleFrameworkShortcut("],
+    "canvas/CanvasRenderingContext2D.java": ["private void renderPatternShape(Graphics2D g, Shape shape, CanvasPattern pattern) {"],
     "style/Animation.java": ["public static boolean affectsTransform("],
 }
 FILES: dict[str, list[tuple[str, str, int]]] = {
@@ -129,9 +130,52 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
 
     private void destroyTexture() {
 """, 1),
-                            ("    private boolean surfaceDirty = true;\n", "    private boolean surfaceDirty = true;\n    private int changes, looked = -1;\n    private boolean drawn;\n", 1),
+                            # As in a browser, what is drawn counts in the canvas's own pixels, whatever its size on the page; it is kept as fine as the screen shows it.
+                            ("        applySurfaceSize(contentSize.width(), contentSize.height(), getDeviceScale(), true);\n", """        double fine = "pixelated".equals(getComputedStyle().imageRendering) || "crisp-edges".equals(getComputedStyle().imageRendering) ? 1
+                : Math.max(contentSize.width() / intrinsicWidth, contentSize.height() / intrinsicHeight) * getDeviceScale();
+        applySurfaceSize(intrinsicWidth, intrinsicHeight, fine(fine), true);
+    }
+
+    /** How many pixels are kept for one of the canvas's own, along each side: never fewer than one, or what was put in could not be read back. */
+    private double fine(double scale) {
+        return Math.clamp(scale, 1, Math.max(1, (double) com.sighs.apricityui.resource.Pictures.SIDE / Math.max(intrinsicWidth, intrinsicHeight)));
+    }
+
+    public double getSurfaceScale() {
+        return surfaceScale;
+""", 1),
+                            ("        applySurfaceSize(Math.max(1, width), Math.max(1, height), getDeviceScale(), !resetState);\n", "        applySurfaceSize(Math.max(1, width), Math.max(1, height), fine(getDeviceScale()), !resetState);\n", 1),
+                            ("""                (float) (bitmapWidth / scale),
+                (float) (bitmapHeight / scale),
+                ImageDrawer.usesLinearFiltering(getComputedStyle(), 1.0d)
+""", """                (float) (Math.abs(bitmapWidth - contentSize.width() * scale) <= 1 ? bitmapWidth / scale : contentSize.width()),
+                (float) (Math.abs(bitmapHeight - contentSize.height() * scale) <= 1 ? bitmapHeight / scale : contentSize.height()),
+                ImageDrawer.usesLinearFiltering(getComputedStyle(), contentSize.width() * scale / bitmapWidth)
+""", 1),
+                            ("    private boolean surfaceDirty = true;\n", "    private boolean surfaceDirty = true;\n    private int changes, looked = -1;\n    private boolean drawn;\n    /** When the program last used it, and whether it was let go since ({@link com.sighs.apricityui.resource.Pictures#canvas}). */\n    public long used;\n    public boolean lost;\n", 1),
                             ("        surfaceDirty = true;\n", "        surfaceDirty = true;\n        changes++;\n", 2)],
     "canvas/CanvasRenderingContext2D.java": [("Math.max(0, shadowBlur)", "Math.clamp(shadowBlur, 0, com.sighs.apricityui.resource.Pictures.SHADOW)", 1),
+                                             ("double scale = canvas.getDeviceScale();", "double scale = canvas.getSurfaceScale();", 1),
+                                             # A part of another canvas is named in that one's own pixels.
+                                             ("""        if (source == null) return;
+        drawImageInternal(source, sx, sy, sw, sh, dx, dy, dw, dh);
+""", """        if (source == null) return;
+        double of = image instanceof Canvas c ? c.getSurfaceScale() : 1;
+        drawImageInternal(source, sx * of, sy * of, sw * of, sh * of, dx, dy, dw, dh);
+""", 1),
+                                             # Whole pixels as before; what lies between them, or is scaled, as it is asked.
+                                             ("""                layer.drawImage(source, dstX1, dstY1, dstX2, dstY2, srcX1, srcY1, srcX2, srcY2, null);
+""", """                if (state.transform.getDeterminant() == 1 && isIntegral(dx) && isIntegral(dy) && isIntegral(dw) && isIntegral(dh)) {
+                    layer.drawImage(source, dstX1, dstY1, dstX2, dstY2, srcX1, srcY1, srcX2, srcY2, null);
+                    return;
+                }
+                int x1 = Math.max(0, srcX1), y1 = Math.max(0, srcY1), x2 = Math.min(source.getWidth(), srcX2), y2 = Math.min(source.getHeight(), srcY2);
+                if (x2 <= x1 || y2 <= y1) return;
+                AffineTransform place = AffineTransform.getTranslateInstance(dx, dy);
+                place.scale(dw / sw, dh / sh);
+                place.translate(x1 - sx, y1 - sy);
+                layer.drawImage(source.getSubimage(x1, y1, x2 - x1, y2 - y1), place, null);
+""", 1),
                                              ("        stack.push(state.copy());", "        if (stack.size() >= 1024) throw new IllegalStateException(\"a canvas is saved at most 1024 times without a restore\");\n        stack.push(state.copy());", 1),
                                              ("    private void renderShape(Graphics2D g, Shape shape, boolean fill) {\n", """    private void renderShape(Graphics2D g, Shape shape, boolean fill) {
         double[] dash = state.lineDash;
@@ -144,8 +188,36 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         }
     }
 
+    /** As one paint: drawn tile by tile, one of a pixel took as many drawings as the canvas has pixels. */
+    private void renderPatternShape(Graphics2D g, Shape shape, CanvasPattern pattern) {
+        BufferedImage image = pattern.getImage();
+        if (image == null) return;
+        Graphics2D to = (Graphics2D) g.create();
+        try {
+            applyTransformAndClip(to);
+            to.clip(shape);
+            to.setComposite(resolveComposite((float) state.globalAlpha));
+            to.transform(pattern.getTransform());
+            applyImageSmoothing(to);
+            Rectangle2D area = pattern.getTransform().createInverse().createTransformedShape(shape.getBounds2D()).getBounds2D();
+            String way = pattern.getRepetition();
+            boolean across = way.equals("repeat") || way.equals("repeat-x"), down = way.equals("repeat") || way.equals("repeat-y");
+            Rectangle2D.intersect(area, new Rectangle2D.Double(across ? area.getX() : 0, down ? area.getY() : 0,
+                    across ? area.getWidth() : image.getWidth(), down ? area.getHeight() : image.getHeight()), area);
+            if (area.isEmpty()) return;
+            to.setPaint(pattern.toPaint());
+            to.fill(area);
+        } catch (java.awt.geom.NoninvertibleTransformException flat) {
+            // A pattern without a width or a height shows nothing.
+        } finally {
+            to.dispose();
+        }
+    }
+
     private void paintShape(Graphics2D g, Shape shape, boolean fill) {
 """, 1)],
+    # A colour in a shadow has brackets of its own, and is not the px before it.
+    "canvas/CanvasFilterSupport.java": [('"([a-zA-Z-]+)\\\\(([^)]*)\\\\)"', '"([a-zA-Z-]+)\\\\(((?:[^()]|\\\\([^()]*\\\\))*)\\\\)"', 1), ("|[a-zA-Z]+)", "|(?<![\\\\w.])[a-zA-Z]+)", 1)],
     # A see-through or filtered element is drawn into a layer as large as the window: how many, and each given back once it is drawn.
     "render/FilterRenderer.java": [("            mainRenderTarget = getCurrentTarget();\n            poolPointer = 0;\n        }\n", "            mainRenderTarget = getCurrentTarget();\n        }\n        PageGuard.layer(fboStack.size());\n        poolPointer = fboStack.size();\n", 1),
                                    ("        backdropPoolPointer = 0;\n        // The", "        backdropPoolPointer = 0;\n        PageGuard.layers = 0;\n        // The", 1),
@@ -463,7 +535,11 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     "canvas/CanvasImageSupport.java": [("""        if (image instanceof Window.FetchResponse response) {
             return readImageBytes(response.bytes());
         }
-""", "", 1), ("BufferedImage result = ImageIO.read(stream);", "BufferedImage result = readImageBytes(stream.readAllBytes());", 2),
+""", "", 1), ("""                BufferedImage result = ImageIO.read(stream);
+""", """                BufferedImage kept = CanvasPixels.kept(resolvedPath);
+                if (kept != null) return kept;
+                BufferedImage result = CanvasPixels.keep(resolvedPath, readImageBytes(stream.readAllBytes()));
+""", 1), ("            BufferedImage result = ImageIO.read(stream);\n", "            BufferedImage result = readImageBytes(stream.readAllBytes());\n", 1),
                                        ("""        try (ByteArrayInputStream stream = new ByteArrayInputStream(bytes)) {
             return ImageIO.read(stream);
         } catch (IOException exception) {

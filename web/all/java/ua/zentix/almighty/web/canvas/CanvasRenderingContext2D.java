@@ -803,7 +803,8 @@ public class CanvasRenderingContext2D {
     public void drawImage(Object image, double sx, double sy, double sw, double sh, double dx, double dy, double dw, double dh) {
         BufferedImage source = resolveImageSource(image);
         if (source == null) return;
-        drawImageInternal(source, sx, sy, sw, sh, dx, dy, dw, dh);
+        double of = image instanceof Canvas c ? c.getSurfaceScale() : 1;
+        drawImageInternal(source, sx * of, sy * of, sw * of, sh * of, dx, dy, dw, dh);
     }
 
     public void resetState() {
@@ -828,6 +829,32 @@ public class CanvasRenderingContext2D {
             paintShape(g, shape, fill);
         } finally {
             state.lineDash = dash;
+        }
+    }
+
+    /** As one paint: drawn tile by tile, one of a pixel took as many drawings as the canvas has pixels. */
+    private void renderPatternShape(Graphics2D g, Shape shape, CanvasPattern pattern) {
+        BufferedImage image = pattern.getImage();
+        if (image == null) return;
+        Graphics2D to = (Graphics2D) g.create();
+        try {
+            applyTransformAndClip(to);
+            to.clip(shape);
+            to.setComposite(resolveComposite((float) state.globalAlpha));
+            to.transform(pattern.getTransform());
+            applyImageSmoothing(to);
+            Rectangle2D area = pattern.getTransform().createInverse().createTransformedShape(shape.getBounds2D()).getBounds2D();
+            String way = pattern.getRepetition();
+            boolean across = way.equals("repeat") || way.equals("repeat-x"), down = way.equals("repeat") || way.equals("repeat-y");
+            Rectangle2D.intersect(area, new Rectangle2D.Double(across ? area.getX() : 0, down ? area.getY() : 0,
+                    across ? area.getWidth() : image.getWidth(), down ? area.getHeight() : image.getHeight()), area);
+            if (area.isEmpty()) return;
+            to.setPaint(pattern.toPaint());
+            to.fill(area);
+        } catch (java.awt.geom.NoninvertibleTransformException flat) {
+            // A pattern without a width or a height shows nothing.
+        } finally {
+            to.dispose();
         }
     }
 
@@ -896,51 +923,6 @@ public class CanvasRenderingContext2D {
         double minY = Math.min(Math.min(corners[1], corners[3]), Math.min(corners[5], corners[7]));
         double maxY = Math.max(Math.max(corners[1], corners[3]), Math.max(corners[5], corners[7]));
         return new Rectangle2D.Double(minX, minY, maxX - minX, maxY - minY);
-    }
-
-    private void renderPatternShape(Graphics2D g, Shape shape, CanvasPattern pattern) {
-        BufferedImage image = pattern.getImage();
-        if (image == null || image.getWidth() <= 0 || image.getHeight() <= 0) return;
-        Graphics2D patternGraphics = (Graphics2D) g.create();
-        try {
-            applyClip(patternGraphics);
-            patternGraphics.setTransform(deviceTransform());
-            patternGraphics.clip(shape);
-            patternGraphics.setComposite(resolveComposite((float) state.globalAlpha));
-            patternGraphics.transform(pattern.getTransform());
-            applyImageSmoothing(patternGraphics);
-
-            Rectangle2D bounds = shape.getBounds2D();
-            double tileW = image.getWidth();
-            double tileH = image.getHeight();
-            double startX = switch (pattern.getRepetition()) {
-                case "repeat", "repeat-x" -> Math.floor(bounds.getMinX() / tileW) * tileW;
-                default -> 0;
-            };
-            double endX = switch (pattern.getRepetition()) {
-                case "repeat", "repeat-x" -> bounds.getMaxX();
-                default -> tileW;
-            };
-            double startY = switch (pattern.getRepetition()) {
-                case "repeat", "repeat-y" -> Math.floor(bounds.getMinY() / tileH) * tileH;
-                default -> 0;
-            };
-            double endY = switch (pattern.getRepetition()) {
-                case "repeat", "repeat-y" -> bounds.getMaxY();
-                default -> tileH;
-            };
-
-            for (double x = startX; x <= endX; x += tileW) {
-                for (double y = startY; y <= endY; y += tileH) {
-                    patternGraphics.drawImage(image, (int) Math.round(x), (int) Math.round(y), null);
-                    if ("no-repeat".equals(pattern.getRepetition())) return;
-                    if ("repeat-x".equals(pattern.getRepetition())) break;
-                }
-                if ("repeat-y".equals(pattern.getRepetition())) return;
-            }
-        } finally {
-            patternGraphics.dispose();
-        }
     }
 
     /**
@@ -1062,7 +1044,7 @@ public class CanvasRenderingContext2D {
      * and the texture is upscaled.
      */
     private AffineTransform baseTransform() {
-        double scale = canvas.getDeviceScale();
+        double scale = canvas.getSurfaceScale();
         return AffineTransform.getScaleInstance(scale, scale);
     }
 
@@ -1165,7 +1147,16 @@ public class CanvasRenderingContext2D {
                 int dstY1 = (int) Math.round(dy);
                 int dstX2 = (int) Math.round(dx + dw);
                 int dstY2 = (int) Math.round(dy + dh);
-                layer.drawImage(source, dstX1, dstY1, dstX2, dstY2, srcX1, srcY1, srcX2, srcY2, null);
+                if (state.transform.getDeterminant() == 1 && isIntegral(dx) && isIntegral(dy) && isIntegral(dw) && isIntegral(dh)) {
+                    layer.drawImage(source, dstX1, dstY1, dstX2, dstY2, srcX1, srcY1, srcX2, srcY2, null);
+                    return;
+                }
+                int x1 = Math.max(0, srcX1), y1 = Math.max(0, srcY1), x2 = Math.min(source.getWidth(), srcX2), y2 = Math.min(source.getHeight(), srcY2);
+                if (x2 <= x1 || y2 <= y1) return;
+                AffineTransform place = AffineTransform.getTranslateInstance(dx, dy);
+                place.scale(dw / sw, dh / sh);
+                place.translate(x1 - sx, y1 - sy);
+                layer.drawImage(source.getSubimage(x1, y1, x2 - x1, y2 - y1), place, null);
             });
         }, dirtyBounds(dest, true));
     }

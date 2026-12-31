@@ -17,6 +17,7 @@ let call, out = [];
 const cuts = new Set(); // canvases with an open record: later drawing goes after what is flushed
 const LONGEST = 400_000;
 const flush = () => {
+  for (const c of drawn) if (!c.isConnected) { drawn.delete(c); if (state(c).shown) beside(c); }
   for (const some of [waiting, gone]) for (const el of some) if (el.isConnected) release(el);
   if (out.some((r) => r[0] === 0 && FIELD.test(JSON.stringify(r[2])))) again();
   for (const cut of cuts) cut();
@@ -39,6 +40,7 @@ const waiting = new Set(), gone = new Set(), KEPT = 32, WAITS = 5000;
 const release = (el) => { waiting.delete(el); gone.delete(el); const s = state(el), all = s.waits; s.waits = null; s.shown = true; all?.forEach(record); };
 const about = (el, r) => {
   const s = state(el);
+  if (el.localName === 'canvas') beside(el);
   if (el.isConnected) { if (!s.shown || s.waits) release(el); record(r); return; }
   if (!s.shown) waiting.add(el);
   else if (!gone.has(el)) {
@@ -56,6 +58,25 @@ const again = () => {
   }
 };
 const tell = (el, name, args = []) => about(el, [4, remoteId(el), name, args]);
+// Canvases and pictures that are not in the page are kept beside it, in the head, where nothing is shown: there they are drawn
+// on, loaded and read like any other. So are the last few that left the page, with what they were in.
+const shelf = doc.createElement('div'), BESIDE = 64, drawn = new Set();
+shelf.setAttribute('style', 'display:none');
+const beside = (el) => {
+  if (state(el).lost) throw new Error('this ' + el.localName + ' beside the page was let go, ' + BESIDE + ' others were used since: keep fewer, or set its width anew and begin it again');
+  if (el.localName === 'canvas') drawn.add(el);
+  if (el.parentNode === shelf && el === shelf.firstChild && el !== shelf.lastChild) shelf.append(el);
+  if (el.isConnected) return;
+  let root = el;
+  while (root.parentNode) root = root.parentNode;
+  if (root.nodeType !== 1) return;
+  if (!shelf.isConnected) doc.head.append(shelf);
+  shelf.append(root);
+  if (shelf.childNodes.length <= BESIDE) return;
+  const old = shelf.firstChild;
+  for (const c of [old, ...old.querySelectorAll('canvas')]) if (c.localName === 'canvas') { drawn.delete(c); state(c).lost = true; }
+  old.remove();
+};
 const NOWHERE = { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 };
 const ask = (el, name, args = []) => {
   if (!el.isConnected) return name === 'computed' ? '' : name === 'getBoundingClientRect' ? { ...NOWHERE } : 0;
@@ -85,7 +106,7 @@ for (const type of ['click', 'dblclick', ...POINTER, 'mouseenter', 'mouseleave',
   });
 }
 const find = (path) => {
-  let n = doc.body;
+  let n = path[0] === 'head' ? doc.head : doc.body;
   for (const id of path) {
     if (remoteId(n) === id) continue;
     for (n = n.firstChild; n && remoteId(n) !== id;) n = n.nextSibling;
@@ -160,7 +181,7 @@ for (const name of ['value', 'checked', 'selected', 'scrollTop', 'scrollLeft', '
     },
   });
 }
-for (const name of ['src', 'type', 'title', 'placeholder', 'name', 'htmlFor', 'draggable', 'min', 'max', 'step', 'rows', 'alt']) {
+for (const name of ['type', 'title', 'placeholder', 'name', 'htmlFor', 'draggable', 'min', 'max', 'step', 'rows', 'alt']) {
   const attribute = name === 'htmlFor' ? 'for' : name;
   define(E, name, { get() { return this.getAttribute(attribute) ?? ''; }, set(v) { this.setAttribute(attribute, v); } });
 }
@@ -200,8 +221,8 @@ G.getComputedStyle = (el) => new Proxy({}, {
 const SIZE = { width: 300, height: 150 };
 for (const name in SIZE) {
   define(E, name, {
-    get() { return Number(this.getAttribute(name) ?? SIZE[name]); },
-    set(v) { this.setAttribute(name, v); if (this.localName === 'canvas') state(this).context?.reset(); },
+    get() { return Number(this.getAttribute(name) ?? (this.localName === 'img' ? ask(this, name === 'width' ? 'naturalWidth' : 'naturalHeight') : SIZE[name])); },
+    set(v) { this.setAttribute(name, v); if (this.localName === 'canvas') { state(this).lost = false; state(this).context?.reset(); } },
   });
 }
 E.getContext = function (kind) { return this.localName === 'canvas' && kind === '2d' ? (state(this).context ??= context(this)).api : null; };
@@ -218,11 +239,38 @@ const context = (canvas) => {
     ops.push(op);
     if (ops.length >= 2000) cut();
   };
-  const arg = (v) => v?.paint ? { $: v.paint } : v instanceof Element ? { el: remoteId(v) } : v;
+  // What is asked of it, once all that was drawn before is there.
+  const shown = (f) => { beside(canvas); flush(); return f(); };
+  const question = (name, a) => shown(() => call('canvas', remoteId(canvas), name, JSON.stringify(a.map(arg))));
+  const arg = (v) => {
+    if (v?.paint) return { $: v.paint };
+    if (v instanceof Path2D) return { path: v.steps };
+    if (v instanceof DOMMatrix) return [v.a, v.b, v.c, v.d, v.e, v.f];
+    if (!(v instanceof Element)) return v;
+    if (v.localName === 'canvas') state(v).context ??= context(v);
+    beside(v);
+    return { el: remoteId(v) };
+  };
   const own = {
     canvas,
     getContextAttributes: () => ({}),
-    isPointInPath: () => false,
+    isPointInPath: (...a) => question('isPointInPath', a),
+    isPointInStroke: (...a) => question('isPointInStroke', a),
+    getTransform: () => new DOMMatrix(question('getTransform', [])),
+    createImageData: (w, h) => w instanceof ImageData ? new ImageData(w.width, w.height) : new ImageData(w, h),
+    getImageData(x, y, w, h) {
+      [x, y, w, h] = [x, y, w, h].map(Math.trunc);
+      if (w < 0) x += w, w = -w;
+      if (h < 0) y += h, h = -h;
+      return new ImageData(new Uint8ClampedArray(taken(shown(() => call('pixels', remoteId(canvas), x, y, w, h))).buffer), w, h);
+    },
+    putImageData(picture, x, y, px = 0, py = 0, pw = picture.width, ph = picture.height) {
+      shown(() => { give(picture.data); call('given'); });
+      if (pw < 0) px += pw, pw = -pw;
+      if (ph < 0) py += ph, ph = -ph;
+      draw(['putImageData', picture.width, picture.height, ...[x, y, px, py, pw, ph].map(Math.trunc)]);
+      flush();
+    },
     getLineDash: () => now.dash,
     setLineDash(d) { now.dash = [...d]; draw(['setLineDash', now.dash]); },
     save() { stack.push({ ...now }); draw(['save']); },
@@ -237,19 +285,133 @@ const context = (canvas) => {
     own[name] = (...a) => {
       const paint = ++paints;
       draw([name, ...a.map(arg), { $new: paint }]);
-      return { paint, addColorStop: (at, colour) => draw(['addColorStop', { $: paint }, at, colour]) };
+      return { paint, addColorStop: (at, colour) => draw(['addColorStop', { $: paint }, at, colour]),
+        setTransform: (m) => { const { a, b, c, d, e, f } = new DOMMatrix(m); draw(['patternTransform', { $: paint }, a, b, c, d, e, f]); } };
     };
   }
   const api = new Proxy(own, {
     get: (t, k) => k in t ? t[k] : k in now ? now[k] : typeof k === 'string' && k !== 'then'
-      ? (t[k] = (...a) => { while (a.length && a.at(-1) === undefined) a.pop(); draw([k, ...a.map(arg)]); }) : undefined,
+      ? (t[k] = (...a) => {
+        while (a.length && a.at(-1) === undefined) a.pop();
+        if (a[0] instanceof DOMMatrix) a = arg(a[0]); // setTransform and transform take one as well
+        draw([k, ...a.map(arg)]);
+      }) : undefined,
     set: (_, k, v) => { now[k] = v; draw(['=' + k, arg(v)]); return true; },
   });
   // A size set anew wipes the canvas: what follows is drawn after that, and what waits to be drawn is wiped as well.
   return { api, reset() { cut(); if (!canvas.isConnected) state(canvas).waits = null; now = { ...FRESH }; stack = []; } };
 };
-G.HTMLCanvasElement = class {};
+G.HTMLCanvasElement = class { static [Symbol.hasInstance](v) { return v instanceof Element && v.localName === 'canvas'; } };
 G.CanvasRenderingContext2D = class {};
+E.toDataURL = function (type, quality) { beside(this); flush(); return call('dataURL', remoteId(this), type, quality); };
+E.toBlob = function (fn, type, quality) { this.convertToBlob({ type, quality }).then(fn); };
+E.convertToBlob = async function ({ type, quality } = {}) {
+  beside(this);
+  flush();
+  return new Blob([taken(await call('blob', remoteId(this), type, quality))], { type: type === 'image/jpeg' ? type : 'image/png' });
+};
+E.transferToImageBitmap = function () { return copied(this); };
+
+// ---- bytes, to the game and from it, as letters 0 to 255
+const give = (all) => {
+  const bytes = ArrayBuffer.isView(all) ? new Uint8Array(all.buffer, all.byteOffset, all.byteLength) : new Uint8Array(all);
+  let at = 0;
+  do {
+    let piece = '';
+    for (const end = Math.min(at + 131072, bytes.length); at < end;) piece += String.fromCharCode.apply(null, bytes.subarray(at, at = Math.min(at + 4096, end)));
+    call('give', piece, at <= 131072);
+  } while (at < bytes.length);
+};
+const taken = ({ lent, size }) => {
+  const out = new Uint8Array(size);
+  for (let at = 0; at < size;) for (let s = call('take', lent), i = 0; i < s.length;) out[at++] = s.charCodeAt(i++);
+  return out;
+};
+const utf8 = (text) => { const s = unescape(encodeURIComponent(text)), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
+const letters = (bytes) => { let s = ''; for (let at = 0; at < bytes.length; at += 4096) s += String.fromCharCode.apply(null, bytes.subarray(at, at + 4096)); return decodeURIComponent(escape(s)); };
+class Blob {
+  #bytes;
+  constructor(parts = [], { type = '' } = {}) {
+    const all = parts.map((p) => p instanceof Blob ? p.#bytes : ArrayBuffer.isView(p) ? new Uint8Array(p.buffer, p.byteOffset, p.byteLength) : p instanceof ArrayBuffer ? new Uint8Array(p) : utf8(String(p)));
+    this.#bytes = new Uint8Array(all.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of all) { this.#bytes.set(p, at); at += p.length; }
+    this.type = type;
+  }
+  get size() { return this.#bytes.length; }
+  slice(from, to, type = '') { return new Blob([this.#bytes.slice(from, to)], { type }); }
+  async bytes() { return this.#bytes.slice(); }
+  async arrayBuffer() { return this.#bytes.slice().buffer; }
+  async text() { return letters(this.#bytes); }
+  static url(blob) { give(blob.#bytes); return call('url'); }
+}
+G.Blob = Blob;
+G.URL ??= class {};
+G.URL.createObjectURL = Blob.url;
+G.URL.revokeObjectURL = (url) => { call('revoke', String(url)); };
+class ImageData {
+  constructor(data, width, height) {
+    if (typeof data === 'number') [data, width, height] = [new Uint8ClampedArray(data * width * 4), data, width];
+    Object.assign(this, { data, width, height: height ?? data.length / 4 / width, colorSpace: 'srgb' });
+    if (this.width * this.height * 4 !== data.length) throw new RangeError('ImageData: ' + data.length + ' bytes are not ' + this.width + ' x ' + this.height + ' pixels');
+  }
+}
+class DOMMatrix {
+  constructor(m) {
+    const [a, b, c, d, e, f] = Array.isArray(m) ? m : m ? [m.a, m.b, m.c, m.d, m.e, m.f] : [];
+    Object.assign(this, { a: a ?? 1, b: b ?? 0, c: c ?? 0, d: d ?? 1, e: e ?? 0, f: f ?? 0 });
+  }
+  multiply(o) {
+    const n = new DOMMatrix(o), { a, b, c, d, e, f } = this;
+    return new DOMMatrix([a * n.a + c * n.b, b * n.a + d * n.b, a * n.c + c * n.d, b * n.c + d * n.d, a * n.e + c * n.f + e, b * n.e + d * n.f + f]);
+  }
+  translate(x = 0, y = 0) { return this.multiply([1, 0, 0, 1, x, y]); }
+  scale(x = 1, y = x) { return this.multiply([x, 0, 0, y, 0, 0]); }
+  rotate(degrees = 0) { const r = degrees * Math.PI / 180; return this.multiply([Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0]); }
+  inverse() {
+    const { a, b, c, d, e, f } = this, n = a * d - b * c;
+    return new DOMMatrix([d / n, -b / n, -c / n, a / n, (c * f - d * e) / n, (b * e - a * f) / n]);
+  }
+  transformPoint({ x = 0, y = 0 }) { return { x: this.a * x + this.c * y + this.e, y: this.b * x + this.d * y + this.f }; }
+}
+for (const name of ['multiply', 'translate', 'scale', 'rotate']) DOMMatrix.prototype[name + 'Self'] = function (...a) { return Object.assign(this, this[name](...a)); };
+DOMMatrix.prototype.invertSelf = function () { return Object.assign(this, this.inverse()); };
+/** A path kept for later: its steps, which go out with each drawing of it. */
+class Path2D {
+  constructor(from) { this.steps = from instanceof Path2D ? [...from.steps] : from ? [['svg', String(from)]] : []; }
+  addPath(path, m) { const t = m && new DOMMatrix(m); this.steps.push(['addPath', { path: [...path.steps] }, ...(t ? [t.a, t.b, t.c, t.d, t.e, t.f] : [])]); }
+}
+for (const name of ['moveTo', 'lineTo', 'arc', 'arcTo', 'ellipse', 'rect', 'roundRect', 'bezierCurveTo', 'quadraticCurveTo', 'closePath']) {
+  Path2D.prototype[name] = function (...a) { while (a.length && a.at(-1) === undefined) a.pop(); this.steps.push([name, ...a]); };
+}
+const sized = (tag, width, height) => { const el = doc.createElement(tag); if (width !== undefined) el.width = width; if (height !== undefined) el.height = height; return el; };
+const copied = (from) => { const to = sized('canvas', from.naturalWidth || from.width, from.naturalHeight || from.height); to.getContext('2d').drawImage(from, 0, 0); return to; };
+/** Of a picture, a canvas, pixels or a file; what it gives is a canvas. */
+const createImageBitmap = async (from) => {
+  if (from instanceof ImageData) { const to = sized('canvas', from.width, from.height); to.getContext('2d').putImageData(from, 0, 0); return to; }
+  if (!(from instanceof Blob)) return copied(from);
+  const img = doc.createElement('img'), url = Blob.url(from);
+  img.src = url;
+  try { await img.decode(); return copied(img); } finally { img.remove(); call('revoke', url); }
+};
+G.Image = function (width, height) { return sized('img', width, height); };
+G.OffscreenCanvas = function (width, height) { return sized('canvas', width, height); };
+Object.assign(G, { ImageData, DOMMatrix, Path2D, createImageBitmap });
+
+// ---- pictures
+define(E, 'src', {
+  get() { return this.getAttribute('src') ?? ''; },
+  set(v) { this.setAttribute('src', v); if (this.localName === 'img') { hear('load'); hear('error'); beside(this); } },
+});
+for (const name of ['naturalWidth', 'naturalHeight']) define(E, name, { get() { return ask(this, name); } });
+define(E, 'complete', { get() { return this.localName !== 'img' || ask(this, 'complete'); } });
+E.decode = function () {
+  return new Promise((ok, no) => {
+    if (this.complete && this.naturalWidth) return ok();
+    this.addEventListener('load', () => ok(), { once: true });
+    this.addEventListener('error', () => no(new Error('the picture ' + this.src.slice(0, 100) + ' is not shown')), { once: true });
+  });
+};
 
 // ---- what libraries expect of a browser
 G.requestAnimationFrame = (fn) => setTimeout(() => fn(performance.now()), 16);

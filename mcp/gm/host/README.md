@@ -101,7 +101,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   other work is not its own. It answers the line, acks it, and lives until what it started in the background has ended.
   The conversation is told which line a copy took (so that it follows a "stop" or a change, or passes it on to its
   subagents, which a copy cannot reach), then, in words that start no turn, what the copy said and did. Claude Code says whether it still had the line, so a line has one reader; a
-  copy that fails gives the line back. A stop, a crash or a stopped box ends the copies too. Each counts toward
+  copy that fails gives the line back, with what it had already done for it. Copies hear of each other's lines. A stop, a crash or a stopped box ends the copies too. Each counts toward
   `max_live` (with no room the line waits for the conversation); no copy starts while a limit or the budget holds turns.
 - **Room (`max_live`).** Each live process is about 200–250 MB. Past `max_live`, the least recently used mind with
   no turn running and no background task is parked (its process ends; its next delivery resumes the session). When

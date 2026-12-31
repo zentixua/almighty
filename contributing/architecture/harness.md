@@ -74,7 +74,9 @@ The conversation gets the line in a note when a copy takes it, so that a "stop" 
 about, its subagents' too, which a copy cannot write to (read at the next step; a turn of its own only when the running one
 had no further step); and then what the copy said and did as `context` (`shouldQuery: false`: read with whatever comes next,
 it starts no turn). The copy ends once its line is answered and its background tasks are over; the line of one that
-fails, or that a stop, a crash or a stopped box ended, goes back to the conversation. Why a copy and not something
+fails, or that a stop, a crash or a stopped box ended, goes back to the conversation, after what the copy had already done
+for it. Copies hear of each other: a new one is told of what the conversation has not read yet of others, and those at work
+get the note of each line taken after theirs. Background work that dies with a copy is told like the conversation's own. Why a copy and not something
 lighter, all tried on Claude Code 2.1.358 (`engine.test.ts` holds the copy's side):
 
 | Way | What it does |
@@ -85,7 +87,7 @@ lighter, all tried on Claude Code 2.1.358 (`engine.test.ts` holds the copy's sid
 | a side question | sees the conversation, but has no tools and no `say` |
 
 Replayed over the lines of two games (29.12.2026: 236 lines; 30.12: 96): the longest wait to be read 113 s and 41 s -> 4 s,
-the 95th percentile 55 s and 14 s -> 4 s, for 2 to 4 % more requests. In a box a copy asks the model about 0.5 s after it
+the 95th percentile 55 s and 14 s -> 4 s, for 2 to 4 % more requests (one a copy; at most twice that, when the note finds no running turn to be read in). In a box a copy asks the model about 0.5 s after it
 took the line and holds about 280 MB while it lives.
 
 **Long work still leaves the conversation** (`HAND_OVER` in `mind.ts`): the mind is told to hand it to a `fork` before it

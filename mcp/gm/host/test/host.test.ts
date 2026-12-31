@@ -963,8 +963,11 @@ test('a line read in time starts no copy, and a note never does', () => quickly(
 
 test('a copy that fails gives the line back: the conversation answers it, once, and no second copy starts', () => quickly(60, async () => {
   const { bridge, claude, q, copy, stopAll } = await occupied();
-  (await copy('and now?')).crash();
-  await waitFor(() => q.seen.filter(s => s.origin.kind === 'human').length === 2 && q.seen.at(-1)!.text.includes('d2'), 'given back');
+  const c = await copy('and now?');
+  c.tool('mcp__almighty__say');
+  c.crash();
+  await waitFor(() => q.seen.filter(s => s.origin.kind === 'human').length === 3, 'given back');
+  assert.match(q.seen.at(-2)!.text, /already said and done this, so do only what is left:\nsay \{\}/, 'what the copy did is not done twice');
   await pause(150);
   assert.equal(claude.queries.length, 2);
   q.finish();
@@ -1007,6 +1010,41 @@ test('a copy lives as long as what it started in the background, and tells what 
   await waitFor(() => c.closed, 'ended');
   await waitFor(() => q.seen.some(s => /said and did[^]*say/.test(s.text)), 'told');
   assert.equal(bridge.of('host.ack').length, 1);
+  await stopAll();
+}));
+
+test('a copy that dies after its answer: the conversation hears what it did, and that its background work is gone', () => quickly(60, async () => {
+  const { bridge, q, copy, stopAll } = await occupied();
+  const c = await copy('dig a moat');
+  c.setTasks([{ task_id: 't1', description: 'digging the moat' }]);
+  c.finish();
+  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+  c.tool('mcp__almighty__command');
+  c.crash();
+  await waitFor(() => q.seen.some(s => /gone, not finished: digging the moat\. Tell the people/.test(s.text)), 'told of the loss');
+  assert.ok(q.seen.some(s => /ended on an error[^]*command \{\}/.test(s.text)));
+  await waitFor(() => bridge.of('host.report').at(-1)!.tasks.length === 0, 'the mod too');
+  await stopAll();
+}));
+
+test('copies hear of each other: a new one of the lines taken before it, a working one of those taken after', () => quickly(60, async () => {
+  const { bridge, claude, copy, stopAll } = await occupied();
+  const a = await copy('build a house at the lake');
+  bridge.push(line('alex', 'd3', 'no, make it blue'));
+  await waitFor(() => claude.queries[2]?.seen.length === 2, 'a second copy');
+  assert.match(claude.queries[2].seen[0].text, /has not read yet:[^]*build a house at the lake/);
+  await waitFor(() => a.seen.length === 3, 'the first one hears');
+  assert.match(a.seen[2].text, /a copy of you answers this line[^]*no, make it blue/);
+  assert.notEqual(a.seen[2].origin.kind, 'human');
+  await stopAll();
+}));
+
+test('lines that become copies at the same moment do not pass max_live together', () => quickly(60, async () => {
+  const { bridge, claude, stopAll } = await occupied({ cfg: { max_live: 2 } });
+  bridge.push(line('alex', 'd2', 'one'), line('alex', 'd3', 'two', { source: { kind: 'player', name: 'Bea' } }));
+  await waitFor(() => claude.queries.length === 2, 'a copy');
+  await pause(200);
+  assert.equal(claude.live().length, 2);
   await stopAll();
 }));
 

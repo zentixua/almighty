@@ -211,6 +211,23 @@ test('in real boxes, where this machine can build them, a copy runs in one of it
   assert.deepEqual(fs.readdirSync(root).filter(f => f.endsWith('.json')), [], 'no spec is left behind');
 });
 
+test('a copy made after a restart of the host costs what it used, not the session\'s past', async () => {
+  let long = false;
+  const { model, bridge, dir, acked, restart } = await setup(r => (said(r).includes('You are a copy of this conversation') ? { text: 'evening' }
+    : long ? { text: 'a long story', delay: 8000 } : { text: 'ok', usage: { input_tokens: 500_000 } }));
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  await restart();
+  long = true;
+  bridge.push(line('d2', 'tell a story'));
+  await waitFor(() => model.holding('delivery d2').length, 'the turn', SLOW);
+  bridge.push(line('d3', 'what time is it?'));
+  await acked('d3');
+  const cost = (d: string) => log(dir).find(e => e.kind === 'result' && e.read.includes(`delivery:${d}`)).spend_usd;
+  await waitFor(() => log(dir).some(e => e.kind === 'result' && e.read.includes('delivery:d3')), 'its cost', SLOW);
+  assert.ok(cost('d3') > 0 && cost('d3') < cost('d1') / 100, `${cost('d3')} of ${cost('d1')}`);
+});
+
 test('a copy may hand its work to a fork: it lives until that has ended, and its spend is counted', async () => {
   const { model, bridge, host, dir, acked } = await setup(r => {
     const t = said(r);

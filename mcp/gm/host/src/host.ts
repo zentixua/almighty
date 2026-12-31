@@ -389,11 +389,13 @@ export class Host implements MindEvents {
     if (m.state === 'down') {
       tasks = this.store.mind(m.name).lost;
     } else {
+      m.stopping = true;
       const interrupted = await m.interrupt();
       const stopped = interrupted ? await m.stopTasks() : { tasks: [...m.tasks], ok: false };
       tasks = stopped.tasks;
       // Claude Code did not answer in time: end the process (its tasks end with it); the stop line resumes it.
       if (!interrupted || !stopped.ok) m.kill();
+      m.stopping = false;
     }
     this.store.ev('stop', { mind: m.name, stop: s.stop, by: s.by ?? null, tasks, ms: this.now() - t0 });
     if (m.state === 'down' && !m.sessionId && !m.backlog.length) {
@@ -401,7 +403,7 @@ export class Host implements MindEvents {
       return this.confirmStop(m.name, s.stop);
     }
     // Everything handed over before the stop (the interrupt's still_queued included) is read before it is confirmed.
-    const before = new Set<Pending>([...m.outstanding.values(), ...m.backlog]);
+    const before = new Set<Pending>(m.held);
     this.enqueue(m, {
       kind: 'stop', id: s.stop, before, msg: humanMessage(stopText(s, tasks.map(t => t.description), this.at)),
     }, true);
@@ -411,7 +413,7 @@ export class Host implements MindEvents {
   private checkStops(m: Mind) {
     const read = this.readStops.get(m.name);
     if (!read?.length) return;
-    const pending = new Set<Pending>([...m.outstanding.values(), ...m.backlog]);
+    const pending = new Set<Pending>(m.held);
     const left = read.filter(p => [...(p.before ?? [])].some(b => pending.has(b)));
     for (const p of read) if (!left.includes(p)) this.confirmStop(m.name, p.id);
     this.readStops.set(m.name, left);
@@ -449,6 +451,13 @@ export class Host implements MindEvents {
         'Tell the people they concern what stopped, and continue only what was asked and not cancelled.'
       : 'No background task was running.'}`;
     this.enqueue(m, this.note(reason, body));
+  }
+
+  /** Background tasks ended with the process that ran them (`MindState.lost`). */
+  private lostNote(m: Mind, what: string): Pending {
+    return this.note('crash', `${what} Background tasks that were running are gone, not finished: ` +
+      `${this.store.mind(m.name).lost.map(t => t.description).join('; ')}. Tell the people they concern what stopped, and ` +
+      'continue only what was asked and not cancelled.', 'restart');
   }
 
   /** The host's own words to a mind. */
@@ -773,22 +782,31 @@ export class Host implements MindEvents {
 
   mayPassOn(m: Mind): boolean {
     // Until a stop line is read the mind is fenced: a copy could do nothing either.
-    if (this.stopping || this.hold() || m.retryAt > this.now() || m.held.some(p => p.kind === 'stop')) return false;
+    if (this.stopping || m.stopping || this.hold() || m.retryAt > this.now() || m.held.some(p => p.kind === 'stop')) return false;
     return this.room(m);
   }
 
   passedOn(m: Mind, line: Pending) {
     // A note and not context: when the turn ends without another step, what only the conversation can do (a word to its
     // subagents) must not wait for the next line.
-    this.enqueue(m, this.note(COPY, 'You were busy, so a copy of you answers this line, which you have not read:\n' +
+    const unread = m.unread(COPY).map(p => p.msg.message.content);
+    const note = this.note(COPY, 'You were busy, so a copy of you answers this line, which you have not read:\n' +
       `${line.msg.message.content}\nLeave the answer and what the line asks for to the copy, unless the line comes to you ` +
       'again. Only where it changes or stops what you or your subagents are doing now, follow it or pass it on to them: the ' +
-      'copy cannot reach them. Else go on, or end your turn with nothing said.'));
+      'copy cannot reach them. Else go on, or end your turn with nothing said.');
+    m.tellAsides(note.msg);
+    this.enqueue(m, note);
     return this.context(COPY, 'You are a copy of this conversation, made to answer the line below at once: the conversation ' +
       'itself is still busy with what stands last above. A call shown there as interrupted, and work without an answer, go ' +
       'on in it, not in you, and so do the background tasks started above. Do what the line asks, with your tools, and ' +
       'nothing of that other work: the conversation gets the line too, and follows it where it changes that work or its subagents\'. What takes ' +
-      'long you hand over as always. The conversation is told what you said and did.').msg;
+      'long you hand over as always. The conversation is told what you said and did.' +
+      (unread.length ? `\nWhat other copies took and did, which the conversation has not read yet:\n${unread.join('\n')}` : '')).msg;
+  }
+
+  givenBack(line: Pending, did: string): Pending[] {
+    return did ? [this.context(COPY, 'The copy of you that took the line below ended before it was done with it. It had already ' +
+      `said and done this, so do only what is left:\n${did}`), line] : [line];
   }
 
   asideTurn(m: Mind, line: Pending | undefined, did: string, spendUsd: number, r: SDKResultMessage) {
@@ -797,9 +815,20 @@ export class Host implements MindEvents {
     if (did) this.enqueue(m, this.context(COPY, `The copy of you that took a line said and did, in this order:\n${did}`));
   }
 
-  asideEnded(m: Mind, back: Pending | undefined, error: string | undefined) {
-    if (back) this.enqueue(m, back);
-    if (back) this.store.ev('given_back', { mind: m.name, line: back.id, error: error ?? null });
+  asideEnded(m: Mind, back: Pending | undefined, did: string, lost: Task[], spendUsd: number, error: string | undefined) {
+    this.charge(m, spendUsd);
+    if (back) {
+      this.store.ev('given_back', { mind: m.name, line: back.id, error: error ?? null });
+      m.backlog.push(...this.givenBack(back, did));
+    } else if (error) {
+      m.backlog.push(this.note(COPY, `A copy of you that had answered a line ended on an error (${error.slice(0, 200)}), and ` +
+        `what it was still about to do is not done.${did ? ` It had said and done since: ${did}` : ''}`));
+    }
+    if (lost.length) {
+      this.store.mind(m.name).lost.push(...lost);
+      this.store.save();
+      m.backlog.push(this.lostNote(m, 'A copy of you ended unexpectedly.'));
+    }
     this.afterIdle(m);
   }
 
@@ -861,18 +890,22 @@ export class Host implements MindEvents {
     return retry;
   }
 
-  private spent(m: Mind, spendUsd: number, consumed: Pending[], r: SDKResultMessage) {
-    const st = this.store.mind(m.name);
+  /** Spend of an unboxed mind (a boxed one's is counted at its relay), or what a box's meter had left over. */
+  private charge(m: Mind, usd: number, boxed = false) {
+    if (usd <= 0 || (m.shape?.boxed && !boxed)) return;
     const wasOver = this.budget.exceeded(this.now());
+    this.store.mind(m.name).unreported_usd += usd;
+    this.budget.add(this.now(), usd);
+    this.store.save();
+    if (!wasOver && this.budget.exceeded(this.now())) this.overBudget();
+  }
+
+  private spent(m: Mind, spendUsd: number, consumed: Pending[], r: SDKResultMessage) {
     // A boxed mind's spend is counted at its relay (every call from the box); its result only teaches the meter
     // the models' rates, and pays for what waited for one.
     this.meter.learn(r.modelUsage);
     if (m.shape?.boxed) spendUsd = this.meter.flush(m.name);
-    if (spendUsd > 0) {
-      st.unreported_usd += spendUsd;
-      this.budget.add(this.now(), spendUsd);
-    }
-    this.store.save();
+    this.charge(m, spendUsd, m.shape?.boxed);
     // Of a boxed mind: with what its relay has charged, call by call, since the result before.
     const sinceLast = spendUsd + (this.charged.get(m.name) ?? 0);
     this.charged.delete(m.name);
@@ -882,7 +915,6 @@ export class Host implements MindEvents {
     });
     // A mind about to rest says so in a moment (`busy`), and that report carries the spend.
     if (!m.idle || m.tasks.length) this.report(m);
-    if (!wasOver && this.budget.exceeded(this.now())) this.overBudget();
   }
 
   /** One model response through a box's relay: charged to the mind's spend and the owner's hourly budget. */
@@ -968,9 +1000,7 @@ export class Host implements MindEvents {
       st.tasks = [];
       this.store.save();
       this.report(m);
-      m.backlog.push(this.note('crash', 'This session\'s process ended unexpectedly and was resumed. Background tasks that ' +
-        `were running are gone, not finished: ${st.lost.map(t => t.description).join('; ')}. Tell the people they concern ` +
-        'what stopped, and continue only what was asked and not cancelled.', 'restart'));
+      m.backlog.push(this.lostNote(m, 'This session\'s process ended unexpectedly and was resumed.'));
     }
     this.retryLater(m, error);
     this.drain();

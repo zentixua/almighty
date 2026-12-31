@@ -98,12 +98,15 @@ export interface MindEvents {
   ended(mind: Mind, error: string | undefined): void;
   /** Whether a copy of this mind's conversation may start now (no hold, room for a process). */
   mayPassOn(mind: Mind): boolean;
-  /** A copy takes this line: the conversation is to hear of it. What the copy is told first. */
+  /** A copy takes this line: the conversation and the other copies are to hear of it. What the copy is told first. */
   passedOn(mind: Mind, line: Pending): Msg;
+  /** A line a copy had not answered when it ended, as it goes back to the conversation: with what the copy already did. */
+  givenBack(line: Pending, did: string): Pending[];
   /** A turn of a copy ended: with the line it answered, else with the work it started. `did`: what it said and did. */
   asideTurn(mind: Mind, line: Pending | undefined, did: string, spendUsd: number, r: SDKResultMessage): void;
-  /** A copy is gone; `back` is its line when it did not answer it. */
-  asideEnded(mind: Mind, back: Pending | undefined, error: string | undefined): void;
+  /** A copy is gone, with the background work it still had (`lost`). `error`: it did not end by itself; its line, when it
+   * had not answered it, is `back`. */
+  asideEnded(mind: Mind, back: Pending | undefined, did: string, lost: Task[], spendUsd: number, error: string | undefined): void;
   /** `busy` changed (a turn runs or a background task lives): the mod keeps whom the work acts for. */
   busy(mind: Mind, busy: boolean): void;
 }
@@ -232,6 +235,8 @@ export class Mind {
   needsRestart = false;
   /** The bridge was away: a new connection once idle. */
   needsReconnect = false;
+  /** A stop is being carried out: until its line is handed over no copy starts. */
+  stopping = false;
   lastUsed = Date.now();
   /** The base instruction the running (or last) process was started with. */
   base?: string;
@@ -281,6 +286,8 @@ export class Mind {
   private own: Task[] = [];
   /** Copies of the conversation that answer lines it was too busy to read. */
   private readonly asides = new Set<Aside>();
+  /** Lines being taken back out of the queue for a copy: each has its room already. */
+  private passing = 0;
   /** The box of the running process, for its copies too. */
   private box?: BoxRun;
   /** The tool calls of the mind's subagents without a result yet, by id: whose each is. `movable`: Claude Code
@@ -310,7 +317,7 @@ export class Mind {
   get name() { return this.info.name; }
   get tasks(): Task[] { return this.store.mind(this.name).tasks; }
   /** The processes this mind runs: its conversation and the copies of it. */
-  get processes() { return (this.state === 'down' ? 0 : 1) + this.asides.size; }
+  get processes() { return (this.state === 'down' ? 0 : 1) + this.asides.size + this.passing; }
   /** Every message this mind has and no turn has ended with yet, its copies' lines too. */
   get held(): Pending[] {
     return [...this.backlog, ...this.outstanding.values(), ...[...this.asides].filter(a => !a.answered).map(a => a.line)];
@@ -495,27 +502,42 @@ export class Mind {
     const q = this.query as (Query & { cancelAsyncMessage?(uuid: string): Promise<boolean> }) | undefined;
     // In the SDK, but not in its types yet. Without it a line waits for the next step, as before.
     if (!q?.cancelAsyncMessage || !this.up || !this.sessionId || !this.events.mayPassOn(this)) return this.watch(p, timing.unreadMs);
+    this.passing++;
     const taken = await q.cancelAsyncMessage(uuid).catch(() => false);
+    this.passing--;
     if (!waits()) return;   // being read, or the process ended and the next one gets it
     if (!taken) return this.watch(p, timing.unreadMs);
     this.outstanding.delete(uuid);
     // Claude Code reads a message once by its uuid: given back, the line is a new one.
     p.msg = { ...p.msg, uuid: randomUUID() };
+    if (this.stopping) { this.backlog.push(p); return; }   // it goes in with the stop line
     p.passed = true;
     this.store.ev('pass_on', { mind: this.name, line: p.id, compacting: this.compacting });
     const a = new Aside(p, {
       heard: (_, m) => this.heardAside(m),
       turn: (_, line, did, spend, r) => this.events.asideTurn(this, line, did, spend, r),
-      ended: (a, error) => {
+      ended: (a, did, spend, error) => {
         this.asides.delete(a);
+        const lost = a.tasks;
         this.tellTasks();
         this.store.ev('aside_end', { mind: this.name, line: p.id, answered: a.answered, error: error ?? null });
-        this.events.asideEnded(this, a.answered ? undefined : p, error);
+        this.events.asideEnded(this, a.answered ? undefined : p, did, lost, spend, error);
       },
     }, timing.restMs);
+    const preface = this.events.passedOn(this, p);
     this.asides.add(a);
     this.busyChanged();
-    a.start(this.queryFn, this.options(this.sessionId), this.events.passedOn(this, p));
+    a.start(this.queryFn, this.options(this.sessionId), preface);
+  }
+
+  /** What was handed over under this id and no turn has read yet. */
+  unread(id: string): Pending[] {
+    return [...this.outstanding.values(), ...this.backlog].filter(p => p.id === id && !this.reading.has(p) && !this.done.includes(p));
+  }
+
+  /** A note for every copy, read at its next step. */
+  tellAsides(msg: Msg) {
+    for (const a of this.asides) a.tell({ ...msg, uuid: randomUUID() });
   }
 
   /** What a copy's Claude Code says that concerns the whole mind. */
@@ -527,9 +549,10 @@ export class Mind {
     if (said) this.store.ev('claude_code', { mind: this.name, aside: true, ...said });
   }
 
-  /** Ends the copies, with what they run. The lines they had not answered. */
+  /** Ends the copies, with what they run. What goes back to the conversation: the lines they had not answered, and what
+   * they had done for them. */
   private endAsides(): Pending[] {
-    const back = [...this.asides].filter(a => !a.answered).map(a => a.line);
+    const back = [...this.asides].filter(a => !a.answered).flatMap(a => this.events.givenBack(a.line, a.untold()));
     for (const a of this.asides) a.close();
     this.asides.clear();
     return back;

@@ -500,8 +500,8 @@ final class PageTree {
         return used(c);
     }
 
-    private boolean beside(Node n) {
-        for (Node up = n; up != null; up = up.parentNode) if (up == document.getHead()) return true;
+    private static boolean beside(Node n) {
+        for (Node up = n; up != null; up = up.parentNode) if (up == n.document.getHead()) return true;
         return false;
     }
 

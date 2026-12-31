@@ -42,6 +42,7 @@ import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.init.Element;
 import ua.zentix.almighty.web.init.Window;
 import ua.zentix.almighty.web.layout.LayoutClock;
+import ua.zentix.almighty.web.layout.Owner;
 import ua.zentix.almighty.web.layout.Position;
 import ua.zentix.almighty.web.layout.Size;
 import ua.zentix.almighty.web.parser.CSS;
@@ -110,7 +111,7 @@ public final class Pages {
         kinds.forEach((tag, make) -> Element.register(tag, (document, name) -> make.apply(document)));
         ItemElement.read = Pages::item;
         LayoutClock.late = document -> {
-            for (Sheet p : LIVE) if (p.document() == document) p.fault("timeout: the page held the game too long: nest fewer flex boxes, show and change fewer elements");
+            for (Sheet p : LIVE) if (same(p, document)) p.fault("timeout: the page held the game too long: nest fewer flex boxes, show and change fewer elements");
         };
         PageGuard.fault = Pages::fault;
         HTML.putTemple(FLAT, BLANK.formatted("mode=gui,zoom=0.5"));
@@ -246,10 +247,15 @@ public final class Pages {
         page.tell(Map.of("type", "resize", "width", view.width(), "height", view.height()));
     }
 
+    /** Whether they are on one program's account: what it measures with is in no sheet. */
+    private static boolean same(Sheet page, Document document) {
+        return page.document() != null && Owner.of(page.document()) == Owner.of(document);
+    }
+
     /** What the engine throws ends that page's program, not the game. */
     private static void fault(@Nullable Document document, Throwable e) {
         LOG.warn("Almighty: a program's page could not be shown", e);
-        for (Sheet p : List.copyOf(LIVE)) if (document == null || p.document() == document) p.fault("error: its page could not be shown: " + e);
+        for (Sheet p : List.copyOf(LIVE)) if (document == null || same(p, document)) p.fault("error: its page could not be shown: " + e);
     }
 
     /** The pages over the game's picture. Under a program's window they are drawn with it. */

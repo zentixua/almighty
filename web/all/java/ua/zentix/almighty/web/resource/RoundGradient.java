@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 
 /**
  * {@code radial-gradient} and {@code conic-gradient} as a picture of the box they fill. Written for Almighty: ApricityUI paints
- * straight ones alone. Its address is the gradient itself and the size, so one that moves with time is another picture each frame. One of 512 x 512 takes 1 to 2 ms.
+ * straight ones alone. Its address is the gradient itself and the size, so one that moves with time is another picture each frame. One of 512 x 512 takes 3 to 6 ms at first.
  */
 public final class RoundGradient {
     public static final String ADDRESS = "gradient:";

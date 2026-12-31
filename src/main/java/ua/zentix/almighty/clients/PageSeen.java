@@ -83,7 +83,9 @@ final class PageSeen {
             }
             if (pictures.size() > NAMED) all.add((pictures.size() - NAMED) + " more pictures (the program's stream names them)");
         }
-        for (var e : others(page).entrySet()) if (wrong(e.getValue().getAsJsonObject()) instanceof String of) all.add("page " + e.getKey() + ": " + of);
+        int more = 0;
+        for (var e : others(page).entrySet()) if (wrong(e.getValue().getAsJsonObject()) instanceof String of && ++more <= NAMED) all.add("page " + e.getKey() + ": " + of);
+        if (more > NAMED) all.add((more - NAMED) + " more pages (the program's stream names them)");
         return all.isEmpty() ? null : String.join("; ", all);
     }
 

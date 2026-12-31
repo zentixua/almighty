@@ -29,7 +29,8 @@ same('a motion ends', await Promise.race([moved.finished.then(() => 'ended'), wa
 await wait(100);
 same('its keyframes are gone', document.head.querySelectorAll('style').length, 0);
 check('where it went', Math.abs($('#box').offsetWidth - 300) < 3, $('#box').offsetWidth);
-const held = $('#box').animate({ opacity: [0, 1] }, 200); held.pause(); await wait(300); same('a motion that waits', held.playState, 'paused'); held.play();
+const held = $('#box').animate({ width: ['100px', '300px'] }, 400); await wait(60); held.pause(); await wait(100); const stood = $('#box').offsetWidth; await wait(500);
+check('a motion that waits stands', stood < 290 && Math.abs($('#box').offsetWidth - stood) < 2, [stood, $('#box').offsetWidth]); held.play();
 same('goes on to its end', await Promise.race([held.finished.then(() => 'ended'), wait(2000)]), 'ended');
 render(html`<progress value=${3} max=${10}></progress>`, $('#list')); await wait(50); const bar = $('#list progress');
 same('a bar by Preact', [bar.value, bar.style.getPropertyValue('--full')], [3, '30%']); bar.value = 7; await wait(50); same('and moved', bar.style.getPropertyValue('--full'), '70%');

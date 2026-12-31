@@ -537,8 +537,9 @@ G.Intl ??= {
   },
 };
 
-const headOf = (el) => (pages.find((p) => p.body.contains(el)) ?? pages[0]).head;
-const more = web({ headOf, state, define, hear, ask, fire, kebab, Blob, record });
+// Where an element's own rules go; one in no page yet may come to any.
+const headsOf = (el) => pages.filter((p, i, all) => p.body.contains(el) || !all.some((x) => x.body.contains(el))).map((p) => p.head);
+const more = web({ headsOf, state, define, hear, ask, fire, kebab, Blob, record });
 // A library asks the window for what a program finds as a name of its own.
 for (const name of ['performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'devicePixelRatio', 'matchMedia', 'ResizeObserver', 'getComputedStyle', 'setTimeout', 'clearTimeout']) {
   if (G.window !== G) G.window[name] = G[name];

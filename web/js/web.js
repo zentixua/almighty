@@ -2,7 +2,7 @@
 // What cannot be honest here says so (localStorage) or is not there at all (WebSocket, Worker, alert, WebGL).
 const G = globalThis, doc = document, E = Element.prototype;
 
-export const web = ({ headOf, state, define, hear, ask, fire, kebab, Blob, record }) => {
+export const web = ({ headsOf, state, define, hear, ask, fire, kebab, Blob, record }) => {
   const own = (on, name, value) => define(on, name, { writable: true, value });
   // ---- one global object, whatever it is called
   const win = G.window;
@@ -111,14 +111,13 @@ export const web = ({ headOf, state, define, hear, ask, fire, kebab, Blob, recor
   // ---- Element.animate: the engine's own keyframes, under a name of their own
   let motions = 0;
   const moving = new WeakMap(); // an element's motions: they run beside each other, and beside what its style had
-  const run = (el, list) => { el.style.animation = [list.before, ...list.map((m) => m.css)].filter(Boolean).join(', '); el.style.animationPlayState = [...(list.before ? ['running'] : []), ...list.map((m) => m.playState === 'paused' ? 'paused' : 'running')].join(', '); };
+  const run = (el, list) => { el.style.animation = [list.before, ...list.map((m) => m.css + (m.playState === 'paused' ? ' paused' : ''))].filter(Boolean).join(', '); };
   own(E, 'animate', function (frames, how) {
     const o = typeof how === 'number' ? { duration: how } : how ?? {}, name = 'almighty-motion-' + ++motions, el = this;
     const all = Array.isArray(frames) ? frames : Array.from({ length: Math.max(...Object.values(frames).map((v) => [].concat(v).length)) }, (_, i) => Object.fromEntries(Object.entries(frames).map(([k, v]) => [k, [].concat(v)[i]])));
     const props = all.map(({ offset, easing, composite, ...rest }) => Object.entries(rest).filter((x) => x[1] !== undefined).map(([k, v]) => [kebab(k), v]));
-    const sheet = doc.createElement('style');
-    sheet.textContent = `@keyframes ${name}{` + all.map(({ offset }, i) => `${(offset ?? (all.length < 2 ? 1 : i / (all.length - 1))) * 100}%{` + props[i].map((x) => x.join(':')).join(';') + '}').join('') + '}';
-    headOf(this).append(sheet);
+    const rules = `@keyframes ${name}{` + all.map(({ offset }, i) => `${(offset ?? (all.length < 2 ? 1 : i / (all.length - 1))) * 100}%{` + props[i].map((x) => x.join(':')).join(';') + '}').join('') + '}';
+    const sheets = headsOf(this).map((head) => { const sheet = doc.createElement('style'); sheet.textContent = rules; head.append(sheet); return sheet; });
     const times = o.iterations ?? 1, ms = Number(o.duration) || 0, whole = ms * times + (o.delay ?? 0), dir = o.direction ?? 'normal', stays = /forwards|both/.test(o.fill ?? '');
     const list = moving.get(el) ?? Object.assign([], { before: el.style.animation });
     moving.set(el, list);
@@ -130,9 +129,9 @@ export const web = ({ headOf, state, define, hear, ask, fire, kebab, Blob, recor
       motion.playState = as;
       list.splice(list.indexOf(motion), 1);
       // What it stays at is written into the style, so that its keyframes can go.
-      if (as === 'finished' && stays) for (const [k, v] of props[/reverse/.test(dir) !== (/alternate/.test(dir) && times % 2 === 0) ? 0 : props.length - 1]) el.style.setProperty(k, v);
-      if (list.length) run(el, list); else { moving.delete(el); el.style.animationPlayState = ''; el.style.animation = list.before; }
-      sheet.remove();
+      if (as === 'finished' && stays) for (const [k, v] of props[/reverse/.test(dir) !== (/alternate/.test(dir) && times % 2 === 0) ? 0 : props.length - 1] ?? []) el.style.setProperty(k, v);
+      if (list.length) run(el, list); else { moving.delete(el); el.style.animation = list.before; }
+      sheets.forEach((sheet) => sheet.remove());
       if (as === 'finished') { done(motion); motion.onfinish?.(new Event('finish')); } else motion.oncancel?.(new Event('cancel'));
     };
     const motion = {

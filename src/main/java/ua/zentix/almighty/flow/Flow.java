@@ -74,22 +74,24 @@ public final class Flow<L> {
 
     /** {@code given}: a list of steps, or one alone. */
     public static <L> Flow<L> parse(JsonElement given, String at, Leaves<L> leaves) throws RpcException {
-        return parse(given, at, leaves, MAX_STEPS);
+        return parse(given, at, leaves, MAX_STEPS, "");
     }
 
-    /** {@code most}: how many steps in all, where its host bounds what a tick of them may cost. */
-    public static <L> Flow<L> parse(JsonElement given, String at, Leaves<L> leaves, int most) throws RpcException {
-        return new Flow<>(new Parser<>(leaves, most).list(given, at, 0));
+    /** {@code most}: how many steps in all, where its host bounds what a tick of them may cost; {@code beyond}: how to have more done, said where they are refused. */
+    public static <L> Flow<L> parse(JsonElement given, String at, Leaves<L> leaves, int most, String beyond) throws RpcException {
+        return new Flow<>(new Parser<>(leaves, most, beyond).list(given, at, 0));
     }
 
     private static final class Parser<L> {
         private final Leaves<L> leaves;
         private final int most;
+        private final String beyond;
         private int left;
 
-        Parser(Leaves<L> leaves, int most) {
+        Parser(Leaves<L> leaves, int most, String beyond) {
             this.leaves = leaves;
             this.most = left = most;
+            this.beyond = beyond;
         }
 
         List<Step<L>> list(JsonElement given, String at, int depth) throws RpcException {
@@ -108,7 +110,7 @@ public final class Flow<L> {
         }
 
         private Step<L> step(JsonElement e, String at, int depth) throws RpcException {
-            if (--left < 0) throw RpcException.badRequest(at + ": more than " + most + " steps");
+            if (--left < 0) throw RpcException.badRequest(at + ": more than " + most + " steps" + beyond);
             if (!(e instanceof JsonObject o)) return new Do<>(leaves.parse(e, at), null);
             if (o.has("if")) {
                 only(o, at, "if", "then", "else");

@@ -127,6 +127,7 @@ public final class Rewriter implements Opcodes {
     }
 
     private boolean all() {
+        for (MethodNode m : node.methods) sizes(m); // as it came: what is added below would not be followed
         for (MethodNode m : List.copyOf(node.methods)) references(m);
         List<MethodNode> own = switch (node.name) {
             case MEMORY -> memory();
@@ -156,6 +157,23 @@ public final class Rewriter implements Opcodes {
         }
         node.methods.addAll(own);
         return changed;
+    }
+
+    /**
+     * The size of a piece of a mesh's memory is reckoned without an overflow, in whichever class and through whatever locals: what is written
+     * goes by the numbers it is made of.
+     */
+    private void sizes(MethodNode m) {
+        for (AbstractInsnNode i : Addresses.reckoned(node.name, m, c -> c.owner.equals(MEMORY) && c.name.equals("reserve") && c.desc.equals("(I)J"))) {
+            m.instructions.set(i, switch (i.getOpcode()) {
+                case IMUL -> new MethodInsnNode(INVOKESTATIC, "java/lang/Math", "multiplyExact", "(II)I", false);
+                case IADD -> new MethodInsnNode(INVOKESTATIC, "java/lang/Math", "addExact", "(II)I", false);
+                case ISUB -> new MethodInsnNode(INVOKESTATIC, "java/lang/Math", "subtractExact", "(II)I", false);
+                case L2I -> new MethodInsnNode(INVOKESTATIC, "java/lang/Math", "toIntExact", "(J)I", false);
+                default -> new MethodInsnNode(INVOKESTATIC, GUARD, "shifted", "(II)I", false);
+            });
+            changed = true;
+        }
     }
 
     // ---- the memory a mesh is written into: its writer goes by numbers a program can have chosen, and by a place that can have moved ----
@@ -297,8 +315,31 @@ public final class Rewriter implements Opcodes {
             case "net/minecraft/network/chat/ClickEvent$RunCommand", "net/minecraft/network/chat/ClickEvent$Custom", "net/minecraft/network/chat/ClickEvent$ShowDialog" -> {
                 if (m.name.equals("<init>")) atStart(m, new LdcInsnNode(node.name.substring(node.name.indexOf('$') + 1)), ask("click", OBJECT));
             }
+            case "com/mojang/blaze3d/vertex/VertexFormat", "com/mojang/renderpearl/api/vertex/VertexFormat" -> { // whoever writes vertices goes by it, other mods too
+                if (!m.name.equals("<init>")) break;
+                int at = 1;
+                for (Type t : Type.getArgumentTypes(m.desc)) {
+                    if (t.getSort() == Type.INT) break;
+                    at++;
+                }
+                atStart(m, new VarInsnNode(ALOAD, at - 1), new VarInsnNode(ILOAD, at), new MethodInsnNode(INVOKESTATIC, GUARD, "layout", "(Ljava/util/List;I)V", false));
+            }
+            case "com/mojang/blaze3d/vertex/MeshData$SortState" -> { // it writes one after the other what a sorter, which anyone may be, has answered
+                for (AbstractInsnNode i : m.instructions.toArray()) {
+                    if (!(i instanceof MethodInsnNode c) || !c.name.equals("sort") || !c.owner.equals("com/mojang/blaze3d/vertex/VertexSorting")) continue;
+                    String points = c.desc.substring(1, c.desc.indexOf(')'));
+                    m.instructions.insert(i, list(new VarInsnNode(ALOAD, 0), field(GETFIELD, "centroids", points), new MethodInsnNode(INVOKESTATIC, GUARD, "sorted", "([IL" + OBJECT + ";)[I", false)));
+                    changed = true;
+                }
+            }
             case "com/mojang/blaze3d/platform/NativeImage" -> { // whose it is to give back (Bytes.close)
                 if (m.name.equals("<init>")) made(m, "mark");
+                // In the middle of its pixels it asks a function, which anyone may be: it keeps its memory until then.
+                if (m.desc.contains("Ljava/util/function/IntUnaryOperator;")) {
+                    m.access |= ACC_SYNCHRONIZED;
+                    around(m, "walk", "walked", 0);
+                }
+                if (m.name.equals("close") && m.desc.equals("()V")) atStart(m, new VarInsnNode(ALOAD, 0), ask("closing", OBJECT));
                 // It frees first and forgets the place after: Bytes, on the client thread, must not read between the two.
                 if (m.name.equals("close") && m.desc.equals("()V")) {
                     m.access |= ACC_SYNCHRONIZED;

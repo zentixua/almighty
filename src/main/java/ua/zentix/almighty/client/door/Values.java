@@ -157,8 +157,8 @@ final class Values {
                 if (o instanceof File || o instanceof Path || o instanceof URI || o instanceof URL || o instanceof InetAddress || o instanceof SocketAddress) {
                     throw new SecurityException("a file or an address: " + o.getClass().getSimpleName());
                 }
-                // Memory outside Java's heap may be the game's again, or nobody's, by the time it is used: nothing in a buffer says so.
-                if (o instanceof Buffer b && b.isDirect()) throw new SecurityException("a buffer of raw memory: give bytes");
+                // Its memory may be the game's again, or nobody's, by the time it is used, and one in Java's own heap has no place native code could go to: nothing asks which it is.
+                if (o instanceof Buffer || o instanceof Buffer[]) throw new SecurityException("a buffer of the game's: into an image goes game.paint, into a parameter that is an array of numbers a typed array");
                 // A text the game made of the program's values is the program's text.
                 if (o instanceof CharSequence s && as.isInstance(o)) text(s.toString(), String.class);
                 yield as.isInstance(o) ? o : NO;

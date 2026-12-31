@@ -70,8 +70,9 @@ export async function firstRun(o: Setup): Promise<string | undefined> {
   const given = named ? fromEnv(env) : undefined;
 
   if (fs.existsSync(file)) {
-    const saved = loadConfig(file, {});
-    for (const s of [given, here]) if (s && !same(s, saved, dir, env)) throw new ConfigError(otherServer(s, saved, dir, file));
+    const unused: string[] = [];
+    const saved = loadConfig(file, {}, unused);
+    for (const s of [given, here]) if (s && !same(s, saved, dir, env)) throw new ConfigError([otherServer(s, saved, dir, file), ...unused].join('\n'));
     // Said, not followed: an owner may have written another address into the file on purpose (a tunnel, a proxy).
     if (here && here.url !== saved.url) say(`${here.name} has its bridge at ${here.url}, but ${file} says ${saved.url}. If it moved, change url there.`);
     loadKey(envFile, env);

@@ -280,7 +280,8 @@ public final class GmPlayerUndoGameTests {
             for (String c : new String[] {"effect give pubob minecraft:speed 30", "effect give pubob minecraft:speed 30 200", "effect give pubob minecraft:jump_boost infinite 1", "xp add pubob -2 levels",
                     "effect give pubob minecraft:instant_health 1", "tp pubob " + xyz(h.absolutePos(new BlockPos(5, 2, 5))), "gamemode adventure pubob", "effect clear pubob"}) {
                 var asked = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "do it"), c));
-                check(asked.status() == 202 || asked.status() == 403, c + " did not ask: " + asked.status() + " " + asked.getMessage());
+                // 429: it asks too, but their first three questions still wait.
+                check(asked.status() == 202 || asked.status() == 403 || asked.status() == 429 && asked.getMessage().contains("questions waiting"), c + " did not ask: " + asked.status() + " " + asked.getMessage());
             }
             check(!bob.hasEffect(Gt.SPEED) && bob.hasEffect(MobEffects.GLOWING) && bob.experienceLevel == 3, "nothing was done");
         } finally {

@@ -411,34 +411,36 @@ final class GuardTest {
         return asked;
     }
 
-    /** A stream with nothing to give for now does not hold the game. */
+    /** A stream with nothing to give for now does not hold the game. Nobody else touches it: its reader closes it at its end. */
     @Test
     void aSilentStreamIsNotWaitedFor() throws Exception {
         AtomicInteger reads = new AtomicInteger();
         assertArrayEquals(new byte[]{1, 2, 3}, Bytes.read(new java.io.ByteArrayInputStream(new byte[]{1, 2, 3}), 60_000, reads));
-        var closed = new java.util.concurrent.CountDownLatch(1);
-        var held = new java.util.concurrent.atomic.AtomicBoolean();
-        var interrupted = new java.util.concurrent.atomic.AtomicBoolean();
+        CountDownLatch comes = new CountDownLatch(1), closed = new CountDownLatch(1);
+        List<String> seen = java.util.Collections.synchronizedList(new ArrayList<>());
         InputStream silent = new InputStream() {
             @Override
-            public int read() throws IOException {
-                held.set(Guard.held());
+            public int read() {
+                seen.add(Guard.held() ? "read held" : "read");
                 try {
-                    closed.await();
+                    comes.await();
                 } catch (InterruptedException e) {
-                    interrupted.set(true); // in a file it would close what others read through
+                    seen.add("interrupted");
                 }
                 return -1;
             }
 
             @Override
             public void close() {
+                seen.add(comes.getCount() == 0 ? "closed at its end" : "closed meanwhile");
                 closed.countDown();
             }
         };
         assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertThrows(IllegalStateException.class, () -> Bytes.read(silent, 200, reads)));
-        assertTrue(closed.await(60, java.util.concurrent.TimeUnit.SECONDS), "it is closed");
-        assertTrue(held.get(), "its code runs held as in the call");
+        assertEquals(1, reads.get(), "it counts until its end");
+        comes.countDown();
+        assertTrue(closed.await(60, TimeUnit.SECONDS));
+        assertEquals(List.of("read held", "closed at its end"), seen);
         assertThrows(java.io.UncheckedIOException.class, () -> Bytes.read(new InputStream() {
             @Override
             public int read() throws IOException {
@@ -447,51 +449,77 @@ final class GuardTest {
         }, 60_000, reads));
         for (int i = 0; i < 6000 && reads.get() > 0; i++) Thread.sleep(10);
         assertEquals(0, reads.get());
-        assertFalse(interrupted.get());
     }
 
-    /** One that takes no notice of an interruption ends as it is closed; one that ends by nothing counts for its own program alone. */
+    /** One that does not end counts for its own program, and all of them together have an end. */
     @Test
     void whatIsLeftOfAStreamIsItsProgramsOwn() throws Exception {
-        CountDownLatch closed = new CountDownLatch(1), never = new CountDownLatch(1);
+        CountDownLatch never = new CountDownLatch(1);
         AtomicInteger one = new AtomicInteger(), other = new AtomicInteger();
-        assertThrows(IllegalStateException.class, () -> Bytes.read(deaf(closed, closed::countDown), 50, one));
-        for (int i = 0; i < 6000 && one.get() > 0; i++) Thread.sleep(10);
-        assertEquals(0, one.get(), "closed, it is over");
+        List<AtomicInteger> all = new ArrayList<>(List.of(one, other));
+        InputStream more = new java.io.ByteArrayInputStream(new byte[]{7});
         try {
-            for (int i = 0; i < 4; i++) assertThrows(IllegalStateException.class, () -> Bytes.read(deaf(never, () -> { }), 50, one));
-            InputStream more = new java.io.ByteArrayInputStream(new byte[]{7});
+            for (int i = 0; i < 4; i++) assertThrows(IllegalStateException.class, () -> Bytes.read(silent(never), 50, one));
             assertThrows(IllegalStateException.class, () -> Bytes.read(more, 60_000, one));
             assertArrayEquals(new byte[]{7}, Bytes.read(more, 60_000, other));
-            // And all of them together have an end.
             for (int i = 4; i < 32; i += 4) {
                 AtomicInteger next = new AtomicInteger();
-                for (int k = 0; k < 4; k++) assertThrows(IllegalStateException.class, () -> Bytes.read(deaf(never, () -> { }), 1, next));
+                all.add(next);
+                for (int k = 0; k < 4; k++) assertThrows(IllegalStateException.class, () -> Bytes.read(silent(never), 1, next));
             }
             assertThrows(IllegalStateException.class, () -> Bytes.read(more, 60_000, other));
         } finally {
             never.countDown();
         }
+        for (AtomicInteger reads : all) {
+            for (int i = 0; i < 6000 && reads.get() > 0; i++) Thread.sleep(10);
+            assertEquals(0, reads.get());
+        }
     }
 
-    private static InputStream deaf(CountDownLatch until, Runnable close) {
+    private static InputStream silent(CountDownLatch until) {
         return new InputStream() {
             @Override
-            public int read() {
-                while (true) {
-                    try {
-                        if (until.await(1, TimeUnit.MINUTES)) return -1;
-                    } catch (InterruptedException e) {
-                        // It goes on.
-                    }
+            public int read() throws IOException {
+                try {
+                    until.await();
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
                 }
-            }
-
-            @Override
-            public void close() {
-                close.run();
+                return -1;
             }
         };
+    }
+
+    /** The files of one mod are read through one jar: a stream nobody waits for any more spoils none of the others. */
+    @Test
+    void aLateStreamSpoilsNoOtherFileOfItsJar() throws Exception {
+        byte[] large = new byte[8 << 20], small = new byte[100_000];
+        java.util.Random random = new java.util.Random(5);
+        for (int i = 0; i < large.length; i++) large[i] = (byte) random.nextInt(16);
+        for (int i = 0; i < small.length; i++) small[i] = (byte) random.nextInt(16);
+        Path jar = dir.resolve("mod.jar");
+        try (var out = new java.util.zip.ZipOutputStream(Files.newOutputStream(jar))) {
+            out.putNextEntry(new java.util.zip.ZipEntry("large"));
+            out.write(large);
+            out.putNextEntry(new java.util.zip.ZipEntry("small"));
+            out.write(small);
+        }
+        AtomicInteger reads = new AtomicInteger();
+        int late = 0;
+        try (var files = java.nio.file.FileSystems.newFileSystem(jar)) {
+            for (int i = 0; i < 40; i++) {
+                InputStream in = Files.newInputStream(files.getPath("large"));
+                try {
+                    Bytes.read(in, 5, reads);
+                } catch (IllegalStateException e) {
+                    late++;
+                }
+                assertArrayEquals(small, Bytes.read(Files.newInputStream(files.getPath("small")), 60_000, reads));
+                for (int k = 0; k < 6000 && reads.get() > 0; k++) Thread.sleep(10);
+            }
+        }
+        assertTrue(late > 0, "none was late");
     }
 
     /** Whoever sorts the parts of a mesh: as many come back as went in, and no other. */

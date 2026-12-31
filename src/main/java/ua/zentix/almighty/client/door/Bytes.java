@@ -116,9 +116,9 @@ final class Bytes {
     private static final AtomicInteger ALL_READS = new AtomicInteger();
 
     /**
-     * All of a stream, read on a thread of its own: one that has nothing to give for now would hold the game. Past its time it is closed, on
-     * another thread, for that may wait as well; its reader ends with it, or is left behind, held as a program's work is. It is not
-     * interrupted: in a file that would close what all of a mod's files are read through.
+     * All of a stream, read on a thread of its own: one that has nothing to give for now would hold the game. Past its time nobody waits for
+     * it any more, and nobody else touches it: closed or interrupted from outside, it would spoil what other readers of the same jar
+     * share with it. Its reader closes it at its end; one that never ends keeps a thread, held as a program's work is.
      *
      * @param reads the program's own streams that are still being read
      */
@@ -147,28 +147,13 @@ final class Bytes {
             enough(b.length);
             return b;
         } catch (TimeoutException e) {
-            giveUp(in);
             throw new IllegalStateException("the stream gave no end within " + ms + " ms");
         } catch (InterruptedException e) {
-            giveUp(in);
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted");
         } catch (ExecutionException e) {
             throw e.getCause() instanceof IOException io ? new UncheckedIOException(io) : new IllegalStateException(e.getCause());
         }
-    }
-
-    private static void giveUp(InputStream in) {
-        WORK.execute(() -> {
-            Guard.hold();
-            try {
-                in.close();
-            } catch (IOException | RuntimeException e) {
-                GamePart.LOG.debug("A stream was not closed: {}", e.toString());
-            } finally {
-                Guard.release();
-            }
-        });
     }
 
     private static void enough(long bytes) {

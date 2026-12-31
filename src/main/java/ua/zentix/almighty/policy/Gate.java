@@ -461,10 +461,12 @@ public final class Gate implements Dispatch.Check {
         node = MethodNodes.selfScoped(method, params, r.ticket, node);
         boolean decided = Confirmations.running() != null;
         if (method.equals("bot.act") && !r.owner()) noForgery(params);
-        if (holds(r, node, null) || mindsOwn(caller, method, params, node)) {
+        if (holds(r, node, null)) {
             ownersConfirm(caller, method, params, r, node, decided);
             return;
         }
+        // Nobody asked for it, so there is nobody to confirm it.
+        if (mindsOwn(caller, method, params, node)) return;
         RightsTable t = table();
         if (ZONED.contains(method) && !r.drop().contains(node.kind())) {
             // Refused everywhere, but a grant inside a zone (a plugin's almighty:zone grant to the requester, or the

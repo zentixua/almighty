@@ -30,7 +30,7 @@ the block text). For a place where no player is, the game master loads it in the
 | Node | Default role | Allows |
 |---|---|---|
 | [`almighty.observe.world`](../reference/permission-nodes.md) | guest | Maps, side views, block text, a bot's eyes and a free camera |
-| [`almighty.observe.self`](../reference/permission-nodes.md) | guest | The requesting player's own eyes and their own history; in a box wholly inside a claim they belong to, the history of blocks and containers by anyone |
+| [`almighty.observe.self`](../reference/permission-nodes.md) | guest | The requesting player's own eyes (and, for a mind, those of the player it works for) and their own history; in a box wholly inside a claim they belong to, the history of blocks and containers by anyone |
 | [`almighty.observe.players`](../reference/permission-nodes.md) | admin | Another player's eyes, and where other players are: their markers on a map, players seen from a free camera or through a player's own eyes; everyone's history |
 | [`almighty.area`](../reference/permission-nodes.md) | builder | Load a distant place to look at it |
 

@@ -65,10 +65,10 @@ public final class GmConfig {
     public static final Setting<Integer> GLOBAL_WINDOW_SECONDS;
     public static final Setting<Integer> GLOBAL_SETTLE_MS;
 
-    /** work.max_chunks as it holds: what the owner set, else the ceiling this heap gives. */
+    /** work.max_chunks as it holds: what the owner set, else the ceiling this heap gives; never below one chunk with its ring. */
     public static int maxChunks() {
         int set = MAX_CHUNKS.get();
-        return set == 0 ? CHUNK_CEILING : set;
+        return set == 0 ? CHUNK_CEILING : Math.max(9, set);
     }
 
     static {

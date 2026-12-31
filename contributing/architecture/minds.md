@@ -111,7 +111,7 @@ records who asked; what those people may do is read live at each check, from the
 - What is the mind's own is not something the words that woke it ask for, so they do not bind it (#987; game 30.12: a
   stop announced by an operator's agent, and an owner's rule that read the world, left minds unable to end their own work
   or look at the player they serve). By the target, never by who spoke: a mind ends whatever stands in its own tree
-  (`Methods.Trait.ENDS`: a job, rule, bot, area or a helper it opened; `scope` stops and pauses always could) with no right
+  (`Methods.Trait.ENDS`: a job, rule, bot, area or a helper it opened, never itself, whose inbox holds other people's lines; `scope` stops and pauses always could) with no right
   asked, since the gate lets the call through and the method asks whose the target is (`Gate.requireEnds`; anybody else's
   needs the node, refused exactly as the gate would); and it looks at its owner (`player`, `see`) with the rights of its own
   turn, so a drop of `observe.self` holds. `for` its owner on such a call or on a `file` write or append, when they asked

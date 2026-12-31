@@ -385,12 +385,67 @@ public final class GmWordsGameTests {
 
     private static String refused(GmServer gm, Caller by, String method, String json) {
         try {
-            call(gm, by, method, json);
+            try {
+                call(gm, by, method, json);
+            } catch (java.util.concurrent.CompletionException onTheServerThread) {
+                if (onTheServerThread.getCause() instanceof RpcException e) throw e;
+                throw onTheServerThread;
+            }
         } catch (RpcException e) {
             check(e.status() == 403 && e.code().equals("policy"), method + ": " + e.code() + " " + e.getMessage());
             return e.getMessage();
         }
         throw new GameTestAssertException(method + " " + json + " went through, bound by " + gm.minds().work(by.mind()));
+    }
+
+    /**
+     * With an unknown author's words and no right at all (a guest's floor), whose the target is decides alone, for each way to
+     * end something: a mind's own job, bot, area and helper end; another mind's stand, and so does the mind itself, whose
+     * inbox holds other people's lines.
+     */
+    @GameTest(template = "floor", batch = "gm_words_ends", timeoutTicks = 200, skyAccess = true)
+    public static void unknownWordsEndOnlyTheMindsOwn(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String[] minds = {"wd-mine", "wd-theirs-too"};
+        ServerPlayer host = player(h, "wd-host", UUID.randomUUID());
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        Policy before = gm.policies().current();
+        String policy = "preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + host.getUUID() + "\"]\n[agents.gm]\nceiling = \"owner\"\nfloor = \"guest\"";
+        try {
+            gm.policies().set(Policy.parse(policy));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            // For each mind, on its owner's own turn: a job that waits for its chunks, a bot, an area and a helper.
+            String[][] ends = new String[2][];
+            for (int i = 0; i < 2; i++) {
+                gm.minds().open(new Minds.Opening(minds[i], "agent:gm", host.getUUID(), "wd-host", null, List.of(), Set.of(), "A host's.", null, null, 0, 0, false, 60, null));
+                Caller by = GM.withMind(minds[i]);
+                int x = at.getX() + 4000 + 400 * i;
+                gm.dispatch().invoke(by, "area.prepare", params("{\"from\":[%s,0],\"to\":[%s,0],\"wait\":5}", x, x));
+                long job = gm.jobs().describe().asList().stream().mapToLong(j -> j.getAsJsonObject().get("id").getAsLong()).max().orElseThrow();
+                long area = call(gm, by, "area.prepare", "{\"from\":[%s,%s],\"to\":[%s,%s]}", at.getX(), at.getZ(), at.getX(), at.getZ()).getAsJsonObject().get("id").getAsLong();
+                call(gm, by, "bot.spawn", "{\"name\":\"WdBot%s\",\"pos\":[%s,%s,%s]}", i, at.getX() + 2 * i, at.getY(), at.getZ());
+                call(gm, by, "mind.open", "{\"name\":\"wd-helper-%s\",\"brief\":\"Helps.\"}", i);
+                ends[i] = new String[] {"cancel", "{\"id\":" + job + "}", "bot.remove", "{\"name\":\"WdBot" + i + "\"}", "area.release", "{\"id\":" + area + "}",
+                        "mind.close", "{\"name\":\"wd-helper-" + i + "\"}"};
+            }
+            Caller mine = GM.withMind(minds[0]);
+            JsonObject note = new JsonObject();
+            note.addProperty("text", SAID);
+            gm.minds().note(minds[0], ua.zentix.almighty.stream.Streams.Source.SERVER, note, UNKNOWN);
+            check(bound(gm, minds[0]).equals(UNKNOWN), "woken by an unknown author: " + gm.minds().work(minds[0]));
+            for (int i = 0; i < ends[1].length; i += 2) refused(gm, mine, ends[1][i], ends[1][i + 1]);
+            check(gm.minds().isLive("wd-helper-1") && gm.bots().get("WdBot1") != null, "the other mind's work stands");
+            refused(gm, mine, "mind.close", "{\"name\":\"" + minds[0] + "\"}");
+            check(gm.minds().isLive(minds[0]), "it does not end itself");
+            for (int i = 0; i < ends[0].length; i += 2) call(gm, mine, ends[0][i], ends[0][i + 1]);
+            check(!gm.minds().isLive("wd-helper-0"), "its helper ended");
+        } finally {
+            gm.policies().set(before);
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            for (String m : new String[] {"wd-helper-0", "wd-helper-1", minds[0], minds[1]}) close(gm, m);
+            h.getLevel().getServer().getPlayerList().remove(host);
+        }
+        h.succeed();
     }
 
     /** Two thousand tries in this tick, each stopped. */

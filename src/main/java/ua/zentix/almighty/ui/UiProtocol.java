@@ -82,7 +82,11 @@ public final class UiProtocol {
     public static final String STATE_RUNNING = "running", STATE_ENDED = "ended";
     /** Longest message in pieces, characters: a program with its data to a client, and what a client may send back. */
     public static final int MAX_TO_CLIENT = 1 << 20, MAX_TO_SERVER = 1 << 16;
-    /** Bytes of one part of a file on its way up, and the longest message that brings it. */
+    /**
+     * Bytes of one part of a file on its way up: what the player does waits behind it on the line, measured over a throttled one
+     * (20 ms each way) 0.17 s at the most at 10 Mbit/s up, 0.25 s at 5, 0.6 s at 2, and no more however long the file is.
+     * And the longest message that brings it.
+     */
     public static final int UP_PART = 128 << 10, MAX_PART_MESSAGE = UP_PART * 4 / 3 + 1024;
     /** Deepest nesting of what is read ({@link #json}): Gson writes and copies by recursion, so a deeper one could end the thread that handles it. */
     public static final int MAX_DEPTH = 100;

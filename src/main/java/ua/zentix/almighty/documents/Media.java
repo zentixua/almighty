@@ -224,7 +224,9 @@ public final class Media {
 
     private static String words(byte[] bytes) {
         try {
-            return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+            String words = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+            // Zeros are letters too, and nobody's text: raw pixels, samples.
+            return words.indexOf(0) < 0 ? words : null;
         } catch (CharacterCodingException e) {
             return null;
         }

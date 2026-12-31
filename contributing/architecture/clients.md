@@ -119,6 +119,9 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **What a client may put**: the text says `player` and `program`; one that is there is replaced only by the same player's client
   (`Media.over`), so a hostile client reaches no file of the game master's or of another player's. One client has 64 MB, 64 names and 256 contents,
   all of them 256 MB of the 512 and 1024 contents: the oldest earlier ones go first, with their copies for the journal's undo (`Media.trim`). At most one a second, 20 at once.
+- **Measured** on a real client (1.21.1, 1 MB of noise, a line throttled to its upload rate, 20 ms each way): 1.8 s at 20 Mbit/s, 2.3 s at 10, 3.0 s at 5, 5.6 s
+  at 2, 9.7 s at 1; a program's event sent meanwhile came at most 0.11, 0.17, 0.25, 0.6 and 1.1 s late, for one part is ahead of it and never more.
+  8 MB on one machine: 11 s, the longest frame as without it.
 - **Shown to a model** (`Media.shown`, `documents/Shown`): `file read` of a picture gives `png_base64`, which MCP hands on as an image, its longer side 1008 pixels
   or `size`; read by ImageIO, so no WebP (`not_shown` says so). A text comes as itself, in pages, its line in `file`. On the server thread: the line alone.
 - **A file with readers** goes to a client only if the player and the maker of every program and one-time run on it now may each read it

@@ -156,6 +156,13 @@ public class GateTest {
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.spawn", json("{\"marker\":false}"), n -> false));
         assertEquals(Node.BOTS, Methods.node("bot.spawn", json("{\"gamemode\":\"survival\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"x:y\"}]}"), n -> false));
+        // The game's own of a menu is a click like any other, and one a step sends is refused for that step; what nobody can judge is not.
+        for (String own : List.of("select_trade", "minecraft:rename_item", "minecraft:chat_command")) {
+            assertEquals(Node.BOTS, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"" + own + "\"}]}"), n -> false), own);
+        }
+        for (String other : List.of("minecraft:set_command_block", "minecraft:brand", "{it.name}", "mod:select_trade")) {
+            assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"" + other + "\"}]}"), n -> false), other);
+        }
         // Wherever a program holds it.
         for (String in : List.of("{\"repeat\":[%s],\"times\":1}", "{\"if\":{\"health\":1},\"then\":[%s]}", "{\"if\":{\"health\":1},\"then\":[{\"slot\":1}],\"else\":%s}")) {
             assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"wait\":1}," + in.replace("%s", "{\"payload\":\"x:y\"}") + "]}"), n -> false), in);

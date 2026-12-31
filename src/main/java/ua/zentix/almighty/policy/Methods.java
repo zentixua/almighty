@@ -250,7 +250,9 @@ public final class Methods {
         return e != null && !e.isJsonNull() && !(e instanceof JsonPrimitive b && b.isBoolean() && !b.getAsBoolean());
     }
 
+    /** Whether a program sends a mod's packet, whose doing nothing here can tell; the game's own of the menu are a click like any other ({@code bot/ClientPackets}). */
     private static boolean payload(JsonObject p) {
-        return ua.zentix.almighty.flow.Flow.objects(p.get("actions")).stream().anyMatch(o -> o.has("payload"));
+        return ua.zentix.almighty.flow.Flow.objects(p.get("actions")).stream().anyMatch(o -> o.has("payload")
+                && !(o.get("payload") instanceof JsonPrimitive id && id.isString() && ua.zentix.almighty.bot.ClientPackets.plain(id.getAsString())));
     }
 }

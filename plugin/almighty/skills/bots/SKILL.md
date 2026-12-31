@@ -20,7 +20,7 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   `{"if": ...}`, `{"repeat": ...}`, `{"find": ...}`, `{"look": [yaw, pitch]}`, `{"turn": [dyaw, dpitch]}`, `{"look_at": [x,y,z] | name}`,
   `{"click": "attack"|"use", "at": ...}`, `{"pick": "block"|"<item>"}`, `{"slot": 0-8}`, `{"drop": "one"|"stack"}`, `{"menu": slot, "mode": ...}`,
   `{"close": true}`, `{"chat": "text" | "/command"}`, `{"sign": [x,y,z], "lines": [...]}`, `{"respawn": true}`,
-  `{"walk_to": [x, y, z]}`, `{"press": "<mod key name>"}`, `{"payload": "mod:packet", "data": base64}`.
+  `{"walk_to": [x, y, z]}`, `{"press": "<mod key name>"}`, `{"payload": "mod:packet"|"select_trade"..., "data": base64}`.
 - `walk_to` on foot finds the way as a player would: round walls, up hills and stairs, over beds, lanterns and mods'
   blocks no higher than a jump (it cannot tell which of those hurt, a running saw for one: lead it round them), over
   water, down ladders, through doors and gates that a hand opens (it closes none behind it). It breaks and places nothing and does not swim
@@ -74,11 +74,9 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
     `effects`, `menu`, `carries`: the ids of what it has with it), `ticks` the program has run (20 a second; a pause does
     not count), `last` (the last step's result) and whatever a step
     kept: `"as": "foe"` beside a step keeps its result as `foe`, and `"{foe.uuid}"` puts a value of it into a later step.
-  - Whom a step means may be a condition: `{"nearest": {"type": "minecraft:zombie"}, "within": 24}` (up to 64) in `at`,
-    `look_at`, `walk_to` and `find`. Fields: `type`, `name`, `uuid`, `distance`, `health`, `hostile`, `holding`, `riding`,
-    `team`, `tags`, `gamemode` and `bot` of a player, `visible` (asked of the 32 nearest that fit in all else). Of other players a
-    bot tells what its eyes see, near by; their team, tags and mode only to who may see players. Nobody there is no failure: the step says `ignored`.
-    `{"find": whom, "as": name}` answers with these fields, or `found: false`.
+  - Whom a step means may be a condition: `{"nearest": {"type": "zombie"}, "within": 24}` (up to 64) in `at`, `look_at`, `walk_to` and `find`. Its fields are those of `entities` (`hostile`, `health`, `equipment.mainhand.item`, `vehicle.type`, `tags` ...) but `data`, and `visible` (asked of the 32 nearest that fit in all else). Of other players a
+    bot tells what its eyes see, near by; their team, tags, effects and mode only to who may see players. Nobody there is no failure: the step says `ignored`.
+    `{"find": whom, "as": name}` answers with the usual ones of them, or `found: false`.
   - Five minutes of fighting: `[{"repeat": [{"if": {"health": {"lt": 8}, "carries": {"contains": "minecraft:bread"}}, "then": [{"pick": "minecraft:bread"}, {"hold":
     "use", "ticks": 34}, {"wait": 35}]}, {"pick": "minecraft:iron_sword"}, {"find": {"nearest": {"hostile": true}}, "as":
     "foe"}, {"if": {"foe.found": true}, "then": [{"walk_to": "{foe.uuid}", "max_ticks": 60}, {"wait": 15, "until":
@@ -105,6 +103,10 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
 - Vehicles: get in with `click use` on it, out with `sneak`. Horses, boats, pigs and camels are driven with keys.
   A mod vehicle that reads rider input works once a datapack adds it to the entity tag `almighty:driven_by_rider`.
   A mod's own keys and quirks are in its note when the mod is installed (`file {action: "search", query: "<mod id>"}`).
+- What a menu asks for beside clicks on its slots, `payload` sends too, by the game's own names and with the bots' ordinary
+  right: `select_trade` (`state` lists a trader's `offers`; data is the number: `AA==` the first, `AQ==` the second, `Ag==` the
+  third; then take slot 2), `rename_item` in an anvil (one byte with the length of the name, then the name; `state` shows the
+  `cost`), `set_beacon`, `place_recipe`, `container_slot_state_changed` (a crafter's slots), `edit_book` (its slot, the pages, a title to sign it with; at most 100 pages of 1024 characters and a title of 32, plain text). What a step sends (chat, clicks, creative items) goes by that step, and any other of the game's packets is refused.
 - Mod buttons that send their own packets: the `payload` step with the bytes after the packet id, from the mod's
   sources or its note.
 - See what a bot sees: `view {kind: "eye", who: "<bot>"}` - where it looks, the block or entity under the

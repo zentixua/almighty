@@ -1,9 +1,7 @@
 package ua.zentix.almighty.audit;
 
-import com.google.gson.JsonObject;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
-import com.mojang.serialization.JsonOps;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
@@ -30,6 +28,9 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
+import ua.zentix.almighty.mixin.AttributesAccess;
+import ua.zentix.almighty.mixin.HiddenEffectAccess;
+import ua.zentix.almighty.mixin.LastingModifiersAccess;
 import ua.zentix.almighty.platform.Mc;
 
 import java.util.ArrayList;
@@ -278,14 +279,9 @@ public final class PlayerState {
 
         static Running of(Entity p, MobEffectInstance e) {
             List<MobEffectInstance> layers = new ArrayList<>();
-            // What it hides is its own secret but for its saved form.
-            JsonObject saved = MobEffectInstance.CODEC.encodeStart(JsonOps.INSTANCE, e).getOrThrow().getAsJsonObject();
-            for (JsonObject layer = saved; layer != null; ) {
-                JsonObject under = layer.get("hidden_effect") instanceof JsonObject o ? o : null;
-                layer.remove("hidden_effect");
-                layer.add("id", saved.get("id"));
-                layers.add(MobEffectInstance.CODEC.parse(JsonOps.INSTANCE, layer).getOrThrow());
-                layer = under;
+            // Each by itself: one read before the command must not change with the one that runs on.
+            for (MobEffectInstance layer = e; layer != null; layer = ((HiddenEffectAccess) layer).almighty$hidden()) {
+                layers.add(new MobEffectInstance(layer.getEffect(), layer.getDuration(), layer.getAmplifier(), layer.isAmbient(), layer.isVisible(), layer.showIcon()));
             }
             return new Running(List.copyOf(layers), clock(p), !(p instanceof ServerPlayer));
         }
@@ -436,10 +432,11 @@ public final class PlayerState {
             LivingEntity body = (LivingEntity) p;
             Set<ResourceLocation> lent = new HashSet<>();
             for (MobEffectInstance e : body.getActiveEffects()) e.getEffect().value().createModifiers(e.getAmplifier(), (attribute, m) -> lent.add(m.id()));
-            Mc.attributes(body, (attribute, base, modifiers) -> {
+            ((AttributesAccess) body.getAttributes()).almighty$own().forEach((attribute, at) -> {
+                double base = at.getBaseValue();
                 String name = attribute.getRegisteredName();
                 if (base != own(body, attribute)) out.accept(name, new Tuned(base, Optional.empty()));
-                for (AttributeModifier m : modifiers) if (!lent.contains(m.id())) out.accept(name + " " + m.id(), new Tuned(m.amount(), Optional.of(m.operation())));
+                for (AttributeModifier m : ((LastingModifiersAccess) at).almighty$lasting().values()) if (!lent.contains(m.id())) out.accept(name + " " + m.id(), new Tuned(m.amount(), Optional.of(m.operation())));
             });
         }
 

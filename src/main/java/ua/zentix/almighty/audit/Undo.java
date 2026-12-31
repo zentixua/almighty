@@ -260,6 +260,11 @@ public final class Undo {
             if (d.has("block_entities")) result.add("block_entities", d.get("block_entities"));
             // Whoever went back to their place by a job (PlacesBack).
             if (d.has("players")) result.add("places", d.get("players"));
+            if (d.get("creatures") instanceof JsonObject of) {
+                JsonObject creatures = of.deepCopy();
+                creatures.add("state", d.get("state"));
+                result.add("creatures", creatures);
+            }
         }
         result.add("report", RevertReport.of(result, jobs, partial));
     }

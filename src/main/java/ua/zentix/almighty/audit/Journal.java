@@ -570,6 +570,7 @@ public final class Journal {
             if (!recording()) return;
             this.server = server;
             creatures.add(delta.id());
+            for (JournalFiles.At at : List.of(delta.from(), delta.at())) acted(at.dim(), BlockPos.of(at.pos()));
             if (times.merge(delta.id(), 1, Integer::sum) <= AT_ONCE) write(server, delta);
             else sinceCreatures.merge(delta.id(), delta, (held, next) -> CreatureState.merge(List.of(held, next)));
         }

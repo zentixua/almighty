@@ -578,8 +578,7 @@ public final class CommandRecord {
     private static void creature(Plan plan, Entity e, EffectTable.Undoable undoable) {
         if (undoable != EffectTable.Undoable.JOURNAL || !CreatureState.of(e)) plan.unrestorable = true;
         if (undoable == EffectTable.Undoable.NONE || !CreatureState.of(e)) return;
-        if (plan.creatures.size() >= CreatureState.MAX && !plan.creatures.containsKey(e.getUUID())) plan.unrecorded = true;
-        else plan.creatures.put(e.getUUID(), e);
+        plan.creatures.put(e.getUUID(), e);
     }
 
     /** Whether a selector picks at random ({@code @r}, {@code sort=random}): who it picks now is not who it picks when run. */
@@ -606,7 +605,9 @@ public final class CommandRecord {
         }
         Collection<ServerPlayer> targets = plan.allPlayers ? server.getPlayerList().getPlayers() : plan.players.values();
         List<PlayerSnapshot.Live> players = PlayerSnapshot.capture(targets);
+        long t0 = System.nanoTime();
         List<CreatureState.Live> creatures = CreatureState.capture(plan.creatures.values());
+        long t1 = System.nanoTime();
         Map<ScoreAt, Globals.Score> scores = plan.holders.isEmpty() ? null : scores(server, plan);
         List<Globals.Recorded> settings = plan.settings.stream().map(k -> Globals.before(server, k)).filter(java.util.Objects::nonNull).toList();
         // A setting nothing here can set back (a mod's or a datapack's own, another dimension's clock).
@@ -629,7 +630,9 @@ public final class CommandRecord {
                 }
             });
             PlayerSnapshot.record(server, change, players);
+            long t2 = System.nanoTime();
             CreatureState.record(server, change, creatures);
+            if (creatures.size() > 100) com.mojang.logging.LogUtils.getLogger().info("COST {} capture {} us, vanilla {} us, record {} us", creatures.size(), (t1 - t0) / 1000, (t2 - t1) / 1000, (System.nanoTime() - t2) / 1000);
             record(server, change, settings);
             SharedSettings.record(server, change, plan.shared, plan.named, shared, () -> {
                 // Forks before a failing one have written.

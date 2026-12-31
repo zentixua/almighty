@@ -165,7 +165,7 @@ class DecideTest {
     void aVisitDoesNotLandOnTheOneVisited() {
         java.util.function.Function<Boolean, Effect> tp = visit -> new Effect("tp", true, List.of("teleport"), "teleport", "others.move", Set.of(),
                 EffectTable.Target.OTHERS, Map.of(java.util.UUID.randomUUID(), "Bob"), false, "minecraft:overworld", List.of(),
-                ContentLimits.Amounts.NONE, 0, 1, null, 0, 0, "none", List.of(), true, false, Map.of(), visit, Map.of(), Effect.Unusual.NONE);
+                ContentLimits.Amounts.NONE, 0, 1, null, 0, 0, "none", List.of(), true, false, Map.of(), visit, Map.of(), Effect.Unusual.NONE, false);
         assertEquals(true, tp.apply(false).unrestorable(), "Bob moved: the owner decides");
         assertEquals(false, tp.apply(true).unrestorable(), "a visit to Bob: within the kind");
     }
@@ -175,7 +175,7 @@ class DecideTest {
     void notEveryPartUndoneAsks() {
         java.util.function.BiFunction<String, String, Effect> on = (kind, undo) -> new Effect("x Bob", true, List.of("x"), kind.equals(Effect.MODS) ? null : "x", kind, Set.of(),
                 EffectTable.Target.OTHERS, Map.of(java.util.UUID.randomUUID(), "Bob"), false, "minecraft:overworld", List.of(),
-                ContentLimits.Amounts.NONE, 0, 1, null, 0, 0, undo, List.of(), true, false, Map.of(), false, Map.of(), Effect.Unusual.NONE);
+                ContentLimits.Amounts.NONE, 0, 1, null, 0, 0, undo, List.of(), true, false, Map.of(), false, Map.of(), Effect.Unusual.NONE, false);
         for (String kind : List.of("others.move", "others.harm", "others.prank")) assertEquals(true, on.apply(kind, "partial").unrestorable(), kind);
         for (String kind : List.of(Effect.MODS, "others.take", "world.rules")) assertEquals(false, on.apply(kind, "partial").unrestorable(), kind);
         assertEquals(true, on.apply("others.give", "none").unrestorable(), "an effect given to Bob");

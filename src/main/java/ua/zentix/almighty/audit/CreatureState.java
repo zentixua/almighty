@@ -42,18 +42,24 @@ import java.util.function.Supplier;
  */
 public final class CreatureState {
     private static final Logger LOG = LogUtils.getLogger();
-    /** Creatures one command may have read: past it the change says its undo is partial. */
-    static final int MAX = 1000;
-
     private CreatureState() {}
 
-    /** What one call changed of one creature; {@code people}: whose it was right after. */
-    public record Delta(UUID id, String kind, Set<String> people, List<PlayerState.Part<?>> state) {
+    /** What one call changed of one creature; {@code people}: whose it was right after; {@code at}: where the change left it. */
+    public record Delta(UUID id, String kind, Set<String> people, JournalFiles.At at, List<PlayerState.Part<?>> state) {
         static final Codec<Delta> CODEC = RecordCodecBuilder.create(i -> i.group(
                 UUIDUtil.STRING_CODEC.fieldOf("creature").forGetter(Delta::id),
                 Codec.STRING.fieldOf("kind").forGetter(Delta::kind),
                 Codec.STRING.listOf().<Set<String>>xmap(TreeSet::new, List::copyOf).fieldOf("people").forGetter(Delta::people),
-                PlayerState.Part.CODEC.listOf().fieldOf("state").forGetter(Delta::state)).apply(i, Delta::new));
+                Codec.STRING.fieldOf("dimension").forGetter(d -> d.at.dim()),
+                Codec.LONG.fieldOf("pos").forGetter(d -> d.at.pos()),
+                PlayerState.Part.CODEC.listOf().fieldOf("state").forGetter(Delta::state)).apply(i, (id, kind, people, dim, pos, state) ->
+                new Delta(id, kind, people, new JournalFiles.At(dim, pos), state)));
+
+        /** Where it was before the change. */
+        JournalFiles.At from() {
+            return !state.isEmpty() && state.getFirst().before().orElse(null) instanceof PlayerState.Place p
+                    ? new JournalFiles.At(p.dimension(), net.minecraft.core.BlockPos.containing(p.x(), p.y(), p.z()).asLong()) : at;
+        }
     }
 
     /** A creature as it is now. */
@@ -88,7 +94,8 @@ public final class CreatureState {
             Entity now = was.body.isRemoved() ? find(server, was.body.getUUID()) : was.body;
             if (now == null || !now.isAlive()) continue;
             List<PlayerState.Part<?>> state = PlayerState.diff(was.state, PlayerState.read(now));
-            if (!state.isEmpty()) change.creature(server, new Delta(now.getUUID(), EntityType.getKey(now.getType()).toString(), people(now), state));
+            if (!state.isEmpty()) change.creature(server, new Delta(now.getUUID(), EntityType.getKey(now.getType()).toString(), people(now),
+                    new JournalFiles.At(Mc.id(now.level().dimension()).toString(), now.blockPosition().asLong()), state));
         }
     }
 
@@ -123,14 +130,12 @@ public final class CreatureState {
     /** Several writes of one change to one creature as one. */
     static Delta merge(List<Delta> ds) {
         Delta last = ds.getLast();
-        return ds.size() == 1 ? last : new Delta(last.id, last.kind, last.people, PlayerState.merge(ds.stream().<PlayerState.Part<?>>flatMap(d -> d.state.stream()).toList()));
+        return ds.size() == 1 ? last : new Delta(last.id, last.kind, last.people, last.at, PlayerState.merge(ds.stream().<PlayerState.Part<?>>flatMap(d -> d.state.stream()).toList()));
     }
 
-    /** What one undo did for creatures. {@code later}: whose place is not ready yet, with all that goes back then ({@link PlacesBack}). */
+    /** What one undo did for creatures. */
     static final class Outcome {
         int restored, kept, missing, theirs;
-        final List<UUID> settled = new ArrayList<>();
-        final Map<UUID, List<PlayerState.Part<?>>> later = new LinkedHashMap<>();
 
         JsonObject json() {
             JsonObject o = new JsonObject();
@@ -143,28 +148,16 @@ public final class CreatureState {
         }
     }
 
-    static Outcome restore(MinecraftServer server, List<Delta> deltas, boolean blocksDone) {
-        Outcome out = new Outcome();
-        for (Delta d : deltas) {
-            Entity e = find(server, d.id);
-            if (e == null || !e.isAlive()) {
-                out.missing++;
-                continue;
-            }
-            if (!d.people.containsAll(people(e))) {
-                out.theirs++;
-                out.settled.add(d.id);
-                continue;
-            }
-            var done = PlayerState.restore(e, d.state, blocksDone, p -> false);
-            if (done.isEmpty()) {
-                out.later.put(d.id, d.state);
-                continue;
-            }
-            out.settled.add(d.id);
-            for (var how : done.values()) if (how == PlayerState.Back.DONE) out.restored++;
-            else out.kept++;
+    /** Puts back on {@code e} what is {@code d}'s, counted in {@code out}; false: it goes somewhere that is not ready, and nothing was done. */
+    static boolean restore(Entity e, Delta d, boolean blocksDone, Outcome out) {
+        if (!d.people.containsAll(people(e))) {
+            out.theirs++;
+            return true;
         }
-        return out;
+        var done = PlayerState.restore(e, d.state, blocksDone, p -> false);
+        if (done.isEmpty()) return false;
+        for (var how : done.values()) if (how == PlayerState.Back.DONE) out.restored++;
+        else out.kept++;
+        return true;
     }
 }

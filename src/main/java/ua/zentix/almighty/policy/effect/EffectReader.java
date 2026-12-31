@@ -530,7 +530,7 @@ public final class EffectReader implements CommandWalk.Visitor {
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, Set.copyOf(also), target,
                 Map.copyOf(others), unknownTargets, Dims.id(level), List.copyOf(places), amounts, explosives, w.sources().size(), refusal, size,
                 Math.max(0, live), undo.id(), List.copyOf(targetPlaces), mayHitPlayers, spreading, held.found(),
-                target == Target.OTHERS && !othersChanged, Collections.unmodifiableMap(args), unusual);
+                target == Target.OTHERS && !othersChanged, Collections.unmodifiableMap(args), unusual, entityChanged && !EffectTable.readLike(kind));
     }
 
     /**

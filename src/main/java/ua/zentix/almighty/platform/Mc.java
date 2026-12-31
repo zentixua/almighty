@@ -292,32 +292,6 @@ public final class Mc {
         //?}
     }
 
-    /** What {@link #attributes} tells of one attribute. */
-    @FunctionalInterface
-    public interface Attributes {
-        void of(net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attribute, double base,
-                java.util.List<net.minecraft.world.entity.ai.attributes.AttributeModifier> modifiers);
-    }
-
-    /** The attributes a creature has of its own, as they are saved with it: base value and lasting modifiers. */
-    public static void attributes(net.minecraft.world.entity.LivingEntity e, Attributes out) {
-        //? if >=26.1 {
-        /*for (var a : e.getAttributes().pack()) out.of(a.attribute(), a.baseValue(), a.modifiers());
-        *///?} else {
-        for (net.minecraft.nbt.Tag tag : e.getAttributes().save()) {
-            net.minecraft.nbt.CompoundTag a = (net.minecraft.nbt.CompoundTag) tag;
-            var attribute = net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE.getHolder(net.minecraft.resources.ResourceLocation.parse(a.getString("id")));
-            if (attribute.isEmpty()) continue;
-            java.util.List<net.minecraft.world.entity.ai.attributes.AttributeModifier> modifiers = new java.util.ArrayList<>();
-            for (net.minecraft.nbt.Tag m : a.getList("modifiers", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
-                var one = net.minecraft.world.entity.ai.attributes.AttributeModifier.load((net.minecraft.nbt.CompoundTag) m);
-                if (one != null) modifiers.add(one);
-            }
-            out.of(attribute.get(), a.getDouble("base"), modifiers);
-        }
-        //?}
-    }
-
     // Command permission levels (26.x: permission sets; a level is one of them).
 
     /** Whether a source has command permission level {@code level} (as 1.21.1's {@code hasPermission(level)}). */

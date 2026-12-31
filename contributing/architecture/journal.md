@@ -200,7 +200,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `entityChanged`, leaving out where a teleport lands, a ride's vehicle, a damage's attacker and an item or loot
   source) reads no more than that, a GM bot `none`. Below the owner a mob's kill or move still runs without
   asking (`Effect.unrestorable`: entities are not others' things nor the world); another player's pet or a named mob
-  (target `others`) asks the owner (`GmUndoKindGameTests.movedAndRewrittenMobsStayAsTheyAre`). A command call that ran one marks its change partial (`effects`, below). What the change
+  (target `others`) asks the owner (`GmUndoKindGameTests.movedAndRewrittenMobsGoBack`). A command call that ran one marks its change partial (`effects`, below). What the change
   summoned is still removed by its undo (its tag), and what it summoned hurts as its requester's blow (G110, G118:
   the summoner of a vex, an arrow's shooter; a mob the GM only moved or angered is not attributed).
   Global settings (E3.2, `world/Globals`): a command the effect tables name a shared setting of (time, weather, a game rule,

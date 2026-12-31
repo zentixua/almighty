@@ -61,7 +61,11 @@ public final class RevertReport {
         add(restored, "creature_parts", number(creatures, "restored", 0));
         add(kept, "creature_parts", number(creatures, "conflicts", 0));
         add(kept, "creatures", number(creatures, "kept", 0));
-        add(missed, "creatures", number(creatures, "missing", 0));
+        // Those its job did not come to, once it has ended.
+        long rest = number(creatures, "left", 0);
+        boolean stopped = List.of("failed", "cancelled").contains(string(creatures, "state", ""));
+        add(missed, "creatures", number(creatures, "missing", 0) + (stopped ? rest : 0));
+        if (!stopped) add(pending, "creatures", rest);
         long back = 0, conflicts = 0;
         JsonArray moved = new JsonArray();
         // places: those who went back to where they were by a job of its own.

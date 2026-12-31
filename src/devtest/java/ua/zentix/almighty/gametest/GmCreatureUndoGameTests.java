@@ -25,6 +25,7 @@ import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
 
 import java.util.ArrayList;
@@ -32,6 +33,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
@@ -57,8 +60,16 @@ public final class GmCreatureUndoGameTests {
                 .get(0).getAsJsonObject().get("id").getAsLong();
     }
 
-    private static JsonObject undo(GmServer gm, Caller by, long id) throws Exception {
-        return gm.dispatch().invoke(by, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
+    private static CompletableFuture<JsonElement> undo(GmServer gm, Caller by, long id) {
+        try {
+            return gm.dispatch().invoke(by, "undo", params("{\"change\":%d,\"wait\":50}", id));
+        } catch (RpcException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    private static JsonObject undone(AtomicReference<CompletableFuture<JsonElement>> f) {
+        return f.get().join().getAsJsonObject();
     }
 
     /** By name: 26.4 keeps the types elsewhere. */
@@ -80,7 +91,7 @@ public final class GmCreatureUndoGameTests {
     }
 
     /** One change that moves a creature, tags, names, hurts and strengthens it is undone as one, and undoing the undo does it again. */
-    @GameTest(template = "floor", batch = "gm_creature_undo_all", timeoutTicks = 100)
+    @GameTest(template = "floor", batch = "gm_creature_undo_all", timeoutTicks = 60_000)
     public static void aCreatureIsAsItWas(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Mob cow = still(h, "cow", new BlockPos(2, 2, 2), "cu_all");
@@ -95,67 +106,131 @@ public final class GmCreatureUndoGameTests {
                 "effect give " + who + " minecraft:speed 60", "attribute " + id + " " + most + " base set 40", "attribute " + id + " " + speed + " modifier add almighty:quick 0.5 add_value",
                 "data merge entity " + id + " {CustomName:'\"Bess\"',CustomNameVisible:1b}", "damage " + id + " 3 minecraft:out_of_world");
         check(cow.blockPosition().equals(to) && cow.getAttributeBaseValue(Attributes.MAX_HEALTH) == 40 && cow.hasCustomName() && cow.getHealth() == health - 3 && cow.hasEffect(Gt.SPEED), "all of it was done");
-        JsonObject r = undo(gm, GM, change);
-        String all = r + " " + cow.position() + Mc.tags(cow) + cow.getActiveEffects() + cow.getCustomName();
-        check(cow.getX() == x, "back where it stood: " + all);
-        check(Mc.tags(cow).contains("cu_had") && !Mc.tags(cow).contains("cu_new"), "its tags: " + all);
-        check(cow.hasEffect(MobEffects.GLOWING) && cow.getEffect(MobEffects.GLOWING).getDuration() == 100 && !cow.hasEffect(Gt.SPEED), "its effects: " + all);
-        check(cow.getAttributeBaseValue(Attributes.MAX_HEALTH) != 40 && cow.getAttribute(Attributes.MOVEMENT_SPEED).getModifiers().isEmpty()
-                && cow.getAttributeBaseValue(Attributes.MOVEMENT_SPEED) == fast, "its attributes: " + all);
-        check(!cow.hasCustomName() && !cow.isCustomNameVisible() && cow.getHealth() == health, "its name and health: " + cow.getHealth() + all);
-        check(part(r, "restored", "creature_parts") == 8 && part(r, "kept", "creature_parts") == 0, "said so: " + r);
-        undo(gm, Caller.INTERNAL, gm.journal().describe(change).get("undone_by").getAsLong());
-        check(cow.blockPosition().equals(to) && Mc.tags(cow).contains("cu_new") && cow.hasCustomName() && cow.getAttributeBaseValue(Attributes.MAX_HEALTH) == 40
-                && cow.getAttribute(Attributes.MOVEMENT_SPEED).hasModifier(ResourceLocation.parse("almighty:quick")) && cow.getHealth() == health - 3, "and again: " + cow.position() + Mc.tags(cow));
-        cow.discard();
-        h.succeed();
+        AtomicReference<CompletableFuture<JsonElement>> back = new AtomicReference<>(undo(gm, GM, change)), again = new AtomicReference<>();
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(back.get().isDone(), "undone"))
+                .thenExecute(() -> {
+                    JsonObject r = undone(back);
+                    String all = r + " " + cow.position() + Mc.tags(cow) + cow.getActiveEffects() + cow.getCustomName();
+                    check(cow.getX() == x, "back where it stood: " + all);
+                    check(Mc.tags(cow).contains("cu_had") && !Mc.tags(cow).contains("cu_new"), "its tags: " + all);
+                    check(cow.hasEffect(MobEffects.GLOWING) && !cow.hasEffect(Gt.SPEED), "its effects: " + all);
+                    check(cow.getAttributeBaseValue(Attributes.MAX_HEALTH) != 40 && cow.getAttribute(Attributes.MOVEMENT_SPEED).getModifiers().isEmpty()
+                            && cow.getAttributeBaseValue(Attributes.MOVEMENT_SPEED) == fast, "its attributes: " + all);
+                    check(!cow.hasCustomName() && !cow.isCustomNameVisible() && cow.getHealth() == health, "its name and health: " + cow.getHealth() + all);
+                    check(part(r, "restored", "creature_parts") == 8 && part(r, "kept", "creature_parts") == 0, "said so: " + r);
+                })
+                .thenWaitUntil(() -> check(gm.journal().describe(change).has("undone_by"), "marked undone"))
+                .thenExecute(() -> again.set(undo(gm, Caller.INTERNAL, gm.journal().describe(change).get("undone_by").getAsLong())))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(again.get().isDone(), "done again"))
+                .thenExecute(() -> {
+                    String now = cow.position() + "" + Mc.tags(cow) + undone(again);
+                    boolean as = cow.blockPosition().equals(to) && Mc.tags(cow).contains("cu_new") && cow.hasCustomName() && cow.getAttributeBaseValue(Attributes.MAX_HEALTH) == 40
+                            && cow.getAttribute(Attributes.MOVEMENT_SPEED).hasModifier(ResourceLocation.parse("almighty:quick")) && cow.getHealth() == health - 3;
+                    cow.discard();
+                    check(as, "and again: " + now);
+                })
+                .thenSucceed();
     }
 
-    /** One tamed, led, or named since stays whole as it is; one that is gone is not brought back; a value changed since stays. */
-    @GameTest(template = "floor", batch = "gm_creature_undo_since", timeoutTicks = 100)
+    /**
+     * A later hand wins: one tamed, led, mounted or named since stays whole as it is, one led away stays where it is now; one that is gone is not
+     * brought back; a value changed since stays.
+     */
+    @GameTest(template = "field", batch = "gm_creature_undo_since", timeoutTicks = 60_000)
     public static void neverOneThatDiedOrIsSomebodys(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        ServerPlayer p = player(h, "cusince", UUID.randomUUID());
-        try {
-            TamableAnimal tamed = still(h, "wolf", new BlockPos(2, 2, 2), "cu_since");
-            Mob led = still(h, "cow", new BlockPos(4, 2, 2), "cu_since"), named = still(h, "pig", new BlockPos(6, 2, 2), "cu_since"),
-                    gone = still(h, "sheep", new BlockPos(8, 2, 2), "cu_since"), other = still(h, "chicken", new BlockPos(2, 2, 6), "cu_since");
-            long change = command(gm, "tag @e[tag=cu_since] add cu_mark", "effect give @e[tag=cu_since] minecraft:speed 60");
-            tamed.tame(p);
-            led.setLeashedTo(p, true);
-            named.setCustomName(Component.literal("Napoleon"));
-            UUID dead = gone.getUUID();
-            gone.discard();
-            other.removeAllEffects();
-            other.addEffect(new MobEffectInstance(Gt.SPEED, 1200, 2));
-            JsonObject r = undo(gm, GM, change);
-            for (Entity e : List.of(tamed, led, named)) check(Mc.tags(e).contains("cu_mark") && ((LivingEntity) e).hasEffect(Gt.SPEED), e.getName().getString() + " is somebody's: " + r);
-            check(!Mc.tags(other).contains("cu_mark") && other.getEffect(Gt.SPEED).getAmplifier() == 2, "its tag went, the effect given since stays: " + r);
-            check(h.getLevel().getEntity(dead) == null, "the dead stay dead");
-            check(part(r, "kept", "creatures") == 3 && part(r, "missed", "creatures") == 1 && part(r, "kept", "creature_parts") == 1 && part(r, "restored", "creature_parts") == 1, "each said: " + r);
-            for (Entity e : List.of(tamed, led, named, other)) e.discard();
-        } finally {
-            h.getLevel().getServer().getPlayerList().remove(p);
-        }
-        h.succeed();
+        ServerPlayer p = player(h, "cusince", UUID.randomUUID()), rider = player(h, "curides", UUID.randomUUID());
+        TamableAnimal tamed = still(h, "wolf", new BlockPos(2, 2, 2), "cu_since");
+        Mob led = still(h, "cow", new BlockPos(4, 2, 2), "cu_since"), named = still(h, "pig", new BlockPos(6, 2, 2), "cu_since"), ridden = still(h, "horse", new BlockPos(10, 2, 2), "cu_since"),
+                gone = still(h, "sheep", new BlockPos(8, 2, 2), "cu_since"), other = still(h, "chicken", new BlockPos(2, 2, 6), "cu_since"), away = still(h, "goat", new BlockPos(4, 2, 6), "cu_since");
+        List<Entity> theirs = List.of(tamed, led, named, ridden);
+        BlockPos to = h.absolutePos(new BlockPos(6, 2, 6)), far = h.absolutePos(new BlockPos(50, 2, 6));
+        long change = command(gm, "tag @e[tag=cu_since] add cu_mark", "effect give @e[tag=cu_since] minecraft:speed 60", "tp " + away.getUUID() + " " + xyz(to));
+        tamed.tame(p);
+        led.setLeashedTo(p, true);
+        named.setCustomName(Component.literal("Napoleon"));
+        rider.startRiding(ridden, true);
+        away.moveTo(far.getX() + 0.5, far.getY(), far.getZ() + 0.5);
+        UUID dead = gone.getUUID();
+        gone.discard();
+        other.removeAllEffects();
+        other.addEffect(new MobEffectInstance(Gt.SPEED, 1_000_000, 2));
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(undo(gm, GM, change));
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(f.get().isDone(), "undone"))
+                .thenExecute(() -> {
+                    JsonObject r = undone(f);
+                    List<String> lost = theirs.stream().filter(e -> !Mc.tags(e).contains("cu_mark") || !((LivingEntity) e).hasEffect(Gt.SPEED)).map(e -> e.getName().getString()).toList();
+                    boolean others = !Mc.tags(other).contains("cu_mark") && other.getEffect(Gt.SPEED).getAmplifier() == 2, stays = away.blockPosition().equals(far) && !Mc.tags(away).contains("cu_mark");
+                    boolean stillDead = h.getLevel().getEntity(dead) == null;
+                    rider.stopRiding();
+                    for (Entity e : List.of(tamed, led, named, ridden, other, away)) e.discard();
+                    for (ServerPlayer who : List.of(p, rider)) h.getLevel().getServer().getPlayerList().remove(who);
+                    check(lost.isEmpty(), "somebody's, and changed all the same: " + lost + r);
+                    check(others, "its tag went, the effect given since stays: " + r);
+                    check(stays, "led away, it stays there; its tag went: " + away.position() + r);
+                    check(stillDead, "the dead stay dead");
+                    check(part(r, "kept", "creatures") == 4 && part(r, "missed", "creatures") == 1 && part(r, "kept", "creature_parts") == 2 && part(r, "restored", "creature_parts") == 3, "each said: " + r);
+                })
+                .thenSucceed();
     }
 
-    /** One command on many creatures, and its undo: what reading each costs the tick. */
-    @GameTest(template = "floor", batch = "gm_creature_undo_cost", timeoutTicks = 200)
-    public static void manyCreaturesCost(GameTestHelper h) throws Exception {
+    /** Where it was is not loaded by then: the undo loads it, and the creature goes there with the rest of its state. */
+    @GameTest(template = "floor", batch = "gm_creature_undo_far", timeoutTicks = 120_000)
+    public static void oneGoesBackToAPlaceThatIsNotLoaded(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
+        Mob cow = still(h, "cow", new BlockPos(2, 2, 2), "cu_far");
+        cow.setNoGravity(true);
+        BlockPos home = cow.blockPosition(), far = home.offset(2000, 20, 0);
+        h.getLevel().getChunk(far.getX() >> 4, far.getZ() >> 4);
+        cow.moveTo(far.getX() + 0.5, far.getY(), far.getZ() + 0.5);
+        long change = command(gm, "tp " + cow.getUUID() + " " + xyz(home), "tag " + cow.getUUID() + " add cu_mark");
+        check(h.getLevel().getEntity(cow.getUUID()) != null, "it came here");
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>();
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(h.getLevel().getChunkSource().getChunkNow(far.getX() >> 4, far.getZ() >> 4) == null, "its old place is not loaded"))
+                .thenExecute(() -> f.set(undo(gm, GM, change)))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(f.get().isDone(), "undone"))
+                .thenExecute(() -> {
+                    JsonObject r = undone(f);
+                    boolean there = cow.blockPosition().equals(far) && !Mc.tags(cow).contains("cu_mark");
+                    cow.discard();
+                    check(there && part(r, "restored", "creature_parts") == 2 && part(r, "missed", "creatures") == 0, "back there: " + cow.position() + r);
+                })
+                .thenSucceed();
+    }
+
+    /** One command on a herd, and its undo: what recording costs the tick is logged; the undo goes on over ticks within the jobs' budget. */
+    @GameTest(template = "field", batch = "gm_creature_undo_cost", timeoutTicks = 120_000)
+    public static void aHerdIsUndoneOverTicks(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        int many = 5000;
         List<Entity> herd = new ArrayList<>();
-        for (int i = 0; i < 1000; i++) herd.add(still(h, "cow", new BlockPos(1 + i % 8, 2, 1 + i / 8 % 8), "cu_many"));
-        try {
-            long start = System.nanoTime();
-            long change = command(gm, "effect give @e[tag=cu_many] minecraft:speed 60");
-            long ran = System.nanoTime();
-            JsonObject r = undo(gm, GM, change);
-            LogUtils.getLogger().info("Almighty: an effect on 1000 creatures {} ms, its undo {} ms", (ran - start) / 1_000_000, (System.nanoTime() - ran) / 1_000_000);
-            check(part(r, "restored", "creature_parts") == 1000, "each of them: " + r);
-        } finally {
-            herd.forEach(Entity::discard);
+        for (int i = 0; i < many; i++) {
+            Mob cow = still(h, "cow", new BlockPos(1 + i % 60, 2, 1 + i / 60 % 60), i < 1000 ? "cu_many" : "cu_more");
+            cow.addTag("cu_all_many");
+            herd.add(cow);
         }
-        h.succeed();
+        BlockPos to = h.absolutePos(new BlockPos(30, 2, 30));
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>();
+        for (String c : List.of("effect give @e[tag=cu_many] minecraft:speed 60", "tag @e[tag=cu_many] add cu_mark", "tp @e[tag=cu_many] " + xyz(to), "effect give @e[tag=cu_all_many] minecraft:strength 60")) {
+            long start = System.nanoTime();
+            command(gm, c);
+            LogUtils.getLogger().info("COST whole call {} us: {}", (System.nanoTime() - start) / 1000, c);
+        }
+        long change = command(gm, "effect give @e[tag=cu_all_many] minecraft:haste 60");
+        long[] at = {System.nanoTime(), h.getLevel().getServer().getTickCount()};
+        f.set(undo(gm, GM, change));
+        LogUtils.getLogger().info("COST undo asked {} us", (System.nanoTime() - at[0]) / 1000);
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(f.get().isDone(), "undone"))
+                .thenExecute(() -> {
+                    JsonObject r = undone(f);
+                    LogUtils.getLogger().info("COST undo of {} took {} ms over {} ticks", many, (System.nanoTime() - at[0]) / 1_000_000, h.getLevel().getServer().getTickCount() - at[1]);
+                    herd.forEach(Entity::discard);
+                    check(part(r, "restored", "creature_parts") == many, "each of them: " + r);
+                })
+                .thenSucceed();
     }
 }

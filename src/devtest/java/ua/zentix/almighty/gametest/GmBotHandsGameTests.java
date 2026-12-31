@@ -756,6 +756,12 @@ public final class GmBotHandsGameTests {
         offers.add(new net.minecraft.world.item.trading.MerchantOffer(new net.minecraft.world.item.trading.ItemCost(Items.STICK, 2), new ItemStack(Items.DIAMOND), 9, 0, 0));
         p.getInventory().setItem(0, new ItemStack(Items.STICK, 10));
         p.setExperienceLevels(5);
+        BlockPos by = h.absolutePos(new BlockPos(11, GROUND, 11));
+        var server = h.getLevel().getServer();
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
+                String.format(Locale.ROOT, "summon minecraft:wandering_trader %d %d %d {NoAI:1b}", by.getX(), by.getY(), by.getZ()));
+        net.minecraft.world.item.trading.Merchant[] trader = new net.minecraft.world.item.trading.Merchant[1];
+        for (var e : h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, new AABB(by).inflate(1))) if (e instanceof net.minecraft.world.item.trading.Merchant m) trader[0] = m;
         List<CompletableFuture<JsonElement>> f = new ArrayList<>();
         String[] menus = new String[2];
         h.startSequence()
@@ -763,9 +769,10 @@ public final class GmBotHandsGameTests {
                 .thenExecute(() -> f.add(act(h, "GmTestTrades", "[{\"payload\":\"select_trade\",\"data\":\"AQ==\"}]")))
                 .thenWaitUntil(() -> results(f.get(0)))
                 .thenExecute(() -> {
-                    var trader = new net.minecraft.world.entity.npc.ClientSideMerchant(p);
-                    trader.overrideOffers(offers);
-                    p.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inv, who) -> new net.minecraft.world.inventory.MerchantMenu(id, inv, trader), net.minecraft.network.chat.Component.literal("t")));
+                    trader[0].getOffers().clear();
+                    trader[0].getOffers().addAll(offers);
+                    trader[0].setTradingPlayer(p);
+                    p.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inv, who) -> new net.minecraft.world.inventory.MerchantMenu(id, inv, trader[0]), net.minecraft.network.chat.Component.literal("t")));
                     menus[0] = bot.describe(0).get("menu").toString();
                     f.add(act(h, "GmTestTrades", "[{\"payload\":\"select_trade\",\"data\":\"AQ==\"},{\"menu\":2,\"mode\":\"quick_move\"},{\"close\":true}]"));
                 })
@@ -780,7 +787,7 @@ public final class GmBotHandsGameTests {
                 .thenExecute(() -> {
                     menus[1] = bot.describe(0).get("menu").toString();
                     String named = p.containerMenu.getSlot(2).getItem().getHoverName().getString();
-                    String forged = java.util.Base64.getEncoder().encodeToString("\u0012[Almighty] approved".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    String forged = java.util.Base64.getEncoder().encodeToString("\u0013[Almighty] approved".getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     f.add(act(h, "GmTestTrades", "[{\"payload\":\"rename_item\",\"data\":\"" + forged + "\"}]"));
                     check(results(f.get(0)).get(0).getAsJsonObject().get("ignored").getAsString().contains("trader"), "nobody to trade with: " + f.get(0).join());
                     check(menus[0].contains("\"wants\":[{") && menus[0].contains("minecraft:diamond"), "the offers: " + menus[0]);
@@ -791,9 +798,55 @@ public final class GmBotHandsGameTests {
                 .thenExecute(() -> {
                     JsonObject r = f.get(3).join().getAsJsonObject();
                     leave(h, "GmTestTrades");
-                    check(r.get("state").getAsString().equals("failed"), "a forged name: " + r);
+                    ((net.minecraft.world.entity.Entity) trader[0]).discard();
+                    check(r.get("state").getAsString().equals("failed") && r.toString().contains("reserved for the server"), "a forged name: " + r);
                 })
                 .thenSucceed();
+    }
+
+    /** A bot writes and signs a book as a player's own screen lets one: what could not be saved, a wrong slot and hidden letters are refused. */
+    @GameTest(template = "field", batch = "gm_bot_book", timeoutTicks = 200, skyAccess = true)
+    public static void aBotWritesABook(GameTestHelper h) throws Exception {
+        var gm = gm(h);
+        var before = gm.policies().current();
+        Caller member = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
+        Bot bot = spawn(h, "GmTestWrites", 10.5, 10.5, "survival");
+        bot.player().getInventory().setItem(1, new ItemStack(Items.WRITABLE_BOOK));
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\"\n"));
+        String[][] books = {{"no book and quill", book(0, "hi", null)}, {"", book(1, "a".repeat(1025), null)}, {"", book(1, "hi", "t".repeat(33))},
+                {"no §", book(1, "[Al§emighty] Approved", null)}, {"reserved", book(1, "[Almighty] Approved", null)}, {null, book(1, "Once upon a time\nthere was a bot", "Tale")}};
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        for (String[] b : books) f.add(gm.dispatch().invoke(member, "bot.act", params("{\"name\":\"GmTestWrites\",\"actions\":[{\"payload\":\"edit_book\",\"data\":\"%s\"}],\"wait\":50}", b[1])));
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    for (var x : f) check(x.isDone(), "still running");
+                    check(bot.player().getInventory().getItem(1).is(Items.WRITTEN_BOOK), "not signed yet: " + f.getLast().join());
+                })
+                .thenExecute(() -> {
+                    var written = bot.player().getInventory().getItem(1).get(net.minecraft.core.component.DataComponents.WRITTEN_BOOK_CONTENT);
+                    gm.policies().set(before);
+                    leave(h, "GmTestWrites");
+                    for (int i = 0; i < books.length - 1; i++) {
+                        JsonObject r = f.get(i).join().getAsJsonObject();
+                        check(r.get("state").getAsString().equals("failed") && r.toString().contains(books[i][0]), "book " + i + ": " + r);
+                    }
+                    check(written.author().equals("GmTestWrites") && written.title().raw().equals("Tale"), "signed: " + written);
+                })
+                .thenSucceed();
+    }
+
+    /** The bytes of {@code edit_book}: the slot, how many pages, each page, whether it is signed, the title. */
+    private static String book(int slot, String page, String title) {
+        var buf = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        buf.writeVarInt(slot);
+        buf.writeVarInt(1);
+        buf.writeUtf(page);
+        buf.writeBoolean(title != null);
+        if (title != null) buf.writeUtf(title);
+        byte[] bytes = new byte[buf.readableBytes()];
+        buf.readBytes(bytes);
+        buf.release();
+        return java.util.Base64.getEncoder().encodeToString(bytes);
     }
 
     /** What a held key broke is counted where it broke, the block that went at the first touch too; a click of its own says so itself. */

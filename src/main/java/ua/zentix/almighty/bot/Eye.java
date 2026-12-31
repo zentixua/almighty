@@ -82,9 +82,9 @@ public final class Eye {
 
     /**
      * What the eye sees: {@code viewer} is its owner (null for a free camera), {@code bot} supplies its hearing
-     * (null for none). {@code radius} selects entities in a sphere; {@code distance} is the far crosshair ray.
+     * (null for none), {@code names} reads what is seen ({@link #look}). {@code radius} selects entities in a sphere; {@code distance} is the far crosshair ray.
      */
-    public static JsonObject observe(ServerLevel level, Camera cam, Entity viewer, Bot bot, int radius, double distance, int soundTicks) {
+    public static JsonObject observe(ServerLevel level, Camera cam, Entity viewer, Bot bot, int radius, double distance, int soundTicks, EntityFields names) {
         JsonObject out = new JsonObject();
         out.addProperty("dimension", Dims.id(level));
         out.add("eye", Observe.vec(cam.eye()));
@@ -103,8 +103,8 @@ public final class Eye {
             Controls.describe(player, Controls.pick(player), reach);
             out.add("aim", reach.get("target"));
         }
-        out.add("aim_far", far(level, cam, viewer, distance));
-        out.add("entities", entities(level, cam, viewer, radius, out));
+        out.add("aim_far", far(level, cam, viewer, distance, names));
+        out.add("entities", entities(level, cam, viewer, radius, out, names));
         out.addProperty("offsets", "yaw_offset: degrees right (+) or left (−) of the view direction; pitch_offset: degrees down (+) or up (−)");
         if (bot != null) out.add("sounds", sounds(level, cam, bot, soundTicks));
         return out;
@@ -118,7 +118,7 @@ public final class Eye {
     }
 
     /** First object on the view ray up to {@code distance}: block (including fluid) or entity. */
-    private static JsonObject far(ServerLevel level, Camera cam, Entity viewer, double distance) {
+    private static JsonObject far(ServerLevel level, Camera cam, Entity viewer, double distance, EntityFields names) {
         Vec3 end = cam.eye().add(cam.forward().scale(distance));
         Rays.Hit ray = Rays.clip(level, cam.eye(), end, ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, viewer);
         double blockDist = ray.hit() ? ray.block().getLocation().distanceTo(cam.eye()) : distance;
@@ -126,7 +126,7 @@ public final class Eye {
         EntityHitResult entity = Rays.entity(level, viewer, cam.eye(), blockEnd);
         JsonObject o = new JsonObject();
         if (entity != null) {
-            o.add("entity", entity(entity.getEntity()));
+            o.add("entity", entity(entity.getEntity(), names));
             o.addProperty("distance", Observe.round(entity.getLocation().distanceTo(cam.eye()), 1));
         } else if (ray.hit()) {
             BlockHitResult b = ray.block();
@@ -142,7 +142,7 @@ public final class Eye {
         return o;
     }
 
-    private static JsonArray entities(ServerLevel level, Camera cam, Entity viewer, int radius, JsonObject seen) {
+    private static JsonArray entities(ServerLevel level, Camera cam, Entity viewer, int radius, JsonObject seen, EntityFields names) {
         AABB box = new AABB(cam.eye(), cam.eye()).inflate(radius);
         double r2 = (double) radius * radius;
         List<Entity> found = new ArrayList<>(level.getEntities(viewer, box, e -> e.isAlive() && !e.isSpectator()
@@ -152,7 +152,7 @@ public final class Eye {
         for (Entity e : found.subList(0, Math.min(MAX_ENTITIES, found.size()))) {
             AABB b = e.getBoundingBox();
             Vec3 centre = b.getCenter();
-            JsonObject o = entity(e);
+            JsonObject o = entity(e, names);
             o.addProperty("distance", Observe.round(centre.distanceTo(cam.eye()), 1));
             double[] off = cam.offset(centre);
             o.addProperty("yaw_offset", Math.round(off[0]));
@@ -246,8 +246,13 @@ public final class Eye {
     /** What is shown of whatever is in view, the names again {@link EntityFields}'. */
     private static final List<String> LOOK = List.of("type", "name", "uuid", "pos", "health", "equipment.mainhand", "hostile", "vehicle");
 
-    static JsonObject entity(Entity e) {
-        JsonObject o = new EntityFields(LOOK, true, null, n -> false).shown(e, LOOK, null);
+    /** Reads {@link #LOOK} for whoever looks: {@code players}: whether they may know of other players, whom something seen may be riding. */
+    public static EntityFields look(boolean players, java.util.UUID requester, java.util.function.Predicate<String> isBot) {
+        return new EntityFields(LOOK, players, requester, isBot);
+    }
+
+    private static JsonObject entity(Entity e, EntityFields names) {
+        JsonObject o = names.shown(e, LOOK, null);
         // Said of the few it is true of.
         if (o.has("hostile") && !o.get("hostile").getAsBoolean()) o.remove("hostile");
         return o;

@@ -448,9 +448,17 @@ final class Steps {
             if (packet instanceof ServerboundCustomPayloadPacket mod && mod.payload() instanceof DiscardedPayload) {
                 throw new Failed("no client packet " + id + " among the server's mods; of the game's own: " + String.join(", ", ClientPackets.names()));
             }
-            if (own != null) for (String text : own.texts().apply(packet)) {
-                String why = ua.zentix.almighty.policy.Forgery.text(text, true);
-                if (why != null) throw new Failed(why);
+            if (own != null) {
+                String wrong = own.wrong().of(p, packet);
+                if (wrong != null) throw new Failed(id + ": " + wrong);
+                for (String text : own.texts().apply(packet)) {
+                    // As the chat and sign steps take it, but for the lines of a page.
+                    for (int i = 0; i < text.length(); i++) {
+                        if (text.charAt(i) != '\n' && !StringUtil.isAllowedChatCharacter(text.charAt(i))) throw new Failed(id + ": no § and no control characters");
+                    }
+                    String why = bot.ofOwner() ? null : ua.zentix.almighty.policy.Forgery.text(text, true);
+                    if (why != null) throw new Failed(why);
+                }
             }
             // The network layer would disconnect a client for a packet longer than the codec consumed.
             if (left > 0) throw new Failed("packet " + id + ": extra bytes after decoding: " + left);

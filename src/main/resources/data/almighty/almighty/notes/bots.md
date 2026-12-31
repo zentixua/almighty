@@ -104,8 +104,7 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
 - What a menu asks for beside clicks on its slots, `payload` sends too, by the game's own names and with the bots' ordinary
   right: `select_trade` (`state` lists a trader's `offers`; data is the number: `AA==` the first, `AQ==` the second, `Ag==` the
   third; then take slot 2), `rename_item` in an anvil (one byte with the length of the name, then the name; `state` shows the
-  `cost`), `set_beacon`, `place_recipe`, `container_slot_state_changed` (a crafter's slots), `edit_book` (the book and quill it
-  holds). What a step sends (chat, clicks, creative items) goes by that step, and any other of the game's packets is refused.
+  `cost`), `set_beacon`, `place_recipe`, `container_slot_state_changed` (a crafter's slots), `edit_book` (its slot, the pages, a title to sign it with; at most 100 pages of 1024 characters and a title of 32, plain text). What a step sends (chat, clicks, creative items) goes by that step, and any other of the game's packets is refused.
 - Mod buttons that send their own packets: the `payload` step with the bytes after the packet id, from the mod's
   sources or its note.
 - See what a bot sees: `view {kind: "eye", who: "<bot>"}` - where it looks, the block or entity under the

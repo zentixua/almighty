@@ -186,7 +186,9 @@ public final class Forgery {
         String decoded = decode(shown);
         String text = fold(decoded);
         String flat = text.replace("\\", "");
-        if (strict || decoded.indexOf('§') >= 0 ? spellsMarker(flat) : marker(decoded.replace("\\", ""), flat)) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
+        // As it is drawn: "Al§emighty" shows its word whole.
+        boolean hidden = decoded.indexOf('§') >= 0 && spellsMarker(fold(PlainText.noFormatting(decoded)).replace("\\", ""));
+        if (hidden || strict || decoded.indexOf('§') >= 0 ? spellsMarker(flat) : marker(decoded.replace("\\", ""), flat)) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
         if (speakerAny(flat)) {
             return "Below owner, text may not write the game master's name as a speaker (" + GmConfig.name()
                     + ": or " + GmConfig.name() + " →): that is the shape of its own lines";

@@ -311,6 +311,11 @@ public final class Bot {
         return ua.zentix.almighty.scope.ScopePaths.mind(p != null ? p.scope : driven ? driver : scope);
     }
 
+    /** Whether its program runs with the owner's rights: the console's and in-process ones do. */
+    boolean ofOwner() {
+        return bots.owner(agent(), requester(), mind());
+    }
+
     /** The agent whose call gave the running (or next) program. */
     String agent() {
         Program p = current != null ? current : programs.peek();
@@ -848,8 +853,7 @@ public final class Bot {
         JsonArray items = new JsonArray();
         for (Slot slot : menu.slots) {
             if (!slot.hasItem()) continue;
-            JsonObject s = Steps.item(slot.getItem()).getAsJsonObject();
-            worded(s, slot.getItem());
+            JsonObject s = shown(slot.getItem());
             s.addProperty("slot", slot.index);
             s.addProperty("of", slot.container == null ? "?" : slot.container.getClass().getSimpleName().toLowerCase(Locale.ROOT));
             items.add(s);
@@ -862,10 +866,10 @@ public final class Bot {
             for (net.minecraft.world.item.trading.MerchantOffer offer : trader.getOffers()) {
                 JsonObject one = new JsonObject();
                 JsonArray wants = new JsonArray();
-                wants.add(Steps.item(offer.getCostA()));
-                if (!offer.getCostB().isEmpty()) wants.add(Steps.item(offer.getCostB()));
+                wants.add(shown(offer.getCostA()));
+                if (!offer.getCostB().isEmpty()) wants.add(shown(offer.getCostB()));
                 one.add("wants", wants);
-                one.add("gives", Steps.item(offer.getResult()));
+                one.add("gives", shown(offer.getResult()));
                 if (offer.isOutOfStock()) one.addProperty("out_of_stock", true);
                 offers.add(one);
             }
@@ -878,6 +882,19 @@ public final class Bot {
             o.add("costs", costs);
         }
         if (menu.containerId == 0) o.addProperty("layout", "0 crafting result, 1–4 crafting grid, 5–8 armor (head…feet), 9–35 main inventory, 36–44 hotbar, 45 offhand");
+        return o;
+    }
+
+    /** An item as whoever looks at it sees it: what is written on it, and its enchantments, which tell one book from another. */
+    private static JsonObject shown(ItemStack stack) {
+        JsonObject o = Steps.item(stack).getAsJsonObject();
+        worded(o, stack);
+        JsonObject levels = new JsonObject();
+        for (var kind : List.of(DataComponents.ENCHANTMENTS, DataComponents.STORED_ENCHANTMENTS)) {
+            var of = stack.get(kind);
+            if (of != null) for (var e : of.entrySet()) levels.addProperty(e.getKey().getRegisteredName(), e.getIntValue());
+        }
+        if (!levels.isEmpty()) o.add("enchantments", levels);
         return o;
     }
 

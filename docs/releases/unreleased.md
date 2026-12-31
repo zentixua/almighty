@@ -20,6 +20,12 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   (`set`) or replaces one passage of a text (`old` and `text`). Two game masters who change two fields of the same file
   no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
   checks as before.
+- **Nothing the agent asks for is left out in silence.** A tool, a build operation, a bot step, a message or a button
+  that is given a field it does not take now refuses it by name. Before, a bot told to look and click in one step only
+  looked, `keep` on a single block did nothing (it works now), and tool arguments sent as text ran the tool with none.
+- **`act` in the compact profile speaks to everyone** when it names nobody; it looked for a player called "all".
+- **A long answer cut short no longer invites running the work again.** For a script, a job or a command the note says
+  how to read the rest without repeating it.
 - A rule or a game master that follows a file hears every change of it: undoing the call that wrote it was silent, so a
   score on the screen stayed at what had been undone. The server's own tables (`policy.toml`, `norms.md`, `settings.toml`
   and the others) are followed the same way ([`on`](../develop/scripts.md#on)).

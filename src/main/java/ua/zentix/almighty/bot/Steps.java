@@ -100,7 +100,9 @@ final class Steps {
             JsonElement e = array.get(i);
             if (!e.isJsonObject()) throw RpcException.badRequest("actions[" + i + "]: expected an object, for example {\"hold\": \"forward\"}");
             try {
-                out.add(step(new Args(e.getAsJsonObject())));
+                Args a = new Args(e.getAsJsonObject());
+                out.add(step(a));
+                a.nothingElse("", "a step is one action with its own fields; another action is the next step");
             } catch (RpcException x) {
                 throw RpcException.badRequest("actions[" + i + "]: " + x.getMessage());
             }

@@ -186,6 +186,12 @@ public final class GmBotProgramGameTests {
                     check(states.equals("[done, failed, done]") && at.get(0).equals(at.get(2)), "each by itself, in one tick: " + states + " " + at);
                     act(h, "GmTestQueue", "[{\"wait\":100}]");
                     act(h, "GmTestQueue", "[{\"wait\":100}]");
+                })
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    JsonObject listed = now(call(h, "bots", new JsonObject())).getAsJsonArray().asList().stream().map(JsonElement::getAsJsonObject)
+                            .filter(b -> b.get("name").getAsString().equals("GmTestQueue")).findFirst().orElseThrow();
+                    check(listed.has("running") && listed.get("programs_queued").getAsInt() == 1 && bot.describe(0).get("programs_queued").getAsInt() == 1, "one runs, one waits: " + listed);
                     call(h, "bot.act", params("{\"name\":\"GmTestQueue\",\"actions\":[{\"slot\":5}],\"replace\":true,\"wait\":0}"));
                 })
                 .thenIdle(2)
@@ -423,6 +429,67 @@ public final class GmBotProgramGameTests {
                     leave(h, "GmTestCrowd");
                     check(ticks[0] >= 15, "all in " + ticks[0] + " ticks");
                     check(worst[0] < 100_000_000L, "one tick of the bot took " + worst[0] / 1e6 + " ms");
+                })
+                .thenSucceed();
+    }
+
+    /** What waits for a bot that comes back by itself begins once it is back, and is not run through while it lies dead. */
+    @GameTest(template = "field", batch = "gm_bot_queue_death", timeoutTicks = 300, skyAccess = true)
+    public static void whatWaitsOutlivesADeath(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestDies2", 10.5, 10.5);
+        act(h, "GmTestDies2", "[{\"wait\":8}]");
+        act(h, "GmTestDies2", "[{\"slot\":4}]");
+        int[] dead = {0};
+        h.onEachTick(() -> {
+            if (!bot.online() || !bot.player().isDeadOrDying()) return;
+            JsonObject d = bot.describe(0);
+            check(d.get("programs_queued").getAsInt() >= 1, "begun while it lay dead: " + d.get("last_program"));
+            if (!d.has("program") && d.has("last_program")) dead[0]++;
+        });
+        h.startSequence()
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    check(bot.describe(0).has("program"), "the first one runs");
+                    Gt.hurt(bot.player(), bot.player().damageSources().genericKill(), Float.MAX_VALUE);
+                })
+                .thenWaitUntil(() -> check(!bot.player().isDeadOrDying() && bot.describe(0).get("programs_queued").getAsInt() == 0, "not back yet"))
+                .thenWaitUntil(() -> check(step(last(bot), "0").get("do").getAsString().equals("slot"), "its work is not done"))
+                .thenExecute(() -> {
+                    leave(h, "GmTestDies2");
+                    check(dead[0] > 0, "the first one never ended while it lay dead: nothing was shown");
+                })
+                .thenSucceed();
+    }
+
+    /** A replace lets go of the keys with the program it ends; a key left by one that is over stays down until a release, as the tool says. */
+    @GameTest(template = "field", batch = "gm_bot_left_key", timeoutTicks = 200, skyAccess = true)
+    public static void aKeyLeftHeldStaysUntilARelease(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestLeft", 10.5, 10.5);
+        String replace = "{\"name\":\"GmTestLeft\",\"actions\":%s,\"replace\":true,\"wait\":0}";
+        act(h, "GmTestLeft", "[{\"hold\":\"sneak\"}]");
+        h.startSequence()
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    last(bot);
+                    call(h, "bot.act", params(replace, "[{\"slot\":2},{\"wait\":100}]"));
+                })
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    check(bot.controls().contains("sneak"), "left by a program that is over: " + bot.controls());
+                    call(h, "bot.act", params(replace, "[{\"wait\":1}]"));
+                    check(bot.controls().isEmpty(), "ending the running one lets go of all: " + bot.controls());
+                    act(h, "GmTestLeft", "[{\"hold\":\"sneak\"}]");
+                })
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    last(bot);
+                    check(bot.controls().contains("sneak"), "held again");
+                    call(h, "bot.act", params(replace, "[{\"release\":\"all\"}]"));
+                })
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    check(bot.controls().isEmpty(), "released: " + bot.controls());
+                    leave(h, "GmTestLeft");
                 })
                 .thenSucceed();
     }

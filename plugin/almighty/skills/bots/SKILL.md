@@ -13,12 +13,15 @@ description: "Driving Almighty player bots - spawning, key and mouse steps, menu
 - A program has at most 256 steps, those inside `if` and `repeat` counted once each; a longer list is refused whole. An `act`
   given while a program runs waits behind it, as many as you send, in order, and begins as the one before ends, in the same tick.
   So send long work in pieces, the next while the last still runs, and the bot never stands waiting for you or your script:
-  `programs_queued` in `state` says how many wait. With `wait: 0` the call answers at once and `bot_done` tells of each end;
-  else `wait` runs while it waits its turn too.
+  `programs_queued` in `state` and `list` says how many wait, the running one not among them (`program` in `state`, `running` in `list`).
+  With `wait: 0` the call answers at once and `bot_done` tells of the end, unless that answer already gave it (`state` is `done`, `failed` or
+  `cancelled`); a longer `wait` also counts while it waits its turn.
+  - A bot that dies and comes back by itself (`auto_respawn`) begins what waits once it is back, at its respawn point; the program it died in
+    goes on as if nothing had happened and mostly fails or comes to nothing, but for one with `repeat` (below).
   - One that fails ends alone, and those behind it still run: begin each piece so that it holds wherever the last one
     ended (a `walk_to`, not a `turn`). What a step kept with `as` stays in its own program.
   - `replace: true` is for a change of mind: it ends the running program in the middle of its step, drops those waiting and lets
-    go of the keys. It does so only to programs given for the same person as this call (or for nobody, as this one); another's go on, and this one waits
+    go of all keys. A key that a program already over left held (`hold` without `ticks`) stays down: then begin with `{"release": "all"}`. It ends only programs given for the same person as this call (or for nobody, as this one); another's go on, and this one waits
     behind them.
 - `walk_to` on foot finds the way as a player would: round walls, up hills and stairs, over beds, lanterns and mods'
   blocks no higher than a jump (it cannot tell which of those hurt, a running saw for one: lead it round them), over

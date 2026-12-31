@@ -167,7 +167,7 @@ class ResultBudgetTest {
     private static JsonArray bots(int n) {
         JsonArray bots = new JsonArray();
         for (int i = 0; i < n; i++) bots.add(JsonParser.parseString("{\"name\":\"Brigade_" + i + "\",\"online\":true,\"dimension\":\"minecraft:overworld\",\"pos\":[-1234.56,102.0,-2345.67],"
-                + "\"health\":20.0,\"marked\":true,\"scope\":\"gm/companion/builders\",\"keys\":[\"forward\"],\"programs_queued\":2}"));
+                + "\"health\":20.0,\"marked\":true,\"scope\":\"gm/companion/builders\",\"keys\":[\"forward\"],\"running\":true,\"programs_queued\":2}"));
         return bots;
     }
 

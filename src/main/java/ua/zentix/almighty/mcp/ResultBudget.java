@@ -38,7 +38,7 @@ public final class ResultBudget {
     /** Budgets by bridge method, where the default is too small for the work (a box read to build from, a note), or too
      * large for its use (game 29.12: 16 pages of events filled 30,000 characters and were a third of all that events cost,
      * only 2 were read on; a list of 50 finished jobs was more than half of what jobs cost). Bots are listed to know who is
-     * there, about 200 characters each: room for some 240 of them, near the most that needs no declared size. */
+     * there, about 200 characters each: room for some 220 of them, near the most that needs no declared size. */
     static final Map<String, Integer> BUDGETS = Map.of("blocks", 60_000, "file", 30_000, "history", 40_000, "rules", 30_000,
             "pack", 60_000, "client", 60_000, "events", 12_000, "jobs", 3_000, "map", 40_000, "bots", 48_000);
     /** What a job answered stays with it: it is read again, and the work with its effects is never run again for it. */

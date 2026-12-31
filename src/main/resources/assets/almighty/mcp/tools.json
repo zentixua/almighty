@@ -969,7 +969,7 @@
      "replace": {
       "type": "boolean",
       "default": false,
-      "description": "act: end the running program and those waiting behind it (only those given for the same person as this call), let go of the keys and begin this one. Without it this one waits behind them: to go on with the same work, leave it false"
+      "description": "act: end the running program and those waiting behind it (only those given for the same person as this call) and begin this one; ending a running one lets go of all keys, but one held by a program already over stays down until a release step. Without it this one waits behind them: to go on with the same work, leave it false"
      },
      "wait": {
       "type": "integer",

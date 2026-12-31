@@ -209,9 +209,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   creative it takes what it carries in hand by name. A pause of its scope gives the keys back that were held.
 - Bots at long work no longer stand still between two pieces of it: the game master knows that a program holds 256 steps
   and that the next one waits behind the running one, and a program that is too long is refused with the way to split it.
+- A bot that dies no longer runs through the work that waits for it while it lies dead: it begins it once it is back.
 - The game master knows that each join and leave of a bot is a line in everybody's chat, and keeps a bot that will soon
   work again ([Bots](../features/bots.md#limits)).
-- With 100 bots or more the game master sees all of them in its list, up to about 240; it was cut at about 95. Any list
+- With 100 bots or more the game master sees all of them in its list, up to about 220; it was cut at about 95. Any list
   that is cut short says so in its last item, so a script no longer takes what is missing for gone.
 - A bot's answer lists only steps that act, each with its place in `step`: a `wait` has no entry of its own any more.
 - Undo gives a player back more than their items: where they were, their game mode, effects, tags, experience, health,

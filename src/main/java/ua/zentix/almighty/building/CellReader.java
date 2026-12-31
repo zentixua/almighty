@@ -14,6 +14,8 @@ import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.StairsShape;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.mixin.StructureTemplateAccess;
@@ -130,6 +132,27 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         return p.x >= 0 && p.x <= size[0] && p.y >= 0 && p.y <= size[1] && p.z >= 0 && p.z <= size[2];
     }
 
+    /**
+     * A state mirrored. A mirror makes left of right, which vanilla's {@code mirror} leaves out for corner stairs that face across it
+     * (and some inner ones), and for double chests where NeoForge does not mend it (MC-134110). {@code /place template} hides
+     * the stairs' fault by letting every block take its shape from its neighbours; a build writes the shapes as they are.
+     */
+    private static BlockState mirrored(BlockState state, Mirror flip) {
+        BlockState out = state.mirror(flip);
+        if (flip == Mirror.NONE) return out;
+        if (state.hasProperty(BlockStateProperties.STAIRS_SHAPE)) {
+            out = out.setValue(BlockStateProperties.STAIRS_SHAPE, switch (state.getValue(BlockStateProperties.STAIRS_SHAPE)) {
+                case STRAIGHT -> StairsShape.STRAIGHT;
+                case INNER_LEFT -> StairsShape.INNER_RIGHT;
+                case INNER_RIGHT -> StairsShape.INNER_LEFT;
+                case OUTER_LEFT -> StairsShape.OUTER_RIGHT;
+                case OUTER_RIGHT -> StairsShape.OUTER_LEFT;
+            });
+        }
+        if (state.hasProperty(BlockStateProperties.CHEST_TYPE)) out = out.setValue(BlockStateProperties.CHEST_TYPE, state.getValue(BlockStateProperties.CHEST_TYPE).getOpposite());
+        return out;
+    }
+
     private static <T> T named(String what, String name, T[] all, java.util.function.Function<T, String> names) throws RpcException {
         for (T t : all) if (names.apply(t).equals(name)) return t;
         throw RpcException.badRequest(what + ": " + String.join(", ", java.util.Arrays.stream(all).map(names).toList()) + ", not \"" + name + "\"");
@@ -179,7 +202,7 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
             }
         } else entitiesLeft += in.almighty$entities().size();
         infos.replaceAll(b -> new StructureTemplate.StructureBlockInfo(StructureTemplate.transform(b.pos(), flip, turn, BlockPos.ZERO).subtract(low),
-                b.state().mirror(flip).rotate(turn), b.nbt()));
+                mirrored(b.state(), flip).rotate(turn), b.nbt()));
         size[0] = Math.abs(one.getX() - other.getX()) + 1;
         size[2] = Math.abs(one.getZ() - other.getZ()) + 1;
         infos.sort(java.util.Comparator.comparingLong(b -> BuildPlan.Cells.at(b.pos().getX(), b.pos().getY(), b.pos().getZ())));

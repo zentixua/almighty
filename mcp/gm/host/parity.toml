@@ -115,13 +115,20 @@ names = [
 verdict = "on"
 why = "Used by `mind.ts`"
 names = [
-  "interrupt", "stopTask", "backgroundTasks", "close", "setModel", "applyFlagSettings", "setMcpServers",
+  "interrupt", "stopTask", "close", "setModel", "applyFlagSettings", "setMcpServers",
   "reconnectMcpServer",
 ]
 
 [[query]]
 verdict = "off"
-why = "The host reads the context's size from each response's `usage`; this adds requests"
+why = "What runs goes on where it is: a message is read when it ends"
+names = [
+  "backgroundTasks",
+]
+
+[[query]]
+verdict = "off"
+why = "Claude Code compacts by itself; this adds requests"
 names = [
   "getContextUsage",
 ]
@@ -160,10 +167,17 @@ names = [
 verdict = "on"
 why = "Read by `Mind.handle`"
 names = [
-  "assistant", "user", "result/success", "result/error_during_execution", "result/error_max_turns",
+  "assistant", "result/success", "result/error_during_execution", "result/error_max_turns",
   "result/error_max_budget_usd", "result/error_max_structured_output_retries", "rate_limit_event", "system/init",
   "system/status", "system/compact_boundary", "system/session_state_changed", "system/api_retry",
-  "system/task_started", "system/task_notification", "system/background_tasks_changed",
+  "system/task_notification", "system/background_tasks_changed",
+]
+
+[[message]]
+verdict = "off"
+why = "Nothing in it the host needs: tool results are the conversation's, and `background_tasks_changed` holds every live task"
+names = [
+  "user", "system/task_started",
 ]
 
 [[message]]
@@ -270,7 +284,7 @@ names = [
 
 [[tool]]
 verdict = "off"
-why = "A timer in the process is invisible to the owner and has no undo; a mod rule is listed and outlives it"
+why = "A timer in the process still fires after `/gm stop`, is invisible to the owner and has no undo; a mod rule is listed and outlives it"
 names = [
   "CronCreate", "CronDelete", "CronList", "ScheduleWakeup",
 ]

@@ -12,6 +12,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   host's 120,000: less often, for the same cost in the recorded games. It can now happen in the middle of work, which
   then ends about a minute later. The size is `autoCompactWindow` in `[claude_code]`; `compact_at_tokens` and
   `control_socket` in `host.toml` are gone ([GM host settings](../reference/gm-host.md#claude_code)).
+- What you change about work a helper has begun reaches the helper when its running command ends; the command is no longer
+  moved to the background for it.
 - The game master hands work of more than one or two quick steps to a background helper at once, instead of starting on
   it itself, so it stays free to answer you ([While it works](../features/chat.md#while-it-works)).
 - The game master finds events by player, type or words instead of reading a whole stream (`events` with `where`), and a

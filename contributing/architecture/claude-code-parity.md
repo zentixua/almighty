@@ -13,7 +13,7 @@ should do and does not do yet; the row is rewritten when the change lands.
 
 | Off | Where | Why | Evidence |
 |---|---|---|---|
-| `CronCreate`, `CronDelete`, `CronList` and `/loop` (`CLAUDE_CODE_DISABLE_CRON`), `ScheduleWakeup` | every mind | A timer in the process is invisible to the owner, has no undo and does not fire while the mind is parked; a mod rule is listed, undoable and outlives the process. `ScheduleWakeup` is denied by name: the variable leaves it | [Scheduled tasks](https://code.claude.com/docs/en/scheduled-tasks); seen |
+| `CronCreate`, `CronDelete`, `CronList` and `/loop` (`CLAUDE_CODE_DISABLE_CRON`), `ScheduleWakeup` | every mind | One set before `/gm stop` still fires after the stop was confirmed and starts a turn (seen with both, 2.1.358). It is invisible to the owner, has no undo and does not fire while the mind is parked; a mod rule is listed, undoable and outlives the process. `ScheduleWakeup` is denied by name: the variable leaves it | [Scheduled tasks](https://code.claude.com/docs/en/scheduled-tasks); seen |
 | `RemoteTrigger`, `Artifact`, `SendUserFile`, `PushNotification`, the `schedule` skill, `Agent` with `isolation: "remote"` (a worktree is on) | every mind | They act on the owner's claude.ai account, app or desktop, not on the world | [Tools reference](https://code.claude.com/docs/en/tools-reference) |
 | `AskUserQuestion`, and every prompt surface (`canUseTool`, `onElicitation`, `onUserDialog`; `permissionPrompts: 'none'`) | every mind | Nobody sits at a prompt: people are reached with `say`, and what is allowed is the rights table's to say | `sdk.d.ts`, `permissionPrompts` |
 | Every built-in tool but `Agent`, `SendMessage`, `Skill`, `TaskStop` (and `WebSearch` with `web`) | a mind without `workspace` | An allow list on purpose: a new default tool that touches the machine must not reach a mind before someone has looked at it. The price is that a harmless new tool is missed too, so the weekly look sorts each one. `Workflow` stays out: it runs a script inside Claude Code's own process, which is what these minds must not do on the owner's machine, and it can spend a lot at once | `toolOptions`; seen |
@@ -51,12 +51,13 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 
 | Part of the application | Here |
 |---|---|
-| Hand over a message while a turn runs (`priority: next`) | yes: it waits in Claude Code's own queue and is read at the turn's next step. Not `priority: now`: it cuts the turn, with the answer being written and the result of a running call (seen, 2.1.358). `backgroundTasks` moves the shell command or subagent a subagent waits on when the mind writes to it, not a bridge call of its (`Mind.wrote`): Claude Code hands a `SendMessage` over at the subagent's next tool boundary only |
+| Hand over a message while a turn runs (`priority: next`) | yes: it waits in Claude Code's own queue and is read at the turn's next step. Not `priority: now`: it cuts the turn, with the answer being written and the result of a running call (seen, 2.1.358). A subagent reads its mind's `SendMessage` the same way, when its running call ends |
 | Keep the conversation free while work runs | Claude Code's own background subagents: the base instruction tells a mind why and when work goes to a `fork`. A line still waits for the step that runs |
 | Interrupt a turn, stop background tasks (`interrupt`, `stopTask`) | yes: an interrupt ends subagents but not background shells, so both are needed |
 | Mark text the person did not type into Claude Code (`client_composed`) | yes |
 | Say who speaks (`origin`) | yes: people as `human`, notes as scheduled runs |
 | Declare a tool's long results, which are otherwise saved to a file over 50,000 characters (`anthropic/maxResultSizeChars`) | yes, in the mod, for `view` and `file` (`mcp/Tools.LONG_RESULTS`) |
+| Join lines sent close together | yes, the host (`gathered`): Claude Code answers two lines sent at once in two turns, each with an answer of its own (seen, 2.1.358). `[minds] quiet_s` and the one reply for both rest on it |
 | Know what became of each message | yes: `command_lifecycle`, sent and announced but not in the SDK's types; `engine.test.ts` fails if it goes |
 | Know whether a session works or rests | yes: `session_state_changed` |
 | Show the provider's limits and failures | yes: `api_retry` from the first retry, `rate_limit_event`, a refused account, a missing model |
@@ -65,6 +66,7 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Keep, resume and name sessions | yes: a session bears its mind's name |
 | Go on after a crash | the unanswered line is handed over again; planned: Claude Code's own continuation |
 | Compact at a chosen size | yes, Claude Code itself (`autoCompactWindow`): a mind at 200,000 tokens, the `worker` at 120,000. Before the next request, so in the middle of a turn too, and whoever waits for that turn waits for it; background and idle compaction are for sessions with a screen |
+| Say which of the owner's settings cannot be read | yes (`readable`): given one it cannot read, Claude Code drops them all, `crossSessionInbound` and `autoCompactWindow` included. It says so itself (`settings_not_in_effect`), but only once a session has got a message (seen, 2.1.358) |
 | Pass the owner's settings on | yes, into a box too: `[claude_code]` through `settings`, the variables for models, requests and limits (`ownerEnv`), and the relay's key as the kind of credential the owner has (a subscription keeps its one-hour cache and its limits' reset times) |
 | Show running subagents' progress | what each was started for, in `/gm who` |
 | Side questions, rewinding, diffs, previews, attachments, voice, session lists | no: they serve a person at a screen |

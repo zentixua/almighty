@@ -94,12 +94,13 @@ export interface MindEvents {
   busy(mind: Mind, busy: boolean): void;
 }
 
-/** Denied in every shape, each for its reason: a wakeup dies with the process, durable timers belong to the world (mod
- * rules; ScheduleWakeup, and `CLAUDE_CODE_DISABLE_CRON` for the rest); these act on a claude.ai account or a desktop the
- * server does not own (RemoteTrigger, PushNotification, Artifact, SendUserFile); nobody answers a question asked this
- * way, people are reached with `say` (AskUserQuestion); minds reach each other through the mod, where rights, audit and
- * undo apply (ListAgents; `Subscopes.address` keeps SendMessage to the mind's own subagents); a skill for scheduled tasks on a
- * claude.ai account (`Skill(schedule)`, Claude Code's permission rule for one skill). */
+/** Denied in every shape, each for its reason: a timer of Claude Code's own still fires after `/gm stop` and dies with
+ * the process, a mod rule does neither (ScheduleWakeup, and `CLAUDE_CODE_DISABLE_CRON` for the rest); these act on a
+ * claude.ai account or a desktop the server does not own (RemoteTrigger, PushNotification, Artifact, SendUserFile);
+ * nobody answers a question asked this way, people are reached with `say` (AskUserQuestion); minds reach each other
+ * through the mod, where rights, audit and undo apply (ListAgents; `Subscopes.address` keeps SendMessage to the
+ * mind's own subagents); a skill for scheduled tasks on a claude.ai account (`Skill(schedule)`, Claude Code's
+ * permission rule for one skill). */
 export const ALWAYS_DENIED = [
   'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'Artifact', 'SendUserFile', 'AskUserQuestion', 'ListAgents',
   'Skill(schedule)',
@@ -229,9 +230,6 @@ export class Mind {
   retryAt = 0;
   /** The session's model, as Claude Code resolved it. */
   private modelId?: string;
-  /** What this session was last told of each person's envelope tail (`envelope.onlyChanges`); cleared by a new
-   * process or a compaction, when the session may no longer hold it. */
-  readonly said = new Map<string, string>();
 
   private query?: Query;
   private input: Pending[] = [];
@@ -250,11 +248,6 @@ export class Mind {
   private done: Pending[] = [];
   /** The running turn's result, until everything it read is done with. */
   private turnResult?: SDKResultMessage;
-  /** The tool calls of the mind's subagents without a result yet, by id: whose each is. `movable`: Claude Code
-   * announced it as a task (a shell command after about 3 s), which `backgroundTasks` moves. A message to a working subagent is read only when all of its calls have ended. */
-  private readonly theirs = new Map<string, { agent: string; movable?: boolean }>();
-  /** The working subagents with a message in their queue (no tool boundary of theirs has passed since). */
-  private readonly written = new Set<string>();
   /** The mind rests; told once that has lasted `timing.restMs`. */
   private resting?: ReturnType<typeof setTimeout>;
   private wasBusy = false;
@@ -268,8 +261,7 @@ export class Mind {
     // stop by the host would read as reaching another mind's tree.
     this.subscopes = new Subscopes((method, params) => new Bridge(this.cfg.url, this.info.token).call(method, params),
       (ev, data) => this.store.ev(ev, { mind: this.name, ...data }), this.store.mind(this.name).names,
-      names => { this.store.mind(this.name).names = names; this.store.save(); },
-      id => this.wrote(id));
+      names => { this.store.mind(this.name).names = names; this.store.save(); });
   }
 
   get name() { return this.info.name; }
@@ -357,10 +349,7 @@ export class Mind {
     const gen = ++this.gen;
     this.needsRestart = false;
     this.needsReconnect = false;
-    this.said.clear();
     this.forgetTurn();
-    this.theirs.clear();
-    this.written.clear();
     this.shape = shape;
     this.base = base;
     prepareDirs(this.store.dirs(this.name));
@@ -431,22 +420,6 @@ export class Mind {
       // The box has its own config folder (CLAUDE_CONFIG_DIR, box.ts), so its transcripts are its own.
     }
     return options;
-  }
-
-  /** A message waits in the queue of a working subagent: what that one waits on steps aside for it. */
-  private wrote(agent: string) {
-    this.written.add(agent);
-    this.theyStepAside(agent);
-  }
-
-  private theyStepAside(agent: string) {
-    if (!this.written.has(agent)) return;
-    for (const [id, t] of this.theirs) if (t.agent === agent && t.movable) { t.movable = false; this.toBackground(id); }
-  }
-
-  private toBackground(id: string) {
-    this.query?.backgroundTasks(id).catch(e =>
-      this.store.ev('background_error', { mind: this.name, err: String(e).slice(0, 300) }));
   }
 
   private async read(q: Query, gen: number, resumed: string | undefined) {
@@ -541,15 +514,9 @@ export class Mind {
         } else if (m.subtype === 'task_notification') {
           // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
           if (m.status === 'stopped' && !m.reason) void this.subscopes.stopped(m.task_id);
-          this.written.delete(m.task_id);
-          for (const [id, t] of this.theirs) if (t.agent === m.task_id) this.theirs.delete(id);
-        } else if (m.subtype === 'task_started') {
-          const their = m.tool_use_id && !m.is_backgrounded ? this.theirs.get(m.tool_use_id) : undefined;
-          if (their) { their.movable = true; this.theyStepAside(their.agent); }
         } else if (m.subtype === 'compact_boundary') {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
-          this.said.clear();
         } else if (m.subtype === 'background_tasks_changed') {
           const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
           this.store.mind(this.name).tasks = tasks;
@@ -561,18 +528,8 @@ export class Mind {
       case 'result':
         this.onResult(m);
         break;
-      case 'assistant': {
+      case 'assistant':
         if (m.parent_tool_use_id == null) this.inTurn = true;
-        if ('agent_id' in m && m.agent_id)
-          for (const c of m.message?.content ?? []) if (c.type === 'tool_use') this.theirs.set(c.id, { agent: m.agent_id });
-        break;
-      }
-      case 'user':
-        if ('agent_id' in m && m.agent_id && Array.isArray(m.message.content)) {
-          const agent = m.agent_id;
-          for (const c of m.message.content) if (c.type === 'tool_result' && this.theirs.delete(c.tool_use_id)
-            && ![...this.theirs.values()].some(t => t.agent === agent)) this.written.delete(agent);
-        }
         break;
       default:
         break;

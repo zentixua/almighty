@@ -118,9 +118,10 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   | `isolation = "none"` (the owner's choice) | `engine` | the full toolset without a box: host access as this user, which is what `engine` already means |
 
   Always denied, each for its reason: `ScheduleWakeup`, with the cron tools and `/loop`
-  (`CLAUDE_CODE_DISABLE_CRON`; a durable timer is a mod rule, these die with the process), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile` (they act on
-  a claude.ai account or a desktop the server does not own), the `schedule` skill for the same reason, `AskUserQuestion` (nobody answers it; people are reached
-  with `say`), `ListAgents` (minds reach each other through the mod; `SendMessage` goes to a mind's own subagents only,
+  (`CLAUDE_CODE_DISABLE_CRON`; a durable timer is a mod rule: these still fire after `/gm stop` and die with the
+  process), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile` (they act on a claude.ai account or a
+  desktop the server does not own), the `schedule` skill for the same reason, `AskUserQuestion` (nobody answers it;
+  people are reached with `say`), `ListAgents` (minds reach each other through the mod; `SendMessage` goes to a mind's own subagents only,
   and messages from the user's other Claude Code sessions are refused). A subagent runs in the mind's process or a
   worktree (`isolation: "remote"` is refused). The full toolset runs with `permissionMode: bypassPermissions`, the documented unattended pattern
   inside a boundary; the bridge's toolset with `dontAsk` and an allow list. No settings file, CLAUDE.md or user

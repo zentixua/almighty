@@ -69,8 +69,9 @@ export interface Unreadable {
 }
 
 /** The owner's table without what Claude Code cannot read, each such key back at the host's default. Started with one it
- * cannot read, Claude Code says nothing and drops every setting given with it, the host's own too. A value may become
- * unreadable by an update of Claude Code, so it never stops the host. Fails when Claude Code cannot be asked. */
+ * cannot read, Claude Code drops every setting given with it, the host's own too, and says so only once a session has got a
+ * message. A value may become unreadable by an update of Claude Code, so it never stops the host. Fails when Claude Code
+ * cannot be asked. */
 export async function readable(query: QueryFn, owner: Record<string, unknown>, defaults: Record<string, unknown>,
   options?: Options): Promise<{ owner: Record<string, unknown>; unreadable: Unreadable[] }> {
   const { ignored } = mindSettings(owner);

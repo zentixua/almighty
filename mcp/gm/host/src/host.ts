@@ -75,6 +75,8 @@ export class Host implements MindEvents {
   private gap = false;
   private timers = new Set<NodeJS.Timeout>();
   private reports = new Map<string, Promise<void>>();
+  /** Protocol calls on their way (`call`): the host ends after them. */
+  private calls = new Set<Promise<void>>();
   /** Minds whose next report waits for the one on its way, or for its time to be sent again: it says it all. */
   private toReport = new Set<string>();
   /** Stops whose line was read, per mind, waiting for everything handed over before them to be read too. */
@@ -117,6 +119,7 @@ export class Host implements MindEvents {
     this.intervals.push(setInterval(() => this.folders.dropOldTranscripts(), TRANSCRIPT_EVERY_MS));
     for (const i of this.intervals) i.unref();
     while (!this.stopping) await this.pollOnce();
+    await Promise.allSettled(this.calls);
   }
 
   /** Start or restart: the mod's live minds, and each mind told which background tasks the restart ended. Unacked
@@ -169,7 +172,7 @@ export class Host implements MindEvents {
     await Promise.allSettled(this.reports.values());
     await Promise.allSettled([...this.relays.values()].map(r => r.close()));
     this.relays.clear();
-    await Promise.allSettled(this.reports.values());
+    await Promise.allSettled([...this.reports.values(), ...this.calls]);
     this.store.save();
   }
 
@@ -1057,7 +1060,7 @@ export class Host implements MindEvents {
 
   /** A protocol call that must reach the mod: retried a few times, logged when it never does. */
   private call(what: string, f: () => Promise<unknown>) {
-    void (async () => {
+    const sent = (async () => {
       for (let i = 0; i < 4; i++) {
         try {
           await f();
@@ -1071,6 +1074,8 @@ export class Host implements MindEvents {
         }
       }
     })();
+    this.calls.add(sent);
+    void sent.finally(() => this.calls.delete(sent));
   }
 }
 

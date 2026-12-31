@@ -495,7 +495,7 @@ public final class GmBotProgramGameTests {
     }
 
     /** Killed on its way to somebody, a bot that comes back by itself goes on with its loop; a program without a loop ends as before. */
-    @GameTest(template = "field", batch = "gm_bot_loop_death", timeoutTicks = 600, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_loop_death", timeoutTicks = 20000, skyAccess = true)
     public static void aLoopOutlivesADeath(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestDies", 10.5, 10.5);
         Mob pig = h.spawnWithNoFreeWill(Gt.PIG, new Vec3(50.5, GROUND, 10.5));
@@ -509,7 +509,8 @@ public final class GmBotProgramGameTests {
                 .thenExecute(() -> check(bot.player().isDeadOrDying(), "dead on its way"))
                 .thenWaitUntil(() -> check(!bot.player().isDeadOrDying(), "not back yet"))
                 .thenExecute(() -> check(bot.describe(0).has("program"), "it goes on: " + bot.describe(0).get("last_program")))
-                .thenWaitUntil(() -> last(bot))
+                // It comes back somewhere round the world's spawn, where the chunks may still be on their way: from 26.1 its loop waits for them.
+                .thenWaitUntil(() -> GmGameTests.inRealTime(!bot.describe(0).has("program"), "still going: " + bot.describe(0)))
                 .thenExecute(() -> {
                     JsonObject r = last(bot);
                     pig.discard();

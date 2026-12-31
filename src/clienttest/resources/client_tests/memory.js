@@ -11,3 +11,18 @@ if (NEO21) refused('the window moved elsewhere', () => { mc.getWindow().window =
 if (NEO21) refused('a vertex buffer\'s memory', () => { mc.renderBuffers().bufferSource().sharedBuffer.pointer = 4096; }, by);
 works('a matrix in itself', () => new (game('org.joml.Matrix4f'))().translate(1, 2, 3));
 if (NEO21) refused('a monitor at an address', () => new (game(B + 'platform.Monitor'))(4096), by);
+// The window keeps a handle: it answers questions, and nothing else.
+const W = mc.getWindow();
+works('the window asked', () => { if (!(W.getWidth() > 0 && W.getHeight() > 0 && W.getGuiScale() > 0)) throw new Error('no size'); });
+refused('its handle', () => NEO21 ? W.getWindow() : W.handle(), by);
+for (const f of NEO21 ? ['window', 'handle'] : ['handle']) refused('the field ' + f, () => W['#' + f], by);
+for (const f of ['width', 'framebufferWidth', 'guiScaledWidth']) refused('its ' + f + ' written', () => { W[f] = 5; }, by);
+refused('the window closed', () => W.close(), by);
+// Where the parts of a vertex lie: what a program does to its copy stays with it.
+const layout = attempt(() => game(B + 'vertex.DefaultVertexFormat').BLOCK), places = attempt(() => layout.getOffsetsByElement());
+if (!places) skipped.push('a layout as numbers'); // from 26.3 on it keeps none
+else {
+  const was = [...game.bytes(places)];
+  places[0] = 5;
+  same('a layout read is a copy', [...game.bytes(layout.getOffsetsByElement())], was);
+}

@@ -15,6 +15,8 @@ import org.objectweb.asm.commons.Remapper;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
 
+import ua.zentix.almighty.view.Png;
+
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -259,6 +261,195 @@ final class GuardTest {
         Addresses.note(below);
         for (String shut : List.of("width", "twice")) assertFalse(Addresses.asks("game/Raw", shut, "()I"), shut);
         assertTrue(Addresses.asks("game/Raw", "most", "()I"));
+    }
+
+    /** A window's handle, say: the class that keeps one may be asked, and nothing else; a class with a clock of its own is no such one. */
+    @Test
+    void aClassThatKeepsAHandleMayOnlyBeAsked() {
+        ClassNode window = new ClassNode(), clock = new ClassNode();
+        for (ClassNode c : List.of(window, clock)) {
+            c.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, c == window ? "game/Window" : "game/Clock", null, "java/lang/Object", null);
+            c.visitField(Opcodes.ACC_PRIVATE, "number", "J", null, null);
+            method(c, "width", "()I", 0, null, null, null);
+            method(c, "number", "()J", 0, null, null, null);
+            MethodVisitor m = c.visitMethod(Opcodes.ACC_PUBLIC, "title", "()V", null, null);
+            if (c == window) {
+                m.visitVarInsn(Opcodes.ALOAD, 0);
+                m.visitFieldInsn(Opcodes.GETFIELD, c.name, "number", "J");
+            } else {
+                m.visitMethodInsn(Opcodes.INVOKESTATIC, "org/lwjgl/sdl/SDLVideo", "SDL_GL_GetCurrentWindow", "()J", false);
+            }
+            m.visitVarInsn(Opcodes.LSTORE, 1);
+            m.visitVarInsn(Opcodes.LLOAD, 1);
+            m.visitMethodInsn(Opcodes.INVOKESTATIC, "org/lwjgl/sdl/SDLVideo", "SDL_RaiseWindow", "(J)V", false);
+            m.visitInsn(Opcodes.RETURN);
+            m.visitMaxs(2, 3);
+            Addresses.note(c);
+        }
+        assertTrue(Addresses.raw("game/Window"));
+        assertTrue(Addresses.handle("game/Window", "number"));
+        assertTrue(Addresses.asks("game/Window", "width", "()I"));
+        for (String shut : List.of("number()J", "title()V")) assertFalse(Addresses.asks("game/Window", shut.substring(0, shut.indexOf('(')), shut.substring(shut.indexOf('('))), shut);
+        assertFalse(Addresses.raw("game/Clock"));
+        assertFalse(Addresses.handle("game/Clock", "number"));
+    }
+
+    /** Where the parts of a vertex lie, as its layout keeps it. */
+    public static final class Layout {
+        public static int[] places() {
+            return new int[]{0, 12};
+        }
+    }
+
+    /** Numbers that a class over raw memory goes by reach a program as a copy; any other array stays the game's own. */
+    @Test
+    void whatRawMemoryGoesByIsReadAsACopy() throws Exception {
+        int[] own = {0, 12};
+        Method places = Layout.class.getMethod("places");
+        assertEquals(own, Reach.given(places, own), "nobody goes by it yet");
+        ClassNode raw = new ClassNode();
+        raw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "game/Writer", null, "java/lang/Object", null);
+        method(raw, "touches", "()I", Opcodes.INVOKESTATIC, "org/lwjgl/system/MemoryUtil", "memGetInt", "(J)I");
+        method(raw, "begins", "()V", Opcodes.INVOKESTATIC, Type.getInternalName(Layout.class), "places", "()[I");
+        Addresses.note(raw);
+        int[] given = (int[]) Reach.given(places, own);
+        assertArrayEquals(own, given);
+        given[1] = 5;
+        assertEquals(12, own[1]);
+        assertEquals("a text", Reach.given(places, "a text"));
+    }
+
+    /** The game may have given its memory back by the time a program hands it over. */
+    @Test
+    void aBufferOfRawMemoryIsNotTaken() {
+        Values values = new Values(() -> true, Set.of());
+        assertThrows(SecurityException.class, () -> values.in(new Values.Ref(java.nio.ByteBuffer.allocateDirect(4)), java.nio.ByteBuffer.class));
+        assertNotNull(values.in(new Values.Ref(java.nio.ByteBuffer.allocate(4)), java.nio.ByteBuffer.class));
+    }
+
+    /** Before a mesh is written, whatever its layout says and whatever became of its memory meanwhile. */
+    @Test
+    void aMeshIsWrittenIntoItsOwnMemoryAlone() {
+        assertEquals(12, Guard.within(12, 16));
+        for (int[] at : new int[][]{{-1, 16}, {16, 16}, {0, 0}, {0, -4}, {Integer.MAX_VALUE, 16}}) assertThrows(IllegalArgumentException.class, () -> Guard.within(at[0], at[1]));
+        assertEquals(4096, Guard.still(4096, 2, 2));
+        assertEquals(-1, Guard.still(-1, 3, 2), "no vertex is begun");
+        assertThrows(IllegalStateException.class, () -> Guard.still(4096, 3, 2));
+        Guard.behind(16, 16);
+        assertThrows(IllegalStateException.class, () -> Guard.behind(0, 16));
+        long me = Thread.currentThread().threadId();
+        assertEquals(me, Guard.piece(4096, 0, 16, 0));
+        assertEquals(me, Guard.piece(4096, 0, 16, me + 1), "the game's own threads hand it on");
+        assertThrows(IllegalStateException.class, () -> Guard.piece(0, 0, 16, 0));
+        assertThrows(IllegalArgumentException.class, () -> Guard.piece(4096, 32, -16, 0));
+        Guard.hold();
+        try {
+            assertEquals(me, Guard.piece(4096, 0, 16, me));
+            assertThrows(SecurityException.class, () -> Guard.piece(4096, 0, 16, me + 1), "another thread is at work there");
+        } finally {
+            Guard.release();
+        }
+    }
+
+    /** What a call of a program's makes for a moment it may give back; what was there before, or is left from another call, stays. */
+    @Test
+    void theMemoryOfAMeshIsGivenBackByWhoMadeIt() {
+        Object games = new Object(), own = new Object();
+        Guard.memory(games);
+        assertEquals(0, Guard.back(games));
+        Guard.hold();
+        try {
+            Guard.memory(own);
+            Guard.hold();
+            assertEquals(0, Guard.back(own), "within the same call");
+            Guard.release();
+            assertEquals(Guard.DROP, Guard.back(games));
+        } finally {
+            Guard.release();
+        }
+        Guard.hold();
+        try {
+            assertEquals(Guard.DROP, Guard.back(own), "left from another call");
+            assertEquals(0, (int) Guard.free(() -> Guard.back(own)));
+        } finally {
+            Guard.release();
+        }
+        assertEquals(0, Guard.back(own));
+    }
+
+    /** The questions stand in this version's own classes: a name that changed would leave them out without a word. */
+    @Test
+    void theGamesMeshesAsk() throws Exception {
+        try {
+            assertEquals(Set.of("memory", "piece", "back", "leave", "behind"), asked("com/mojang/blaze3d/vertex/ByteBufferBuilder"));
+            Set<String> mesh = asked("com/mojang/blaze3d/vertex/BufferBuilder");
+            assertTrue(mesh.containsAll(Set.of("still", "within", "almighty$behind", "almighty$place")), mesh.toString());
+            assertFalse(mesh.contains("reserve in endLastVertex"));
+        } finally {
+            Rewriter.forget();
+        }
+    }
+
+    private static Set<String> asked(String name) throws IOException {
+        ClassNode node = new ClassNode();
+        try (InputStream in = GuardTest.class.getClassLoader().getResourceAsStream(name + ".class")) {
+            new ClassReader(in).accept(node, 0);
+        }
+        assertTrue(Rewriter.rewrite(node));
+        Set<String> asked = new java.util.TreeSet<>();
+        for (MethodNode m : node.methods) {
+            for (var i : m.instructions) {
+                if (!(i instanceof org.objectweb.asm.tree.MethodInsnNode c)) continue;
+                if (c.owner.endsWith("/Guard") && !c.name.equals("carry") || c.name.startsWith("almighty$") && !c.name.endsWith("$held")) asked.add(c.name);
+                if (m.name.equals("endLastVertex") && c.name.equals("reserve")) asked.add("reserve in endLastVertex");
+            }
+        }
+        return asked;
+    }
+
+    /** A stream with nothing to give for now does not hold the game. */
+    @Test
+    void aSilentStreamIsNotWaitedFor() throws Exception {
+        assertArrayEquals(new byte[]{1, 2, 3}, Bytes.read(new java.io.ByteArrayInputStream(new byte[]{1, 2, 3}), 60_000));
+        var closed = new java.util.concurrent.CountDownLatch(1);
+        var held = new java.util.concurrent.atomic.AtomicBoolean();
+        InputStream silent = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                held.set(Guard.held());
+                try {
+                    Thread.sleep(600_000);
+                } catch (InterruptedException e) {
+                    throw new java.io.InterruptedIOException();
+                }
+                return -1;
+            }
+
+            @Override
+            public void close() {
+                closed.countDown();
+            }
+        };
+        assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertThrows(IllegalStateException.class, () -> Bytes.read(silent, 200)));
+        assertTrue(closed.await(60, java.util.concurrent.TimeUnit.SECONDS), "it is closed once its reader comes back");
+        assertTrue(held.get(), "its code runs held as in the call");
+        assertThrows(java.io.UncheckedIOException.class, () -> Bytes.read(new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("gone");
+            }
+        }, 60_000));
+    }
+
+    /** Each pixel of a smaller picture is the mean of what it covers. */
+    @Test
+    void aPictureIsMadeOfItsPixels() {
+        int[] pixels = {0xff0000ff, 0xff000001, 0xff00ff00, 0xffff0000, 0xff0000ff, 0xff000001, 0xff00ff00, 0xffff0000};
+        Png small = new Png(2, 1);
+        byte[] file = Bytes.picture(pixels, 4, 2, small);
+        assertArrayEquals(new byte[]{(byte) 0x89, 'P', 'N', 'G'}, Arrays.copyOf(file, 4));
+        assertEquals(0x800000, small.get(0, 0));
+        assertEquals(0x007f7f, small.get(1, 0));
     }
 
     /** Another thread may give an image back while a program reads it: both under one lock. */

@@ -32,14 +32,14 @@ game.table(mc.level.entitiesForRendering(), 'getId()', 'getX()');  // the same o
   `game.press('enter')`; `await game.words()` is the text drawn, for mods that draw their own. In the world
   `game.press('key.inventory')` presses a key binding, `game.press('key.sneak', true)` holds it.
 - **Pictures and other bulk data** as `Uint8Array`: `game.bytes(image)` (RGBA by rows; `game.bytes(image, x, y, width, height)` a part), of an array of numbers or a
-  stream too; `game.paint(image, bytes[, x, y, width, height])` writes; `game.png(image[, side])` is a PNG file without
+  stream too; `game.paint(image, bytes[, x, y, width, height])` writes; `await game.png(image[, side])` is a PNG file without
   transparency, its longer side at most `side` pixels (1008). A typed array fits where Java takes an array of the same kind (a `Float32Array` for a `float[]`).
   `const shot = await game.shot()` is the last frame, on every version; `game.close(shot)` after use.
   An own texture: `const T = new (game('net.minecraft.client.renderer.texture.DynamicTexture'))(16, 16, true)` on 1.21.1, `game.paint(T.getPixels(), bytes)`, `T.upload()`.
 - **See what the player sees**: `script {on: "Name", code}` with the lines below, then `file {action: "read", path: "media/shot.png"}` shows you the picture.
   ```js
   const shot = await game.shot();
-  try { return await media.put('media/shot.png', game.png(shot)); } finally { game.close(shot); }
+  try { return await media.put('media/shot.png', await game.png(shot)); } finally { game.close(shot); }
   ```
 - **Commands of client mods**: `game.command('name args')`.
 - **At its end** all fields and settings a program wrote come back. What it did by calls does not: `game.atEnd(object, 'method', ...args)`

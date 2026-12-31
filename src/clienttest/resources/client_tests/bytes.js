@@ -16,9 +16,10 @@ for (const at of [[-1, 0, 1, 1], [0, -1, 1, 1], [w, 0, 1, 1], [0, h, 1, 1], [0, 
 const own = await game.shot();
 same('the last frame by one word', [own.getWidth(), own.getHeight()], [w, h]);
 game.close(own);
-const png = game.png(shot, 64), size = new DataView(png.buffer);
+const png = await game.png(shot, 64), size = new DataView(png.buffer);
 same('a PNG of it', [png[0], png[1], png[2], png[3], Math.max(size.getUint32(16), size.getUint32(20))], [137, 80, 78, 71, Math.min(64, Math.max(w, h))]);
-refused('of no size', () => game.png(shot, 0), /at least/);
+const later = async (name, f, by) => { let r; try { r = await f(); } catch (e) { return refused(name, () => { throw e; }, by); } refused(name, () => r, by); };
+await later('of no size', () => game.png(shot, 0), /at least/);
 refused('too few bytes', () => game.paint(shot, new Uint8Array(4), 0, 0, 2, 1), no);
 // A class over raw memory may be asked and nothing else.
 for (const f of ['width', 'height']) refused('its ' + f + ' changed', () => { shot[f] = 1e6; }, no);
@@ -28,7 +29,7 @@ const sheet = attempt(() => mc.getModelManager().getAtlas(id('minecraft:textures
 refused('an image of the game\'s given back', () => game.close(sheet.getSprite(id('minecraft:block/stone')).contents().originalImage), /your own/);
 game.close(shot);
 refused('one given back read', () => game.bytes(shot, 0, 0, 1, 1), /not allocated/);
-refused('a PNG of one given back', () => game.png(shot), /not allocated/);
+await later('a PNG of one given back', () => game.png(shot), /not allocated/);
 refused('one given back painted', () => game.paint(shot, new Uint8Array(4), 0, 0, 1, 1), /not allocated/);
 works('and closed twice', () => game.close(shot));
 check('the window answers', mc.getWindow().getGuiScaledWidth() > 0 && mc.getWindow().getWidth() > 0);
@@ -56,7 +57,8 @@ else {
     same('painted whole and read back', wrong, 0);
   });
   refused('a frame a row too long', () => game.paint(hd.getPixels(), new Uint8Array(1920 * 1081 * 4), 0, 0, 1920, 1081), no);
-  works('a PNG of a frame larger than its bytes may be', () => check('is small', game.png(wide.getPixels()).length < 1e6));
+  const large = game.png(wide.getPixels());
+  check('a PNG of a frame larger than its bytes may be', (await large).length < 1e6);
   refused('its bytes at once', () => game.bytes(wide.getPixels()), /take a part/);
   hd.close(); wide.close();
 }

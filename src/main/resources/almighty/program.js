@@ -156,7 +156,7 @@
         : new Proxy({}, { get: (t, op) => typeof op === 'string' && op !== 'then' ? (...a) => p.call(op, ...a) : undefined });
     },
     // One run for the program's whole life, which asks for its turns: a run of its own for each turn leaves about 1.8 KB
-    // behind in the box's memory, and 16 MiB fill within minutes.
+    // behind in the box's memory, which fills within minutes.
     async run(data, main) {
       globalThis.data = data;
       let rounds = 0;

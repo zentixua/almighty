@@ -69,6 +69,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
 - The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
   there in pages.
-- A program on a player's client can read and paint pictures of the running game: the frame the player sees, textures
-  and other large data, up to 12 MB at once (`game.bytes`, `game.paint`; `game.png` makes a picture file). It may use
-  32 MB of memory, twice as much as before. Files and other programs of the computer stay out of its reach.
+- A program on a player's client can read and paint pictures of the running game: the frame the player sees
+  (`game.shot`), textures and other large data, up to 12 MB at once (`game.bytes`, `game.paint`); `game.png` makes a
+  picture file. It may use 32 MB of memory, twice as much as before. Files and other programs of the computer stay out
+  of its reach.

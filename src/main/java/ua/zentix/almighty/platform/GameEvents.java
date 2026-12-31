@@ -118,16 +118,36 @@ public interface GameEvents {
         return out;
     }
 
+    /** The player behind the damage an event tells of, or null. */
+    default net.minecraft.server.level.ServerPlayer behind(Object event) {
+        for (var m : People.DAMAGE.get(event.getClass())) {
+            try {
+                if (m.invoke(event) instanceof net.minecraft.world.damagesource.DamageSource d && d.getEntity() instanceof net.minecraft.server.level.ServerPlayer p) return p;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                // Unreadable without context: nobody behind it.
+            }
+        }
+        for (Object v : properties(event).values()) {
+            if (v instanceof net.minecraft.world.damagesource.DamageSource d && d.getEntity() instanceof net.minecraft.server.level.ServerPlayer p) return p;
+        }
+        return null;
+    }
+
     /** The getters of an event's class that may hand out a player. */
     final class People {
-        private static final ClassValue<java.util.List<java.lang.reflect.Method>> GETTERS = new ClassValue<>() {
-            @Override
-            protected java.util.List<java.lang.reflect.Method> computeValue(Class<?> type) {
-                return java.util.Arrays.stream(type.getMethods()).filter(m -> m.getParameterCount() == 0 && m.getName().startsWith("get")
-                        && !java.lang.reflect.Modifier.isStatic(m.getModifiers())
-                        && net.minecraft.world.entity.Entity.class.isAssignableFrom(m.getReturnType()) && m.trySetAccessible()).toList();
-            }
-        };
+        private static final ClassValue<java.util.List<java.lang.reflect.Method>> GETTERS = of(net.minecraft.world.entity.Entity.class);
+        private static final ClassValue<java.util.List<java.lang.reflect.Method>> DAMAGE = of(net.minecraft.world.damagesource.DamageSource.class);
+
+        private static ClassValue<java.util.List<java.lang.reflect.Method>> of(Class<?> what) {
+            return new ClassValue<>() {
+                @Override
+                protected java.util.List<java.lang.reflect.Method> computeValue(Class<?> type) {
+                    return java.util.Arrays.stream(type.getMethods()).filter(m -> m.getParameterCount() == 0 && m.getName().startsWith("get")
+                            && !java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                            && what.isAssignableFrom(m.getReturnType()) && m.trySetAccessible()).toList();
+                }
+            };
+        }
 
         private People() {}
     }

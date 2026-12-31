@@ -15,7 +15,7 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
 - `bot {action: "act", name, actions: [...]}` runs steps in order; instant steps run back to back in one tick,
   only `wait` and `walk_to` take time. A step is one action: look, then click, is two steps. A failed step stops the program; `replace: true` drops the running one.
 - Steps: `{"hold": "forward"|["forward","sprint"], "ticks": n}`, `{"release": "all"}`, `{"wait": ticks}`,
-  `{"look": [yaw, pitch]}`, `{"turn": [dyaw, dpitch]}`, `{"look_at": [x,y,z] | name}`,
+  `{"if": ...}`, `{"repeat": ...}`, `{"find": ...}`, `{"look": [yaw, pitch]}`, `{"turn": [dyaw, dpitch]}`, `{"look_at": [x,y,z] | name}`,
   `{"click": "attack"|"use", "at": ...}`, `{"pick": "block"|"<item>"}`, `{"slot": 0-8}`, `{"drop": "one"|"stack"}`, `{"menu": slot, "mode": ...}`,
   `{"close": true}`, `{"chat": "text" | "/command"}`, `{"sign": [x,y,z], "lines": [...]}`, `{"respawn": true}`,
   `{"walk_to": [x, y, z]}`, `{"press": "<mod key name>"}`, `{"payload": "mod:packet", "data": base64}`.
@@ -60,10 +60,31 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
 - Every click sees the blocks the earlier ones placed. Placing many in one go, start with the farthest so that new
   blocks do not hide the next point.
 - `{"pick": "block", "at": ...}` is the pick-block key: the block's (on 26.x also the entity's) item comes to the hand
-  if the bot carries it; in creative a new one is made. `{"pick": "minecraft:oak_stairs", "count": 16}` takes an item
-  from the creative inventory, in creative only. Either puts it in the hotbar and selects it: `hand` is what the bot
+  if the bot carries it; in creative a new one is made. `{"pick": "minecraft:oak_stairs", "count": 16}` brings what the bot carries of it to hand; in creative it takes that many
+  from the creative inventory. Either puts it in the hotbar and selects it: `hand` is what the bot
   holds, `replaced` what was in that slot before. A new item, also one a
   creative bot clones in a menu, is allowed and counted as `give` is; `refused` says why not.
+- A program decides and goes on by itself, so a fight, a guard or a patrol is one call, not one call a blow:
+  - `{"if": condition, "then": [steps], "else": [steps]}`, `{"repeat": [steps], "until": condition, "times": n}` (either or
+    both; at most one round a tick), `{"wait": ticks, "until": condition}` (on as soon as it holds, after the ticks anyway).
+  - Conditions are written as in a rule's `when` (`lt`, `gte`, `in`, `contains`, `exists`, `any`, `not` ...), on the fields
+    `state` answers with (`health`, `food`, `pos.1`, `keys`, `on_ground`, `attack_strength`: 1 is a full blow, `inventory`,
+    `effects`, `menu`, `carries`: the ids of what it has with it), `ticks` the program has run (20 a second; a pause does
+    not count), `last` (the last step's result) and whatever a step
+    kept: `"as": "foe"` beside a step keeps its result as `foe`, and `"{foe.uuid}"` puts a value of it into a later step.
+  - Whom a step means may be a condition: `{"nearest": {"type": "minecraft:zombie"}, "within": 24}` (up to 64) in `at`,
+    `look_at`, `walk_to` and `find`. Fields: `type`, `name`, `uuid`, `distance`, `health`, `hostile`, `holding`, `riding`,
+    `team`, `tags`, `gamemode` and `bot` of a player, `visible` (asked of the 32 nearest that fit in all else). Of other players a
+    bot tells what its eyes see, near by; their team, tags and mode only to who may see players. Nobody there is no failure: the step says `ignored`.
+    `{"find": whom, "as": name}` answers with these fields, or `found: false`.
+  - Five minutes of fighting: `[{"repeat": [{"if": {"health": {"lt": 8}, "carries": {"contains": "minecraft:bread"}}, "then": [{"pick": "minecraft:bread"}, {"hold":
+    "use", "ticks": 34}, {"wait": 35}]}, {"pick": "minecraft:iron_sword"}, {"find": {"nearest": {"hostile": true}}, "as":
+    "foe"}, {"if": {"foe.found": true}, "then": [{"walk_to": "{foe.uuid}", "max_ticks": 60}, {"wait": 15, "until":
+    {"attack_strength": 1}}, {"click": "attack", "at": {"nearest": {"hostile": true}}}], "else": [{"wait": 20}]}], "until":
+    {"ticks": {"gte": 6000}}}]`.
+  - A key held in a loop is let go when the loop ends, fails or is replaced. The answer has one result for each step that acts, by its place (`"step": 3`, `"step": "0.repeat.2"`; `wait`, `if` and
+    `repeat` have none, so go by `step`, not by the position in the list): of one done often the latest, with `times`. A loop without `times` runs until its
+    condition holds, its scope is stopped or the bot leaves; a bot that dies goes on once it is back (`auto_respawn`).
 - Yaw: 0 south, 90 west, -90 east, 180 north; pitch down is positive.
 - Rule autopilots hold keys with `ticks` (at least 2 for a rule running every tick): the key releases itself, so if
   the rule is turned off the controls return to neutral instead of staying held.

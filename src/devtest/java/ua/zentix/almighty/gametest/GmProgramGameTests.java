@@ -548,12 +548,6 @@ public final class GmProgramGameTests {
             for (int i = 0; i < 2; i++) {
                 gm.rules().add(RuleSpec.parse(new Args(params("{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"pg-away\",\"persist\":false,\"budget_ms\":50," + asks("if entity @s[tag=caught]", "\"cancel\"") + "}")),
                         new Declarative.Creator("gm", ids[i], "pg-" + roles[i], "agent:gm"), false, System.currentTimeMillis()));
-                if (i == 0) {
-                    var asker = gm.ruleActions().asker(new Declarative.Creator("gm", ids[0], "pg-admin", "agent:gm"), "if entity @s[scores={x=3..}]");
-                    long t = System.nanoTime();
-                    for (int n = 0; n < 10_000; n++) asker.is(other);
-                    com.mojang.logging.LogUtils.getLogger().info("MEASURE a hundred players: {} us", (System.nanoTime() - t) / 100_000);
-                }
                 other.removeTag("caught");
                 check(breaks.getAsBoolean(), "not caught: " + described(gm, "pg-away"));
                 other.addTag("caught");
@@ -692,6 +686,28 @@ public final class GmProgramGameTests {
             org.apache.commons.io.FileUtils.deleteQuietly(dir.toFile());
         }
         h.succeed();
+    }
+
+    /** A rule that waited for something, brought back by an undo: for whom it was so already it is no news, for a new player it is. */
+    @GameTest(template = "floor", batch = "gm_program_becomes_undo", timeoutTicks = 100)
+    public static void anUndoneRemovalPaysNobodyTwice(GameTestHelper h) {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        var one = GmGameTests.player(h, "pgUndoOne", new UUID(10, 1));
+        one.addTag("pg_undo");
+        add(gm, "pg-undo", "becomes:if entity @s[tag=pg_undo]", "\"then\":[" + say("pg-undo", "{player}") + "]");
+        ServerPlayer[] two = {null};
+        h.startSequence().thenExecuteAfter(3, () -> {
+            check(said(gm, "pg-undo", after).equals(List.of("pgUndoOne")), "so already: " + said(gm, "pg-undo", after));
+            call(gm, "rule.remove", "{\"name\":\"pg-undo\"}");
+            call(gm, "undo", "{\"change\":" + gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong() + "}");
+            two[0] = GmGameTests.player(h, "pgUndoTwo", new UUID(10, 2));
+            two[0].addTag("pg_undo");
+        }).thenExecuteAfter(3, () -> {
+            check(said(gm, "pg-undo", after).equals(List.of("pgUndoOne", "pgUndoTwo")), "only who is new: " + said(gm, "pg-undo", after));
+            remove(gm, "pg-undo");
+            for (var p : List.of(one, two[0])) h.getLevel().getServer().getPlayerList().remove(p);
+        }).thenSucceed();
     }
 
     /** What happens to a mob is about the player who did it: each one's program runs. */

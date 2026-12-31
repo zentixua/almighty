@@ -90,7 +90,8 @@ public final class Methods {
         row("pending", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);
         // Building and undo.
         row("build", Node.BUILD, Trait.WAITS);
-        row("picture", Node.BUILD, Trait.WAITS);
+        // Maps nobody has yet: what places them (command) is the act its player is told of.
+        row("picture", Node.BUILD, Trait.WAITS, Trait.NO_RECEIPT);
         row("undo", Node.BUILD, Trait.WAITS, Trait.PASSES_FENCE);
         row("jobs", Node.OBSERVE_WORLD, Trait.READS);
         row("job", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);

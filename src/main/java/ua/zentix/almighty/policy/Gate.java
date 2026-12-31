@@ -576,7 +576,7 @@ public final class Gate implements Dispatch.Check {
     /** Set by the gate when only a zone-scoped grant of the requester's allows the call (dropped from incoming parameters). */
     public static final String ZONE_GRANT = "\u0000zone_grant";
     /** Methods whose box is known to the method (and checked there): the only ones an agent_may zone can allow. */
-    static final Set<String> ZONED = Set.of("build", "picture", "area.prepare", "bot.spawn");
+    static final Set<String> ZONED = Set.of("build", "area.prepare", "bot.spawn");
 
     /**
      * Zones, checked by the method once it knows the call's box ({@code lo}..{@code hi} in {@code dim}):

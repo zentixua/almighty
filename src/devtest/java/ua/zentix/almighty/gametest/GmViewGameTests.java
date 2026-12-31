@@ -140,39 +140,84 @@ public final class GmViewGameTests {
         }
     }
 
+    /** A picture of four by four squares on two by two maps: turned, mirrored or with maps swapped it reads otherwise. */
+    private static final String[] SQUARES = {"rbgr", "ggrb", "brrg", "rgbb"};
+
     /**
-     * A picture hung on a wall is what a player there sees, the right way round, kept by the world, and gone with its
-     * undo; where a block would hide it nothing is hung and the answer says so.
+     * A picture's maps, placed as each row of the note's table says ({@code every_client}, "A picture"), are what a player
+     * looking as that row says sees, the right way round; the same picture gives the same maps again, and the world
+     * keeps them.
      */
     @GameTest(template = "floor", batch = "gm_view_picture", timeoutTicks = 30_000, skyAccess = true)
-    public static void aPictureHangsAsItsViewerSeesIt(GameTestHelper h) {
+    public static void aPicturesMapsAreSeenAsTheNoteSays(GameTestHelper h) throws Exception {
         ServerLevel level = h.getLevel();
-        for (int x = 4; x <= 8; x++) for (int y = 2; y <= 4; y++) h.setBlock(new BlockPos(x, y, 8), Blocks.STONE);
-        // Two maps of one colour each, red left and blue right for who looks south at it: the east is on their left.
-        Png picture = new Png(64, 32);
-        for (int y = 0; y < 32; y++) for (int x = 0; x < 64; x++) picture.set(x, y, x < 32 ? 0xFF0000 : 0x0000FF);
-        CompletableFuture<JsonElement> file = GmGameTests.media(h, "media/test/halves.png", picture.encode());
-        CompletableFuture<JsonElement> hidden = file.thenCompose(v -> hang(h, new BlockPos(6, 3, 8))),
-                hung = file.thenCompose(v -> hang(h, new BlockPos(6, 3, 7)));
-        h.startSequence().thenWaitUntil(() -> inRealTime(hidden.isDone() && hung.isDone(), "the picture is hung")).thenExecute(() -> {
-            String refused = hidden.handle((v, e) -> e == null ? "hung" : String.valueOf(e.getCause() == null ? e : e.getCause())).join();
-            check(refused.contains("Not hung") && refused.contains("inside Stone"), "in a wall: " + refused);
-            JsonObject out = hung.join().getAsJsonObject();
-            check(out.get("hung").getAsInt() == 2 && !out.has("failed") && out.get("high").getAsInt() == 1, "two maps: " + out);
-            check(red(seen(h, 6)) && blue(seen(h, 5)), "red on the viewer's left, blue on the right: "
-                    + Integer.toHexString(seen(h, 6)) + " " + Integer.toHexString(seen(h, 5)));
-            int id = out.getAsJsonArray("maps").get(0).getAsJsonArray().get(0).getAsInt();
-            MapItemSavedData map = level.getMapData(new net.minecraft.world.level.saveddata.maps.MapId(id));
-            check(map != null && map.locked && map.isDirty(), "the world keeps the map, and no hand redraws it");
-            now(GmGameTests.call(h, "undo", params("{\"change\":%d}", out.get("change").getAsLong())));
-            check(level.getEntitiesOfClass(ItemFrame.class, new net.minecraft.world.phys.AABB(h.absolutePos(new BlockPos(6, 3, 7))).inflate(2)).isEmpty(),
-                    "its undo takes the frames down");
+        Png picture = new Png(64, 64);
+        for (int y = 0; y < 64; y++) {
+            for (int x = 0; x < 64; x++) picture.set(x, y, switch (SQUARES[y / 16].charAt(x / 16)) { case 'r' -> 0xFF0000; case 'g' -> 0x00FF00; default -> 0x0000FF; });
+        }
+        String note;
+        try (var in = Almighty.class.getResourceAsStream("/data/almighty/almighty/notes/every_client.md")) {
+            note = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String line = note.lines().filter(l -> l.startsWith("summon glow_item_frame ")).findFirst().orElseThrow();
+        List<String[]> rows = note.lines().filter(l -> l.matches("\\|.*\\| \\d \\| [xz][+-]1 \\| .*")).map(l -> l.split("\\s*\\|\\s*")).toList();
+        check(rows.size() == 6, "a row for each side: " + rows.size());
+        CompletableFuture<JsonElement> made = GmGameTests.media(h, "media/test/squares.png", picture.encode()).thenCompose(v -> maps(h)),
+                again = made.thenCompose(v -> maps(h));
+        h.startSequence().thenWaitUntil(() -> inRealTime(again.isDone(), "the maps are made")).thenExecute(() -> {
+            JsonObject out = made.join().getAsJsonObject();
+            JsonArray maps = out.getAsJsonArray("maps");
+            check(out.get("wide").getAsInt() == 2 && out.get("high").getAsInt() == 2 && maps.size() == 2, "two by two: " + maps);
+            check(again.join().getAsJsonObject().get("maps").equals(maps), "the same maps again: " + maps + " " + again.join().getAsJsonObject().get("maps"));
+            for (String[] row : rows) {
+                BlockPos first = new BlockPos(8, 4, 8);
+                Direction facing = Direction.from3DDataValue(Integer.parseInt(row[2]));
+                JsonObject call = new JsonObject();
+                JsonArray lines = new JsonArray();
+                Vec3 middle = Vec3.ZERO;
+                for (int y = 0; y < 2; y++) {
+                    for (int x = 0; x < 2; x++) {
+                        BlockPos at = h.absolutePos(step(step(first, row[3], x), row[4], y));
+                        middle = middle.add(Vec3.atCenterOf(at).scale(0.25));
+                        lines.add(line.replaceFirst("-?\\d+ -?\\d+ -?\\d+", at.getX() + " " + at.getY() + " " + at.getZ()).replace("Facing:2b", "Facing:" + row[2] + "b")
+                                .replace("map_id\":12", "map_id\":" + maps.get(y).getAsJsonArray().get(x).getAsInt()));
+                    }
+                }
+                call.add("commands", lines);
+                now(GmGameTests.call(h, "command", call));
+                String[] look = row[5].split(", ");
+                Eye.Camera cam = Eye.Camera.of(middle.add(new Vec3(facing.getStepX(), facing.getStepY(), facing.getStepZ()).scale(2.5)),
+                        Float.parseFloat(look[0]), Float.parseFloat(look[1]), 90, 1);
+                Png seen = new EyeView(level, cam, 64, 64, 32, null, new JsonObject()).drawAll();
+                StringBuilder read = new StringBuilder();
+                // The frame's face lies 3 blocks away less its thickness: a map is about 11 of the 64 pixels.
+                for (int y = 0; y < 4; y++) {
+                    for (int x = 0; x < 4; x++) {
+                        int c = seen.get((int) (32 + (x - 1.5) * 5.5), (int) (32 + (y - 1.5) * 5.5));
+                        read.append(red(c) ? 'r' : blue(c) ? 'b' : (c >> 8 & 255) > 2 * (c >> 16 & 255) ? 'g' : '?');
+                    }
+                }
+                List<ItemFrame> frames = level.getEntitiesOfClass(ItemFrame.class, new net.minecraft.world.phys.AABB(h.absolutePos(first)).inflate(3));
+                check(frames.size() == 4 && frames.stream().allMatch(f -> f.getDirection() == facing), row[1] + ": four frames: " + frames);
+                check(read.toString().equals(String.join("", SQUARES)), row[1] + ": seen as " + read);
+                frames.forEach(net.minecraft.world.entity.Entity::discard);
+            }
+            for (JsonElement r : maps) {
+                for (JsonElement id : r.getAsJsonArray()) {
+                    MapItemSavedData map = level.getMapData(new net.minecraft.world.level.saveddata.maps.MapId(id.getAsInt()));
+                    check(map != null && map.locked && map.isDirty(), "the world keeps the map, and no hand redraws it");
+                }
+            }
         }).thenSucceed();
     }
 
-    private static CompletableFuture<JsonElement> hang(GameTestHelper h, BlockPos at) {
-        return GmGameTests.call(h, "picture", params("{\"picture\":\"media/test/halves.png\",\"at\":%s,\"facing\":\"north\",\"wide\":2}",
-                GmGameTests.json(h.absolutePos(at))));
+    private static BlockPos step(BlockPos from, String axis, int times) {
+        int by = axis.charAt(1) == '-' ? -times : times;
+        return switch (axis.charAt(0)) { case 'x' -> from.offset(by, 0, 0); case 'y' -> from.offset(0, by, 0); default -> from.offset(0, 0, by); };
+    }
+
+    private static CompletableFuture<JsonElement> maps(GameTestHelper h) {
+        return CompletableFuture.supplyAsync(() -> GmGameTests.call(h, "picture", params("{\"picture\":\"media/test/squares.png\",\"wide\":2}")).join());
     }
 
     private static CompletableFuture<JsonElement> blocks(GameTestHelper h, BlockPos a, BlockPos b, String more) {

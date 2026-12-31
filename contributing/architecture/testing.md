@@ -66,7 +66,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   script, a stuck thread is abandoned and keeps its slot), what scripts read of classes that name missing ones
   (`ScriptMetaClassesTest`), writes to the running world's region files (`LiveRegionsTest`).
 - Eye view GameTest: `GmViewGameTests` (a map on a frame drawn as its picture, invisible frames too, oriented as
-  vanilla draws it and turned by the frame's rotation; a frame with another item keeps its box).
+  vanilla draws it and turned by the frame's rotation; a frame with another item keeps its box; a picture's
+  maps placed on all six sides as the note `every_client` tells, read back square by square).
 - Bot and vision GameTest: `GmBotGameTests`: sprinting, mining and building, chest, chat and whisper (14 messages
   without a spam kick), death and respawn (same class), Nether, vehicles (horse gallops and jumps; boat reaches
   client speed 0.3993 per tick after 60 ticks and turns; Immersive Aircraft biplane: throttle, takeoff roll, brake,

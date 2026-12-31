@@ -162,64 +162,60 @@ public final class GmLadderGameTests {
     }
 
     /**
-     * A picture's frames are decided where they hang, as a build and a summon are: below the owner one goes up beside a
-     * guarding zone, none inside it, and a refused one leaves no map in the world.
+     * Below the owner a picture's new maps count as items given, the same picture again takes nothing, and such a map may
+     * be handed out; a map that shows somebody's world stays the owner's to hand out.
      */
     @GameTest(template = "floor", batch = "gm_ladder_picture", timeoutTicks = 30_000)
-    public static void aPictureIsDecidedWhereItHangs(GameTestHelper h) throws Exception {
+    public static void aPicturesMapsCountAsItemsGiven(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        BlockPos in = h.absolutePos(new BlockPos(2, 3, 2)), out = h.absolutePos(new BlockPos(12, 3, 12));
-        String zone = "preset = \"friends\"\n[zones.spawn]\n" + box(in.offset(-1, -1, -1), in.offset(1, 1, 1));
-        CompletableFuture<JsonElement> file = GmGameTests.media(h, "media/test/ladder.png", new ua.zentix.almighty.view.Png(16, 16).encode());
-        gm.policies().set(Policy.parse(zone + "deny = [\"build\"]"));
-        CompletableFuture<?> noBuild = file.thenCompose(v -> picture(gm, in)), beside = file.thenCompose(v -> picture(gm, out));
-        h.startSequence().thenWaitUntil(() -> GmGameTests.inRealTime(noBuild.isDone() && beside.isDone(), "both are decided")).thenExecute(() -> {
-            check(why(noBuild).contains("Zone spawn"), "no picture where nothing is built: " + why(noBuild));
-            check(why(beside).equals("hung"), "one beside the zone: " + why(beside));
-        }).thenExecute(() -> {
+        BlockPos at = h.absolutePos(new BlockPos(12, 3, 12));
+        var one = new ua.zentix.almighty.view.Png(16, 16);
+        var other = new ua.zentix.almighty.view.Png(16, 16);
+        other.set(3, 3, 0xFF0000);
+        gm.charges().forget();
+        gm.policies().set(Policy.parse("preset = \"friends\"\n[quotas]\ngive_items = 1"));
+        CompletableFuture<JsonElement> first = GmGameTests.media(h, "media/test/one.png", one.encode()).thenCompose(v -> picture(gm, "one")),
+                again = first.thenCompose(v -> picture(gm, "one")),
+                over = again.thenCombine(GmGameTests.media(h, "media/test/other.png", other.encode()), (a, b) -> b).thenCompose(v -> picture(gm, "other"));
+        h.startSequence().thenWaitUntil(() -> GmGameTests.inRealTime(over.isDone(), "the maps are decided")).thenExecute(() -> {
             try {
-                gm.policies().set(Policy.parse(zone + "deny = [\"command\"]"));
-            } catch (Exception e) {
-                throw new GameTestAssertException(e.toString());
-            }
-            int next = h.getLevel().getFreeMapId().id() + 1;
-            CompletableFuture<?> noCommand = picture(gm, in);
-            h.startSequence().thenWaitUntil(() -> GmGameTests.inRealTime(noCommand.isDone(), "the frames are decided")).thenExecute(() -> {
-                gm.policies().set(before);
-                check(why(noCommand).contains("Zone spawn"), "no frames where commands do nothing: " + why(noCommand));
-                var left = h.getLevel().getMapData(new net.minecraft.world.level.saveddata.maps.MapId(next));
-                check(left != null && !left.isDirty() && left.colors[0] == 0, "and nothing of it is kept");
-                // A map that shows somebody's world stays the owner's to hand out.
-                int drawn = net.minecraft.world.item.MapItem.create(h.getLevel(), in.getX(), in.getZ(), (byte) 0, true, false)
+                check(why(again).equals("done") && again.join().equals(first.join()), "the same picture again is free: " + why(again));
+                check(why(over).contains("give.items"), "a new one is over the quota: " + why(over));
+                gm.policies().set(Policy.parse("preset = \"friends\""));
+                int id = first.join().getAsJsonObject().getAsJsonArray("maps").get(0).getAsJsonArray().get(0).getAsInt();
+                check(why(framed(gm, at, id)).equals("done"), "a picture's map is anybody's: " + why(framed(gm, at, id)));
+                int drawn = net.minecraft.world.item.MapItem.create(h.getLevel(), at.getX(), at.getZ(), (byte) 0, true, false)
                         .get(net.minecraft.core.component.DataComponents.MAP_ID).id();
-                CompletableFuture<?> other;
-                try {
-                    gm.policies().set(Policy.parse("preset = \"friends\""));
-                    other = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"summon item_frame %d %d %d {Item:{id:filled_map,count:1,"
-                            + "components:{map_id:%d}}}\"]}", out.getX(), out.getY(), out.getZ(), drawn));
-                } catch (RpcException e) {
-                    other = CompletableFuture.failedFuture(e);
-                } catch (Exception e) {
-                    throw new GameTestAssertException(e.toString());
-                } finally {
-                    gm.policies().set(before);
-                }
-                check(why(other).contains("beyond what survival gives"), "a drawn map needs the owner: " + why(other));
-            }).thenSucceed();
-        });
+                check(why(framed(gm, at, drawn)).contains("beyond what survival gives"), "a drawn map needs the owner: " + why(framed(gm, at, drawn)));
+            } catch (Policy.Invalid e) {
+                throw new GameTestAssertException(e.toString());
+            } finally {
+                gm.policies().set(before);
+                gm.charges().forget();
+            }
+        }).thenSucceed();
     }
 
-    private static CompletableFuture<?> picture(GmServer gm, BlockPos at) {
+    private static CompletableFuture<JsonElement> picture(GmServer gm, String name) {
         try {
-            return gm.dispatch().invoke(GM, "picture", params("{\"picture\":\"media/test/ladder.png\",\"at\":%s,\"facing\":\"north\"}", GmGameTests.json(at)));
+            return gm.dispatch().invoke(GM, "picture", params("{\"picture\":\"media/test/%s.png\"}", name));
+        } catch (RpcException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    private static CompletableFuture<JsonElement> framed(GmServer gm, BlockPos at, int map) {
+        try {
+            return gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"summon item_frame %d %d %d {Item:{id:filled_map,count:1,"
+                    + "components:{map_id:%d}}}\"]}", at.getX(), at.getY(), at.getZ(), map));
         } catch (RpcException e) {
             return CompletableFuture.failedFuture(e);
         }
     }
 
     private static String why(CompletableFuture<?> f) {
-        return f.handle((v, e) -> e == null ? "hung" : String.valueOf(e.getCause() == null ? e : e.getCause())).join();
+        return f.handle((v, e) -> e == null ? "done" : String.valueOf(e.getCause() == null ? e : e.getCause())).join();
     }
 
     /**

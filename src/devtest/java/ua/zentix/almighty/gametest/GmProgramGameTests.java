@@ -727,6 +727,7 @@ public final class GmProgramGameTests {
         Policy before = gm.policies().current();
         UUID owner = UUID.randomUUID(), bob = UUID.randomUUID();
         String mind = ua.zentix.almighty.mind.Minds.companionName("pg-bob");
+        ServerPlayer bobThere = null;
         gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]\n[agents.gm]\nfloor = \"builder\""));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
         try {
@@ -744,6 +745,9 @@ public final class GmProgramGameTests {
             }
             // A mind owns what it made, whoever it was for: that it now speaks for Bob gives Bob nothing of the owner's.
             Gt.answered(bob);
+            // He may make rules of his own.
+            bobThere = GmGameTests.player(h, "pg-bob", bob);
+            GmGameTests.call(h, "role", params("{\"player\":\"pg-bob\",\"role\":\"builder\"}")).join();
             gm.minds().companion(bob, "pg-bob");
             gm.rules().add(RuleSpec.parse(new Args(params("{\"on\":\"game/pg_whose\",\"name\":\"pg-whose\",\"persist\":false,\"then\":[{\"command\":\"list\"}]}")),
                     new Declarative.Creator("gm", owner, "pg-owner", "mind:" + mind), true, System.currentTimeMillis()));
@@ -753,6 +757,10 @@ public final class GmProgramGameTests {
         } finally {
             remove(gm, "pg-whose");
             if (gm.minds().close(mind, "test") && gm.scopes().exists("mind:" + mind)) gm.scopes().stop("mind:" + mind, null, "test", false);
+            if (bobThere != null) {
+                GmGameTests.call(h, "role", params("{\"player\":\"pg-bob\",\"role\":\"none\"}")).handle((v, e) -> null).join();
+                h.getLevel().getServer().getPlayerList().remove(bobThere);
+            }
             gm.policies().set(before);
         }
         h.succeed();

@@ -276,7 +276,7 @@ public final class GmProgramGameTests {
         }).thenExecuteAfter(3, () -> check(said(gm, "pg-end", after).size() == rounds[0] && described(gm, "pg-end") == null, "removed: over")).thenSucceed();
     }
 
-    /** What a rule never writes no undo of its puts back, the owner's own rule too; and no script it starts makes rules below the owner. */
+    /** What a rule never writes no undo of its puts back, the owner's own rule too. */
     @GameTest(template = "floor", batch = "gm_program_standing")
     public static void aStandingCallPutsNoTableBack(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

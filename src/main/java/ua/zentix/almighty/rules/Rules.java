@@ -672,7 +672,8 @@ public final class Rules {
                     named |= !o.has("name");
                     if (servers) o.addProperty("persist", RuleSpec.Keep.KEY);
                     else if (servers(o)) o.addProperty("persist", true);
-                    if (servers && byName(ua.zentix.almighty.platform.JsonFields.string(o, "name")) != null) {
+                    Rule here = servers ? byName(ua.zentix.almighty.platform.JsonFields.string(o, "name")) : null;
+                    if (here != null && here.ending == null) {
                         throw new IllegalStateException(OWN_HERE);
                     }
                     // Imported from another server whose creator agent has no token here: kept, never run.

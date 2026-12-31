@@ -5,7 +5,7 @@ description: Composing any game mode (a build battle, a raid, a vote, a quest, a
 
 # Composing a mode
 
-Almighty has no built-in game modes. A mode is six answers, each one mechanism:
+A mode is six answers, each one mechanism:
 
 1. **What changes in the world?** The world tools: `command`, `build`, `script`, `bot`, `area`.
 2. **Who hears what?** `say`: its address is the privacy. A choice is a button.
@@ -80,5 +80,3 @@ Next week someone says "do the raid again, but skeletons, 5 waves": find it and 
 file {"action": "search", "path": "skills/", "query": "raid"}
 file {"action": "read", "path": "skills/raid.md"}
 ```
-
-Then follow its steps with `mob: skeleton, waves: 5`, for the players it names.

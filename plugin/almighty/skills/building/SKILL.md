@@ -38,9 +38,8 @@ build {"ops": [{"op": "template", "origin": [0, 64, 8], "template": "arena_west"
 - Know the ground first: `view {kind: "map", center, size, image: false}` answers heights and top blocks as numbers. What is missing or
   changed: `view {kind: "blocks", start, end, with: {start: [x, y, z]}}`, or `with: {template: "name"}` (no end), lists only the differences.
   `contents: true` on `view {kind: "blocks"}` adds what chests and signs hold.
-- What stands in a large place, and where: `view {kind: "blocks", start, end, find: ["fire", "#minecraft:logs",
-  "oak_door[open=true]"]}` counts those blocks in up to 1,024 blocks each way and lists the first 64 places of each, in
-  one call and without a script. A box too large for text, without `find`, is counted by block.
+- What stands in a large place, and where: `view {kind: "blocks"}` with `find: ["fire", "#minecraft:logs", "oak_door[open=true]"]`, up to 1,024
+  blocks each way, the first 64 places of each. A box too large for text, without `find`, is counted by block.
 - What players built is theirs: the house norms decide whether you build over it; when nothing says otherwise, pick
   empty land or the area the owner gave you.
 - Another request's block work holds its box while it runs and a minute after: `busy` (409) says in `holder` whose request, what, where and

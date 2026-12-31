@@ -302,7 +302,7 @@ public final class GmNoteExamplesGameTests {
     /** What the saved raid counts by: the game's own count of each player's kills. */
     @GameTest(template = "floor", batch = "gm_notes_raid", timeoutTicks = 4000)
     public static void theRaidCountsItsKills(GameTestHelper h) {
-        String raid = example("compose_a_mode", "file", "skills/raid.md").args().toString();
+        String raid = example("compose_a_mode", "file", "name: raid").args().toString();
         Matcher add = Pattern.compile("(scoreboard objectives add raid \\S+<mob>)").matcher(raid);
         check(add.find() && raid.contains("scoreboard objectives remove raid"), "its count is not told: " + raid);
         ServerPlayer p = player(h, "notes-raider", UUID.randomUUID());

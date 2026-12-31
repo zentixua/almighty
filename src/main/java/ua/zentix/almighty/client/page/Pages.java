@@ -220,6 +220,7 @@ public final class Pages {
     // ---- the game's ticks and frames
 
     public static void tick() {
+        Sounds.tick();
         if (LIVE.isEmpty()) return;
         try {
             var w = Minecraft.getInstance().getWindow();

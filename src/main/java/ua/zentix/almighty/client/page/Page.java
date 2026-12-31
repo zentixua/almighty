@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
  */
 public final class Page implements BoxPart {
     /** How a program that has a page is told from one that has none, which then does not pay for the library. */
-    private static final Pattern USED = Pattern.compile("\\b(page|html|render|document|Slot|useState|Image|OffscreenCanvas|createImageBitmap|Path2D|Blob)\\b"), CHART = Pattern.compile("\\bpage\\s*\\.\\s*chart\\b");
+    private static final Pattern USED = Pattern.compile("\\b(page|html|render|document|Slot|useState|Image|OffscreenCanvas|createImageBitmap|Path2D|Blob|Audio|AudioContext)\\b"), CHART = Pattern.compile("\\bpage\\s*\\.\\s*chart\\b");
     public static final String LIBRARY = "/almighty/page/page.js", CHARTS = "/almighty/page/chart.js";
 
     enum Place { HIDDEN, WINDOW, HUD, WORLD }
@@ -52,9 +52,10 @@ public final class Page implements BoxPart {
     private final ByteArrayOutputStream given = new ByteArrayOutputStream();
     private final AtomicInteger filing = new AtomicInteger();
     private final Map<String, Integer> urls = new HashMap<>();
+    private @Nullable Sounds sounds;
 
     /** Bytes on their way into the box, piece by piece, as letters 0 to 255; nothing once the last is there. */
-    private static final class Bytes {
+    static final class Bytes {
         private static final int PIECE = 1 << 18;
         private byte[] all;
         private int at;
@@ -180,6 +181,10 @@ public final class Page implements BoxPart {
             case "revoke" -> {
                 if (args.get(0) instanceof String url && urls.remove(url) != null) Loader.revoke(url);
             }
+            case "sound" -> {
+                if (sounds == null) sounds = new Sounds(this);
+                return sounds.call((String) args.get(0), args.subList(1, args.size()), given.toByteArray());
+            }
             // A program that comes to Chart.js by a way its text does not show: compiled there and then.
             case "library" -> {
                 try (InputStream in = Page.class.getResourceAsStream(CHARTS)) {
@@ -302,6 +307,8 @@ public final class Page implements BoxPart {
             tree.document.remove();
             Pages.gone(this);
         }
+        if (sounds != null) sounds.close();
+        sounds = null;
         urls.keySet().forEach(Loader::revoke);
         urls.clear();
         tree = null;

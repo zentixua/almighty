@@ -107,6 +107,8 @@ def main():
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
     client = Client((pathlib.Path(sys.argv[1]) / "config/almighty/token").read_text(encoding="utf-8").strip())
+    # What a run that was cut short left on the client would end the first attack of this one.
+    client.send({"type": "program.stop", "name": "attack"})
     put = {"type": "program.put", "name": "witness", "rev": 0, "code": WITNESS, "data": {}}
     for _ in range(60):
         if client.send(put):

@@ -23,6 +23,12 @@ The jar carries, unchanged, [QuickJs4J](https://github.com/roastedroot/quickjs4j
 [Endive](https://github.com/bytecodealliance/endive) 1.3.0 (Apache License 2.0), and in QuickJs4J the QuickJS engine (MIT
 License). They run the game master's programs on players' clients.
 
+## JLayer
+
+The jar carries, unchanged, [JLayer](https://github.com/pdudits/soundlibs) 1.0.1.4 by JavaZOOM (GNU Lesser General Public
+License 2.1 or later, [LICENSE.LGPL-2.1](LICENSE.LGPL-2.1)): the reader of MP3 for the pages of client programs. It is a
+jar of its own inside the mod's jar, so another version can take its place.
+
 ## ApricityUI
 
 `web/` holds the web engine of [ApricityUI](https://github.com/Tower-of-Sighs/AUI), by Tower of Sighs, licensed under the

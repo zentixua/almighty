@@ -121,7 +121,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **Reading**: a page by `src` and `url()`, on the engine's worker, which waits; a canvas gets one only once it is there. A program by the part `media`
   (`text`, `json`, `bytes`, 2 MB: its memory is 16). A pack by `{file: "media/<name>"}` in its `files`.
 - Tests: `MediaTest`, `MediaFilesTest`, `FetchTest`, `PageLoaderTest`, `BoxTest.readsTheServersFiles`, GameTest
-  `aFileByNameReachesAClientThatRunsAProgram`, `aWebAddressNeedsTheWebRight`, `client_tests/media.js`, `canvas.js` on a real client.
+  `aFileByNameReachesAClientThatRunsAProgram`, `aWebAddressNeedsTheWebRight`, `client_tests/media.js`, `canvas*.js`, `sound.js` on a real client, `ToneTest`.
 
 ## The server's side
 
@@ -248,6 +248,12 @@ newest version when it changes.
   be known (the box has no `WeakRef`): the 64 used last stay, and without room `Pictures.canvas` lets go the one longest unused. Drawing on one let go ends the program with the reason, never on a blank one in silence.
 - **Bytes**: a part hands them over as letters 0 to 255 (`Page.Bytes`, `take`; the other way `give`). `URL.createObjectURL` keeps them in `Loader` behind an
   address nobody can guess, until `revokeObjectURL` or the program's end, 16 MiB a program.
+- **Sound** (`page/Sounds`, `web/js/sound.js`): each is a `SoundInstance` of the game's engine in the master category, so the player's volume, a pause and a sound engine
+  begun anew are the game's own work. The engine asks for samples by a resource pack's name; `SoundBufferMixin` answers for ours, the same on both loaders (their
+  hooks give a stream, not a whole buffer). Up to 10 s a sound lies whole on the card (247 places), a longer one is unpacked as it plays (8 places). ApricityUI's own player opens a second sound device
+  past the player's settings, so it is not taken. The box keeps the time and raises the events; the engine is not asked where it is, for it reads up to 4 s ahead.
+  Ogg by the game's reader, MP3 by JLayer (0.1 MB, nested), WAV in `SoundFile`. `Tone` is the part of Web Audio a tone needs, reckoned as it plays; a
+  parameter changed later sends the voice anew from that moment. To hear a test run: `ALSOFT_CONF` with `drivers=wave` and a `file` under `[wave]`.
 - **An SVG** has no end that could be reckoned before it is drawn, so a canvas draws only one the picture threads have drawn already (`CanvasPixels.svg`).
 - **What the player has of a page** (`Seen`): it is looked at four times a second until something of it was seen (`web/render/Visible`: the boxes and
   clips the painting goes by), and each change is told with `program.state`; the program's start is told with the first word, a bounded time later.

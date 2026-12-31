@@ -7,6 +7,7 @@ import { remoteId, setRemoteId, connectRemoteNode } from '@remote-dom/core/eleme
 import { h, render, Fragment, createContext } from 'preact';
 import * as hooks from 'preact/hooks';
 import htm from 'htm';
+import { sound } from './sound.js';
 
 const G = globalThis, doc = document, E = Element.prototype;
 const define = (on, name, d) => Object.defineProperty(on, name, { configurable: true, ...d });
@@ -16,10 +17,13 @@ const define = (on, name, d) => Object.defineProperty(on, name, { configurable: 
 let call, out = [];
 const cuts = new Set(); // canvases with an open record: later drawing goes after what is flushed
 const LONGEST = 400_000;
+const AUDIO = /"element":"audio"/;
+let come, audios = false;
 const flush = () => {
   for (const c of drawn) if (!c.isConnected) { drawn.delete(c); if (state(c).shown && !beside(c)) state(c).shown = false; }
   tidy();
   for (const some of [waiting, gone]) for (const el of some) if (el.isConnected) release(el);
+  if (audios || out.some((r) => r[0] === 0 && AUDIO.test(JSON.stringify(r[2])))) { audios = true; Promise.resolve().then(come); }
   if (out.some((r) => r[0] === 0 && FIELD.test(JSON.stringify(r[2])))) again();
   for (const cut of cuts) cut();
   cuts.clear();
@@ -493,6 +497,7 @@ Object.assign(G, hooks, { h, render, Fragment, createContext, html, useData, Slo
 // Java's side calls it once, before the program (Page.js()).
 G.almightyPage = (ask_) => {
   call = ask_;
+  come = sound({ call, give, taken, state, define });
   const wire = { mutate: (all) => all.forEach(record), call() {} };
   setRemoteId(doc.body, 'body');
   setRemoteId(doc.head, 'head');

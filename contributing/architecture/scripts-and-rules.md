@@ -298,14 +298,15 @@ Conditions are `query/Condition`s on the fields the host gives at that moment. A
 
 A rule's `then` is one (`Declarative.Decl.then`), `rules/Firing` its host. The first `tick` runs within the event, up to the first
 wait or call; `Declarative.late` knows which actions come after that, so a `cancel` there is refused as the rule is added. What is
-left is kept in `Rules.going` and goes on each tick (`Rule.goOn`), one for each rule: a further event only runs the cancels it
+left is kept in `Rule.going` and goes on each tick (`Rule.goOn`), one for each rule: a further event only runs the cancels it
 reaches (`Rule.cancels`, as for somebody who has not logged in) and counts as `busy`, so a rule that protects something has no gap.
-Brakes: `budget_ms` counts every tick of it, `Rule.MAX_LIFE`, the rule's own end (removed, off, expired, held, its scope stopped;
-one its `limit` removed goes on, and the scope's stop still reaches it), a pause holds it. A failed step ends the run and is one
+Brakes: `budget_ms` counts every tick of it, `Rule.MAX_LIFE`, the rule's own end (removed, replaced, off, expired, held, its scope
+stopped), a pause holds it. A rule over by its `limit` or its time stays in the list (`Rule.ending`) until what it began ends, takes no event and is
+not saved, so nothing goes on that cannot be seen and removed. A failed step ends the run and is one
 error of the rule. Every action records into the rule's change; waiting opens none.
-`rules/RuleCalls` makes a `call`: `Tools.route`, then `Dispatch.invoke` as the creator (`Caller.acts`, `Caller.STANDING`) on a thread of its own,
+`rules/RuleCalls` makes a `call`: `Tools.route`, then `Dispatch.invoke` as the creator (`Caller.acts`, `Caller.standing`) on a thread of its own,
 as every call runs off the server thread, joined to the rule's change (`Change.joinsCalls`) as a script's calls are. A standing call asks
 nobody: `Confirmations.ask` refuses it; it makes no receipt. What a rule never did it does not do through a call
-(`RuleCalls.allowed`). An answer kept with `as` is a field nobody is known to have written: whatever hands the fields on to a mind
+(`RuleCalls.allowed`, a check of `Dispatch` on every standing call, so a script a rule started meets it too; `Undo.standing`). An answer kept with `as` is a field nobody is known to have written: whatever hands the fields on to a mind
 adds the unknown author (`Words.alsoUnknown`), a name kept for an answer is never read from the event, and arguments take only plain
 values from any field (`Declarative.fillArgs`). A command that names an unknown player waits alone (`Firing.command`). Tests: `GmProgramGameTests`.

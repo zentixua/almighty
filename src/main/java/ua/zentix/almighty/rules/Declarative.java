@@ -40,6 +40,8 @@ public final class Declarative {
     static final int MAX_TEXT = 256;
     /** A note, a file's text and a say's text may be longer than a command. */
     static final int MAX_NOTE = 4000;
+    /** No names for an answer: the rule's files, and what says whom an event is about and whose words it holds ({@code stream/Words}). */
+    private static final Set<String> OWN = Set.of("files", ua.zentix.almighty.stream.Words.UNTRUSTED, "player", "uuid", "stream", "source", "type");
     /** A call's arguments as text. */
     static final int MAX_ARGS = 16_000;
     /** The paths of programs on clients ({@code clients/Clients}). */
@@ -340,7 +342,7 @@ public final class Declarative {
         });
         for (Flow.Do<Action> d : kept) {
             if (!d.leaf().kind.equals("call")) throw RpcException.badRequest("then: as keeps the answer of a call, not of " + d.leaf().kind);
-            if (d.as().equals(FILES)) throw RpcException.badRequest("then: as: " + FILES + " are the rule's files; choose another name");
+            if (OWN.contains(d.as())) throw RpcException.badRequest("then: as: " + d.as() + " is a name of the event's or the rule's own; choose another");
         }
     }
 

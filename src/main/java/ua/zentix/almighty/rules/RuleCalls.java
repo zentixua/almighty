@@ -29,9 +29,9 @@ import java.util.concurrent.Executors;
  * master's tick budget; the rule goes on in the tick after its answer. Its writes belong to the rule's change, as its commands'.
  *
  * <p>Nobody is there to answer for it: what needs a player's or an admin's yes is refused ({@link Caller#standing}), and what a rule
- * may not do by its other actions it may not do so either ({@link #allowed}).
+ * may not do by its other actions it may not do so either ({@link #allowed}, asked of every standing call, a script's that a rule started too).
  */
-final class RuleCalls {
+public final class RuleCalls {
     /** An answer kept as a field, as text: it stays in memory while the program goes on, and conditions walk it on the server thread. */
     static final int MAX_ANSWER = 64 * 1024;
 
@@ -62,7 +62,10 @@ final class RuleCalls {
      * Refuses what a rule never does, whoever made it: a yes in somebody's name, the owner's tables, and moving its mind to another
      * scope; and below the owner a rule that would make rules, which outlive its {@code ttl_hours}.
      */
-    static void allowed(String method, JsonObject params, Node node, boolean owner) throws RpcException {
+    public static void allowed(String method, JsonObject params, Node node, boolean owner) throws RpcException {
+        if (method.equals("say") && !owner) {
+            throw new RpcException(403, "policy", "A rule made below the owner speaks by its own step, {\"say\": [deliveries]}, which carries no buttons (a click runs as whoever clicks)");
+        }
         if (method.equals("file") && !Set.of("read", "list", "search", "history").contains(JsonFields.string(params, "action", "list"))) {
             String path = FileTree.clean(JsonFields.string(params, "path", ""), false);
             if (Declarative.grants(path)) throw new RpcException(403, "policy", "A rule never writes people's consent (" + path + "): only their own click does");
@@ -79,13 +82,12 @@ final class RuleCalls {
         }
     }
 
-    Run.Doing start(Declarative.Creator c, String rule, String tool, JsonObject args, boolean owner) throws RpcException {
+    Run.Doing start(Declarative.Creator c, String rule, String tool, JsonObject args) throws RpcException {
         Tools.Call call = route(tool, args);
-        allowed(call.method(), call.params(), gm.gate().nodeOf(call.method(), call.params()), owner);
         // The person who asked for the rule, or its agent unasked; a mind's own bounds come from the mind.
-        Caller caller = c.agent() == null ? new Caller(null, Caller.STANDING, null).withScope(c.scope())
-                : new Caller(Agents.named(c.agent()), Caller.STANDING, c.player(), null, c.mind(), c.scope(),
-                List.of(c.player() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.player(), c.name())));
+        Caller caller = (c.agent() == null ? Caller.INTERNAL.withScope(c.scope())
+                : new Caller(Agents.named(c.agent()), Caller.INTERNAL.address(), c.player(), null, c.mind(), c.scope(),
+                List.of(c.player() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.player(), c.name())))).standing(rule);
         // Held open until the call ends, so its writes and its jobs are the rule's however long it takes.
         Journal.Change change = Journal.current();
         if (change != null) {

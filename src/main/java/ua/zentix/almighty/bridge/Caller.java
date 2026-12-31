@@ -19,8 +19,8 @@ import java.util.UUID;
  */
 public record Caller(Agent agent, String address, UUID requester, String worker, String mind, String scope, java.util.List<Actor> acts) {
     public static final Caller INTERNAL = new Caller(null, "internal", null);
-    /** The address of a call standing work makes by itself (a rule's): {@link #standing}. */
-    public static final String STANDING = "rule";
+    /** The address of a call a rule makes, before its name: {@link #standing}. No network address looks so. */
+    private static final String RULE = "rule:";
 
     public Caller(Agent agent, String address, UUID requester, String worker, String mind, String scope) {
         this(agent, address, requester, worker, mind, scope, null);
@@ -47,7 +47,17 @@ public record Caller(Agent agent, String address, UUID requester, String worker,
      * receipt answers it.
      */
     public boolean standing() {
-        return STANDING.equals(address);
+        return address != null && address.startsWith(RULE);
+    }
+
+    /** The rule whose call it is, or null. */
+    public String rule() {
+        return standing() ? address.substring(RULE.length()) : null;
+    }
+
+    /** The same caller for a call rule {@code name} makes by itself. */
+    public Caller standing(String name) {
+        return new Caller(agent, RULE + name, requester, worker, mind, scope, acts);
     }
 
     /** The agent's name, or {@code internal}. */

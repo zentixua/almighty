@@ -130,10 +130,12 @@ redo) replays block data, so it needs both `blocks.data` and `blocks.never_build
 
 ## Rules made for players
 
-A rule without a script (conditions on an event and actions: cancel, say, deliver to a mind, write a file, run a
-command) belongs to whoever asked for it. Its creator's rights are checked again at every event: it cancels only where
+A rule without a script (conditions on an event and steps: cancel, say, deliver to a mind, write a file, run a command,
+call any tool, wait, repeat) belongs to whoever asked for it. Its creator's rights are checked again at every event: it cancels only where
 they may build, runs commands as them, is held while they lack `almighty.rules` (and runs again when they get it back),
-and expires after at most 7 days. Rules made by owners have no time limit. A rule that passes an event's fields on (in
+and expires after at most 7 days. Rules made by owners have no time limit. What a rule calls is
+decided as a call of its creator's, and nobody is asked: what would need a yes is refused. No rule changes the owner's
+tables, a role or a player's consent, nor puts an earlier state of them back. A rule that passes an event's fields on (in
 what it says, writes or runs) needs `almighty.observe.players`, because they carry players' names and places. Blocks a
 rule's commands write are recorded like any other change, so they can be undone.
 

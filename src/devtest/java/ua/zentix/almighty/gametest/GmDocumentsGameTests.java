@@ -617,7 +617,7 @@ public final class GmDocumentsGameTests {
             check(undoAs(gm, HOST_MIND, made) == 0, "its making undone too");
             String events = "{\"streams\":[\"file/*\"],\"after\":" + after + "}";
             check(gm.dispatch().invoke(HOST_MIND, "events", params(events)).join().getAsJsonObject().getAsJsonArray("events").size() == 2, "its reader hears both");
-            check(!gm.dispatch().invoke(OTHER_MIND, "events", params(events)).join().toString().contains("undo-heard"), "another mind hears of neither");
+            check(!gm.dispatch().invoke(HELPER, "events", params(events)).join().toString().contains("undo-heard"), "another agent hears of neither");
         } finally {
             purge(gm, path);
         }

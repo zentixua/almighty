@@ -107,6 +107,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   and `{x} {y} {z}` on a line. Below the owner a rule's `execute in|positioned|at|as` is refused: write
   `setblock {pos.0} {pos.1} {pos.2} ...`, in the dimension its player is in (limit `level` with `when`). Only a rule
   nobody asked for runs at the event's place.
+- Without the right to rules you still set yourself a timer: `on: "clock:at +1m"` (one moment, never `every`), `then` only
+  `{"deliver": "mind/<you>", "note"}`. A few may wait at once (`max_timers_per_mind`); when one wakes you, set the next.
 - `every` (ticks between fires), `limit` (fires, then removed), `name` (replaces the rule with that name), `budget_ms`,
   `persist` (how long it is kept, below). `rule {action: "list"}` shows your rules and every claiming rule.
 - `persist`: `true` (the default) keeps a rule across restarts of this world; a new map starts without it. `"server"`

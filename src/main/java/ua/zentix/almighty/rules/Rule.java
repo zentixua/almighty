@@ -487,6 +487,7 @@ final class Rule {
         byGrant = false;
         if (owner) return lacking = null;
         lacking = guard.lacks(spec.creator(), spec.scripts() ? ua.zentix.almighty.policy.Node.ENGINE : ua.zentix.almighty.policy.Node.RULES);
+        if (lacking != null && spec.timer()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.RULES_TIMER);
         // Kept past its world: only while they may keep one so.
         if (lacking == null && spec.keep() == RuleSpec.Keep.SERVER) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.RULES_SERVER);
         if (lacking == null && !spec.decl().files().isEmpty()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.KNOWLEDGE);

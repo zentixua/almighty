@@ -118,6 +118,7 @@ alone takes all of the server's time.
 | Node | Default role | Allows |
 |---|---|---|
 | [`almighty.rules`](../reference/permission-nodes.md) | builder | Rules without scripts |
+| [`almighty.rules.timer`](../reference/permission-nodes.md) | guest | Timers: the game master wakes itself once at a moment, and does nothing else |
 | [`almighty.scripts.run`](../reference/permission-nodes.md) | builder | Run scripts the owner approved |
 | [`almighty.engine`](../reference/permission-nodes.md) | owner | Scripts and rules with scripts: code in the server's Java process |
 | [`almighty.rules.everywhere`](../reference/permission-nodes.md) | owner | Rules that cancel something with no place in the world (a chat message, a command) for everyone |
@@ -165,6 +166,7 @@ In `config/almighty/policy.toml`, `[defaults]` ([`policy.toml`](../reference/pol
 | `rule_ttl_days_below_owner` | `7` | How long a rule made below the owner lives at most, in days |
 | `script_ms_below_owner` | `50` | How long one `gm.sync` block of an approved script may hold the server thread when someone below the owner runs it, in ms |
 | `max_rules` | `100` | Rules on the server at once |
+| `max_timers_per_mind` | `5` | Timers one mind may have waiting for a player without the right to rules |
 
 ## Limits
 

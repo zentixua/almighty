@@ -682,6 +682,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 # rule_budget_ms_below_owner = 2.5
                 # rule_ttl_days_below_owner = 7
                 # max_rules = 100
+                # Timers one mind may have waiting for a player without the right to rules.
+                # max_timers_per_mind = 5
                 # max_areas_per_agent = 16
                 # conversation_seconds = 180
                 # admin_asks_per_hour = 20

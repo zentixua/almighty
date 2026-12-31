@@ -34,6 +34,7 @@ public enum Node {
     BOTS_DISGUISE("bots.disguise", "bots that look like players: without the marker, or with the name or skin of a player this server knows"),
     AREA("area", "keep areas loaded"),
     RULES("rules", "rules without scripts (declarative: when/then)"),
+    RULES_TIMER("rules.timer", "timers: a mind's note to itself at one moment"),
     // #590: an event with no place in the world (chat, a command) canceled by a rule is canceled server-wide.
     RULES_EVERYWHERE("rules.everywhere", "rules that cancel an event with no place in the world (chat, commands) for everyone"),
     // #851: what is kept for the server outlives the world its asker knows, as the norms do.

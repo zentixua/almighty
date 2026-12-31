@@ -125,6 +125,7 @@ script approve <name>`](../reference/commands.md#almighty-script) любой с 
 | Узел | Роль по умолчанию | Разрешает |
 |---|---|---|
 | [`almighty.rules`](../reference/permission-nodes.md) | строитель | Правила без скриптов |
+| [`almighty.rules.timer`](../reference/permission-nodes.md) | гость | Таймеры: ведущий один раз будит сам себя в нужный момент и больше ничего не делает |
 | [`almighty.scripts.run`](../reference/permission-nodes.md) | строитель | Запускать скрипты, одобренные владельцем |
 | [`almighty.engine`](../reference/permission-nodes.md) | владелец | Скрипты и правила со скриптами: код в Java-процессе сервера |
 | [`almighty.rules.everywhere`](../reference/permission-nodes.md) | владелец | Правила, которые для всех отменяют то, у чего нет места в мире (сообщение в чате, команду) |
@@ -172,6 +173,7 @@ script approve <name>`](../reference/commands.md#almighty-script) любой с 
 | `rule_ttl_days_below_owner` | `7` | Сколько дней самое большее живёт правило, созданное ниже владельца |
 | `script_ms_below_owner` | `50` | Сколько один блок `gm.sync` одобренного скрипта может держать поток сервера, когда его запускает кто-то ниже владельца, в мс |
 | `max_rules` | `100` | Правил на сервере одновременно |
+| `max_timers_per_mind` | `5` | Сколько таймеров одного ума могут ждать для игрока без права на правила |
 
 ## Ограничения
 

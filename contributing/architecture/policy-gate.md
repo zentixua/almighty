@@ -194,7 +194,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   script runs at most 50 ms. Product numbers are owner defaults (E2.8,
   principle 2): `policy.toml [defaults]` (`PolicyNumbers`, one row per number, `[quotas]` too; read live through `PolicyNumbers.live`, set with the
   policy; larger ones are a grant in `PolicyEdits`): `script_ms_below_owner` 50, `rule_budget_ms_below_owner` 2.5,
-  `rule_ttl_days_below_owner` 7, `max_rules` 100, `max_areas_per_agent` 16, `conversation_seconds` 180,
+  `rule_ttl_days_below_owner` 7, `max_rules` 100, `max_timers_per_mind` 5, `max_areas_per_agent` 16, `conversation_seconds` 180,
   `admin_asks_per_hour` 20, `admin_ask_minutes` 10, `direct_asks_per_admin` 3, `owner_asks_per_hour` 6,
   `digest_minutes` 10, `norms_max_chars` 1000, `max_files` 2000 (G56) (`PolicyTest.defaultsParse`, `AddressingTest.conversationWindowIsTheOwnersDefault`,
   `ConfirmationsTest.adminAskLimitsAreTheOwnersDefaults`); stability caps stay constants, listed in

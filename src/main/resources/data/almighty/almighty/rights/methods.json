@@ -17,6 +17,7 @@
     "bots.disguise": "owner",
     "area": "builder",
     "rules": "builder",
+    "rules.timer": "guest",
     "rules.everywhere": "owner",
     "rules.server": "owner",
     "minds": "member",

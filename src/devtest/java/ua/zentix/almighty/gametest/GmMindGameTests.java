@@ -425,6 +425,37 @@ public final class GmMindGameTests {
         h.succeed();
     }
 
+    /** A rule of the owner's own, made by a mind kept from harm, is read as it runs: from where the owner stands, whom it meets there. */
+    @GameTest(template = "floor", batch = "gm_mind_drop_rule", timeoutTicks = 200)
+    public static void aKeptMindsRuleIsReadWhereItRuns(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        java.util.UUID ownerId = java.util.UUID.randomUUID();
+        var owner = GmGameTests.player(h, "nh-owner", ownerId);
+        var bob = GmGameTests.player(h, "nh-bob", java.util.UUID.randomUUID());
+        var at = h.absolutePos(new net.minecraft.core.BlockPos(4, 2, 4));
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            owner.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
+            bob.teleportTo(at.getX() + 1.5, at.getY(), at.getZ() + 0.5);
+            GmGameTests.now(as(gm, GM, "mind.open", "{\"name\":\"nh-mind\",\"brief\":\"You help.\",\"drop\":[\"others.harm\"]}"));
+            var c = new ua.zentix.almighty.rules.Declarative.Creator("gm", ownerId, "nh-owner", "mind:nh-mind");
+            String why = null;
+            try {
+                gm.ruleActions().command(c, null, null, "kill @a[name=nh-bob,distance=..5]", "nh-rule");
+            } catch (RpcException e) {
+                why = e.getMessage();
+            }
+            check(why != null && why.contains("others.harm") && bob.isAlive(), "refused at the fire: " + why);
+        } finally {
+            close(gm, "nh-mind");
+            gm.policies().set(before);
+            for (var p : java.util.List.of(owner, bob)) h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
     /** The token the host reads authenticates as the mind; the mind acts with its opener's rights minus drop, and only the host agent speaks the host protocol. */
     @GameTest(template = "floor", batch = "gm_mind_token")
     public static void aMindsTokenActsWithTheOpenersRightsMinusDrop(GameTestHelper h) throws Exception {

@@ -404,7 +404,7 @@ public final class RuleActions implements Guard {
         // stand or left. Nobody's (the console's, a rule file, an agent unasked): as the GM, at the event's place. The
         // owner's at level 4; below the owner the decision by effect picks the level (decideRule).
         ua.zentix.almighty.act.CommandRunner.As as = gm.effectDecisions().who(c.player(), c.name(), java.util.List.of(command)).at(4);
-        if (role == Role.OWNER) gm.effectDecisions().ownersLineOfRule(c, level, pos, command);
+        if (role == Role.OWNER) gm.effectDecisions().ownersLineOfRule(c, level, pos, command, as);
         if (role != Role.OWNER) {
             // By effect the filled command is decided as the creator's own request (allowance
             // by kind, the role's level under the ceiling, content limits), its zones and claims checked, its amounts

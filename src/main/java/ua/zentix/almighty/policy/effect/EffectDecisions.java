@@ -254,7 +254,7 @@ public final class EffectDecisions {
         if (role == Role.OWNER) {
             for (String t : templates) {
                 if (!Declarative.hasFields(t)) {
-                    ownersLineOfRule(c, server.overworld(), Vec3.atBottomCenterOf(Mc.spawnPos(server.overworld())), t);
+                    ownersLineOfRule(c, server.overworld(), Vec3.atBottomCenterOf(Mc.spawnPos(server.overworld())), t, who(c.player(), c.name(), List.of(t)).at(4));
                 }
             }
             return;
@@ -342,9 +342,10 @@ public final class EffectDecisions {
      * Server thread.
      */
     public void ownersLineOfRule(Declarative.Creator c, ServerLevel level,
-                                 Vec3 pos, String command) throws RpcException {
+                                 Vec3 pos, String command, CommandRunner.As as) throws RpcException {
+        // As it will run (as): whom it meets depends on who runs it and where they stand.
         Set<String> dropped = gm.gate().dropped(c.mind());
-        if (!dropped.isEmpty()) undropped(dropped, gm.effects().read(CommandRunner.sourceFor(server, level, pos, CommandRunner.As.GM), List.of(command), c.player()));
+        if (!dropped.isEmpty()) undropped(dropped, gm.effects().read(CommandRunner.sourceFor(server, level, pos, as), List.of(command), c.player()));
         if (c.player() != null || c.agent() == null || gm.policies().current().floorSet(c.agent())) return;
         var source = CommandRunner.sourceFor(server, level, pos, CommandRunner.As.GM);
         ownersLine(false, c.agent(), Role.OWNER, gm.effects().read(source, List.of(command), null));

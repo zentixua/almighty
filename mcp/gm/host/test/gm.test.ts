@@ -137,13 +137,13 @@ function read(files: Record<string, string>, args: any) {
 
 test('an answer the bridge cut is read whole; one that cannot be is said to be a part, never with exit code 0', UNIX, async () => {
   const whole = JSON.stringify({ found: 'x'.repeat(5000) });
-  const files: Record<string, string> = { 'answers/0a1b2c3d.json': whole };
+  const files: Record<string, string> = { 'answers/cut-0a1b2c3d.json': whole };
   const cut = (kept?: string) => ({ ...text('9 found.', '{"found":"xx…"}', 'Truncated to 9 of 5000'), _meta: { 'almighty/cut': kept ? { whole: kept } : {} } });
-  answer = (name, args) => ({ result: name === 'file' ? read(files, args) : cut('answers/0a1b2c3d.json') });
+  answer = (name, args) => ({ result: name === 'file' ? read(files, args) : cut('answers/cut-0a1b2c3d.json') });
   assert.deepEqual(await gm(['entities', '{"for": "Ann"}']), { code: 0, out: whole + '\n', err: '' });
   assert.equal(calls.length, 7);
   assert.ok(calls.every(c => c.args.for === 'Ann'), 'for the same person');
-  for (const kept of [undefined, 'answers/ffffffff.json']) {
+  for (const kept of [undefined, 'answers/cut-ffffffff.json']) {
     answer = (name, args) => ({ result: name === 'file' ? read(files, args) : cut(kept) });
     const r = await gm(['entities']);
     assert.deepEqual([r.code, r.out], [3, '{"found":"xx…"}\n']);

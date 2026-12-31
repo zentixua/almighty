@@ -107,7 +107,7 @@ the result to a file and shows its first 2 KB. The declared size also replaces t
 mod's own bounds are all that protects the context there. Past its budget the result keeps its shape: the largest array keeps its leading items (the largest string is cut where
 no array is), the object says `truncated {cut, rest}` and a plain line after the JSON names the call that reads the
 rest (a script, job or command is never told to run again for it): beside a narrower call where the method has one, the
-whole answer, which `mcp/Answers` keeps for 15 minutes as `answers/<id>.json` of the file tree, read in parts like any long file.
+whole answer, which `mcp/Answers` keeps for 15 minutes as `answers/cut-<id>.json` of the file tree, read in parts like any long file.
 So every tool is read on in one way, on every profile and in scripts. It is in memory only and bounded (4 million characters an agent
 or mind, 16 million in all, the oldest go; one longer than the first bound is not kept, and the note then names what there was
 before: the job in a script, a narrower call, a script that reads the file), read only by the principal that got it, and only while its call acts for people

@@ -131,8 +131,8 @@ class ResultBudgetTest {
     void aCutIsMarkedForPrograms() {
         assertFalse(McpProtocol.content("events", page(2, 10), true).has("_meta"));
         assertEquals("{\"almighty/cut\":{}}", McpProtocol.content("events", page(400, 200), true).get("_meta").toString());
-        assertEquals("{\"almighty/cut\":{\"whole\":\"answers/0a1b2c3d.json\"}}",
-                McpProtocol.content("events", page(400, 200), true, json -> "answers/0a1b2c3d.json").get("_meta").toString());
+        assertEquals("{\"almighty/cut\":{\"whole\":\"answers/cut-0a1b2c3d.json\"}}",
+                McpProtocol.content("events", page(400, 200), true, json -> "answers/cut-0a1b2c3d.json").get("_meta").toString());
     }
 
     /** A list's summary counts all of it, whatever the cut left. */
@@ -152,7 +152,7 @@ class ResultBudgetTest {
                 {"view", "{\"kind\": \"history\", \"start\": [0, 0, 0], \"end\": [1, 1, 1], \"since\": 60}"},
                 {"entities", "{\"type\": \"minecraft:cow\", \"radius\": 8, \"center\": [0, 64, 0]}"},
                 {"file", "{\"action\": \"search\", \"path\": \"notes/\", \"query\": \"x\"}"}, {"job", "{\"id\": 3}"}, {"file", "{\"action\": \"read\", \"path\": \"packs/items\"}"}, {"file", "{\"action\": \"read\", \"path\": \"client/shop\"}"},
-                {"file", "{\"action\": \"read\", \"path\": \"answers/0a1b2c3d.json\"}"},
+                {"file", "{\"action\": \"read\", \"path\": \"answers/cut-0a1b2c3d.json\"}"},
                 {"file", "{\"action\": \"read\", \"path\": \"datapacks/arena/data/arena/function/load.mcfunction\", \"offset\": 64000}"},
                 {"rule", "{\"action\": \"list\", \"query\": \"raid\"}"}, {"status", "{\"detail\": [\"rights\"]}"}};
         for (String[] c : calls) Tools.route(c[0], JsonParser.parseString(c[1]).getAsJsonObject());
@@ -181,10 +181,10 @@ class ResultBudgetTest {
             List<String> kept = new java.util.ArrayList<>();
             ResultBudget.Fitted f = ResultBudget.fit(method, r, json -> {
                 kept.add(json);
-                return "answers/0a1b2c3d.json";
+                return "answers/cut-0a1b2c3d.json";
             });
             assertEquals(List.of(r.toString()), kept, method);
-            String way = "file {action: \"read\", path: \"answers/0a1b2c3d.json\"}";
+            String way = "file {action: \"read\", path: \"answers/cut-0a1b2c3d.json\"}";
             assertTrue(f.note().contains(way) && ((JsonObject) f.result()).getAsJsonObject("truncated").get("rest").getAsString().contains(way), f.note());
         }
         ResultBudget.fit("status", new JsonObject(), json -> {

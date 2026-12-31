@@ -48,7 +48,7 @@ JSON-RPC error whose message says no key is needed and gives the `claude mcp add
 this address.
 
 An answer over its tool's size limit comes cut: `truncated` in it says what was left out and names the call that reads
-the whole, `file {action: "read", path: "answers/<id>.json"}`, for 15 minutes, only
+the whole, `file {action: "read", path: "answers/cut-<id>.json"}`, for 15 minutes, only
 for the agent that got it and with the same `for` (403 for other people). `/rpc`
 never cuts.
 

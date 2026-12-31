@@ -99,7 +99,7 @@ public final class FileTree {
     public static final String CATALOG = "catalog/";
     /** Answers that went out cut ({@code mcp/Answers}): no files of the tree, only read here. Any other name in the folder is an ordinary file. */
     public static final String ANSWERS = "answers/";
-    private static final Pattern KEPT = Pattern.compile(ANSWERS + "[0-9a-f]{8}\\.json");
+    private static final Pattern KEPT = Pattern.compile(ANSWERS + "cut-[0-9a-f]{8}\\.json");
 
     /** Told of every change to a file of the tree (the {@code file/<path>} stream; its readers filter who hears it). */
     public interface Listener {

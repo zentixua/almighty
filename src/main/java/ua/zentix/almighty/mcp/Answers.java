@@ -15,7 +15,7 @@ import java.util.function.LongSupplier;
 
 /**
  * The whole of an answer that a model got only a part of ({@link ResultBudget}), kept for a while as a file it reads on
- * with the tool it reads every file with: {@code file {action: "read", path: "answers/<id>.json", offset}}. So no tool has
+ * with the tool it reads every file with: {@code file {action: "read", path: "answers/cut-<id>.json", offset}}. So no tool has
  * a paging of its own, and a call with effects is never made again for the rest of what it said. In memory alone: an
  * answer is no document, and a restart ends what it tells of.
  *
@@ -45,7 +45,7 @@ public final class Answers {
         drop(by.principal(), MAX_OWN - json.length());
         drop(null, MAX_ALL - json.length());
         String path;
-        do path = FileTree.ANSWERS + String.format(Locale.ROOT, "%08x", ThreadLocalRandom.current().nextInt()) + ".json";
+        do path = FileTree.ANSWERS + String.format(Locale.ROOT, "cut-%08x", ThreadLocalRandom.current().nextInt()) + ".json";
         while (byPath.containsKey(path));
         byPath.put(path, new Kept(by.principal(), actedFor(by), json, clockMillis.getAsLong() + KEEP_MS));
         return path;

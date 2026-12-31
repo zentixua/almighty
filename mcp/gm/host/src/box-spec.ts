@@ -32,12 +32,19 @@ export interface MindDirs {
   home: string;
   claude: string;
   tmp: string;
+  /** The commands of the host for every box; no mind writes there. */
+  bin: string;
 }
 
 export function mindDirs(stateDir: string, folder: string): MindDirs {
   const root = path.join(stateDir, 'minds', folder);
   return { root, work: path.join(root, 'work'), home: path.join(root, 'home'), claude: path.join(root, 'claude'),
-    tmp: path.join(root, 'tmp') };
+    tmp: path.join(root, 'tmp'), bin: commandsDir(stateDir) };
+}
+
+/** The host's own commands for boxes, read-only in each (box.ts `installCommands`). */
+export function commandsDir(stateDir: string): string {
+  return path.join(stateDir, 'box-bin');
 }
 
 /** Private, link-local-adjacent and carrier-grade NAT ranges: an allowed name must not resolve into the owner's

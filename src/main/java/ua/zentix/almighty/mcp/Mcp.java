@@ -70,6 +70,11 @@ public final class Mcp {
                 return gm == null ? null : gm.policies().current().images(agent);
             }
 
+            public Answers answers() {
+                ua.zentix.almighty.GmServer gm = ua.zentix.almighty.GmServer.of(server);
+                return gm == null ? null : gm.answers();
+            }
+
             public McpEndpoint.Facts facts() {
                 ua.zentix.almighty.GmServer gm = ua.zentix.almighty.GmServer.of(server);
                 if (gm == null) return null;

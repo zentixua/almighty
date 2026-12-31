@@ -21,7 +21,7 @@ import java.util.Set;
 final class ApiDetail {
     /** The status sections {@code detail} may name, in the order a full status has them. */
     static final List<String> STATUS = List.of("world", "work", "rights", "connection", "norms", "profile", "style", "setup",
-            "voice", "bridge", "friction");
+            "voice", "bridge");
     /** What a concise job leaves out: the caller's own parameters (its box), known to the caller. */
     private static final List<String> JOB_DETAIL = List.of("dimension", "from", "to");
     /**
@@ -81,7 +81,7 @@ final class ApiDetail {
         // mistakes in the owner's profile file.
         copy(full, out, "setup");
         if (!detail.contains("profile") && full.get("profile") instanceof JsonObject p && p.has("errors")) out.add("profile_errors", p.get("errors"));
-        for (String k : List.of("norms", "profile", "style", "voice", "bridge", "friction")) if (detail.contains(k)) copy(full, out, k);
+        for (String k : List.of("norms", "profile", "style", "voice", "bridge")) if (detail.contains(k)) copy(full, out, k);
         return out;
     }
 

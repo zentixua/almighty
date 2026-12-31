@@ -448,8 +448,8 @@ public final class Clients implements UiChannel.Programs {
 
     // ---- once ----------------------------------------------------------------------------------------------------------
 
-    /** Runs {@code code} once on this player's client: {@code {value}} or {@code {error}}, within {@link #RUN_S} seconds. */
-    CompletableFuture<JsonObject> run(ServerPlayer p, Creator maker, String code) throws RpcException {
+    /** Runs {@code code} once on this player's client: {@code {value}} or {@code {error}}, within {@code wait} seconds (at most {@link #RUN_S}). */
+    CompletableFuture<JsonObject> run(ServerPlayer p, Creator maker, String code, int wait) throws RpcException {
         if (!ua.zentix.almighty.GmConfig.CLIENTS_ENABLED.get()) throw new RpcException(403, "policy", "Not run: " + OFF);
         String name = Mc.name(p.getGameProfile());
         if (!clients.containsKey(p.getUUID())) return CompletableFuture.completedFuture(error(name + " plays without the client part (Almighty is not installed on their client, or is older), so nothing runs there"));
@@ -460,7 +460,7 @@ public final class Clients implements UiChannel.Programs {
         CompletableFuture<JsonObject> answer = new CompletableFuture<>();
         runs.put(id, new Run(p.getUUID(), maker, answer));
         if (!UiChannel.send(p, Wire.run(id, code))) answer.complete(error(name + "'s client cannot be reached"));
-        return answer.completeOnTimeout(error("no answer from " + name + "'s client in " + RUN_S + " s"), RUN_S, java.util.concurrent.TimeUnit.SECONDS)
+        return answer.completeOnTimeout(error("no answer from " + name + "'s client in " + wait + " s"), wait, java.util.concurrent.TimeUnit.SECONDS)
                 .whenComplete((v, e) -> {
                     if (gm.server().isSameThread()) runs.remove(id);
                     else gm.server().execute(() -> runs.remove(id));

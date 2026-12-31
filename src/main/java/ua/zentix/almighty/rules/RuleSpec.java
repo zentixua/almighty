@@ -47,6 +47,33 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         }
     }
 
+    /**
+     * Whether a rule of mind {@code mind} with these parameters only wakes that mind, once: at one moment
+     * ({@code clock:at}) it hands it a note, and nothing else. It reaches nobody and reads nothing, so it needs only
+     * {@code rules.timer}; one that comes again and again is a rule, since each time costs a turn.
+     */
+    public static boolean timer(JsonObject params, String mind) {
+        String on = ua.zentix.almighty.platform.JsonFields.string(params, "on");
+        if (mind == null || on == null || !on.strip().toLowerCase(java.util.Locale.ROOT).startsWith("clock:at")) return false;
+        for (String k : List.of("script", "files", "claim")) {
+            if (params.has(k) && !params.get(k).isJsonNull() && !params.get(k).equals(new com.google.gson.JsonPrimitive(false))) return false;
+        }
+        JsonElement then = params.get("then");
+        List<JsonElement> acts = then instanceof JsonArray a ? a.asList() : then == null ? List.of() : List.of(then);
+        return acts.size() == 1 && acts.getFirst() instanceof JsonObject o && java.util.Set.of("deliver", "note").containsAll(o.keySet())
+                && ("mind/" + mind).equalsIgnoreCase(ua.zentix.almighty.platform.JsonFields.string(o, "deliver"));
+    }
+
+    /** Whether it fires once, at a moment within its life: that fire is due however late the tick, or the server, comes to it. */
+    boolean dueInTime() {
+        return trigger instanceof Trigger.Clock c && c.schedule().once() && c.schedule().first(expires) <= expires;
+    }
+
+    /** Whether it is its maker's own {@link #timer(JsonObject, String)}. */
+    boolean timer() {
+        return timer(params, creator.mind());
+    }
+
     /** Whether it is saved: a restart finds it again. */
     public boolean persist() {
         return keep != Keep.RUN;
@@ -66,6 +93,11 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         return places(trigger, creator) && decl.fillsFields();
     }
 
+    /** Whether it runs or asks as a command does. */
+    public boolean commands() {
+        return decl.commands() || trigger instanceof Trigger.Becomes;
+    }
+
     public boolean scripts() {
         return decl.scripts();
     }
@@ -76,7 +108,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
      * a person's own lines, {@code player/<their name>}, are theirs).
      */
     static boolean places(Trigger trigger, Declarative.Creator creator) {
-        if (trigger instanceof Trigger.Bus) return true;
+        if (trigger instanceof Trigger.Bus || trigger instanceof Trigger.Becomes) return true;
         if (!(trigger instanceof Trigger.Stream s)) return false;
         String p = s.pattern();
         int slash = p.indexOf('/');
@@ -158,6 +190,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         Declarative.Decl decl = Declarative.parse(a.raw().get("when"), then, a.raw().get("files"));
         if (!saved) NeverFires.check(trigger, decl, a.caller());
         if (decl.cancels() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: cancel and alter act on a loader event; " + params.get("on").getAsString() + " is not one");
+        if (decl.asks() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: an if on a command is asked while a loader event happens; " + params.get("on").getAsString() + " is over by then: a call and an if on its answer say it");
         boolean claim = a.bool("claim", false);
         if (claim && !(trigger instanceof Trigger.Stream s && s.pattern().startsWith("player/"))) {
             throw RpcException.badRequest("claim: takes people's lines, so on is player/<name>, player/{p} or player/*");
@@ -172,6 +205,9 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         double ttlHours = a.number("ttl_hours", owner ? 0 : maxHours, 0, owner ? 1e6 : maxHours);
         if (!owner && ttlHours <= 0) ttlHours = maxHours;
         long expires = ttlHours > 0 ? now + (long) (ttlHours * 3_600_000) : 0;
+        if (!saved && expires > 0 && trigger instanceof Trigger.Clock c && c.schedule().once() && c.schedule().first(now) > expires) {
+            throw RpcException.badRequest("on: " + params.get("on").getAsString() + " is after the rule's own end (" + java.time.Instant.ofEpochMilli(expires) + "): it would never fire");
+        }
         if (creator.agent() != null || creator.scope() != null) params.add("creator", creator.json());
         if (expires > 0) params.addProperty("expires", expires);
         String name = a.string("name", null);

@@ -34,7 +34,7 @@ ChatGPT users: use the **ChatGPT desktop app in Codex mode** (it runs Codex on y
 ChatGPT plan). ChatGPT in the browser connects from OpenAI's servers, so it needs your server on a public HTTPS
 address; see [cloud.md](cloud.md).
 
-Small local models: add `?profile=compact&images=false` to the address for 5 short tools and no pictures.
+Small local models: add `?profile=compact&images=false` to the address for 6 short tools and no pictures.
 
 Every app also has its own tools (shell, files, web): Almighty neither decides nor journals them. See
 [Safety and security](../admin/safety.md#your-apps-own-tools).

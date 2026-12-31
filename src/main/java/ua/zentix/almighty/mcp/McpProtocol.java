@@ -34,6 +34,11 @@ public final class McpProtocol {
     /** Legacy versions served, newest first. */
     public static final List<String> LEGACY = List.of("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05");
     public static final List<String> SUPPORTED = List.of(MODERN, "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05");
+    /** On a result that went out cut, for a program that must not take a part for the whole ({@code gm} in a mind's shell):
+     * {@code whole}, the file it is read at, when it is kept. The last text beside it is the note for the model. */
+    static final String CUT = "almighty/cut";
+    /** The same for a call that is not done: it waits for a person's yes ({@link #waiting}). */
+    static final String PENDING = "almighty/pending";
     static final String META_VERSION = "io.modelcontextprotocol/protocolVersion";
     static final String META_SERVER = "io.modelcontextprotocol/serverInfo";
     static final int PARSE_ERROR = -32700, INVALID_REQUEST = -32600, METHOD_NOT_FOUND = -32601, INVALID_PARAMS = -32602,
@@ -48,6 +53,11 @@ public final class McpProtocol {
 
         /** Server instructions: the core rules first, then the notes index. */
         String instructions();
+
+        /** Keeps the whole answer of the call just made, which goes out cut: the path it is read at, or null when it is not kept. */
+        default String keep(String json) {
+            return null;
+        }
     }
 
     /** What the connection asked for in its URL. */
@@ -202,7 +212,7 @@ public final class McpProtocol {
         if (p.reply != null) return p.reply;
         JsonObject r;
         try {
-            r = content(p.call.method(), backend.call(p.call.method(), p.call.params()), settings.images());
+            r = content(p.call.method(), backend.call(p.call.method(), p.call.params()), settings.images(), backend::keep);
             r.addProperty("isError", false);
         } catch (RpcException e) {
             r = e.status() == 202 ? waiting(e) : toolError(errorText(e));
@@ -224,6 +234,10 @@ public final class McpProtocol {
      * summary would be lost. Add it per tool, with an {@code outputSchema}, once both clients keep the text beside it.
      */
     static JsonObject content(String method, JsonElement result, boolean images) {
+        return content(method, result, images, json -> null);
+    }
+
+    static JsonObject content(String method, JsonElement result, boolean images, java.util.function.UnaryOperator<String> keep) {
         JsonArray content = new JsonArray();
         JsonElement rest = result;
         if (result != null && result.isJsonObject() && result.getAsJsonObject().has("png_base64")) {
@@ -241,7 +255,8 @@ public final class McpProtocol {
             rest = copy;
         }
         if (rest == null) rest = com.google.gson.JsonNull.INSTANCE;
-        ResultBudget.Fitted fitted = ResultBudget.fit(method, rest);
+        String[] whole = {null};
+        ResultBudget.Fitted fitted = ResultBudget.fit(method, rest, json -> whole[0] = keep.apply(json));
         // After a cut a page's summary names the kept cursor and counts; a list's counts the whole list.
         String brief = rest.isJsonNull() ? null : Brief.of(method, rest.isJsonArray() ? rest : fitted.result());
         if (brief != null) content.add(text(brief));
@@ -249,6 +264,13 @@ public final class McpProtocol {
         if (fitted.note() != null) content.add(text(fitted.note()));
         JsonObject out = new JsonObject();
         out.add("content", content);
+        if (fitted.note() != null) {
+            JsonObject cut = new JsonObject();
+            if (whole[0] != null) cut.addProperty("whole", whole[0]);
+            JsonObject meta = new JsonObject();
+            meta.add(CUT, cut);
+            out.add("_meta", meta);
+        }
         return out;
     }
 
@@ -275,6 +297,9 @@ public final class McpProtocol {
         JsonObject r = new JsonObject();
         r.add("content", content);
         r.addProperty("isError", false);
+        JsonObject meta = new JsonObject();
+        meta.add(PENDING, new JsonObject());
+        r.add("_meta", meta);
         return r;
     }
 

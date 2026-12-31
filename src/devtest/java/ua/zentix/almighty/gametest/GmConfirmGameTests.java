@@ -655,4 +655,91 @@ public final class GmConfirmGameTests {
             for (ServerPlayer g : guests) h.getLevel().getServer().getPlayerList().remove(g);
         }
     }
+
+    /**
+     * asked, withdraw, refused: each reads their own, who may decide a question and the owner read it too, a stranger none; whoever
+     * asked takes it back, nobody else, and then nobody can allow it.
+     */
+    @GameTest(template = "floor", batch = "gm_asked", timeoutTicks = 200)
+    public static void eachSeesWhatTheyAskedAndWereRefused(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer admin = player(h, "asked-admin", UUID.randomUUID()), guest = player(h, "asked-guest", UUID.randomUUID()),
+                other = player(h, "asked-other", UUID.randomUUID());
+        try {
+            gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\n[safety]\nask_admin = [\"world.shared\"]"));
+            op(h, admin, 3);
+            gm.decisions().confirmations().forgetHourForTests();
+            String mine = ticket(h, gm, guest, "make it day"), theirs = ticket(h, gm, other, "what waits?"), admins = ticket(h, gm, admin, "what waits?");
+            String id = null;
+            try {
+                gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"time set 1234\"],\"for\":\"%s\"}", mine)).join();
+            } catch (java.util.concurrent.CompletionException e) {
+                id = ((RpcException) e.getCause()).details().get("id").getAsString();
+            }
+            Confirmations.Pending p = gm.decisions().confirmations().get(id);
+            var seen = asked(gm, "asked", "", mine);
+            check(seen.contains(id) && seen.contains("time set 1234") && seen.contains("\"waits_for\":\"admin\"") && seen.contains("\"until\""), "the asker's: " + seen);
+            check(!seen.contains(p.nonce()), "the code is the decider's alone: " + seen);
+            check(asked(gm, "asked", "", admins).contains(id), "whoever may decide it reads it");
+            check(!asked(gm, "asked", "", theirs).contains(id) && asked(gm, "asked", ",\"id\":\"" + id + "\"", theirs).equals("404"), "a stranger reads none");
+            check(asked(gm, "withdraw", ",\"id\":\"" + id + "\"", theirs).equals("404") && asked(gm, "withdraw", ",\"id\":\"" + id + "\"", admins).equals("403"), "only whoever asked takes it back");
+            check(asked(gm, "withdraw", ",\"id\":\"" + id + "\"", mine).contains("\"state\":\"withdrawn\""), "taken back");
+            check(!gm.decisions().decide(p.nonce(), admin, true).decided(), "nobody allows it any more");
+            check(!asked(gm, "asked", "", mine).contains(id), "it waits no more");
+            // A mind that several speak to: who asked counts, not the weakest its call is recorded as.
+            gm.decisions().confirmations().forgetHourForTests();
+            var g = new ua.zentix.almighty.policy.Gate.Actor(guest.getUUID(), "asked-guest");
+            var o = new ua.zentix.almighty.policy.Gate.Actor(other.getUUID(), "asked-other");
+            GmGameTests.mind(gm, "asked-mind");
+            Caller mind = GM.withMind("asked-mind");
+            Confirmations.Pending q = gm.decisions().confirmations().ask(Confirmations.Kind.ADMIN, mind.withActs(java.util.List.of(g), other.getUUID()),
+                    "command", params("{\"commands\":[\"time set 4321\"]}"), null, ua.zentix.almighty.policy.Node.COMMAND, other.getUUID(), "asked-other");
+            java.util.function.Function<Caller, String> list = c -> {
+                try {
+                    return gm.dispatch().invoke(c, "asked", params("{}")).join().toString();
+                } catch (RpcException e) {
+                    throw new GameTestAssertException(e.getMessage());
+                }
+            };
+            check(list.apply(mind.withActs(java.util.List.of(g), other.getUUID())).contains(q.id), "the one who asked");
+            check(!list.apply(mind.withActs(java.util.List.of(o), other.getUUID())).contains(q.id), "not the one it was recorded as");
+            String both = list.apply(mind.withActs(java.util.List.of(g, o), other.getUUID()));
+            check(!both.contains(q.id) && both.contains("name in for"), "for two at once nobody's own: " + both);
+            check(!list.apply(mind.withActs(java.util.List.of(), null)).contains(q.id), "nor on its own turn");
+            try {
+                gm.dispatch().invoke(mind.withActs(java.util.List.of(g, o), other.getUUID()), "withdraw", params("{\"id\":\"%s\"}", q.id)).join();
+                throw new GameTestAssertException("taken back for two at once");
+            } catch (RpcException | java.util.concurrent.CompletionException e) {
+                check(q.state() == Confirmations.State.WAITING, "it stays");
+            }
+            try {
+                gm.dispatch().invoke(mind.withActs(java.util.List.of(g), other.getUUID()), "command", params("{\"commands\":[\"op asked-other\"]}")).join();
+            } catch (RpcException | java.util.concurrent.CompletionException e) {
+                check(asked(gm, "refused", "", mine).contains("op asked-other") && !asked(gm, "refused", "", theirs).contains("op asked-other"), "a refusal is whose request it was");
+            }
+            // What was refused.
+            check(asked(gm, "command", ",\"commands\":[\"op asked-guest\"]", mine).equals("403"), "refused");
+            check(asked(gm, "refused", "", mine).contains("op asked-guest") && asked(gm, "refused", "", mine).contains("\"why\""), "their own: " + asked(gm, "refused", "", mine));
+            check(!asked(gm, "refused", "", theirs).contains("op asked-guest"), "a stranger's is not told");
+            check(asked(gm, "refused", ",\"limit\":200", admins).contains("op asked-guest"), "whoever reads the audit reads all");
+        } finally {
+            gm.policies().set(before);
+            gm.minds().close("asked-mind", "test end");
+            for (ServerPlayer x : java.util.List.of(admin, guest, other)) h.getLevel().getServer().getPlayerList().remove(x);
+        }
+        h.succeed();
+    }
+
+    /** The answer as text, or the status of its refusal. */
+    private static String asked(GmServer gm, String method, String more, String ticket) throws RpcException {
+        try {
+            return gm.dispatch().invoke(GM, method, params("{\"for\":\"%s\"" + more.replace("%", "%%") + "}", ticket)).join().toString();
+        } catch (java.util.concurrent.CompletionException e) {
+            if (e.getCause() instanceof RpcException r) return String.valueOf(r.status());
+            throw e;
+        } catch (RpcException e) {
+            return String.valueOf(e.status());
+        }
+    }
 }

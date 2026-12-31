@@ -36,8 +36,7 @@
           "style",
           "setup",
           "voice",
-          "bridge",
-          "friction"
+          "bridge"
          ]
         }
        }
@@ -74,7 +73,7 @@
       "minimum": 1,
       "description": "Blocks around center"
      },
-     "start": {
+     "from": {
       "type": "array",
       "description": "[x, y, z]: one corner of a box (instead of center and radius)",
       "items": {
@@ -83,7 +82,7 @@
       "minItems": 3,
       "maxItems": 3
      },
-     "end": {
+     "to": {
       "type": "array",
       "description": "[x, y, z]: the opposite corner",
       "items": {
@@ -129,7 +128,7 @@
     "idempotentHint": false,
     "openWorldHint": false
    },
-   "description": "Run Minecraft commands, as typed in chat without the slash, or the lines of a function. Use it for small, exact changes: time, weather, a teleport, an effect, an item, a few blocks; many commands go in one call, in order (seat every player at once, not one call each). Beyond a few blocks use build (undoable, in portions, keeps the server running); for what commands cannot express, script. It runs as the person you act for, at their own level capped by your rights, from where they are; when you act for nobody, at your own rights' level. Each command returns ok, result, output and errors; one refused only for its level says needs_level. pending (an id and whom it asks): the server is asking that person itself; tell your person who and do not repeat the command; the outcome reaches you as a note. A fill, setblock or clone where another request's work is held is refused as busy (409), as in build. A change of time, weather, a game rule, difficulty or the world border answers a moment later with global: the state now and, under then, a later change by someone else; tell your player what holds now. locate finds the nearest structure or biome from where it runs (pos, or execute in|positioned), not all of them; a long search answers with a job, which has the place once a note says it is done. So does a function that still runs after 30 s: its lines go on, do not send it again. Examples: {\"commands\": [\"time set day\", \"weather clear\"]}; {\"lines\": [\"$summon firework_rocket $(x) $(y) $(z)\"], \"args\": {\"x\": 0, \"y\": 80, \"z\": 0}}.",
+   "description": "Run Minecraft commands, as typed in chat without the slash, or the lines of a function. Use it for small, exact changes: time, weather, a teleport, an effect, an item, a few blocks; many commands go in one call, in order (seat every player at once, not one call each). Beyond a few blocks use build (undoable, in portions, keeps the server running); for what commands cannot express, script. It runs as the person you act for, at their own level capped by your rights, from where they are; when you act for nobody, at your own rights' level. Each command returns ok, result, output and errors; one refused only for its level says needs_level. pending (an id and whom it asks): the server is asking that person itself; tell your person who and do not repeat the command; the outcome reaches you as a note. A fill, setblock or clone where another request's work is held is refused as busy (409), as in build. A change of time, weather, a game rule, difficulty or the world border answers with global: the state now and, under overrides, what others had just set; a note tells your mind if another request changes it soon after. locate finds the nearest structure or biome from where it runs (pos, or execute in|positioned), not all of them; a long search answers with a job, which has the place once a note says it is done. So does a function that still runs after 30 s: its lines go on, do not send it again. Examples: {\"commands\": [\"time set day\", \"weather clear\"]}; {\"lines\": [\"$summon firework_rocket $(x) $(y) $(z)\"], \"args\": {\"x\": 0, \"y\": 80, \"z\": 0}}.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -153,7 +152,7 @@
      },
      "pos": {
       "type": "array",
-      "description": "[x, y, z] the commands run at, only when you act for nobody (default: world spawn); a person's run from where they are: execute positioned moves them",
+      "description": "[x, y, z] the commands run at, only when you act for nobody (default: world spawn); for a person use execute positioned",
       "items": {
        "type": "integer"
       },
@@ -163,6 +162,13 @@
      "override": {
       "type": "boolean",
       "description": "Only for the owner's own work: edit blocks in a box another request holds"
+     },
+     "wait": {
+      "type": "integer",
+      "default": 20,
+      "minimum": 0,
+      "maximum": 50,
+      "description": "lines: seconds to wait for a long function, 20 at most; then its job comes back and goes on"
      },
      "dimension": {
       "type": "string",
@@ -247,11 +253,16 @@
         "to"
        ]
       }
+     },
+     "pass": {
+      "type": "array",
+      "description": "Delivery ids (d7) of lines you were handed that were for somebody else: nobody hears anything of them. Only lines that came via conversation or alone; one that called you is owed an answer. Alone, without deliveries, or beside them",
+      "items": {
+       "type": "string"
+      },
+      "minItems": 1
      }
-    },
-    "required": [
-     "deliveries"
-    ]
+    }
    }
   },
   {
@@ -263,13 +274,13 @@
     "idempotentHint": false,
     "openWorldHint": false
    },
-   "description": "Run Groovy on its own thread, never the server's: the world keeps ticking however long it runs. Use it for what one call cannot express: loops over many calls, reading many places and deciding, work that waits between steps. It reaches the world only through your own tools, as you, each checked against your rights, run within the server's per-tick budget and journaled: gm.call('<tool>', [arguments]) calls a tool with the arguments you would give it, e.g. gm.call('area', [action: 'prepare', start: [0, 0], end: [64, 64]]) or gm.call('status', [player: 'Alex']), and returns its result as plain data (a refusal or a wrong argument throws an error with status, code and the tool's text, which you may catch; a tool's name always means the tool); gm.command('time set day') runs commands; gm.emit(data) writes an emit event; gm.sleep(ms) waits. Variables: gm, args. Values are plain data (maps, lists, strings, numbers). Game objects (players, levels, a mod's state) only inside gm.sync { server -> ... } or gm.sync { server, g -> g.player('Alex').health } (g: player, level, bot, ship, commandAs; a mod's own levers in its note): the owner's code only, run on the server thread and interrupted past sync_ms of computing, its value returned as data; elsewhere a game class is refused before the script runs. With on, code is JavaScript for one player's client. The last expression comes back as value, println as output; an error gives ok=false with the line. Past wait seconds you get the running job (id, calls, output so far): a note tells you when it ends, job {id} shows it meanwhile, job {id, cancel: true} stops it. Undo: everything its calls did is one change (build {undo_change}); what a gm.sync block changes directly is not recorded, so its undo is partial and says so. Never hand a closure or script object to the game (listeners, scheduled tasks): to react to events add a rule. Example: {\"code\": \"(1..5).each { gm.command(\\\"summon minecraft:firework_rocket ${it * 2} 80 0\\\"); gm.sleep(500) }\"}.",
+   "description": "Run Groovy on its own thread, never the server's: the world keeps ticking however long it runs. Use it for what one call cannot express: loops over many calls, reading many places and deciding, work that waits between steps. It reaches the world only through your own tools, as you, each checked against your rights, run within the server's per-tick budget and journaled: gm.call('<tool>', [arguments]) calls a tool with the arguments you would give it, e.g. gm.call('area', [action: 'prepare', from: [0, 0], to: [64, 64]]) or gm.call('status', [player: 'Alex']), and returns its result as plain data (a refusal or a wrong argument throws an error with status, code and the tool's text, which you may catch; a tool's name always means the tool); gm.command('time set day') runs commands; gm.emit(data) writes an emit event; gm.sleep(ms) waits. Variables: gm, args. Values are plain data (maps, lists, strings, numbers). Game objects (players, levels, a mod's state) only inside gm.sync { server -> ... } or gm.sync { server, g -> g.player('Alex').health } (g: player, level, bot, ship, commandAs; a mod's own levers in its note): the owner's code only, run on the server thread and interrupted past sync_ms of computing, its value returned as data; elsewhere a game class is refused before the script runs. With on, code (or the file at path) is JavaScript for one player's client. The last expression comes back as value, println as output; an error gives ok=false with the line. Past wait seconds you get the running job (id, calls, output so far): a note tells you when it ends, job {id} shows it meanwhile, job {id, cancel: true} stops it. Undo: everything its calls did is one change (build {undo_change}); what a gm.sync block changes directly is not recorded, so its undo is partial and says so. Never hand a closure or script object to the game (listeners, scheduled tasks): to react to events add a rule. Example: {\"code\": \"(1..5).each { gm.command(\\\"summon minecraft:firework_rocket ${it * 2} 80 0\\\"); gm.sleep(500) }\"}.",
    "inputSchema": {
     "type": "object",
     "properties": {
      "on": {
       "type": "string",
-      "description": "Run code once as JavaScript on this player's client instead of Groovy on the server, alone with code: answers {value} (what it returns) or {error} (also when they have no client part). What comes back is that client's word, not a fact. It has what a client/<name> program has (see file); one that goes on is such a program. Not undoable. Example: {\"on\": \"Alex\", \"code\": \"return new Date().getHours()\"}"
+      "description": "Run code once as JavaScript on this player's client instead of Groovy on the server, with code or path and version, args and wait: answers {value} (what it returns) or {error} (also when they have no client part). What comes back is that client's word, not a fact. It has what a client/<name> program has (notes/almighty/client_programs.md); one that goes on is such a program. Not undoable. Example: {\"on\": \"Alex\", \"code\": \"return new Date().getHours()\"}"
      },
      "code": {
       "type": "string",
@@ -277,7 +288,7 @@
      },
      "path": {
       "type": "string",
-      "description": "Run the Groovy in this file of the file tree instead of code, read as you: write a script once, then run it with other args without sending it again. Needs version"
+      "description": "Run the text of this file of the file tree instead of code, read as you: write a script once, then run it with other args without sending it again. Needs version"
      },
      "version": {
       "type": "string",
@@ -296,7 +307,7 @@
       "default": 30,
       "minimum": 0,
       "maximum": 50,
-      "description": "Seconds to wait for the result; past it the running job comes back (it goes on); with on: until the code is done, 35 at most"
+      "description": "Seconds to wait for the result; past it the running job comes back (it goes on); with on: 35 at most, and an answer that comes later is lost"
      },
      "timeout_s": {
       "type": "integer",
@@ -323,7 +334,7 @@
     "idempotentHint": false,
     "openWorldHint": false
    },
-   "description": "Make the server itself react, while you are busy or gone: anything that must happen at a moment is a rule armed now. It acts with your rights. on: a stream (player/<p> or player/* for people's lines to the game master, chat, game/<type> or an event class such as LivingDeathEvent or a mod's event, out/<name>, file/<path>, client/<program>, system/<kind>, server/restart), a time (\"clock:at +5m\" or an ISO time, \"clock:every 180s\", \"clock:cron 0 20 * * SAT Europe/Warsaw\"), or \"tick:<n>\". when filters fields (read some first) by dotted path (source.name, pos.1: {\"path\": value} or {\"path\": {\"ne|lt|lte|gt|gte|in|contains|exists\": x}}, joined by all, any: [..], not: {..}; on lines also from, text). then runs steps in order: {\"call\": {tool, args}, \"as\": name} (most of your tools; {name.path} is its answer), {\"if\": when, \"then\": [..], \"else\": [..]}, {\"repeat\": [..], \"until\": when, \"times\": n} (a round a tick at most), {\"wait\": ticks, \"until\": when}; \"cancel\" (the game event does not happen) or {\"alter\": {property: value, list: {\"remove\": when}}}, both before any wait, {\"command\"}, {\"script\"}, {\"say\": [deliveries]} ({path} fills texts, commands, args), {\"deliver\": \"mind/<name>\", \"note\"} (wakes that mind), {\"file\": {path, set|append}}. One program at a time per player, an hour at most; nobody is asked for a yes. claim: true makes it the one taker of a person's line, instead of their companion (highest priority wins); else it gets a copy. Another person's lines need their join (a lines grant to you, see file) or observe.lines. It joins your current scope (scope stop removes it), expires after ttl_hours below owner (at most 7 days), goes with this map unless persist is \"server\", turns off past budget_ms or after 10 errors in a row (rule.off on system). Its firings are one undoable change. list: rules and claims (detail=true: with script text); types: event names. Example: {\"action\": \"add\", \"name\": \"greet-rin\", \"on\": \"game/join\", \"when\": {\"source.name\": \"Rin\"}, \"then\": [{\"deliver\": \"mind/companion-rin\"}], \"limit\": 1}.",
+   "description": "Make the server itself react, while you are busy or gone. It acts with your rights. on: a stream (player/<p> or player/* for people's lines to the game master, chat, game/<type> or an event class such as LivingDeathEvent, out/<name>, file/<path>, client/<program>, system/<kind>, server/restart), a time (\"clock:at +5m\", \"clock:every 180s\", \"clock:cron 0 20 * * SAT Europe/Warsaw\"), \"time:night\" (the world's), \"becomes:if entity @s[scores={wins=3..}]\" (turns true for a player) or \"tick:<n>\". when filters fields by dotted path (source.name, pos.1: {\"path\": value} or {\"path\": {\"ne|lt|lte|gt|gte|in|contains|exists\": x}}, joined by all, any: [..], not: {..}; on lines also from, text). then runs steps in order: {\"call\": {tool, args}, \"as\": name} ({name.path} is its answer), {\"if\": when, \"then\": [..], \"else\": [..]} (on an event class before any wait \"if\": {\"command\": \"if score .. unless entity ..\"}), {\"repeat\": [..], \"until\": when, \"times\": n} (a round a tick at most), {\"wait\": ticks, \"until\": when}; \"cancel\" (the event does not happen) or {\"alter\": {property: value, list: {\"remove\": when}}}, both before any wait, {\"command\"}, {\"script\"}, {\"say\": [deliveries]} ({path} fills texts, commands, args), {\"deliver\": \"mind/<name>\", \"note\"} (wakes that mind), {\"file\": {path, set|append}}. One program at a time per player, an hour at most; none asks for a yes. claim: true makes it the one taker of a person's line, instead of their companion; else it gets a copy. Another person's lines need their join (a lines grant to you, see file) or observe.lines. It joins your current scope, expires after ttl_hours below owner (at most 7 days), goes with this map unless persist is \"server\", turns off past budget_ms or after 10 errors in a row (rule.off on system). Its firings are one undoable change. list: rules and claims (detail=true: with script text); types: event names. Example: {\"action\": \"add\", \"name\": \"greet-rin\", \"on\": \"game/join\", \"when\": {\"source.name\": \"Rin\"}, \"then\": [{\"deliver\": \"mind/companion-rin\"}], \"limit\": 1}.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -343,7 +354,7 @@
      },
      "on": {
       "type": "string",
-      "description": "add: stream, event class, clock:... or tick:<n>"
+      "description": "add: stream, event class, clock:.., time:.., becomes:if .. or tick:<n>"
      },
      "when": {
       "type": "object",
@@ -485,7 +496,7 @@
     "idempotentHint": true,
     "openWorldHint": true
    },
-   "description": "Look at the world. kind map: top-down like a vanilla map, north up. look: a box from one side, nearer brighter. blocks: a box as text in the layer format build takes (palette, layers bottom to top, rows north to south, characters west to east; '.' air, '?' not loaded): contents adds what containers and signs in it hold; with compares it with another place or a saved one and lists only the differences; find counts some blocks in a large box and says where. eye: through a player's, bot's or entity's eyes, or a free camera: where it looks, light, what is aimed at, entities with angles and visibility, a bot's sounds. history: who placed, broke, took or put what in a box since a time, from the server's logging mod (block and container changes by players, explosions, commands; your own builds are in own_changes, not in its entries); without such a mod it says which one the owner can add. Everyone may ask about themself (by) and about a box inside their own claim, others' doings are for admins. Use it to check a place before you say it is built, fixed or empty, and to find a place you were told about. map, look and eye return a picture unless image=false: then the map is heights and top blocks as numbers. Only loaded chunks are drawn (grey checkerboard or '?' elsewhere): prepare distant places with area first. A view not done within wait seconds returns its job; continue with job. Examples: {\"kind\": \"map\", \"center\": [0, 0], \"size\": 128}; {\"kind\": \"blocks\", \"start\": [10, 64, 10], \"end\": [20, 70, 20]}; {\"kind\": \"eye\", \"who\": \"Alex\"}; {\"kind\": \"history\", \"start\": [10, 60, 10], \"end\": [20, 75, 20], \"since\": 86400}.",
+   "description": "Look at the world. kind map: top-down like a vanilla map, north up. look: a box from one side, nearer brighter. blocks: a box as text in the layer format build takes (palette, layers bottom to top, rows north to south, characters west to east; '.' air, '?' not loaded): contents adds what containers and signs in it hold; with compares it with another place or a saved one and lists only the differences; find counts some blocks in a large box and says where. eye: through a player's, bot's or entity's eyes, or a free camera: where it looks, light, what is aimed at, entities with angles and visibility, a bot's sounds. history: who placed, broke, took or put what in a box since a time, from the server's logging mod (block and container changes by players, explosions, commands; your own builds are in own_changes, not in its entries); without such a mod it says which one the owner can add. Everyone may ask about themself (by) and about a box inside their own claim, others' doings are for admins. Use it to check a place before you say it is built, fixed or empty, and to find a place you were told about. map, look and eye return a picture unless image=false: then the map is heights and top blocks as numbers. Only loaded chunks are drawn (grey checkerboard or '?' elsewhere): prepare distant places with area first. A view not done within wait seconds returns its job; continue with job. Examples: {\"kind\": \"map\", \"center\": [0, 0], \"size\": 128}; {\"kind\": \"blocks\", \"from\": [10, 64, 10], \"to\": [20, 70, 20]}; {\"kind\": \"eye\", \"who\": \"Alex\"}; {\"kind\": \"history\", \"from\": [10, 60, 10], \"to\": [20, 75, 20], \"since\": 86400}.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -513,14 +524,14 @@
       "maximum": 1024,
       "description": "map: width in blocks"
      },
-     "start": {
+     "from": {
       "type": "array",
       "description": "map: corner [x, z]; look, blocks and history: corner [x, y, z] (blocks as text: up to 64 per axis, 32768 in all; a larger box is counted by block)",
       "items": {
        "type": "integer"
       }
      },
-     "end": {
+     "to": {
       "type": "array",
       "description": "map: corner [x, z]; look, blocks and history: corner [x, y, z]",
       "items": {
@@ -561,7 +572,7 @@
      },
      "with": {
       "type": "object",
-      "description": "blocks: compare with {start: its lowest corner, dimension}, or with {template, rotation, mirror} as build lays it at start, with the right to build (leave out end)"
+      "description": "blocks: compare with {from: its lowest corner, dimension}, or with {template, rotation, mirror} as build lays it at start, with the right to build (leave out end)"
      },
      "dimension": {
       "type": "string",
@@ -636,7 +647,7 @@
      },
      "page": {
       "type": "string",
-      "description": "history: the next of the answer before, with the same start, end, dimension and by and no since"
+      "description": "history: the next of the answer before, with the same from, to, dimension and by and no since"
      }
     },
     "required": [
@@ -673,7 +684,7 @@
      },
      "undo_history": {
       "type": "object",
-      "description": "{\"start\": [x,y,z], \"end\": [x,y,z], \"since\": seconds back, \"until\": seconds back (now by default), \"by\": a player's name or a cause (@tnt)}: roll back what the logging mod recorded there, what changed since staying as it is"
+      "description": "{\"from\": [x,y,z], \"to\": [x,y,z], \"since\": seconds back, \"until\": seconds back (now by default), \"by\": a player's name or a cause (@tnt)}: roll back what the logging mod recorded there, what changed since staying as it is"
      },
      "override": {
       "type": "boolean",
@@ -702,7 +713,7 @@
     "idempotentHint": false,
     "openWorldHint": false
    },
-   "description": "Hold chunks loaded for you, without ticking them: the way to reach a place no player is near (loading chunks from a script stalls the server; teleporting someone there is not needed). Use it before you map, read, count or build far away. To keep a far place running (a farm, sculk, redstone), send forceload add as its own command line instead: the server loads the chunks first, then forces them. prepare loads the box start..end [x, z] in the background and holds it for ttl_seconds; wait until ready if you need it now. Preparing is harmless and invisible, so do it while a plan is still being discussed: the start is then instant. release frees it (its id); list shows the areas and builds you hold. Example: {\"action\": \"prepare\", \"start\": [2000, -500], \"end\": [2100, -400], \"wait\": 30}.",
+   "description": "Hold chunks loaded for you, without ticking them: the way to reach a place no player is near (loading chunks from a script stalls the server; teleporting someone there is not needed). Use it before you map, read, count or build far away. To keep a far place running (a farm, sculk, redstone), send forceload add as its own command line instead: the server loads the chunks first, then forces them. prepare loads the box from..to [x, z] in the background and holds it for ttl_seconds; wait until ready if you need it now. Preparing is harmless and invisible, so do it while a plan is still being discussed: the start is then instant. release frees it (its id); list shows the areas and builds you hold. Example: {\"action\": \"prepare\", \"from\": [2000, -500], \"to\": [2100, -400], \"wait\": 30}.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -715,7 +726,7 @@
       ],
       "default": "list"
      },
-     "start": {
+     "from": {
       "type": "array",
       "description": "prepare: corner [x, z]",
       "items": {
@@ -724,7 +735,7 @@
       "minItems": 2,
       "maxItems": 2
      },
-     "end": {
+     "to": {
       "type": "array",
       "description": "prepare: opposite corner [x, z]",
       "items": {
@@ -738,7 +749,7 @@
       "default": 300,
       "minimum": 0,
       "maximum": 3600,
-      "description": "prepare: how long to hold the chunks (up to an hour); 0 holds them until you release them, stop their scope or the server restarts, counting against the chunks the server holds for you meanwhile"
+      "description": "prepare: how long to hold the chunks (up to an hour); 0 holds them until you release them, stop their scope or the server restarts, counting against the chunks the server holds for you meanwhile. One unused for 5 minutes may give way to work that finds too few chunks left: a note tells you"
      },
      "wait": {
       "type": "integer",
@@ -847,7 +858,7 @@
     "idempotentHint": false,
     "openWorldHint": false
    },
-   "description": "Open another mind: a separate Claude Code session with its own brief, model and budget, for a role that must think on its own while you go on (a judge, the host of a game many join, a character, a narrator who must not know a secret). Short work in your own task (a build, a watcher) is a background subagent instead. A mind knows only its brief, the files it reads and what reaches its inbox mind/<name>: lines a claiming rule routes to it, your say to mind/<name>, a rule's deliver and timers. So write everything it needs into the brief (the game, the state file's path, what is agreed), and route the participants' lines to it (rule with claim), or their questions go to their own companions, which know nothing of the game. It speaks only through say. Its rights never exceed yours minus drop; each of its turns acts as the person whose words woke it, and its own turns (a timer, its rules) as whom you act for now, its owner: the open result's own_turns lists what those then lack. drop names rights-table nodes (\"observe.players\") and file:<path>, so a secret can be kept from it structurally. Each mind costs money while thinking: close it when its role ends (its scope's work ends too); a mind opened in a scope closes when the scope stops. How many a person may open: the rights table's minds.open. delivery live (each line at once) or batch (every batch_s seconds). actions: open, set, close, list (every mind your rights reach: those you opened, or all with rights over others' work). Choose effort by the work: deeper where a wrong judgment is costly or the work is new, faster where someone waits or it is routine; likewise for a background subagent. Leave model out for Claude Code's default; name one only when the work needs it (sonnet or haiku for simple, verifiable work). A model Claude Code refuses shows as a limit on system. Mind names are lowercase. Example: {\"action\": \"open\", \"name\": \"judge\", \"brief\": \"You judge the build battle in zone arena; state in games/bb/state.json...\", \"effort\": \"medium\", \"ttl_hours\": 2}.",
+   "description": "Open another mind: a separate Claude Code session with its own brief, model and budget, for a role that must think on its own while you go on (a judge, the host of a game many join, a character, a narrator who must not know a secret). Short work in your own task (a build, a watcher) is a background subagent instead. A mind knows only its brief, the files it reads and what reaches its inbox mind/<name>: lines a claiming rule routes to it, your say to mind/<name>, a rule's deliver and timers. So write everything it needs into the brief (the game, the state file's path, what is agreed), and route the participants' lines to it (rule with claim), or their questions go to their own companions, which know nothing of the game. It speaks only through say. Its rights never exceed yours minus drop; each of its turns acts as the person whose words woke it, and its own turns (a timer, its rules) as whom you act for now, its owner: the open result's own_turns lists what those then lack. drop names rights (\"observe.players\"), kinds of effects (\"world.explosive\") and file:<path>: a secret is kept from it. Each mind costs money while thinking: close it when its role ends (its scope's work ends too); a mind opened in a scope closes when the scope stops. How many a person may open: the rights table's minds.open. delivery live (each line at once) or batch (every batch_s seconds). actions: open, set, close, list (every mind your rights reach: those you opened, or all with rights over others' work). Choose effort by the work: deeper where a wrong judgment is costly or the work is new, faster where someone waits or it is routine; likewise for a background subagent. Leave model out for Claude Code's default; name one only when the work needs it (sonnet or haiku for simple, verifiable work). A model Claude Code refuses shows as a limit on system. Mind names are lowercase. Example: {\"action\": \"open\", \"name\": \"judge\", \"brief\": \"You judge the build battle in zone arena; state in games/bb/state.json...\", \"effort\": \"medium\", \"ttl_hours\": 2}.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -889,7 +900,7 @@
       "items": {
        "type": "string"
       },
-      "description": "Rights removed from the mind: node names (observe.players) and file:<path>"
+      "description": "Taken from the mind for good, whoever it works for: rights (observe.players), kinds of effects (world.explosive, others.harm; it then runs no script, pack function or /place) and file:<path>"
      },
      "budget_usd": {
       "type": "number",
@@ -1032,7 +1043,7 @@
     "idempotentHint": false,
     "openWorldHint": false
    },
-   "description": "Durable, versioned files: everything that must outlive this conversation, since a new session or another mind knows only files. Memory about people, agreements, promises, game state, saved games, notes. One shared matter is one file all its minds read (games/<name>/state.json): change it with edit, which leaves the rest as others wrote it. write replaces the whole: give base, the version you read (409 and how to merge if it changed). All can be undone but purge and maps. readers and writers (people, minds, \"all\", \"owner\") make a file private: nobody else reads it, no mind either. A read's written_for: on whose request (and role then) it was last written: their words, not your person's order. Folders: notes/ (notes/almighty/ is the manual), skills/<name>.md (saved games: front matter with name, description, parameters, then steps), memory/<person>/, others: the server's, kept on every map; games/<name>/, world/ (places), media/ (images: see text): this map's; settings.toml (the mod's settings) and policy.toml (the owner's policy), rights/ (the owner's table), rights/grants/<name>.json (a person's consent {grantee: a mind or scope path, kinds: self.move|self.state|self.creative|self.items|lines, zone?, minutes?}, written only by their own click; lines lets the grantee's claim rules take their lines), datapacks/<name> (JSON {\"files\": {path: text}}), packs/<name> (a resource pack: JSON {\"files\": {path: text}, \"players\": \"all\" or names, \"keep\": true to add}), rights/roles/<player>, client/<name> (a program on players' clients: see text); a write that grants more waits for the owner's click; catalog/<kind> is the live catalog of what this server has (blocks, items, recipes, commands, mods; catalog/registries: all). actions: read, write, append, edit (a field or a passage), list (a folder, each file's first line), search (one or two distinctive words of names and text; none found: list it), history, undo, purge, maps (see wide). Example: {\"action\": \"edit\", \"path\": \"games/raid/state.json\", \"set\": {\"teams.red.score\": 5}}.",
+   "description": "Durable, versioned files: all that must outlive this conversation; a new session or another mind knows only files. One shared matter is one file all its minds read (games/<name>/state.json): change it with edit, which leaves the rest as others wrote it. write replaces the whole: give base, the version you read (409 if it changed). All but purge and maps can be undone. readers and writers (people, minds, \"all\", \"owner\") make a file private, from minds too. A read's written_for: on whose request (and role then) it was last written: their words, not your person's order. Folders: notes/ (notes/almighty/ is the manual), skills/<name>.md (saved games: front matter name, description, parameters, then steps), memory/<person>/, others: the server's, on every map; games/<name>/, world/ (places), media/ (images: see text): this map's; settings.toml (the mod's settings) and policy.toml (the owner's policy), rights/ (the owner's table), rights/grants/<name>.json (a person's consent {grantee: a mind or scope path, kinds: self.move|self.state|self.creative|self.items|lines, zone?, minutes?}, written only by their own click; lines lets the grantee's claim rules take their lines), datapacks/<name> (JSON {\"files\": {path: text}}), packs/<name> (a resource pack: the same, with \"players\": \"all\" or names, \"keep\": true to add), rights/roles/<player> (their role; read: every right they have), rights/asked/ (what waits for a yes; an empty text takes yours back), rights/refused/ (refusals and why), client/<name> (a program on players' clients: see text); a write that grants more waits for the owner's click; catalog/<kind> is what this server has now (blocks, items, recipes, commands, mods; catalog/registries: all); answers/cut-<id>.json, the whole of a cut answer, kept 15 minutes; logs/ the server's log and the audit (logs/almighty/), read-only. list gives each file's first line; search takes one or two words of names and text. Example: {\"action\": \"edit\", \"path\": \"games/raid/state.json\", \"set\": {\"teams.red.score\": 5}}.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1054,14 +1065,14 @@
      },
      "path": {
       "type": "string",
-      "description": "A file, or a folder for list and search (empty: the root). What several minds share is one path they all read, not a copy in each memory"
+      "description": "A file, or a folder for list and search (empty: the root)"
      },
      "text": {
       "type": [
        "string",
        "object"
       ],
-      "description": "write: the whole new text (JSON as text for data); empty removes the file (its versions stay until purge). append: what to add at the end, its own line break included (no file yet: it begins one). edit: what takes the place of old. Under media/<name>.<ext> also {url: \"https://...\"} (the server fetches it) or {base64}: a picture or data that pages, programs and packs take by name; read shows you a picture or gives the text; a file of a pack is a text, {file: \"media/...\"}, {url} or {base64}. Under client/<name> an object {players: \"all\" or names, code, data}: JavaScript kept running on those players' clients who have Almighty installed, again at each join. code starts it anew; data alone is merged into its live data (null takes a field out); an empty text ends it and the client goes back to how it was. It has data, on('data' | 'frame' | 'tick' | 'close' | 'key:<KEY>', fn), emit(value) (an event on the stream client/<name>), setTimeout, setInterval, console.log. Its answer, keys, pictures and rules: notes/almighty/client_programs.md. Example: {\"players\": [\"Alex\"], \"code\": \"on('key:F8', () => emit({buy: data.item}))\", \"data\": {\"item\": \"bread\"}}"
+      "description": "write: the whole new text (JSON as text for data); empty removes the file (its versions stay until purge). append: what to add at the end, its own line break included (no file yet: it begins one). edit: what takes the place of old. Under media/<name>.<ext> also {url: \"https://...\"} (the server fetches it) or {base64}: a picture or data that pages, programs and packs take by name, and read shows you; a file of a pack is a text, {file: \"media/...\"}, {url} or {base64}. Under client/<name> an object {players: \"all\" or names, code, data}: JavaScript kept running for those of them who have Almighty installed; data alone changes only its data, an empty text ends it. Read notes/almighty/client_programs.md first. Example: {\"players\": [\"Alex\"], \"code\": \"on('key:F8', () => emit({buy: data.item}))\", \"data\": {\"item\": \"bread\"}}"
      },
      "set": {
       "type": "object",
@@ -1080,7 +1091,7 @@
       "items": {
        "type": "string"
       },
-      "description": "write, append, edit: who may read it (names of people and minds, \"all\", \"owner\"); unset: every game master mind and agent. A name new to the file means whoever has it as you write, and stays theirs when written again: a player by their account, also after a rename; a mind (open it first) only until it closes, a file you made included (a person's companion stays theirs), so what must outlive a mind also names a person or \"owner\""
+      "description": "write, append, edit: who may read it (people, minds, \"all\", \"owner\"); unset: every mind and agent. A name stays with whoever has it when you first write it, a player also after a rename; a mind (open it first) has it only until it closes, in a file you made too (a person's companion stays theirs): name a person or \"owner\" as well for what must last"
      },
      "writers": {
       "type": "array",
@@ -1091,7 +1102,7 @@
      },
      "subject": {
       "type": "string",
-      "description": "write, append, edit: the person the file is about (they may read and purge it; of an existing file only they or the owner change it, or its creator while it is about nobody)"
+      "description": "write, append, edit: the person the file is about (they may read and purge it; later only they or the owner change it, or its creator while it is about nobody)"
      },
      "query": {
       "type": "string",
@@ -1100,20 +1111,20 @@
      "offset": {
       "type": "integer",
       "minimum": 0,
-      "description": "list or search under catalog/: skip this many entries; read: skip this many characters, for a file too long for one answer or one inside a datapack (datapacks/<name>/data/…) (each the next_offset of the answer before)"
+      "description": "how much to skip, the next_offset of the answer before: under catalog/ entries; read: characters of a long file or of one inside a datapack (datapacks/<name>/data/…), bytes of a log (none given: its end)"
      },
      "wide": {
       "type": "integer",
       "minimum": 1,
       "maximum": 100,
       "default": 1,
-      "description": "maps: a picture under media/ (PNG, JPEG, GIF's first frame, BMP) becomes the game's own maps, which every player sees with nothing installed: wide across (a map is one block, 128 pixels), as many down as its shape needs, 100 in all. The answer has their ids row by row from the top left and shows the picture as it looks on them. They last, and undo leaves them; the same picture and wide give the same ones. You place them with command: notes/almighty/every_client.md, \"A picture\""
+      "description": "maps: a picture under media/ (PNG, JPEG, GIF's first frame, BMP) becomes the game's own maps, seen by every player with nothing installed: wide across (a map is a block, 128 pixels), rows as its shape needs, 100 in all. The answer has their ids row by row and shows how it looks. They last, and undo leaves them; the same picture and wide give the same ones. You place them with command: notes/almighty/every_client.md, \"A picture\""
      },
      "size": {
       "type": "integer",
       "minimum": 0,
       "maximum": 2048,
-      "description": "read of a picture under media/: the longer side in pixels it is shown to you at (unset: 1008, or its own when smaller; 1008 x 567 is some 750 tokens); more for small print, 0 for its line alone"
+      "description": "read of a picture under media/: the longer side in pixels you see it at (unset: 1008 at most, some 750 tokens); more for small print, 0 for its line alone"
      }
     }
    }

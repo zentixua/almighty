@@ -37,7 +37,7 @@ adapter.
 
 | Parameter | Effect |
 |---|---|
-| `?profile=compact` | 5 short tools for small local models (`status`, `events`, `view`, `act`, `file`); `full` is the default |
+| `?profile=compact` | 6 short tools for small local models (`status`, `events`, `view`, `act`, `job`, `file`); `full` is the default |
 | `?images=false` | Views come back as text only, without pictures |
 
 An agent's defaults for them are `profile` and `images` under `[agents.<name>]` in `policy.toml`
@@ -46,6 +46,11 @@ An agent's defaults for them are `profile` and `images` under `[agents.<name>]` 
 A request without a valid token gets 401 with a `WWW-Authenticate` header that points the app to the sign-in, and a
 JSON-RPC error whose message says no key is needed and gives the `claude mcp add` and `codex mcp add` commands for
 this address.
+
+An answer over its tool's size limit comes cut: `truncated` in it says what was left out and names the call that reads
+the whole, `file {action: "read", path: "answers/cut-<id>.json"}`, for 15 minutes, only
+for the agent that got it and with the same `for` (403 for other people). `/rpc`
+never cuts.
 
 ## Sign-in
 

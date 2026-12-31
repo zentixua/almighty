@@ -13,12 +13,14 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
 import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.bot.Bots;
 import ua.zentix.almighty.command.AlmightyCommand;
 import ua.zentix.almighty.feed.FeedListeners;
 import ua.zentix.almighty.feed.GmCommand;
 import ua.zentix.almighty.mcp.signin.SignInCommand;
 import ua.zentix.almighty.platform.Platform;
+import ua.zentix.almighty.voice.VoiceConfig;
 import ua.zentix.almighty.world.Areas;
 
 /**
@@ -31,7 +33,9 @@ public final class AlmightyFabric implements ModInitializer {
     @Override
     public void onInitialize() {
         Platform.set(new FabricPlatform());
-        FabricConfig.load(FabricLoader.getInstance().getConfigDir().resolve(Almighty.ID + "-common.toml"));
+        // One it cannot read stops the start: at their defaults, switches the owner turned off would be on again.
+        FabricConfig config = new FabricConfig(FabricLoader.getInstance().getConfigDir().resolve(Almighty.ID + "-common.toml"),
+                VoiceConfig.with(GmConfig.ALL));
         Registry.register(BuiltInRegistries.TICKET_TYPE, Areas.TICKET_ID, Areas.TICKET);
         FabricUi.register();
 
@@ -62,7 +66,7 @@ public final class AlmightyFabric implements ModInitializer {
 
         ServerLifecycleEvents.SERVER_STARTED.register(Almighty::started);
         ServerTickEvents.START_SERVER_TICK.register(server -> {
-            if (server.getTickCount() % 40 == 0) FabricConfig.reloadIfChanged();
+            if (server.getTickCount() % 40 == 0) config.reloadIfChanged();
             Almighty.tickStart(server);
         });
         ServerTickEvents.END_SERVER_TICK.register(Almighty::tickEnd);

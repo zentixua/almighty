@@ -91,8 +91,7 @@ public final class GlobalChanges {
         // Same setting, same value, as the parse reads it (#591); a command that ran parses, its text is the fallback.
         // Parsed with the server's source: a mod command that requires a player source falls back to its text, which never
         // equals a signature, so the lane reports an override rather than "same" (it errs towards telling; accepted).
-        var dispatcher = CommandTree.of(gm.server());
-        String same = CommandWalk.signature(dispatcher, dispatcher.parse(command, gm.server().createCommandSourceStack()));
+        String same = CommandWalk.signature(CommandTree.of(gm.server()).parse(command, gm.server().createCommandSourceStack()));
         GlobalLane.Entry e = lane.changed(s.global(), command, same != null ? same : command, key, caller.requester(), ticket, player, caller.name(), tell);
         JsonObject g = new JsonObject();
         g.addProperty("kind", e.kind);

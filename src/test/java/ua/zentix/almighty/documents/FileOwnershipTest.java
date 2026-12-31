@@ -294,6 +294,27 @@ class FileOwnershipTest {
         assertEquals("one", call(t, HOST, "{'action':'read'," + p + "}").get("text").getAsString());
     }
 
+    /** What a step back replaced is kept for the change that made the step: undoing that brings it back. */
+    @Test
+    void anUndoneTextComesBackWithItsChange() throws Exception {
+        FileTree t = tree();
+        String p = "'path':'notes/a.md'";
+        call(t, HOST, "{'action':'write'," + p + ",'text':'one'}");
+        call(t, HOST, "{'action':'write'," + p + ",'text':'two'}");
+        long back = change(() -> call(t, HOST, "{'action':'undo'," + p + "}"));
+        assertEquals("one", call(t, HOST, "{'action':'read'," + p + "}").get("text").getAsString());
+        assertEquals(0, undo(t, back, HOST).getAsJsonArray("conflicts").size());
+        assertEquals("two", call(t, HOST, "{'action':'read'," + p + "}").get("text").getAsString());
+        // The same for an owner's document, written outside any call.
+        DocumentStore st = DocumentStore.at(root.resolve("config")).declare("policy.toml", false);
+        st.write("policy.toml", "v1");
+        st.write("policy.toml", "v2");
+        st.undo("policy.toml");
+        long own = journal.list(1).get(0).getAsJsonObject().get("id").getAsLong();
+        assertEquals(0, changes.revert(own).getAsJsonArray("conflicts").size());
+        assertEquals("v2", st.read("policy.toml"));
+    }
+
     /** A file is read whole while it is written, undone, listed and cleaned up at once, and nothing waits for ever. */
     @Test
     void aFileIsReadWholeWhileItChanges() throws Exception {

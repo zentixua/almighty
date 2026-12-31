@@ -514,8 +514,8 @@ public final class GmConsistencyGameTests {
             var source = ua.zentix.almighty.act.CommandRunner.sourceFor(h.getLevel().getServer(), h.getLevel(),
                     net.minecraft.world.phys.Vec3.ZERO, ua.zentix.almighty.act.CommandRunner.As.GM);
             var dispatcher = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer());
-            shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher, dispatcher.parse("weather thunder", source), gm.effects().table()));
-            shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher, dispatcher.parse("weather clear", source), gm.effects().table()));
+            shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher.parse("weather thunder", source), gm.effects().table()));
+            shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher.parse("weather clear", source), gm.effects().table()));
             java.util.List<String> lines = java.util.List.of("weather thunder", "weather clear");
             long laneBefore = gm.globalChanges().lane().describe(1).isEmpty() ? 0 : gm.globalChanges().lane().describe(1).get(0).getAsJsonObject().get("lane").getAsLong();
             try {

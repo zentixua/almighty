@@ -341,15 +341,14 @@ public final class CommandRecord {
             }
             sources = next;
         }
-        var dispatcher = CommandTree.of(ctx.getSource().getServer());
         EffectTable t = table.get();
-        EffectTable.Match match = t.lookup(CommandWalk.path(dispatcher, parsed));
+        EffectTable.Match match = t.lookup(CommandWalk.path(parsed));
         EffectTable.Recorded how = t.recorded(match);
         switch (how) {
             // A boss bar is what players are shown, so its kind is chat; but it stays.
-            case NOTHING -> bossbar(plan, CommandWalk.path(dispatcher, parsed));
+            case NOTHING -> bossbar(plan, CommandWalk.path(parsed));
             case SETTINGS -> {
-                settings(plan, CommandZones.shape(dispatcher, parsed, t), sources);
+                settings(plan, CommandZones.shape(parsed, t), sources);
                 scores(plan, last, lastBuilt, sources, inFunction, moved);
             }
             case PARTIAL -> plan.unrestorable = true;
@@ -731,8 +730,11 @@ public final class CommandRecord {
                     if (changed) {
                         change.record(dim, at, Block.stateById(states[i]), now, before);
                         if (be instanceof net.minecraft.world.Container c) change.left(dim, at, Fingerprints.contents(registries, c));
-                    } else if (be != null && !before.equals(be.saveWithFullMetadata(registries)) && !change.covers(dim, at)) {
-                        change.beforeEdit(dim, at, before);
+                    } else if (be != null) {
+                        CompoundTag after = be.saveWithFullMetadata(registries);
+                        if (before.equals(after)) return;
+                        if (!change.covers(dim, at)) change.beforeEdit(dim, at, before);
+                        change.afterEdit(dim, at, after);
                     }
                 } catch (RuntimeException e) {
                     change.unrecorded();

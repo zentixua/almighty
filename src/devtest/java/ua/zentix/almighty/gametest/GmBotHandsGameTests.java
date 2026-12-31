@@ -682,7 +682,8 @@ public final class GmBotHandsGameTests {
         // One behind the other: a creative bot breaks the first as the key goes down, the second as it stays down.
         for (int x = 12; x <= 13; x++) h.setBlock(new BlockPos(x, GROUND + 1, 10), Blocks.STONE);
         BlockPos side = new BlockPos(10, GROUND + 1, 12);
-        h.setBlock(side, Blocks.STONE);
+        // What water stays behind of is broken too.
+        h.setBlock(side, Blocks.STONE_SLAB.defaultBlockState().setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED, true));
         List<CompletableFuture<JsonElement>> f = new ArrayList<>();
         h.startSequence()
                 .thenWaitUntil(() -> check(bot.ticks() >= 2, "its creative reach comes with its first tick"))
@@ -692,7 +693,7 @@ public final class GmBotHandsGameTests {
                 .thenExecute(() -> {
                     JsonArray r = results(f.get(0));
                     leave(h, "GmTestBreaks");
-                    check(r.get(0).getAsJsonObject().has("broken") && h.getBlockState(side).isAir(), "the click broke its own: " + r);
+                    check(r.get(0).getAsJsonObject().has("broken") && !h.getBlockState(side).is(Blocks.STONE_SLAB), "the click broke its own: " + r);
                     JsonObject up = r.get(4).getAsJsonObject();
                     check(h.getBlockState(new BlockPos(12, GROUND + 1, 10)).isAir() && h.getBlockState(new BlockPos(13, GROUND + 1, 10)).isAir(), "both broke: " + r);
                     check(up.has("blocks_broken") && up.get("blocks_broken").getAsInt() == up.getAsJsonArray("broken_at").size()
@@ -752,6 +753,29 @@ public final class GmBotHandsGameTests {
                     check(state.has("inbox_dropped") && state.get("inbox_dropped").getAsLong() + n == state.get("inbox_next").getAsLong(), "lines kept " + n + ": " + state.get("inbox_dropped"));
                     check(!late.has("inbox_dropped") && late.getAsJsonArray("inbox").size() == 5, "the last five are all there");
                     check(seen.getAsJsonArray("entities").size() == 40 && seen.has("entities_more") && seen.get("entities_more").getAsInt() >= 5, "creatures past the list: " + seen.get("entities_more"));
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Mined partly in the air, a block goes some ticks after the client is done with it, when the server's own count is there:
+     * counted all the same.
+     */
+    @GameTest(template = "field", batch = "gm_bot_breaks_late", timeoutTicks = 400, skyAccess = true)
+    public static void aBlockThatBreaksLateIsCounted(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestLate", 10.5, 10.5, "survival");
+        BlockPos wall = new BlockPos(11, GROUND + 1, 10);
+        h.setBlock(wall, Blocks.STONE);
+        bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE_PICKAXE));
+        String at = json(h.absolutePos(wall));
+        // Stone with a stone pickaxe takes 12 ticks on the ground: the last of them are in a jump.
+        CompletableFuture<JsonElement> f = act(h, "GmTestLate", "[{\"look_at\":" + at + "},{\"hold\":\"attack\"},{\"wait\":9},{\"hold\":\"jump\",\"ticks\":3},{\"wait\":60},{\"release\":\"all\"}]");
+        h.startSequence()
+                .thenWaitUntil(() -> results(f))
+                .thenExecute(() -> {
+                    JsonObject up = results(f).get(5).getAsJsonObject();
+                    leave(h, "GmTestLate");
+                    check(h.getBlockState(wall).isAir() && up.has("blocks_broken") && up.get("blocks_broken").getAsInt() == 1, "counted once: " + results(f));
                 })
                 .thenSucceed();
     }

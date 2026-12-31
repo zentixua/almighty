@@ -138,7 +138,7 @@ final class Steps {
             return new Drop(new ServerboundPlayerActionPacket(what.equals("one")
                     ? ServerboundPlayerActionPacket.Action.DROP_ITEM : ServerboundPlayerActionPacket.Action.DROP_ALL_ITEMS, BlockPos.ZERO, Direction.DOWN));
         }
-        if (a.has("swap_hands")) return packet("swap_hands", new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND, BlockPos.ZERO, Direction.DOWN));
+        if (a.has("swap_hands")) return new Swap();
         if (a.has("menu")) {
             ClickType mode;
             try {
@@ -271,6 +271,17 @@ final class Steps {
             out.addProperty("do", "slot");
             bot.send(new ServerboundSetCarriedItemPacket(slot));
             out.add("hand", item(p.getMainHandItem()));
+            return true;
+        }
+    }
+
+    private record Swap() implements Step {
+        @Override
+        public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
+            out.addProperty("do", "swap_hands");
+            bot.send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND, BlockPos.ZERO, Direction.DOWN));
+            out.add("hand", item(p.getMainHandItem()));
+            out.add("offhand", item(p.getOffhandItem()));
             return true;
         }
     }
@@ -524,6 +535,7 @@ final class Steps {
         @Override
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             out.addProperty("do", "close");
+            if (p.containerMenu == p.inventoryMenu) return ignored(out, "no menu is open");
             bot.send(new ServerboundContainerClosePacket(p.containerMenu.containerId));
             return true;
         }

@@ -69,9 +69,9 @@ final class Program {
             // Removed mid-step (a rule triggered by this step replaced the programs).
             if (state.equals("cancelled")) return true;
             if (!finished) return false;
-            // An act the rights refused during this step (a break, a use, a hit): the inbox has the same line.
-            String refused = bot.takeRefusal();
-            if (refused != null && !out.has("refused")) out.addProperty("refused", refused);
+            // An act the rights refused while this step ran (its own, a held key's, an arrow's): it names the act, as in the inbox.
+            Bot.Refusal refused = bot.takeRefusal();
+            if (refused != null && !out.has("refused")) out.addProperty("refused", refused.text());
             out.addProperty("step", index);
             results.add(out);
             out = new JsonObject();

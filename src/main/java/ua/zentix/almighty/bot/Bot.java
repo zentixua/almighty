@@ -122,7 +122,7 @@ public final class Bot {
     long loginTick;
     private long inboxSeq;
     private final ArrayDeque<Heard> heard = new ArrayDeque<>();
-    private String refusal;
+    private Refusal refusal;
     private int chatAcks, deadTicks;
     /** Its ticks run so far: bots take turns within the tick budget, so this can lag the server's ticks (#654). */
     private long ticks;
@@ -591,17 +591,20 @@ public final class Bot {
         }
     }
 
-    /** Why the last act was refused, and forget it: read right after the click that asked ({@link Walk}). */
-    String takeRefusal() {
-        String why = refusal;
+    /** The last act the rights refused, as the inbox has it, and why alone. */
+    record Refusal(String text, String why) {}
+
+    /** The last refusal, once: for the click that asked ({@link Walk}) or the step it fell in ({@link Program}); null: none. */
+    Refusal takeRefusal() {
+        Refusal last = refusal;
         refusal = null;
-        return why;
+        return last;
     }
 
     /** A world act the rights refused: cancelled at its event, told in the inbox as the server's own line. */
     void refused(String act, String why) {
-        refusal = why;
         String text = act + ": " + why;
+        refusal = new Refusal(text, why);
         // Holding a key repeats the act every few ticks: one line per refusal, not per repeat.
         if (!inbox.isEmpty() && "refused".equals(inbox.peekLast().get("kind").getAsString())
                 && text.equals(inbox.peekLast().get("text").getAsString())) return;
@@ -745,7 +748,8 @@ public final class Bot {
         if (stack.has(DataComponents.CUSTOM_NAME) || stack.has(DataComponents.ITEM_NAME)
                 && !stack.getHoverName().equals(stack.getItem().getDefaultInstance().getHoverName())) {
             o.addProperty("name", stack.getHoverName().getString());
-            untrusted.add("name");
+            // The other kind is the item's own, or a datapack's.
+            if (stack.has(DataComponents.CUSTOM_NAME)) untrusted.add("name");
         }
         ItemLore lore = stack.get(DataComponents.LORE);
         if (lore != null && !lore.lines().isEmpty()) {

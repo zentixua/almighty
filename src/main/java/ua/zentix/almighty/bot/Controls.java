@@ -123,6 +123,25 @@ final class Controls {
         return out;
     }
 
+    /**
+     * A block the server did not take as finished yet: where its own count of the progress is behind (the bot was in the air
+     * for a moment), it breaks the block some ticks later by itself ({@code ServerPlayerGameMode.tick}).
+     */
+    private BlockPos late;
+    private net.minecraft.world.level.block.Block lateBlock;
+    private long lateUntil;
+    private static final int LATE = 200;
+
+    private void late(ServerPlayer p) {
+        if (late == null) return;
+        var chunk = ((ServerLevel) p.level()).getChunkSource().getChunkNow(late.getX() >> 4, late.getZ() >> 4);
+        if (chunk == null || bot.ticks() > lateUntil) late = null;
+        else if (chunk.getBlockState(late).getBlock() != lateBlock) {
+            broke(late);
+            late = null;
+        }
+    }
+
     private void broke(BlockPos pos) {
         broken++;
         if (brokenAt.size() < 16) brokenAt.add(pos.immutable());
@@ -136,6 +155,7 @@ final class Controls {
             if (t != null && now >= t) release(p, key);
         }
         attackedThisTick = false;
+        late(p);
         if (missTime > 0) missTime--;
         if (rightClickDelay > 0) rightClickDelay--;
         if (p.isUsingItem() && !held.contains(Key.USE)) bot.send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM, BlockPos.ZERO, Direction.DOWN));
@@ -182,6 +202,7 @@ final class Controls {
     JsonObject click(ServerPlayer p) {
         int before = broken, listed = brokenAt.size();
         JsonObject out = attack(p);
+        if (broken > before) out.addProperty("broken", true);
         broken = before;
         while (brokenAt.size() > listed) brokenAt.removeLast();
         return out;
@@ -208,7 +229,6 @@ final class Controls {
                     startDestroyBlock(p, block.getBlockPos(), block.getDirection());
                     if (p.level().getBlockState(block.getBlockPos()).isAir()) {
                         attackedThisTick = true;
-                        out.addProperty("broken", true);
                     }
                 } else miss(p);
             }
@@ -323,6 +343,11 @@ final class Controls {
         if (destroyProgress >= 1.0F) {
             destroying = false;
             action(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, face);
+            if (p.level().getBlockState(pos).getBlock() == state.getBlock()) {
+                late = pos.immutable();
+                lateBlock = state.getBlock();
+                lateUntil = bot.ticks() + LATE;
+            }
             destroyProgress = 0;
             destroyDelay = 5;
         }

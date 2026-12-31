@@ -38,7 +38,6 @@ public final class ReceiptSender {
         if (server.getTickCount() % 10 != 0) return;
         Receipts receipts = gm.receipts();
         Journal journal = gm.journal();
-        Inbox inbox = gm.inbox();
         for (var done : receipts.due(this::jobState, gm.journal()::running, this::acted)) {
             if (done.calls().isEmpty()) {
                 if (Logins.player(gm.server(), done.player()) instanceof ServerPlayer p) {
@@ -46,7 +45,6 @@ public final class ReceiptSender {
                 }
                 continue;
             }
-            inbox.friction().done(done.ticket());
             receipt(done);
         }
     }

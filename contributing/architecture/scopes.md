@@ -23,7 +23,7 @@ paused, stopped or undone as a whole. Package `scope/`.
   a call with effects (only `scope open` starts it anew; reads still read). `scope open` and `use` by such a call do
   not move the principal's current scope, and `scopes` reports it as `current`. Why: a mind's subagents share its
   token, so its GM host stamps each subagent's calls with a scope of its own and stops it when the mind stops the
-  subagent (`mcp/gm/host/src/subscopes.ts`). Prune also drops an implicit leaf that is live, empty, nobody's current
+  subagent (`mcp/gm/host/src/subscopes.ts`); its shell commands get it as `ALMIGHTY_SCOPE`, which `gm` sends. Prune also drops an implicit leaf that is live, empty, nobody's current
   and unused for an hour (`Scopes.IDLE_MS`: no call acted there and no rule or job of it ran; holders' live artifacts
   are read on the server thread only, so idleness stands in for them; an artifact of a pruned scope still stops with
   its parent, whose stop matches by path).

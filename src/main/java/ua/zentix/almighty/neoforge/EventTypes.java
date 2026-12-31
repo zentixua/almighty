@@ -7,6 +7,7 @@ import net.neoforged.fml.event.IModBusEvent;
 import net.neoforged.neoforgespi.language.IModInfo;
 import net.neoforged.neoforgespi.language.ModFileScanData;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.GameEvents;
 import ua.zentix.almighty.platform.GameEvents.Found;
 
 import java.util.ArrayList;
@@ -132,10 +133,9 @@ final class EventTypes {
 
     /** Events whose names contain {@code query} (case-insensitive): name, full class, mod, cancelable status. */
     public static List<Map<String, Object>> search(String query, int limit) {
-        String q = query.toLowerCase(Locale.ROOT).replace('$', '.');
         List<Map<String, Object>> out = new ArrayList<>();
         for (Map.Entry<String, String> e : index().entrySet()) {
-            if (!e.getKey().replace('$', '.').toLowerCase(Locale.ROOT).contains(q)) continue;
+            if (!GameEvents.matches(e.getKey(), query)) continue;
             if (out.size() == limit) break;
             Map<String, Object> row = new java.util.LinkedHashMap<>();
             row.put("event", shortName(e.getKey()));

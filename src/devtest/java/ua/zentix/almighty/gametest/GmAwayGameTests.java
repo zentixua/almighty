@@ -603,7 +603,7 @@ public final class GmAwayGameTests {
             check(Nodes.known(op.getUUID()) && Nodes.role(op.getUUID()) == ua.zentix.almighty.policy.Role.MEMBER && !Nodes.holds(op.getUUID(), Node.RULES), "lowered away");
             String away = outcome(gm, t, c);
             check(away.equals(online), "the same outcome: " + online + ", " + away);
-            RpcException b = refused(gm, "build", params("{\"for\":\"%s\",\"palette\":{\"s\":\"minecraft:stone\"},\"blocks\":[]}", gm.tickets().mint(Tickets.newId(), stranger, "aw-stranger", "gm", 0, true).id()));
+            RpcException b = refused(gm, "build", params("{\"for\":\"%s\",\"ops\":[{\"op\":\"set\",\"pos\":[0,0,0],\"block\":\"minecraft:stone\"}]}", gm.tickets().mint(Tickets.newId(), stranger, "aw-stranger", "gm", 0, true).id()));
             check(b.status() == 409 && b.details().has(Absent.AWAY), "any call of theirs is refused, not guessed: " + b.status() + " " + b.getMessage());
             check(!Nodes.known(stranger) && !Nodes.role(stranger).atLeast(ua.zentix.almighty.policy.Role.ADMIN), "an operator it never answered for does not count as one");
             // A policy change: its yes is asked again, its no holds meanwhile, and a running job goes on.

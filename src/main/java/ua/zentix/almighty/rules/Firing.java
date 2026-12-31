@@ -70,6 +70,31 @@ final class Firing implements Run.Host<Declarative.Action> {
         answers = true;
     }
 
+    /** An answer nobody has stops the act where the rule might have: what protects something never lets through what it could not judge. A right its creator lacks stops nothing. */
+    @Override
+    public boolean ask(Declarative.Action question) throws Exception {
+        current = question;
+        try {
+            return rule.rules.guard.ask(rule.spec.creator(), event, Declarative.fill(question.text(), fields, true));
+        } catch (Declarative.Unsafe e) {
+            throw unknown(new ua.zentix.almighty.bridge.RpcException(409, Asks.UNKNOWN, e.getMessage()));
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            if (e.code().equals(Asks.UNKNOWN)) throw unknown(e);
+            // What fits no command, or makes a search too wide, came with the event: whoever caused it gets past nothing by that.
+            if ((e.code().equals(Asks.UNREAD) || e.code().equals(Asks.WIDE) || e.code().equals(Asks.AREA)) && Declarative.hasFields(question.text())) throw unknown(new ua.zentix.almighty.bridge.RpcException(409, Asks.UNKNOWN, e.getMessage()));
+            throw e;
+        }
+    }
+
+    private Exception unknown(Exception e) {
+        if (!canceled && !rule.spec.decl().actions("cancel").isEmpty() && rule.rules.bus.cancellable(event)
+                && rule.rules.guard.cancel(rule.spec.creator(), event) == null) {
+            rule.rules.bus.cancel(event);
+            canceled = true;
+        }
+        return e;
+    }
+
     @Override
     public Run.Doing start(Declarative.Action a) throws Exception {
         current = a;

@@ -4,6 +4,7 @@ import com.electronwill.nightconfig.core.Config;
 
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -12,11 +13,11 @@ import java.util.stream.Collectors;
 
 /**
  * The numbers of {@code policy.toml}, {@code [quotas]} and {@code [defaults]}: one row each in {@link Key}, read, checked and
- * compared by that row (principle 2: "every number in the mod is either an owner's default or protection of the
+ * compared by that row, and {@code kinds}: how often an hour an effect kind may be done ({@link Taken#COUNTED}; none: no bound) (principle 2: "every number in the mod is either an owner's default or protection of the
  * server from crashing"). Stability caps that protect the server (the hard script deadline, chunk and command caps, rules'
  * self-disable) are not here; they are listed in docs/reference/policy.md.
  */
-public record PolicyNumbers(Map<Key, Double> values) {
+public record PolicyNumbers(Map<Key, Double> values, Map<String, Long> kinds) {
     public static final String QUOTAS = "quotas", DEFAULTS = "defaults";
 
     /** The agent's ceiling when the file sets none, in shares of one scope: room for many conversations at full pace. */
@@ -55,6 +56,8 @@ public record PolicyNumbers(Map<Key, Double> values) {
         RULE_TTL_DAYS_BELOW_OWNER(7, 1, 365, Wider.MORE),
         /** Rules on the server at once. */
         MAX_RULES(100, 1, 1000, Wider.MORE),
+        /** Timers one mind may have waiting for someone without the right to rules (each wakes it once: a turn of the model). */
+        MAX_TIMERS_PER_MIND(5, 0, 100, Wider.MORE),
         /** Prepared areas one agent may hold at once. */
         MAX_AREAS_PER_AGENT(16, 1, 256, Wider.MORE),
         /** How long a player's chat stays addressed after the GM addressed or answered them. */
@@ -112,10 +115,11 @@ public record PolicyNumbers(Map<Key, Double> values) {
     }
 
     /** Every number at its default. */
-    public static final PolicyNumbers DEFAULT = new PolicyNumbers(Arrays.stream(Key.values()).collect(Collectors.toMap(k -> k, k -> k.fallback)));
+    public static final PolicyNumbers DEFAULT = new PolicyNumbers(Arrays.stream(Key.values()).collect(Collectors.toMap(k -> k, k -> k.fallback)), Map.of());
 
     public PolicyNumbers {
         values = Map.copyOf(values);
+        kinds = Map.copyOf(kinds);
     }
 
     private static volatile PolicyNumbers live = DEFAULT;
@@ -146,12 +150,19 @@ public record PolicyNumbers(Map<Key, Double> values) {
     /** Both tables of the file; every mistake is named with its key. */
     static PolicyNumbers parse(Config file, List<String> errors) {
         Map<Key, Double> out = new EnumMap<>(Key.class);
+        Map<String, Long> kinds = new HashMap<>();
         for (String section : List.of(QUOTAS, DEFAULTS)) {
             Object given = file.get(section);
             Config t = given instanceof Config c ? c : Config.inMemory();
             if (given != null && t != given) errors.add(section + ": a table [" + section + "]");
             Set<String> known = keys(section);
-            for (Config.Entry e : t.entrySet()) if (!known.contains(e.getKey())) errors.add(section + ": unknown key " + e.getKey());
+            for (Config.Entry e : t.entrySet()) {
+                if (known.contains(e.getKey())) continue;
+                String why = section.equals(QUOTAS) ? Taken.notCounted(e.getKey()) : "unknown key " + e.getKey();
+                if (why != null) errors.add(section + ": " + why);
+                else if (e.<Object>getValue() instanceof Number n && n.longValue() >= 0) kinds.put(e.getKey(), n.longValue());
+                else errors.add(section + ".\"" + e.getKey() + "\": a number, 0 or more");
+            }
             for (Key k : Key.values()) {
                 if (!k.section.equals(section)) continue;
                 Object v = t.get(k.key);
@@ -161,11 +172,13 @@ public record PolicyNumbers(Map<Key, Double> values) {
                         : k == Key.AGENT_CALLS_PER_MINUTE ? out.get(Key.CALLS_PER_MINUTE) * AGENT_FACTOR : k.fallback);
             }
         }
-        return new PolicyNumbers(out);
+        return new PolicyNumbers(out, kinds);
     }
 
     /** Whether any number of {@code section} lets agents or players do more than in {@code old}. */
     boolean wider(PolicyNumbers old, String section) {
+        // A bound on a kind that is raised or gone.
+        if (section.equals(QUOTAS) && old.kinds.entrySet().stream().anyMatch(e -> kinds.getOrDefault(e.getKey(), Long.MAX_VALUE) > e.getValue())) return true;
         return values.keySet().stream().anyMatch(k -> k.section.equals(section)
                 && k.wider.openness(values.get(k)) > k.wider.openness(old.values.get(k)));
     }

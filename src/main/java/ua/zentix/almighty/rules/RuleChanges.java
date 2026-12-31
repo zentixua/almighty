@@ -56,6 +56,7 @@ public final class RuleChanges {
         Journal.Change change = gm.journal().begin(c.agent() == null ? Caller.INTERNAL.name() : c.agent(),
                 method, c.player(), c.scope());
         change.scopeSeq = seq;
+        gm.journal().dropped(change, gm.gate().dropped(c.mind()));
         change.fires = true;
         // A rule's commands meet other requests' holds (its creator owns what it writes); the owner's rules pass.
         change.guarded = c.agent() != null && !gm.ruleActions().owner(c);

@@ -139,10 +139,10 @@ class MediaTest {
         // The same contents as Bob's, and none of his names are hers.
         up("media/eve.txt", new byte[] {'a', '1'}, EVE, "many");
         // Readers are given to a new file alone.
-        for (String readers : List.of("[\"eve\",\"p0\"]", "[\"P0\",\"eve\"]", "[\"p1\"]")) {
+        for (String readers : List.of("[\"eve\",\"p0\"]", "[\"P0\",\"eve\"]", "[\"p1\"]", "[]")) {
             String ticket = media.arrived(new Media.Given(new byte[] {'c', (byte) readers.length(), 1}, null, new Media.Sender(EVE, "Eve", null)));
             String write = ",\"readers\":" + readers + ",\"text\":{\"arrived\":\"" + ticket + "\"}";
-            if (!readers.contains("p1")) call(GM, "write", "media/hers.bin", write);
+            if (readers.contains("eve")) call(GM, "write", "media/hers.bin", write);
             else assertTrue(assertThrows(RpcException.class, () -> call(GM, "write", "media/hers.bin", write)).getMessage().contains("eve, p0"));
             // What is meant for few never lands in a file for all.
             assertTrue(assertThrows(RpcException.class, () -> call(GM, "write", "media/eve.txt", write)).getMessage().contains("everyone"));
@@ -277,6 +277,9 @@ class MediaTest {
         assertNull(tree.served("media/ann.png", List.of(ANN, OTHER)), "nor to a program whose maker may not read it");
         assertNull(tree.served("media/secret.png", List.of(ANN)));
         assertNull(tree.served("media/none.png", List.of(ANN)));
+        tree.hide((who, path) -> "companion-bob".equals(who.mind()) && path.equals("media/open.png"));
+        assertNotNull(tree.served("media/open.png", List.of(ANN)));
+        assertNull(tree.served("media/open.png", List.of(ANN, new FileAccess.Who(false, "companion-bob", "gm", null, false))), "nor to a program of a mind that dropped it");
         assertThrows(RpcException.class, () -> tree.bytes("media/secret.png", OTHER));
         call(GM, "write", "memory/ann/likes.md", ",\"text\":\"tea\"");
         assertThrows(RpcException.class, () -> tree.bytes("memory/ann/likes.md", GM));

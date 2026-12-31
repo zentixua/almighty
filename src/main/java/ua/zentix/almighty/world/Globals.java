@@ -100,13 +100,10 @@ public final class Globals {
                 yield plain(b.getCenterX()) + "," + plain(b.getCenterZ()) + "," + plain(b.getLerpTarget());
             }
             default -> kind.startsWith("gamerule ") ? String.valueOf(query(server, kind))
-                    : kind.startsWith("objective ") ? (objectives(server).contains(kind.substring("objective ".length())) ? "exists" : "absent")
-                    // A team or boss bar a line added is undone by removing it while it still exists.
-                    : kind.startsWith("team ") ? team(server, kind.substring("team ".length()))
-                    : kind.startsWith("bossbar ") ? bossbar(server, kind.substring("bossbar ".length()))
                     : kind.startsWith("score ") ? score(server, kind.substring("score ".length()))
                     // A chunk the GM forced (world/ForcedChunks): undone by unforcing it while it is still forced.
-                    : kind.startsWith("forceload ") ? ForcedChunks.fingerprint(server, kind) : "";
+                    : kind.startsWith("forceload ") ? ForcedChunks.fingerprint(server, kind)
+                    : java.util.Objects.requireNonNullElse(SharedSettings.fingerprint(server, kind), "");
         };
     }
 
@@ -149,7 +146,7 @@ public final class Globals {
             return out;
         }
         if (g.kind().startsWith("score ") && g.restore().size() > 1 && open(server, g.kind().substring("score ".length()))) return g.restore().subList(0, 1);
-        if (!g.kind().equals("time")) return g.restore();
+        if (!g.kind().equals("time")) return SharedSettings.restoring(server, g);
         long[] a = time(g.after()), n = time(fingerprint(server, "time"));
         long before = Long.parseLong(g.restore().get(0).substring("time set ".length()));
         return List.of("time set " + (before + (n[0] - a[0])));
@@ -157,48 +154,11 @@ public final class Globals {
 
     /** Run {@code g}'s restoring commands as the GM; true if every one ran. */
     public static boolean restore(MinecraftServer server, Recorded g) {
-        JsonArray r = CommandRunner.runInternal(server, level(server, g.kind()), Vec3.ZERO, restoring(server, g));
+        List<String> lines = new ArrayList<>(restoring(server, g));
+        JsonArray r = CommandRunner.runInternal(server, level(server, g.kind()), Vec3.ZERO, lines.stream().filter(l -> !SharedSettings.set(l)).toList());
         for (var e : r) if (!(e instanceof JsonObject o) || !o.get("ok").getAsBoolean()) return false;
         if (g.kind().startsWith("forceload ") && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) gm.forced().forget(g.kind());
         return true;
-    }
-
-    /** Teams now (a line that adds one is undone by removing it). */
-    public static Set<String> teams(MinecraftServer server) {
-        return new TreeSet<>(server.getScoreboard().getTeamNames());
-    }
-
-    /** Custom boss bars now, by id (a line that adds one is undone by removing it). */
-    public static Set<String> bossbars(MinecraftServer server) {
-        Set<String> out = new TreeSet<>();
-        for (var id : server.getCustomBossEvents().getIds()) out.add(id.toString());
-        return out;
-    }
-
-    /**
-     * A team as it stands: its members and every setting of {@code /team modify}, so one someone joined or changed since is a conflict
-     * an undo leaves, never removes; "absent" when there is none.
-     */
-    static String team(MinecraftServer server, String name) {
-        var t = server.getScoreboard().getPlayerTeam(name);
-        if (t == null) return "absent";
-        return "exists:" + new TreeSet<>(t.getPlayers()) + "|" + t.getColor() + "|" + t.getDisplayName() + "|" + t.getPlayerPrefix() + "|"
-                + t.getPlayerSuffix() + "|" + t.isAllowFriendlyFire() + "|" + t.canSeeFriendlyInvisibles() + "|" + t.getNameTagVisibility() + "|"
-                + t.getDeathMessageVisibility() + "|" + t.getCollisionRule();
-    }
-
-    /** A boss bar as it stands: its players, value, maximum, visibility, name, colour and style; "absent" when there is none. */
-    static String bossbar(MinecraftServer server, String id) {
-        for (var key : server.getCustomBossEvents().getIds()) {
-            if (!key.toString().equals(id)) continue;
-            var b = server.getCustomBossEvents().get(key);
-            if (b == null) return "absent";
-            Set<String> players = new TreeSet<>();
-            for (var p : b.getPlayers()) players.add(p.getUUID().toString());
-            // The base BossEvent's own getters; the custom bar's value and maximum are named differently on 26.3.
-            return "exists:" + players + "|" + query(server, "bossbar get " + id + " value") + "|" + query(server, "bossbar get " + id + " max") + "|" + b.isVisible() + "|" + b.getName() + "|" + b.getColor() + "|" + b.getOverlay();
-        }
-        return "absent";
     }
 
     /** One holder's score as it stands ({@code "<objective> <holder>"}: an objective's name has no space); "absent" when there is none. */
@@ -274,16 +234,6 @@ public final class Globals {
         return score != null && !score.isLocked();
     }
 
-    /** What a line may add, by its registry: names now. */
-    public static Map<String, Set<String>> added(MinecraftServer server) {
-        return Map.of("objective", objectives(server), "team", teams(server), "bossbar", bossbars(server));
-    }
-
-    /** Scoreboard objectives now (a line that adds one is undone by removing it). */
-    public static Set<String> objectives(MinecraftServer server) {
-        return new TreeSet<>(server.getScoreboard().getObjectiveNames());
-    }
-
     private static long[] time(String fingerprint) {
         int slash = fingerprint.indexOf('/');
         return new long[] {Long.parseLong(fingerprint.substring(0, slash)), Long.parseLong(fingerprint.substring(slash + 1))};
@@ -317,7 +267,7 @@ public final class Globals {
     }
 
     /** A coordinate or size as a command takes it, without exponent notation. */
-    private static String plain(double v) {
+    static String plain(double v) {
         return java.math.BigDecimal.valueOf(v).stripTrailingZeros().toPlainString();
     }
 }

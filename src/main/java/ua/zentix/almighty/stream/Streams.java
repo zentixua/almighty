@@ -74,12 +74,14 @@ public final class Streams {
          * work, GameTest).
          */
         public static Source of(Caller caller) {
+            // As what the rule says itself: it never hears it.
+            if (caller.standing()) return rule(caller.rule());
             if (caller.mind() != null) return new Source("mind", caller.mind());
             if (caller.agent() == null) return SERVER;
             return new Source("agent", caller.agent().name());
         }
 
-        JsonObject json() {
+        public JsonObject json() {
             JsonObject o = new JsonObject();
             o.addProperty("kind", kind);
             o.addProperty("name", name);
@@ -156,6 +158,14 @@ public final class Streams {
             if (Character.isWhitespace(c) || Character.isISOControl(c) || c == '*') return false;
         }
         return true;
+    }
+
+    /**
+     * A person's stream: by name, or by id where the name can be none (without accounts the game takes a name with {@code *}).
+     */
+    public static String person(String kind, String name, java.util.UUID id) {
+        String stream = kind + "/" + name;
+        return validName(stream) ? stream : kind + "/" + id;
     }
 
     /**

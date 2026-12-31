@@ -24,10 +24,10 @@ import java.util.Map;
  * layers from bottom to top starting at {@code origin}; rows run north to south along z, characters west to east
  * along x; characters absent from the palette (space, dot) leave the position unchanged. A layer can also be
  * an object {@code {"rows": [...], "times": n}} as returned by {@code blocks}: {@code n} layers alike, one above another;</li>
- * <li>{@code {"op": "template", "origin": [x,y,z], "template": "name"}}: a structure template laid down with its lowest
- * corner at {@code origin};</li>
+ * <li>{@code {"op": "template", "origin": [x,y,z], "template": "name", "rotation": "clockwise_90", "mirror": "front_back"}}: a
+ * structure template laid down with its lowest corner, once mirrored and turned, at {@code origin}; {@code "entities": true}: with those saved in it;</li>
  * <li>{@code {"op": "save", "from": [x,y,z], "to": [x,y,z], "template": "name"}}: the box read into a new structure
- * template; it places nothing.</li>
+ * template, {@code "entities": true}: with those in it but players; it places nothing.</li>
  * </ul>
  * Positions run bottom to top, then north to south and west to east within each layer.
  */
@@ -39,13 +39,13 @@ public final class BuildPlan<B> {
     public interface Resolver<B> {
         B resolve(String block) throws RpcException;
 
-        /** The structure template {@code name}. */
-        default Cells<B> template(String name) throws RpcException {
+        /** The structure template {@code name}, mirrored and then turned as {@code /place template} names it, with its {@code entities} or without. */
+        default Cells<B> template(String name, int[] origin, String rotation, String mirror, boolean entities) throws RpcException {
             throw RpcException.notFound("No structure template " + name);
         }
 
-        /** What reads the box {@code lo..hi} into a new structure template {@code name}. */
-        default B save(String name, int[] lo, int[] hi) throws RpcException {
+        /** What reads the box {@code lo..hi} into a new structure template {@code name}, with the {@code entities} in it or without. */
+        default B save(String name, int[] lo, int[] hi, boolean entities) throws RpcException {
             throw RpcException.badRequest("save: not here");
         }
     }
@@ -176,7 +176,9 @@ public final class BuildPlan<B> {
             if (!e.isJsonObject()) throw RpcException.badRequest("ops[" + i + "]: expected an object");
             Op<B> op;
             try {
-                op = op(new Args(e.getAsJsonObject()), resolver);
+                Args a = new Args(e.getAsJsonObject());
+                op = op(a, resolver);
+                a.nothingElse("", "");
             } catch (RpcException x) {
                 // Keep a refusal a refusal (403 policy); only parse errors become 400.
                 if (x.status() != 400) {
@@ -202,27 +204,28 @@ public final class BuildPlan<B> {
     private static <B> Op<B> op(Args args, Resolver<B> resolver) throws RpcException {
         String kind = args.string("op");
         return switch (kind) {
-            case "fill" -> {
+            case "fill", "set" -> {
                 String mode = args.string("mode", "replace").toLowerCase(Locale.ROOT);
                 if (!List.of("replace", "keep", "hollow", "outline").contains(mode)) {
                     throw RpcException.badRequest("mode: replace, keep, hollow or outline");
                 }
                 B air = mode.equals("hollow") ? resolver.resolve("minecraft:air") : null;
-                yield new Fill<>(args.ints("from", 3), args.ints("to", 3), resolver.resolve(args.string("block")), mode, air);
-            }
-            case "set" -> {
-                int[] p = args.ints("pos", 3);
-                yield new Fill<>(p, p, resolver.resolve(args.string("block")), "replace", null);
+                int[] from = args.ints(kind.equals("set") ? "pos" : "from", 3), to = kind.equals("set") ? from : args.ints("to", 3);
+                yield new Fill<>(from, to, resolver.resolve(args.string("block")), mode, air);
             }
             case "layers" -> layers(args, resolver);
-            case "template" -> new Template<>(args.ints("origin", 3), resolver.template(args.string("template")));
+            case "template" -> {
+                int[] origin = args.ints("origin", 3);
+                yield new Template<>(origin, resolver.template(args.string("template"), origin, args.string("rotation", "none"), args.string("mirror", "none"),
+                        args.bool("entities", false)));
+            }
             case "save" -> {
                 int[] a = args.ints("from", 3), b = args.ints("to", 3), lo = new int[3], hi = new int[3];
                 for (int i = 0; i < 3; i++) {
                     lo[i] = Math.min(a[i], b[i]);
                     hi[i] = Math.max(a[i], b[i]);
                 }
-                yield new Fill<>(lo, hi, resolver.save(args.string("template"), lo, hi), "save", null);
+                yield new Fill<>(lo, hi, resolver.save(args.string("template"), lo, hi, args.bool("entities", false)), "save", null);
             }
             default -> throw RpcException.badRequest("op: fill, set, layers, template or save, not " + kind);
         };
@@ -307,8 +310,16 @@ public final class BuildPlan<B> {
         return layer.isJsonObject() ? new Args(layer.getAsJsonObject()).integer("times", 1, 1, MAX_LAYERS) : 1;
     }
 
+    private static void known(JsonObject given, String where, String... keys) throws RpcException {
+        Args a = new Args(given);
+        for (String k : keys) a.has(k);
+        a.nothingElse(where, "it is {\"rows\": [...], \"times\": n}");
+    }
+
     private static <B> Op<B> layers(Args args, Resolver<B> resolver) throws RpcException {
         int[] origin = args.ints("origin", 3);
+        // A box as view blocks answers it comes back as it is: what only describes it there says nothing here.
+        for (String told : List.of("size", "legend", "dimension")) args.has(told);
         JsonObject paletteJson = args.object("palette");
         Map<Character, B> palette = new HashMap<>();
         for (Map.Entry<String, JsonElement> e : paletteJson.entrySet()) {
@@ -318,14 +329,25 @@ public final class BuildPlan<B> {
         }
         JsonArray layersJson = args.array("layers");
         List<String[]> layers = new ArrayList<>();
+        Integer first = null;
         for (int i = 0; i < layersJson.size(); i++) {
             JsonElement layer = layersJson.get(i);
+            if (layer.isJsonObject()) known(layer.getAsJsonObject(), "layers[" + i + "]: ", "rows", "times", "y");
             JsonElement rows = layer.isJsonObject() ? layer.getAsJsonObject().get("rows") : layer;
             if (rows == null || !rows.isJsonArray()) throw RpcException.badRequest("layers[" + i + "]: expected an array of strings or {\"rows\": [...]}");
             List<String> list = new ArrayList<>();
             for (JsonElement row : rows.getAsJsonArray()) {
                 if (!row.isJsonPrimitive() || !row.getAsJsonPrimitive().isString()) throw RpcException.badRequest("layers[" + i + "]: rows must be strings");
                 list.add(row.getAsString());
+            }
+            if (layer.isJsonObject() && layer.getAsJsonObject().has("y")) {
+                // Where a layer stood is told, not asked: one that would not come to stand there is a gap the sender meant.
+                int y = new Args(layer.getAsJsonObject()).integer("y", 0, Integer.MIN_VALUE, Integer.MAX_VALUE);
+                if (first == null) first = y - layers.size();
+                if (y - first != layers.size()) {
+                    throw RpcException.badRequest("layers[" + i + "]: y " + y + ", but layers stand one on another from origin up and this one is number "
+                            + layers.size() + ": put the layers between in, or make it an op of its own");
+                }
             }
             String[] same = list.toArray(String[]::new);
             int times = times(layer);

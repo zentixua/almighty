@@ -28,7 +28,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   mind's owner (`Authority.asking`, `Authority.bounded`, `RightsTable.Subject.also`; P1,
   [minds.md](minds.md#rights)); ending its own work and a look at its own player are not bound by them (`Gate.mindsOwn`,
   `requireEnds`, there too). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
-  player alone; `entities` needs `observe.players` unless it asks for a non-player type; `undo`/`cancel` of another
+  player alone; `entities` needs `observe.players` for the player type and for saved `data` (it names players in many places), and leaves other players out of any other list without it (`GmGateGameTests.entitiesKeepWhatIsPrivate`); `undo`/`cancel` of another
   agent's job need `undo.any` (`Gate.require`); `Gate.requireOwn` is the one
   check of "made for someone else" for `cancel`, `undo`, `bot.remove` and a scope's stop, pause, resume and budget ([scopes.md](scopes.md)): the same agent and the same requester or mind (#577);
   driving another agent's bot needs `bots.admin` (`Bots.drivable`), and one agent's requesters share the driving of its bots,
@@ -188,7 +188,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   grant > profile default, all under the agent's ceiling; `status.connection.permission_setup` gives placeholder
   `lp group <group> …` lines and `problems` names FTB Ranks (`NodesTest`, `GmLadderGameTests.handlerDecidesKind`); a grant scoped by the dynamic context
   `almighty:zone=<zone>` (NeoForge's permission API; Fabric's has no contexts) lets a request beyond the player's rights
-  run wholly inside that zone (`Gate.ZONE_GRANT`, set by the gate only, checked in `Gate.zone`); per worker of an agent `calls_per_minute` (1200, any agent, `bridge/CallRate`; 429), under the agent's
+  run wholly inside that zone (`Gate.ZONE_GRANT`, set by the gate only, checked in `Gate.zone`); per scope of an agent `calls_per_minute` (1200, any agent, `bridge/CallRate`; 429), under the agent's
   `agent_calls_per_minute` (unset: 20× that), standing feed polls (`Api.standingPoll`: `events` with `wait` whose `after` is the newest event, `Feed.caughtUp`) not counted, the GM host's `host.*` only under the ceiling, and
   `bot_minutes` (240 an hour for bots spawned below owner: spawn refused, a running bot removed). Below owner a
   script runs at most 50 ms. Product numbers are owner defaults (E2.8,

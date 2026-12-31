@@ -28,7 +28,14 @@ template and lays it down again, writing only the blocks that differ, with chest
 whatever changed the place in between: explosions, players or other mods. Like any build it runs in portions and is one
 change, so it can be undone.
 
-- Entities are not saved: item frames, paintings, armor stands and mobs. The answer counts them.
+- It can be laid down elsewhere, mirrored and turned by quarter turns, as often as asked: "copy the red base to the other
+  side, facing ours".
+- Item frames, paintings, armor stands and mobs are saved and laid down when you ask for them ("with the pictures and
+  stands"); players never are. One that still stands in its place gets no second one, and the undo takes away those laid.
+  Laying them down is summoning them, with its limits and rights: below the owner each counts toward the hourly
+  quota, one that stands there already too, and so do the items they wear or hold; a creature or an item that may not be
+  summoned refuses the whole build. What only passes through (items on the ground, arrows) is never saved, nor is a lead.
+  Without asking they are all left out, and the answer counts them.
 - Below the owner, chests, signs and other blocks with data come back without it, or their items would exist twice. Those
   still standing are left as they are.
 - A save never replaces an earlier one: each has its own name. The files are in the world folder
@@ -66,15 +73,17 @@ skipped, never replaced with air.
 ### What undo puts back, and what it cannot
 
 Undo reverts what the game master's own operations recorded: blocks from builds and block commands (`fill`,
-`setblock`, `clone`, `place template`, block data and loot), items it gave online players or took from them, the
-creatures it summoned, scores, global settings (time, weather, game rules, difficulty, the world border), and its
-files, rules, settings, datapacks, resource packs and programs kept on clients.
+`setblock`, `clone`, `place template`, block data and loot), what it did to online players (items given or taken,
+place, game mode, effects, experience, health, food), the creatures it summoned, scores, global settings (time,
+weather, game rules, difficulty, the world border), and its files, rules, settings, datapacks, resource packs and
+programs kept on clients.
 
-Some things are `undoable: none`: explosions, fire and spreading fluids, mobs killed, moved or changed, a player's
-place, effects, experience and game mode, `setblock` and `fill` in `destroy` mode, what a bot mines or builds, and what
-a script changes in its own code. Below the owner, such an action that touches other players or the world waits for the
-owner's yes first. What a [program run once on a client](client-programs.md) did is not undone either; it needs the
-right to run programs there, not the owner's yes. The full list is in [Audit, undo and the stop
+Some things are `undoable: none`: explosions, fire and spreading fluids, mobs killed, moved or changed, `setblock` and
+`fill` in `destroy` mode, what a bot mines or builds, and what a script changes in its own code. Others are `partial`:
+a player who was moved goes back only while they are still near where they were sent, and one who was in creative
+keeps what they took. Below the owner, either kind of action on another player, and the first kind on the world, waits
+for the owner's yes first. What a [program run once on a client](client-programs.md) did is not undone either; it
+needs the right to run programs there, not the owner's yes. The full list is in [Audit, undo and the stop
 button](../admin/audit-and-undo.md).
 
 ### Roll back what others did

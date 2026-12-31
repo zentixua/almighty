@@ -69,7 +69,7 @@ final class ApiStreams {
         Streams.Reader reader = reader(gm, a);
         // One who follows it with wait gets each minute as it ends.
         List<String> seen = wait > 0 ? List.of() : streams.stream().filter(s -> s.toLowerCase(java.util.Locale.ROOT).startsWith("seen/")).toList();
-        if (!seen.isEmpty()) told(gm, seen);
+        if (!seen.isEmpty()) told(gm, e -> Streams.matches(seen, e.get("stream").getAsString()) && reader.view(e) != null);
         JsonObject page;
         try {
             page = gm.streams().read(streams, after, latest ? PART : limit, wait * 1000L, reader);
@@ -107,11 +107,11 @@ final class ApiStreams {
         return CompletableFuture.completedFuture(page);
     }
 
-    /** The minute that runs in the players' records ends before it is read. */
-    private static void told(GmServer gm, List<String> seen) {
+    /** The minute that runs in the players' records ends before it is read, for whom this caller may read. */
+    private static void told(GmServer gm, java.util.function.Predicate<JsonObject> may) {
         try {
             gm.onMain(() -> {
-                gm.seen().close(seen);
+                gm.seen().closeFor(may);
                 return null;
             }).get(5, java.util.concurrent.TimeUnit.SECONDS);
         } catch (InterruptedException e) {

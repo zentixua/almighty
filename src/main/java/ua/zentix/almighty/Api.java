@@ -24,7 +24,6 @@ import ua.zentix.almighty.world.Areas;
 import ua.zentix.almighty.world.Dims;
 import ua.zentix.almighty.world.Observe;
 import ua.zentix.almighty.world.PrepareJob;
-import ua.zentix.almighty.world.Ships;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -118,7 +117,7 @@ public final class Api {
             boolean others = seesPlayers(gm, a, "players under a player's crosshair");
             return gm.onMain(() -> Observe.player(server, a, others));
         });
-        m.put("entities", a -> gm.onMain(() -> Observe.entities(server, a)));
+        m.put("entities", a -> ApiViews.entities(gm, a));
         ApiCommands.register(gm, m);
         // Resource packs on players. add {name, zip_base64 | files, keep?, players?: "all" | [names], required?, prompt?},
         // remove {name}, read {name}, list. The state is a document (packs.json), so undo {change} of the call pops or pushes back.
@@ -189,8 +188,12 @@ public final class Api {
                 Job job = gm.jobs().get(id);
                 if (job == null) throw RpcException.notFound("No job #" + id + " (the history keeps the last 50 jobs): what it changed is undone by its change id, not by the job");
                 return job;
-            }).thenCompose(job -> gm.await(job, wait).thenApplyAsync(result ->
-                    ApiDetail.job(job instanceof View view ? view.attach(result.getAsJsonObject()) : result, detail)));
+            }).thenCompose(job -> gm.await(job, wait)
+                    // Somebody else's result only with the right it was read by; how far it got is anyone's to see.
+                    .thenCompose(result -> gm.onMain(() -> job.payloadNeeds() == null
+                            || ua.zentix.almighty.policy.Gate.own(a.caller(), job.agent(), job.requester(), job.scope())
+                            || gm.gate().lacking(a.caller(), a.raw(), job.payloadNeeds()).isEmpty() ? result : job.describe()))
+                    .thenApplyAsync(result -> ApiDetail.job(job instanceof View view ? view.attach(result.getAsJsonObject()) : result, detail)));
         });
         m.put("cancel", a -> {
             long id = a.integer("id", 1, Integer.MAX_VALUE);
@@ -290,7 +293,6 @@ public final class Api {
         });
         m.put("bot.act", a -> gm.bots().act(a.string("name"), a.array("actions"), a.bool("replace", false), waitSeconds(a), a.raw()));
         m.put("see", a -> ApiViews.see(gm, a));
-        m.put("ships", a -> gm.onMain(() -> Ships.describe(server, a)));
         m.put("script", a -> script(gm, a));
         m.put("rule.add", a -> {
             // Bound to its creator: the requester, or the agent unasked; the owner's rules have no TTL.
@@ -447,9 +449,12 @@ public final class Api {
             if (spec.decl().cancels() && spec.trigger() instanceof ua.zentix.almighty.rules.Trigger.Bus b
                     && !ua.zentix.almighty.rules.Declarative.placed(b.event().type())) {
                 gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.RULES_EVERYWHERE,
-                        spec.on() + " has no place in the world: a rule that cancels it does so everywhere");
+                        spec.on() + " has no place in the world: a rule that cancels or alters it does so everywhere");
             }
-            if (spec.decl().cancels()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, "a rule that cancels acts where its creator may build");
+            if (spec.decl().sets()) {
+                throw new RpcException(403, "policy", "alter: a rule made below the owner only takes elements out of an event's lists ({\"remove\": condition}); giving a property a value is the owner's");
+            }
+            if (spec.decl().cancels()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, "a rule that cancels or alters an event acts where its creator may build");
             if (spec.decl().saysToAll(creator)) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_ALL, "a rule that speaks to anyone but its creator");
             if (!spec.decl().actions("deliver").isEmpty() || !spec.decl().actions("say").isEmpty()) {
                 gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_REPLY, "a rule that hands events to a mind or speaks");

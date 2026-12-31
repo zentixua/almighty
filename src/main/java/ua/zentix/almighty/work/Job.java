@@ -56,8 +56,8 @@ public abstract class Job {
     /** Why its change is not fully undoable, kept once the change is released ({@code truncated}, {@code failed}). */
     String partial;
     private java.util.UUID requester;
-    /** The worker the submitting client named ({@code X-Almighty-Worker}), or null. */
-    private String worker;
+    /** Whose share of its agent's jobs it counts in ({@code Caller.share}). */
+    private String share = "";
     /** The scope it joined ({@code scope/Scopes}): its call's, or its rule's; null when submitted outside any. */
     String scope;
 
@@ -70,11 +70,11 @@ public abstract class Job {
         this.kind = kind;
     }
 
-    void assign(long id, String agent, java.util.UUID requester, String worker) {
+    void assign(long id, String agent, java.util.UUID requester, String share) {
         this.id = id;
         this.agent = agent;
         this.requester = requester;
-        this.worker = worker;
+        this.share = share;
         submitted();
     }
 
@@ -139,9 +139,9 @@ public abstract class Job {
         return agent;
     }
 
-    /** The worker of its agent that submitted it (the client's {@code X-Almighty-Worker}); null when unnamed. */
-    public String worker() {
-        return worker;
+    /** Whose share of its agent's jobs it counts in ({@code Caller.share}). */
+    String share() {
+        return share;
     }
 
     /**
@@ -229,6 +229,11 @@ public abstract class Job {
      * on completion; the job can discard it immediately.
      */
     protected void payload(JsonObject out) {}
+
+    /** The right a call other than its starter's needs to be answered its {@link #payload}; null: anyone's may. */
+    public ua.zentix.almighty.policy.Node payloadNeeds() {
+        return null;
+    }
 
     /** How much the job retains in memory after completion (a view's image, in pixels); 0 means none. */
     public long retained() {

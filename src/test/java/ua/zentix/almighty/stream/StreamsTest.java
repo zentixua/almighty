@@ -202,6 +202,14 @@ class StreamsTest {
         assertEquals(29, s.read(List.of("chat"), 1, 1, 0, Streams.ALL).get("dropped").getAsLong(), "only up to next");
     }
 
+    /** A name the game takes and a stream does not (without accounts): its person is told by id, and nothing is thrown. */
+    @Test
+    void aPersonHasAStreamWhateverTheirName() {
+        java.util.UUID id = new java.util.UUID(1, 2);
+        assertEquals("seen/Ann", Streams.person("seen", "Ann", id));
+        assertEquals("seen/" + id, Streams.person("seen", "a*b", id));
+    }
+
     /** The records of many players are one stream in this: however many play, they push out no chat. */
     @Test
     void theRecordsOfAllPlayersCountAsOneStream() {

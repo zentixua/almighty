@@ -35,7 +35,7 @@ public class GateTest {
     /** Every method of Api (kept in step by GmGateGameTests, which checks the live table). */
     static final List<String> METHODS = List.of("status", "players", "player", "entities", "command", "function", "say",
             "blocks", "map", "look", "build", "undo", "jobs", "job", "cancel", "area.prepare", "area.release", "areas", "bots",
-            "bot", "bot.spawn", "bot.remove", "bot.act", "see", "ships", "script", "rule.add", "rule.remove", "rules",
+            "bot", "bot.spawn", "bot.remove", "bot.act", "see", "script", "rule.add", "rule.remove", "rules",
             "event.types", "events", "audit", "pending", "changes", "file");
 
     private final Agents agents = Agents.of(Map.of("gm", "g".repeat(32), "mod", "m".repeat(32)));
@@ -123,7 +123,7 @@ public class GateTest {
         tickets.mint(other, admin, "Ada", "gm", 1, true);
         g.check(gm, "pack", json("{\"action\":\"add\",\"for\":\"" + other + "\"}"));
         assertEquals("for", assertThrows(RpcException.class, () -> g.designate(script, json("{\"for\":\"" + other + "\"}"))).code());
-        assertEquals(asker, script.withWorker("w").withScope("s").withMind(null).withRequester(null).acts().getFirst().person(), "kept by every copy");
+        assertEquals(asker, script.withScope("s").withMind(null).withRequester(null).acts().getFirst().person(), "kept by every copy");
     }
 
     @Test
@@ -168,7 +168,8 @@ public class GateTest {
             }
         }
         assertEquals(Node.SPEAK_ALL, Methods.node("say", json("{\"deliveries\":[{\"to\":\"to/a\",\"style\":\"title\"}]}"), n -> false));
-        assertEquals(Node.OBSERVE_PLAYERS, Methods.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "players are entities");
+        assertEquals(Node.OBSERVE_WORLD, Methods.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "the list leaves players out");
+        assertEquals(Node.OBSERVE_PLAYERS, Methods.node("entities", json("{\"type\":\"player\"}"), n -> false));
         assertEquals(Node.OBSERVE_WORLD, Methods.node("entities", json("{\"type\":\"zombie\"}"), n -> false));
         assertEquals(Set.of(), Set.of());
     }
@@ -192,7 +193,7 @@ public class GateTest {
         assertEquals(java.util.Collections.singletonList(null), pub.lacking(gm, new JsonObject(), Node.OBSERVE_PLAYERS), "nobody asked");
         pub.minds(m -> new Gate.MindCap(null, Gate.Actor.FLOOR, Set.of()));
         pub.work(m -> List.of(new Gate.Request(Gate.Request.Kind.LINE, List.of(new Gate.Actor(admin, "Admin"))), new Gate.Request(Gate.Request.Kind.LINE, List.of(new Gate.Actor(guest, "Guest")))));
-        assertEquals(List.of(guest), pub.lacking(new Caller(agents.get("gm"), "127.0.0.1", null, null, "main", null), new JsonObject(),
+        assertEquals(List.of(guest), pub.lacking(new Caller(agents.get("gm"), "127.0.0.1", null, "main"), new JsonObject(),
                 Node.OBSERVE_PLAYERS), "an admin's words beside a guest's lend the guest nothing");
     }
 
@@ -545,7 +546,7 @@ public class GateTest {
                 w.stops("player", "{\"name\":\"Olga\"}");
                 w.stops("players", "{}");
                 w.stops("see", "{\"name\":\"Artem\",\"at\":[0,64,0]}");
-                w.stops("entities", "{}");
+                w.stops("entities", "{\"type\":\"player\"}");
                 w.stops("script", ENGINE);
                 w.stops("rule.add", "{\"on\":\"tick:1\"}");
                 w.stops("area.prepare", "{}");

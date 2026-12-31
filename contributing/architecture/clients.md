@@ -200,7 +200,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - `hidden` is one reading of the client's state (interface, chat, volumes, particles, outlines), not a check for each thing sent: whatever a server sends meets the same state. What a
   client cannot know is what it is not sent: `Seen` compares the glowing entities with the game's own lists of who is sent what (`ChunkMapAccess`,
   `TrackedEntityAccess`), for players without the client part too. A mod may draw a far player where the game sends none (LOD Server Support does): a figure without outline or team.
-- A client says numbers and known names, never text; read as a person's lines are (`observe.lines`, a mind that serves them, themselves). A reader ends the minute that runs (`ApiStreams.told`).
+- A client says numbers and known names, never text; read as a person's lines are (`observe.lines`, a mind that serves them, themselves). One who reads ends the minute that runs once it is 15 s old (`ApiStreams.told`).
 - Kept without the columns' names and the reasons' words, which `Seen.shown` adds for a reader, and without places; who was hidden and how far away only with `observe.players`. All `seen/*` count as one stream when the
   log is full (`Streams.seen`). A rule's maker needs `observe.players` too.
 - Not told: that no outlines are drawn at all (from 26.1 no version answers that for both loaders); a sound or particles dropped for their distance; whether another mod leaves out a body the game would draw.

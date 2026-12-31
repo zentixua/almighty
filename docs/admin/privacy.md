@@ -31,7 +31,7 @@ can read:
   whether a chat, a container, a menu or another screen was open or the game was in the background, and which settings
   hide something the server sends (interface, chat, volumes, particles, outlines). Nothing typed or read, and no
   position. A player stops this with `[record] to_servers = false`. The server itself adds, for every player, which
-  things with an outline were too far away to be sent to them, and how far; who that was is told only with
+  things with an outline were too far away to be sent to them, and how far; who that was and how far away is told only with
   `almighty.observe.players`. `[clients] record = false` switches off both;
 - what players say to it: `/gm`, its name in chat, a conversation after it answers, and voice messages as text.
 

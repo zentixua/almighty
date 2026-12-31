@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * The record of what each player's game was like: the stream {@code seen/<player>}, one event a minute. It holds the client
@@ -44,6 +45,8 @@ public final class Seen {
     /** Rows in one event. */
     static final int ROWS = 60 / Span.SECONDS;
     private static final int SCAN_TICKS = Span.SECONDS * 20;
+    /** A minute shorter than this is not ended for a reader, s: one who asks again and again would cut the record into crumbs. */
+    private static final int CRUMB_S = 15;
     /** Farther away nobody expects to see an outline: the farthest the game itself can send a player. */
     private static final int LOOK = 512;
     /** Names given of one kind; the count says how many there were. */
@@ -60,7 +63,7 @@ public final class Seen {
     }
 
     private static final class Minute {
-        final long began;
+        long began;
         final JsonArray rows = new JsonArray();
         final Map<Hidden, Spell> hidden = new EnumMap<>(Hidden.class);
 
@@ -98,6 +101,8 @@ public final class Seen {
         if (row == null) return;
         double seconds = Math.clamp(number(row, "seconds"), 0, 60);
         Minute minute = open.computeIfAbsent(p.getUUID(), k -> new Minute(seconds));
+        // The look at outlines may have opened it within this row's span.
+        if (minute.rows.isEmpty()) minute.began = Math.min(minute.began, System.currentTimeMillis() - (long) (seconds * 1000));
         minute.rows.add(row);
         if (m.object("hidden") instanceof JsonObject said) for (var e : said.entrySet()) hides(p, minute, e.getKey(), e.getValue(), seconds);
         if (minute.rows.size() >= ROWS) close(p);
@@ -111,8 +116,9 @@ public final class Seen {
             if (!(of.get(i) instanceof JsonPrimitive one)) continue;
             // An entity by its number and a kind of sound by its name: words only the server or the game gave.
             if (one.isNumber()) {
+                if (why != Hidden.TOO_SMALL) continue;
                 if (Mc.level(p).getEntity((int) one.getAsDouble()) instanceof Entity entity) h.of.add(name(entity));
-            } else if (Arrays.stream(SoundSource.values()).anyMatch(s -> s.getName().equals(one.getAsString()))) {
+            } else if (why == Hidden.SOUND && Arrays.stream(SoundSource.values()).anyMatch(s -> s.getName().equals(one.getAsString()))) {
                 h.of.add(one.getAsString());
             }
         }
@@ -126,10 +132,11 @@ public final class Seen {
             // The clients hear it and begin or stop.
             UiChannel.welcomeAgain(gm.server());
         }
-        if (tick % SCAN_TICKS != 0 || !now) return;
+        if (!now) return;
         Map<ServerLevel, List<Entity>> glowing = new HashMap<>();
         for (ServerPlayer p : Logins.players(gm.server())) {
-            if (gm.bots().of(p) != null) continue;
+            // Each player in a tick of their own, so that many of them never meet in one.
+            if (Math.floorMod(tick + p.getId(), SCAN_TICKS) != 0 || gm.bots().of(p) != null) continue;
             outlines(p, glowing.computeIfAbsent(Mc.level(p), Seen::glowing));
             Minute minute = open.get(p.getUUID());
             if (minute != null && minute.second() >= 60) close(p);
@@ -144,17 +151,17 @@ public final class Seen {
 
     /**
      * Those with an outline that this player could expect to see and is not sent. Measured with 500 of them and one player, the walk
-     * over the level's entities included: 0.17 ms, once in {@link Span#SECONDS} seconds.
+     * over the level's entities included: 0.17 ms, once in {@link Span#SECONDS} seconds for each player.
      */
     private void outlines(ServerPlayer p, List<Entity> glowing) {
         int now = 0;
         for (Entity e : glowing) {
-            // A spectator's body is for spectators only: nobody expects it.
-            if (e == p || !e.broadcastToPlayer(p) || sent(e, p)) continue;
             int distance = (int) Math.hypot(e.getX() - p.getX(), e.getZ() - p.getZ());
             int range = range(e, p);
             // Within reach it is only not sent yet: they have just come, or its chunk is on its way.
             if (distance > LOOK || distance <= range) continue;
+            // A spectator's body is for spectators only: nobody expects it.
+            if (e == p || !e.broadcastToPlayer(p) || sent(e, p)) continue;
             Spell h = open.computeIfAbsent(p.getUUID(), k -> new Minute(0)).hides(Hidden.NOT_SENT, 0);
             h.most = Math.max(h.most, ++now);
             if (h.of.size() < NAMED) h.of.add(name(e));
@@ -171,16 +178,31 @@ public final class Seen {
 
     /** Ends every minute that is open. */
     public void close() {
-        close(List.of("*"));
+        close(0, e -> true);
     }
 
-    /** A reader asks for these streams: what is measured of them so far is told now, not at the minute's end. */
-    public void close(List<String> streams) {
+    /** What is measured so far is told now to one who reads it: {@code may} is asked with an event of each player's record. */
+    public void closeFor(Predicate<JsonObject> may) {
+        close(CRUMB_S, may);
+    }
+
+    private void close(int seconds, Predicate<JsonObject> may) {
         for (UUID id : List.copyOf(open.keySet())) {
             ServerPlayer p = gm.server().getPlayerList().getPlayer(id);
-            if (p == null) open.remove(id);
-            else if (Streams.matches(streams, stream(p))) close(p);
+            if (p == null) {
+                open.remove(id);
+                continue;
+            }
+            if (open.get(id).second() < seconds) continue;
+            JsonObject e = FeedListeners.who(p);
+            e.addProperty("stream", stream(p));
+            e.add("source", source(p).json());
+            if (may.test(e)) close(p);
         }
+    }
+
+    private static Streams.Source source(ServerPlayer p) {
+        return Streams.Source.player(Mc.name(p.getGameProfile()));
     }
 
     public void left(ServerPlayer p) {
@@ -189,7 +211,7 @@ public final class Seen {
     }
 
     private static String stream(ServerPlayer p) {
-        return "seen/" + Mc.name(p.getGameProfile());
+        return Streams.person("seen", Mc.name(p.getGameProfile()), p.getUUID());
     }
 
     private void close(ServerPlayer p) {
@@ -216,7 +238,7 @@ public final class Seen {
             minute.hidden.forEach((why, h) -> hidden.add(told(why, h)));
             e.add("hidden", hidden);
         }
-        gm.streams().append(stream(p), Streams.Source.player(Mc.name(p.getGameProfile())), GmServer.typed("minute", e));
+        gm.streams().append(stream(p), source(p), GmServer.typed("minute", e));
     }
 
     /**

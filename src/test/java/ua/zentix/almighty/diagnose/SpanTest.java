@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** A row tells slow seconds from good ones, and takes nothing from a client but numbers and a class's name. */
+/** A row tells slow seconds from good ones, and takes nothing from a client but numbers and our own words. */
 class SpanTest {
     private static JsonArray json(String s) {
         return JsonParser.parseString(s).getAsJsonArray();

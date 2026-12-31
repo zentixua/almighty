@@ -23,7 +23,7 @@ public final class GmConfig {
     public static final Setting<Boolean> BRIDGE_INTEGRATED;
     public static final Setting<Integer> BRIDGE_CALL_THREADS, BRIDGE_CALL_QUEUE, BRIDGE_WAIT_THREADS, BRIDGE_WAIT_QUEUE,
             BRIDGE_POLL_THREADS, BRIDGE_POLL_QUEUE;
-    public static final Setting<Integer> JOBS_PER_WORKER, JOBS_PER_AGENT;
+    public static final Setting<Integer> JOBS_PER_SCOPE, JOBS_PER_AGENT;
     public static final Setting<String> MINDS_HOST_AGENT;
     public static final Setting<Integer> MINDS_OPEN_GUEST, MINDS_OPEN_MEMBER, MINDS_OPEN_BUILDER;
     public static final Setting<Integer> MINDS_QUIET_S;
@@ -96,10 +96,10 @@ public final class GmConfig {
                         "filming). Loopback only: with another host the bridge does not start there.");
         // No ceiling on players from our side, only the owner's defaults; every queue stays bounded.
         BRIDGE_CALL_THREADS = b.integer("call_threads", 8, 1, 1024, "Threads for ordinary calls (answered at once or after one world call). Measured: 8 serve hundreds of",
-                        "workers at 275 calls a second.");
+                        "conversations at 275 calls a second.");
         BRIDGE_CALL_QUEUE = b.integer("call_queue", 64, 1, 65_536, "Ordinary calls that may wait for a thread; past it the bridge answers 503 busy at once.");
         BRIDGE_WAIT_THREADS = b.integer("wait_threads", 64, 1, 4096, "Threads for calls that wait for a job or a player's answer (build, map, job wait...):",
-                        "one per worker waiting at once.");
+                        "one per call waiting at once.");
         BRIDGE_WAIT_QUEUE = b.integer("wait_queue", 64, 1, 65_536, "Waiting calls that may queue for a thread; past it, 503 busy.");
         BRIDGE_POLL_THREADS = b.integer("poll_threads", 128, 1, 8192, "Threads for parked polls (events and the GM host's host.poll with wait): one per standing poll.");
         BRIDGE_POLL_QUEUE = b.integer("poll_queue", 128, 1, 65_536, "Parked polls that may queue for a thread; past it, 503 busy. Keep it at least poll_threads: an",
@@ -111,9 +111,9 @@ public final class GmConfig {
         MAX_CHUNKS = b.integer("max_chunks", 0, 0, CHUNK_CEILING, "How many chunks the game master keeps loaded at once (builds and prepared areas, including",
                         "the ring of neighbouring chunks). 0: as many as fit half the server's heap at 512 KiB a chunk (never below 1500),",
                         "which is also the most it can be.");
-        JOBS_PER_WORKER = b.integer("jobs_per_worker", 32, 1, 65_536, "Jobs (builds, undos, image views) one worker of an agent may have waiting or running; more are",
+        JOBS_PER_SCOPE = b.integer("jobs_per_scope", 32, 1, 65_536, "Jobs (builds, undos, image views) one scope of an agent (a mind, a helper of it) may have waiting or running; more are",
                         "answered 429 until some finish.");
-        JOBS_PER_AGENT = b.integer("jobs_per_agent", 256, 1, 1_048_576, "Jobs all of one agent's workers may have waiting or running together.");
+        JOBS_PER_AGENT = b.integer("jobs_per_agent", 256, 1, 1_048_576, "Jobs all of one agent's scopes may have waiting or running together.");
         b.section("feed");
         LAG_MS = b.integer("lag_ms", 1000, 100, 60_000, "Emit a lag event when more than this many ms pass between two server ticks.");
         FEED_GM_MESSAGES = b.integer("gm_messages", 120, 1, 10_000, "How many messages one player may address to the game master per hour; more are answered by the server",

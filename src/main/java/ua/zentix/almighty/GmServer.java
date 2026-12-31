@@ -171,7 +171,7 @@ public final class GmServer {
         this.jobs = new Jobs(streams, Ticks::jobNanos);
         this.scriptWorkers = new ua.zentix.almighty.script.ScriptWorkers(GmConfig.SCRIPTS_THREADS::get,
                 d -> streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("script_abandoned", d)));
-        jobs.bounds(GmConfig.JOBS_PER_WORKER.get(), GmConfig.JOBS_PER_AGENT.get());
+        jobs.bounds(GmConfig.JOBS_PER_SCOPE.get(), GmConfig.JOBS_PER_AGENT.get());
         this.areas = new Areas(GmConfig.maxChunks());
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), streams, state,
                 worldAlmighty.resolve("rules.json"),
@@ -521,6 +521,7 @@ public final class GmServer {
         ticks.runQueued();
         bots.stop();
         rules.stop();
+        ruleActions.stop();
         jobs.cancelAll();
         searches.stop();
         ua.zentix.almighty.ui.UiChannel.programs(null);

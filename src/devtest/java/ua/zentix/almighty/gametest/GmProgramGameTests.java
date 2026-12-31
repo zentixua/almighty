@@ -265,12 +265,16 @@ public final class GmProgramGameTests {
         add(gm, "pg-crowd", "game/pg_crowd", "\"then\":[{\"wait\":5}," + say("pg-crowd", "x") + "]");
         String ann = "{\"player\":\"Ann\",\"uuid\":\"" + new UUID(1, 1) + "\"}", bob = "{\"player\":\"Bob\",\"uuid\":\"" + new UUID(1, 2) + "\"}";
         for (String who : List.of(ann, bob, ann)) event(gm, "pg_greet", who);
+        add(gm, "pg-together", "game/pg_together", "\"then\":[{\"wait\":2},{\"deliver\":\"mind/pg-nobody\"}]");
+        for (int i = 0; i < 12; i++) event(gm, "pg_together", "{\"uuid\":\"" + new UUID(3, i) + "\"}");
         for (int i = 0; i < 20; i++) event(gm, "pg_crowd", "{\"uuid\":\"" + new UUID(2, i) + "\"}");
         h.startSequence().thenExecuteAfter(3, () -> check(described(gm, "pg-greet").get("running").getAsInt() == 2 && described(gm, "pg-greet").get("busy").getAsInt() == 1,
                 "two at once: " + described(gm, "pg-greet"))).thenExecuteAfter(8, () -> {
             check(said(gm, "pg-greet", after).equals(List.of("hello Ann", "hello Bob")), "said: " + said(gm, "pg-greet", after));
             check(said(gm, "pg-crowd", after).size() == 16 && described(gm, "pg-crowd").get("busy").getAsInt() == 4, "the cap: " + described(gm, "pg-crowd"));
-            remove(gm, "pg-greet", "pg-crowd");
+            check(described(gm, "pg-together").get("errors").getAsInt() == 12 && described(gm, "pg-together").get("state").getAsString().equals("on"),
+                    "one fault met by many at once turns nothing off: " + described(gm, "pg-together"));
+            remove(gm, "pg-greet", "pg-crowd", "pg-together");
         }).thenSucceed();
     }
 

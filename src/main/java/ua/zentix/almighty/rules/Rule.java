@@ -70,7 +70,10 @@ final class Rule {
      * so it can be seen, removed and replaced, but takes no event and is not saved.
      */
     String ending;
-    /** How many events came while the run of the one before was going on. */
+    /** The programs of earlier events go on now, and when a failure of one last counted towards {@link Rules#ERRORS_OFF}. */
+    private boolean after;
+    private long rowTick = -Rules.WINDOW;
+    /** How many events were not acted on, as a run about the same player went on or {@link #MAX_RUNS} did. */
     private long busy;
     /** Ticks a program may go on for (an hour): one meant to go on for longer is a rule on {@code clock:}, which a restart does not end. */
     static final int MAX_LIFE = 72_000;
@@ -121,7 +124,10 @@ final class Rule {
             var p = rules.bus.player(event);
             if (p != null) return p.getUUID().toString();
             var people = rules.bus.people(event);
-            return people.isEmpty() ? "" : people.getFirst().getUUID().toString();
+            if (!people.isEmpty()) return people.getFirst().getUUID().toString();
+            // A mob's death or hurt is about the player who did it.
+            var by = rules.bus.behind(event);
+            return by == null ? "" : by.getUUID().toString();
         }
         return fields.get("uuid") instanceof com.google.gson.JsonPrimitive id ? id.getAsString() : "";
     }
@@ -242,7 +248,16 @@ final class Rule {
     void goOn(long tick) {
         // Paused: they stand still, their waits and their life too.
         if (going.isEmpty() || paused()) return;
-        for (var e : List.copyOf(going.entrySet())) if (going.get(e.getKey()) == e.getValue()) goOn(e.getKey(), e.getValue(), tick);
+        after = true;
+        try {
+            for (var e : List.copyOf(going.entrySet())) {
+                // One of them may have ended or paused the rest.
+                if (paused()) break;
+                if (going.get(e.getKey()) == e.getValue()) goOn(e.getKey(), e.getValue(), tick);
+            }
+        } finally {
+            after = false;
+        }
         settle();
     }
 
@@ -746,7 +761,11 @@ final class Rule {
      */
     private void error(String message, String brief, int line, boolean computedTooLong, long tick) {
         errors++;
-        errorsInRow++;
+        // Runs that go on side by side meet one passing fault together: that is one failure in the row, not one for each player.
+        if (!after || tick - rowTick >= Rules.WINDOW) {
+            errorsInRow++;
+            if (after) rowTick = tick;
+        }
         if (errorsInRow == 1) toldThis = false;
         // A guard stays on, as past its budget, and says so below.
         if (errorsInRow >= Rules.ERRORS_OFF && !spec.decl().guards()) {

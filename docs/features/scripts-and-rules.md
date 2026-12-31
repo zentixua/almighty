@@ -183,8 +183,8 @@ In `config/almighty/policy.toml`, `[defaults]` ([`policy.toml`](../reference/pol
   `live_scripts` per player in the world's profile (1 in every shipped profile).
 - A script's or rule script's text: at most 64 KB.
 - A `gm.sync` block: 50 ms by default, at most 1 second.
-- A rule's steps: 1 to 64. A rule runs one program at a time for each player its events are about, 16
-  together, each for an hour at most, and a server restart ends them.
+- A rule's steps: 1 to 64. A rule runs one program at a time for each player its events are about, 16 together (past
+  that an event is skipped), each for an hour at most, and a server restart ends them.
 
 See also: [Zones, quotas and limits](../admin/limits.md#rules-made-for-players) · [Audit, undo and the stop
 button](../admin/audit-and-undo.md) · [Performance](../admin/performance.md) · [Tools](../reference/tools.md#rule)

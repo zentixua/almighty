@@ -404,7 +404,8 @@ Its return value is ignored.
 `rule.set` changes the fields given and leaves the rest; `null` takes a field away. How often it has fired, its
 lifetime and, unless `on` changes, its next time and for whom a `becomes:` was so stay as they were. `limit` counts
 the fires so far, so give more than those. A program under way ends, and a rule that had turned itself off is on. It
-is checked as a new rule is.
+is checked as a new rule is. `persist` between this world and `"server"` is the one thing it does not change: add the
+rule anew.
 
 The changed rule acts with the rights of whom it was made for, so only the same call changes it: the same player
 through the same agent and mind. A mind that made it for one player and now serves another cannot. Anybody else who

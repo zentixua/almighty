@@ -725,7 +725,8 @@ public final class GmProgramGameTests {
     public static void nobodyChangesARuleIntoAnothersRights(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        UUID owner = UUID.randomUUID();
+        UUID owner = UUID.randomUUID(), bob = UUID.randomUUID();
+        String mind = ua.zentix.almighty.mind.Minds.companionName("pg-bob");
         gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]\n[agents.gm]\nfloor = \"builder\""));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
         try {
@@ -741,8 +742,17 @@ public final class GmProgramGameTests {
                 check(described(gm, "pg-whose").get("then").toString().equals(was) && described(gm, "pg-whose").has("limit") == own, c + ": " + described(gm, "pg-whose"));
                 remove(gm, "pg-whose");
             }
+            // A mind owns what it made, whoever it was for: that it now speaks for Bob gives Bob nothing of the owner's.
+            Gt.answered(bob);
+            gm.minds().companion(bob, "pg-bob");
+            gm.rules().add(RuleSpec.parse(new Args(params("{\"on\":\"game/pg_whose\",\"name\":\"pg-whose\",\"persist\":false,\"then\":[{\"command\":\"list\"}]}")),
+                    new Declarative.Creator("gm", owner, "pg-owner", "mind:" + mind), true, System.currentTimeMillis()));
+            refused(() -> callAs(gm, GM.withMind(mind), "rule.set", "{\"name\":\"pg-whose\",\"then\":[{\"command\":\"op pg-bob\"}]}"), "only the first changes it");
+            callAs(gm, GM.withMind(mind), "rule.set", "{\"name\":\"pg-whose\",\"paused\":true}");
+            check(described(gm, "pg-whose").get("state").getAsString().equals("paused"), "it may let it rest: " + described(gm, "pg-whose"));
         } finally {
             remove(gm, "pg-whose");
+            if (gm.minds().close(mind, "test") && gm.scopes().exists("mind:" + mind)) gm.scopes().stop("mind:" + mind, null, "test", false);
             gm.policies().set(before);
         }
         h.succeed();

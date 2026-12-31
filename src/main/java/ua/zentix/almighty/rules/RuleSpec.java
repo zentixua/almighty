@@ -202,7 +202,8 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         if (decl.cancels() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: cancel and alter act on a loader event; " + params.get("on").getAsString() + " is not one");
         if (decl.asks() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: an if on a command is asked while a loader event happens; " + params.get("on").getAsString() + " is over by then: a call and an if on its answer say it");
         boolean claim = a.bool("claim", false);
-        a.bool("paused", false);
+        // One way to say it: a rule that goes on has no such field.
+        if (!a.bool("paused", false)) params.remove("paused");
         if (claim && !(trigger instanceof Trigger.Stream s && s.pattern().startsWith("player/"))) {
             throw RpcException.badRequest("claim: takes people's lines, so on is player/<name>, player/{p} or player/*");
         }

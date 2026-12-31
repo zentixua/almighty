@@ -133,6 +133,16 @@ class KeptRulesTest {
             after.change(was, RuleSpec.changed(was, new Args(json("{\"on\":\"player/{p}\",\"claim\":true,\"name\":\"here\",\"limit\":4,\"then\":[{\"deliver\":\"mind/here\"}]}")), true, 0, false, false));
             assertEquals("here:on", states(after), "mended");
             assertThrows(RpcException.class, () -> after.change(was, was), "changed meanwhile");
+            RuleSpec now = after.given("here", c -> true);
+            assertTrue(assertThrows(RpcException.class, () -> after.change(now, RuleSpec.changed(now, new Args(json("{\"on\":\"player/{p}\",\"claim\":true,\"name\":\"here\",\"persist\":\"server\","
+                    + "\"then\":[{\"deliver\":\"mind/here\"}]}")), true, 0, false, false))).getMessage().contains("only as a new one"), "the server's own of the name is not written over");
+            // Set to what it was, a rule that is off goes on; the undo of that is off again, not at rest.
+            after.ordered().getFirst().turnOff("test");
+            RuleSpec same = after.given("here", c -> true);
+            after.change(same, RuleSpec.changed(same, new Args(json("{\"on\":\"player/{p}\",\"claim\":true,\"name\":\"here\",\"limit\":4,\"paused\":false,\"then\":[{\"deliver\":\"mind/here\"}]}")), true, 0, false, false));
+            assertEquals("here:on", states(after));
+            assertEquals(Rules.Back.DONE, after.changeBack("here", after.given("here", c -> true).params(), same.params(), "test"));
+            assertEquals("here:off", states(after));
         } finally {
             after.stop();
         }

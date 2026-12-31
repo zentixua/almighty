@@ -547,7 +547,11 @@ final class Rule {
     boolean expired(long now) {
         if (spec.expires() <= 0 || now < spec.expires()) return false;
         // At rest its programs would never come to their end.
-        if (spec.paused()) stopGoing();
+        if (spec.paused()) {
+            stopGoing();
+            settle();
+            if (!rules.has(id)) return true;
+        }
         ranOut("expired (made for " + spec.creator().describe() + "; ttl_hours)");
         return true;
     }

@@ -393,6 +393,9 @@ public final class Rules {
     public JsonObject change(RuleSpec from, RuleSpec to) throws RpcException {
         Rule old = byName(from.name());
         if (old == null || old.spec != from || old.ending != null) throw RpcException.conflict("Rule " + from.name() + " was changed meanwhile or is over: look again (rule list) and repeat");
+        if ((from.keep() == RuleSpec.Keep.SERVER) != (to.keep() == RuleSpec.Keep.SERVER)) {
+            throw RpcException.conflict("persist: a rule moves between this world and the server only as a new one: remove " + from.name() + " and add it with the persist you want");
+        }
         if (to.limit() > 0 && to.limit() != from.limit() && old.fired >= to.limit()) {
             throw RpcException.badRequest("limit: it has fired " + old.fired + " times, and those count: give more, or remove the rule");
         }
@@ -441,17 +444,23 @@ public final class Rules {
     /** Undo of a change (server thread): the rule as it was, counting on, if it is still as the change left it; a rule gone since stays gone. */
     Back changeBack(String name, JsonObject now, JsonObject was, String off) throws RpcException {
         Rule rule = byName(name);
-        if (rule == null || rule.ending != null) return Back.GONE;
+        if (rule == null) return Back.GONE;
         if (!rule.spec.params().equals(now)) return Back.CHANGED;
-        RuleSpec from = rule.spec;
         String offNow = rule.off;
         JsonObject a = now.deepCopy(), b = was.deepCopy();
         a.remove("paused");
         b.remove("paused");
-        if (a.equals(b)) {
-            rest(rule, !from.paused());
+        if (a.equals(b) && !was.equals(now)) {
+            rest(rule, was.has("paused"));
+        } else if (rule.ending != null) {
+            return Back.GONE;
         } else {
-            change(rule, RuleSpec.saved(was.deepCopy(), clockMillis.getAsLong()));
+            RuleSpec to = RuleSpec.saved(was.deepCopy(), clockMillis.getAsLong());
+            if (to.limit() > 0 && rule.fired >= to.limit()) {
+                to.close();
+                throw RpcException.conflict("it has fired " + rule.fired + " times since, and its limit was " + to.limit());
+            }
+            change(rule, to);
             if (off != null) byName(name).backOff(off);
         }
         RuleUndo.changed(name, byName(name).spec.params(), now, offNow);

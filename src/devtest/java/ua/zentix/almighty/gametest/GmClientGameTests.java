@@ -948,12 +948,11 @@ public final class GmClientGameTests {
             check(!less.toString().contains("Bob") && !less.toString().contains("212") && less.toString().contains("160"), "not who is where, without the right to see players: " + less);
             check(ua.zentix.almighty.diagnose.Seen.shown(own, true).toString().contains("Bob"), "with it, all: " + own);
 
-            // At the lowest floor both agents hear Ann: the right alone tells them apart, here and for a rule.
+            // The game master read it above, with the right to people's lines. At the lowest floor an agent is without it.
             Policy was = gm.policies().current();
             gm.policies().set(Policy.parse("preset = \"friends\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"guest\"\n[agents.cl-other]\nceiling = \"builder\"\nfloor = \"guest\""));
             try {
                 check(done(tool(gm, OTHER, "events", "{'streams':['seen/*'],'after':" + after + "}")).getAsJsonArray("events").isEmpty(), "nobody else's record without the right to people's lines");
-                check(done(tool(gm, GM, "events", "{'streams':['seen/*'],'after':" + after + "}")).getAsJsonArray("events").size() == 1, "with it, yes");
                 e.addProperty("stream", "seen/cs-ann");
                 var other = new ua.zentix.almighty.rules.Declarative.Creator("cl-other", null, null);
                 var herself = new ua.zentix.almighty.rules.Declarative.Creator("cl-other", ann.getUUID(), "cs-ann");

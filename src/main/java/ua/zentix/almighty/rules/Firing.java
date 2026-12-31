@@ -34,7 +34,9 @@ final class Firing implements Run.Host<Declarative.Action> {
     boolean within = true;
     /** Ticks it has gone on for. */
     int lived;
-    /** Its creator is away and a command needs them: the fire counts as none. */
+    /** Whether a step of it did something. */
+    boolean acted;
+    /** Its creator is away, a command needs them and nothing was done before: the fire counts as none. */
     boolean away;
     /** What it is doing, for what its failure means. */
     Declarative.Action current;
@@ -78,6 +80,7 @@ final class Firing implements Run.Host<Declarative.Action> {
             if (why != null) throw new IllegalStateException("not canceled: " + why);
             rule.rules.bus.cancel(e);
             canceled = true;
+            acted = true;
             return Run.Doing.DONE;
         }
         // What follows a call is late: no cancel stands there.
@@ -94,6 +97,8 @@ final class Firing implements Run.Host<Declarative.Action> {
         });
         if (failed != null) throw failed;
         answered = true;
+        // A command that waits for a name did nothing yet.
+        acted |= waiting == 0 || !a.kind().equals("command");
         // Too many emits, say, turned it off meanwhile.
         if (rule.off != null) throw new Told();
         return (Run.Doing) done[0];

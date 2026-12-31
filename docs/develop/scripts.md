@@ -242,7 +242,7 @@ program ends; its scope's stop reaches it.
 |---|---|---|
 | `name` | one the server makes, in the answer | 1 to 64 letters, digits, `_ . : -`; adding a rule with the same name replaces it |
 | `every` | 0 | At most once per this many ticks |
-| `limit` | 0 (none) | Remove the rule after this many fires, counted over restarts; one skipped because its creator is away is none |
+| `limit` | 0 (none) | Remove the rule after this many fires, counted over restarts (for a rule file, since the files were last read); one skipped because its creator is away, before it did anything, is none |
 | `priority` | 0 | Higher runs first; among claiming rules the highest wins |
 | `claim` | `false` | On `player/…`: the rule is the one taker of the person's line, instead of a copy |
 | `budget_ms` | 5 | Average computing time per tick the rule may take (0.1 to 1000; below the owner at most 2.5) |

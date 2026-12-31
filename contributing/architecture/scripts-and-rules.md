@@ -125,7 +125,7 @@ time; one under a minute late is on time, older ones are missed and fire as `mis
 to 100; default `once` for `at`, `skip` otherwise; the event carries `missed` and `scheduled`). Each clock rule's next
 time is kept in `rules.state.json` (`RuleState`, by rule name, which every rule has: `Rules.add` gives one to a rule without), so a restart
 catches up from it, beside it how often a rule with a `limit` has fired. A time that comes while the rule is paused or held is one it missed
-(`Rule.goes`), and a fire skipped because its creator is away counts toward no `limit` (`ScheduleTest`, `GmClaimGameTests.missedTimesAfterADowntime`); an `at` rule ends after its time.
+(`Rule.goes`), however short ago (`Rule.rested`), and a fire skipped because its creator is away counts toward no `limit` when nothing of it was done (`ScheduleTest`, `GmClaimGameTests.missedTimesAfterADowntime`); an `at` rule ends after its time.
 Own cron parser (`Cron`): no 5-field parser on the classpath, and cron-utils or Quartz would add far more than the
 150 lines it needs.
 

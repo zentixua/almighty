@@ -22,7 +22,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   one rule now, within the rights of whoever it was made for.
 - In a rule only the command that names a player the server does not know yet waits for the name; the steps after it go
   on at once.
-- A rule's `limit` counts over restarts, and a firing skipped because its player is away does not use it up. A rule
+- A rule's `limit` counts over restarts, and a firing skipped because its player is away, before it did anything, does not use it up. A rule
   whose time comes while it is paused catches up as its `missed` says instead of ending without having acted. A rule
   ends at its `ttl_hours`, not at the next event after them. A rule made without a name gets one, by which it can be
   removed.

@@ -30,6 +30,7 @@ import ua.zentix.almighty.stream.Words;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -39,7 +40,7 @@ import java.util.Set;
  * Calls that change what the whole server shares (the time, the weather, a game rule, the border, objectives, teams, boss
  * bars): what a line changed goes into the journal's change, so an undo puts it back ({@link Globals}), and into the
  * {@link GlobalLane}, so two requests that set the same thing each learn what holds in the end: the later call's answer names
- * what it overrides, the earlier one's mind gets a note ({@link #noteMinds}), and its player is told ({@link #answered}).
+ * what it overrides, the earlier one's mind gets a note ({@link #tick}), and its player is told ({@link #answered}).
  * Server thread unless a method says otherwise.
  */
 public final class GlobalChanges {
@@ -197,7 +198,7 @@ public final class GlobalChanges {
         String same = CommandWalk.signature(CommandTree.of(gm.server()).parse(command, gm.server().createCommandSourceStack()));
         GlobalLane.Entry e = lane.changed(s.global(), command, same != null ? same : command, key, caller.requester(), ticket, player, caller.name(), tell);
         e.mind = caller.mind();
-        e.by = caller.acts() != null ? caller.acts() : caller.requester() == null ? List.of() : List.of(new Gate.Actor(caller.requester(), player));
+        e.by = gm.lines().actors(caller);
         JsonObject g = new JsonObject();
         g.addProperty("kind", e.kind);
         g.addProperty("lane", e.seq);
@@ -225,34 +226,52 @@ public final class GlobalChanges {
         gm.streams().append("system", Streams.Source.SERVER,
                 Words.unknown(GmServer.typed("global", event), "command", "overrides"));
         for (GlobalLane.Entry before : tell) notice(before);
-        noteMinds(e, g.get("state"));
+        toNote.addAll(lane.toNote(e));
     }
 
+    /** Overridden changes whose minds hear of it at the end of this tick. */
+    private final List<GlobalLane.Entry> toNote = new ArrayList<>();
+
     /**
-     * The minds whose change {@code e} overrides learn it by a note, as their calls answered long ago: each once, however
-     * often the setting goes on changing (a note may start a turn). The mind that made {@code e} itself read it in its answer
-     * ({@code overrides}). An agent without a mind has no inbox: it reads the {@code global} event.
+     * Tick end: the minds whose changes were overridden learn it by one note each, however many settings a call changed, as
+     * their own calls answered long ago. The mind that made the later change read it in its answer ({@code overrides}). An
+     * agent without a mind has no inbox: it reads the {@code global} event.
      */
-    private void noteMinds(GlobalLane.Entry e, JsonElement state) {
-        for (GlobalLane.Entry before : lane.toNote(e)) {
-            if (!gm.minds().isLive(before.mind)) continue;
-            JsonObject later = before.describeLater();
-            JsonObject note = new JsonObject();
-            note.addProperty("type", "note");
-            note.addProperty("origin", "note");
-            note.addProperty("text", String.format(Locale.ROOT, "Somebody changed %s after you: your /%s of %.1f s ago no longer holds, %s ran /%s. If your player was told otherwise, tell them what holds now.",
-                    e.kind, before.command, (e.time - before.time) / 1000.0, e.player != null ? e.player + "'s request" : e.agent, e.command));
-            JsonObject global = new JsonObject();
-            global.addProperty("kind", e.kind);
-            global.addProperty("lane", before.seq);
-            global.add("state", state.deepCopy());
-            global.add("then", later);
-            note.add("global", global);
-            // It carries on the earlier request and holds the later one's words: it acts for no more than both may.
-            List<Gate.Actor> by = new ArrayList<>(before.by);
+    public void tick() {
+        if (toNote.isEmpty()) return;
+        Map<String, List<GlobalLane.Entry>> minds = new LinkedHashMap<>();
+        for (GlobalLane.Entry e : toNote) if (e.overriddenBy != null) minds.computeIfAbsent(e.mind, m -> new ArrayList<>()).add(e);
+        toNote.clear();
+        minds.forEach((mind, entries) -> {
+            if (gm.minds().isLive(mind)) note(mind, entries);
+        });
+    }
+
+    private void note(String mind, List<GlobalLane.Entry> entries) {
+        List<String> said = new ArrayList<>();
+        JsonArray global = new JsonArray();
+        Set<Gate.Actor> by = new LinkedHashSet<>();
+        for (GlobalLane.Entry e : entries) {
+            GlobalLane.Entry later = e.overriddenBy;
+            said.add(String.format(Locale.ROOT, "%s: after your /%s %s ran /%s", e.kind, e.command,
+                    later.player != null ? later.player + "'s request" : later.agent, later.command));
+            JsonObject o = new JsonObject();
+            o.addProperty("kind", e.kind);
+            o.addProperty("lane", e.seq);
+            o.add("state", state(e.kind));
+            o.add("then", e.describeLater());
+            global.add(o);
+            // It carries on the earlier call and quotes the later one: it acts for no more than the writers of both may.
             by.addAll(e.by);
-            gm.minds().note(before.mind, Streams.Source.SERVER, note, by);
+            by.addAll(later.by);
         }
+        JsonObject note = new JsonObject();
+        note.addProperty("type", "note");
+        note.addProperty("origin", "note");
+        note.addProperty("text", "Another request changed what you had set (" + String.join("; ", said)
+                + "). Look at what holds before you tell your player; do not set it back unasked.");
+        note.add("global", global);
+        gm.minds().note(mind, Streams.Source.SERVER, note, List.copyOf(by));
     }
 
     /**

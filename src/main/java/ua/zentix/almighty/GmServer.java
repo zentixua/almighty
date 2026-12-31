@@ -444,6 +444,7 @@ public final class GmServer {
         journal.flush();
         inbox.tick(tick);
         status.tick(tick, jobs.active());
+        globalChanges.tick();
         receiptSender.tick();
         decisions.tick(tick);
         if (tick % 20 == 0) everySecond();

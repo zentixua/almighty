@@ -384,13 +384,16 @@ public final class GmConsistencyGameTests {
                     .join().getAsJsonArray().get(0).getAsJsonObject().getAsJsonObject("global");
             check(later.has("overrides"), "the later answer names what it overrides: " + later);
             var notes = notes(gm, name, from);
-            check(notes.size() == 1 && notes.get(0).getAsJsonObject("global").getAsJsonObject("state").get("size").getAsDouble() == 59_999_200
+            check(notes.size() == 1 && notes.get(0).getAsJsonArray("global").get(0).getAsJsonObject().getAsJsonObject("state").get("size").getAsDouble() == 59_999_200
                     && notes.get(0).get("text").getAsString().contains("/worldborder set 59999200"), "the earlier mind hears what holds now: " + notes);
             var again = call(gm, "command", params("{\"commands\":[\"worldborder set 59999300\"],\"for\":\"%s\"}", ticket(h, gm, bob, "a bigger world")));
             check(!again.isCompletedExceptionally(), "the player's request: " + why(again));
             check(notes(gm, name, from).size() == 1, "one note for one change: " + notes(gm, name, from));
             var second = notes(gm, other, from);
             check(second.size() == 1 && second.get(0).get("text").getAsString().contains("cons-back's request"), "the second mind hears whose request it was: " + second);
+            // The owner's request lends the woken mind nothing: nobody stands behind it, so its turn is at the floor.
+            var by = ua.zentix.almighty.stream.Words.of(second.get(0));
+            check(by.stream().anyMatch(a -> a.person() == null) && by.stream().anyMatch(a -> bob.getUUID().equals(a.person())), "both writers bound it: " + by);
         } finally {
             for (String mind : new String[] {name, other}) gm.minds().close(mind, "test");
             gm.policies().set(before);
@@ -400,7 +403,9 @@ public final class GmConsistencyGameTests {
         h.succeed();
     }
 
+    /** The notes of overridden settings {@code mind} has, those of this tick too. */
     private static java.util.List<JsonObject> notes(GmServer gm, String mind, long from) {
+        gm.globalChanges().tick();
         return gm.streams().stream("mind/" + mind, from).stream().filter(e -> e.has("global")).toList();
     }
 

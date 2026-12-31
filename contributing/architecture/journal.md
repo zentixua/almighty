@@ -305,8 +305,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   condition ran no branch, `ran: false`, changed nothing) run one at a time on the server thread and are numbered in
   the lane as each line runs (`GlobalChanges.runRecorded`: a later line refused at run time loses none); each result gets `global {kind, lane, state}` at once, with
   `overrides` when it changed what another owner set within `consistency.global_window_seconds` (60); the mind whose change was
-  overridden gets one note with the state and `then` (`GlobalChanges.noteMinds`, `GlobalLane.toNote`: one a change, whatever
-  follows; the mind that overrode its own change for another player read it in its answer; an agent without a mind reads the event); a feed event `global` names what it `overrides`; the earlier
+  overridden gets a note with the state and `then` at the end of the tick (`GlobalChanges.tick`, `GlobalLane.toNote`: one for all a
+  tick changed, and of one setting once in the window; the mind that overrode its own change for another player read it in its answer; an agent without a mind reads the event); a feed event `global` names what it `overrides`; the earlier
   requester's receipt is followed by "After your request, Bob's request ran /time set midnight 0.1 s later: that is
   what holds now" (`almighty.global.overridden`), at once if the request was already answered: whether or not it
   makes a receipt (`GlobalLane.answered`, by ticket: its receipt, the agent's closing reply, a call returning with no

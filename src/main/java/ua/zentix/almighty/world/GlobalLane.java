@@ -7,9 +7,9 @@ import ua.zentix.almighty.policy.Gate;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.LongSupplier;
 
@@ -44,11 +44,9 @@ public final class GlobalLane {
         public Entry overriddenBy;
         /** Whether this request has been answered ({@link #answered}): a later override is a notice at once then. */
         public boolean told;
-        /** The mind whose call made it and whose authority that call carried ({@code Minds.note}); null: no mind. */
+        /** The mind whose call made it and whose authority that call carried ({@code PersonLines.actors}); null: no mind. */
         public String mind;
         public List<Gate.Actor> by = List.of();
-        /** Its mind had its note of an override. */
-        private boolean noted;
 
         Entry(long seq, String kind, String command, String same, String owner, UUID requester, String ticket, String player, String agent, long time) {
             this.seq = seq;
@@ -81,6 +79,8 @@ public final class GlobalLane {
     private final LongSupplier windowMs;
     private final Deque<Entry> entries = new ArrayDeque<>();
     private long next = 1;
+    /** When a mind last had its note of a setting, by both. */
+    private final Map<String, Long> noted = new HashMap<>();
 
     public GlobalLane(LongSupplier clockMillis, LongSupplier windowMs) {
         this.clock = clockMillis;
@@ -138,15 +138,16 @@ public final class GlobalLane {
         return entries.reversed().stream().filter(e -> e.overriddenBy == by).toList();
     }
 
-    /** The changes {@code by} overrides whose minds are to learn it by a note, one per mind (its newest), each change once. */
+    /**
+     * The changes {@code by} overrides whose minds are to learn it by a note: a mind's newest, and of one setting at most once in
+     * the window, since a note may start a turn (two minds that go on overriding each other would wake each other for ever).
+     */
     public List<Entry> toNote(Entry by) {
+        long now = clock.getAsLong(), window = windowMs.getAsLong();
+        noted.values().removeIf(at -> now - at > window);
         List<Entry> out = new ArrayList<>();
-        Set<String> minds = new HashSet<>();
         for (Entry e : overriddenBy(by)) {
-            if (e.mind == null || e.mind.equals(by.mind)) continue;
-            // Its older changes are told by the same note.
-            if (minds.add(e.mind) && !e.noted) out.add(e);
-            e.noted = true;
+            if (e.mind != null && !e.mind.equals(by.mind) && noted.putIfAbsent(e.mind + " " + e.kind, now) == null) out.add(e);
         }
         return out;
     }
@@ -179,5 +180,6 @@ public final class GlobalLane {
     /** GameTest: nobody changed anything yet. */
     public void clear() {
         entries.clear();
+        noted.clear();
     }
 }

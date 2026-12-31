@@ -15,6 +15,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
   still at work: the chest stays as it is and counts as changed since.
 - A change of the time, the weather, a game rule, the difficulty or the world border answers the game master at once,
-  not a second later: its answer names what it overrides, and a note tells the game master when somebody changes the
-  setting back within `consistency.global_window_seconds`. The setting `consistency.global_settle_ms` is gone. An
-  agent connected without a mind has no notes: it reads the `global` event.
+  not a second later: its answer names what it overrides, and a note tells the game master, once a setting, when
+  another request changes it back within `consistency.global_window_seconds`. The setting
+  `consistency.global_settle_ms` is gone. An agent connected without a mind has no notes: it reads the `global` event.

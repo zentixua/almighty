@@ -23,8 +23,8 @@ import java.util.function.Supplier;
  * extension: {@code policy.history/}, {@code norms.history/}, the folders these files always used, so older history
  * stays readable), {@value #KEEP} entries {@code <stamp>.<ext>} by count. {@code last.<ext>.sha} there holds the hash of the text
  * the store itself put last, so an undo tells a hand edit still pending and refuses it (409) instead of losing it; once the store writes again
- * (or an undo puts an earlier text back), walking back goes on. An undo writes the newest entry's text back, moves the
- * text it replaces to {@code <name>.history/undone/}, and drops the entry. A document that says something about another
+ * (or an undo puts an earlier text back), walking back goes on. An undo writes the newest entry's text back and
+ * drops the entry; the text it replaces is the journal's to bring back ({@link Listener}). A document that says something about another
  * (the metadata of a game master's file, {@link #folder}) is kept with each entry of it, in {@code <name>.history/beside/},
  * as it was while that text was there.
  *
@@ -384,9 +384,8 @@ public final class DocumentStore {
             throw new Conflict(path + " was edited by hand after its last change: undo would lose that edit; read it and write what you want");
         }
         String before = sha(now), after = sha(back);
-        Path undone = historyDir(path).resolve("undone");
-        Files.createDirectories(undone);
-        Files.writeString(undone.resolve(entry.getFileName()), now, StandardCharsets.UTF_8);
+        // First: whatever stops the undo from here on, the undone text is not lost.
+        keep(path, now, before);
         put(path, back, after, kind);
         drop(entry);
         told(path, new Changed(now, back, before, after, -1));
@@ -408,6 +407,7 @@ public final class DocumentStore {
                 drop(entry);
                 any = true;
             }
+            // undone: earlier versions kept a second copy of every undone text there, and a purge leaves none.
             for (String folder : List.of("undone", "texts", "beside", STARTS)) {
                 Path dir = historyDir(path).resolve(folder);
                 if (!Files.isDirectory(dir)) continue;

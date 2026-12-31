@@ -52,11 +52,11 @@ public final class CallChecks {
      */
     private void rate(Caller caller, String method, JsonObject params) throws RpcException {
         if (caller.agent() == null || Api.standingPoll(streams, method, params)) return;
-        var limits = policies.current().limits();
+        var limits = policies.current().numbers();
         boolean host = method.startsWith("host.") && caller.mind() == null && caller.name().equals(minds.hostAgent());
-        long own = host || Methods.is(method, Methods.Trait.CLEANS) ? 0 : limits.callsPerMinute();
+        long own = host || Methods.is(method, Methods.Trait.CLEANS) ? 0 : limits.get(PolicyNumbers.Key.CALLS_PER_MINUTE);
         String scope = caller.scope() == null && caller.mind() != null ? "mind:" + caller.mind() : caller.scope();
-        rate.charge(caller.name(), caller.worker(), scope, own, limits.agentCallsPerMinute());
+        rate.charge(caller.name(), caller.worker(), scope, own, limits.get(PolicyNumbers.Key.AGENT_CALLS_PER_MINUTE));
     }
 
     /** What no rule's call does, whoever made the rule ({@code rules/RuleCalls#allowed}); the gate decides the rest. */

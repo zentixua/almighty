@@ -25,7 +25,7 @@ public final class TypedCommand {
         var dispatcher = CommandTree.of(source.getServer());
         var parse = dispatcher.parse(CommandWalk.unslash(command.strip()), source);
         if (!CommandWalk.complete(parse)) return null;
-        for (String root : CommandWalk.roots(dispatcher, parse)) if (PRIVATE.contains(root)) return null;
+        for (String root : CommandWalk.roots(parse)) if (PRIVATE.contains(root)) return null;
         return CommandWalk.withoutText(parse);
     }
 }

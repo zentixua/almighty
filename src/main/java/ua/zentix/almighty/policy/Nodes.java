@@ -128,13 +128,9 @@ public final class Nodes {
 
     /**
      * Who online may decide a request for {@code node} at once (any thread, snapshots and the permission handler):
-     * the owners online, and the admins online who hold that node and {@code approve}. Never {@code except}.
+     * the owners online, and the admins online from role {@code needed} up (a right by effect whose lowest holder is higher)
+     * who hold that node and {@code approve}. Never {@code except}.
      */
-    public static List<String> onlineDeciders(Node node, UUID except) {
-        return onlineDeciders(node, Role.ADMIN, except);
-    }
-
-    /** The same, admins only from role {@code needed} up (a right by effect whose lowest holder is higher). */
     public static List<String> onlineDeciders(Node node, Role needed, UUID except) {
         List<Map.Entry<UUID, String>> all = new ArrayList<>(names.entrySet());
         all.sort(Map.Entry.comparingByValue(String.CASE_INSENSITIVE_ORDER));
@@ -522,16 +518,6 @@ public final class Nodes {
         ServerPlayer player = server == null ? null : online.get(id);
         Boolean v = Platform.present() && player != null ? Platform.get().permissionIn(id, player, node, zone) : null;
         return Boolean.TRUE.equals(v);
-    }
-
-    /**
-     * A player's hourly limit for {@code counter} ({@code build_blocks}, {@code give_items}): the permission handler's
-     * integer node {@code almighty.quota.<counter>} (LuckPerms meta) for a verified player, else
-     * {@code fallback} (the policy's {@code [quotas]}). Any thread.
-     */
-    public static long quota(UUID id, String counter, long fallback) {
-        Integer v = quotaValue(id, counter);
-        return v != null ? Math.max(0, v) : fallback;
     }
 
     /** The handler's {@code almighty.quota.<counter>} for a verified player, or null when unset. */

@@ -184,6 +184,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   food and ender chest, each unless it changed since. Of experience, health and food only the change's own part goes.
   Levels given to another player and tags put on them, which an undo now takes back whole, no longer ask the owner
   first; an effect on them, moving them or changing their mode still does. The undo's answer names whom it moved.
+- Undo gives creatures back what a command changed of them: place, tags, effects, attributes, name and health. One
+  that a player has tamed, named, mounted or leashed since stays as they have it, and a dead one is not brought back.
+  Of a player it now puts back attributes too.
 - Ask for a bot that is there after every start: the game master keeps a rule that spawns it where it left, with what
   it carried, and hands it its work ([Bots](../features/bots.md)).
 - What a mind may not do its bots may not either: a mind opened without `build` digs and places nothing by a bot, and the

@@ -51,7 +51,7 @@ class Monitor(threading.Thread):
         remove_rules(self.rpc, OBSERVER)   # an earlier run's, left by a crash
         for name, ev, script in self.observers:
             try:
-                self.ids.append(self.rpc.call("rule.add", {"name": name, "on": ev, "script": script, "budget_ms": 3})["rule"])
+                self.ids.append(self.rpc.call("rule.add", {"name": name, "on": ev, "then": [{"script": script}], "budget_ms": 3})["rule"])
             except Exception as e:  # noqa: BLE001 - recorded: an event type this node lacks
                 write_jsonl(self.out, {"t": now_ms(), "kind": "observer_error", "name": name, "err": str(e)[:300]})
 

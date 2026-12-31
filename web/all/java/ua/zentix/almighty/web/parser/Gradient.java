@@ -260,7 +260,11 @@ public class Gradient {
                 i = nextKnown - 1;
             }
         }
-        Collections.sort(stops);
+        for (int i = 1; i < stops.size(); i++) {
+            // Pixels and parts are compared once the length is known (scaledTo).
+            if (stops.get(i).absolutePx != stops.get(i - 1).absolutePx || stops.get(i).position >= stops.get(i - 1).position) continue;
+            stops.get(i).position = stops.get(i - 1).position;
+        }
     }
 
     private float findPreviousKnownPosition(int start, float fallback) {

@@ -19,6 +19,9 @@ final class PageSeen {
     /** Pictures kept of one page and named in one answer, and the letters of an address and of a reason: what our client sends fits. */
     static final int MAX_PICTURES = 16, NAMED = 5, MAX_ADDRESS = 150, MAX_REASON = 400;
 
+    /** Pages of one program. */
+    static final int MAX_PAGES = 64;
+
     private PageSeen() {}
 
     /** What of it counts, or null. */
@@ -34,6 +37,9 @@ final class PageSeen {
             p.addProperty("reason", PlainText.clip(JsonFields.string(one, "reason"), MAX_REASON));
             pictures.add(p);
         }
+        // Which page of the program's it is, but the first.
+        long number = JsonFields.number(said, "page", 0);
+        if (number > 0 && number < MAX_PAGES) o.addProperty("page", number);
         // None at all is a word too: what was missing has come.
         if (said.get("pictures") instanceof JsonArray) o.add("pictures", pictures);
         if (state == null || place == null || !STATES.contains(state) || !PLACES.contains(place)) return o.has("pictures") ? o : null;
@@ -51,8 +57,14 @@ final class PageSeen {
 
     /** What is known of it once this is said too: each field as it was said last. */
     static JsonObject with(JsonObject before, JsonObject now) {
-        if (before == null) return now;
-        JsonObject o = before.deepCopy();
+        JsonObject o = before == null ? new JsonObject() : before.deepCopy();
+        if (now.has("page")) {
+            JsonObject others = o.has("others") ? o.getAsJsonObject("others") : new JsonObject(), one = now.deepCopy();
+            String number = one.remove("page").getAsString();
+            others.add(number, with(others.getAsJsonObject(number), one));
+            o.add("others", others);
+            return o;
+        }
         for (var e : now.entrySet()) o.add(e.getKey(), e.getValue());
         return o;
     }
@@ -71,12 +83,26 @@ final class PageSeen {
             }
             if (pictures.size() > NAMED) all.add((pictures.size() - NAMED) + " more pictures (the program's stream names them)");
         }
+        int more = 0;
+        for (var e : others(page).entrySet()) if (wrong(e.getValue().getAsJsonObject()) instanceof String of && ++more <= NAMED) all.add("page " + e.getKey() + ": " + of);
+        if (more > NAMED) all.add((more - NAMED) + " more pages (the program's stream names them)");
         return all.isEmpty() ? null : String.join("; ", all);
     }
 
     /** Whether the page waits, by design perhaps, for its program to show it: at a key, say. */
     static boolean hidden(JsonObject page) {
-        return page != null && "hidden".equals(JsonFields.string(page, "state"));
+        if (page == null) return false;
+        boolean some = page.has("state");
+        if (some && !"hidden".equals(JsonFields.string(page, "state"))) return false;
+        for (var e : others(page).entrySet()) {
+            if (e.getValue().getAsJsonObject().has("state") && !hidden(e.getValue().getAsJsonObject())) return false;
+            some = true;
+        }
+        return some;
+    }
+
+    private static JsonObject others(JsonObject page) {
+        return page.get("others") instanceof JsonObject o ? o : new JsonObject();
     }
 
     private static String size(JsonObject page, String name) {

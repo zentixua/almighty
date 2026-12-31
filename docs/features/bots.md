@@ -41,11 +41,13 @@ its size, the game master is told the size. On a horse, a mule or a camel the wa
 on a pig or on a strider the bot goes straight instead.
 
 A bot can go on by itself: the game master gives it a program that repeats and decides, such as "go to the nearest
-zombie, hit it, eat when your health is low, for five minutes", and the bot carries it out without a word in between. It
-ends when it is done, when the game master stops it, or when the bot leaves.
+zombie, hit it, eat when your health is low, for five minutes", and the bot carries it out without a word in between.
+It ends when it is done, when the game master stops it, or when the bot leaves. In a menu it does what a player can:
+move items, press buttons, choose a trade, name an item in an anvil, set a beacon, write a book.
 
 The game master sees through a bot's eyes ([Maps and views](views.md)) and reads its state: health, inventory, its
-vehicle, the open menu with what is written on its items, and the chat, whispers and titles it received.
+vehicle, the open menu with what is written on its items, what a trader offers and what an anvil asks, and the chat,
+whispers and titles it received.
 
 ### Vehicles
 

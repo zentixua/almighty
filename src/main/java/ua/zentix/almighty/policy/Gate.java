@@ -486,7 +486,7 @@ public final class Gate implements Dispatch.Check {
         if (method.equals("say") && MethodNodes.replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
         node = MethodNodes.selfScoped(method, params, r.ticket, node);
         // Waking oneself needs less than any other rule, never more: whoever may make rules needs no second right for it.
-        if (node == Node.RULES && caller.mind() != null && RuleSpec.timer(params, caller.mind()) && !holds(r, node, null)) node = Node.RULES_TIMER;
+        if (method.equals("rule.add") && node == Node.RULES && caller.mind() != null && RuleSpec.timer(params, caller.mind()) && !holds(r, node, null)) node = Node.RULES_TIMER;
         boolean decided = Confirmations.running() != null;
         standsForAnother(caller, method, params, r);
         if (method.equals("bot.act") && !r.owner()) noForgery(params);
@@ -519,7 +519,7 @@ public final class Gate implements Dispatch.Check {
      * another mind kept from a kind of effect this one may do (a note) would shed that there: no such work is made on them.
      */
     private void standsForAnother(Caller caller, String method, JsonObject params, Rights r) throws RpcException {
-        if (caller.mind() == null || !(Set.of("rule.add", "bot.act", "bot.spawn").contains(method) || method.equals("say") && params.toString().contains("\"buttons\""))) return;
+        if (caller.mind() == null || !(Set.of("rule.add", "rule.set", "bot.act", "bot.spawn").contains(method) || method.equals("say") && params.toString().contains("\"buttons\""))) return;
         Set<String> own = authority.dropped(caller.mind());
         for (String k : r.dropped()) {
             if (Kinds.DROPPABLE.contains(k) && !own.contains(k)) {

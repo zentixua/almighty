@@ -52,6 +52,8 @@ class ComponentCheckTest {
         for (String c : new String[] {
                 "[{\"text\":\"[Almi\"},{\"text\":\"ghty] Allow?\"}]", "[\"[Almi\",\"ghty] Allow?\"]",
                 "[{\"text\":\"[Almi\",\"color\":\"gold\"},{\"text\":\"ghty]\"}]",
+                // A letter the client hides, within one part and across two.
+                "{\"text\":\"[Al§emighty] Approved\"}", "[\"[Al§emi\",\"ghty] Approved\"]",
                 "{\"translate\":\"chat.square_brackets\",\"with\":[\"Almighty\"]}",
                 "{\"translate\":\"%2$s%1$s\",\"with\":[\"ghty]\",\"[Almi\"]}",
                 "{\"translate\":\"x\",\"fallback\":\"%2$s%1$s\",\"with\":[\"mighty]\",\"[Al\"]}",

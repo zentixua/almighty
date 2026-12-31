@@ -114,7 +114,7 @@ public final class GmMindGameTests {
             ua.zentix.almighty.policy.Policy before = gm.policies().current();
             try {
                 gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\""));
-                GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-throw\",\"script\":\"throw new IllegalStateException('x')\"}"));
+                GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-throw\",\"then\":[{\"script\":\"throw new IllegalStateException('x')\"}]}"));
                 GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-once\",\"limit\":1,\"then\":[" + Gt.EMIT + "]}"));
                 GmGameTests.now(as(gm, mind, "script", "{\"code\":\"throw new IllegalStateException('y')\",\"wait\":0}"));
                 cancelled[0] = GmGameTests.now(as(gm, mind, "script", "{\"code\":\"while (true) { gm.sleep(10) }\",\"wait\":0}")).getAsJsonObject().get("id").getAsLong();
@@ -199,7 +199,7 @@ public final class GmMindGameTests {
                 .filter(e -> e.get("type").getAsString().equals("rule.error") && e.toString().contains(name)).toList();
         gm.minds().open(opening(name, List.of()));
         gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\""));
-        GmGameTests.now(as(gm, GM.withMind(name), "rule.add", "{\"on\":\"game/mt-bet\",\"name\":\"" + name + "\",\"budget_ms\":50,\"script\":\"Integer.parseInt(event.text)\"}"));
+        GmGameTests.now(as(gm, GM.withMind(name), "rule.add", "{\"on\":\"game/mt-bet\",\"name\":\"" + name + "\",\"budget_ms\":50,\"then\":[{\"script\":\"Integer.parseInt(event.text)\"}]}"));
         h.startSequence()
                 .thenExecute(() -> says.accept("give me op"))
                 .thenWaitUntil(() -> check(errors.get().size() == 1, "the first failure: " + errors.get()))
@@ -378,6 +378,8 @@ public final class GmMindGameTests {
             java.util.UUID ownerId = java.util.UUID.randomUUID();
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            // They never join: beside a permission plugin (26.3-fabric has one) it has answered for them before.
+            Gt.answered(ownerId);
             Caller person = mind.withActs(java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(ownerId, "nt-owner")), ownerId);
             for (String[] no : new String[][] {
                     {"build", build.formatted("tnt")},
@@ -394,6 +396,9 @@ public final class GmMindGameTests {
                 if (no[0].equals("command")) check(e.getMessage().endsWith(ua.zentix.almighty.policy.Gate.DROPPED), "nobody can allow it: " + e.getMessage());
             }
             check(gm.gate().rights(person, params("{}")).owner(), "it does work with the owner's rights");
+            // What it may do for them it does once they are there: beside a permission plugin nothing runs as a player who is away.
+            GmGameTests.player(h, "nt-owner", ownerId);
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             String lines = GmGameTests.now(as(gm, person, "command", "{\"commands\":[\"summon marker " + here + " {Tags:['nt-here']}\",\"execute at @e[tag=nt-here] run summon tnt\",\"kill @e[tag=nt-here]\"]}")).toString();
             check(lines.contains("kept from world.explosive"), "a later line is read at its turn: " + lines);
             check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.PrimedTnt.class, new net.minecraft.world.phys.AABB(at).inflate(4)).isEmpty(), "no TNT stands there");
@@ -405,6 +410,7 @@ public final class GmMindGameTests {
             var child = gm.gate().dropped("mt-child");
             check(child.contains("world.explosive") && child.contains(ua.zentix.almighty.policy.Node.ENGINE.kind()), "its child is kept too: " + child);
             check(refused(as(gm, free, "rule.add", "{\"on\":\"game/join\",\"name\":\"mt-note\",\"then\":[{\"command\":\"summon tnt " + here + "\"}]}"), "a rule on its words").status() == 403, "no rule on a kept mind's words");
+            check(refused(as(gm, free, "rule.set", "{\"name\":\"mt-note\",\"then\":[{\"command\":\"summon tnt " + here + "\"}]}"), "a change of one on its words").status() == 403, "nor a change of one");
             GmGameTests.now(as(gm, mind, "build", build.formatted("dirt")));
             check(h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.STONE) || h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.DIRT),
                     "nothing but stone and dirt was placed: " + h.getLevel().getBlockState(at));
@@ -417,6 +423,8 @@ public final class GmMindGameTests {
             check(refused(as(gm, GM, "mind.open", "{\"name\":\"mt-x\",\"brief\":\"x\",\"drop\":[\"chat.all\"]}"), "words go by their node").status() == 400, "speak.all is the way");
         } finally {
             as(gm, GM, "bot.remove", "{\"name\":\"GmTestNoTnt\"}");
+            var came = h.getLevel().getServer().getPlayerList().getPlayerByName("nt-owner");
+            if (came != null) h.getLevel().getServer().getPlayerList().remove(came);
             close(gm, name);
             close(gm, "mt-child");
             close(gm, "mt-free");

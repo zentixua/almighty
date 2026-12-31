@@ -130,9 +130,14 @@ public final class ClientTests {
         mc.options.save(); // whole once, as the game writes it
         files = files(mc.gameDirectory.toPath());
 
+        // While one is written: ALMIGHTY_CLIENT_TESTS=canvas,media runs these alone.
+        if (System.getenv("ALMIGHTY_CLIENT_TESTS") instanceof String only) {
+            for (String name : only.split(",")) STEPS.add(() -> once(name, ""));
+            return;
+        }
         Path settings = mc.gameDirectory.toPath().resolve("options.txt");
         String own = Files.readString(settings);
-        for (String name : List.of("values", "game", "events", "settings", "screens", "media", "bytes")) STEPS.add(() -> once(name, ""));
+        for (String name : List.of("values", "game", "events", "settings", "screens", "media", "bytes", "canvas", "canvas_beside", "canvas_parts", "sound", "pages", "habits")) STEPS.add(() -> once(name, ""));
         STEPS.add(() -> {
             if (asks == 2) passed++;
             else fail("media", asks + " questions for two files");

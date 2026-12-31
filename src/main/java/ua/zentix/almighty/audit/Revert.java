@@ -28,6 +28,7 @@ import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.rules.RuleUndo;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.world.Globals;
+import ua.zentix.almighty.world.SharedSettings;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -258,35 +259,32 @@ final class Revert {
     private JsonObject globals() {
         JsonArray restored = new JsonArray(), conflicts = new JsonArray(), missing = new JsonArray();
         // A setting has a record for each stretch of steps: it counts once, and once it is found changed its older steps are left.
-        Map<String, Globals.Found> scores = new LinkedHashMap<>();
-        List<JournalFiles.Global> others = new ArrayList<>();
-        java.util.function.BiConsumer<String, Globals.Found> say = (kind, found) -> {
-            switch (found) {
+        Map<String, Globals.Found> found = new LinkedHashMap<>();
+        Map<String, String> left = new LinkedHashMap<>(), first = new LinkedHashMap<>();
+        // Last first, as they were made: a score before the objective it is in goes, a team's member after the team is back.
+        for (JournalFiles.Global g : rec.globals().reversed()) {
+            left.putIfAbsent(g.kind(), g.after());
+            first.put(g.kind(), String.join("\n", g.restore()));
+            boolean score = g.kind().startsWith("score ");
+            Globals.Found last = found.get(g.kind());
+            // Gone though its objective is there: somebody took it away since, so what it was before the change stays away too.
+            if (score && last == Globals.Found.NOTHING && Globals.hasObjective(server, g.kind())) last = Globals.Found.KEPT;
+            // What it was in is somebody else's by now.
+            String in = SharedSettings.in(new Globals.Recorded(g.kind(), g.after(), g.restore()));
+            if (in != null && found.get(in) == Globals.Found.KEPT) last = Globals.Found.KEPT;
+            Globals.Found now = last == Globals.Found.KEPT || last == Globals.Found.MISSED ? last : global(g);
+            if (score || now != Globals.Found.NOTHING || last == null) found.put(g.kind(), now);
+        }
+        found.forEach((kind, how) -> {
+            // One the change made and took away again was not there before and is not there now.
+            if (SharedSettings.passed(kind, first.get(kind), left.get(kind))) return;
+            switch (how) {
                 case RESTORED -> restored.add(kind);
                 case KEPT -> conflicts.add(kind);
                 case MISSED -> missing.add(kind);
                 case NOTHING -> { }
             }
-        };
-        // Scores before the objectives they are in, which an undo may take away.
-        for (JournalFiles.Global g : rec.globals().reversed()) {
-            if (!g.kind().startsWith("score ")) {
-                others.add(g);
-                continue;
-            }
-            Globals.Found last = scores.get(g.kind());
-            // Gone though its objective is there: somebody took it away since, so what it was before the change stays away too.
-            if (last == Globals.Found.NOTHING && Globals.hasObjective(server, g.kind())) scores.put(g.kind(), last = Globals.Found.KEPT);
-            if (last != Globals.Found.KEPT && last != Globals.Found.MISSED) scores.put(g.kind(), global(g));
-        }
-        scores.forEach(say);
-        Map<String, Globals.Found> settings = new LinkedHashMap<>();
-        for (JournalFiles.Global g : others) {
-            if (settings.get(g.kind()) == Globals.Found.KEPT) continue;
-            Globals.Found now = global(g);
-            if (now != Globals.Found.NOTHING || !settings.containsKey(g.kind())) settings.put(g.kind(), now);
-        }
-        settings.forEach(say);
+        });
         JsonObject out = new JsonObject();
         out.add("restored", restored);
         if (!conflicts.isEmpty()) out.add("conflicts", conflicts);
@@ -295,7 +293,13 @@ final class Revert {
     }
 
     private Globals.Found global(JournalFiles.Global g) {
-        return Globals.revert(server, new Globals.Recorded(g.kind(), g.after(), g.restore()));
+        // The undo's own change holds what it sets back, so that it can be undone as well.
+        Journal.Change own = Journal.current();
+        Globals.Recorded was = own == null ? null : Globals.now(server, g.kind());
+        Globals.Found found = Globals.revert(server, new Globals.Recorded(g.kind(), g.after(), g.restore()));
+        if (found == Globals.Found.RESTORED && was != null) own.setting(was, Globals.fingerprint(server, g.kind()));
+        else if (found == Globals.Found.RESTORED && own != null) own.unrecorded();
+        return found;
     }
 
     /**

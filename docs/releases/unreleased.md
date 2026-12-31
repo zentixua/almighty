@@ -11,11 +11,18 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   stream that does not exist is refused by name instead of being empty.
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
   game master changed them, and removes the teams, objectives and boss bars it added, as it did after a direct request.
+- An undo puts back everything a server shares, not only the time and the game rules: the world's spawn, the default
+  game mode, the tick rate, the border's settings, teams, objectives, boss bars and command storage, each value by
+  itself. A team or an objective that was removed comes back with its members and scores. Undoing an undo works for
+  such settings too. Since they come back, a player who may change the world's rules no longer waits for the owner's yes
+  to have them changed ([Audit and undo](../admin/audit-and-undo.md)).
+- An objective the game master added stays after an undo when others have scores in it by then.
 - A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
   quick and cheap.
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
   owner as `function` itself is: a function's lines cannot be checked before they run. A mod's command that runs another
   after an argument (`sudo <player> …`) is checked by the one it runs, in zones and by the hard bans.
+- On NeoForge the game master's list of the game's events no longer fails now and then on an event that only a client has.
 - A rule's conditions can say "any of these", "not this" and "between", with several operators on one field: `all`,
   `any`, `not`, `gte`, `lte`. An operator given the wrong kind of value, such as `lt` with a text, is
   refused instead of never holding in silence.
@@ -30,6 +37,15 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   by which it can be removed.
 - A rule can change an event, not only stop it: a blast that spares one house or, by the owner, a blow of a set strength
   (`alter`).
+- A game that takes a player's messages keeps every one: a second message, while the game still worked on the first,
+  went to the player's own companion.
+- A rule on the server's start whose player the permission plugin had not answered for yet acts once it has, instead of
+  being skipped in silence.
+- A rule can change one field of a file (`edit`). In a rule the whole text of a file is now `text`, as in the `file`
+  tool, instead of `set`, and a script is always one of its steps, no longer beside them. Saved rules and rule files
+  in the old form still load.
+- One rule can be paused and go on later, and one thing about it changed without sending the whole again; how often it
+  has fired and its lifetime stay (`rule {action: "set"}`).
 - A rule can wait for something to become so, without a script that keeps looking: a score reached, a player in a place,
   low health (`becomes:`), or a time of day in the world (`time:night`).
 - A rule can ask the world before it stops something, in the words of the game's `execute if`: a score, a tag, a block,
@@ -44,6 +60,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   script in a rule file, the file changes. Messages that came while the game master was away no longer turn off the rule
   that hands them on.
 - A saved rule whose condition says "is not there" with `null` keeps that condition after a restart; it was lost.
+- Voice: the end of a message is no longer cut. Up to 50 ms of sound was lost when the key was released.
 - `voice.model = "auto"` is the newest model this release knows: the server no longer asks ElevenLabs once a day for a
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
@@ -51,6 +68,14 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - An undo gives back what `clear` took from a player's cursor and crafting grid and what a command did to their ender
   chest, and takes back a gift that fell on the ground because the player had no room. Before, those items were lost or
   stayed, and nothing said so.
+- Pages and programs of the game master play sound through the game, at the player's own volume: music and effects from
+  files (Ogg Vorbis, MP3, WAV) and tones the program computes.
+- A canvas on a page of the game master can be read and saved, so a drawing a player made can be kept; filters, patterns
+  and pictures drawn beside the page work as in a browser, and a canvas stretched by CSS keeps its own pixels.
+- Pages of the game master show WebP pictures, still and moving, and a phone's photo stands as it was taken. One program
+  can show several pages at once, such as a window over a panel or several boards in the world. Forms, buttons, round
+  gradients, dialogs and dragging work as in a browser.
+- `event.types` answers on a dedicated server also when an event of the client is among what it lists.
 - An undo no longer removes a team or boss bar the game master made when someone has since changed any of its settings
   (name tags, collision, a colour, a style): it stays and is named among what was kept.
 - **One field of a file changes without sending the file again.** `file {action: "edit"}` sets fields of a JSON file
@@ -61,6 +86,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   health, speed, what they ride, hold and wear, effects, a pet's owner, and whatever the game or a mod saves about them.
   Ships of Create Aeronautics are in the same list; the separate bridge method `ships` is gone. A misspelt type is refused
   and no longer reads as "none here".
+- A look at what is around counts every type there is, not the thirty commonest, and lists up to 500 instead of 200.
 - The game master can see what is in chests and on signs together with the blocks of a place, compare a place with another
   or with a saved one, and read a map as heights and top blocks, so it knows the ground before it builds.
 - The game master can look up everything the server has registered: sounds, particles, structures, damage types and
@@ -74,6 +100,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   away again.
 - **A long answer cut short no longer invites running the work again.** For a script, a job or a command the note says
   how to read the rest without repeating it.
+- The game master is told whom a command runs as and from where, and every answer names the undo it can really call.
 - **Nothing of a long answer is lost.** When an answer is too long for one message, the game master now reads the rest of
   it, whatever the tool, instead of asking again more narrowly or doing the work twice.
 - **The game master uses its tools from its own shell** with one command, `gm`: whole answers, files as arguments, and a
@@ -90,6 +117,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   at `changes` before you repeat a call.
 - **A new app can always sign in.** Requests without a key no longer count as wrong ones, so several apps behind one proxy
   or on one computer do not lock each other out of the sign-in.
+- A bot chooses a trade, names an item in an anvil, sets a beacon and writes a book, and its state lists a trader's
+  offers. Whom it goes for is named by the same words as in the game master's lists: `zombie` is enough, and a word
+  there is none of is refused. What a bot sees reads the same way: `equipment` and `vehicle` instead of `holding` and
+  `riding`.
 - People sleep the night through without waiting for a bot to go to bed.
 - A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
@@ -177,4 +208,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A line in `almighty-common.toml` that this version does not know, such as a setting an update dropped, no longer stops
   the game master from changing other settings on Fabric. The log names it, and the setting that replaced it if
   there is one.
-- Voice: the end of a message is no longer cut. Up to 50 ms of sound was lost when the key was released.
+- The game master's note on scripts opens with what needs none: finding things by any field, changing one field of
+  a file, a rule that looks and decides, a bot that repeats, a place mirrored or turned. Every one of these
+  examples is run by the tests.

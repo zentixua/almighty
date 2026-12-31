@@ -49,12 +49,17 @@ final class Firing implements Run.Host<Declarative.Action> {
     int waiting;
 
     Firing(Rule rule, Object event, JsonObject fields, LineClaims.Line line, boolean cancels) {
+        this(rule, event, fields, line, cancels, rule.spec.decl().then());
+    }
+
+    /** {@code steps}: what it runs of the rule's program. */
+    Firing(Rule rule, Object event, JsonObject fields, LineClaims.Line line, boolean cancels, ua.zentix.almighty.flow.Flow<Declarative.Action> steps) {
         this.rule = rule;
         this.event = event;
         this.fields = fields == null ? new JsonObject() : fields;
         this.line = line;
         this.cancels = cancels;
-        this.run = new Run<>(rule.spec.decl().then(), this);
+        this.run = new Run<>(steps, this);
         // A name an answer is kept under is never the event's field, also before the answer is there.
         rule.spec.decl().kept().forEach(this.fields::remove);
     }
@@ -155,7 +160,7 @@ final class Firing implements Run.Host<Declarative.Action> {
             case "say" -> guard.say(c, rule.label(), filled(a.deliveries(), !decl.files().isEmpty()), decl.saysFile() || answers ? Words.withUnknown(fields) : fields);
             case "command" -> command(a, Declarative.fill(a.text(), fields, true));
             case "deliver" -> deliver(a);
-            case "file" -> guard.file(c, rule.label(), Declarative.fill(a.target(), fields, true), a.mode(),
+            case "file" -> guard.file(c, rule.label(), Declarative.fill(a.target(), fields, true), a.mode(), a.args() != null ? Declarative.fillEdit(a.args(), fields).toString() :
                     a.target().startsWith(Declarative.CLIENT) ? Declarative.fillJson(a.text(), fields) : Declarative.fill(a.text(), fields, false));
             case "script" -> {
                 // Its own Java edits are not recorded (undo reverts what the GM's own operations recorded:

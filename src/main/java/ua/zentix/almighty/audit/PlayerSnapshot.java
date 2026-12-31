@@ -14,6 +14,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.SlotAccess;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.mixin.ItemEntityAccess;
 import ua.zentix.almighty.platform.Mc;
@@ -85,8 +86,8 @@ public final class PlayerSnapshot {
         }
     }
 
-    /** A player as they are now: copies, so later changes to the live stacks do not show here; {@code lying}: the items around them. */
-    record Live(ServerPlayer player, Map<Integer, ItemStack> slots, Map<UUID, ItemStack> lying, Map<PlayerState.Field<?>, Map<String, Object>> state) {}
+    /** A player as they are now: copies, so later changes to the live stacks do not show here; {@code lying}: what fell beside them, {@code level} and {@code around}: where. */
+    record Live(ServerPlayer player, ServerLevel level, AABB around, Map<Integer, ItemStack> slots, Map<UUID, ItemStack> lying, Map<PlayerState.Field<?>, Map<String, Object>> state) {}
 
     static Live capture(ServerPlayer p) {
         Map<Integer, ItemStack> slots = new java.util.TreeMap<>();
@@ -94,8 +95,10 @@ public final class PlayerSnapshot {
         for (int i = 0; i < p.getEnderChestInventory().getContainerSize(); i++) copy(slots, p, ENDER_CHEST + i);
         for (int i = CURSOR; i < CRAFTING + CRAFTING_SLOTS; i++) copy(slots, p, i);
         Map<UUID, ItemStack> lying = new java.util.LinkedHashMap<>();
-        for (ItemEntity e : lying(p)) lying.put(e.getUUID(), e.getItem().copy());
-        return new Live(p, slots, lying, PlayerState.read(p));
+        ServerLevel level = Mc.level(p);
+        AABB around = p.getBoundingBox().inflate(DROP_REACH);
+        lying(p, level, around, lying);
+        return new Live(p, level, around, slots, lying, PlayerState.read(p));
     }
 
     /** Only what is not empty: a slot left out is empty. */
@@ -114,9 +117,17 @@ public final class PlayerSnapshot {
      * What fell beside a player this tick and is theirs to pick up: {@code /give} keeps for them alone what did not fit, so
      * neither a neighbour's gift nor a summoned item is among it.
      */
-    private static List<ItemEntity> lying(ServerPlayer p) {
-        return Mc.level(p).getEntitiesOfClass(ItemEntity.class, p.getBoundingBox().inflate(DROP_REACH),
-                e -> e.getAge() == 0 && p.getUUID().equals(((ItemEntityAccess) (Object) e).almighty$target()));
+    private static void lying(ServerPlayer p, ServerLevel level, AABB around, Map<UUID, ItemStack> out) {
+        for (ItemEntity e : level.getEntitiesOfClass(ItemEntity.class, around, e -> e.getAge() == 0 && p.getUUID().equals(((ItemEntityAccess) (Object) e).almighty$target()))) {
+            out.put(e.getUUID(), e.getItem().copy());
+        }
+    }
+
+    /** The player of {@code before} now; a gift may have fallen where they stood, before the same function sent them off. */
+    private static Live afterwards(Live before) {
+        Live now = capture(before.player);
+        lying(before.player, before.level, before.around, now.lying);
+        return now;
     }
 
     /** What changed between two captures of one player, or null if nothing did. */
@@ -153,7 +164,7 @@ public final class PlayerSnapshot {
         for (Live b : before) {
             try {
                 if (b.player.isRemoved() || b.player.isDeadOrDying()) continue;
-                Delta d = diff(b, capture(b.player));
+                Delta d = diff(b, afterwards(b));
                 if (d != null) change.player(server, d);
             } catch (RuntimeException e) {
                 com.mojang.logging.LogUtils.getLogger().warn("Almighty journal: could not record {}: {}",

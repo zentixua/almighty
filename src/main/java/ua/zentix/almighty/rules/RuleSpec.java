@@ -20,6 +20,8 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
                        Keep keep, boolean claim, Declarative.Decl decl, Declarative.Creator creator, long expires, String file) {
     /** Priorities a rule may give itself; the owner's default route is -1000. */
     static final int MAX_PRIORITY = 100_000;
+    /** What to tell of a {@code script} beside the steps. */
+    public static final String SCRIPT = "script: a script is a step of then, [{\"script\": \"…\"}]; where it stood beside then it ran last";
 
     /** How long a rule lasts, as {@code persist} says: false this run, true (the default) this world, "server" every world. */
     public enum Keep {
@@ -93,6 +95,19 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         return places(trigger, creator) && decl.fillsFields();
     }
 
+    /** Whether it rests until somebody sets {@code paused: false} ({@code rule.set}). */
+    public boolean paused() {
+        return params.get("paused") instanceof com.google.gson.JsonPrimitive p && p.isBoolean() && p.getAsBoolean();
+    }
+
+    /** The same rule, resting or not. */
+    RuleSpec paused(boolean on) {
+        JsonObject p = params.deepCopy();
+        if (on) p.addProperty("paused", true);
+        else p.remove("paused");
+        return of(p, creator, expires);
+    }
+
     /** Whether it runs or asks as a command does. */
     public boolean commands() {
         return decl.commands() || trigger instanceof Trigger.Becomes;
@@ -136,7 +151,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
     static RuleSpec saved(JsonObject params, long now) throws RpcException {
         Declarative.Creator creator = Declarative.Creator.from(params.get("creator"));
         // Parsed as the owner would (no TTL computed, no TTL limit): the expiry is the file's, verbatim.
-        RuleSpec s = parse(new Args(params), creator, true, now, true);
+        RuleSpec s = parse(new Args(Declarative.today(params)), creator, true, now, true);
         long expires = params.has("expires") ? params.get("expires").getAsLong() : 0;
         s.params().remove("expires");
         if (expires > 0) s.params().addProperty("expires", expires);
@@ -147,6 +162,11 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
     RuleSpec named(String name) {
         params.addProperty("name", name);
         return new RuleSpec(params, trigger, name, every, limit, priority, budgetMs, keep, claim, decl, creator, expires, file);
+    }
+
+    /** The same rule in another scope of its creator's. */
+    public RuleSpec of(Declarative.Creator creator) {
+        return of(params, creator, expires);
     }
 
     /** The same rule of another creator. */
@@ -162,36 +182,60 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         return parse(a, creator, owner, now, false);
     }
 
+    /** {@code from} with some fields given anew ({@code a}: the whole of it). It lives no longer than it did, {@code lives}: its time was given anew too; {@code on}: so was what it reacts to. */
+    public static RuleSpec changed(RuleSpec from, Args a, boolean owner, long now, boolean on, boolean lives) throws RpcException {
+        // The cap may be lower than when it was made, and nobody gave it a time now.
+        if (!lives) a.raw().remove("ttl_hours");
+        RuleSpec to = parse(a, from.creator(), owner, now, false, !on);
+        if (lives) return to;
+        long expires = to.expires() == 0 ? from.expires() : from.expires() == 0 ? to.expires() : Math.min(from.expires(), to.expires());
+        try {
+            firesInTime(to.trigger(), now, expires, to.params());
+        } catch (RpcException e) {
+            to.close();
+            throw e;
+        }
+        JsonObject p = to.params().deepCopy();
+        if (from.params().has("ttl_hours")) p.add("ttl_hours", from.params().get("ttl_hours"));
+        p.remove("expires");
+        if (expires > 0) p.addProperty("expires", expires);
+        return to.of(p, to.creator(), expires);
+    }
+
+    /** One moment after the rule's own end would never come. */
+    private static void firesInTime(Trigger trigger, long now, long expires, JsonObject params) throws RpcException {
+        if (expires > 0 && trigger instanceof Trigger.Clock c && c.schedule().once() && c.schedule().first(now) > expires) {
+            throw RpcException.badRequest("on: " + params.get("on").getAsString() + " is after the rule's own end (" + java.time.Instant.ofEpochMilli(expires) + "): it would never fire");
+        }
+    }
+
     /** {@code saved}: from a file of rules, so a time that has passed is one it missed. */
     static RuleSpec parse(Args a, Declarative.Creator creator, boolean owner, long now, boolean saved) throws RpcException {
+        return parse(a, creator, owner, now, saved, saved);
+    }
+
+    /** {@code kept}: {@code on} was given long ago, so its time may have passed. */
+    private static RuleSpec parse(Args a, Declarative.Creator creator, boolean owner, long now, boolean saved, boolean kept) throws RpcException {
+        if (a.has("script")) throw RpcException.badRequest(SCRIPT);
         JsonObject params = new JsonObject();
-        for (String key : List.of("on", "script", "name", "every", "limit", "priority", "budget_ms", "persist", "when", "then", "ttl_hours",
-                "claim", "missed", "file", "files")) {
+        for (String key : List.of("on", "name", "every", "limit", "priority", "budget_ms", "persist", "when", "then", "ttl_hours",
+                "claim", "missed", "file", "files", "paused")) {
             if (a.has(key)) params.add(key, a.raw().get(key));
         }
         Trigger trigger = Trigger.parse(a.string("on"), a.string("missed", null), now,
                 n -> ua.zentix.almighty.platform.Platform.get().events().resolve(n));
         params.addProperty("on", Trigger.text(trigger, a.string("on")));
-        if (!saved && trigger instanceof Trigger.Clock c && c.schedule().once() && c.schedule().first(now) < now - Schedule.GRACE_MS) {
+        if (!kept && trigger instanceof Trigger.Clock c && c.schedule().once() && c.schedule().first(now) < now - Schedule.GRACE_MS) {
             throw RpcException.badRequest("on: " + params.get("on").getAsString() + " is in the past");
         }
-        // One rule lever: a script is an action of the declarative rule ({"script": code} in then); the
-        // top-level script runs alone, or last after then.
         JsonElement then = a.raw().get("then");
-        if (a.has("script")) {
-            JsonArray list = new JsonArray();
-            if (then != null && then.isJsonArray()) list.addAll(then.getAsJsonArray().deepCopy());
-            else if (then != null) list.add(then.deepCopy());
-            JsonObject s = new JsonObject();
-            s.addProperty("script", a.string("script"));
-            list.add(s);
-            then = list;
-        }
         Declarative.Decl decl = Declarative.parse(a.raw().get("when"), then, a.raw().get("files"));
         if (!saved) NeverFires.check(trigger, decl, a.caller());
         if (decl.cancels() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: cancel and alter act on a loader event; " + params.get("on").getAsString() + " is not one");
         if (decl.asks() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: an if on a command is asked while a loader event happens; " + params.get("on").getAsString() + " is over by then: a call and an if on its answer say it");
         boolean claim = a.bool("claim", false);
+        // One way to say it: a rule that goes on has no such field.
+        if (!a.bool("paused", false)) params.remove("paused");
         if (claim && !(trigger instanceof Trigger.Stream s && s.pattern().startsWith("player/"))) {
             throw RpcException.badRequest("claim: takes people's lines, so on is player/<name>, player/{p} or player/*");
         }
@@ -205,9 +249,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         double ttlHours = a.number("ttl_hours", owner ? 0 : maxHours, 0, owner ? 1e6 : maxHours);
         if (!owner && ttlHours <= 0) ttlHours = maxHours;
         long expires = ttlHours > 0 ? now + (long) (ttlHours * 3_600_000) : 0;
-        if (!saved && expires > 0 && trigger instanceof Trigger.Clock c && c.schedule().once() && c.schedule().first(now) > expires) {
-            throw RpcException.badRequest("on: " + params.get("on").getAsString() + " is after the rule's own end (" + java.time.Instant.ofEpochMilli(expires) + "): it would never fire");
-        }
+        if (!saved) firesInTime(trigger, now, expires, params);
         if (creator.agent() != null || creator.scope() != null) params.add("creator", creator.json());
         if (expires > 0) params.addProperty("expires", expires);
         String name = a.string("name", null);

@@ -42,6 +42,7 @@ import ua.zentix.almighty.policy.ContentLimits;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.policy.effect.EffectTable.Target;
 import ua.zentix.almighty.world.Dims;
+import ua.zentix.almighty.world.SharedSettings;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -96,6 +97,10 @@ public final class EffectReader implements CommandWalk.Visitor {
     private static final String HARMS = "others.harm", EXPLODES = "world.explosive";
 
     private final MinecraftServer server;
+    /** An {@code execute store} writes over a storage value too large for undo to keep. */
+    private boolean lost;
+    /** The storage a store writes into, until its path is read. */
+    private String storage;
     private final CommandSourceStack source;
     private final String text;
     private final EffectTable table;
@@ -313,6 +318,11 @@ public final class EffectReader implements CommandWalk.Visitor {
                 default -> List.of("bossbar", "set");
             }, Set.of(Target.NONE));
             for (Whose w : holders(v, at)) if (w.others()) others.put(w.id(), w.name());
+            if (into.equals("storage")) storage = v.toString();
+        }
+        if (storage != null && v instanceof NbtPathArgument.NbtPath) {
+            lost |= !SharedSettings.keeps(server, List.of("data", "modify", "storage"), SharedSettings.Named.storage(storage, v));
+            storage = null;
         }
         // Execute if|unless function <f> runs that function as its condition: read as the function command it is
         // (mods: never above the player's own level).
@@ -485,6 +495,12 @@ public final class EffectReader implements CommandWalk.Visitor {
         // An argument past its table cap (summed over the forks) is a content limit below the owner.
         if (match != null && refusal == null) refusal = overCap(w, match);
         EffectTable.Undoable undo = undone(match, path);
+        // What is too large to keep, or reaches further than what undo sets back (a forced game mode).
+        if (undo != EffectTable.Undoable.NONE) {
+            SharedSettings.Named named = new SharedSettings.Named();
+            named.add(path, w.last().getArguments().values());
+            if (lost || !SharedSettings.keeps(server, path, named)) undo = EffectTable.Undoable.NONE;
+        }
         // They come back, but not what they were wanted for meanwhile, so an owner decides first (Effect.unrestorable).
         if (levelsTaken) undo = EffectTable.Undoable.NONE;
         if (w.last().getArguments().values().stream().anyMatch(a -> PlayerState.acts(a.getResult()))) {

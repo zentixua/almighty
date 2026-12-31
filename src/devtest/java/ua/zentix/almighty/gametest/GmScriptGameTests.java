@@ -68,7 +68,13 @@ public final class GmScriptGameTests {
         JsonObject p = new JsonObject();
         p.addProperty("on", event);
         p.addProperty("name", name);
-        if (script != null) p.addProperty("script", script);
+        if (script != null) {
+            JsonObject step = new JsonObject();
+            step.addProperty("script", script);
+            com.google.gson.JsonArray then = new com.google.gson.JsonArray();
+            then.add(step);
+            p.add("then", then);
+        }
         for (int i = 0; i < more.length; i += 2) {
             Object v = more[i + 1];
             if (v instanceof Number n) p.addProperty((String) more[i], n);
@@ -138,7 +144,7 @@ public final class GmScriptGameTests {
         check(row.get("state").getAsString().equals("off") && row.has("reason"), "off with its reason: " + row);
         check(row.get("script").getAsBoolean() && !concise.toString().contains("throw new"), "no script body without detail: " + row);
         JsonObject full = now(call(h, "rules", params("{\"query\":\"gm-test-throw\",\"detail\":true}"))).getAsJsonArray().get(0).getAsJsonObject();
-        check(full.get("script").getAsString().contains("throw new IllegalStateException('intentional')"), "detail: the text: " + full);
+        check(full.get("then").toString().replace("\\u0027", "'").contains("throw new IllegalStateException('intentional')"), "detail: the text: " + full);
         JsonObject p = params("{\"on\":\"tick\",\"name\":\"gm-test-then-script\",\"limit\":100,\"every\":72000,"
                 + "\"then\":[{\"script\":\"def secretBody = 1\"}]}");
         now(call(h, "rule.add", p));
@@ -504,6 +510,13 @@ public final class GmScriptGameTests {
             check(answer.getAsJsonArray("types").size() == 3 && answer.get("matched").getAsInt() > 3, "how many there are is said: " + answer);
             var events = ua.zentix.almighty.platform.Platform.get().events();
             for (String part : new String[] {"Player$", "player.", "Break"}) check(events.matched(part) == events.search(part, 5_000).size(), part + ": counted as found");
+            // A client's events are named on a server too; where their classes do not load there (1.21.1), that is said, not thrown.
+            check(events.matched("ScreenEvent") == events.search("ScreenEvent", 5_000).size(), "a client's events are listed");
+            try {
+                events.resolve("ScreenEvent.Opening");
+            } catch (RpcException e) {
+                check(e.getMessage().startsWith("No event") || e.getMessage().startsWith("Event class"), "a client's event on a server: " + e.getMessage());
+            }
             boolean found = false;
             for (JsonElement e : types) {
                 JsonObject t = e.getAsJsonObject();

@@ -9,7 +9,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   never one in `#almighty:never_give` nor a spawn egg (any `SpawnEggItem`), within 128 items per player per hour
   (`policy/rights/Usage`); `undo` of a build
   made for someone else (agent or requester) needs `undo.any`, and undoing an undo (a redo, which replays block
-  data) needs the owner; creative/spectator/unmarked/skinned bots and `payload` need `bots.admin` (step 5); a bot that looks like a
+  data) needs the owner; creative/spectator/unmarked/skinned bots and a mod's `payload` need `bots.admin` (step 5); a bot that looks like a
   player (unmarked, or a known player's name or skin) also needs `bots.disguise` (E10.2, principle 7: owner by default,
   checked in `BotLogin.check` on the server thread; `GmBotGameTests.disguiseIsARowSeenAtJoin`); a blank `[bots] marker` is the default `[bot]`, never an unlabelled server, G60, `BotLabels.marker`; a marker must be readable and never the server's (G96, `BotLabels.visible`, a string setting's own validator, checked where `settings.toml` is written and when read); a marked bot
   wears it over its head as the prefix of the scoreboard team `almighty_bots`, G76, put back once a second if a command empties the prefix or leaves the bot in no team, G90; a bot in another team stays there). A lifted default that

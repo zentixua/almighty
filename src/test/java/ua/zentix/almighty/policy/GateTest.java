@@ -35,7 +35,7 @@ public class GateTest {
     /** Every method of Api (kept in step by GmGateGameTests, which checks the live table). */
     static final List<String> METHODS = List.of("status", "players", "player", "entities", "command", "function", "say",
             "blocks", "map", "look", "build", "undo", "jobs", "job", "cancel", "area.prepare", "area.release", "areas", "bots",
-            "bot", "bot.spawn", "bot.remove", "bot.act", "see", "script", "rule.add", "rule.remove", "rules",
+            "bot", "bot.spawn", "bot.remove", "bot.act", "see", "script", "rule.add", "rule.set", "rule.remove", "rules",
             "event.types", "events", "audit", "pending", "changes", "file");
 
     private final Agents agents = Agents.of(Map.of("gm", "g".repeat(32), "mod", "m".repeat(32)));
@@ -150,12 +150,19 @@ public class GateTest {
     void nodesFollowParameters() throws Exception {
         assertEquals(Node.OBSERVE_WORLD, Methods.node("see", json("{\"who\":\"Robo\"}"), n -> n.equals("Robo")), "a bot's eyes");
         assertEquals(Node.OBSERVE_PLAYERS, Methods.node("see", json("{\"who\":\"Bob\"}"), n -> false), "a player's eyes");
-        assertEquals(Node.ENGINE, Methods.node("rule.add", json("{\"script\":\"x\"}"), n -> false));
+        assertEquals(Node.ENGINE, Methods.node("rule.add", json("{\"then\":[{\"script\":\"x\"}]}"), n -> false));
         assertEquals(Node.RULES, Methods.node("rule.add", json("{\"event\":\"x\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.spawn", json("{\"gamemode\":\"creative\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.spawn", json("{\"marker\":false}"), n -> false));
         assertEquals(Node.BOTS, Methods.node("bot.spawn", json("{\"gamemode\":\"survival\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"x:y\"}]}"), n -> false));
+        // The game's own of a menu is a click like any other, and one a step sends is refused for that step; what nobody can judge is not.
+        for (String own : List.of("select_trade", "minecraft:rename_item", "minecraft:chat_command")) {
+            assertEquals(Node.BOTS, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"" + own + "\"}]}"), n -> false), own);
+        }
+        for (String other : List.of("minecraft:set_command_block", "minecraft:brand", "{it.name}", "mod:select_trade")) {
+            assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"" + other + "\"}]}"), n -> false), other);
+        }
         // Wherever a program holds it.
         for (String in : List.of("{\"repeat\":[%s],\"times\":1}", "{\"if\":{\"health\":1},\"then\":[%s]}", "{\"if\":{\"health\":1},\"then\":[{\"slot\":1}],\"else\":%s}")) {
             assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"wait\":1}," + in.replace("%s", "{\"payload\":\"x:y\"}") + "]}"), n -> false), in);

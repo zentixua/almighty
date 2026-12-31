@@ -225,7 +225,7 @@ public final class GmProgramGameTests {
             check(errors(gm, "pg-owner-table", after).getFirst().contains("policy.toml"), "the owner's tables: " + errors(gm, "pg-owner-table", after));
             check(errors(gm, "pg-owner-yes", after).getFirst().contains("consent"), "consent: " + errors(gm, "pg-owner-yes", after));
             check(errors(gm, "pg-ann-mind", after).getFirst().contains("opens and changes no minds") && !gm.minds().isLive("pg-paid"), "minds: " + errors(gm, "pg-ann-mind", after));
-            check(errors(gm, "pg-ann-rule", after).getFirst().contains("makes no rules"), "rules: " + errors(gm, "pg-ann-rule", after));
+            check(errors(gm, "pg-ann-rule", after).getFirst().contains("makes and changes no rules"), "rules: " + errors(gm, "pg-ann-rule", after));
             end.run();
         });
     }
@@ -340,6 +340,98 @@ public final class GmProgramGameTests {
             rules.stop();
         }
         h.succeed();
+    }
+
+    /** Notes: "claim: true makes it the one taker of a person's line": also of the lines said while its program for an earlier one still goes on. */
+    @GameTest(template = "floor", batch = "gm_program_claims")
+    public static void aGameThatWaitsStillTakesEveryLine(GameTestHelper h) throws Exception {
+        java.util.List<String> did = new java.util.ArrayList<>();
+        ua.zentix.almighty.rules.Rules rules = new ua.zentix.almighty.rules.Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(),
+                new Streams(), new java.util.HashMap<>(), null);
+        rules.guard((ua.zentix.almighty.rules.Guard) java.lang.reflect.Proxy.newProxyInstance(GmProgramGameTests.class.getClassLoader(), new Class<?>[] {ua.zentix.almighty.rules.Guard.class}, (self, m, args) -> {
+            if (m.getName().equals("deliver")) {
+                did.add(args[2] + ":" + ((JsonObject) args[4]).get("text").getAsString());
+                return "d" + did.size();
+            }
+            if (m.getName().equals("say")) did.add(((com.google.gson.JsonArray) args[2]).get(0).getAsJsonObject().get("text").getAsString());
+            return m.isDefault() ? java.lang.reflect.InvocationHandler.invokeDefault(self, m, args) : m.invoke(ua.zentix.almighty.rules.Guard.OPEN, args);
+        }), System::currentTimeMillis);
+        try {
+            rules.add(RuleSpec.parse(new Args(params("{\"on\":\"player/{p}\",\"claim\":true,\"name\":\"route\",\"then\":[{\"deliver\":\"mind/companion-{p}\"}]}"))));
+            rules.add(RuleSpec.parse(new Args(params("{\"on\":\"player/{p}\",\"claim\":true,\"priority\":5,\"name\":\"game\",\"budget_ms\":1000,\"then\":["
+                    + say("x", "heard") + ",{\"deliver\":\"mind/game\"}," + say("x", "next") + ",{\"wait\":3}," + say("x", "later") + "]}"))));
+            for (int i = 1; i <= 3; i++) {
+                var line = new ua.zentix.almighty.rules.LineClaims.Line(new UUID(7, 1), "Ann", i, "t", "line " + i, "chat", null);
+                JsonObject said = params("{\"stream\":\"player/ann\",\"player\":\"Ann\",\"uuid\":\"" + new UUID(7, 1) + "\",\"text\":\"line " + i + "\"}");
+                var taken = rules.claims().take("player/ann", said, line);
+                check("game".equals(taken.rule()) && taken.delivery() != null, "line " + i + " went to " + taken);
+            }
+            check(did.equals(List.of("heard", "game:line 1", "next", "heard", "game:line 2", "heard", "game:line 3")), "handed on, and no more than that: " + did);
+            did.clear();
+            for (int i = 0; i < 5; i++) rules.tick();
+            check(did.equals(List.of("later")), "the first one's program goes on: " + did);
+            // A line that does not get to the deliver is not taken: no other branch and no later step runs for it, and the next claimer has it.
+            for (String then : new String[] {"[{\"if\":{\"text\":{\"contains\":\"game\"}},\"then\":[{\"deliver\":\"mind/game\"}],\"else\":[" + say("x", "other") + "]}," + say("x", "after") + ",{\"wait\":9}]",
+                    "[" + say("x", "after") + ",{\"wait\":9}]"}) {
+                rules.add(RuleSpec.parse(new Args(params("{\"on\":\"player/{p}\",\"claim\":true,\"priority\":5,\"name\":\"game\",\"budget_ms\":1000,\"then\":" + then + "}"))));
+                did.clear();
+                java.util.List<String> takers = new java.util.ArrayList<>();
+                for (String text : new String[] {"game on", "hello", "game two"}) {
+                    var line = new ua.zentix.almighty.rules.LineClaims.Line(new UUID(7, 1), "Ann", 9, "t", text, "chat", null);
+                    JsonObject said = params("{\"stream\":\"player/ann\",\"player\":\"Ann\",\"uuid\":\"" + new UUID(7, 1) + "\",\"text\":\"" + text + "\"}");
+                    takers.add(rules.claims().take("player/ann", said, line).rule());
+                }
+                boolean delivers = then.contains("deliver");
+                check(takers.equals(delivers ? List.of("game", "route", "game") : List.of("game", "route", "route")), then + ": " + takers);
+                check(did.stream().filter("after"::equals).count() == 1 && !did.contains("other"), "once: " + did);
+            }
+        } finally {
+            rules.stop();
+        }
+        h.succeed();
+    }
+
+    /** The server's start comes once: a rule whose creator nobody can answer for yet acts on it when that is known; and a rule changes one field of a file. */
+    @GameTest(template = "floor", batch = "gm_program_start", timeoutTicks = 200)
+    public static void aStartWaitsForItsCreator(GameTestHelper h) throws Exception {
+        boolean[] away = {true};
+        int[] tried = {0}, sent = {0};
+        java.util.List<String> did = new java.util.ArrayList<>();
+        Streams streams = new Streams();
+        ua.zentix.almighty.rules.Rules rules = new ua.zentix.almighty.rules.Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(),
+                streams, new java.util.HashMap<>(), null);
+        rules.guard((ua.zentix.almighty.rules.Guard) java.lang.reflect.Proxy.newProxyInstance(GmProgramGameTests.class.getClassLoader(), new Class<?>[] {ua.zentix.almighty.rules.Guard.class}, (self, m, args) -> {
+            if (m.getName().equals("command")) {
+                if ("say g".equals(args[3])) tried[0]++;
+                if (away[0]) throw ua.zentix.almighty.act.Absent.away("Ann", "the permission plugin has not answered for them yet");
+                did.add((String) args[3]);
+                return true;
+            }
+            if (m.getName().equals("file")) {
+                did.add(args[3] + " " + args[4]);
+                return null;
+            }
+            return m.isDefault() ? java.lang.reflect.InvocationHandler.invokeDefault(self, m, args) : m.invoke(ua.zentix.almighty.rules.Guard.OPEN, args);
+        }), System::currentTimeMillis);
+        for (String on : List.of("server/restart", "game/x", "server/lag")) {
+            rules.add(RuleSpec.parse(new Args(params("{\"on\":\"" + on + "\",\"name\":\"" + on.replace('/', '-') + "\",\"every\":25,\"then\":[{\"command\":\"say " + on.charAt(0) + "\"},{\"file\":{\"path\":\"a.json\",\"edit\":{\"by.{type}\":\"{n}\"}}}]}"))));
+        }
+        streams.append("server", Streams.Source.SERVER, params("{\"type\":\"start\",\"n\":7}"));
+        streams.append("game/x", Streams.Source.SERVER, params("{\"type\":\"x\"}"));
+        streams.append("server", Streams.Source.SERVER, params("{\"type\":\"lag\"}"));
+        h.onEachTick(() -> {
+            // A frequent event does not ask for its absent creator more often than every allows.
+            if (sent[0]++ < 40) streams.append("game/x", Streams.Source.SERVER, params("{\"type\":\"x\"}"));
+            rules.tick();
+        });
+        h.startSequence().thenExecuteAfter(45, () -> {
+            check(did.isEmpty(), "nobody knows yet: " + did);
+            check(tried[0] == 2, "every 25 ticks, 40 events in a row: tried " + tried[0] + " times");
+            away[0] = false;
+        }).thenExecuteAfter(45, () -> {
+            check(did.equals(List.of("say s", "edit {\"by.start\":7}")), "once, and only the start: " + did);
+            rules.stop();
+        }).thenSucceed();
     }
 
     /** A {@code when} on what a loader event does not have is refused with what it has. */
@@ -707,6 +799,143 @@ public final class GmProgramGameTests {
             check(said(gm, "pg-undo", after).equals(List.of("pgUndoOne", "pgUndoTwo")), "only who is new: " + said(gm, "pg-undo", after));
             remove(gm, "pg-undo");
             for (var p : List.of(one, two[0])) h.getLevel().getServer().getPlayerList().remove(p);
+        }).thenSucceed();
+    }
+
+    private static void refused(Runnable call, String why) {
+        try {
+            call.run();
+        } catch (RuntimeException | AssertionError e) {
+            check(String.valueOf(e.getMessage()).contains(why), why + ": " + e.getMessage());
+            return;
+        }
+        throw new GameTestAssertException("not refused: " + why);
+    }
+
+    /** A changed rule acts with its creator's rights: only the very same person, agent and mind change it, though whoever may remove it may let it rest. */
+    @GameTest(template = "floor", batch = "gm_program_set_rights")
+    public static void nobodyChangesARuleIntoAnothersRights(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID owner = UUID.randomUUID(), bob = UUID.randomUUID();
+        String mind = ua.zentix.almighty.mind.Minds.companionName("pg-bob");
+        ServerPlayer bobThere = null;
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]\n[agents.gm]\nfloor = \"builder\""));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        try {
+            for (Declarative.Creator c : List.of(new Declarative.Creator("gm", owner, "pg-owner", "agent:gm"), new Declarative.Creator("gm", null, null, "mind:pg-other"),
+                    new Declarative.Creator("other", null, null, "agent:other"), new Declarative.Creator("gm", null, null, "agent:gm"))) {
+                boolean own = c.player() == null && c.mind() == null && c.agent().equals("gm");
+                gm.rules().add(RuleSpec.parse(new Args(params("{\"on\":\"game/pg_whose\",\"name\":\"pg-whose\",\"persist\":false,\"then\":[{\"say\":[{\"to\":\"mind/x\",\"text\":\"x\"}]}]}")), c, false, System.currentTimeMillis()));
+                String was = described(gm, "pg-whose").get("then").toString();
+                Runnable change = () -> callAs(gm, GM, "rule.set", "{\"name\":\"pg-whose\",\"limit\":2}");
+                if (own) change.run();
+                else refused(change, "only the first changes it");
+                refused(() -> callAs(gm, GM, "rule.set", "{\"name\":\"pg-whose\",\"then\":[{\"script\":\"1\"}]}"), "almighty.engine");
+                check(described(gm, "pg-whose").get("then").toString().equals(was) && described(gm, "pg-whose").has("limit") == own, c + ": " + described(gm, "pg-whose"));
+                remove(gm, "pg-whose");
+            }
+            // A mind owns what it made, whoever it was for: that it now speaks for Bob gives Bob nothing of the owner's.
+            Gt.answered(bob);
+            // He may make rules of his own.
+            bobThere = GmGameTests.player(h, "pg-bob", bob);
+            GmGameTests.call(h, "role", params("{\"player\":\"pg-bob\",\"role\":\"builder\"}")).join();
+            gm.minds().companion(bob, "pg-bob");
+            gm.rules().add(RuleSpec.parse(new Args(params("{\"on\":\"game/pg_whose\",\"name\":\"pg-whose\",\"persist\":false,\"then\":[{\"command\":\"list\"}]}")),
+                    new Declarative.Creator("gm", owner, "pg-owner", "mind:" + mind), true, System.currentTimeMillis()));
+            refused(() -> callAs(gm, GM.withMind(mind), "rule.set", "{\"name\":\"pg-whose\",\"then\":[{\"command\":\"op pg-bob\"}]}"), "only the first changes it");
+            callAs(gm, GM.withMind(mind), "rule.set", "{\"name\":\"pg-whose\",\"paused\":true}");
+            check(described(gm, "pg-whose").get("state").getAsString().equals("paused"), "it may let it rest: " + described(gm, "pg-whose"));
+        } finally {
+            remove(gm, "pg-whose");
+            if (gm.minds().close(mind, "test") && gm.scopes().exists("mind:" + mind)) gm.scopes().stop("mind:" + mind, null, "test", false);
+            if (bobThere != null) {
+                GmGameTests.call(h, "role", params("{\"player\":\"pg-bob\",\"role\":\"none\"}")).handle((v, e) -> null).join();
+                h.getLevel().getServer().getPlayerList().remove(bobThere);
+            }
+            gm.policies().set(before);
+        }
+        h.succeed();
+    }
+
+    /** An undo of a pause leaves the program under way, and a rule that is gone stays gone; one of a change counts on and keeps its next time. */
+    @GameTest(template = "floor", batch = "gm_program_set_undo", timeoutTicks = 100)
+    public static void anUndoneChangeIsTheRuleAsItWas(GameTestHelper h) {
+        GmServer gm = gm(h);
+        add(gm, "pg-back", "game/pg_back", "\"then\":[{\"wait\":60}," + say("pg-back", "x") + "]");
+        add(gm, "pg-clock", "clock:every 1h", "\"then\":[" + say("pg-back", "x") + "]");
+        event(gm, "pg_back", "{}");
+        long[] raised = {0};
+        h.startSequence().thenExecuteAfter(3, () -> {
+            String next = described(gm, "pg-clock").get("next").getAsString();
+            java.util.function.LongSupplier last = () -> gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
+            call(gm, "rule.set", "{\"name\":\"pg-back\",\"paused\":true}");
+            long pause = last.getAsLong();
+            call(gm, "undo", "{\"change\":" + pause + "}");
+            check(described(gm, "pg-back").get("state").getAsString().equals("on") && described(gm, "pg-back").has("running"), "its program goes on: " + described(gm, "pg-back"));
+            long undone = last.getAsLong();
+            call(gm, "undo", "{\"change\":" + undone + "}");
+            check(described(gm, "pg-back").get("state").getAsString().equals("paused") && described(gm, "pg-back").has("running"), "and the undo of it: " + described(gm, "pg-back"));
+            call(gm, "rule.set", "{\"name\":\"pg-clock\",\"then\":[" + say("pg-back", "y") + "]}");
+            long change = last.getAsLong();
+            check(described(gm, "pg-clock").get("next").getAsString().equals(next), "its time stays: " + described(gm, "pg-clock"));
+            call(gm, "undo", "{\"change\":" + change + "}");
+            check(described(gm, "pg-clock").get("next").getAsString().equals(next) && described(gm, "pg-clock").toString().contains("\"x\""), "as it was: " + described(gm, "pg-clock"));
+            call(gm, "rule.set", "{\"name\":\"pg-clock\",\"paused\":true}");
+            long gone = last.getAsLong();
+            remove(gm, "pg-clock");
+            call(gm, "undo", "{\"change\":" + gone + "}");
+            check(described(gm, "pg-clock") == null, "gone stays gone: " + described(gm, "pg-clock"));
+            add(gm, "pg-count", "game/pg_count", "\"limit\":2,\"then\":[" + say("pg-count", "x") + "]");
+            call(gm, "rule.set", "{\"name\":\"pg-count\",\"limit\":9}");
+            raised[0] = last.getAsLong();
+            for (int i = 0; i < 3; i++) event(gm, "pg_count", "{}");
+        }).thenExecuteAfter(2, () -> {
+            JsonElement undone = call(gm, "undo", "{\"change\":" + raised[0] + "}");
+            check(described(gm, "pg-count").get("limit").getAsInt() == 9 && described(gm, "pg-count").get("fired").getAsInt() == 3 && undone.toString().contains("times since"), "more than it may: " + undone);
+            remove(gm, "pg-count");
+            remove(gm, "pg-back");
+        }).thenSucceed();
+    }
+
+    /** One field changed leaves the rest of the rule, its count and its time; one at rest keeps its program where it is; an undo brings back what it was. */
+    @GameTest(template = "floor", batch = "gm_program_set", timeoutTicks = 200)
+    public static void oneFieldOfARuleIsChanged(GameTestHelper h) {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        add(gm, "pg-set", "game/pg_set", "\"limit\":3,\"ttl_hours\":5,\"when\":{\"n\":1},\"then\":[{\"wait\":3}," + say("pg-set", "one") + "]");
+        String expires = described(gm, "pg-set").get("expires").toString();
+        event(gm, "pg_set", "{\"n\":1}");
+        h.startSequence().thenExecuteAfter(2, () -> {
+            check(described(gm, "pg-set").has("running"), "under way: " + described(gm, "pg-set"));
+            call(gm, "rule.set", "{\"name\":\"pg-set\",\"paused\":true}");
+            check(described(gm, "pg-set").get("state").getAsString().equals("paused") && described(gm, "pg-set").has("running"), "at rest: " + described(gm, "pg-set"));
+        }).thenExecuteAfter(8, () -> {
+            check(said(gm, "pg-set", after).isEmpty(), "it stands still");
+            event(gm, "pg_set", "{\"n\":1}");
+            call(gm, "rule.set", "{\"name\":\"pg-set\",\"paused\":false}");
+        }).thenExecuteAfter(6, () -> {
+            check(said(gm, "pg-set", after).equals(List.of("one")), "and goes on: " + said(gm, "pg-set", after));
+            call(gm, "rule.set", "{\"name\":\"pg-set\",\"when\":null,\"then\":[" + say("pg-set", "two") + "]}");
+            JsonObject now = described(gm, "pg-set");
+            check(!now.has("when") && now.get("limit").getAsInt() == 3 && now.get("fired").getAsInt() == 1 && now.get("expires").toString().equals(expires), "the rest stays: " + now);
+            long change = gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
+            call(gm, "undo", "{\"change\":" + change + "}");
+            check(described(gm, "pg-set").has("when") && described(gm, "pg-set").get("fired").getAsInt() == 1, "undone: " + described(gm, "pg-set"));
+            for (String[] no : new String[][] {{"{\"name\":\"pg-set\"}", "the fields to change"}, {"{\"name\":\"pg-set\",\"creator\":{}}", "does not take creator"}, {"{\"name\":\"pg-gone\",\"limit\":1}", "No such rule"},
+                    {"{\"name\":\"pg-set\",\"on\":null}", "on"}, {"{\"name\":\"pg-set\",\"paused\":\"x\"}", "paused"}}) {
+                try {
+                    call(gm, "rule.set", no[0]);
+                } catch (Exception | AssertionError e) {
+                    check(String.valueOf(e.getMessage()).contains(no[1]), no[0] + ": " + e.getMessage());
+                    continue;
+                }
+                throw new GameTestAssertException("changed: " + no[0]);
+            }
+            check(described(gm, "pg-set").has("when"), "a refused change changes nothing");
+            refused(() -> callAs(gm, GM, "rule.set", "{\"name\":\"pg-set\",\"limit\":9}"), "only the first changes it");
+            refused(() -> call(gm, "rule.set", "{\"name\":\"pg-set\",\"limit\":1}"), "it has fired 1 times");
+            remove(gm, "pg-set");
         }).thenSucceed();
     }
 

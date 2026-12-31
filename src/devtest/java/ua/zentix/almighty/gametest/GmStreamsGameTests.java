@@ -437,7 +437,7 @@ public final class GmStreamsGameTests {
             long after = gm.streams().last();
             //? if neoforge {
             gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\":\"CommandEvent\",\"name\":\"typed-fields\",\"then\":[{\"say\":[{\"to\":\"out/typed\",\"text\":\"{command}\"}]}]}")).join();
-            gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\":\"CommandEvent\",\"name\":\"typed-script\",\"script\":\"gm.emit([typed: event])\"}")).join();
+            gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\":\"CommandEvent\",\"name\":\"typed-script\",\"then\":[{\"script\":\"gm.emit([typed: event])\"}]}")).join();
             //?}
             for (String typed : List.of(
                     // Understood whole: known by its shape.

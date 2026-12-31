@@ -83,7 +83,7 @@ final class ApiViews {
             gm.areas().used(level, (int) Math.floor(eye.x), (int) Math.floor(eye.z), (int) Math.floor(eye.x), (int) Math.floor(eye.z));
             Eye.Camera cam = Eye.Camera.of(eye, y, p, fov, (double) width / height);
             Bot bot = viewer instanceof ServerPlayer sp ? gm.bots().of(sp) : null;
-            JsonObject seen = Eye.observe(level, cam, viewer, bot, radius, distance, sounds);
+            JsonObject seen = Eye.observe(level, cam, viewer, bot, radius, distance, sounds, Eye.look(!hide, a.caller().requester(), gm.bots()::isBotName));
             if (hide) {
                 java.util.function.Predicate<JsonObject> player = o -> "minecraft:player".equals(o.has("type") ? o.get("type").getAsString() : null)
                         && !(o.has("name") && gm.bots().isBotName(o.get("name").getAsString()));

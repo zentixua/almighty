@@ -112,6 +112,73 @@ class KeptRulesTest {
         return java.util.Arrays.stream(states(r).split(" ")).sorted().collect(java.util.stream.Collectors.joining(" "));
     }
 
+    /** A rule saved in the form before: its script beside then runs last, its file step's set is the whole text. Given so today, both are refused with the way that works. */
+    @Test
+    void aRuleOfBeforeStillLoads() throws Exception {
+        String old = "{\"on\":\"chat\",\"script\":\"1 + 1\",\"then\":[{\"if\":{\"a\":1},\"then\":[{\"file\":{\"path\":\"a.md\",\"set\":\"x\"}}]},{\"file\":{\"path\":\"client/p\",\"set\":{\"data\":{}}}}]}";
+        RuleSpec s = RuleSpec.saved(json(old), 0);
+        assertEquals("[{\"if\":{\"a\":1},\"then\":[{\"file\":{\"path\":\"a.md\",\"text\":\"x\"}}]},{\"file\":{\"path\":\"client/p\",\"text\":{\"data\":{}}}},{\"script\":\"1 + 1\"}]", s.params().get("then").toString());
+        assertFalse(s.params().has("script"));
+        Rules r = new Rules(null, null, new Streams(), new HashMap<>(), null);
+        try {
+            JsonObject before = json(old), after = json(old.replace("1 + 1", "2 + 2"));
+            before.addProperty("name", "x");
+            after.addProperty("name", "x");
+            r.add(RuleSpec.saved(after, 0));
+            assertEquals(Rules.Back.DONE, r.changeBack("x", after, before, null), "a change recorded in the old form is undone");
+            assertTrue(r.ordered().getFirst().spec.params().toString().contains("1 + 1"));
+            assertEquals(Rules.Back.DONE, r.takeBack(99, "x", before), "and an add");
+        } finally {
+            r.stop();
+        }
+        s.close();
+        assertTrue(assertThrows(RpcException.class, () -> RuleSpec.parse(new Args(json(old)))).getMessage().contains("a step of then"));
+        for (String[] c : new String[][] {{"\"set\":\"x\"", "text is the whole text"}, {"\"text\":\"x\",\"edit\":{\"a\":1}", "exactly one"}, {"\"edit\":{}", "file.edit"}, {"\"edit\":\"x\"", "file.edit"}}) {
+            RpcException e = assertThrows(RpcException.class, () -> RuleSpec.parse(new Args(json("{\"on\":\"chat\",\"then\":[{\"file\":{\"path\":\"a.json\"," + c[0] + "}}]}"))), c[0]);
+            assertTrue(e.getMessage().contains(c[1]), e.getMessage());
+        }
+        assertEquals("{\"teams.red\":5,\"by\":\"Ann says <hi>\"}", Declarative.fillEdit(json("{\"teams.{team}\":\"{n}\",\"by\":\"{who} says {what}\"}"),
+                json("{\"team\":\"red\",\"n\":5,\"who\":\"Ann\",\"what\":\"<hi>\"}")).toString().replace("\\u003c", "<").replace("\\u003e", ">"));
+        assertThrows(Declarative.Unsafe.class, () -> Declarative.fillEdit(json("{\"a\":\"{gone}\"}"), json("{}")), "a field that is not there takes nothing away");
+        assertThrows(Declarative.Unsafe.class, () -> Declarative.fillEdit(json("{\"teams.{team}\":1}"), json("{\"team\":\"a b\"}")), "a field's name is plain");
+    }
+
+    /** Docs: "It is kept over a restart"; the mark of a rule that is off does not ask whether it rests. */
+    @Test
+    void aRuleAtRestStaysSo(@TempDir Path tmp) throws Exception {
+        Path server = tmp.resolve("config"), one = tmp.resolve("one");
+        Rules first = on(server, one);
+        add(first, "here", "true");
+        first.pause("here", true, c -> true);
+        assertEquals("here:paused", states(first));
+        first.stop();
+        Rules next = on(server, one);
+        assertEquals("here:paused", states(next));
+        next.ordered().getFirst().turnOff("test");
+        next.pause("here", false, c -> true);
+        next.stop();
+        Rules after = on(server, one);
+        try {
+            assertEquals("here:off", states(after));
+            RuleSpec was = after.given("here", c -> true);
+            after.change(was, RuleSpec.changed(was, new Args(json("{\"on\":\"player/{p}\",\"claim\":true,\"name\":\"here\",\"limit\":4,\"then\":[{\"deliver\":\"mind/here\"}]}")), true, 0, false, false));
+            assertEquals("here:on", states(after), "mended");
+            assertThrows(RpcException.class, () -> after.change(was, was), "changed meanwhile");
+            RuleSpec now = after.given("here", c -> true);
+            assertTrue(assertThrows(RpcException.class, () -> after.change(now, RuleSpec.changed(now, new Args(json("{\"on\":\"player/{p}\",\"claim\":true,\"name\":\"here\",\"persist\":\"server\","
+                    + "\"then\":[{\"deliver\":\"mind/here\"}]}")), true, 0, false, false))).getMessage().contains("only as a new one"), "the server's own of the name is not written over");
+            // Set to what it was, a rule that is off goes on; the undo of that is off again, not at rest.
+            after.ordered().getFirst().turnOff("test");
+            RuleSpec same = after.given("here", c -> true);
+            after.change(same, RuleSpec.changed(same, new Args(json("{\"on\":\"player/{p}\",\"claim\":true,\"name\":\"here\",\"limit\":4,\"paused\":false,\"then\":[{\"deliver\":\"mind/here\"}]}")), true, 0, false, false));
+            assertEquals("here:on", states(after));
+            assertEquals(Rules.Back.DONE, after.changeBack("here", after.given("here", c -> true).params(), same.params(), "test"));
+            assertEquals("here:off", states(after));
+        } finally {
+            after.stop();
+        }
+    }
+
     /** What can never come true is refused as the rule is made; a saved one goes on as it was. */
     @Test
     void whatNeverFiresIsRefused() throws Exception {

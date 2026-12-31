@@ -553,4 +553,19 @@ final class Gt {
         }
         *///?}
     }
+
+    static java.util.Set<String> teams(net.minecraft.server.MinecraftServer server) {
+        return new java.util.TreeSet<>(server.getScoreboard().getTeamNames());
+    }
+
+    static java.util.Set<String> objectives(net.minecraft.server.MinecraftServer server) {
+        return new java.util.TreeSet<>(server.getScoreboard().getObjectiveNames());
+    }
+
+    /** Custom boss bars, by id. */
+    static java.util.Set<String> bossbars(net.minecraft.server.MinecraftServer server) {
+        java.util.Set<String> out = new java.util.TreeSet<>();
+        for (var id : server.getCustomBossEvents().getIds()) out.add(id.toString());
+        return out;
+    }
 }

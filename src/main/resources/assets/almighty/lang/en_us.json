@@ -175,6 +175,7 @@
   "almighty.fact.script_named": "run the owner's script %s",
   "almighty.fact.script_code": "run code on the server",
   "almighty.fact.rule_add": "add a rule that reacts to %s",
+  "almighty.fact.rule_set": "change the rule %s",
   "almighty.fact.rule_remove": "remove the rule %s",
   "almighty.fact.role": "set %s's role to %s",
   "almighty.fact.file": "change the file %s",

@@ -249,7 +249,7 @@ public final class RuleActions implements Guard {
     @Override
     public void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {
         if (path.startsWith(Declarative.CLIENT)) {
-            if (mode.equals("append")) throw RpcException.badRequest(path + " is a program on clients: set {players?, code?, data?}");
+            if (!mode.equals("text")) throw RpcException.badRequest(path + " is a program on clients: text {players?, code?, data?}");
             if (c.mind() != null && gm.minds().hidden(c.mind(), path)) throw RpcException.notFound("No " + path);
             ua.zentix.almighty.clients.ClientMethods.write(gm, c, path.substring(Declarative.CLIENT.length()), text);
             return;
@@ -263,9 +263,10 @@ public final class RuleActions implements Guard {
         }
         ua.zentix.almighty.documents.FileAccess.Who who = gm.asker().of(c, owner(c));
         JsonObject write = new JsonObject();
-        write.addProperty("action", mode.equals("append") ? "append" : "write");
+        write.addProperty("action", mode.equals("text") ? "write" : mode);
         write.addProperty("path", clean);
-        write.addProperty("text", text);
+        if (mode.equals("edit")) write.add("set", com.google.gson.JsonParser.parseString(text));
+        else write.addProperty("text", text);
         now(gm.fileTree().call(new ua.zentix.almighty.bridge.Args(write), who));
     }
 

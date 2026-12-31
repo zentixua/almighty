@@ -15,7 +15,7 @@ again (a new click for `attack`/`use`).
   time they are done, since a step keeps its own progress. Its conditions see `Bot.fields` (what `state` answers, without
   mail and programs), `ticks`, `last` and results kept with `as`; `{name.field}` in a step is filled from kept results
   only, with letters, digits and `_ : . -`, so nobody's words become a command. `Steps.Target` is a point, a name or
-  UUID, or `nearest` with a condition on `Eye.fields`; `Steps.Nobody` (nobody matches) is told in the step's result and does
+  UUID, or `nearest` with a condition on the fields of `world/EntityFields` that eyes tell (`Eye.ASKED`; of a player the caller may not know, `Eye.SEEN`); `Steps.Nobody` (nobody matches) is told in the step's result and does
   not end the program, unlike `Failed`. At most 256 steps and 64 begun in a tick, one round of a loop per tick; the bot's fields are worked out
   once between two steps (without bag, menu and crosshair unless a condition asks), and once 512 creatures were looked at the
   next step waits for the next tick (`aCrowdDoesNotHoldTheTick`: 40 searches among 300 creatures take 24 ticks, the worst 7 ms). Rights that depend on what a step holds read
@@ -156,6 +156,7 @@ again (a new click for `attack`/`use`).
   `CollisionMessage.receiveServer`; dismount and boost use `press` with the key name (`CommandMessage.receiveServer`).
   Airborne dismount requires a second press within a second, as on the client. IA disables vanilla sneak dismount
   for its vehicles.
+- `payload` sends the game's own packets of a menu as well (`ClientPackets`: a row names the codec, what must be open and which of its texts others read, which pass `Forgery`), with the right `bots` as `menu` has; one a step sends is refused with that step's name, and any other of the game's, since nothing here can tell what it would do. `state` shows what such a choice is made by (`offers`, `cost`, `costs`).
 - Client mod packets use the `payload` step (id and bytes after the id in base64): decode using the serverbound
   packet codec (`ServerboundCustomPayloadPacket.STREAM_CODEC` on `RegistryFriendlyByteBuf` with server registries
   and a NeoForge connection, like the network layer); handle with the mod's normal handler through the bot's

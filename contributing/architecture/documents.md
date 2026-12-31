@@ -131,8 +131,14 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   the base with the default agent's role first, the base alone, data notes, the role templates), read-only (403 on
   write, undo, purge); a world file never shadows one. Data notes are scanned on the server thread once per resource manager
   (`Knowledge.manual`; `/reload` makes a new one), not per list or search, and the
-  rendered manual is kept until then or until the role's text changes. `catalog/<kind>` is the live catalog (`Knowledge.catalog`),
+  rendered manual is kept until then or until the role's text changes. `answers/cut-<id>.json` is the whole of a cut answer (`mcp/Answers`,
+  read only, no version, in no list or search; any other name under `answers/` is an ordinary file). `catalog/<kind>` is the live catalog (`Knowledge.catalog`),
   `list` and `search` only, paged by `offset`.
+- **The logs.** `logs/` is the server's own folder, read-only (`documents/Logs`): packed logs too, `logs/almighty/` (the
+  audit) for `audit` holders, the rest for `logs` holders (the owner: it has every player's words and address). Links
+  out of the folder are not followed. An `offset` counts bytes, a read without one answers with the last 16,000, a search
+  goes line by line, the newest file first, at most 256 MB; both run off the server thread. A search of the root does not
+  read them, a rule neither.
 - **Search covers what list shows.** `search` reads the owner's tables first (`FileTables.search`, on the bridge
   thread, each through the tables' own `read` as the caller, so their rows decide; a refused one, one a mind's `file:`
   drop hides, or one past `MAX_CHARS` by its listed size gives no hit; GM datapacks are not read, since reading one
@@ -163,7 +169,8 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   whole text it makes, so its checks, friction and approvals are a write's. The text it was made from goes with it as a
   whole `base` (as does a write's own `base`): the store compares it as it writes, an approval given later still does, and
   an edit whose table changed in between is worked out again on the new text (`FileTables.written`). `settings.toml` merges
-  what it is given, so a setting taken out of its text keeps its value. The audit gets neither `set` nor `old`, and no
+  what it is given, so a setting taken out of its text keeps its value; one the mod does not
+  have (`Settings.unknown`: mistyped, or dropped by an update) is named (`passed_over`, the log at the start) and stops nothing. The audit gets neither `set` nor `old`, and no
   refusal quotes the file or a field in its words. Grants, `media/`, `client/`, `packs/` and roles take none. Tests: `FileTreeTest`
   from `twoWhoChangeTwoFieldsBothWin` on, `PolicyFilesTest.theOwnersTablesAreFilesOfTheTree`.
 - **How long a file may be** (`FileTree.MAX_BYTES`, 1,000,000 bytes). Measured (unit-test JVM, 4 cores), one added line:
@@ -218,7 +225,11 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   (`FileTreeTest.aPurgeOnAnyMapLeavesNoTextAnywhere`). A `file` call's
   `text` never reaches the dispatch listeners (audit, its files, receipts): they see its length (`Dispatch.UNHEARD`,
   `DispatchTest.aFilesTextNeverReachesTheListeners`). `FileTree.listen` announces each change as `file/<path>` with action, version,
-  who and metadata (`GmServer` appends it to the stream; read through `FileTree.mayRead`, so a drop hides it too). Rights: `file` reads are node `knowledge`; world writes,
+  who and metadata (`GmServer` appends it to the stream; read through `FileTree.mayRead`, so a drop hides it too); the files an
+  `undo {change}` puts back too, as `undo` (`FileTree.revert`), and those an import brings (`FileTree.landed`), so a rule on a file misses no change. An owner's table is announced where its store writes it
+  (`GmServer.tableChanged`, `ConfigFiles.table`), whoever does: a call, a command, an import, an undo (as `write` too: the store does not say which); to every agent and mind, as
+  `list` names it to them, but one whose drop hides it; an edit by hand is not heard
+  (`GmDocumentsGameTests.anUndoneChangeOfAFileIsHeard`, `aChangeOfAnOwnersTableIsHeard`). Rights: `file` reads are node `knowledge`; world writes,
   undo and purge node `files.write` (guest by default: a player's ticket alone gives a person no more than the access
   rules above); table paths are node `policy` and their `file.<area>` rows.
 - **Left by an update.** Files in the world's folder whose path is the server's, and `changes/files/`, are from before the

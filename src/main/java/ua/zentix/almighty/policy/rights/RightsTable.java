@@ -369,6 +369,23 @@ public final class RightsTable {
      * when given, wherever it applies ({@link RightsView}). In the table's order.
      */
     public List<Row> applying(Subject s, String kind, long now) {
+        return applying(s, kind, now, rows);
+    }
+
+    /** The kinds a permission plugin says something of for {@code s} by name, in the order of the nodes and the effect kinds. */
+    List<String> pluginKinds(Subject s) {
+        List<String> out = new ArrayList<>();
+        if (s.player() == null || !s.verified() || live == Live.NONE) return out;
+        for (Node n : Node.values()) if (live.value(s.player(), n.kind()) != null) out.add(n.kind());
+        for (String k : ua.zentix.almighty.policy.Nodes.KIND_NODES) if (live.value(s.player(), k) != null) out.add(k);
+        return out;
+    }
+
+    boolean pluginAllows(Subject s, String kind) {
+        return Boolean.TRUE.equals(live.value(s.player(), kind));
+    }
+
+    private static List<Row> applying(Subject s, String kind, long now, List<Row> rows) {
         List<Row> out = new ArrayList<>();
         for (Row r : rows) {
             if (!r.about(s, now)) continue;

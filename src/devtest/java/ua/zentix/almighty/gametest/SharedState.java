@@ -107,7 +107,6 @@ final class SharedState implements GameTestBatchListener {
         if (GmConfig.HOLD_SECONDS.get() != 0) GmConfig.HOLD_SECONDS.set(0);
         gm.consistency().holds().clear();
         gm.globalChanges().lane().clear();
-        gm.globalChanges().testUnsettled = false;
         gm.grants().clock(null);
         gm.bots().testCost(null);
         ua.zentix.almighty.bot.BotLogin.testLoginWait(0);

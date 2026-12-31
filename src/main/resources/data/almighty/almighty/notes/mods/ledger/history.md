@@ -5,7 +5,7 @@ description: "Who did this" from the server's block log (Ledger, Neo-Ledger) - h
 
 # Who changed what
 
-Served only while Ledger or its NeoForge port, Neo-Ledger, is installed. `view {kind: "history", start, end, since}`
+Served only while Ledger or its NeoForge port, Neo-Ledger, is installed. `view {kind: "history", from, to, since}`
 reads a box from `since` seconds back, newest first; `by` narrows it to a player's name or a cause (`@tnt`, `@creeper`,
 `@command`); `page: next` reads on with the same box. For a chest, ask for just its block (both blocks of a double one).
 
@@ -35,7 +35,7 @@ What it cannot say:
 
 ## Rolling it back
 
-`build {undo_history: {start, end, since, until, by}}` puts back what those rows recorded, at an admin's request. Read
+`build {undo_history: {from, to, since, until, by}}` puts back what those rows recorded, at an admin's request. Read
 the same box with `view` first and say what will come back; name the player (`by`) unless everything there should go
 back. A smaller box and a shorter time are safer than large ones.
 

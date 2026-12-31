@@ -122,6 +122,12 @@ public final class GmLadderGameTests {
             check(gm.decisions().confirmations().decide(asked, owner.getUUID(), "role-owner", false, n -> true) == null, "the owner says no");
             gm.dispatch().invoke(GM, "role", params("{\"player\":\"role-bob\",\"role\":\"clear\"}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
             check(Nodes.role(bob.getUUID()) == Role.MEMBER, "cleared: back to the friends role: " + Nodes.role(bob.getUUID()));
+            check(!done.has("note"), "a role that took effect says no more: " + done);
+            // A role given below what the preset gives anyway changes nothing, and the answer says so.
+            JsonObject lower = gm.dispatch().invoke(GM, "role", params("{\"player\":\"role-bob\",\"role\":\"guest\",\"for\":\"%s\"}", t))
+                    .get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+            check(Nodes.role(bob.getUUID()) == Role.MEMBER && lower.get("holds").getAsString().equals("member")
+                    && lower.get("note").getAsString().contains("never lowers"), "still a member, and told: " + lower);
             // A member's request cannot give roles.
             String bt = ticket(h, gm, bob);
             check(refused(gm, "role", params("{\"player\":\"role-owner\",\"role\":\"builder\",\"for\":\"%s\"}", bt)).status() == 403,
@@ -187,7 +193,7 @@ public final class GmLadderGameTests {
                 int id = first.join().getAsJsonObject().getAsJsonArray("maps").get(0).getAsJsonArray().get(0).getAsInt();
                 check(why(framed(gm, at, id)).equals("done"), "a picture's map is anybody's: " + why(framed(gm, at, id)));
                 gm.charges().forget();
-                gm.charges().charge(GM.name(), null, new ua.zentix.almighty.policy.ContentLimits.Amounts(0, 100, 0));
+                gm.charges().charge(GM.name(), null, ua.zentix.almighty.policy.Taken.once("blocks", new ua.zentix.almighty.policy.ContentLimits.Amounts(0, 100, 0), 0));
                 String frames = java.util.stream.IntStream.range(0, 100).mapToObj(i -> "\"summon glow_item_frame " + at.getX() + " " + at.getY() + " " + at.getZ()
                         + " {Fixed:1b,Item:{id:filled_map,count:1,components:{map_id:" + id + "}}}\"").collect(java.util.stream.Collectors.joining(","));
                 JsonElement hung = gm.dispatch().invoke(GM, "command", params("{\"commands\":[%s]}", frames)).join();

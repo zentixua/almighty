@@ -162,7 +162,20 @@ class PolicyFilesTest {
         assertEquals("applied (approved by the owner)", Confirmations.run(q, d, fresh, false).join().getAsJsonObject().get("how").getAsString());
     }
 
-    /** Rights audit m4: a plain write naming a history entry as undo_of deletes nothing unless it is the newest. */
+    /** An undo that grants waits for the owner's yes, which runs the call again as any other: with nothing in it file does not take. */
+    @Test
+    void anUndoThatWaitsForAYesCanStillBeApplied(@TempDir Path dir) throws Exception {
+        ConfigFiles f = files(dir, friends("[quotas]\nbuild_blocks = 50"));
+        write(f, gm, friends("[quotas]\nbuild_blocks = 10"));
+        JsonObject undo = new JsonObject();
+        undo.addProperty("action", "undo");
+        undo.addProperty("path", "policy.toml");
+        assertEquals(202, assertThrows(RpcException.class, () -> f.call(new Args(undo, gm))).status());
+        assertTrue(proposal.get().has(ConfigFiles.UNDO_OF), "it knows which entry it goes back to");
+        Args.check("file", proposal.get(), Methods.takes("file"));
+    }
+
+    /** Rights audit m4: a plain write naming a history entry as its undo deletes nothing unless it is the newest. */
     @Test
     void aCallerSuppliedUndoOfDeletesNoOlderEntry(@TempDir Path dir) throws Exception {
         ConfigFiles f = files(dir, friends("[quotas]\nbuild_blocks = 5"));
@@ -176,7 +189,7 @@ class PolicyFilesTest {
         p.addProperty("action", "write");
         p.addProperty("path", "policy.toml");
         p.addProperty("text", friends("[quotas]\nbuild_blocks = 5"));
-        p.addProperty("undo_of", before.get(0).getFileName().toString());
+        p.addProperty(ConfigFiles.UNDO_OF, before.get(0).getFileName().toString());
         assertEquals("applied (it only restricts)", f.call(new Args(p, gm)).get("how").getAsString());
         assertTrue(Files.exists(before.get(0)), "an older entry is not deleted by a plain write");
         assertEquals(3, Files.list(dir.resolve("policy.history")).filter(x -> x.toString().endsWith(".toml")).count());
@@ -189,6 +202,27 @@ class PolicyFilesTest {
         } catch (java.util.concurrent.CompletionException e) {
             throw (Exception) e.getCause();
         }
+    }
+
+    /** A change of an owner's table is told under the path file knows it by (GmServer.tableChanged), and of nothing else in the folder. */
+    @Test
+    void aDocumentIsNamedAsFileNamesIt(@TempDir Path dir) throws Exception {
+        Path config = Files.createDirectories(dir.resolve("config/almighty")), world = Files.createDirectories(dir.resolve("world/almighty"));
+        ConfigFiles f = files(config, friends("")).world(new ua.zentix.almighty.knowledge.Norms(config, world), null);
+        var server = ua.zentix.almighty.documents.DocumentStore.at(config);
+        for (String path : java.util.List.of("policy.toml", "norms.md", "world.toml", "rights/x.json", "effects/x.json", "profiles/x.toml", "roles/x.md", "scripts/x.groovy")) {
+            assertEquals(path, f.table(server, path));
+        }
+        // Not files of the tool, or files of the tree, which it announces itself.
+        for (String path : java.util.List.of(ScriptApprovals.FILE, "roles.json", "kind-grants.json", "rules.json", "files/notes/a.md", "files.meta/notes/a.md.json")) {
+            assertNull(f.table(server, path), path);
+        }
+        assertEquals("settings.toml", f.table(ua.zentix.almighty.documents.DocumentStore.at(config.getParent()), "almighty-common.toml"));
+        var here = ua.zentix.almighty.documents.DocumentStore.at(world);
+        assertEquals("world/norms.md", f.table(here, "norms.md"));
+        assertEquals("world/world.toml", f.table(here, "world.toml"));
+        assertEquals("datapacks/quest", f.table(here, ua.zentix.almighty.packs.DataPacks.doc("quest")));
+        assertNull(f.table(here, "rules.json"));
     }
 
     /**

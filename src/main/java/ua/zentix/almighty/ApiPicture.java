@@ -40,7 +40,7 @@ final class ApiPicture {
             // Each new map is a file the world keeps for good: below the owner it counts as a block built.
             int[][] ids = gm.pictureMaps().ids(gm.server().overworld(), read.cut(), made -> {
                 if (rights != null && !rights.owner()) {
-                    gm.charges().charge(a.caller().name(), a.caller().requester(), new ContentLimits.Amounts(0, made, 0));
+                    gm.charges().charge(a.caller().name(), a.caller().requester(), ua.zentix.almighty.policy.Taken.once("blocks", new ContentLimits.Amounts(0, made, 0), 0));
                 }
             });
             JsonObject out = new JsonObject();

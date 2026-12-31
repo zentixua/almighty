@@ -437,7 +437,7 @@ public final class GmViewGameTests {
         }
         String name = "almighty:test/compared_" + Long.toHexString(System.nanoTime());
         BlockPos a = h.absolutePos(one), b = h.absolutePos(one.offset(size)), t = h.absolutePos(two);
-        String to = "\"start\":[" + t.getX() + "," + t.getY() + "," + t.getZ() + "]";
+        String to = "\"from\":[" + t.getX() + "," + t.getY() + "," + t.getZ() + "]";
         java.util.function.Function<String, CompletableFuture<JsonElement>> saved = more -> GmGameTests.call(h, "blocks", params("{\"from\":[%d,%d,%d],\"with\":{\"template\":\"%s\"%s}}",
                 a.getX(), a.getY(), a.getZ(), name, more));
         List<CompletableFuture<JsonElement>> f = new java.util.ArrayList<>();
@@ -460,7 +460,7 @@ public final class GmViewGameTests {
             GmGameTests.call(h, "build", params("{\"wait\":0,\"ops\":[{\"op\":\"template\",\"origin\":[%d,%d,%d],\"template\":\"%s\"%s}]}", laid.getX(), laid.getY(), laid.getZ(), name, way))
                     .thenAccept(x -> {});
             BlockPos far = new BlockPos(200_000, 2, 0);
-            f.add(blocks(h, one, one.offset(size), ",\"with\":{\"start\":[" + far.getX() + ",2,0],\"dimension\":\"minecraft:the_end\"}"));
+            f.add(blocks(h, one, one.offset(size), ",\"with\":{\"from\":[" + far.getX() + ",2,0],\"dimension\":\"minecraft:the_end\"}"));
         }).thenWaitUntil(() -> inRealTime(f.stream().allMatch(CompletableFuture::isDone), "compared")).thenExecute(() -> {
             JsonObject r = f.get(0).join().getAsJsonObject();
             check(r.get("different").getAsInt() == 2 && r.get("changes").toString().contains("{\"here\":\"minecraft:dirt\",\"there\":\"minecraft:gold_block\",\"count\":1,\"at\":[" + Observe.pos(a) + "]}")

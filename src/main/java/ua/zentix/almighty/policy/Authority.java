@@ -9,6 +9,7 @@ import ua.zentix.almighty.policy.Gate.Actor;
 import ua.zentix.almighty.policy.Gate.MindCap;
 import ua.zentix.almighty.policy.Gate.Request;
 import ua.zentix.almighty.policy.Gate.Rights;
+import ua.zentix.almighty.policy.effect.Kinds;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -327,12 +328,19 @@ final class Authority {
         }
     }
 
-    /** The table's keys of a mind's drops: each node's key ({@code file:} entries are not the table's). */
+    /** What the opener took from a live mind, as the table's keys; nothing for no mind, or one that is closed (it acts no more). */
+    Set<String> dropped(String mind) {
+        MindCap cap = mind == null ? null : minds.apply(mind);
+        return cap == null ? Set.of() : dropKeys(cap.drop());
+    }
+
+    /** The table's keys of a mind's drops: each node's key and each effect kind ({@code file:} entries are not the table's). */
     static Set<String> dropKeys(Collection<String> drop) {
         Set<String> out = new HashSet<>();
         for (String d : drop) {
             Node n = Node.byId(d);
             if (n != null) out.add(n.kind());
+            else if (Kinds.DROPPABLE.contains(d)) out.add(d);
         }
         return out;
     }

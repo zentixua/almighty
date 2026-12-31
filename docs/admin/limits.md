@@ -47,6 +47,21 @@ summon, per hour, by any path (methods, commands, function lines, rules). Owners
 quota; each agent's own unasked builds share one budget per agent. LuckPerms meta can set one player's own limits
 ([LuckPerms](luckperms.md)).
 
+Any effect kind can have an amount too, written in quotes, as how many times an hour one player's requests may do it:
+
+```toml
+[quotas]
+"others.move" = 20
+"world.shared" = 10
+"chat.all" = 30
+```
+
+It counts commands (each time `execute` runs one, or each player it acts on), builds that place explosives, what bots
+do, rules' commands and what the game master, its bots and rules say to others; answers to whoever asked are never
+counted. `"code"` also counts scripts. One message counts once, however many people hear it. What a summoned mob or a
+datapack does by itself is not counted. The kinds are those of the profile's roles, all but `blocks` (that is
+`build_blocks`) and those that only look or answer. Without a line a kind has no limit.
+
 More keys in `[quotas]` limit each agent: `calls_per_minute` (1200; 0 for no limit; more calls get 429) counts each
 scope it acts in apart, so each GM mind and each of its helpers has its own count (calls that name no scope share
 one); `agent_calls_per_minute` (unset: 20 times `calls_per_minute`, 24000; 0 for no limit) caps all its scopes
@@ -71,6 +86,8 @@ live_mobs = 300         # mobs with AI the game master summoned for one player, 
 live_mobs_area = 150    # the same, within any 4×4 chunks
 live_scripts = 1        # scripts running at once below the owner: for one player's requests, or the agent's own work
 ```
+
+Any effect kind in quotes, such as `"others.move" = 5`, works here too, counted as in `[quotas]`.
 
 Over a limit the request is refused with the number, the window and who can raise it ("20 explosives in 10 minutes
 is this server's limit … Artem can raise it"). Nobody is asked "are you sure?". Mobs summoned with `{NoAI:1b}`
@@ -129,14 +146,15 @@ redo) replays block data, so it needs both `blocks.data` and `blocks.never_build
 
 ## Rules made for players
 
-A rule without a script (conditions on an event and steps: cancel, say, deliver to a mind, write a file, run a command,
-call any tool, wait, repeat) belongs to whoever asked for it. Its creator's rights are checked again at every event: it
-cancels only where they may build, runs commands as them, is held while they lack `almighty.rules` (and runs again when
-they get it back), and expires after at most 7 days. Rules made by owners have no time limit. What a rule calls is
-decided as a call of its creator's, and nobody is asked: what would need a yes is refused. No rule changes the owner's
-tables, a role or a player's consent, nor puts an earlier state of them back. A rule that passes an event's fields on
-(in what it says, writes or runs) needs `almighty.observe.players`, because they carry players' names and places. Blocks
-a rule's commands write are recorded like any other change, so they can be undone.
+A rule without a script (conditions on an event and steps: cancel, say, deliver to a mind, write a file, run a
+command, call any tool, wait, repeat) belongs to whoever asked for it. Its creator's rights are checked again at every
+event: it cancels only where they may build, runs commands as them, is held while they lack `almighty.rules` (for a
+timer that only wakes its own mind, `almighty.rules.timer`) and runs again when they get it back, and expires after at
+most 7 days. Rules made by owners have no time limit. What a rule calls is decided as a call of its creator's, and
+nobody is asked: what would need a yes is refused. No rule changes the owner's tables, a role or a player's consent,
+nor puts an earlier state of them back. A rule that passes an event's fields on (in what it says, writes or runs)
+needs `almighty.observe.players`, because they carry players' names and places. Blocks a rule's commands write are
+recorded like any other change, so they can be undone.
 
 Scripts in `config/almighty/scripts/<name>.groovy` run by name for anyone with `almighty.scripts.run` once you approve
 them with `/almighty script approve <name>`, and only until the file changes. An approved script runs with full

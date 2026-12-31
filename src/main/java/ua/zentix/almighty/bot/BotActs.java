@@ -24,6 +24,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.feed.GmMessages;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.ContentLimits;
+import ua.zentix.almighty.policy.Taken;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Nodes;
@@ -78,6 +79,11 @@ public final class BotActs {
      * players and allowed acts.
      */
     public String refusal(ServerPlayer player, Act act, ServerLevel level, BlockPos pos, Entity target) {
+        return refusal(player, act, level, pos, target, act != Act.ATTACK || !(target instanceof LivingEntity));
+    }
+
+    /** {@code counted}: whether the act counts as its kind here (a blow on the living counts as the damage it does, {@link #damageRefusal}, once). */
+    private String refusal(ServerPlayer player, Act act, ServerLevel level, BlockPos pos, Entity target, boolean counted) {
         Bot bot = bots.of(player);
         if (bot == null) return null;
         String agent = bot.agent();
@@ -90,7 +96,10 @@ public final class BotActs {
         String dim = Dims.id(level);
         int[] at = {pos.getX(), pos.getY(), pos.getZ()};
         // Zones denying bots hold for every act there; zones denying build for what touches blocks (an item's use can pour or place).
-        String why = gm.gate().actorRefusal(agent, requester, mind, kind, Node.BOTS, dim, at);
+        java.util.Set<String> dropped = gm.gate().dropped(mind);
+        // TNT set down is a block too, as a command placing it is.
+        String gone = kind == null ? null : dropped.contains(kind) ? kind : act == Act.PLACE && dropped.contains("blocks") ? "blocks" : null;
+        String why = gone != null ? ua.zentix.almighty.policy.effect.EffectDecisions.droppedWords(gone) : gm.gate().actorRefusal(agent, requester, mind, kind, Node.BOTS, dim, at);
         // Who may not build does not change blocks by a bot's hand either; eating, a door or a blow is no building.
         if (why == null && ("blocks".equals(kind) || "world.explosive".equals(kind))) why = gm.gate().dropped(agent, requester, mind, Node.BUILD);
         if (why == null && kind != null && asksOwner(act, kind, player, held)) why = gm.gate().unrestorableRefusal(agent, requester, kind);
@@ -101,7 +110,7 @@ public final class BotActs {
             why = gm.consistency().heldAgainst(Holds.owner(mind, requester, agent), dim, pos);
         }
         if (why == null) why = gm.claimRights().refusal(gm.gate().subject(agent, requester), requester, level, at[0], at[2], at[0], at[2]);
-        if (why == null && !owner) why = charge(agent, requester, act, kind, held);
+        if (why == null && !owner) why = charge(agent, requester, act, kind, held, counted);
         if (why != null) refused(bot, act.name().toLowerCase(Locale.ROOT) + " at " + at[0] + " " + at[1] + " " + at[2], why, requester);
         return why;
     }
@@ -150,11 +159,11 @@ public final class BotActs {
      * set off: placing TNT or a crystal is a block or an item, not yet a blast. The crystal is named rather than the item
      * tag: a TNT minecart set down stays charged as a blast.
      */
-    private String charge(String agent, UUID requester, Act act, String kind, ItemStack held) {
+    private String charge(String agent, UUID requester, Act act, String kind, ItemStack held, boolean counted) {
         boolean blast = "world.explosive".equals(kind) && act != Act.PLACE && !(act == Act.USE_BLOCK && held.getItem() == Items.END_CRYSTAL);
-        if (act != Act.PLACE && !blast) return null;
         try {
-            gm.charges().charge(agent, requester, new ContentLimits.Amounts(0, act == Act.PLACE ? 1 : 0, 0), blast ? 1 : 0, 0);
+            gm.charges().charge(agent, requester, Taken.once("world.explosive".equals(kind) ? blast ? kind : null : counted ? kind : null,
+                    new ContentLimits.Amounts(0, act == Act.PLACE ? 1 : 0, 0), blast ? 1 : 0));
             return null;
         } catch (RpcException e) {
             return e.getMessage();
@@ -194,7 +203,7 @@ public final class BotActs {
      */
     public String damageRefusal(LivingEntity victim, DamageSource source) {
         if (!(source.getEntity() instanceof ServerPlayer by) || by == victim || !(victim.level() instanceof ServerLevel level)) return null;
-        return refusal(by, Act.ATTACK, level, victim.blockPosition(), victim);
+        return refusal(by, Act.ATTACK, level, victim.blockPosition(), victim, true);
     }
 
     /**

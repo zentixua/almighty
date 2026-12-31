@@ -922,7 +922,7 @@ public final class GmBotHandsGameTests {
                 .thenExecute(() -> {
                     JsonObject state = bot.describe(0), late = bot.describe(state.get("inbox_next").getAsLong() - 5);
                     int n = state.getAsJsonArray("inbox").size();
-                    JsonObject seen = now(call(h, "see", params("{\"name\":\"GmTestMore\",\"image\":false}"))).getAsJsonObject();
+                    JsonObject seen = now(call(h, "see", params("{\"who\":\"GmTestMore\",\"image\":false}"))).getAsJsonObject();
                     pigs.forEach(net.minecraft.world.entity.Entity::discard);
                     leave(h, "GmTestMore");
                     check(state.has("inbox_dropped") && state.get("inbox_dropped").getAsLong() + n == state.get("inbox_next").getAsLong(), "lines kept " + n + ": " + state.get("inbox_dropped"));

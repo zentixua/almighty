@@ -137,7 +137,13 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   list for GM commands (a GM bot's own `/gm` chat is allowed); `/almighty …` stays out of the feed. A mind hears
   the outcome as a note on its inbox `mind/<m>` when the question ends (`Decisions.watch`); another agent polls `pending
   {id, wait?}` on `/rpc`; every state change is a `confirmation` event on `system`. Refusals never shut a player
-  out: they count as friction only (E2.8 deleted the `/gm` cool-down; `GmInboxGameTests.refusalsNeverCoolGmDown`).
+  out: each is a line of the audit, no more (`GmInboxGameTests.refusalsNeverCoolGmDown`). Both are read without the script
+  right (`policy/Asked`): `asked` and `refused` give each person (known for sure, `Identity.verified`) their own, a principal asked by
+  nobody what it did unasked, nothing of anybody's own where several asked in one work (`Caller.askers`: who asked, not the
+  weakest the call is recorded as), a question also to whoever may decide it, all to the owner or an `audit` holder; `withdraw` takes back one's own
+  question (`State.WITHDRAWN`), unless a merged one was asked by somebody else too
+  (`GmConfirmGameTests.eachSeesWhatTheyAskedAndWereRefused`). `refused` reads the audit's last 1000 lines in memory; older ones are in
+  `logs/almighty/`.
 
 - Presets, zones, roles, quotas, claims (step 9): a fresh install writes `policy.toml` with `preset = "friends"`
   (decision D1); GameTest gets `private` (its world is on a profile, see [testing](testing.md)). `[zones.<name>] dim, from, to, deny, agent_may` (`Policy.Zone`): below owner, a zone meeting a
@@ -179,7 +185,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   their arrows, its TNT, decided as that change's requester's blow, `SummonedDamage.refusal`; G124: a bot's placement and explosive use charge the same quotas and limits a command's would, `BotActs.refusal`; G118: also what a summoned mob made (a vex's owner, an arrow's shooter), `GmServer.attributed`; a mob the GM only moved or angered is not attributed; an untagged blast is nobody's); a block use that
   explodes (a bed where beds do not work, an anchor where anchors do not, `Mc.explodesWhenUsed`) and hitting an
   `#almighty:explosive` entity are `world.explosive`, axes, hoes, shovels and bone meal `blocks` (G111); a refusal's inbox line names who can allow it and the player the bot works
-  for hears it once a minute (G64, `almighty.bot.refused`; `GmBotGameTests.aBotsItemUseAndDamageAreDecided`). `[quotas] build_blocks, give_items` per player per hour
+  for hears it once a minute (G64, `almighty.bot.refused`; `GmBotGameTests.aBotsItemUseAndDamageAreDecided`). `[quotas] build_blocks, give_items`, and any effect kind in quotes (`Taken`: how many times: commands, builds, rules, scripts, speech to others (`Deliveries`, once nothing else refuses it) and bots' acts and words, a blow once, as its damage; not what a summoned mob or a datapack does by itself; the same key in a profile's `[limits]`; `TakenTest`, `GmDecideGameTests.anyKindMayHaveAnAmount`), per player per hour
   below owner (`policy/rights/Usage` holds what was used, the table's `rate` row decides; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms
   meta, sets one verified online player's own limit, `Nodes.quota`); F15 on profile worlds: the option
   `almighty.role` (meta; never owner, never for an unverified player, `Nodes.role`), `almighty.max_level` (0–3,
@@ -195,7 +201,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   script runs at most 50 ms. Product numbers are owner defaults (E2.8,
   principle 2): `policy.toml [defaults]` (`PolicyNumbers`, one row per number, `[quotas]` too; read live through `PolicyNumbers.live`, set with the
   policy; larger ones are a grant in `PolicyEdits`): `script_ms_below_owner` 50, `rule_budget_ms_below_owner` 2.5,
-  `rule_ttl_days_below_owner` 7, `max_rules` 100, `max_areas_per_agent` 16, `conversation_seconds` 180,
+  `rule_ttl_days_below_owner` 7, `max_rules` 100, `max_timers_per_mind` 5, `max_areas_per_agent` 16, `conversation_seconds` 180,
   `admin_asks_per_hour` 20, `admin_ask_minutes` 10, `direct_asks_per_admin` 3, `owner_asks_per_hour` 6,
   `digest_minutes` 10, `norms_max_chars` 1000, `max_files` 2000 (G56) (`PolicyTest.defaultsParse`, `AddressingTest.conversationWindowIsTheOwnersDefault`,
   `ConfirmationsTest.adminAskLimitsAreTheOwnersDefaults`); stability caps stay constants, listed in
@@ -210,6 +216,14 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `ClaimRights.refusal`): the content kind `others.claims`, which no default row grants; a row naming it lifts it at
   every check (build, commands, rules, bots), and the refusal names it (`GmLimitsGameTests.claimsAreALiftableKind`).
 
+- One form for every right (`policy/rights/HeldRights`, method `rights`): the five places a right is written in stay apart (the
+  defaults with profile and policy, `roles.json`, `kind-grants.json`, consents, a permission plugin), because they differ in who may
+  write them and where they live; what is read is one shape, with `end`, the path of `file` that ends it, for whoever could have given
+  it (`RoleChanges.clear` for a lift). A consent is shown to its two sides and the owner. What runs out is told by
+  `policy/rights/EndedRights`, once a second: an `end` event on `file/<its path>`, so the readers of a consent, a role's player and the owner, and
+  everyone for a lift hear it and a mind's drop holds; a line to whom it was for (of a role or a consent also as they come back, held in
+  memory); a note by nobody to the mind of a consent, which may not act as the person by it. Ends while the server was off are told at its start (`down_since`). The files are not
+  rewritten for it: an undo of a later change to them would conflict.
 - Words propose rows (E2.14, L4 "words never grant rights"): `grant {kind, role, until|duration|always}`
   (`policy/RoleChanges.grant`, node `policy`) writes one time-bound row into `kind-grants.json` (the same rows as the owner's
   clicked grants: `until`, `by` as the row's source; never `Roles.NEVER_GRANTED`, never guests or owners). From the

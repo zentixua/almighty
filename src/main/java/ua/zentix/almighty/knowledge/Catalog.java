@@ -46,7 +46,7 @@ import java.util.regex.Pattern;
  * limits.
  * <p>
  * Threads: registries are frozen after startup and are read off the server thread. What {@code /reload} replaces
- * (tags, commands, config values, the recipe manager reference) is snapshotted on the server thread once per
+ * (tags, commands, config values, the recipe manager and the registries) is snapshotted on the server thread once per
  * reload (names and counts, one level of usage, config values; tens of ms at most once per reload on a large pack);
  * recipe details are then built off the server thread from that reference, which a reload replaces rather than
  * mutates. Config values are as of the last reload, not a later file-watcher reload.
@@ -55,9 +55,10 @@ public final class Catalog {
     /** The kinds with details of their own. Any other registry is a kind too, under its own name ({@link #name}). */
     public static final List<String> KINDS = List.of("mods", "blocks", "items", "entities", "effects", "enchantments",
             "biomes", "dimensions", "tags", "recipes", "recipe_types", "loot_tables", "advancements", "commands", "events", "config", "registries");
-    /** The registries whose entries one of {@link #KINDS} shows. */
-    private static final Map<String, String> SHOWN_AS = Map.of("block", "blocks", "item", "items", "entity_type", "entities", "mob_effect", "effects",
-            "enchantment", "enchantments", "worldgen/biome", "biomes", "dimension", "dimensions", "recipe_type", "recipe_types", "loot_table", "loot_tables");
+    /** The registries whose entries one of {@link #KINDS} shows; recipes and advancements are registries from 26.3 on. */
+    private static final Map<String, String> SHOWN_AS = Map.ofEntries(Map.entry("block", "blocks"), Map.entry("item", "items"), Map.entry("entity_type", "entities"),
+            Map.entry("mob_effect", "effects"), Map.entry("enchantment", "enchantments"), Map.entry("worldgen/biome", "biomes"), Map.entry("dimension", "dimensions"),
+            Map.entry("recipe_type", "recipe_types"), Map.entry("loot_table", "loot_tables"), Map.entry("recipe", "recipes"), Map.entry("advancement", "advancements"));
     /** Config keys whose values are never shown. */
     static final Pattern SECRET = Pattern.compile("(?i).*(token|secret|pass(word|wd|phrase)?|pwd|credential|key|webhook|auth(?!or)|cookie|session|jdbc|dsn|(database|db)[._-]?url).*");
     private static final int MAX_TEXT = 300;
@@ -147,6 +148,7 @@ public final class Catalog {
         List<String> asked = new ArrayList<>(KINDS);
         Set<String> others = new TreeSet<>(reloadable.registries().keySet());
         others.removeAll(SHOWN_AS.keySet());
+        others.removeAll(KINDS);
         if (kind == null) {
             asked.addAll(others);
         } else {
@@ -252,7 +254,7 @@ public final class Catalog {
 
     private static List<Entry> registries(Map<String, HolderLookup.RegistryLookup<?>> registries) {
         List<Entry> out = new ArrayList<>();
-        registries.forEach((name, r) -> out.add(new Entry("registries", name, "",
+        registries.forEach((name, r) -> out.add(new Entry("registries", name, name.replaceFirst("/", ":"),
                 () -> fields("size", r.listElementIds().count(), "path", "catalog/" + SHOWN_AS.getOrDefault(name, name)))));
         return sorted(out);
     }

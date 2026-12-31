@@ -780,6 +780,20 @@ public final class GmGameTests {
             // The dimensions listed are the worlds there are, not their settings.
             check(whole.get("total").getAsInt() == r.getValue() || r.getKey().equals("catalog/dimensions"), r + ": " + whole.get("total"));
         }
+        // One entry each, whatever the version keeps as a registry (recipes and advancements from 26.3 on).
+        for (String once : List.of("minecraft:oak_planks", "minecraft:story/mine_stone")) {
+            JsonObject found = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/\",\"query\":\"%s\"}", once))).getAsJsonObject();
+            var kinds = new java.util.ArrayList<String>();
+            for (JsonElement e : found.getAsJsonArray("entries")) if (e.getAsJsonObject().get("id").getAsString().equals(once)) kinds.add(e.getAsJsonObject().get("kind").getAsString());
+            check(!kinds.isEmpty() && !kinds.contains("recipe") && !kinds.contains("advancement") && new java.util.HashSet<>(kinds).size() == kinds.size(), once + " once a kind: " + kinds);
+        }
+        CompletableFuture<JsonElement> none = call(h, "file", params("{\"action\":\"list\",\"path\":\"catalog/no_such_kind\"}"));
+        try {
+            soon(none);
+            throw new GameTestAssertException("a kind nobody has");
+        } catch (RuntimeException e) {
+            check(String.valueOf(e).contains("catalog/registries"), "it says where the kinds are listed: " + e);
+        }
         JsonObject everywhere = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/\",\"query\":\"entity.creeper.primed\"}"))).getAsJsonObject();
         check(everywhere.toString().contains("\"kind\":\"sound_event\""), "a search of everything: " + everywhere);
         JsonObject tags = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/tags\",\"query\":\"is_fire damage_type\"}"))).getAsJsonObject();

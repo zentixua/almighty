@@ -826,8 +826,10 @@ public final class FileTree {
             if (!now.isEmpty() && a.has("readers")) {
                 Set<String> want = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER), have = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
                 want.addAll(a.strings("readers"));
-                if (held.meta() != null && held.meta().readers() != null) held.meta().readers().forEach(n -> have.add(n.name()));
-                if (!want.equals(have)) throw RpcException.badRequest(path + " is there already and for " + (have.isEmpty() ? "everyone" : String.join(", ", have)) + ": a client sets readers on a new file alone, take another name");
+                // No list is everyone, an empty one nobody but its maker.
+                boolean all = held.meta() == null || held.meta().readers() == null;
+                if (!all) held.meta().readers().forEach(n -> have.add(n.name()));
+                if (all || !want.equals(have)) throw RpcException.badRequest(path + " is there already and for " + (all ? "everyone" : have.isEmpty() ? "its maker alone" : String.join(", ", have)) + ": a client sets readers on a new file alone, take another name");
                 a.raw().remove("readers");
             }
         }

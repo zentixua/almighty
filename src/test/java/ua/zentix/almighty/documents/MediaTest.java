@@ -139,10 +139,10 @@ class MediaTest {
         // The same contents as Bob's, and none of his names are hers.
         up("media/eve.txt", new byte[] {'a', '1'}, EVE, "many");
         // Readers are given to a new file alone.
-        for (String readers : List.of("[\"eve\",\"p0\"]", "[\"P0\",\"eve\"]", "[\"p1\"]")) {
+        for (String readers : List.of("[\"eve\",\"p0\"]", "[\"P0\",\"eve\"]", "[\"p1\"]", "[]")) {
             String ticket = media.arrived(new Media.Given(new byte[] {'c', (byte) readers.length(), 1}, null, new Media.Sender(EVE, "Eve", null)));
             String write = ",\"readers\":" + readers + ",\"text\":{\"arrived\":\"" + ticket + "\"}";
-            if (!readers.contains("p1")) call(GM, "write", "media/hers.bin", write);
+            if (readers.contains("eve")) call(GM, "write", "media/hers.bin", write);
             else assertTrue(assertThrows(RpcException.class, () -> call(GM, "write", "media/hers.bin", write)).getMessage().contains("eve, p0"));
             // What is meant for few never lands in a file for all.
             assertTrue(assertThrows(RpcException.class, () -> call(GM, "write", "media/eve.txt", write)).getMessage().contains("everyone"));

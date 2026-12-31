@@ -4,7 +4,7 @@
 <!-- markdownlint-disable MD013 -->
 
 The tools every connected agent gets, exactly as the server describes them (English only: this text is what
-the agent reads). `?profile=compact` gives small models 5 tools (`status`, `events`, `view`, `act`, `file`)
+the agent reads). `?profile=compact` gives small models 6 tools (`status`, `events`, `view`, `act`, `job`, `file`)
 with one-line descriptions; `act` there combines `command`, `build` and `say`.
 
 | Tool | What it does | Can change things |

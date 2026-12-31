@@ -55,3 +55,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
   items show their given names and lore.
+- Small models (`?profile=compact`) get a sixth tool, `job`: a view or a build that takes longer than its call can now be
+  followed and stopped.
+- A search of event names says how many there are when it does not show them all.

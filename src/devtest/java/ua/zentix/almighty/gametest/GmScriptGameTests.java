@@ -495,7 +495,13 @@ public final class GmScriptGameTests {
 
             JsonObject query = new JsonObject();
             query.addProperty("query", Gt.BREAK_EVENT);
-            JsonArray types = now(call(h, "event.types", query)).getAsJsonArray();
+            JsonObject answer = now(call(h, "event.types", query)).getAsJsonObject();
+            JsonArray types = answer.getAsJsonArray("types");
+            check(answer.get("matched").getAsInt() == types.size(), "all of a few are shown: " + answer);
+            query.addProperty("query", "");
+            query.addProperty("limit", 3);
+            answer = now(call(h, "event.types", query)).getAsJsonObject();
+            check(answer.getAsJsonArray("types").size() == 3 && answer.get("matched").getAsInt() > 3, "how many there are is said: " + answer);
             boolean found = false;
             for (JsonElement e : types) {
                 JsonObject t = e.getAsJsonObject();

@@ -15,6 +15,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.audit.Journal;
+import ua.zentix.almighty.bot.Bot;
+import ua.zentix.almighty.bot.BotPlayer;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.command.UndoCommands;
@@ -133,6 +135,11 @@ public final class ChatActions {
             String tp = "tp @s " + xyz;
             JsonObject params = new JsonObject();
             params.addProperty("commands", dim == null ? tp : "execute in " + dim + " run " + tp);
+            Caller driver = driver(gm, player);
+            if (driver != null && beyondSender(gm, driver, source, "command", params)) {
+                refuse(gm, action, player, source, "beyond_sender");
+                return;
+            }
             request(gm, action, player, source, "command", params);
         }
     };
@@ -144,7 +151,9 @@ public final class ChatActions {
     private static void call(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source) {
         String method = action.call().get("method").getAsString();
         JsonObject params = action.call().getAsJsonObject("params").deepCopy();
-        if (beyondSender(gm, action.caller(), source, method, params)) {
+        Caller driver = driver(gm, player);
+        // A bot's press is no more than its program's maker may do either.
+        if (beyondSender(gm, action.caller(), source, method, params) || driver != null && beyondSender(gm, driver, source, method, params)) {
             refuse(gm, action, player, source, "beyond_sender");
             return;
         }
@@ -273,6 +282,11 @@ public final class ChatActions {
 
         @Override
         public void run(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source) {
+            // What was done for a bot is its maker's to take back.
+            if (player instanceof BotPlayer) {
+                refuse(gm, action, player, source, "nothing_to_undo");
+                return;
+            }
             String me = player.getUUID().toString();
             JsonArray newest = gm.journal().list(1, c -> c.get("id").getAsLong() <= action.journalUpTo()
                     && me.equals(JsonFields.string(c, "requester")) && !Journal.isUndo(c));
@@ -349,7 +363,8 @@ public final class ChatActions {
     /** Run button {@code id} for whoever clicked it; 1 if it ran (or went to a confirmation). */
     public static int act(CommandSourceStack source, String id) {
         ServerPlayer player = Mc.typedBy(source);
-        if (player == null) {
+        // A bot with no program presses nothing: whose rights would bound it?
+        if (player == null || player instanceof BotPlayer && (GmServer.of(source.getServer()) == null || driver(GmServer.of(source.getServer()), player) == null)) {
             source.sendFailure(GmMessages.get("almighty.markup.players_only", "en_us"));
             return 0;
         }
@@ -381,17 +396,34 @@ public final class ChatActions {
         return 1;
     }
 
+    /** Whose program moves {@code player}'s hand: null for a person, and for a bot with no program. */
+    private static Caller driver(GmServer gm, ServerPlayer player) {
+        Bot bot = player instanceof BotPlayer ? gm.bots().of(player) : null;
+        return bot == null ? null : bot.caller();
+    }
+
     /** Call {@code method} for {@code player}, as the agent that sent the button, with a ticket for this click. */
     static void request(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String method, JsonObject params) {
         String lang = GmMessages.language(player);
         // The click is the sender's call for this player (an in-process sender's, the server's own line, as the server).
         // Not the say's own requester: Dispatch takes the requester from this click's ticket (receipts, journal, refusals).
-        Caller caller = new Caller(action.caller().agent(), action.caller().standing() ? Caller.INTERNAL.address() : action.caller().address(), null, action.caller().mind());
-        Tickets.Ticket t = gm.tickets().mint(Tickets.newId(), player.getUUID(), Mc.name(player.getGameProfile()),
-                caller.name(), 0, Identity.verified(player.getUUID()));
-        // The click is the player's own act, for exactly this call: a grant it writes is their consent (policy/Grants).
-        gm.tickets().own(t.id(), caller.mind(), params);
-        params.addProperty("for", t.id());
+        Caller sender = new Caller(action.caller().agent(), action.caller().standing() ? Caller.INTERNAL.address() : action.caller().address(), null, action.caller().mind());
+        Caller driver = driver(gm, player);
+        Caller caller;
+        Tickets.Ticket t;
+        if (driver != null) {
+            // A bot's press serves the bot as somebody who asked, with no ticket: it is nobody's own act, so nothing it does is a
+            // person's consent. The server's own button is trusted as far as the bot's maker is, not as the server.
+            Caller by = sender.agent() == null ? driver : sender;
+            caller = by.withActs(List.of(new Gate.Actor(player.getUUID(), Mc.name(player.getGameProfile()))), player.getUUID());
+            t = null;
+        } else {
+            caller = sender;
+            t = gm.tickets().mint(Tickets.newId(), player.getUUID(), Mc.name(player.getGameProfile()), caller.name(), 0, Identity.verified(player.getUUID()));
+            // The click is the player's own act, for exactly this call: a grant it writes is their consent (policy/Grants).
+            gm.tickets().own(t.id(), caller.mind(), params);
+            params.addProperty("for", t.id());
+        }
         MinecraftServer server = source.getServer();
         try {
             // The click acts in the scope its button was minted in, so what it makes joins that game, not the agent's current one.
@@ -399,7 +431,7 @@ public final class ChatActions {
                 Throwable cause = error instanceof CompletionException c && c.getCause() != null ? c.getCause() : error;
                 // The ticket was for this one call (the agent can read it in the audit): it ends with the call, except
                 // while the call waits for a confirmation, which runs it later with the same ticket.
-                if (!(cause instanceof RpcException r && r.status() == 202)) gm.tickets().forget(t.id());
+                if (t != null && !(cause instanceof RpcException r && r.status() == 202)) gm.tickets().forget(t.id());
                 if (cause != null) {
                     String why = refused(cause, source, lang);
                     if (why != null) refusedClick(gm, action, player, why, true, why(cause));
@@ -414,7 +446,7 @@ public final class ChatActions {
                 }
             }));
         } catch (RpcException | RuntimeException e) {
-            if (!(e instanceof RpcException r && r.status() == 202)) gm.tickets().forget(t.id());
+            if (t != null && !(e instanceof RpcException r && r.status() == 202)) gm.tickets().forget(t.id());
             String why = refused(e, source, lang);
             if (why != null) refusedClick(gm, action, player, why, true, why(e));
         }

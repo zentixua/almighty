@@ -28,7 +28,7 @@ import java.util.function.Supplier;
 /**
  * The world's streams: one durable, append-only log of everything that happened, each event on a named
  * stream ({@code player/<p>}, {@code chat}, {@code game/<type>}, {@code server}, {@code system}, {@code out/<n>},
- * {@code file/<path>}, {@code mind/<m>}, {@code to/<p>}, {@code clock}). One global {@code seq} numbers every event;
+ * {@code file/<path>}, {@code mind/<m>}, {@code to/<p>}). One global {@code seq} numbers every event;
  * it survives restarts ({@link StreamFiles}: JSON-lines segments in {@code <world>/almighty/streams/}, written off the
  * server thread like the audit), so a reader's cursor stays valid across them. Every event carries {@code seq},
  * {@code time}, {@code stream} and {@code source {kind, name}}: the mod stamps the source from the authenticated

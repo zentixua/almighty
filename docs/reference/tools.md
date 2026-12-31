@@ -116,7 +116,7 @@ Read streams from your cursor: the durable log of what happened, each event stam
 | Parameter | Type | Notes |
 |---|---|---|
 | `streams` | array | Stream names or patterns with \*; default player/\*, chat, game/\* |
-| `where` | object | Only events whose fields hold this, as a rule's when: {"player": "Alex"}, {"text": {"contains": "duel"}}, {"any": [..]}; next passes the others too |
+| `where` | object | Only events whose fields hold this, as a rule's when: {"player": "Alex"}, {"text": {"contains": "duel"}}, {"any": [..]}; next passes the others too: a cursor for each filter |
 | `after` | integer | Events after this seq (the previous answer's next; 0: from the start of the log); without it, the latest |
 | `wait` | integer | default `0`; Seconds to wait for something new |
 | `limit` | integer | default `100`; Most events in one answer |

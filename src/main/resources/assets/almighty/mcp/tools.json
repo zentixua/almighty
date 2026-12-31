@@ -441,7 +441,7 @@
      },
      "where": {
       "type": "object",
-      "description": "Only events whose fields hold this, as a rule's when: {\"player\": \"Alex\"}, {\"text\": {\"contains\": \"duel\"}}, {\"any\": [..]}; next passes the others too"
+      "description": "Only events whose fields hold this, as a rule's when: {\"player\": \"Alex\"}, {\"text\": {\"contains\": \"duel\"}}, {\"any\": [..]}; next passes the others too: a cursor for each filter"
      },
      "after": {
       "type": "integer",

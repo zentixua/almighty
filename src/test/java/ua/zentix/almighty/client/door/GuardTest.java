@@ -33,6 +33,7 @@ import java.util.concurrent.CompletionException;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -288,6 +289,38 @@ final class GuardTest {
     void lettersInAnArrayAreWords() {
         assertEquals("evil", new String((char[]) Bytes.as("e\0v\0i\0l\0".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1), char[].class)));
         assertTrue(Words.brought("evil"));
+    }
+
+    /** Nothing large stays in Java's memory once it is read, and what a program leaves half read is bounded. */
+    @Test
+    void whatIsReadInPiecesIsLetGo() {
+        Bytes.Waiting waiting = new Bytes.Waiting();
+        byte[] all = new byte[(5 << 20) / 2];
+        for (int i = 0; i < all.length; i++) all[i] = (byte) (i * 31 >> 3);
+        List<?> r = (List<?>) waiting.whole(all);
+        byte[] back = new byte[(Integer) r.get(1)];
+        for (int at = 0; at < back.length; ) {
+            byte[] p = waiting.piece((Integer) r.get(0), at);
+            System.arraycopy(p, 0, back, at, p.length);
+            at += p.length;
+        }
+        assertArrayEquals(all, back);
+        assertEquals(0, waiting.size());
+        for (int i = 0; i < 20; i++) waiting.whole(all);
+        assertEquals(4, waiting.size());
+    }
+
+    /** 26.1 alone has this copy; its caller's own check overflows. */
+    @Test
+    void aPartOnItsWayToTheCardIsAskedAbout() throws IOException {
+        try (InputStream in = GuardTest.class.getResourceAsStream("/com/mojang/blaze3d/opengl/GlCommandEncoder.class")) {
+            assumeTrue(in != null);
+            ClassNode node = new ClassNode();
+            new ClassReader(in).accept(node, 0);
+            Rewriter.rewrite(node);
+            assertTrue(node.methods.stream().filter(m -> m.name.equals("writeToTexture")).anyMatch(m -> Arrays.stream(m.instructions.toArray())
+                    .anyMatch(i -> i instanceof org.objectweb.asm.tree.MethodInsnNode c && c.name.equals("part") && c.owner.endsWith("/Guard"))));
+        }
     }
 
     @Test

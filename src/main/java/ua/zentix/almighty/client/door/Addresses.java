@@ -118,7 +118,7 @@ final class Addresses {
         return List.copyOf(to);
     }
 
-    /** Is the method of a raw class a mere question: it and all it calls of the game, by whichever class below as well, write nothing and touch no memory? */
+    /** Is the method of a raw class a mere question: it and all it calls of the game, by a raw class below as well, write nothing and touch no memory? */
     static boolean asks(String owner, String name, String descriptor) {
         Deque<String> next = new ArrayDeque<>(List.of(owner + "." + name + descriptor));
         Set<String> been = new HashSet<>();

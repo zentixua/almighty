@@ -70,7 +70,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   host made of them is refused to the unheld game too. A place is known with its port: a host looked up or gone to before opens none of its other ports. A datagram is refused only to a place a program's word names, and never to one the socket has heard from: a voice mod reaches players at home.
 - **Memory**: a method that passes a `long` on to a class that works on raw addresses is closed (`Addresses`, read from
   the bytecode): such a number would write past every check in Java. Such a class itself may only be asked: of its methods those are open that, with all they
-  call, write nothing, touch no memory and answer with a number, a truth value or a text (`Addresses.asks`: the window's size, an image's), and so does what a class below puts in its place; its fields are read-only,
+  call, write nothing, touch no memory and answer with a number, a truth value or a text (`Addresses.asks`: the window's size, an image's), and so does what a raw class below puts in its place; its fields are read-only,
   and those of other kinds shut. Its other methods stay shut even without an address among their values: some trust a length or a place they are given.
 - **What lies in bulk** crosses as a copy (`Bytes`): the pixels of an image, always RGBA, an array of numbers, a stream; back into an image by `paint`, into a parameter that is an array of the same kind
   of numbers; at most 12 MB at once, in pieces of 1 MB from one snapshot Java holds: in one go a full HD frame's text alone would fill the box. Every place is checked there or by the game's own checked method. A buffer of `java.nio` is refused: the game may have freed it, and nothing in it

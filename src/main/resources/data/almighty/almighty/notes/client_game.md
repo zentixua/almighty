@@ -30,8 +30,8 @@ game.table(mc.level.entitiesForRendering(), 'getId()', 'getX()');  // the same o
   `game.press('enter')`; `await game.words()` is the text drawn, for mods that draw their own. In the world
   `game.press('key.inventory')` presses a key binding, `game.press('key.sneak', true)` holds it.
 - **Pictures and other bulk data** as `Uint8Array`: `game.bytes(image)` (RGBA by rows; `game.bytes(image, x, y, width, height)` a part), of an array of numbers or a
-  stream too; `game.paint(image, bytes[, x, y, width, height])` writes; `game.png(image[, side])` is a PNG file, its longer side
-  at most 1008 pixels. A typed array fits where Java takes an array of the same kind (a `Float32Array` for a `float[]`). The last frame, and close it after use:
+  stream too; `game.paint(image, bytes[, x, y, width, height])` writes; `game.png(image[, side])` is a PNG file without
+  transparency, its longer side at most `side` pixels (1008). A typed array fits where Java takes an array of the same kind (a `Float32Array` for a `float[]`). The last frame, and close it after use:
   `const S = game('net.minecraft.client.Screenshot')`, 1.21.1 `const shot = S.takeScreenshot(mc.getMainRenderTarget())`,
   later `const shot = await new Promise((ok) => S.takeScreenshot(mc.gameRenderer.mainRenderTarget(), ok))`; `shot.getWidth()`, `game.close(shot)`.
   An own texture: `const T = new (game('net.minecraft.client.renderer.texture.DynamicTexture'))(16, 16, true)` on 1.21.1, `game.paint(T.getPixels(), bytes)`, `T.upload()`.

@@ -243,6 +243,9 @@ newest version when it changes.
 - **A canvas counts in its own pixels**, whatever its size on the page; the engine keeps several for each where the screen is finer (`Canvas.fine`), and
   `CanvasPixels` reads and writes them as the canvas's own, so that what `putImageData` put in comes back exact. Files are made by Java's own writers, in memory
   (ImageIO's short way goes over a file). Beside the page, and under a filter that would else be too much, one pixel is kept for each. A filter weighs every kept pixel once for each function: 40 to 130 ns each here, hence `MAX_FILTERED`.
+- **What scripts expect by habit** (`web/js/web.js`): the window is the global object, forms, pointer events out of the mouse's, `Element.animate` out of generated `@keyframes`, storage, small
+  words of the platform. Selectors are css-select's (Remote DOM's own know neither lists nor `:is`). Boxes to tick, bars, `<dialog>` and the like are drawn by `global.css`. Round gradients are painted by
+  `RoundGradient` as a picture of the box, at once, 512 pixels at most a side. `client_tests/habits.js`; what is missing stands in the note `client_pages`.
 - **Several pages** (`page.create()`, eight at most): one `Page` part, a `Sheet` for each document with its place. In the box they are further bodies and heads of the one DOM, so a
   record names its page by its element. What pages may cost and hold is the program's, not each page's: `Owner` for the engine's accounts, `PageTree.Load` for elements and
   letters. What a player has of each is told by its number (`page` in `program.state`; the first has none).

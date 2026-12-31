@@ -38,6 +38,11 @@ All of it is there as globals; there is nothing to import.
   with `volume`, `loop`, `currentTime`, `playbackRate` (0.5 to 2), `ended`; no page has to be shown for it. Ogg Vorbis, MP3, WAV, by `media/` or a pack's name
   (`minecraft:sounds/note/harp.ogg`). Tones and sounds you compute: `new AudioContext()` with oscillators, gains, buffers, `decodeAudioData`; gains to the
   destination, no filters, panners or analysers. 32 sounds at once; of those over 10 s about seven, for the game's music takes its place among eight. All files kept: 32 MB, read again when they were more; what `decodeAudioData` unpacks: 64 MB.
+- **What a browser's page has and this one too:** forms with `FormData`, `submit`, `select`, `range`, `date`; pointer events with `setPointerCapture`; `el.animate`, transitions,
+  `@keyframes`; grid, sticky, `calc()` and `clamp()`; every kind of gradient; inline SVG shapes; `<dialog>`, `<details>`, `<progress>`; selectors with `:is`, `:has`, `:not`;
+  `fetch('media/…')`, `Blob`, `matchMedia`, `structuredClone`. `sessionStorage` lasts as long as the program; `localStorage` reads as empty and refuses to write: `emit` what is to last.
+- **Not there, do not try:** list markers and CSS counters (write the dot or number yourself), `columns`, `writing-mode`, `-webkit-line-clamp`, `oklch()`, `color-mix()`; in SVG gradients and
+  `<use>`; `iframe`, `<video>`, WebGL, WebSocket, Worker, `XMLHttpRequest`, `alert`, `location`, the clipboard; colour emoji.
 - **Size:** the page covers the screen and is at least 640 by 480 pixels, more on most. In a window `body` is as high as it and its
   background fills it; in the HUD and in the world `body` is as high as what is in it.
 - **Is it seen?** Read the answer: `not_shown` says which player sees nothing of the page or lacks a picture, and why, `hidden` who has it hidden until the

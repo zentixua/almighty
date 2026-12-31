@@ -42,4 +42,6 @@ await wait(200);
 $('#m').showModal(); await wait(100);
 const open = $('#m').offsetHeight; $('#m').close(); await wait(100);
 same('a dialog comes and goes', [open > 0, $('#m').offsetHeight], [true, 0]);
+document.body.innerHTML = '<p id="w" style="font: italic bold 30px/2 sans-serif; margin: 0">word</p>'; await wait(100);
+same('font in one line', [getComputedStyle($('#w')).fontSize, Math.round($('#w').offsetHeight)], ['30px', 60]);
 page.hide();

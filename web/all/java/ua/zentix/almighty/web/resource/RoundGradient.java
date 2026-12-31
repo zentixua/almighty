@@ -34,7 +34,16 @@ public final class RoundGradient {
         return address + "@" + Math.max(1, Math.round(width / much)) + "x" + Math.max(1, Math.round(height / much)) + "x" + much;
     }
 
+    /** One written wrongly is clear. */
     public static BufferedImage picture(String address) {
+        try {
+            return made(address);
+        } catch (RuntimeException wrong) {
+            return new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        }
+    }
+
+    private static BufferedImage made(String address) {
         int at = address.lastIndexOf('@'), colon = address.indexOf(':', ADDRESS.length());
         String[] size = address.substring(at + 1).split("x");
         int width = Integer.parseInt(size[0]), height = Integer.parseInt(size[1]);
@@ -81,8 +90,12 @@ public final class RoundGradient {
                     t -= Math.floor(t);
                 } else t = Math.hypot(dx / rx, dy / ry);
                 if (repeats && end > begin) t = begin + (t - begin) - Math.floor((t - begin) / (end - begin)) * (end - begin);
-                int i = 0;
-                while (i < n && places[i] <= t) i++;
+                int i = 0, over = n;
+                while (i < over) {
+                    int half = (i + over) >>> 1;
+                    if (places[half] <= t) i = half + 1;
+                    else over = half;
+                }
                 if (i == 0 || i == n) pixels[y * width + x] = stops.get(i == 0 ? 0 : n - 1).color;
                 else pixels[y * width + x] = mixed(stops.get(i - 1).color, stops.get(i).color, (t - places[i - 1]) / (places[i] - places[i - 1]));
             }

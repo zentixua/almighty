@@ -306,6 +306,7 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         if (source == null || source.isBlank()) return entries;
 """, 1), ("                addEntry(entries, declaration.toString());\n", "                entries.add(declaration.toString());\n", 1)],
     "parser/CSS.java": [("Animation.registerKeyframe(", "Animation.found(", 1),
+                        ("                case \"transition\" -> {\n                    ShorthandParser", "                case \"font\" -> com.sighs.apricityui.style.FontShorthand.expand(declaration.value()).forEach((longhand, value) ->\n                        putDeclaration(properties, longhand, new Declaration(value, declaration.important())));\n                case \"transition\" -> {\n                    ShorthandParser", 1),
                         ("            String[] pairs = rules.split(\";\");\n            for (String pair : pairs) {\n", "            for (String pair : com.sighs.apricityui.style.InlineStyleDeclaration.split(rules)) {\n", 1),
                         ("        int ruleCount = Parser.parse(css, rules, debugRules, contextPath, 0, viewport);\n", "        Animation.found();\n        int ruleCount = Parser.parse(css, rules, debugRules, contextPath, 0, viewport);\n        List<Animation.Keyframe> keyframes = Animation.found();\n", 1),
                         ("                Set.copyOf(fontFamilies.keySet())\n", "                Set.copyOf(fontFamilies.keySet()),\n                keyframes\n", 1),
@@ -392,6 +393,7 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
                                ("int height = entry.inkH + entry.pad * 2;", "int height = com.sighs.apricityui.resource.Pictures.side(entry.inkH + entry.pad * 2);", 1)],
     # Why a picture is not shown is told, so nothing is logged here for it; the game reads PNG alone, Java the rest (its window system stays closed: the game sets it headless).
     # Round gradients are pictures of the box they fill; a gradient's tile repeats, as every background of the standard does.
+    "style/Style.java": [("        if (\"mask\".equals(styleName)) {\n            ShorthandParser", "        if (\"font\".equals(styleName)) {\n            FontShorthand.expand(value).forEach(this::update);\n            return;\n        }\n        if (\"mask\".equals(styleName)) {\n            ShorthandParser", 1)],
     "style/Background.java": [("        int urlStart = lowered.indexOf(\"url(\");\n", """        String round = com.sighs.apricityui.resource.RoundGradient.address(image, currentColor);
         if (round != null) {
             layer.imagePath = round;

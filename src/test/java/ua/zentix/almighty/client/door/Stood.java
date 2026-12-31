@@ -31,6 +31,11 @@ public class Stood implements Runnable {
                     String n = far();
                     yield write(n);
                 }
+                case "array" -> {
+                    String[] all = {"own"};
+                    filled(all);
+                    yield write(all[0]);
+                }
                 case "ends" -> {
                     String n = name();
                     down(0);
@@ -85,6 +90,8 @@ public class Stood implements Runnable {
         }
         return later();
     }
+
+    void filled(String[] all) {}
 
     private String further() {
         return far();

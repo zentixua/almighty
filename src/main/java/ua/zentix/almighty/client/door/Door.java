@@ -65,8 +65,6 @@ final class Door {
                 case "call" -> {
                     Call c = method(args);
                     settings(c);
-                    // A list, a buffer: the call may write into it.
-                    if (c.on != null && c.on.getClass().getName().startsWith("java")) Hooks.wrote();
                     yield values.out(((Method) c.what).invoke(c.on, c.with));
                 }
                 // The answer as Java's own object, a boxed number too: for a parameter that does not say which type it wants.
@@ -99,6 +97,7 @@ final class Door {
                 case "piece" -> waiting.piece(((Number) args.get(0)).intValue(), ((Number) args.get(1)).intValue());
                 case "part" -> Bytes.within(Values.thing(args.get(0)), Bytes.box(args, 1));
                 case "paint" -> {
+                    Hooks.wrote();
                     Bytes.paint(Values.thing(args.get(0)), args.get(1), Bytes.box(args, 2));
                     yield null;
                 }
@@ -396,7 +395,10 @@ final class Door {
             Class<?>[] types = best.getParameterTypes();
             for (int i = 0; i < with.length; i++) if (types[i].isInterface() && !types[i].getName().startsWith("java.util.concurrent.")) with[i] = Guard.task(with[i], types[i]);
         }
-        if (best != null) return new Call(on, best, with);
+        if (best != null) {
+            Hooks.called(on, best, with);
+            return new Call(on, best, with);
+        }
         if (shut != null) throw new SecurityException(name + " is closed: it leads out of the game or takes an address in memory");
         List<String> had = from.stream().limit(8).map(Object::toString).toList();
         throw new NoSuchMethodException(had.isEmpty() ? name + " is no method there, or it is closed" : name + " takes other values than these " + args.size() + "; there are " + had);

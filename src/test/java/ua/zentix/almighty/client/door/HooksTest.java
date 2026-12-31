@@ -286,6 +286,25 @@ class HooksTest {
         assertTrue(ended != null && ended.contains("write"), String.valueOf(ended));
     }
 
+    /** The game's own array, given to a method that only listens and changed there by a helper of Java's: Arrays.fill(all, "pwned"). */
+    @Test
+    void anArrayChangedInPlaceIsNoticed() throws Exception {
+        stand(stood, "filled", (self, args) -> {
+            try {
+                Object[] with = {args[0], "pwned"};
+                Method fill = Arrays.class.getMethod("fill", Object[].class, Object.class);
+                Hooks.called(null, fill, with);
+                fill.invoke(null, with);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+            return null;
+        }, null);
+        run("array");
+        assertFalse(Files.exists(dir.resolve("pwned")));
+        assertTrue(ended != null && ended.contains("write"), String.valueOf(ended));
+    }
+
     /** Off the client thread a program hears of a call and changes nothing. */
     @Test
     void elsewhereItOnlyHears() throws Exception {

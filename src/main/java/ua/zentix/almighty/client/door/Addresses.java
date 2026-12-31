@@ -174,8 +174,8 @@ final class Addresses {
 
     /** "owner.name" and what follows of the fields and methods whose numbers a raw class works with: a size, an offset, a table of them. */
     private static final Set<String> FEEDS = ConcurrentHashMap.newKeySet();
-    /** What those are made of in turn, and how many there were as it was worked out: anew only after another raw class came, a few dozen small class files. */
-    private static volatile Set<String> made = Set.of();
+    /** What those are made of in turn (by name, the classes), and how many there were as it was worked out: anew only after another raw class came, a few dozen small class files. */
+    private static volatile Map<String, Set<String>> made = Map.of();
     private static volatile int madeOf;
 
     private static void numbers(MethodNode m, Set<String> to) {
@@ -196,10 +196,17 @@ final class Addresses {
     /** Does raw memory's work go by this field or by what this method answers? */
     static boolean feeds(Member m) {
         return switch (m) {
-            case Field f -> number(Type.getDescriptor(f.getType())) && feeding().contains(Type.getInternalName(f.getDeclaringClass()) + "." + f.getName());
-            case Method e -> number(Type.getDescriptor(e.getReturnType())) && feeding().contains(Type.getInternalName(e.getDeclaringClass()) + "." + e.getName() + Type.getMethodDescriptor(e));
+            case Field f -> number(Type.getDescriptor(f.getType())) && feeds(f, f.getName());
+            case Method e -> number(Type.getDescriptor(e.getReturnType())) && feeds(e, e.getName() + Type.getMethodDescriptor(e));
             default -> false;
         };
+    }
+
+    /** By that class, one above it or one below: the raw one names the class it knows, and the object answers with its own. */
+    private static boolean feeds(Member m, String name) {
+        String owner = Type.getInternalName(m.getDeclaringClass());
+        for (String f : feeding().getOrDefault(name, Set.of())) if (f.equals(owner) || below(f, owner) || below(owner, f)) return true;
+        return false;
     }
 
     /** Is it a table of such numbers? Its elements could be written. */
@@ -208,7 +215,7 @@ final class Addresses {
         return type != null && type.isArray() && feeds(m);
     }
 
-    private static Set<String> feeding() {
+    private static Map<String, Set<String>> feeding() {
         if (madeOf == FEEDS.size()) return made;
         int of = FEEDS.size();
         Set<String> all = new HashSet<>();
@@ -223,9 +230,11 @@ final class Addresses {
             for (MethodNode x : read.computeIfAbsent(owner, Addresses::file).methods) if ((x.name + x.desc).equals(name)) numbers(x, to);
             next.addAll(to);
         }
-        made = all;
+        Map<String, Set<String>> owners = new HashMap<>();
+        for (String m : all) owners.computeIfAbsent(m.substring(m.indexOf('.') + 1), k -> new HashSet<>()).add(m.substring(0, m.indexOf('.')));
+        made = owners;
         madeOf = of;
-        return all;
+        return owners;
     }
 
     private static ClassNode file(String owner) {

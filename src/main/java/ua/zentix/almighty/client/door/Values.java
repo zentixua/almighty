@@ -335,6 +335,7 @@ final class Values {
     }
 
     private static boolean closed(Class<?> as) {
+        for (Method m : as.isInterface() ? as.getMethods() : new Method[0]) if (Addresses.feeds(m)) return true; // raw memory goes by its answer
         return !as.isInterface() || as.isSealed() || !Reach.open(as) || Addresses.raw(org.objectweb.asm.Type.getInternalName(as));
     }
 
@@ -382,17 +383,18 @@ final class Values {
         Class<?> returns = m.getReturnType();
         if (closed) return instead.get();
         if (host.clientThread()) {
-            Object v;
+            Object[] v = {null};
+            boolean wrote;
             try {
-                v = answer(f, m, args);
+                wrote = Hooks.wrote(args, () -> v[0] = answer(f, m, args));
             } catch (RuntimeException e) {
                 if (Guard.held()) throw e; // inside the program's own call: its error to catch
                 program.end(String.valueOf(e.getMessage()));
                 return instead.get();
             }
             if (closed) return instead.get();
-            if (returns != void.class) Guard.touch(v, inside, program);
-            return v;
+            if (wrote || returns != void.class) Guard.touch(v[0], inside, program);
+            return v[0];
         }
         if (Guard.deaf() || Hooks.deaf.getAsBoolean()) {
             say(m.getName() + " was called on " + (Guard.deaf() ? "a thread that has the microphone" : "a thread of the server in this game") + ": a program is not asked there");

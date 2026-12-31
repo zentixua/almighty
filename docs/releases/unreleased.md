@@ -14,6 +14,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   `control_socket` in `host.toml` are gone ([GM host settings](../reference/gm-host.md#claude_code)).
 - The GM host names every setting in `[claude_code]` that Claude Code does not take, also one it passes over without a
   word, such as an `autoCompactWindow` under 100,000, and uses its own default instead.
+- What you change about work a helper has begun reaches the helper when its running command ends; the command is no longer
+  moved to the background for it.
+- Every line of a player that reaches the game master carries its whole `in:`, the scopes and claims that touch the player
+  now, not only when it changed since their last line. A line without one means that nothing touches them.
 - The game master hands work of more than one or two quick steps to a background helper at once, instead of starting on
   it itself, so it stays free to answer you ([While it works](../features/chat.md#while-it-works)).
 - Several of the game master's minds and helpers answer you as one: each knows that the others speak to you too, where to

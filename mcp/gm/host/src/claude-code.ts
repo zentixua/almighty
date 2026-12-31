@@ -76,8 +76,9 @@ async function effective(q: Query): Promise<Record<string, unknown> | undefined>
 }
 
 /** The owner's table without what Claude Code does not take, each such key back at the host's default. Started with one it
- * refuses, Claude Code drops every setting given with it, the host's own too. Others it passes over without a word: a size
- * under its least, a key it reads from an organization's managed settings only. Those are missing from what is in effect.
+ * refuses, Claude Code drops every setting given with it, the host's own too, and says so only once a session has got a
+ * message. Others it passes over without a word: a size under its least, a key it reads from an organization's managed
+ * settings only. Those are missing from what is in effect.
  * A value may become unreadable by an update of Claude Code, so it never stops the host. Fails when Claude Code cannot be
  * asked. */
 export async function readable(query: QueryFn, owner: Record<string, unknown>, defaults: Record<string, unknown>,

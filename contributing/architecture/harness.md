@@ -47,7 +47,7 @@ each minute (WebSearch runs at the provider and is not seen). Inside, `NO_PROXY`
 `shapeOf`, from `powers` in `open`/`set`): box + `workspace` = the `claude_code` tools preset with
 `bypassPermissions`; box without `workspace`, or no box at all = `Agent`, `TaskStop`, `SendMessage`, `Skill` (+
 `WebSearch` with `web`) under `dontAsk`; `isolation = "none"` = the preset unboxed for `engine` holders only. Always
-denied: `ScheduleWakeup` (cron tools and `/loop`: `CLAUDE_CODE_DISABLE_CRON`), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile`,
+denied: `ScheduleWakeup` (cron tools and `/loop`: `CLAUDE_CODE_DISABLE_CRON`; such a timer fires after `/gm stop` too), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile`,
 `AskUserQuestion`, `ListAgents`, `Skill(schedule)`, `Agent` with `isolation: "remote"` (`Subscopes.here`); `SendMessage` reaches a mind's own subagents only (`Subscopes.address`), other sessions'
 messages are refused (`crossSessionInbound`), and the bridge is the only MCP server (`strictMcpConfig`); without `web` also `WebFetch`, `WebSearch`. The probe (start and `--check`): Linux, not root,
 bwrap, socat, rg, a user namespace made by bwrap, a canary box (no secret file readable, not the machine's `/tmp`, its own `TMPDIR`, no other loopback port, the relay
@@ -77,9 +77,10 @@ looked up again after every compaction). A person's line is human input (`origin
 `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`). Both are `client_composed`: Claude Code reads no syntax of its own in their text.
 Both go in with `priority: next`: Claude Code hands them to the model at the next
 tool boundary of the running turn. Both in the base's envelope (`[player Alex · via chat ·
-10:02:15 · delivery d7] text`). One person's adjacent lines in one poll (the mod's quiet window) go as one message, their envelopes one per line (`gathered` in `host.ts`), acked together (`also`). A person's `in:` part is sent when it changes since that
-person's last line in this session (`speaker lacks`, a warning, on every line that has it) (`envelope.onlyChanges`; a change to nothing reads `nothing now`; said again after a
-new process or a compaction, and on a redelivery). `host.ack` with the turn that read the message, with the turn's last text as `reply` when the turn
+10:02:15 · delivery d7] text`), each line with its person's `in:` and `speaker lacks`. One person's adjacent lines in
+one poll (the mod's quiet window) go as one message, their envelopes one per line (`gathered` in `host.ts`), acked
+together (`also`): Claude Code itself would answer each in a turn of its own.
+`host.ack` with the turn that read the message, with the turn's last text as `reply` when the turn
 read one person's line alone and succeeded (the mod says it to the person when the turn did nothing for them). What a turn read
 is Claude Code's own word (`command_lifecycle` per message: `started`, then `completed` or `cancelled`; announced in the SDK's
 changelog, not in its types: `engine.test.ts` fails when it goes); the turn ends when its result is here and nothing it read is
@@ -107,8 +108,8 @@ credential in the host's environment for the relays to add (`ANTHROPIC_API_KEY`,
 `CLAUDE_CODE_OAUTH_TOKEN` from `setup-token`): a bare `claude auth login` or a cloud provider cannot be relayed, and boxes
 are then off. A long
 conversation is compacted by Claude Code itself at `[claude_code] autoCompactWindow` (200 000, so at about 167 000), before
-the next request, in the middle of a turn too; the host only logs it (`compact_boundary` in `host.jsonl`) and tells each
-person's `in:` again after it. The live measurement's context check brings one about by restarting the host with
+the next request, in the middle of a turn too; the host only logs it (`compact_boundary` in `host.jsonl`).
+The live measurement's context check brings one about by restarting the host with
 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`. Stub minds (`stub_claude` > 0, test runs only): every mind
 is the host's stub (`src/stub.ts`; the tests' fake Claude Code is the same class) instead of Claude Code; each turn
 waits the set milliseconds, says one line to each person it read through the mind's own `/mcp` (`say`, text

@@ -47,11 +47,9 @@ export class Subscopes {
   /** A subagent's name (`Agent {name}`) -> its id: `SendMessage` takes either. */
   private readonly names: Map<string, string>;
 
-  /** `names` are those a host before this one kept with `keepNames`, which gets them all when one is added; `wrote`
-   * hears of each message queued for a working subagent, by its id. */
+  /** `names` are those a host before this one kept with `keepNames`, which gets them all when one is added. */
   constructor(private call: MindCall, private log: (ev: string, data: Record<string, unknown>) => void,
-    names: [string, string][] = [], private keepNames: (names: [string, string][]) => void = () => {},
-    private wrote: (id: string) => void = () => {}) {
+    names: [string, string][] = [], private keepNames: (names: [string, string][]) => void = () => {}) {
     this.names = new Map(names);
   }
 
@@ -67,7 +65,6 @@ export class Subscopes {
       ],
       PostToolUse: [
         { matcher: 'Agent', hooks: [async input => { this.named(input); return {}; }] },
-        { matcher: 'SendMessage', hooks: [async input => { this.sent(input); return {}; }] },
       ],
     };
   }
@@ -131,14 +128,6 @@ export class Subscopes {
           'SendMessage reaches only your own subagents: give the agentId its start returned. Other minds are reached with Almighty\'s `mind` tool.' }
         : { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...given, to: id } },
     };
-  }
-
-  /** A message waits in a working subagent's queue: the host is told whose. One at rest was woken by it and has read it. */
-  private sent(input: HookInput) {
-    if (input.hook_event_name !== 'PostToolUse') return;
-    if ((input.tool_response as { queuedForAgent?: unknown } | undefined)?.queuedForAgent !== true) return;
-    const to = (input.tool_input as { to?: unknown } | undefined)?.to;
-    if (typeof to === 'string') this.wrote(this.names.get(to) ?? to);
   }
 
   /** A subagent runs in its mind's own process, where its bridge calls get their scope: `isolation: "remote"` asks for a

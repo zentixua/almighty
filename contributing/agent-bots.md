@@ -127,7 +127,7 @@ again (a new click for `attack`/`use`).
     (`Flight.settle`), so it stops at any point, also a fast one, whose press carries it 2 blocks. In height nothing finer
     than a press exists with a player's keys.
   - The step is over when the bot is within `within` and its glide with every key up ends at most half of that off,
-    and at most 0.25 blocks past the goal (`FlyTo.stays`). With a `within` over the usual 0.6 it goes to a place that much
+    and at most 0.25 blocks past the goal (`FlyTo.stays`). With a `within` over the usual 0.6 (a fast body: over what it may come to rest off) it goes to a place that much
     short of the goal, so a wide one ends it sooner. Waiting for the dead stop instead held a hop of 5 blocks for 30 ticks
     after the bot was there. One that gives up brakes to rest first (`Flight.stop`).
   - What a block keeps from it, a slab under a point named by whole numbers or a wall's face, is not waited for

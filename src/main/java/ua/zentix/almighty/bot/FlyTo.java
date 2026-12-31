@@ -52,6 +52,8 @@ final class FlyTo implements Steps.Walking {
     private Vec3 goal;
     /** Where it comes to rest: the point, or short of it where that is near enough; to someone, the place beside them, on the bot's side. */
     private double x, y, z;
+    /** How far short of the point that is. */
+    private double spare;
     private int ticks, sinceBetter, coasted, coastedReady;
     /** The way as it was at the start: across, and up (negative: down); the line the bot keeps to. */
     private double across, up;
@@ -97,7 +99,7 @@ final class FlyTo implements Steps.Walking {
         if (anew) {
             best = Double.MAX_VALUE;
             sinceBetter = 0;
-            if (goal != null) shortOf(p.position());
+            if (goal != null) shortOf(p.position(), Flight.of(p).tapUp());
         }
         // Also once they went on; that gets the bot no further, so it may still be stuck.
         if (anew || them != null && them.distanceTo(drawn) > 1) {
@@ -212,7 +214,7 @@ final class FlyTo implements Steps.Walking {
     private boolean stays(Vec3 v, double ex, double ey, double ez, double tapUp, Vec3 rest) {
         double off = Math.hypot(ex, ez), past = -(ex * v.x + ez * v.z);
         Vec3 to = them != null ? them : goal;
-        return off <= order.within() / 2 && past <= (FINE + spare()) * v.horizontalDistance() && Math.abs(ey) <= tapUp / 2 && rest.distanceTo(to) <= order.within();
+        return off <= order.within() / 2 && past <= (FINE + spare) * v.horizontalDistance() && Math.abs(ey) <= tapUp / 2 && rest.distanceTo(to) <= order.within();
     }
 
     /**
@@ -232,14 +234,11 @@ final class FlyTo implements Steps.Walking {
         return (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90.0F;
     }
 
-    /** How much further off than usual is near enough. */
-    private double spare() {
-        return goal == null ? 0 : Math.max(0, order.within() - USUAL);
-    }
-
     /** Names the place on the straight line from here where the bot is near enough; one that is there already stays. */
-    private void shortOf(Vec3 from) {
-        Vec3 way = goal.subtract(from), to = way.length() <= spare() ? from : goal.subtract(way.normalize().scale(spare()));
+    private void shortOf(Vec3 from, double tapUp) {
+        // Not so short that what it comes to rest off would leave it out of reach: a fast body's height comes in long steps.
+        spare = Math.max(0, order.within() - Math.max(USUAL, FINE + tapUp / 2));
+        Vec3 way = goal.subtract(from), to = way.length() <= spare ? from : goal.subtract(way.normalize().scale(spare));
         x = to.x;
         y = to.y;
         z = to.z;

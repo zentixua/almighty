@@ -34,4 +34,15 @@ class ArgsTest {
         assertThrows(RpcException.class, () -> args("{\"n\": \"2.5\"}").integer("n", 0, 10), "an integer is due");
         assertThrows(RpcException.class, () -> args("{\"n\": \"2000\"}").integer("n", 0, 1000), "out of range");
     }
+
+    /** What nobody asked for is refused once the rest is read; null counts as not given. */
+    @Test
+    void nothingElseNamesWhatNobodyAskedFor() throws Exception {
+        Args a = args("{\"n\": 1, \"m\": 2, \"z\": null}");
+        a.integer("n", 0, 10);
+        RpcException e = assertThrows(RpcException.class, () -> a.nothingElse("ops[0]: ", "it takes n"));
+        assertEquals("ops[0]: does not take m: it takes n", e.getMessage());
+        a.has("m");
+        a.nothingElse("", "");
+    }
 }

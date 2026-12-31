@@ -660,7 +660,7 @@ test('where web is limited, the relay takes in a model call whole, passes on wha
     assert.equal((await post('{}', { 'content-encoding': 'gzip' })).status, 415);
     assert.equal(await new Promise(r => {
       const q = http.request({ port: relay.port, method: 'POST', path: '/v1/messages', headers: { 'x-api-key': relay.key } }, a => r(a.statusCode));
-      q.on('error', () => {});
+      q.on('error', r);
       for (let i = 0; i < 65; i++) q.write(Buffer.alloc(1 << 20, 32));
       q.end();
     }), 413);
@@ -683,8 +683,15 @@ test('where web is limited, the relay holds only so much of unfinished model cal
   try {
     const first = open(2 << 20);
     await new Promise(r => setTimeout(r, 200));
-    const over = await open(2 << 20).answer;
+    const second = open(2 << 20);
+    const over = await second.answer;
     assert.deepEqual([over.statusCode, over.headers['retry-after']], [503, '5'], 'Claude Code tries again by itself');
+    // Closed at once, the connection would take the refusal along on its way to a client that still sends.
+    second.q.write(Buffer.alloc(1 << 20, 32));
+    await new Promise<void>((r, lost) => {
+      second.q.once('error', lost).once('close', () => lost(new Error('closed before the rest was read')));
+      second.q.end(r);
+    });
     assert.equal((await post('{}')).status, 200, 'what is over gives its room back');
     assert.equal((await first.answer).statusCode, 408, 'a call that does not end');
     const gone = open(2 << 20);

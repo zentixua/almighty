@@ -58,6 +58,8 @@ public final class Rules {
     /** Where the rules of this world and those kept for the server ({@link RuleSpec.Keep}) are saved; null: nowhere. */
     private final Path store, serverStore;
     private final Map<Long, Rule> rules = new LinkedHashMap<>();
+    /** The rules whose program goes on after its event, one that ended by its limit too. */
+    final java.util.Set<Rule> going = new java.util.LinkedHashSet<>();
     /** The live rules, highest priority first (ties: newest first); rebuilt when the set changes. */
     private List<Rule> ordered = List.of();
     /** Saved rules that could not load at startup (scripts disabled, missing event): remain in the file until removed. */
@@ -166,6 +168,8 @@ public final class Rules {
             r.end(reason);
             names.add(r.label());
         }
+        // What a rule that ended by its limit began goes on without it: it is the scope's too.
+        for (Rule r : List.copyOf(going)) if (in.test(r.spec.creator().scope())) r.stopGoing();
         // The server's that only waits here (this world has its own of the name) would go on with the next map.
         boolean gone = unloaded.removeIf(u -> {
             JsonObject spec = u.getAsJsonObject("spec");
@@ -546,6 +550,7 @@ public final class Rules {
      */
     public void tick() {
         long tick = server.getTickCount();
+        for (Rule r : List.copyOf(going)) r.goOn(tick);
         if (pendingSize.get() > 0) {
             List<JsonObject> events = new ArrayList<>();
             for (JsonObject e; (e = pending.poll()) != null; ) {
@@ -566,7 +571,7 @@ public final class Rules {
                 JsonObject f = new JsonObject();
                 f.addProperty("type", "tick");
                 f.addProperty("tick", tick);
-                r.fire(null, f, null, null);
+                r.fire(null, f, null);
             }
         }
     }
@@ -598,7 +603,7 @@ public final class Rules {
             if (r.label().equals(rule) || !rules.containsKey(r.id)) continue;
             Map<String, String> b = s.match(names);
             if (b == null) continue;
-            r.fire(null, fields(e, b), null, null);
+            r.fire(null, fields(e, b), null);
         }
     }
 
@@ -614,7 +619,7 @@ public final class Rules {
             f.addProperty("time", now);
             f.addProperty("scheduled", java.time.Instant.ofEpochMilli(scheduled).toString());
             if (due.missed() > 0) f.addProperty("missed", due.missed());
-            r.fire(null, f, null, null);
+            r.fire(null, f, null);
         }
         if (due.next() < 0 && rules.containsKey(r.id)) r.ranOut("its time has come (" + r.spec.on() + ")");
     }
@@ -703,6 +708,7 @@ public final class Rules {
     /** Server shutdown: remove rules from the bus (static, so it outlives singleplayer worlds), write the rules' state. */
     public void stop() {
         for (Rule r : List.copyOf(rules.values())) r.unlisten();
+        for (Rule r : List.copyOf(going)) r.stopGoing();
         rules.clear();
         ordered = List.of();
         onStreams = false;

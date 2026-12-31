@@ -32,8 +32,21 @@ public final class RuleActions implements Guard {
     /** Whether the GM host is connected to take people's lines; null: the host agent's presence on the bridge. */
     private volatile java.util.function.BooleanSupplier hostPresent;
 
+    private final RuleCalls calls;
+
     public RuleActions(GmServer gm) {
         this.gm = gm;
+        this.calls = new RuleCalls(gm);
+    }
+
+    @Override
+    public ua.zentix.almighty.flow.Run.Doing call(Declarative.Creator c, String rule, String tool, JsonObject args) throws RpcException {
+        return calls.start(c, rule, tool, args, owner(c));
+    }
+
+    /** Server stop. */
+    public void stop() {
+        calls.stop();
     }
 
     /**

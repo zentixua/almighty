@@ -446,7 +446,7 @@ public final class GmProfileNamesGameTests {
             end.run();
             check(heard.stream().anyMatch(l -> l.startsWith("Instead of that, the rule names-lets-in ran")), "it ran: " + heard);
             check(heard.stream().anyMatch(l -> l.startsWith("A rule stopped that: names-nobody")), "it did not: " + heard);
-            check(heard.stream().anyMatch(l -> l.contains("let in known_h")) && heard.stream().noneMatch(l -> l.contains("let in nobody_h")), "said after the command: " + heard);
+            check(heard.stream().anyMatch(l -> l.contains("let in known_h")), "said: " + heard);
             check(whitelisted(h).equals(List.of("known_h")), "whitelisted: " + whitelisted(h));
         });
     }
@@ -486,40 +486,38 @@ public final class GmProfileNamesGameTests {
         });
     }
 
-    /** A person's line whose claiming rule waits for a name nobody has goes on to the next claimer, and is answered once. */
+    /** A claiming rule takes the line at once: only its command waits for the name, and one that then fails is the rule's error. */
     @GameTest(template = "floor", batch = "gm_names_claim", timeoutTicks = LONG)
-    public static void aClaimThatFailsLatePassesTheLineOn(GameTestHelper h) throws Exception {
+    public static void aClaimTakesTheLineWhileItsCommandWaits(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Mojang mojang = new Mojang(h, true);
-        List<ua.zentix.almighty.rules.LineClaims.Taken> taken = new ArrayList<>();
         var p = GmGameTests.player(h, "names-asker", UUID.randomUUID());
-        List<String> rules = List.of("names-first", "names-second", "names-third");
         Runnable end = () -> {
-            for (String r : rules) removeRule(gm, r);
+            for (String r : List.of("names-first", "names-second")) removeRule(gm, r);
             gm.server().getPlayerList().remove(p);
         };
+        long after = gm.streams().last();
         try {
-            String[] then = {"whitelist add nobody_c", "whitelist add known_c", "whitelist add known_never"};
-            for (int i = 0; i < 3; i++) {
-                gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\": \"player/names-asker\", \"claim\": true, \"priority\": " + (90 - i) + ", \"name\": \"" + rules.get(i)
-                        + "\", \"then\": [{\"command\": \"" + then[i] + "\"}]}")).join();
+            String[] then = {"[{\"command\": \"whitelist add nobody_c\"}, {\"command\": \"whitelist add known_c\"}, {\"say\": [{\"to\": \"out/names\", \"text\": \"on\"}]}]", "[{\"command\": \"whitelist add known_never\"}]"};
+            for (int i = 0; i < 2; i++) {
+                gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\": \"player/names-asker\", \"claim\": true, \"priority\": " + (90 - i) + ", \"name\": \""
+                        + List.of("names-first", "names-second").get(i) + "\", \"then\": " + then[i] + "}")).join();
             }
             JsonObject d = new JsonObject();
             d.addProperty("player", "names-asker");
             d.addProperty("text", "let them in");
             long seq = gm.streams().append("player/names-asker", ua.zentix.almighty.stream.Streams.Source.player("names-asker"), GmServer.typed("line", d.deepCopy()));
-            gm.lines().heard(p, d, seq, "none", "command", taken::add);
-            check(taken.isEmpty(), "nobody took it yet: " + taken);
+            check("names-first".equals(gm.lines().heard(p, d, seq, "none", "command").rule()), "taken by the first");
+            check(gm.streams().stream("out/names", after).size() == 1 && whitelisted(h).isEmpty(), "the rest went on, the commands wait");
         } catch (Exception | Error e) {
             end.run();
             mojang.close();
             throw e;
         }
         h.runAtTickTime(LONG - 1, end);
-        when(h, mojang, () -> !taken.isEmpty(), () -> {
+        when(h, mojang, () -> !whitelisted(h).isEmpty() && events(gm, after).contains("rule.error"), () -> {
             end.run();
-            check(taken.size() == 1 && "names-second".equals(taken.getFirst().rule()), "the next claimer took it: " + taken);
-            check(whitelisted(h).equals(List.of("known_c")), "one taker: " + whitelisted(h));
+            check(whitelisted(h).equals(List.of("known_c")), "one name nobody has held up nothing: " + whitelisted(h));
         });
     }
 

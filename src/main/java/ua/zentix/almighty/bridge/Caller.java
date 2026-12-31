@@ -19,6 +19,8 @@ import java.util.UUID;
  */
 public record Caller(Agent agent, String address, UUID requester, String worker, String mind, String scope, java.util.List<Actor> acts) {
     public static final Caller INTERNAL = new Caller(null, "internal", null);
+    /** The address of a call standing work makes by itself (a rule's): {@link #standing}. */
+    public static final String STANDING = "rule";
 
     public Caller(Agent agent, String address, UUID requester, String worker, String mind, String scope) {
         this(agent, address, requester, worker, mind, scope, null);
@@ -38,6 +40,14 @@ public record Caller(Agent agent, String address, UUID requester, String worker,
 
     public Caller(Agent agent, String address, UUID requester) {
         this(agent, address, requester, null);
+    }
+
+    /**
+     * Whether standing work makes the call, at a moment nobody is there for: nobody is asked for a yes (it is refused), and no
+     * receipt answers it.
+     */
+    public boolean standing() {
+        return STANDING.equals(address);
     }
 
     /** The agent's name, or {@code internal}. */

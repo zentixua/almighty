@@ -26,7 +26,7 @@ class DeclarativeTest {
         assertThrows(RpcException.class, () -> Declarative.parse(null, null), "a rule does something (then or script)");
         Declarative.Decl d = Declarative.parse(json("{\"player.name\":\"Steve\"}"), JsonParser.parseString(
                 "[\"cancel\", {\"say\":[{\"to\":\"to/{player.name}\",\"text\":\"no, {player.name}\"}]}, {\"command\":\"tp {player.name} 0 64 0\"}]"));
-        assertEquals(3, d.then().size());
+        assertEquals(3, d.actions().size());
         assertTrue(d.cancels() && d.commands());
         assertFalse(d.fillsFields(), "G78: names only, and a line to the event's own player, report no place");
         assertTrue(then("[{\"say\":[{\"to\":\"out/log\",\"text\":\"{player.name} is at {player.pos}\"}]}]").fillsFields(),

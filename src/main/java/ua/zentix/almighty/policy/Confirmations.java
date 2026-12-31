@@ -387,6 +387,9 @@ public final class Confirmations {
     public Pending ask(Kind kind, Caller caller, String method, JsonObject params, UUID confirmer, Node node,
                        UUID requester, String requesterName, String display,
                        List<Effect> effects) throws RpcException {
+        if (caller.standing()) {
+            throw new RpcException(403, "policy", "This needs a yes, and a rule asks nobody: " + method + " runs by itself only for whoever may do it without being asked");
+        }
         // Read and written out outside the lock, which the server thread takes too: a large call takes its time. Not for
         // one that merges or that the limits refuse.
         Pending same = waiting(kind, caller, method, digest(params), requester, requesterName, 0);

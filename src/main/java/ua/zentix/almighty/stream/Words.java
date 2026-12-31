@@ -87,6 +87,18 @@ public final class Words {
         return by(out, authors);
     }
 
+    /** A copy of {@code event} whose {@code fields} are marked too, as words nobody is known to have written (an answer a rule kept). */
+    public static JsonObject alsoUnknown(JsonObject event, java.util.Collection<String> fields) {
+        List<Actor> authors = new ArrayList<>(of(event));
+        if (!authors.contains(Actor.FLOOR)) authors.add(Actor.FLOOR);
+        JsonObject out = new JsonObject();
+        event.entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
+        JsonArray marked = event.get(UNTRUSTED) instanceof JsonArray m ? m.deepCopy() : new JsonArray();
+        fields.stream().filter(event::has).forEach(marked::add);
+        out.add(UNTRUSTED, marked);
+        return by(out, authors);
+    }
+
     /** {@code event} as a reader gets it, without the server's record of the authors: itself when it has none, else a copy. */
     public static JsonObject shown(JsonObject event) {
         if (!event.has(AUTHORS)) return event;

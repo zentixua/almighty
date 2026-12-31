@@ -160,6 +160,30 @@ public final class Flow<L> {
         }
     }
 
+    /** What a leaf becomes ({@link #map}). */
+    @FunctionalInterface
+    public interface To<L, M, E extends Exception> {
+        M of(L leaf) throws E;
+    }
+
+    /** The same program over other leaves, each asked once in the order they are written. */
+    public <M, E extends Exception> Flow<M> map(To<L, M, E> to) throws E {
+        return new Flow<>(map(steps, to));
+    }
+
+    private static <L, M, E extends Exception> List<Step<M>> map(List<Step<L>> steps, To<L, M, E> to) throws E {
+        List<Step<M>> out = new ArrayList<>();
+        for (Step<L> s : steps) {
+            out.add(switch (s) {
+                case Do<L> d -> new Do<>(to.of(d.leaf()), d.as());
+                case If<L> i -> new If<>(i.when(), map(i.then(), to), map(i.otherwise(), to));
+                case Repeat<L> r -> new Repeat<>(map(r.steps(), to), r.until(), r.times());
+                case Wait<L> w -> new Wait<M>(w.ticks(), w.until());
+            });
+        }
+        return List.copyOf(out);
+    }
+
     /** Its leaves, in the order they are written. */
     public List<L> leaves() {
         List<L> out = new ArrayList<>();

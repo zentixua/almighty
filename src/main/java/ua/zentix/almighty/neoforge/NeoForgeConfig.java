@@ -39,7 +39,7 @@ final class NeoForgeConfig {
                 LOG.warn("config/{}: {} is not used and goes from the file: this version has no such setting", file.getFileName(), unused);
             }
         } catch (IOException | ParsingException e) {
-            LOG.debug("config/{} not read ahead of NeoForge, which says what is wrong with it: {}", file.getFileName(), e.toString());
+            LOG.debug("config/{} not read ahead of NeoForge, which says what is wrong with it: {}", file.getFileName(), e.getClass().getSimpleName());
         }
     }
 

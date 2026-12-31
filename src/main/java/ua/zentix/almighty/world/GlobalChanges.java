@@ -96,30 +96,6 @@ public final class GlobalChanges {
         return out;
     }
 
-    /**
-     * The same for a whole function the owner runs in one go (vanilla's function execution, not line by line): the settings
-     * its parsed lines name are read before and after it, and what changed goes into its change.
-     */
-    public JsonElement recordAround(List<CommandZones.Shape> shapes, Dispatch.ThrowingSupplier<JsonElement, RpcException> work) throws RpcException {
-        Journal.Change change = Journal.current();
-        if (change == null) return work.get();
-        MinecraftServer server = gm.server();
-        Map<String, Globals.Recorded> before = new LinkedHashMap<>();
-        boolean objectives = false, unrecorded = false;
-        for (CommandZones.Shape s : shapes) {
-            if (s == null) continue;
-            if (s.global() != null) before.computeIfAbsent(Globals.kind(s.global(), s.dim()), k -> Globals.before(server, k));
-            objectives |= adds(s);
-            unrecorded |= unrecorded(s);
-        }
-        Map<String, Set<String>> names = objectives ? Globals.added(server) : null;
-        JsonElement out = work.get();
-        for (Globals.Recorded b : before.values()) record(server, change, null, b, null);
-        record(server, change, null, null, names);
-        if (unrecorded) change.unrecorded();
-        return out;
-    }
-
     /** Whether a command's result says it ran (not failed, not an {@code execute} whose condition ran no branch). */
     private static boolean changed(JsonObject r) {
         return r.get("ok") instanceof JsonPrimitive ok && ok.getAsBoolean()

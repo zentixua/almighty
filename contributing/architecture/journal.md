@@ -83,10 +83,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `unrecorded` instead. Bounds and costs: at most `2 × 131 072` positions per command (beyond, `unrecorded`); copying
   `131 072` positions before and after costs a few ms (`GmUndoGameTests.boxCopyCost` logs it), about 0.5 MB of state
   ids plus block entity tags, transient; a summon costs one entity query per fork; an item command about 2–8 µs per
-  targeted player (`snapshotCostPerPlayer`); every other command a table lookup on the parse it already had. The
-  owner's function in one go (vanilla runs its lines) records around the whole run from its lines' plans
-  (`CommandRecord.around`); a line whose places depend on an `execute` is not placeable before earlier lines ran, so
-  it is `unrecorded`. A script's own Java edits are never recorded: a `script` call or a script rule's fire marks its
+  targeted player (`snapshotCostPerPlayer`); every other command a table lookup on the parse it already had. A
+  function's lines are recorded one by one, each before it runs, whoever's it is. A script's own Java edits are never recorded: a `script` call or a script rule's fire marks its
   change partial (`script`: "a script ran: undo puts back what its commands recorded"; its commands are recorded each
   at the command). A GM datapack's functions are not recorded at all (they run on the tick, not as the GM's own
   operation; `PackKinds` reads every line that changes anything as `undoable.none`, which the owner decides; the pack

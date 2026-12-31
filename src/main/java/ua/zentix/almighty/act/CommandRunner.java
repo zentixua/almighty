@@ -70,6 +70,7 @@ public final class CommandRunner {
      * and run after the rule exits. The game master runs its commands immediately in a separate execution.
      */
     private static final ThreadLocal<Object> CURRENT_EXECUTION = currentExecution();
+    private static final ResourceLocation INLINE = ResourceLocation.fromNamespaceAndPath(Almighty.ID, "inline");
     public static final int MAX_COMMANDS = 100;
     public static final int MAX_LINES = 10_000;
     private static final TextColor RED = TextColor.fromLegacyFormat(ChatFormatting.RED);
@@ -187,8 +188,13 @@ public final class CommandRunner {
 
     /** The lines of an agent's call, {@code dimension} and {@code pos} its source location; the caller records each line's global setting. */
     public static CommandRunner call(MinecraftServer server, Args args, As who, Searches.Call searches) throws RpcException {
+        return call(server, args, who, searches, false);
+    }
+
+    /** As above; {@code quiet}: the lines of a function already logged as one ({@link #checkFunction}). */
+    public static CommandRunner call(MinecraftServer server, Args args, As who, Searches.Call searches, boolean quiet) throws RpcException {
         ServerLevel level = Dims.level(server, args);
-        return new CommandRunner(server, level, origin(level, args), null, who, false, true, true, searches, null);
+        return new CommandRunner(server, level, origin(level, args), null, who, quiet, true, true, searches, null);
     }
 
     /** Commands in order as the game master at {@code level} and {@code pos} or, if {@code as} is set, as that entity. */
@@ -239,6 +245,11 @@ public final class CommandRunner {
 
     /** One command line (with or without {@code /}) and its result. {@link IllegalArgumentException}: it is refused, as the deny list says. */
     public JsonObject run(String command) {
+        return run(command, null);
+    }
+
+    /** As above for a line of a function: {@code returned} hears what its {@code return} said, once it was reached. */
+    public JsonObject run(String command, CommandResultCallback returned) {
         if (DenyList.plainStop(command)) return stop();
         String text = CommandWalk.unslash(command);
         Capture capture = new Capture();
@@ -284,7 +295,11 @@ public final class CommandRunner {
         CommandSourceStack from = source;
         JsonObject result;
         try {
-            outsideCurrentExecution(() -> CommandTree.run(server, from, parsed, text, search == null ? null : search::instead));
+            if (returned != null && CommandWalk.complete(parsed) && CommandWalk.roots(parsed).contains("return")) {
+                outsideCurrentExecution(() -> returning(from, text, returned));
+            } else {
+                outsideCurrentExecution(() -> CommandTree.run(server, from, parsed, text, search == null ? null : search::instead));
+            }
         } finally {
             result = capture.describe("command", command, capture.success == null && capture.errors.isEmpty() && mayRunNothing(server, parsed));
             if (recording != null) recording.after(ran(result), capture.success != null);
@@ -352,33 +367,32 @@ public final class CommandRunner {
     }
 
     /**
-     * {@code lines}: function lines; {@code args}: an object (numbers without a fractional part are integers)
-     * or an SNBT string for {@code $(...)} macros.
+     * What a function is checked for as a whole before its first line runs, as vanilla does when it loads one: every line parses
+     * and passes the deny list. {@code lines}: function lines; {@code args}: an object (numbers without a fractional part
+     * are integers) or an SNBT string for {@code $(...)} macros.
      */
-    public static JsonElement function(MinecraftServer server, Args args, As who) throws RpcException {
+    public static void checkFunction(MinecraftServer server, Args args, As who) throws RpcException {
         List<String> lines = args.strings("lines");
         if (lines.size() > MAX_LINES) throw RpcException.badRequest("lines: at most " + MAX_LINES + " lines");
         CompoundTag macro = args.has("args") ? macroArgs(args.raw().get("args")) : null;
-        ServerLevel level = Dims.level(server, args);
-        Vec3 pos = origin(level, args);
-        Capture capture = new Capture();
-        CommandSourceStack source = source(server, level, pos, capture, who);
-        // Vanilla runs the whole function: the deny list reads each line first (continued lines joined, macros filled),
-        // whoever calls (the bridge's check before anyone is asked may have timed out).
+        CommandSourceStack source = sourceFor(server, args, who);
         DenyList.commands(CommandTree.of(server), source, "function", args.raw());
-        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(Almighty.ID, "inline");
-        InstantiatedFunction<CommandSourceStack> instance;
         try {
-            instance = CommandTree.function(server, source, id, lines, macro);
+            CommandTree.function(server, source, INLINE, lines, macro);
         } catch (IllegalArgumentException e) {
             throw RpcException.badRequest("Function failed to parse: " + e.getMessage());
         } catch (FunctionInstantiationException e) {
             throw RpcException.badRequest("Macro substitution failed: " + e.messageComponent().getString());
         }
         LOG.info("GM: function of {} lines", lines.size());
-        outsideCurrentExecution(() -> Commands.executeCommandInContext(source,
-                context -> ExecutionContext.queueInitialFunctionCall(context, instance, source, capture.callback())));
-        return capture.describe("function", lines.size() + " lines");
+    }
+
+    private void returning(CommandSourceStack from, String text, CommandResultCallback returned) {
+        try {
+            CommandTree.line(server, from, INLINE, text, returned);
+        } catch (FunctionInstantiationException e) {
+            from.sendFailure(e.messageComponent());   // a line without a macro has nothing to fill in
+        }
     }
 
     private static void outsideCurrentExecution(Runnable run) {

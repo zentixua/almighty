@@ -5,8 +5,12 @@ import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.tree.ArgumentCommandNode;
+import net.minecraft.commands.CommandResultCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.execution.CommandQueueEntry;
+import net.minecraft.commands.execution.Frame;
+import net.minecraft.commands.execution.tasks.CallFunction;
 import net.minecraft.commands.functions.CommandFunction;
 import net.minecraft.commands.functions.InstantiatedFunction;
 import net.minecraft.nbt.CompoundTag;
@@ -137,6 +141,18 @@ public final class CommandTree {
         CommandFunction<CommandSourceStack> function = CommandFunction.fromLines(id, of(server), source, lines);
         return function.instantiate(macro, of(server));
         //?}
+    }
+
+    /**
+     * Runs {@code command} as the one line of a function: what {@code return} says there goes to {@code returned}, which
+     * hears nothing where no {@code return} was reached. Only a function's frame tells them apart (a command typed on its
+     * own returns to nobody). The line must parse.
+     */
+    public static void line(MinecraftServer server, CommandSourceStack source, ResourceLocation id, String command, CommandResultCallback returned)
+            throws net.minecraft.commands.FunctionInstantiationException {
+        InstantiatedFunction<CommandSourceStack> line = function(server, source, id, List.of(command), null);
+        Commands.executeCommandInContext(source, context -> context.queueNext(new CommandQueueEntry<>(
+                new Frame(0, CommandResultCallback.EMPTY, context.frameControlForDepth(0)), new CallFunction<>(line, returned, false).bind(source))));
     }
 
     /** Whether {@code source} may run this node of {@link #of}: its requirement and, from 26.4, who typed it. */

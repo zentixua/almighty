@@ -18,3 +18,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   not a second later: its answer names what it overrides, and a note tells the game master, once a setting, when
   another request changes it back within `consistency.global_window_seconds`. The setting
   `consistency.global_settle_ms` is gone. An agent connected without a mind has no notes: it reads the `global` event.
+- A function the game master sends runs the same way for the owner as for everybody: line by line, with each line's own
+  result, and undo now covers its lines that move with `execute`. A `return` that is reached ends it, below the owner
+  too, and the answer says what it returned (`returned`). The owner's is still checked whole before its first line and
+  runs within one tick.

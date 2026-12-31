@@ -48,7 +48,7 @@ public final class ResultBudget {
             Map.entry("events", "read on with events {after: next} (next is the last event shown)"),
             Map.entry("blocks", "read a smaller box (start, end)"),
             Map.entry("history", "ask for a smaller box or a shorter time (next would skip what was cut)"),
-            Map.entry("entities", "narrow it: type, a smaller radius or box, fewer fields, or where on distance"),
+            Map.entry("entities", "narrow it: type, a smaller radius or box, or limit"),
             Map.entry("client", "in a script gm.call('file', [action: 'read', path: 'client/<name>']) reads it whole"),
             Map.entry("file", "file list a deeper path, or file search {path, query}"),
             Map.entry("jobs", "job {id} reads one job, scope {action: \"list\"} names every running one"),

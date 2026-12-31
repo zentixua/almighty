@@ -284,7 +284,7 @@ public class BlockStateInterface {
     }
 
     /** A block's collision shape for a body; endless for a mod's that needs its place in the world. */
-    private static VoxelShape shape(BlockState state) {
+    public static VoxelShape shape(BlockState state) {
         int id = Block.BLOCK_STATE_REGISTRY.getId(state);
         VoxelShape shape = SHAPES[id];
         if (shape != null) return shape;

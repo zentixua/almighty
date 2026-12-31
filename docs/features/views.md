@@ -16,7 +16,6 @@ about what is where.
 | Side view | A box seen from one side (north, south, east, west, above or below), nearer blocks brighter. |
 | Blocks | A box as text, in the same layer format a build takes, so the game master can compare a place before and after or copy it. In a box too large to write out, how many of each block stand there, or where certain ones are ("is anything still burning in the arena?"). |
 | Eyes | What a player, a bot or any creature sees, or a free camera at any point: the picture with light and time of day, what is under the crosshair, the creatures around with their direction and whether they are visible, and the sounds a bot heard. |
-| Creatures and things | Players, creatures, items on the ground, vehicles and ships, near a place or everywhere, chosen by anything about them and shown with what was asked: "who of the red team is riding, and how much health do they have?", "is there a named horse near the stable?". What a mod keeps about its creatures can be asked too. |
 | History | Who placed, broke, took or put what in a box, and when, from the log of a [logging mod](compatibility.md#world-history) the server has: players, explosions, commands. The answer says when that mod is still writing and the newest may be missing. |
 
 ![A top-down map of the same airfield with a chunk grid](../images/views-map.png)
@@ -36,8 +35,7 @@ the block text). For a place where no player is, the game master loads it in the
 | [`almighty.area`](../reference/permission-nodes.md) | builder | Load a distant place to look at it |
 
 Without `almighty.observe.players`, a map marks only bots, and other players are left out of what a camera or a player's
-own eyes see and of a list of creatures, and the answer says so. What the game or a mod saves about a creature may name
-players, so asking for that needs it too.
+own eyes see.
 
 ## How to use it
 

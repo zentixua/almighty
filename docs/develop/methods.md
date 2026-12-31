@@ -27,12 +27,13 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `status` | `detail?` (true, or a list of sections) | Players online, tick rate and lag, your jobs, who you are and whose rights you carry; more with `detail` | `status` | `observe.world` |
 | `players` | none | Every player online | /rpc only | `observe.players` |
 | `player` | `name` | One player: position, health, game mode, inventory, effects | `status {player}` | `observe.players` (`observe.self` for the requester) |
-| `entities` | `center` + `radius?` \| `from` + `to` (neither: everywhere), `type?` (an id, a `#tag`, `ship`), `where?`, `fields?`, `limit?` (50, up to 1000) | Entities and Sable's ships chosen by any field, nearest first, with counts by type; much to read becomes a job | `entities` | `observe.world` (other players are left out without `observe.players`; `type` player and `data` need it) |
+| `entities` | `center` + `radius?` \| `from` + `to`, `type?`, `limit?` (50) | Entities nearest first, with counts by type | `entities` | `observe.world` (`observe.players` when players may be listed) |
 | `blocks` | `from`, `to`, `properties?` (true), `find?` (block ids, `#tags`, states) | A box as text in the layer format `build` takes; with `find`, or when it is too large for text, how many blocks of each kind and, with `find`, where, as a job | `view {kind: "blocks"}` | `observe.world` |
 | `map` | `center` + `size?` (128) \| `from` + `to`, `below?`, `image?` | A top-down map job | `view {kind: "map"}` | `observe.world` |
 | `look` | `from`, `to`, `look` (side), `image?` | A side view of a box, as a job | `view {kind: "look"}` | `observe.world` |
 | `see` | `name` \| `uuid` \| `at` + `yaw` + `pitch`, `image?`, `width?`, `height?`, `fov?`, `distance?`, `radius?` | What a player, bot or free camera sees, as a job | `view {kind: "eye"}` | `observe.world` (`observe.players` for another player) |
 | `history` | `from`, `to`, `since` (seconds back) or `page`, `until?`, `by?` (a player, or `@cause`), `dimension?` | Who changed what in a box, from the installed logging mod, newest first; `incomplete` while that mod is still writing many rows; 503 without one | `view {kind: "history"}` | `observe.self` for the requester's own and their claim's, else `observe.players` |
+| `ships` | `name?`, `center?` + `radius?` (512) | Ships of the Sable mod; 503 without it | /rpc only | `observe.world` |
 
 ## Acting
 
@@ -41,7 +42,7 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `command` | `commands` (1 to 100), `pos?`, `override?` | Per command: `ok`, `result`, `output`, errors | `command {commands}` | `command` |
 | `function` | `lines`, `args?` (macro values), `pos?`, `override?` | `ok`, `results` as `command`'s, per line; `stopped` for a line that ended it (`ran_lines`, `line`, `error`); the job when it still runs after 30 s | `command {lines}` | `command` |
 | `build` | `ops`, `override?`, `wait?` | The build job; `saved` (`template`, `origin`) for its `save` operations | `build {ops}` | `build` |
-| `picture` | `picture` (a file under `media/`), `at` (its top left as its viewer sees it), `facing` (`north`, `south`, `east`, `west`), `wide?` (1), `dimension?` | `hung` (frames up), `failed` (the first reason, when some are not), `wide`, `high`, `from`, `to`, `maps` (their ids, row by row), `tag`, `change`, and `png_base64`, as it hangs | `build {picture}` | `build` (and what `command` asks for its frames) |
+| `picture` | `picture` (a file under `media/`), `wide?` (1) | `maps` (the ids of the maps that show it, row by row from the top left; the same picture at the same `wide` gives the same ones), `wide`, `high`, and `png_base64`, as it looks on them. Undo leaves maps | `file {action: "maps"}` | `build` |
 | `undo` | `change` (a change id, or `"latest"` with `for`) \| `history` (`{from, to, since, until?, by?, dimension?}`: roll back what the logging mod recorded; it waits until that mod has written its rows, 409 after 30 s), `wait?` | The revert (its job, or what was reverted); for `history` the rollback's job | `build {undo_change}`, `build {undo_history}` | `build` (`history`, and others' changes: `undo.any`) |
 | `say` | `deliveries`: 1 to 32 of `{to, text \| component, style?, as?, buttons?}` | The outcome of each delivery | `say` | `speak.all` (`speak.reply` for a private reply to the requester) |
 | `script` | `code` \| `path` and `version` \| `name`, `args?`, `wait?`, `timeout_s?`, `sync_ms?` | `ok`, `value` or `error` and `line`, `output`, `ms`, `calls`, `change`; or the running job | `script` | `engine` (`scripts.run` with `name`) |
@@ -91,7 +92,7 @@ Rules in full: [Scripts and rules](scripts.md#rules).
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `file` | `action`: `read`, `write`, `append`, `edit`, `list`, `search`, `history`, `undo`, `purge`; `path?`, `text?`, `set?`, `old?`, `base?`, `readers?`, `writers?`, `subject?`, `query?`, `offset?`; under `media/` (pictures and data by name) `text` is also `{url}` or `{base64}` | The file, listing or result; a write under `media/` with `kind`, `bytes` and a picture's `width` and `height` | `file` | `knowledge`; `files.write` to write, append, edit, undo or purge; `web` too for a `{url}`; `policy` for the owner's tables |
+| `file` | `action`: `read`, `write`, `append`, `edit`, `list`, `search`, `history`, `undo`, `purge`; `path?`, `text?`, `set?`, `old?`, `base?`, `readers?`, `writers?`, `subject?`, `query?`, `offset?`, `size?`; under `media/` (pictures and data by name) `text` is also `{url}` or `{base64}` | The file, listing or result; a write under `media/` with `kind`, `bytes` and a picture's `width` and `height`; a read there with `png_base64` (its longer side `size` pixels, 1008 unless given, 0 for none), or with the text itself and its line in `file` | `file` | `knowledge`; `files.write` to write, append, edit, undo or purge; `web` too for a `{url}`; `policy` for the owner's tables |
 | `role` | `player`, `role` (`guest`, `member`, `builder`, `admin` or `clear`), `duration?` \| `until?` | The new role | `file {path: "rights/roles/<player>"}` | `policy` |
 | `grant` | `kind` (an effect kind), `role` (`member`, `builder` or `admin`), `until?` \| `duration?` \| `always?` | The grant | `file {path: "rights/lifts/<kind>"}` | `policy` |
 

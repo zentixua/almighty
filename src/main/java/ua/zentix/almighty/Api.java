@@ -24,6 +24,7 @@ import ua.zentix.almighty.world.Areas;
 import ua.zentix.almighty.world.Dims;
 import ua.zentix.almighty.world.Observe;
 import ua.zentix.almighty.world.PrepareJob;
+import ua.zentix.almighty.world.Ships;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -114,7 +115,7 @@ public final class Api {
             boolean others = seesPlayers(gm, a, "players under a player's crosshair");
             return gm.onMain(() -> Observe.player(server, a, others));
         });
-        m.put("entities", a -> ApiViews.entities(gm, a));
+        m.put("entities", a -> gm.onMain(() -> Observe.entities(server, a)));
         ApiCommands.register(gm, m);
         // Resource packs on players. add {name, zip_base64 | files, keep?, players?: "all" | [names], required?, prompt?},
         // remove {name}, read {name}, list. The state is a document (packs.json), so undo {change} of the call pops or pushes back.
@@ -133,8 +134,8 @@ public final class Api {
         ApiHistory history = new ApiHistory(gm);
         m.put("history", history::history);
         m.put("build", a -> ApiBuild.build(gm, a));
-        // A picture on a wall, as maps in frames: {picture: a media/ file, at, facing, wide}.
-        m.put("picture", a -> ApiPicture.hang(gm, a));
+        // A picture as the world's own maps, their ids: {picture: a media/ file, wide}.
+        m.put("picture", a -> ApiPicture.maps(gm, a));
         // One file tree (memory, games, skills, notes, the manual, the catalog) beside the owner's tables.
         m.put("file", a -> gm.fileTree().call(a, gm.asker().of(a)));
         m.put("role", a -> {
@@ -189,12 +190,8 @@ public final class Api {
                 Job job = gm.jobs().get(id);
                 if (job == null) throw RpcException.notFound("No job #" + id + " (the history keeps the last 50 jobs): what it changed is undone by its change id, not by the job");
                 return job;
-            }).thenCompose(job -> gm.await(job, wait)
-                    // Somebody else's result only with the right it was read by; how far it got is anyone's to see.
-                    .thenCompose(result -> gm.onMain(() -> job.payloadNeeds() == null
-                            || ua.zentix.almighty.policy.Gate.own(a.caller(), job.agent(), job.requester(), job.scope())
-                            || gm.gate().lacking(a.caller(), a.raw(), job.payloadNeeds()).isEmpty() ? result : job.describe()))
-                    .thenApplyAsync(result -> ApiDetail.job(job instanceof View view ? view.attach(result.getAsJsonObject()) : result, detail)));
+            }).thenCompose(job -> gm.await(job, wait).thenApplyAsync(result ->
+                    ApiDetail.job(job instanceof View view ? view.attach(result.getAsJsonObject()) : result, detail)));
         });
         m.put("cancel", a -> {
             long id = a.integer("id", 1, Integer.MAX_VALUE);
@@ -294,6 +291,7 @@ public final class Api {
         });
         m.put("bot.act", a -> gm.bots().act(a.string("name"), a.array("actions"), a.bool("replace", false), waitSeconds(a), a.raw()));
         m.put("see", a -> ApiViews.see(gm, a));
+        m.put("ships", a -> gm.onMain(() -> Ships.describe(server, a)));
         m.put("script", a -> script(gm, a));
         m.put("rule.add", a -> {
             // Bound to its creator: the requester, or the agent unasked; the owner's rules have no TTL.

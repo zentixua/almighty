@@ -165,30 +165,37 @@ public final class GmGrantGameTests {
     }
 
     /** A role and a lifted right that run out are events with the right in them, once each; one taken back before is none. */
-    @GameTest(template = "floor", batch = "gm_grant_ended", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_grant_ended", timeoutTicks = 100)
     public static void whatRunsOutSaysSo(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         UUID id = UUID.randomUUID();
         List<String> heard = new java.util.concurrent.CopyOnWriteArrayList<>();
         ServerPlayer friend = GmGameTests.player(h, "ended-friend", id, line -> heard.add(line.getString()));
-        long after = gm.streams().last();
-        gm.roles().set(id, "ended-friend", Role.BUILDER, java.time.Duration.ofSeconds(2), Role.OWNER, "test");
-        gm.roles().grantKind(Node.AREA, Role.MEMBER, System.currentTimeMillis() + 2_000, "test");
-        gm.roles().grantKind(Node.RULES, Role.MEMBER, System.currentTimeMillis() + 2_000, "test");
-        gm.roles().clearKind(Node.RULES);
-        java.util.function.Supplier<List<JsonObject>> ended = () -> java.util.stream.Stream.of("file/rights/roles/ended-friend", "file/rights/lifts/area", "file/rights/lifts/rules")
-                .flatMap(name -> gm.streams().stream(name, after).stream()).filter(e -> e.get("type").getAsString().equals("end")).map(e -> e.getAsJsonObject("right")).toList();
-        h.startSequence()
-                .thenWaitUntil(() -> check(ended.get().size() == 2 && heard.stream().anyMatch(l -> l.contains("builder")), "both ends said: " + ended.get() + " " + heard))
-                .thenIdle(40)
-                .thenExecute(() -> {
-                    var all = ended.get();
-                    check(all.size() == 2, "once each: " + all);
-                    check(all.stream().anyMatch(e -> e.get("who").getAsString().equals("ended-friend") && e.get("what").getAsString().equals("role builder")), "the role: " + all);
-                    check(all.stream().anyMatch(e -> e.get("what").getAsString().equals("area")), "the lift: " + all);
-                    h.getLevel().getServer().getPlayerList().remove(friend);
-                })
-                .thenSucceed();
+        long after = gm.streams().last(), now = System.currentTimeMillis();
+        try {
+            gm.roles().set(id, "ended-friend", Role.BUILDER, java.time.Duration.ofSeconds(60), Role.OWNER, "test");
+            gm.roles().grantKind(Node.AREA, Role.MEMBER, now + 60_000, "test");
+            gm.roles().grantKind(Node.RULES, Role.MEMBER, now + 60_000, "test");
+            gm.roles().clearKind(Node.RULES);
+            java.util.function.Supplier<List<JsonObject>> ended = () -> java.util.stream.Stream.of("file/rights/roles/ended-friend", "file/rights/lifts/area", "file/rights/lifts/rules")
+                    .flatMap(name -> gm.streams().stream(name, after).stream()).filter(e -> e.get("type").getAsString().equals("end")).map(e -> e.getAsJsonObject("right")).toList();
+            // The test's own clock: the game tests' ticks run faster than time.
+            var ends = new ua.zentix.almighty.policy.rights.EndedRights(gm, now);
+            ends.tick(now + 30_000);
+            check(ended.get().isEmpty(), "not over yet: " + ended.get());
+            ends.tick(now + 90_000);
+            ends.tick(now + 95_000);
+            var all = ended.get();
+            check(all.size() == 2, "once each: " + all);
+            check(all.stream().anyMatch(e -> e.get("who").getAsString().equals("ended-friend") && e.get("what").getAsString().equals("role builder")), "the role: " + all);
+            check(all.stream().anyMatch(e -> e.get("what").getAsString().equals("area")), "the lift: " + all);
+            check(heard.stream().anyMatch(l -> l.contains("builder")), "they are told: " + heard);
+        } finally {
+            gm.roles().clearKind(Node.AREA);
+            gm.roles().set(id, "ended-friend", null, null, Role.OWNER, "test");
+            h.getLevel().getServer().getPlayerList().remove(friend);
+        }
+        h.succeed();
     }
 
     @GameTest(template = "floor", batch = "gm_grant_always", timeoutTicks = 200)

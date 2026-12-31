@@ -22,9 +22,9 @@ can read:
 - public chat, the commands players type, joins and leaves, deaths and advancements;
 - through a [program on a player's client](../features/client-programs.md), what is on that client: the chat window with
   private messages, what the player types, commands and a login mod's password included, mods, settings, and the
-  computer's hardware, Java and memory. Who may send one: `almighty.client` (admin by default), on one's own client
-  `almighty.client.self` (member). You switch them all off with `[clients] enabled = false`, a player with **Programs
-  from servers**;
+  computer's hardware, Java and memory, also as files the program hands up. Who may send one:
+  `almighty.client` (admin by default), on one's own client `almighty.client.self` (member). You switch them all off
+  with `[clients] enabled = false`, a player with **Programs from servers**;
 - the server's log files (`almighty.logs`, owner by default): players' addresses, and whatever other mods write there,
   private messages or commands in full included. The audit log's files with `almighty.audit` (admin by default);
 - what players say to it: `/gm`, its name in chat, a conversation after it answers, and voice messages as text.

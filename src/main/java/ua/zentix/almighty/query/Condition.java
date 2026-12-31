@@ -164,7 +164,7 @@ public final class Condition {
     }
 
     private static void compare(String path, JsonElement v, String at, int[] left, List<Term> into) throws RpcException {
-        if (!path.matches("[A-Za-z0-9_.:/-]{1,96}") || Fields.split(path).length == 0) throw RpcException.badRequest(at + ": a field is letters, digits, _ : / - and . for a field within");
+        if (!path.matches("[A-Za-z0-9_.]{1,64}") || Fields.split(path).length == 0) throw RpcException.badRequest(at + ": a field is letters, digits, _ and . for a field within");
         if (!(v instanceof JsonObject ops)) {
             add(path, Op.EQ, v, at, left, into);
             return;

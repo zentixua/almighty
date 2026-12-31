@@ -14,13 +14,10 @@ import java.util.UUID;
 /**
  * A physics-mod ship (currently Sable, used by Create Aeronautics craft): its blocks live on a distant plot
  * in the same world, with a projection into the world carrying position, rotation and velocity. Values are current
- * at call time; server thread. Scripts use {@code gm.ship(name)}, the bridge lists them among the {@code entities};
+ * at call time; server thread. Scripts use {@code gm.ship(name)}, the bridge uses {@code ships};
  * the source is {@code Compat.ships()}.
  */
 public interface Ship {
-    /** Its type in a list of entities. */
-    String TYPE = "sable:ship";
-
     /** Player-assigned ship name; null if unnamed. */
     String name();
 
@@ -67,6 +64,6 @@ public interface Ship {
      */
     List<BlockEntity> blockEntities(String type);
 
-    /** Its fields in a list of entities ({@code EntityFields}): name, position, rotation, velocities and bounds. */
+    /** For the bridge response: name, position, rotation, velocities and bounds. */
     JsonObject describe();
 }

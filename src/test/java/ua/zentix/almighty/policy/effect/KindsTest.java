@@ -32,8 +32,7 @@ class KindsTest {
     @Test
     void traits() {
         assertEquals(Set.of("read", "chat.reply", "chat.all", "others.observe"), with(Kinds.Trait.READS));
-        assertEquals(Set.of("self.move", "self.state", "self.creative", "self.items", "others.give", "others.move", "others.prank", "others.take",
-                "others.harm"), with(Kinds.Trait.PLAYERS));
+        assertEquals(Set.of("self.items", "others.give", "others.take"), with(Kinds.Trait.ITEMS));
         assertEquals(Set.of("others.harm", "world.rules", "server.admin", "code", "mods", "world.reset", "server.restart", "server.op"),
                 Roles.NEVER_GRANTED);
     }

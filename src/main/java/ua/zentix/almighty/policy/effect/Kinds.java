@@ -14,7 +14,7 @@ import java.util.stream.Collectors;
  *
  * <p>Why Java and not the effect tables: the vocabulary is closed (a table naming another kind is an error, and the
  * code branches on these ids), and each trait names a mechanism of the mod rather than a classification: what the
- * journal records for a kind ({@link Trait#READS}, {@link Trait#PLAYERS}) and the safety floor a click can never lift
+ * journal records for a kind ({@link Trait#READS}, {@link Trait#ITEMS}) and the safety floor a click can never lift
  * ({@link Trait#NEVER_GRANTED}, whatever a profile or a datapack says). What a table may tune per kind (its undo default,
  * the global lane, holds, claims) is read from the tables ({@link EffectTable}).
  */
@@ -23,8 +23,8 @@ public final class Kinds {
     public enum Trait {
         /** Changes nothing undo could bring back (reads, looks and chat): the journal records nothing for it. */
         READS,
-        /** Acts on players: the journal diffs what it keeps of those it targets, where its table says some of it comes back. */
-        PLAYERS,
+        /** Gives or takes a player's items: the journal diffs the slots of the players it targets. */
+        ITEMS,
         /**
          * Never given to a role by a click, whatever a profile says (agent-safety 2.8): harm to others, the world's rules,
          * server administration, code, unclassified mod commands, a map reset, stopping the server, making an operator.
@@ -48,18 +48,18 @@ public final class Kinds {
             kind("chat.reply", "reply to the requester", "get replies", Trait.READS),
             kind("chat.all", "speak to everyone", "have the GM speak to everyone", Trait.READS),
             kind("blocks", "change blocks", "build and change blocks"),
-            kind("self.move", "move themself", "teleport themselves", Trait.PLAYERS),
-            kind("self.state", "change their own state", "get effects, XP, healing", Trait.PLAYERS),
-            kind("self.creative", "creative or spectator mode for themself", "switch themselves to creative", Trait.PLAYERS),
-            kind("self.items", "items for themself", "get items", Trait.PLAYERS),
+            kind("self.move", "move themself", "teleport themselves"),
+            kind("self.state", "change their own state", "get effects, XP, healing"),
+            kind("self.creative", "creative or spectator mode for themself", "switch themselves to creative"),
+            kind("self.items", "items for themself", "get items", Trait.ITEMS),
             kind("spawn", "summon or change mobs", "summon mobs"),
             kind("world.shared", "time and weather", "change time and weather"),
             kind("world.explosive", "explosions", "use explosives and fire"),
-            kind("others.give", "gifts to other players", "give to others", Trait.PLAYERS),
-            kind("others.move", "move other players", "teleport others", Trait.PLAYERS),
-            kind("others.prank", "pranks on other players", "prank others", Trait.PLAYERS),
-            kind("others.take", "take other players' things", "take others' items", Trait.PLAYERS),
-            kind("others.harm", "hurt or kill other players", "hurt or kill others", Trait.PLAYERS, Trait.NEVER_GRANTED),
+            kind("others.give", "gifts to other players", "give to others", Trait.ITEMS),
+            kind("others.move", "move other players", "teleport others"),
+            kind("others.prank", "pranks on other players", "prank others"),
+            kind("others.take", "take other players' things", "take others' items", Trait.ITEMS),
+            kind("others.harm", "hurt or kill other players", "hurt or kill others", Trait.NEVER_GRANTED),
             kind("others.observe", "look at other players' places and things", "look into others' places and inventories", Trait.READS),
             kind("world.rules", "game rules and world settings", "change game rules", Trait.NEVER_GRANTED),
             kind("server.admin", "server administration", "op, ban, kick, whitelist", Trait.NEVER_GRANTED),

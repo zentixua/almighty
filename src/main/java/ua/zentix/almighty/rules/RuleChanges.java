@@ -33,6 +33,20 @@ public final class RuleChanges {
      * ({@code GmJournalGameTests.undoSinceRevertsAnOpenMinuteChange}).
      */
     public Journal.Change of(Declarative.Creator c, String rule) {
+        return of(c, rule, RULE + rule);
+    }
+
+    private static final String RULE = "rule ";
+    /** What the journal calls the change that collects the files a program on a client hands up ({@code clients/MediaPuts}). */
+    public static final String PUTS = "media.put";
+
+    /** Whether a change the journal calls so is one of these: it stays open a while with nothing running. */
+    public static boolean collects(String method) {
+        return method.startsWith(RULE) || method.equals(PUTS);
+    }
+
+    /** The same for other work that comes in small steps by itself; {@code method}: what the journal calls it. */
+    public Journal.Change of(Declarative.Creator c, String rule, String method) {
         String key = (c.agent() == null ? "" : c.agent()) + "/" + (c.player() == null ? "" : c.player()) + "/" + rule
                 + "/" + (c.scope() == null ? "" : c.scope());
         Open now = open.get(key);
@@ -40,7 +54,7 @@ public final class RuleChanges {
         // In the rule's scope: what its fires make (jobs, bots driven, buttons) joins it, and scope undo finds its writes.
         long seq = gm.scopes().seq();
         Journal.Change change = gm.journal().begin(c.agent() == null ? Caller.INTERNAL.name() : c.agent(),
-                "rule " + rule, c.player(), c.scope());
+                method, c.player(), c.scope());
         change.scopeSeq = seq;
         gm.journal().dropped(change, gm.gate().dropped(c.mind()));
         change.fires = true;

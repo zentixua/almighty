@@ -31,14 +31,17 @@ class CommandRunnerTest {
         assertEquals(Tag.TAG_LIST, tag.get("l").getId());
     }
 
+    /** What a check reads of a macro line is what vanilla would run: no "5.0", "true" or "1.0E-7" in it. */
     @Test
-    void snbtAndErrors() throws Exception {
-        //? if >=26.1 {
-        /*assertEquals(3, CommandRunner.macroArgs(new JsonPrimitive("{x: 3}")).getIntOr("x", -1));
-        *///?} else {
-        assertEquals(3, CommandRunner.macroArgs(new JsonPrimitive("{x: 3}")).getInt("x"));
-        //?}
-        assertThrows(RpcException.class, () -> CommandRunner.macroArgs(new JsonPrimitive("{x: ")));
+    void valuesReadAsVanillaWritesThem() {
+        var args = JsonParser.parseString("{\"n\":5.0,\"b\":true,\"small\":0.0000001,\"d\":1.5,\"big\":1e18,\"s\":\"a $b\",\"o\":{\"x\":1}}").getAsJsonObject();
+        assertEquals("give @s stone 5 1b .0000001 1.5 1000000000000000000 a $b {x:1} $(none)",
+                ua.zentix.almighty.policy.DenyList.expand("give @s stone $(n) $(b)b $(small) $(d) $(big) $(s) $(o) $(none)", args));
+    }
+
+    @Test
+    void errors() {
+        assertThrows(RpcException.class, () -> CommandRunner.macroArgs(new JsonPrimitive("{x: 3}")));
         assertThrows(RpcException.class, () -> CommandRunner.macroArgs(JsonParser.parseString("[1]")));
         assertThrows(RpcException.class, () -> CommandRunner.macroArgs(JsonParser.parseString("{\"l\":[1,\"a\"]}")));
     }

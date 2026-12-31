@@ -76,6 +76,8 @@ public final class ScriptCalls {
     private final java.util.function.BooleanSupplier owner;
     private final long syncMs;
     private final Consumer<Json.Read> emit;
+    /** The ways its sync blocks have gone (server thread): what one does for the first time is not its own time. */
+    private final it.unimi.dsi.fastutil.longs.LongSet ways = Scripts.untrodden();
 
     ScriptCalls(GmServer gm, Caller caller, ScriptJob job, java.util.function.BooleanSupplier owner, long syncMs, Consumer<Json.Read> emit) {
         this.gm = gm;
@@ -88,10 +90,10 @@ public final class ScriptCalls {
 
     /**
      * Call a tool as the script's caller, with the arguments your tools take: {@code gm.call('area', [action: 'prepare',
-     * start: [0, 0], end: [64, 64]])}, {@code gm.call('rule', [action: 'list'])}. A tool's name is routed as
+     * from: [0, 0], to: [64, 64]])}, {@code gm.call('rule', [action: 'list'])}. A tool's name is routed as
      * the MCP endpoint and chat buttons route it ({@code Tools.route}, its argument checks; 106 failed
      * calls of scripts written with the tools' names and arguments); a name that is no tool is a bridge method by its
-     * own name and parameters ({@code gm.call('ships')}, {@code players}, {@code changes}). The result as plain data; a
+     * own name and parameters ({@code gm.call('changes')}, {@code players}). The result as plain data; a
      * refusal, a wrong argument or an error throws {@link CallError} (status, code, details).
      */
     public Object call(String name, Map<String, ?> params) {
@@ -152,13 +154,13 @@ public final class ScriptCalls {
     }
 
     /**
-     * Groovy's hook for a method {@code gm} does not have ({@code gm.ships()}, which a rule's {@code gm}
-     * has): the error names the form a script may use, the tool or method through {@link #call}, instead of a bare
+     * Groovy's hook for a method {@code gm} does not have ({@code gm.player('Alex')}, which a rule's {@code gm}
+     * has): the error names the form a script may use, the tool or method through {@link #call}, or the tools there are, instead of a bare
      * {@code MissingMethodException}.
      */
     public Object methodMissing(String name, Object args) {
         // Groovy also lands here for a method gm has, called with arguments that fit none of its forms
-        // (gm.call('ships', name: 'x') passes the named map first): name the forms it takes.
+        // (gm.call('status', player: 'x') passes the named map first): name the forms it takes.
         List<String> forms = new java.util.ArrayList<>();
         for (java.lang.reflect.Method m : ScriptCalls.class.getMethods()) {
             if (!m.getName().equals(name) || m.getDeclaringClass() != ScriptCalls.class) continue;
@@ -167,10 +169,11 @@ public final class ScriptCalls {
         if (!forms.isEmpty()) {
             java.util.Collections.sort(forms);
             throw new CallError("gm." + name + " takes " + String.join(" or ", forms) + (name.equals("call")
-                    ? "; parameters go in one map after the method: gm.call('ships', [name: 'Drone'])" : ""));
+                    ? "; parameters go in one map after the method: gm.call('status', [player: 'Alex'])" : ""));
         }
+        boolean known = ua.zentix.almighty.mcp.Tools.names().contains(name) || ua.zentix.almighty.policy.Methods.names().contains(name);
         throw new CallError("gm." + name + "(...) is not a script's: gm in a script calls your tools, gm.call('<tool>', [...])"
-                + " (here: gm.call('" + name + "'), its arguments in the map); game objects directly only in the owner's gm.sync");
+                + (known ? " (here: gm.call('" + name + "'), its arguments in the map)" : " (" + String.join(", ", ua.zentix.almighty.mcp.Tools.names()) + ")") + "; game objects directly only in the owner's gm.sync");
     }
 
     /** Commands as the script's caller, like the {@code command} method: each line's result ({@code ok}, {@code output}). */
@@ -245,7 +248,7 @@ public final class ScriptCalls {
                 if (running != null) running.scripted();
                 long start = System.nanoTime();
                 try {
-                    Object v = Scripts.within(syncMs, () -> block.getMaximumNumberOfParameters() >= 2
+                    Object v = Scripts.within(syncMs, ways, () -> block.getMaximumNumberOfParameters() >= 2
                             ? block.call(gm.server(), api) : block.call(gm.server()));
                     // Back to the script whole, as a call's result comes back; on the server thread, so within a size.
                     try {

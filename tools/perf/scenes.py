@@ -118,7 +118,7 @@ MIX = [
     (1, "file", lambda r, k: {"action": "search", "query": "agreed"}),
     (8, "say", lambda r, k: {"deliveries": [{"to": "to/" + r.choice(PLAYERS), "text": f"<green>Wave {k}</green> comes from the north, hold the gate."}]}),
     (3, "events", lambda r, k: {"streams": ["chat", "game/*"], "limit": 50}),
-    (2, "view", lambda r, k: {"kind": "blocks", "start": [k % 200, Y - 2, 0], "end": [k % 200 + 15, Y + 3, 15]}),
+    (2, "view", lambda r, k: {"kind": "blocks", "from": [k % 200, Y - 2, 0], "to": [k % 200 + 15, Y + 3, 15]}),
     (1, "view", lambda r, k: {"kind": "map", "center": [r.randrange(300), 0], "size": 64}),
     (1, "view", lambda r, k: {"kind": "eye", "eye": [r.randrange(200), Y + 40, 0], "yaw": 0, "pitch": 30}),
     (2, "script", lambda r, k: {"code": "def n = 0; (1..50).each { n += it }; gm.call('status', [player: 'lt_01']); n", "wait": 10}),

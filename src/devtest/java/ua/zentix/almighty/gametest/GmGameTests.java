@@ -44,6 +44,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Base64;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -760,6 +761,43 @@ public final class GmGameTests {
         check(adv.toString().contains("\"parent\":\"minecraft:story/root\"") && adv.toString().contains("\"title\""), "advancements: " + adv);
         JsonObject types = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/recipe_types\",\"query\":\"minecraft:smelting\"}"))).getAsJsonObject();
         check(types.get("total").getAsInt() >= 1, "recipe types: " + types);
+        // Every registry is a kind, the game's and data packs', and every one of them is named.
+        for (String[] one : new String[][] {{"sound_event", "minecraft:entity.creeper.primed"}, {"worldgen/structure", "minecraft:village_plains"}, {"particle_type", "minecraft:flame"},
+                {"damage_type", "minecraft:lava"}, {"entity_type", "minecraft:pig"}}) {
+            JsonObject found = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/%s\",\"query\":\"%s\"}", one[0], one[1]))).getAsJsonObject();
+            check(found.toString().contains("\"id\":\"" + one[1] + "\""), one[0] + ": " + found);
+        }
+        var known = new java.util.TreeMap<String, Integer>();
+        for (int at = 0, more = 1; more > 0; ) {
+            JsonObject page = soon(call(h, "file", params("{\"action\":\"list\",\"path\":\"catalog/registries\",\"offset\":%d}", at))).getAsJsonObject();
+            for (JsonElement r : page.getAsJsonArray("entries")) known.put(r.getAsJsonObject().get("path").getAsString(), r.getAsJsonObject().get("size").getAsInt());
+            more = page.has("next_offset") ? 1 : 0;
+            if (more > 0) at = page.get("next_offset").getAsInt();
+        }
+        check(known.size() >= net.minecraft.core.registries.BuiltInRegistries.REGISTRY.size() && known.keySet().containsAll(List.of("catalog/blocks", "catalog/sound_event", "catalog/predicate", "catalog/loot_tables")), "all registries: " + known);
+        for (var r : known.entrySet()) {
+            JsonObject whole = soon(call(h, "file", params("{\"action\":\"list\",\"path\":\"%s\"}", r.getKey()))).getAsJsonObject();
+            // The dimensions listed are the worlds there are, not their settings.
+            check(whole.get("total").getAsInt() == r.getValue() || r.getKey().equals("catalog/dimensions"), r + ": " + whole.get("total"));
+        }
+        // One entry each, whatever the version keeps as a registry (recipes and advancements from 26.3 on).
+        for (String once : List.of("minecraft:oak_planks", "minecraft:story/mine_stone")) {
+            JsonObject found = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/\",\"query\":\"%s\"}", once))).getAsJsonObject();
+            var kinds = new java.util.ArrayList<String>();
+            for (JsonElement e : found.getAsJsonArray("entries")) if (e.getAsJsonObject().get("id").getAsString().equals(once)) kinds.add(e.getAsJsonObject().get("kind").getAsString());
+            check(!kinds.isEmpty() && !kinds.contains("recipe") && !kinds.contains("advancement") && new java.util.HashSet<>(kinds).size() == kinds.size(), once + " once a kind: " + kinds);
+        }
+        CompletableFuture<JsonElement> none = call(h, "file", params("{\"action\":\"list\",\"path\":\"catalog/no_such_kind\"}"));
+        try {
+            soon(none);
+            throw new GameTestAssertException("a kind nobody has");
+        } catch (RuntimeException e) {
+            check(String.valueOf(e).contains("catalog/registries"), "it says where the kinds are listed: " + e);
+        }
+        JsonObject everywhere = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/\",\"query\":\"entity.creeper.primed\"}"))).getAsJsonObject();
+        check(everywhere.toString().contains("\"kind\":\"sound_event\""), "a search of everything: " + everywhere);
+        JsonObject tags = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/tags\",\"query\":\"is_fire damage_type\"}"))).getAsJsonObject();
+        check(tags.toString().contains("\"registry\":\"damage_type\""), "tags of any registry: " + tags);
         JsonObject commands = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/commands\",\"query\":\"gamerule\"}"))).getAsJsonObject();
         check(commands.toString().contains("\"id\":\"gamerule\""), "commands: " + commands);
         JsonObject config = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/config\",\"query\":\"almighty:bridge.port\"}"))).getAsJsonObject();
@@ -802,7 +840,7 @@ public final class GmGameTests {
                 h.absolutePos(new BlockPos(63, 0, 63)).getX(), h.absolutePos(new BlockPos(63, 0, 63)).getZ()));
         BlockPos far = h.absolutePos(new BlockPos(40_000, 0, 40_000));
         CompletableFuture<JsonElement> unloaded = call(h, "map", params("{\"center\":[%d,%d],\"size\":32}", far.getX(), far.getZ()));
-        CompletableFuture<JsonElement> look = call(h, "look", params("{\"from\":%s,\"to\":%s,\"look\":\"north\"}", at(h, 30, 2, 35), at(h, 34, 4, 32)));
+        CompletableFuture<JsonElement> look = call(h, "look", params("{\"from\":%s,\"to\":%s,\"direction\":\"north\"}", at(h, 30, 2, 35), at(h, 34, 4, 32)));
         // image: false gives the legend only (found by the trial agent: map {image:false} still returned a picture).
         CompletableFuture<JsonElement> plain = call(h, "map", params("{\"center\":[%d,%d],\"size\":16,\"image\":false}",
                 h.absolutePos(BlockPos.ZERO).getX(), h.absolutePos(BlockPos.ZERO).getZ()));
@@ -944,6 +982,53 @@ public final class GmGameTests {
                 .thenWaitUntil(() -> check(GmTickets.count(level) == 0, "GM tickets before test: " + GmTickets.count(level)))
                 // The rest is its own sequence, which succeeds the test.
                 .thenExecute(() -> ticketsHeldAndReleased(h, gm, level));
+    }
+
+    /**
+     * Prepared areas nobody uses give their chunks to work that finds too few left, the longest unused first and no more than it takes;
+     * one in use, one just made and what a build holds do not, and what could not make room enough stays (30.12: one helper's area of
+     * 1,156 chunks left the others none).
+     */
+    @GameTest(template = "floor", batch = "gm_areas_give_way", timeoutTicks = 100)
+    public static void whatNobodyUsesGivesWay(GameTestHelper h) throws Exception {
+        ServerLevel level = h.getLevel();
+        Areas areas = new Areas(40);
+        java.util.List<Long> gone = new java.util.ArrayList<>();
+        areas.gaveWay(l -> gone.add(l.id()));
+        long idle = 300 * 20;
+        int x = 1_600_000, z = 1_600_000;
+        try {
+            areas.tick(1000);
+            // One chunk with its ring each: 9.
+            Areas.Lease build = areas.acquire(level, "build", x, z, x, z, 0);
+            Areas.Lease first = areas.acquire(level, "area", x + 160, z, x + 160, z, 0), second = areas.acquire(level, "area", x + 320, z, x + 320, z, 0),
+                    third = areas.acquire(level, "area", x + 480, z, x + 480, z, 0);
+            for (Areas.Lease l : java.util.List.of(first, second, third)) l.agent("gm");
+            areas.tick(1000 + idle - 1);
+            refuses(areas, level, x + 640, z, x + 640, z);
+            // Looked at: in use again.
+            areas.used(level, x + 170, z + 5, x + 165, z);
+            areas.tick(1000 + idle);
+            refuses(areas, level, x + 640, z, x + 640 + 16 * 8, z);
+            check(gone.isEmpty() && areas.held() == 36, "nothing is let go of for work it would not make room for: " + gone);
+            Areas.Lease wanted = areas.acquire(level, "undo", x + 640, z, x + 640, z, 0);
+            check(gone.equals(java.util.List.of(second.id())) && second.released() && !first.released() && !third.released() && !build.released(),
+                    "one is enough, and it is not the one just used or the build's: " + gone);
+            check(!wanted.released() && areas.held() == 36, "held: " + areas.held());
+        } finally {
+            areas.releaseAll();
+        }
+        h.succeed();
+    }
+
+    private static void refuses(Areas areas, ServerLevel level, int x1, int z1, int x2, int z2) {
+        try {
+            areas.acquire(level, "too much", x1, z1, x2, z2, 0).release();
+        } catch (RpcException e) {
+            check(e.status() == 409 && e.getMessage().contains("the limit is 40"), e.getMessage());
+            return;
+        }
+        throw new GameTestAssertException("held more than its limit");
     }
 
     private static void ticketsHeldAndReleased(GameTestHelper h, GmServer gm, ServerLevel level) {

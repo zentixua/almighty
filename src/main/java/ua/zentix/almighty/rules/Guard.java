@@ -26,6 +26,11 @@ public interface Guard {
     /** Null if the creator still holds {@code node} (rules, engine for script rules, command); else why the rule turns off. */
     String lacks(Declarative.Creator c, ua.zentix.almighty.policy.Node node);
 
+    /** Why a rule that gives events values stops: the mind that made it is kept from a kind of effect; null: it is not. */
+    default String kept(Declarative.Creator c) {
+        return null;
+    }
+
     /** Null if the creator may cancel this event: where they may build, or anywhere for the owner. */
     String cancel(Declarative.Creator c, Object event);
 

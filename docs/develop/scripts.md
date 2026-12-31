@@ -12,6 +12,7 @@ tools ([Tools](../reference/tools.md#script)); you call them on `/rpc` ([Methods
 | A script with code (`script {code}`, `script {path}`), a rule with a script | `almighty.engine` | owner |
 | A script the owner approved (`script {name}`) | `almighty.scripts.run` | builder |
 | A rule without a script (`when` and `then`) | `almighty.rules` | builder |
+| A mind's own timer: `on: "clock:at …"`, `then` one `deliver` to itself | `almighty.rules.timer` | guest |
 
 `scripts.enabled = false` in `config/almighty-common.toml` turns off every script and every rule with a script
 ([Configuration](../reference/configuration.md#configalmighty-commontoml)).
@@ -45,8 +46,8 @@ script that does not compile answers `ok: false` with the compiler's message. Pa
 
 | Name | What it does |
 |---|---|
-| `gm.call(tool, [arguments])` | Calls one of the agent's tools with the tool's own arguments, as the caller: `gm.call('area', [action: 'prepare', start: [0, 0], end: [64, 64]])`. Returns the result as plain data. For a script run `for` a person every call is theirs, with the rights they hold at that moment, also when an admin or the console allowed the script; leave `for` out |
-| `gm.call(method, [params])` | A name that is no tool is a bridge method: `gm.call('ships')`, `gm.call('changes', [limit: 5])` |
+| `gm.call(tool, [arguments])` | Calls one of the agent's tools with the tool's own arguments, as the caller: `gm.call('area', [action: 'prepare', from: [0, 0], to: [64, 64]])`. Returns the result as plain data. For a script run `for` a person every call is theirs, with the rights they hold at that moment, also when an admin or the console allowed the script; leave `for` out |
+| `gm.call(method, [params])` | A name that is no tool is a bridge method: `gm.call('players')`, `gm.call('changes', [limit: 5])` |
 | `gm.command('…', …)` | Runs commands, as `gm.call('command', [commands: […]])` |
 | `gm.emit(data)` | Writes an `emit` event on the `game/emit` stream |
 | `gm.sleep(ms)` | Waits on the script's own thread; a stop ends the wait |
@@ -81,6 +82,15 @@ Common classes are imported: `BlockPos`, `Direction`, `BuiltInRegistries`, `Comp
 `ResourceLocation`, `ServerLevel`, `ServerPlayer`, `Entity`, `EntityType`, `LivingEntity`, `ItemStack`, `Items`,
 `Block`, `Blocks`, `BlockState`, `AABB`, `Vec3`.
 
+Groovy's JSON classes are there for every script and rule, imported too: `JsonSlurper` reads a text into maps and lists,
+`JsonOutput` writes them, `JsonGenerator` writes with options:
+
+```groovy
+def state = new JsonSlurper().parseText(gm.call('file', [action: 'read', path: 'games/war/state.json']).text)
+state.round++
+gm.call('file', [action: 'write', path: 'games/war/state.json', text: JsonOutput.toJson(state)])
+```
+
 ### Undo
 
 Everything a script's calls did is one journal change: `undo {change}` reverts it. What a `gm.sync`
@@ -114,8 +124,8 @@ refused (a comment or a string that names them is not):
 
 A mod's class may name a client-only class in a method, and Java then lists none of that class's own methods on a
 server. Its inherited and interface methods, their properties and its public fields still work in a script; for one of
-its own methods the error names the class and shows the call by exact types (`MethodHandles.findVirtual`). In a string write
-`"${e.toString()}"` for such an object: Groovy's `"$e"` lists its methods and fails.
+its own methods the error names the class and shows the call by exact types (`MethodHandles.findVirtual`). In a string
+write `"${e.toString()}"` for such an object: Groovy's `"$e"` lists its methods and fails.
 
 The check is an accident guard, not a sandbox: Groovy is dynamic, which is why code in the server's Java process is
 the owner's right (`almighty.engine`).
@@ -135,7 +145,7 @@ the tick, with its creator's rights as they are when it fires.
 | Form | Fires on |
 |---|---|
 | `player/<p>`, `player/{p}`, `player/*` | A person's lines to the game master; `{p}` binds the name for `when` and `then` |
-| `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `client/<program>`, `system/<kind>`, `to/<p>`, `mind/<m>` | That stream's events; `*` globs a part |
+| `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `client/<program>`, `system/<kind>`, `to/<p>`, `mind/<m>` | That stream's events; `*` globs a part. `file/<path>` is every change of a file by the game master, a command, an import or an undo, also of the owner's tables (`file/norms.md`), but not an edit by hand on the disk; type `end` on the path of a role, a right given to a role or a consent when it runs out |
 | `server/restart` | The server's start, with `down_since`. A rule whose creator the permission plugin has not answered for yet, or whose commands wait for them, acts on it once they can, for up to an hour |
 | An event class (`BlockEvent.BreakEvent`, `CommandEvent` on NeoForge; `PlayerBlockBreakEvents.BEFORE` on Fabric) | A loader or mod event; `event.types {query}` finds the names |
 | `clock:at +5m`, `clock:at 2026-12-12T20:00 Europe/Warsaw` | Once at that time |
@@ -150,9 +160,9 @@ rule, a script's neither; only a plain `cancel` still holds. A rule on `PlayerLo
 logged in, after `game/join`. Other events of the join itself (`EntityJoinLevelEvent` for that player) are not
 repeated then.
 
-A command event has one field, `command`, the same text as on `game/command`: only a command the server understood whole,
-with the name of each free-text argument in place of its text (`login <password>`). `/msg`, `/teammsg`, `/gm` and `/almighty`
-fire no rule but a script's, which reads the event itself.
+A command event has one field, `command`, the same text as on `game/command`: only a command the server understood
+whole, with the name of each free-text argument in place of its text (`login <password>`). `/msg`, `/teammsg`, `/gm`
+and `/almighty` fire no rule but a script's, which reads the event itself.
 
 Events on `client/<program>` come from a [program on players' clients](../features/client-programs.md): `running`,
 `event` (what it sent with `emit`, in `event`), `log` (`console.log`, in `text`) and `ended` (`reason`), each with
@@ -437,6 +447,9 @@ Code costs far more when it runs for the first time: Groovy links each call and 
 of the script is not timed, and the first two overruns, which another way through the script may cause, only count.
 Computing is the thread's CPU time, so a garbage collection or a busy moment of the machine does not count. A run that
 waits in a loop is interrupted after at most twice the limit of one run, which counts as a failure.
+
+The same holds for the limit of a single run and of a `gm.sync` block: time counts only on ways through the script it
+has gone before, so a first run is never cut for the loading of classes, and a loop counts from its second pass.
 
 A run that fails is a `rule.error` event on `system` (at most one a second). The mind whose rule it is gets a note
 when the rule begins to fail or fails in another way, the next one after a minute at the earliest, then ten, up to a

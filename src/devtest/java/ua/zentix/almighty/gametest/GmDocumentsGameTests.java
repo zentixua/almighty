@@ -184,7 +184,7 @@ public final class GmDocumentsGameTests {
             // A rule of the owner's (here the owner-ceiling gm's) comes back only for the owner, or an admin's
             // undo.any would make owner rules (no TTL, no re-checks).
             call(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"e52-own\",\"then\":[" + Gt.EMIT + "]}", event));
-            call(gm, "rule.remove", "{\"name\":\"e52-own\",\"then\":[" + Gt.EMIT + "]}");
+            call(gm, "rule.remove", "{\"name\":\"e52-own\"}");
             long ownRemoved = newest(gm, "rule.remove");
             boolean refused = false;
             try {
@@ -295,6 +295,17 @@ public final class GmDocumentsGameTests {
 
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"undo\",\"path\":\"settings.toml\",\"for\":\"%s\"}", ot)).join();
             check(Files.readString(file, StandardCharsets.UTF_8).equals(original), "the owner's undo puts the earlier text back");
+
+            // A file from an earlier version, on either loader: what this one no longer has stands in nobody's way.
+            var old = new com.electronwill.nightconfig.toml.TomlParser().parse(original);
+            old.set(java.util.List.of("work", "jobs_per_worker"), 8);
+            old.set(java.util.List.of("dropped", "some_ms"), 5);
+            Files.writeString(file, new com.electronwill.nightconfig.toml.TomlWriter().writeToString(old), StandardCharsets.UTF_8);
+            gm.dispatch().invoke(GM, "file", params(write, ot)).join();
+            written = new com.electronwill.nightconfig.toml.TomlParser().parse(Files.readString(file, StandardCharsets.UTF_8));
+            check(((Number) written.get(java.util.List.of("journal", "max_days"))).intValue() == next, "a setting that is gone stops no change: " + written);
+            JsonObject told = gm.dispatch().invoke(GM, "file", params(write.replace("[journal]", "[work]\\njobs_per_worker = 9\\n[journal]"), ot)).join().getAsJsonObject();
+            check(told.get("passed_over").toString().contains("work.jobs_per_scope holds in its place"), "and is named: " + told);
         } finally {
             if (!original.equals(Files.readString(file, StandardCharsets.UTF_8))) {
                 Files.writeString(file, original, StandardCharsets.UTF_8);
@@ -599,6 +610,56 @@ public final class GmDocumentsGameTests {
         h.succeed();
     }
 
+    /** events: "file/<path>" is each change of a file: undoing the call that wrote it changes it too, told to its readers alone. */
+    @GameTest(template = "floor", batch = "gm_files_undo_heard", timeoutTicks = 100)
+    public static void anUndoneChangeOfAFileIsHeard(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String path = "games/undo-heard/score.json", write = "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"%s\",\"readers\":[\"wp5-raid-host\"]}";
+        try {
+            file(gm, HOST_MIND, write.formatted("1"));
+            long made = newest(gm, "file");
+            String one = file(gm, HOST_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}").get("version").getAsString();
+            file(gm, HOST_MIND, write.formatted("2"));
+            long after = gm.streams().last();
+            check(undoAs(gm, HOST_MIND, newest(gm, "file")) == 0, "undone");
+            var heard = gm.streams().stream("file/" + path, after);
+            check(heard.size() == 1 && heard.get(0).getAsJsonObject().get("type").getAsString().equals("undo")
+                    && heard.get(0).getAsJsonObject().get("version").getAsString().equals(one), "one event, with the version that is back: " + heard);
+            check(undoAs(gm, HOST_MIND, made) == 0, "its making undone too");
+            String events = "{\"streams\":[\"file/*\"],\"after\":" + after + "}";
+            check(gm.dispatch().invoke(HOST_MIND, "events", params(events)).join().getAsJsonObject().getAsJsonArray("events").size() == 2, "its reader hears both");
+            check(!gm.dispatch().invoke(HELPER, "events", params(events)).join().toString().contains("undo-heard"), "another agent hears of neither");
+        } finally {
+            purge(gm, path);
+        }
+        h.succeed();
+    }
+
+    /** file: "and the server's own tables" are files too: a change of one is an event on file/<path>, by a call, a command or an undo. */
+    @GameTest(template = "floor", batch = "gm_files_tables_heard", timeoutTicks = 100)
+    public static void aChangeOfAnOwnersTableIsHeard(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String before = gm.norms().text();
+        try {
+            long after = gm.streams().last();
+            gm.norms().write("Heard: be kind.", true, false);
+            var heard = gm.streams().stream("file/norms.md", after);
+            check(heard.size() == 1 && heard.get(0).getAsJsonObject().get("path").getAsString().equals("norms.md")
+                    && !heard.toString().contains("be kind"), "the norms changed, without their text: " + heard);
+            check(heard.get(0).getAsJsonObject().get("version").equals(file(gm, GM, "{\"action\":\"read\",\"path\":\"norms.md\"}").get("version")), "with the version a read gives");
+            after = gm.streams().last();
+            call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", newest(gm, "file norms.md")));
+            check(gm.streams().stream("file/norms.md", after).size() == 1, "and were walked back");
+            after = gm.streams().last();
+            gm.norms().write("Heard: this map.", true, true);
+            check(gm.streams().stream("file/world/norms.md", after).size() == 1, "this world's own by their own path");
+        } finally {
+            gm.norms().write("", true, true);
+            if (!gm.norms().text().equals(before)) gm.norms().write(before, true, false);
+        }
+        h.succeed();
+    }
+
     /** file: "every write is ... undoable": a file goes back whole or not at all, so its readers never come off a text written since. */
     @GameTest(template = "floor", batch = "gm_files_undo_whole", timeoutTicks = 100)
     public static void anUndoPutsAFileBackWholeOrNotAtAll(GameTestHelper h) throws Exception {
@@ -702,6 +763,33 @@ public final class GmDocumentsGameTests {
             gm.dispatch().invoke(Caller.INTERNAL, "file", params("{\"action\":\"undo\",\"path\":\"roles/gm.md\"}")).join();
         }
         check(call(gm, "file", read).getAsJsonObject().get("text").getAsString().equals(before), "and gone with its undo");
+        h.succeed();
+    }
+
+    /**
+     * file: "logs/ the server's log and the audit, read-only": the server's own latest.log, for whoever holds almighty.logs
+     * (the owner); a member's request reads neither it nor the audit.
+     */
+    @GameTest(template = "floor", batch = "gm_files_logs", timeoutTicks = 200)
+    public static void theServersLogIsReadByTheOwner(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var before = gm.policies().current();
+        String word = "wp5-log-" + java.util.UUID.randomUUID();
+        org.slf4j.LoggerFactory.getLogger("almighty").info("a line to find: {}", word);
+        String search = "{\"action\":\"search\",\"path\":\"logs/latest.log\",\"query\":\"" + word + "\"}";
+        try {
+            JsonObject found = call(gm, "file", search).getAsJsonObject();
+            check(found.getAsJsonArray("files").size() == 1, "the line is found: " + found);
+            JsonObject at = found.getAsJsonArray("files").get(0).getAsJsonObject();
+            check(call(gm, "file", "{\"action\":\"read\",\"path\":\"logs/latest.log\",\"offset\":" + at.get("offset") + "}").getAsJsonObject().get("text").getAsString()
+                    .lines().findFirst().orElse("").contains(word), "and read from there");
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\""));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            check(refused(gm, GM, search) == 403, "the agent on its own, below the owner");
+            check(refused(gm, GM, "{\"action\":\"list\",\"path\":\"logs/almighty/\"}") == 403, "nor the audit");
+        } finally {
+            gm.policies().set(before);
+        }
         h.succeed();
     }
 }

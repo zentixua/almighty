@@ -53,6 +53,18 @@ public record Caller(Agent agent, String address, UUID requester, String mind, S
         return new Caller(agent, RULE + name, requester, mind, scope, acts);
     }
 
+    /**
+     * The people who asked for it: those whose request a mind's call serves ({@link #acts}), else its requester, who for a mind is
+     * only the weakest of those who bound it; none: nobody asked.
+     */
+    public java.util.Set<UUID> askers() {
+        java.util.Set<UUID> out = new java.util.LinkedHashSet<>();
+        if (acts == null || acts.isEmpty()) {
+            if (requester != null) out.add(requester);
+        } else for (Actor a : acts) if (a.person() != null) out.add(a.person());
+        return out;
+    }
+
     /** The agent's name, or {@code internal}. */
     public String name() {
         return agent == null ? Agents.RESERVED : agent.name();

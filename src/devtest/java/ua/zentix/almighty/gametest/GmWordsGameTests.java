@@ -367,12 +367,12 @@ public final class GmWordsGameTests {
         String engine = refused(gm, mind, "script", "{\"code\":\"1\"}");
         check(engine.contains("words of") && engine.contains("the mind works for wd-host (owner); " + whose + " lacks it"), work + ": whose words and who lacks it: " + engine);
         refused(gm, mind, "rule.add", "{\"on\":\"game/never\",\"name\":\"wd-more\",\"then\":[{\"deliver\":\"mind/" + name + "\"}]}");
-        refused(gm, mind, "player", "{\"name\":\"wd-third\"}");
+        refused(gm, mind, "player", "{\"player\":\"wd-third\"}");
         String theirs = refused(gm, mind, "rule.remove", "{\"name\":\"wd-theirs\"}");
         check(theirs.contains("almighty.rules"), work + ": another's rule needs the right: " + theirs);
         check(gm.rules().describe(c -> true, false).toString().contains("wd-theirs"), work + ": it stands");
         try {
-            JsonElement seen = call(gm, mind, "player", "{\"name\":\"wd-host\"}");
+            JsonElement seen = call(gm, mind, "player", "{\"player\":\"wd-host\"}");
             check(seen.toString().contains("wd-host"), work + ": its own player: " + seen);
             call(gm, mind, "rule.remove", "{\"name\":\"%s\"}", rule);
             call(gm, mind, "area.release", "{\"id\":%s}", area);

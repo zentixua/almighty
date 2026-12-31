@@ -116,7 +116,7 @@ neoForge.addModdingDependenciesTo(sourceSets.devtest)
 neoForge.addModdingDependenciesTo(sourceSets.clienttest)
 // The jar brings its own libraries: those of the development runs must not stand beside them.
 configurations.matching { it.name == 'clientTestLegacyClasspath' }.configureEach { c ->
-    (['org.apache.groovy:groovy'] + client_programs.split(',').toList()).each { c.exclude group: it.split(':')[0], module: it.split(':')[1] }
+    (groovy_modules.split(',').toList() + client_programs.split(',').toList()).each { c.exclude group: it.split(':')[0], module: it.split(':')[1] }
 }
 def clientTestMods = tasks.register('clientTestMods', Sync) {
     from tasks.named('jar')
@@ -144,15 +144,17 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach { task ->
 
 dependencies {
     // GM scripts (Groovy): nested jar in the mod jar (Jar-in-Jar), alongside the game in Gradle runs.
-    jarJar(implementation('org.apache.groovy:groovy')) {
-        version {
-            strictly groovy_range
-            prefer groovy_version
+    groovy_modules.split(',').each {
+        jarJar(implementation(it)) {
+            version {
+                strictly groovy_range
+                prefer groovy_version
+            }
         }
     }
     // Gradle runs before 1.21.9 put the game on its own layer and need Groovy there too; from 1.21.9 FML has no
     // extra run classpath and the implementation dependency above is enough.
-    if (minecraft_version.startsWith('1.21.1')) additionalRuntimeClasspath "org.apache.groovy:groovy:${groovy_version}"
+    if (minecraft_version.startsWith('1.21.1')) groovy_modules.split(',').each { additionalRuntimeClasspath "${it}:${groovy_version}" }
 
     // Client programs (client/program): nested jars too, and on the game's layer before 1.21.9.
     client_programs.split(',').each {

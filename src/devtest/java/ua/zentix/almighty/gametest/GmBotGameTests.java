@@ -430,6 +430,20 @@ public final class GmBotGameTests {
             check(state.toString().contains("\"kind\":\"refused\"") && state.toString().contains("cannot be undone"), "the inbox says why: " + state);
             GmGameTests.useProfile(h, gm, "minigames");
             check(gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.ATTACK, h.getLevel(), at, victim) == null, "minigames lifts the row");
+            // One blow is one hurt, though the game asks about the swing and then about the damage; what a bot says counts too.
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\"\nfloor = \"admin\"\n"
+                    + "[quotas]\n\"others.harm\" = 2\n\"chat.all\" = 1\n"));
+            gm.charges().forget();
+            var blow = h.getLevel().damageSources().playerAttack(bot.player());
+            for (int hit = 1; hit <= 2; hit++) {
+                check(gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.ATTACK, h.getLevel(), at, victim) == null, "swing " + hit);
+                check(gm.bots().acts().damageRefusal(victim, blow) == null, "blow " + hit + " of 2");
+            }
+            String third = gm.bots().acts().damageRefusal(victim, blow);
+            check(third != null && third.contains("others.harm"), "the third is over: " + third);
+            check(gm.effectDecisions().botSpeech("gm", null) == null, "said once");
+            String again = gm.effectDecisions().botSpeech("gm", null);
+            check(again != null && again.contains("chat.all"), "a bot's words are the game master's: " + again);
         } finally {
             GmGameTests.restoreProfile(h, gm);
             gm.policies().set(before);
@@ -798,6 +812,61 @@ public final class GmBotGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * A bot is back after a start by a rule alone, no mind awake: on the server's start it spawns it where it left, with what it
+     * carried, and hands it what the rule says to do.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_back", timeoutTicks = 400, skyAccess = true)
+    public static void aRuleBringsABotBackAfterAStart(GameTestHelper h) {
+        ua.zentix.almighty.GmServer gm = gm(h);
+        Bot first = spawn(h, "GmTestBack", 10.5, 10.5, ",\"gamemode\":\"survival\"");
+        first.player().getInventory().setItem(2, new ItemStack(Items.DIAMOND, 7));
+        now(call(h, "rule.add", params("{\"name\":\"bots-back-test\",\"on\":\"server/restart\",\"then\":[{\"call\":{\"tool\":\"bot\",\"args\":{\"action\":\"spawn\",\"name\":\"GmTestBack\"}}},"
+                + "{\"call\":{\"tool\":\"bot\",\"args\":{\"action\":\"act\",\"name\":\"GmTestBack\",\"actions\":[{\"slot\":2}],\"wait\":0}}}]}")));
+        BlockPos stood = first.player().blockPosition();
+        leave(h, "GmTestBack");
+        // As the server says it has started.
+        gm.streams().append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("start", new JsonObject()));
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    Bot bot = gm.bots().find("GmTestBack");
+                    check(bot != null && bot != first && bot.online(), "not back yet");
+                    check(bot.player().getMainHandItem().getCount() == 7, "has not begun yet");
+                })
+                .thenExecute(() -> {
+                    ServerPlayer p = gm.bots().find("GmTestBack").player();
+                    BlockPos at = p.blockPosition();
+                    int diamonds = p.getInventory().getItem(2).getCount();
+                    now(call(h, "rule.remove", params("{\"name\":\"bots-back-test\"}")));
+                    leave(h, "GmTestBack");
+                    check(at.equals(stood) && diamonds == 7, "back where it stood with what it had: " + at + " " + diamonds);
+                })
+                .thenSucceed();
+    }
+
+    /** Nobody waits for a bot to go to bed: one that is up is not among those who must sleep, one in a bed counts. */
+    @GameTest(template = "floor", batch = "gm_bot_sleep", timeoutTicks = 100, skyAccess = true)
+    public static void theNightDoesNotWaitForABot(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestAwake", 10.5, 10.5, ",\"gamemode\":\"survival\"");
+        ServerPlayer ann = GmGameTests.player(h, "sleeper", java.util.UUID.randomUUID());
+        try {
+            ann.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            var night = new net.minecraft.server.players.SleepStatus();
+            ann.setSleepingPos(ann.blockPosition());
+            night.update(java.util.List.of(ann, bot.player()));
+            check(night.sleepersNeeded(100) == 1 && night.areEnoughSleeping(100), "only she must sleep: " + night.sleepersNeeded(100));
+            night.update(java.util.List.of(bot.player()));
+            check(!night.areEnoughSleeping(0) && !night.areEnoughSleeping(100), "bots alone, all up, skip no night");
+            bot.player().setSleepingPos(bot.player().blockPosition());
+            night.update(java.util.List.of(ann, bot.player()));
+            check(night.sleepersNeeded(100) == 2 && night.amountSleeping() == 2, "a bot in a bed counts: " + night.amountSleeping());
+        } finally {
+            h.getLevel().getServer().getPlayerList().remove(ann);
+            leave(h, "GmTestAwake");
+        }
+        h.succeed();
+    }
+
     /** Death: the bot respawns automatically (new entity in the same connection), then walks again. */
     @GameTest(template = "floor", batch = "gm_bot_life", timeoutTicks = 300, skyAccess = true)
     public static void botDiesAndRespawns(GameTestHelper h) {
@@ -1005,6 +1074,10 @@ public final class GmBotGameTests {
                     Vec3 d = boat.position().subtract(at.get());
                     double speed = d.horizontalDistance();
                     check(speed > 0.395 && speed < 0.401 && Math.abs(d.z) < 0.01, "boat per tick: " + d + ", speed " + speed + " (client: 0.3993)");
+                    // Who asks what moves is told so, of the boat and of the bot in it.
+                    JsonObject seen = now(call(h, "entities", params("{\"center\":[%d,%d,%d],\"radius\":4,\"where\":{\"speed\":{\"gt\":7}},\"fields\":[\"type\",\"speed\"]}",
+                            boat.getBlockX(), boat.getBlockY(), boat.getBlockZ()))).getAsJsonObject();
+                    check(seen.get("total").getAsInt() == 2, "boat and rower at eight blocks a second: " + seen);
                     yaw.set(boat.getYRot());
                     turn.set(act(h, "GmTestRower", "[{\"release\":\"forward\"},{\"hold\":\"left\"},{\"wait\":20},{\"release\":\"all\"}]"));
                 })
@@ -1289,7 +1362,7 @@ public final class GmBotGameTests {
         Pig pig = h.spawn(Gt.PIG, new Vec3(19.5, GROUND, 10.5));
         pig.setNoAi(true);
         spawn(h, "GmTestWatcher", 10.5, 10.5, ",\"gamemode\":\"creative\"");
-        JsonObject quick = now(call(h, "see", params("{\"name\":\"GmTestWatcher\",\"image\":false}"))).getAsJsonObject();
+        JsonObject quick = now(call(h, "see", params("{\"who\":\"GmTestWatcher\",\"image\":false}"))).getAsJsonObject();
         check(quick.getAsJsonObject("aim_far").get("block").getAsString().equals("minecraft:gold_block"), "far crosshair target: " + quick.get("aim_far"));
         boolean zombieSeen = false, pigHidden = false;
         for (JsonElement e : quick.getAsJsonArray("entities")) {
@@ -1306,7 +1379,7 @@ public final class GmBotGameTests {
         h.startSequence()
                 .thenWaitUntil(() -> check(h.getLevel().getBrightness(net.minecraft.world.level.LightLayer.SKY, face) == 15,
                         "sky light in front of the wall: " + h.getLevel().getBrightness(net.minecraft.world.level.LightLayer.SKY, face)))
-                .thenExecute(() -> shot.set(call(h, "see", params("{\"name\":\"GmTestWatcher\",\"width\":64,\"height\":36}"))))
+                .thenExecute(() -> shot.set(call(h, "see", params("{\"who\":\"GmTestWatcher\",\"width\":64,\"height\":36}"))))
                 .thenWaitUntil(() -> eyeEnded(h))
                 .thenExecute(() -> {
                     JsonObject r = settled(shot.get());

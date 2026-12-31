@@ -120,7 +120,7 @@ A rule turns itself off, stays in the list as off, and the game master hears why
 - computes for the third time longer on average than its time budget per tick over 20 ticks (5 ms by default, at most
   2.5 ms for a rule made below the owner). A script run stopped for computing over 20 times its budget (at least 50 ms,
   at most 10 s) counts as one of the three. The very first run does not count, and the first two times are allowed
-  because code is slow when it runs for the first time;
+  because code is slow when it runs for the first time (the limit of one run leaves such time out by itself);
 - keeps the server waiting past that budget 10 times, without 10 seconds of normal runs in between;
 - fails 10 times in a row;
 - emits more than 200 events from its script in 20 ticks.
@@ -145,6 +145,7 @@ far had it.
 | Node | Default role | Allows |
 |---|---|---|
 | [`almighty.rules`](../reference/permission-nodes.md) | builder | Rules without scripts |
+| [`almighty.rules.timer`](../reference/permission-nodes.md) | guest | Timers: the game master wakes itself once at a moment, and does nothing else |
 | [`almighty.scripts.run`](../reference/permission-nodes.md) | builder | Run scripts the owner approved |
 | [`almighty.engine`](../reference/permission-nodes.md) | owner | Scripts and rules with scripts: code in the server's Java process |
 | [`almighty.rules.everywhere`](../reference/permission-nodes.md) | owner | Rules that cancel something with no place in the world (a chat message, a command) for everyone |
@@ -191,11 +192,12 @@ In `config/almighty/policy.toml`, `[defaults]` ([`policy.toml`](../reference/pol
 | `rule_budget_ms_below_owner` | `2.5` | A rule's time per tick, in ms, when made below the owner |
 | `rule_ttl_days_below_owner` | `7` | How long a rule made below the owner lives at most, in days |
 | `script_ms_below_owner` | `50` | How long one `gm.sync` block of an approved script may hold the server thread when someone below the owner runs it, in ms |
-| `max_rules` | `100` | Rules on the server at once |
+| `max_rules` | `100` | Rules on the server at once (without the timers below) |
+| `max_timers_per_mind` | `5` | Timers one mind may have waiting for a player without the right to rules |
 
 ## Limits
 
-- Rules on the server: `max_rules` (100).
+- Rules on the server: `max_rules` (100); timers of a mind whose player may make no rules: `max_timers_per_mind` (5).
 - Scripts computing at once when another starts: `scripts.threads` (2); scripts at all: below the owner,
   `live_scripts` per player in the world's profile (1 in every shipped profile).
 - A script's or rule script's text: at most 64 KB.

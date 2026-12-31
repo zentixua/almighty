@@ -432,6 +432,33 @@ public final class GmClientGameTests {
         h.succeed();
     }
 
+    /** What a script on the server takes, one on a client takes too: a file's text at the version read, args, and wait. */
+    @GameTest(template = "floor", batch = "gm_client_run_file", timeoutTicks = 2000)
+    public static void aRunTakesAFileArgsAndWait(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Wires w = new Wires(h);
+        try {
+            ServerPlayer ann = w.client("cf-ann", true);
+            String version = done(tool(gm, GM, "file", "{'action':'write','path':'games/cf/look.js','text':'return args.a + 1'}")).get("version").getAsString();
+            String call = "{'on':'cf-ann','path':'games/cf/look.js','version':'%s','args':{'a':[2,'x']},'wait':1}";
+            check(refused(tool(gm, GM, "script", call.formatted("0".repeat(version.length())))) == 409, "another version does not run");
+            var run = tool(gm, GM, "script", call.formatted(version));
+            JsonObject sent = w.one(ann, "program.run");
+            check(sent.get("code").getAsString().equals("const args = {\"a\":[2,\"x\"]}; return args.a + 1"), "the file's text, its args before it: " + sent);
+            check(!run.isDone(), "it waits");
+            h.succeedWhen(() -> {
+                // The wait is by the clock, which a test's ticks outrun, and the call ends on this thread: slow ticks, no blocking.
+                java.util.concurrent.locks.LockSupport.parkNanos(5_000_000L);
+                check(run.isDone(), "within its wait");
+                check(done(run).get("error").getAsString().contains("in 1 s"), "past it, that there was no answer: " + done(run));
+                w.close();
+            });
+        } catch (Exception | AssertionError e) {
+            w.close();
+            throw e;
+        }
+    }
+
     /**
      * "almighty.client: other players' clients, admin by default; almighty.client.self: the asking player's own, member":
      * a member's request reaches their own client and no other, neither by a new program, a wider one, a run nor somebody
@@ -584,6 +611,45 @@ public final class GmClientGameTests {
             check(ms < 2000, "the tick: " + ms + " ms");
             UiChannel.receive(bob, UiProtocol.emit("program.event", json("{'name':'fl','event':'mine'}")));
             check(stream(gm, "fl", after).size() == read + 1, "another client is heard as before");
+        }
+        h.succeed();
+    }
+
+    /** mind: "drop names ... file:<path>, so a secret can be kept from it": a program's text, its line in the list and what it reports, to a rule too. */
+    @GameTest(template = "floor", batch = "gm_client_drop")
+    public static void aDroppedProgramIsHiddenWithItsStream(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Caller mind = GM.withMind("cd-judge");
+        Policy before = gm.policies().current();
+        try (Wires w = new Wires(h)) {
+            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening("cd-judge", "agent:gm", null, null, null, List.of(), java.util.Set.of(), "A test mind.",
+                    null, null, 0, 0, false, 60, null));
+            ServerPlayer ann = w.client("cd-ann", true);
+            tool(gm, mind, "file", "{'action':'write','path':'client/secret','text':{'players':['cd-ann'],'code':'1'}}");
+            w.state(ann, w.one(ann, "program.put"), "running", null);
+            // Ann's words reach a game master only where she may speak to it.
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
+            Nodes.refresh(h.getLevel().getServer());
+            long after = gm.streams().last();
+            w.says(ann, "program.event", "{'name':'secret','event':'zebra'}");
+            String events = "{'streams':['client/*'],'after':" + after + "}";
+            check(done(tool(gm, mind, "events", events)).toString().contains("zebra"), "its maker hears it");
+            var maker = new ua.zentix.almighty.rules.Declarative.Creator("gm", null, null, "mind:cd-judge");
+            JsonObject event = stream(gm, "secret", after).get(0);
+            check(gm.ruleActions().reads(maker, event, false), "and so does its rule");
+            done(tool(gm, GM, "mind", "{'action':'set','name':'cd-judge','drop':['file:client/secret']}"));
+            check(refused(tool(gm, mind, "file", "{'action':'read','path':'client/secret'}")) == 404, "the text");
+            check(!done(tool(gm, mind, "file", "{'action':'list','path':'client/'}")).toString().contains("secret"), "the list");
+            check(!done(tool(gm, mind, "events", events)).toString().contains("zebra"), "the stream");
+            check(!gm.ruleActions().reads(maker, event, false), "a rule of its");
+            gm.policies().set(before);
+            Nodes.refresh(h.getLevel().getServer());
+            check(done(tool(gm, GM, "file", "{'action':'read','path':'client/secret'}")).has("code"), "the agent still reads it");
+        } catch (RpcException | Policy.Invalid e) {
+            throw new GameTestAssertException(e.toString());
+        } finally {
+            gm.policies().set(before);
+            gm.minds().close("cd-judge", "test");
         }
         h.succeed();
     }

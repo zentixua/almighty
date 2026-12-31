@@ -116,7 +116,13 @@ public final class RuleActions implements Guard {
                     throw e.detail(NOBODY, new com.google.gson.JsonPrimitive("mind"));
                 }
             }
-            String d = gm.minds().line(mind, line.person(), line.name(), line.seq(), line.ticket(), line.text(), line.via(), gm.lines().place(line, mind),
+            JsonObject around = gm.lines().place(line, mind);
+            com.google.gson.JsonArray chat = gm.lines().chat(line, mind);
+            if (!chat.isEmpty()) {
+                if (around == null) around = new JsonObject();
+                around.add("chat", chat);
+            }
+            String d = gm.minds().line(mind, line.person(), line.name(), line.seq(), line.ticket(), line.text(), line.via(), around,
                     gm.lines().touching(line.person(), line.name(), mind));
             if (d == null) throw RpcException.notFound("No live mind " + mind);
             return d;
@@ -225,8 +231,8 @@ public final class RuleActions implements Guard {
     @Override
     public String read(Declarative.Creator c, String path) throws RpcException {
         String clean = ua.zentix.almighty.documents.FileTree.clean(path, false);
-        if (ua.zentix.almighty.documents.FileTree.table(clean) || clean.startsWith(ua.zentix.almighty.documents.FileTree.CATALOG)) {
-            throw new RpcException(403, "policy", "A rule reads the game masters' files, not " + clean + " (the owner's tables, the catalog)");
+        if (ua.zentix.almighty.documents.FileTree.table(clean) || ua.zentix.almighty.documents.FileTree.live(clean)) {
+            throw new RpcException(403, "policy", "A rule reads the game masters' files, not " + clean + " (the owner's tables, the catalog, the logs)");
         }
         JsonObject read = new JsonObject();
         read.addProperty("action", "read");
@@ -244,6 +250,7 @@ public final class RuleActions implements Guard {
     public void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {
         if (path.startsWith(Declarative.CLIENT)) {
             if (!mode.equals("text")) throw RpcException.badRequest(path + " is a program on clients: text {players?, code?, data?}");
+            if (c.mind() != null && gm.minds().hidden(c.mind(), path)) throw RpcException.notFound("No " + path);
             ua.zentix.almighty.clients.ClientMethods.write(gm, c, path.substring(Declarative.CLIENT.length()), text);
             return;
         }
@@ -280,9 +287,12 @@ public final class RuleActions implements Guard {
      */
     @Override
     public boolean reads(Declarative.Creator c, JsonObject event, boolean claim) {
-        if (owner(c)) return true;
         String stream = event.get("stream").getAsString();
         String kind = stream.contains("/") ? stream.substring(0, stream.indexOf('/')) : stream;
+        // What its mind dropped stays hidden whoever the mind's owner is.
+        if (c.mind() != null && (kind.equals("client") && gm.minds().hidden(c.mind(), stream)
+                || kind.equals("file") && gm.minds().hidden(c.mind(), stream.substring(5)))) return false;
+        if (owner(c)) return true;
         return switch (kind) {
             case "player", "to" -> {
                 String uuid = ua.zentix.almighty.platform.JsonFields.string(event, "uuid");
@@ -326,6 +336,11 @@ public final class RuleActions implements Guard {
         return gm.gate().holds(c.agent(), c.player(), node, c.mind()) ? null : "no " + node.key() + " any more";
     }
 
+    @Override
+    public String kept(Declarative.Creator c) {
+        return gm.gate().dropped(c.mind()).stream().anyMatch(ua.zentix.almighty.policy.effect.Kinds.DROPPABLE::contains) ? "its mind is kept from a kind of effect now" : null;
+    }
+
     /** The event's place: a block event's position, else its entity's; null for an event without one (or no loader event). */
     private static GameEvents.Place place(Object e) {
         return e == null ? null : ua.zentix.almighty.platform.Platform.get().events().place(e);
@@ -367,7 +382,7 @@ public final class RuleActions implements Guard {
                 }
             }
         }
-        ua.zentix.almighty.act.Deliveries.deliverAsRule(gm, p, parsed, Streams.Source.rule(rule), owner, noteBy(c, fields));
+        ua.zentix.almighty.act.Deliveries.deliverAsRule(gm, p, parsed, Streams.Source.rule(rule), owner, noteBy(c, fields), c);
     }
 
     @Override
@@ -484,7 +499,7 @@ public final class RuleActions implements Guard {
         // stand or left. Nobody's (the console's, a rule file, an agent unasked): as the GM, at the event's place. The
         // owner's at level 4; below the owner the decision by effect picks the level (decideRule).
         ua.zentix.almighty.act.CommandRunner.As as = gm.effectDecisions().who(c.player(), c.name(), java.util.List.of(command)).at(4);
-        if (role == Role.OWNER) gm.effectDecisions().ownersLineOfRule(c, level, pos, command);
+        if (role == Role.OWNER) gm.effectDecisions().ownersLineOfRule(c, level, pos, command, as);
         if (role != Role.OWNER) {
             // By effect the filled command is decided as the creator's own request (allowance
             // by kind, the role's level under the ceiling, content limits), its zones and claims checked, its amounts
@@ -493,7 +508,7 @@ public final class RuleActions implements Guard {
             net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, pos, d.as());
             gm.effectDecisions().places().rule(c, role, source, command);
             gm.effectDecisions().liveMobs().check(c.player(), c.agent(), d.effects(), source);
-            gm.charges().charge(c.agent(), c.player(), d.takes(), d.explosions(), d.size());
+            gm.charges().charge(c.agent(), c.player(), d.takes());
             as = d.as();
         }
         ua.zentix.almighty.act.CommandRunner.As runs = as;

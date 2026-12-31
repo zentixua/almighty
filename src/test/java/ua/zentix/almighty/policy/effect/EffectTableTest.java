@@ -169,7 +169,7 @@ class EffectTableTest {
             assertTrue(how != EffectTable.Recorded.UNRECORDED, path + " says journal but names no recorder");
         }
         Map<String, EffectTable.Recorded> expected = Map.of("summon", EffectTable.Recorded.AT, "clone", EffectTable.Recorded.BOX,
-                "data.merge.block", EffectTable.Recorded.BOX, "loot.insert", EffectTable.Recorded.BOX, "give", EffectTable.Recorded.ITEMS,
+                "data.merge.block", EffectTable.Recorded.BOX, "loot.insert", EffectTable.Recorded.BOX, "give", EffectTable.Recorded.PLAYERS,
                 "time.set", EffectTable.Recorded.SETTINGS, "kill", EffectTable.Recorded.PARTIAL, "fill.destroy", EffectTable.Recorded.PARTIAL,
                 "say", EffectTable.Recorded.NOTHING, "place", EffectTable.Recorded.PARTIAL);
         expected.forEach((path, how) -> assertEquals(how, vanilla.recorded(vanilla.lookup(List.of(path.split("\\.")))), path));
@@ -278,13 +278,17 @@ class EffectTableTest {
         // rewritten stays as the change left it.
         assertEquals("none", u(t, ent, "kill"), "a killed or removed entity does not come back");
         assertEquals("none", u(t, others, "kill"), "a player's death is not recorded");
-        // Of a player only the items the GM gave or took are recorded: a move, an effect, a game mode, experience or a
-        // trigger stays as the change left it, for every target.
-        for (String[] p : List.of(new String[] {"teleport"}, new String[] {"spreadplayers"}, new String[] {"rotate"}, new String[] {"ride"},
-                new String[] {"effect", "give"}, new String[] {"effect", "clear"}, new String[] {"gamemode"}, new String[] {"gamemode", "creative"},
-                new String[] {"gamemode", "spectator"}, new String[] {"experience"}, new String[] {"trigger"})) {
-            for (EffectTable.Target who : List.of(self, others, none)) assertEquals("none", u(t, who, p), who + ": " + String.join(" ", p));
+        // A player: experience and their own effects come back whole; a move and a mode only in part (they walk on, creative was
+        // used); what an effect did to another player, a ride or a trigger is not kept.
+        for (EffectTable.Target who : List.of(self, others, none)) {
+            assertEquals("journal", u(t, who, "experience"), who + ": experience");
+            if (who != others) assertEquals("journal", u(t, who, "effect", "give"), who + ": effect give");
+            for (String[] p : List.of(new String[] {"teleport"}, new String[] {"spreadplayers"}, new String[] {"rotate"}, new String[] {"gamemode"},
+                    new String[] {"gamemode", "creative"}, new String[] {"gamemode", "spectator"})) assertEquals("partial", u(t, who, p), who + ": " + String.join(" ", p));
+            for (String[] p : List.of(new String[] {"ride"}, new String[] {"trigger"})) assertEquals("none", u(t, who, p), who + ": " + String.join(" ", p));
         }
+        for (String verb : List.of("give", "clear")) assertEquals("none", u(t, others, "effect", verb), "it goes back, but asks first: " + verb);
+        assertEquals("partial", u(t, others, "damage"));
         for (String kind : List.of("self.move", "self.state", "self.creative", "others.move", "others.prank")) {
             assertEquals("none", t.undoable(kind).id(), "kind default: " + kind);
         }
@@ -305,7 +309,7 @@ class EffectTableTest {
         // Another player's pet is theirs and is not put back either.
         assertEquals("none", u(t, others, "data", "merge", "entity"));
         assertEquals("none", u(t, others, "attribute"), "a player's attributes are not recorded");
-        assertEquals("none", u(t, others, "tag"), "a player's tags are not recorded");
+        assertEquals("journal", u(t, others, "tag"), "a player's tags come back whole");
         assertEquals("journal", u(t, none, "gamerule"));
         assertEquals("journal", u(t, none, "time", "set"));
         assertEquals("journal", u(t, none, "scoreboard", "objectives", "add"));
@@ -322,8 +326,8 @@ class EffectTableTest {
         assertEquals("partial", u(t, none, "clone"));
         assertEquals("partial", u(t, none, "place", "feature"));
         assertEquals("partial", u(t, none, "place", "template"));
-        // Of players only items: no move, state, creative, prank or harm kind is journal anywhere.
-        assertEquals(java.util.Set.of("read", "blocks", "self.items", "spawn", "world.shared", "others.give", "others.take", "others.observe",
+        // Of players items, effects given and experience: no move, creative, prank or harm kind is journal anywhere.
+        assertEquals(java.util.Set.of("read", "blocks", "self.items", "self.state", "spawn", "world.shared", "others.give", "others.take", "others.observe",
                 "world.rules", "chat.all"), t.journalKinds().keySet());
         // A team or boss bar added is undone by removing it; other team and boss bar edits stay partial.
         assertEquals("journal", u(t, none, "team", "add"));

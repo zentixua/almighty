@@ -230,6 +230,21 @@ public abstract class Job {
      */
     protected void payload(JsonObject out) {}
 
+    /** What it answered is told no more, only how it ended. */
+    protected final void withoutPayload() {
+        if (done.isDone()) done.obtrudeValue(describe());
+    }
+
+    /** Whether its {@link #payload} was decided for its starter place by place (claims, zones): then it is theirs and the owner's alone. */
+    public boolean payloadOwn() {
+        return false;
+    }
+
+    /** The right a call other than its starter's needs to be answered its {@link #payload}; null: anyone's may. */
+    public ua.zentix.almighty.policy.Node payloadNeeds() {
+        return null;
+    }
+
     /** How much the job retains in memory after completion (a view's image, in pixels); 0 means none. */
     public long retained() {
         return 0;

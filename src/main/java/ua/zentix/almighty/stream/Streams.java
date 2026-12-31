@@ -386,6 +386,20 @@ public final class Streams {
         return kept.stream().map(Event::read).toList();
     }
 
+    /** One stream's last {@code most} kept events, newest first. */
+    public List<JsonObject> latest(String name, int most) {
+        List<Event> kept;
+        lock.lock();
+        try {
+            TreeMap<Long, Event> s = byStream.get(Event.key(name));
+            if (s == null) return List.of();
+            kept = s.descendingMap().values().stream().limit(most).toList();
+        } finally {
+            lock.unlock();
+        }
+        return kept.stream().map(Event::read).toList();
+    }
+
     /** One event by its seq if it is still kept, else null. */
     public JsonObject get(long seq) {
         Event e;

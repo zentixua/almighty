@@ -48,7 +48,10 @@ public final class FeedListeners {
         // Plan 4.5: joining players are told an AI reads messages addressed to it (safety.privacy_notice); not bots.
         if (gm != null && gm.bots().of(p) == null && gm.policies().current().safety().privacyNotice()) privacyNotice(p);
         // A lifted default that concerns players is told at every join; not to bots.
-        if (gm != null && gm.bots().of(p) == null) gm.lifted().joined(gm, p);
+        if (gm != null && gm.bots().of(p) == null) {
+            gm.lifted().joined(gm, p);
+            if (gm.endedRights() != null) gm.endedRights().joined(p);
+        }
         // What reached this player while offline (to/<p> lines kept for them) is shown at their join.
         if (gm != null && gm.bots().of(p) == null) gm.kept().showKept(p);
         // Vanilla re-sends no resource pack on reconnect: the packs active for this player go again.

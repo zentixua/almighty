@@ -38,6 +38,7 @@ import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.policy.Profiles;
+import ua.zentix.almighty.policy.Taken;
 import ua.zentix.almighty.policy.Role;
 import ua.zentix.almighty.policy.Roles;
 import ua.zentix.almighty.policy.rights.RightsTable;
@@ -101,8 +102,13 @@ public final class EffectDecisions {
         Role ceiling = policy.ceiling(agent);
         Role role = requester == null ? policy.floor(agent)
                 : Role.min(Nodes.role(requester), ceiling);
-        if (role == Role.OWNER) return null;
         var lines = gm.effects().parse(source, List.of(command));
+        try {
+            undropped(gm.gate().dropped(sender.mind()), gm.effects().read(lines, requester));
+        } catch (RpcException e) {
+            return e.getMessage();
+        }
+        if (role == Role.OWNER) return null;
         String forged = forged(lines);
         if (forged != null) return forged;
         var list = gm.effects().read(lines, requester);
@@ -157,9 +163,32 @@ public final class EffectDecisions {
         return Effects.allowance(gm.rights().table(profile), profile, s, asked, needed, gm.rights().now());
     }
 
+    /**
+     * Refuses what holds a kind the mind's opener took from it ({@code dropped}), before anything else is asked: no role, grant,
+     * consent or yes gives it back, the owner's own request through that mind neither.
+     */
+    public static void undropped(Set<String> dropped, Collection<Effect> effects) throws RpcException {
+        if (dropped.isEmpty()) return;
+        for (Effect e : effects) {
+            // The game refuses it itself, with its own words.
+            if (!e.parsed()) continue;
+            for (String k : e.kinds()) if (k != null && dropped.contains(k)) throw new RpcException(403, "policy", "Not allowed: " + e.command() + ": " + droppedWords(k));
+            if (dropped.stream().noneMatch(Kinds.DROPPABLE::contains)) continue;
+            for (String c : UNREAD) if (e.content().containsKey(c)) throw new RpcException(403, "policy", "Not allowed: " + e.command() + ": what it brings is not read before it runs, and this mind is kept from a kind of effect. " + Gate.DROPPED);
+        }
+    }
+
+    /** Why a dropped kind is refused, in words. */
+    public static String droppedWords(String kind) {
+        return "this mind is kept from " + kind + " (" + Effect.words(kind) + "). " + Gate.DROPPED;
+    }
+
+    /** Content whose effects no parse tells: a structure laid down, what holds commands or mobs of its own, data that cannot be read. */
+    private static final List<String> UNREAD = List.of(ContentLimits.PLACE, ContentLimits.UNCHECKED, ContentLimits.NEVER_BUILT, ContentLimits.BLOCKS_DATA,
+            ContentLimits.NEVER_SUMMONED, ContentLimits.SPAWN_EGG, ContentLimits.CLICKS);
+
     /** A rule's command decided by effect: who it runs as, what it takes, what it does. */
-    public record RuleDecision(CommandRunner.As as, ContentLimits.Amounts takes,
-                        List<Effect> effects, long explosions, double size) {}
+    public record RuleDecision(CommandRunner.As as, Taken takes, List<Effect> effects) {}
 
     /**
      * A rule's (filled) command decided by effect as its creator below the owner, at add time and at each fire: the
@@ -189,6 +218,7 @@ public final class EffectDecisions {
         String forged = forged(lines);
         if (forged != null) throw new RpcException(403, "policy", forged);
         var read = new ArrayList<>(gm.effects().read(lines, c.player()));
+        undropped(gm.gate().dropped(c.mind()), read);
         // A rule's change never records players, so what it does to another player undo cannot bring back.
         read.replaceAll(e -> e.target() == EffectTable.Target.OTHERS && e.kind() != null
                 && e.kind().startsWith("others.") && !e.kind().equals("others.observe") ? e.withUndoable("none") : e);
@@ -197,6 +227,7 @@ public final class EffectDecisions {
         // a consented act on someone keeps undoable none, since the rule's change does not record them).
         var list = new ArrayList<>(consented(acting(c.mind(), c.scope()), read, role, c.player(), gm.policies().current().ceiling(c.agent()),
                 c.agent(), c.mind()));
+        undropped(gm.gate().dropped(c.mind()), list);
         // A rule's fill runs in one go each fire, as a command call's: the same volume bound, from the parse.
         CommandVolume.check(CommandVolume.of(list));
         // The owner's [safety] confirm_first: nobody is there to confirm when a rule fires.
@@ -221,15 +252,7 @@ public final class EffectDecisions {
             }
             throw e;
         }
-        ContentLimits.Amounts takes = ContentLimits.Amounts.NONE;
-        long explosions = 0;
-        double size = 0;
-        for (var x : list) {
-            takes = takes.plus(x.amounts());
-            explosions += x.explosions();
-            size += x.size();
-        }
-        return new RuleDecision(who.at(d.level()), takes, list, explosions, size);
+        return new RuleDecision(who.at(d.level()), Taken.of(list), list);
     }
 
     /**
@@ -242,7 +265,7 @@ public final class EffectDecisions {
         if (role == Role.OWNER) {
             for (String t : templates) {
                 if (!Declarative.hasFields(t)) {
-                    ownersLineOfRule(c, server.overworld(), Vec3.atBottomCenterOf(Mc.spawnPos(server.overworld())), t);
+                    ownersLineOfRule(c, server.overworld(), Vec3.atBottomCenterOf(Mc.spawnPos(server.overworld())), t, who(c.player(), c.name(), List.of(t)).at(4));
                 }
             }
             return;
@@ -269,9 +292,9 @@ public final class EffectDecisions {
      * anyone's consent), what they take from the quotas, and the decision.
      */
     public record ByEffect(CommandRunner.As as, List<ParseResults<CommandSourceStack>> lines,
-                           List<Effect> read, ContentLimits.Amounts takes,
+                           List<Effect> read, Taken takes,
                            List<Effect> effects,
-                           Decide.Decision decision, long explosions, double size,
+                           Decide.Decision decision,
                            String requesterName) {}
 
     /** Kinds that act only on a person's own request, never on the agent's initiative. */
@@ -330,7 +353,10 @@ public final class EffectDecisions {
      * Server thread.
      */
     public void ownersLineOfRule(Declarative.Creator c, ServerLevel level,
-                                 Vec3 pos, String command) throws RpcException {
+                                 Vec3 pos, String command, CommandRunner.As as) throws RpcException {
+        // As it will run (as): whom it meets depends on who runs it and where they stand.
+        Set<String> dropped = gm.gate().dropped(c.mind());
+        if (!dropped.isEmpty()) undropped(dropped, gm.effects().read(CommandRunner.sourceFor(server, level, pos, as), List.of(command), c.player()));
         if (c.player() != null || c.agent() == null || gm.policies().current().floorSet(c.agent())) return;
         var source = CommandRunner.sourceFor(server, level, pos, CommandRunner.As.GM);
         ownersLine(false, c.agent(), Role.OWNER, gm.effects().read(source, List.of(command), null));
@@ -376,8 +402,10 @@ public final class EffectDecisions {
         var lines = gm.effects().parse(source, commands);
         if (role != Role.OWNER && forged(lines) instanceof String forged) throw new RpcException(403, "policy", forged);
         var read = gm.effects().read(lines, requester);
+        undropped(r.dropped(), read);
         // What it does to people who granted it to this caller is decided as their own act (their self kind).
         var list = consented(acting(caller.mind(), gm.scopes().here()), read, role, requester, r.ceiling(), r.agent(), r.mind());
+        undropped(r.dropped(), list);
         ownersLine(asked(r), r.agent(), role, list);
         // One call's fill/clone volume from the parse, every fork counted (the owner's too: the bound is the tick's).
         CommandVolume.check(CommandVolume.of(list));
@@ -409,20 +437,13 @@ public final class EffectDecisions {
             case RUN -> {}
         }
         confirmFirst(caller, r, method, params, list, mayAsk);
-        ContentLimits.Amounts takes = ContentLimits.Amounts.NONE;
-        long explosions = 0, live = 0;
-        double size = 0;
+        Taken takes = Taken.NONE;
         if (role != Role.OWNER) {
             // Every command runs at the decided level: one it does not reach refused the call above.
-            for (var e : list) {
-                takes = takes.plus(e.amounts());
-                explosions += e.explosions();
-                size += e.size();
-                live += e.liveSummons();
-            }
-            if (live > 0) liveMobs.check(requester, caller.name(), list, source);
+            takes = Taken.of(list);
+            if (list.stream().mapToLong(Effect::liveSummons).sum() > 0) liveMobs.check(requester, caller.name(), list, source);
         }
-        return new ByEffect(probe.at(d.level()), lines, read, takes, list, d, explosions, size, requesterName);
+        return new ByEffect(probe.at(d.level()), lines, read, takes, list, d, requesterName);
     }
 
     /**
@@ -581,6 +602,7 @@ public final class EffectDecisions {
      * caller. Refused: 403 {@code policy} with the layer, the missing kinds and who could allow it. Server thread.
      */
     public void decideBuild(Gate.Rights r, JsonObject params, ServerLevel level, Effect effect) throws RpcException {
+        undropped(r.dropped(), List.of(effect));
         Role role = r.effective();
         if (role == Role.OWNER) return;
         UUID requester = r.ticket() == null ? null : r.ticket().player();
@@ -691,14 +713,29 @@ public final class EffectDecisions {
      * lifted where the rights table lifts them for the bot's requester (or its agent unasked). The refusal, or null.
      * Server thread, as the bot's step runs.
      */
-    public String botCommand(String agent, UUID requester, CommandSourceStack source, String command) {
+    public String botCommand(String agent, UUID requester, String mind, CommandSourceStack source, String command) {
         // The console's and in-process callers' bots act with the owner's rights (BotActs.refusal).
         if (agent == null || Agents.RESERVED.equals(agent)) return null;
         var subject = gm.gate().subject(agent, requester);
-        if (subject.role() == Role.OWNER) return null;
         try {
+            Set<String> dropped = gm.gate().dropped(mind);
+            if (!dropped.isEmpty()) undropped(dropped, gm.effects().read(source, List.of(command), requester));
+            if (subject.role() == Role.OWNER) return null;
             CommandContent.check(server, CommandWalk.parse(CommandTree.of(server), source, command), gm.effects().table())
                     .within(gm.gate().contentLifted(subject));
+            // How often, as a command of the game master's own; what it takes besides is the bot's own permission's to bound.
+            gm.charges().chargeCounters(agent, requester, Taken.of(gm.effects().read(source, List.of(command), requester)).times());
+            return null;
+        } catch (RpcException e) {
+            return e.getMessage();
+        }
+    }
+
+    /** What a bot says in chat, which everyone reads: counted as the game master's own speech to everyone. The refusal, or null. */
+    public String botSpeech(String agent, UUID requester) {
+        if (agent == null || Agents.RESERVED.equals(agent) || gm.gate().subject(agent, requester).role() == Role.OWNER) return null;
+        try {
+            gm.charges().chargeCounters(agent, requester, java.util.Map.of("chat.all", 1L));
             return null;
         } catch (RpcException e) {
             return e.getMessage();
@@ -712,18 +749,20 @@ public final class EffectDecisions {
      * Creative is a game mode, not a right: without this a creative bot would hold what its requester may not be given.
      * Server thread, as the bot's step runs.
      */
-    public String botItem(String agent, UUID requester, ServerPlayer bot, ItemStack stack) {
+    public String botItem(String agent, UUID requester, String mind, ServerPlayer bot, ItemStack stack) {
         // The console's and in-process callers' bots act with the owner's rights (BotActs.refusal).
         if (agent == null || Agents.RESERVED.equals(agent)) return null;
-        var subject = gm.gate().subject(agent, requester);
-        if (subject.role() == Role.OWNER) return null;
+        var subject = gm.gate().subject(agent, requester, mind);
+        if (subject == null) return "not allowed: mind " + mind + " is closed";
         var give = gm.effects().table().lookup(List.of("give"));
         String kind = give == null ? "self.items" : give.entry().kind(EffectTable.Target.NONE);
+        if (gm.gate().dropped(mind).contains(kind)) return droppedWords(kind);
+        if (subject.role() == Role.OWNER) return null;
         var pos = bot.blockPosition();
-        String why = gm.gate().actorRefusal(agent, requester, kind, Node.BOTS, Dims.id(Mc.level(bot)),
+        String why = gm.gate().actorRefusal(agent, requester, mind, kind, Node.BOTS, Dims.id(Mc.level(bot)),
                 new int[]{pos.getX(), pos.getY(), pos.getZ()});
         // A zone closed to commands is closed to what stands in for one.
-        if (why == null) why = gm.gate().actorRefusal(agent, requester, null, Node.COMMAND, Dims.id(Mc.level(bot)),
+        if (why == null) why = gm.gate().actorRefusal(agent, requester, mind, null, Node.COMMAND, Dims.id(Mc.level(bot)),
                 new int[]{pos.getX(), pos.getY(), pos.getZ()});
         if (why != null) return why;
         // As in a rule: nobody can be asked while the step runs.
@@ -732,7 +771,7 @@ public final class EffectDecisions {
         try {
             String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             var takes = ContentLimits.given(server, id, stack).within(gm.gate().contentLifted(subject));
-            gm.charges().charge(agent, requester, takes);
+            gm.charges().charge(agent, requester, Taken.once(kind, takes, 0));
             return null;
         } catch (RpcException e) {
             return e.getMessage();

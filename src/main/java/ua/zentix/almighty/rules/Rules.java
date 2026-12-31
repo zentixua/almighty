@@ -490,13 +490,29 @@ public final class Rules {
             throw RpcException.conflict("Rule " + spec.name() + " is kept for the server and acts on every map: to change it there, add it with persist \"server\";"
                     + " for this map alone choose another name");
         }
+        // One's own timers have their own number, so nobody's fill the server's rules nor wait for a place among them.
+        if (onlyTimer(spec)) {
+            long most = ua.zentix.almighty.policy.PolicyNumbers.live(ua.zentix.almighty.policy.PolicyNumbers.Key.MAX_TIMERS_PER_MIND);
+            long has = rules.values().stream().filter(r -> r != old && onlyTimer(r.spec) && r.spec.creator().mind().equals(spec.creator().mind())).count();
+            if (has < most || loading) return;
+            throw new RpcException(429, "limit", "Mind " + spec.creator().mind() + " has " + has + " timers waiting ([defaults] max_timers_per_mind): let one fire"
+                    + " or remove one; at each you may set the next")
+                    .detail("limit", new com.google.gson.JsonPrimitive(most))
+                    .detail("used", new com.google.gson.JsonPrimitive(has));
+        }
+        long used = rules.values().stream().filter(r -> !onlyTimer(r.spec)).count();
         long maxRules = ua.zentix.almighty.policy.PolicyNumbers.live(ua.zentix.almighty.policy.PolicyNumbers.Key.MAX_RULES);
-        if (old == null && rules.size() >= maxRules) {
+        if ((old == null || onlyTimer(old.spec)) && used >= maxRules) {
             // An owner default (policy.toml [defaults] max_rules): a 429 limit, so the refusal names who can raise it.
             throw new RpcException(429, "limit", "Already " + maxRules + " rules on the server ([defaults] max_rules): remove unused ones (rule remove)")
                     .detail("limit", new com.google.gson.JsonPrimitive(maxRules))
-                    .detail("used", new com.google.gson.JsonPrimitive(rules.size()));
+                    .detail("used", new com.google.gson.JsonPrimitive(used));
         }
+    }
+
+    /** A timer of somebody without the right to rules. */
+    private boolean onlyTimer(RuleSpec spec) {
+        return spec.timer() && !guard.owner(spec.creator()) && guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.RULES) != null;
     }
 
     /** Whether a caller may remove a rule of that creator; it may refuse in its own words. */
@@ -599,6 +615,8 @@ public final class Rules {
             }
             return null;
         } catch (RpcException | RuntimeException e) {
+            // A timer too many is no rule that waits for the server to know it: set aside, the next start would take it all the same.
+            if (e instanceof RpcException r && r.status() == 429 && RuleSpec.timer(spec, Declarative.Creator.from(spec.get("creator")).mind())) return e.getMessage();
             // A saved rule that no longer loads here (scripts off, an event gone) stays saved, unloaded, as at startup.
             if (servers(spec) || !spec.has("persist") || spec.get("persist").isJsonPrimitive() && spec.get("persist").getAsBoolean()) {
                 setAside(spec, e.getMessage());

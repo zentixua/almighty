@@ -922,7 +922,7 @@ public final class GmProgramGameTests {
             long change = gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
             call(gm, "undo", "{\"change\":" + change + "}");
             check(described(gm, "pg-set").has("when") && described(gm, "pg-set").get("fired").getAsInt() == 1, "undone: " + described(gm, "pg-set"));
-            for (String[] no : new String[][] {{"{\"name\":\"pg-set\"}", "the fields to change"}, {"{\"name\":\"pg-set\",\"creator\":{}}", "no field of a rule"}, {"{\"name\":\"pg-gone\",\"limit\":1}", "No such rule"},
+            for (String[] no : new String[][] {{"{\"name\":\"pg-set\"}", "the fields to change"}, {"{\"name\":\"pg-set\",\"creator\":{}}", "does not take creator"}, {"{\"name\":\"pg-gone\",\"limit\":1}", "No such rule"},
                     {"{\"name\":\"pg-set\",\"on\":null}", "on"}, {"{\"name\":\"pg-set\",\"paused\":\"x\"}", "paused"}}) {
                 try {
                     call(gm, "rule.set", no[0]);
@@ -989,7 +989,7 @@ public final class GmProgramGameTests {
         long change = gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
         try {
             for (String[] c : new String[][] {{"undo", "{\"change\":" + change + "}"}, {"file", "{\"action\":\"undo\",\"path\":\"norms.md\"}"},
-                    {"file", "{\"action\":\"edit\",\"path\":\"norms.md\",\"old\":\"kind\",\"new\":\"cruel\"}"}}) {
+                    {"file", "{\"action\":\"edit\",\"path\":\"norms.md\",\"old\":\"kind\",\"text\":\"cruel\"}"}}) {
                 try {
                     gm.dispatch().invoke(Caller.INTERNAL.standing("pg"), c[0], params(c[1])).join();
                     throw new GameTestAssertException(c[0] + " was allowed");

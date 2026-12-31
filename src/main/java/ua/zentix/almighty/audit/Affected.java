@@ -95,7 +95,7 @@ public final class Affected {
             if (requester(e).equals(mine) || method(e).equals("undo") || e.has("open") || e.has("undone_by")) continue;
             if (gm.journal().restored(id, me)) continue;
             Set<Why> why = EnumSet.noneOf(Why.class);
-            if (listed(e, "players", mine)) why.add(Why.YOU);
+            if (listed(e, e.has("items") ? "items" : "players", mine)) why.add(Why.YOU);
             if (listed(e, "near", mine)) why.add(Why.NEARBY);
             UUID requester = e.has("requester") ? ua.zentix.almighty.platform.Uuids.parse(e.get("requester").getAsString()) : null;
             Map<String, Set<Long>> claim = new HashMap<>();

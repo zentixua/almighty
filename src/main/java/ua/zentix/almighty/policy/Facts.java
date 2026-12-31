@@ -137,7 +137,7 @@ public final class Facts {
             case "role" -> out.add(new Fact("almighty.fact.role", word(JsonFields.string(p, "player", "?")), word(JsonFields.string(p, "role", "?"))));
             case "file" -> out.add(new Fact("almighty.fact.file", word(JsonFields.string(p, "path", "?"))));
             case "client", "client.run" -> {
-                String who = p.get("players") instanceof JsonArray names ? String.join(", ", JsonFields.strings(names)) : JsonFields.string(p, "players", JsonFields.string(p, "player"));
+                String who = p.get("players") instanceof JsonArray names ? String.join(", ", JsonFields.strings(names)) : JsonFields.string(p, "players", JsonFields.string(p, "on"));
                 String name = method.equals("client") ? JsonFields.string(p, "name", "?") : "";
                 if (Set.of("remove", "purge").contains(JsonFields.string(p, "action", ""))) out.add(new Fact("almighty.fact.client_remove", word(name)));
                 else if ("all".equals(who)) out.add(new Fact("almighty.fact.client_all", word(name)));

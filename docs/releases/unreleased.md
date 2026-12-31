@@ -53,6 +53,14 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   (`set`) or replaces one passage of a text (`old` and `text`). Two game masters who change two fields of the same file
   no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
   checks as before.
+- The game master finds players, creatures and things by anything about them and sees what it asks for in one call: team,
+  health, speed, what they ride, hold and wear, effects, a pet's owner, and whatever the game or a mod saves about them.
+  Ships of Create Aeronautics are in the same list; the separate bridge method `ships` is gone. A misspelt type is refused
+  and no longer reads as "none here".
+- The game master can see what is in chests and on signs together with the blocks of a place, compare a place with another
+  or with a saved one, and read a map as heights and top blocks, so it knows the ground before it builds.
+- The game master can look up everything the server has registered: sounds, particles, structures, damage types and
+  whatever a mod adds, not only blocks, items and creatures. So it can look such names up instead of guessing.
 - A saved place can be laid down mirrored and turned by quarter turns, doors and stairs with it, as `/place template` does.
 - **Nothing the agent asks for is left out in silence.** A tool, a build operation, a bot step, a message or a button
   that is given a field it does not take now refuses it by name. Before, a bot told to look and click in one step only

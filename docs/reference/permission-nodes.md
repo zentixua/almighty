@@ -29,7 +29,7 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.area` | builder | Keep areas loaded |
 | `almighty.rules` | builder | Rules without scripts |
 | `almighty.scripts.run` | builder | Run scripts the owner approved |
-| `almighty.observe.players` | admin | Look at other players: where they are, what they see and what they changed in the world |
+| `almighty.observe.players` | admin | Look at other players: where they are, what they see and what they changed in the world, and what the game saves about creatures and players (`data` in a list of entities) |
 | `almighty.observe.lines` | admin | Read what players said to another agent and what others were shown (`player/` and `to/` streams) |
 | `almighty.bots.admin` | admin | Creative or spectator bots, client packets, skins |
 | `almighty.bots.disguise` | owner | Bots that look like players: no `[bot]` marker, or a name or skin of a player your server knows. Lower it in your own `config/almighty/rights/` file; joining players are then told |

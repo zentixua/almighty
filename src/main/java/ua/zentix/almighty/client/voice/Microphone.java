@@ -101,18 +101,20 @@ public final class Microphone {
         // A driver may grant less room than asked for: a chunk is what the line can hold with as much to spare.
         byte[] raw = new byte[Math.min(rate / 10, l.getBufferSize() / (2 * channels) / 2) * 2 * channels];
         while (running) {
-            if (l.available() >= raw.length) give(raw, l.read(raw, 0, raw.length), channels);
-            else LockSupport.parkNanos(POLL_NANOS);
+            // A line that gives nothing of what it says it holds is waited for too, never spun on.
+            if (l.available() < raw.length || !give(raw, l.read(raw, 0, raw.length), channels)) LockSupport.parkNanos(POLL_NANOS);
         }
-        for (int left = l.available(); left > 0; left -= raw.length) give(raw, l.read(raw, 0, Math.min(left, raw.length)), channels);
+        int left = l.available();
+        for (left -= left % (2 * channels); left > 0; left -= raw.length) give(raw, l.read(raw, 0, Math.min(left, raw.length)), channels);
         l.stop();
     }
 
-    private void give(byte[] raw, int n, int channels) {
-        if (n <= 0) return;
+    /** A chunk to the sink, mixed down to mono; false: it was empty. */
+    private boolean give(byte[] raw, int n, int channels) {
+        if (n <= 0) return false;
         if (channels == 1) {
             sink.audio(raw.clone(), n);
-            return;
+            return true;
         }
         int frames = n / 4;
         byte[] mono = new byte[frames * 2];
@@ -124,6 +126,7 @@ public final class Microphone {
             mono[i * 2 + 1] = (byte) (m >> 8);
         }
         sink.audio(mono, mono.length);
+        return true;
     }
 
     private TargetDataLine find(AudioFormat f) {

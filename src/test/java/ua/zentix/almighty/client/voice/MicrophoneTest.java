@@ -1,6 +1,7 @@
 package ua.zentix.almighty.client.voice;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import javax.sound.sampled.TargetDataLine;
 import java.io.ByteArrayOutputStream;
@@ -10,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What the microphone hands over of the sound its line took, on a line that behaves as the JDK's own. */
+@Timeout(10)
 class MicrophoneTest {
     /** 1000 samples a second, 1, 2, 3 …, 250 of them by the time the key is released. */
     private static final int RATE = 1000, SAID = 250;
@@ -89,6 +91,16 @@ class MicrophoneTest {
         Microphone m = microphone();
         m.capture(line(samples(1), m::stop), RATE, 1);
         assertArrayEquals(samples(1), heard.toByteArray());
+    }
+
+    /** Released before the line opened: it is closed again, and what came meanwhile counts. */
+    @Test
+    void aStopBeforeTheStartEnds() {
+        Microphone m = microphone();
+        m.stop();
+        m.capture(line(samples(1), m::stop), RATE, 1);
+        assertArrayEquals(samples(1), heard.toByteArray());
+        assertTrue(stopped);
     }
 
     @Test

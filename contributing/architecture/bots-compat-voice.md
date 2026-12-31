@@ -47,7 +47,13 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
   client's final commit flushes the tail (padded with 0.3 s of silence: a commit of under 0.3 s of uncommitted audio is
   `commit_throttled` and closes the session) and is followed by a 0.5 s silent marker commit; the provider answers each
   commit in order, so after the stop non-empty commits are appended and the first empty one ends the wait
-  (`VoiceSession`, bounded by 6 s; closing our side early drops the answers) (`ElevenLabs`, `max_session_duration_seconds` = the reservation). The key: console `/almighty voice key`
+  (`VoiceSession`, bounded by 6 s; closing our side early drops the answers); language (#988): the provider detects it from
+  the sound alone, takes named ones only as a limit and tells no probability per language, but gives each committed segment's
+  `language_code` and each word's `logprob`. So `client/voice/Languages` keeps evidence (the last 20 lines' languages, the
+  game's, the computer's), and a line of up to 8 s outside it goes through a second session, with a token of its own, limited
+  to the known ones; the `Hearing` with the higher mean log-probability per word is sent, and any failure of the second sends the
+  first. Not `previous_text`: a line of context overrules the sound (measured on Whisper: it follows the context's language
+  whatever is spoken), so it would shut other languages out. Not `multilang_mode`: the provider warns of short phrases (`ElevenLabs`, `max_session_duration_seconds` = the reservation). The key: console `/almighty voice key`
   (`VoiceCommand`) or `config/almighty/voice.key` (600), held as `Secret` (redacted). A spoken `ask` goes through
   `voice/AskBridge` to `GmCommand.submit` (the `/gm` path), its `gm` event marked `input: "voice"`. The long-text box
   (1.21.1, where the game has no dialogs; 26.x uses a vanilla dialog, [feed-and-chat](feed-and-chat.md)): a client

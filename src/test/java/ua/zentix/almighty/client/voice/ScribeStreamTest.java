@@ -23,6 +23,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -38,6 +39,16 @@ class ScribeStreamTest {
     }
 
     private static Sent speak(String language) throws Exception {
+        return speak(listener -> {
+            ScribeStream stream = new ScribeStream(language, listener);
+            stream.audio(new byte[320], 320);
+            stream.audio(new byte[320], 320);
+            stream.rate(16000);
+            return stream;
+        });
+    }
+
+    private static Sent speak(Function<ScribeStream.Listener, ScribeStream> open) throws Exception {
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             ScribeStream.api = URI.create("http://127.0.0.1:" + server.getLocalPort());
             CompletableFuture<Sent> sent = CompletableFuture.supplyAsync(() -> {
@@ -47,7 +58,7 @@ class ScribeStreamTest {
                     throw new IllegalStateException(e);
                 }
             });
-            ScribeStream stream = new ScribeStream(language, new ScribeStream.Listener() {
+            ScribeStream stream = open.apply(new ScribeStream.Listener() {
                 @Override
                 public void event(Scribe.Event event) {}
 
@@ -59,9 +70,6 @@ class ScribeStreamTest {
                     sent.completeExceptionally(new IOException("the stream failed: " + key));
                 }
             });
-            stream.audio(new byte[320], 320);
-            stream.audio(new byte[320], 320);
-            stream.rate(16000);
             stream.token("sutkn_test");
             stream.end();
             Sent result = sent.get(10, TimeUnit.SECONDS);
@@ -109,8 +117,12 @@ class ScribeStreamTest {
         for (JsonObject m : sent.messages()) {
             assertEquals(Set.of("message_type", "audio_base_64", "commit", "sample_rate"), m.keySet());
         }
+        return languages(sent);
+    }
+
+    private static String languages(Sent sent) {
         String query = sent.request().split(" ")[1].split("\\?")[1];
-        return Arrays.stream(query.split("&")).filter(p -> p.contains("language")).collect(Collectors.joining("&"));
+        return Arrays.stream(query.split("&")).filter(p -> p.contains("language_code=") || p.startsWith("secondary_languages=")).collect(Collectors.joining("&"));
     }
 
     @Test
@@ -127,5 +139,36 @@ class ScribeStreamTest {
     @Test
     void severalLanguages() throws Exception {
         assertEquals("language_code=ru&secondary_languages=en&secondary_languages=uk", languages("ru, en, uk"));
+    }
+
+    /** The second reading of a doubtful line: the same audio, over a connection of its own, in the languages named for it. */
+    @Test
+    void againSendsTheSameAudioInTheNamedLanguages() throws Exception {
+        byte[] speech = new byte[640];
+        new java.util.Random(7).nextBytes(speech);
+        Function<ScribeStream.Listener, ScribeStream> first = listener -> {
+            ScribeStream stream = new ScribeStream("auto", listener);
+            stream.rate(16000);
+            stream.audio(Arrays.copyOf(speech, 320), 320);
+            stream.audio(Arrays.copyOfRange(speech, 320, 640), 320);
+            return stream;
+        };
+        Sent once = speak(first);
+        Sent again = speak(listener -> {
+            ScribeStream stream = first.apply(listener);
+            stream.end();
+            return stream.again("ru,en", listener);
+        });
+        assertEquals(once.messages(), again.messages());
+        assertEquals("language_code=ru&secondary_languages=en", languages(again));
+    }
+
+    /** A line too long to be read twice is not kept. */
+    @Test
+    void aLongLineIsNotKept() {
+        ScribeStream stream = new ScribeStream("auto", null);
+        stream.rate(16000);
+        for (int i = 0; i < 100; i++) stream.audio(new byte[3200], 3200);
+        assertEquals(10, stream.spokenSeconds());
     }
 }

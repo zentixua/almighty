@@ -44,6 +44,11 @@ public final class ScribeStream {
     /** Commit strategy override (the smoke tool); null: the model's. */
     private String strategy;
     private int rate;
+    /** Every chunk of the utterance, for a second reading ({@link #again}). */
+    private final List<byte[]> spoken = new ArrayList<>();
+    private long spokenBytes;
+    /** No line is longer than this and read twice, so no more is kept. */
+    private static final double KEPT_SECONDS = Languages.SHORT_SECONDS;
     private boolean connecting;
     private boolean ending;
     private boolean closed;
@@ -83,6 +88,23 @@ public final class ScribeStream {
         byte[] chunk = length == pcm.length ? pcm : java.util.Arrays.copyOf(pcm, length);
         if (last != null) queue(last, false);
         last = chunk;
+        spokenBytes += length;
+        if (spokenSeconds() <= KEPT_SECONDS) spoken.add(chunk);
+        else spoken.clear();
+    }
+
+    /** Seconds the player spoke, without the silence this class adds. */
+    public synchronized double spokenSeconds() {
+        return spokenBytes / 2.0 / Math.max(rate, 16000);
+    }
+
+    /** The same audio once more, whole, to be read in {@code language} (as in the setting: the main one first) once its token comes. */
+    public synchronized ScribeStream again(String language, Listener listener) {
+        ScribeStream s = new ScribeStream(language, listener);
+        for (byte[] chunk : spoken) s.audio(chunk, chunk.length);
+        s.rate(rate);
+        s.end();
+        return s;
     }
 
     /** No more audio: commit with the last chunk (or a short silence). */

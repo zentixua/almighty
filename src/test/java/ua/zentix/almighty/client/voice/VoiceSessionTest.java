@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class VoiceSessionTest {
     private final List<String> did = new ArrayList<>();
     private final List<String> ends = new ArrayList<>();
+    private boolean doubt;
     private final VoiceSession s = new VoiceSession(new VoiceSession.Effects() {
         @Override
         public void start(int id) {
@@ -31,7 +32,14 @@ class VoiceSessionTest {
         }
 
         @Override
-        public void send(String text) {
+        public boolean again(int id, Hearing heard) {
+            if (!doubt) return false;
+            did.add("again " + heard.text());
+            return true;
+        }
+
+        @Override
+        public void send(Hearing heard, String text) {
             did.add("send " + text);
         }
     });
@@ -44,11 +52,13 @@ class VoiceSessionTest {
         s.partial(1, "постро");
         assertEquals("постро", s.text());
         s.committed(1, "Построй", 500);
+        s.details(1, "Построй", "ru", -1, 1, 500);
         s.partial(1, "мост");
         assertEquals("Построй мост", s.text());
         s.press(3000);
         assertEquals(VoiceSession.State.FINISHING, s.state());
         s.committed(1, "мост здесь.", 3400);
+        s.details(1, "мост здесь.", "ru", -1, 1, 3400);
         assertEquals(VoiceSession.State.FINISHING, s.state(), "a non-empty commit after the stop: the marker's answer is still due");
         s.committed(1, "", 3440);
         assertEquals(VoiceSession.State.SENT, s.state());
@@ -72,9 +82,11 @@ class VoiceSessionTest {
         s.key(true, 0);
         s.partial(1, "Привет, ведущий!");
         s.committed(1, "Привет, ведущий!", 3000);
+        s.details(1, "Привет, ведущий!", "ru", -1, 1, 3000);
         s.partial(1, "Построй");
         assertEquals("Привет, ведущий! Построй", s.text(), "the live words follow the frozen ones");
         s.committed(1, "Построй мост.", 6000);
+        s.details(1, "Построй мост.", "ru", -1, 1, 6000);
         s.key(false, 7000);
         assertEquals(VoiceSession.State.FINISHING, s.state());
         s.committed(1, "", 7050);
@@ -87,6 +99,7 @@ class VoiceSessionTest {
     void releaseAfterFullCommitFinishesWithoutWaiting() {
         s.key(true, 0);
         s.committed(1, "Построй мост.", 4000);
+        s.details(1, "Построй мост.", "ru", -1, 1, 4000);
         s.key(false, 6000);
         s.committed(1, "", 6040);
         assertEquals(VoiceSession.State.SENT, s.state(), "not the 6 s wait");
@@ -98,10 +111,12 @@ class VoiceSessionTest {
     void releasedBeforeTheNextSegmentsFirstWordsWaitsForThem() {
         s.key(true, 0);
         s.committed(1, "Привет.", 2000);
+        s.details(1, "Привет.", "ru", -1, 1, 2000);
         s.key(false, 3100);
         s.tick(3100 + 1000);
         assertEquals(VoiceSession.State.FINISHING, s.state(), "no timer from the state at release");
         s.committed(1, "Построй мост.", 4200);
+        s.details(1, "Построй мост.", "ru", -1, 1, 4200);
         assertEquals(VoiceSession.State.FINISHING, s.state());
         s.committed(1, "", 4240);
         assertEquals("send Привет. Построй мост.", did.get(did.size() - 1));
@@ -114,9 +129,11 @@ class VoiceSessionTest {
         s.partial(1, "Привет");
         s.key(false, 3000);
         s.committed(1, "Привет.", 3010);
+        s.details(1, "Привет.", "ru", -1, 1, 3010);
         s.tick(3010 + 1000);
         assertEquals(VoiceSession.State.FINISHING, s.state(), "a non-empty commit never ends the wait");
         s.committed(1, "Построй мост.", 4100);
+        s.details(1, "Построй мост.", "ru", -1, 1, 4100);
         s.committed(1, "", 4140);
         assertEquals("send Привет. Построй мост.", did.get(did.size() - 1));
     }
@@ -126,6 +143,7 @@ class VoiceSessionTest {
     void noAnswerFallsBackAfterTheBoundedWait() {
         s.key(true, 0);
         s.committed(1, "Привет.", 2000);
+        s.details(1, "Привет.", "ru", -1, 1, 2000);
         s.partial(1, "Построй");
         s.key(false, 3000);
         s.tick(3000 + VoiceSession.FINISH_MS - 1);
@@ -139,6 +157,7 @@ class VoiceSessionTest {
     void aNetworkErrorAfterCommittedWordsSendsThem() {
         s.key(true, 0);
         s.committed(1, "Построй мост.", 3000);
+        s.details(1, "Построй мост.", "ru", -1, 1, 3000);
         s.partial(1, "и баш");
         s.key(false, 4000);
         s.failed(1, "network", 4050);
@@ -151,6 +170,7 @@ class VoiceSessionTest {
     void anErrorAfterCommittedWordsSendsThem() {
         s.key(true, 0);
         s.committed(1, "Построй мост.", 3000);
+        s.details(1, "Построй мост.", "ru", -1, 1, 3000);
         s.key(false, 4000);
         s.failed(1, "provider", 4100);
         assertEquals(VoiceSession.State.SENT, s.state());
@@ -167,6 +187,7 @@ class VoiceSessionTest {
         assertEquals(List.of("start 1", "abort 1"), did);
         assertEquals(List.of("cancelled 0"), ends);
         s.committed(1, "build a tower", 500);
+        s.details(1, "build a tower", "ru", -1, 1, 500);
         s.key(false, 600);
         s.tick(70_000);
         assertFalse(did.stream().anyMatch(d -> d.startsWith("send")), "nothing reaches the game master: " + did);
@@ -220,6 +241,7 @@ class VoiceSessionTest {
         s.key(false, 4000);
         assertEquals(List.of("start 1", "stop 1"), did, "releasing that second press does nothing more");
         s.committed(1, "hello", 4100);
+        s.details(1, "hello", "ru", -1, 1, 4100);
         s.committed(1, "", 4140);
         assertEquals(VoiceSession.State.SENT, s.state());
     }
@@ -254,6 +276,7 @@ class VoiceSessionTest {
         assertTrue(s.escape(100));
         assertEquals(VoiceSession.State.CANCELLED, s.state());
         s.committed(1, "never mind", 200);
+        s.details(1, "never mind", "ru", -1, 1, 200);
         assertEquals(List.of("start 1", "abort 1"), did);
         s.press(300);
         assertEquals(VoiceSession.State.RECORDING, s.state(), "a new utterance right away");
@@ -317,6 +340,7 @@ class VoiceSessionTest {
         s.press(0);
         s.press(1000);
         s.committed(1, "  ", 1200);
+        s.details(1, "  ", "ru", -1, 1, 1200);
         assertEquals(VoiceSession.State.ERROR, s.state());
         assertEquals("nothing_heard", s.error());
         assertEquals("error:nothing_heard 0", ends.get(ends.size() - 1));
@@ -347,6 +371,7 @@ class VoiceSessionTest {
             id++;
             s.press(t);
             s.committed(id, "Построй мост.", t + 500);
+            s.details(id, "Построй мост.", "ru", -1, 1, t + 500);
             s.press(t + 1000);
             s.committed(id, "", t + 1100);
             assertEquals(VoiceSession.State.SENT, s.state(), "sent first: " + c[0]);
@@ -389,5 +414,74 @@ class VoiceSessionTest {
         String emoji = "a".repeat(VoiceSession.MAX_TEXT - 1) + "\uD83D\uDE00";
         assertEquals(VoiceSession.MAX_TEXT - 1, VoiceSession.clip(emoji).length());
         assertEquals("a b", VoiceSession.clip("a\u0001b"));
+    }
+
+    private void doubtfulLine() {
+        doubt = true;
+        s.key(true, 0);
+        s.key(false, 2000);
+        s.committed(1, "こんにちは", 2300);
+        s.details(1, "こんにちは", "ja", -6, 1, 2310);
+        s.committed(1, "", 2320);
+    }
+
+    /** A line of doubtful language is read again, still "finishing" to the player, and the more probable reading goes. */
+    @Test
+    void aDoubtfulLineIsReadAgain() {
+        doubtfulLine();
+        assertEquals(VoiceSession.State.FINISHING, s.state());
+        assertEquals("こんにちは", s.text(), "the line does not blink away meanwhile");
+        s.committed(1, "Привет", 2900);
+        s.details(1, "Привет", "ru", -2, 1, 2910);
+        s.committed(1, "", 2920);
+        assertEquals(List.of("start 1", "stop 1", "again こんにちは", "abort 1", "send Привет"), did);
+    }
+
+    /** The second reading only ever helps: refused, broken, silent or late, the first one goes. */
+    @Test
+    void aFailedSecondReadingSendsTheFirst() {
+        for (Runnable end : List.<Runnable>of(() -> s.failed(s.id(), "refused.quota_player", 2500), () -> s.closed(s.id(), 2500),
+                () -> s.committed(s.id(), "", 2500), () -> s.tick(2320 + VoiceSession.AGAIN_MS))) {
+            did.clear();
+            doubt = true;
+            s.press(0);
+            s.press(2000);
+            s.committed(s.id(), "こんにちは", 2300);
+            s.details(s.id(), "こんにちは", "ja", -6, 1, 2310);
+            s.committed(s.id(), "", 2320);
+            end.run();
+            assertEquals("send こんにちは", did.get(did.size() - 1));
+            assertEquals(VoiceSession.State.SENT, s.state());
+        }
+    }
+
+    @Test
+    void escapeCancelsTheSecondReading() {
+        doubtfulLine();
+        assertTrue(s.escape(2400));
+        assertEquals("abort 1", did.get(did.size() - 1));
+    }
+
+    /** A segment's details may come after the marker's answer: they are waited for, briefly. */
+    @Test
+    void lateDetailsAreWaitedFor() {
+        s.key(true, 0);
+        s.key(false, 2000);
+        s.committed(1, "Привет", 2300);
+        s.committed(1, "", 2320);
+        assertEquals(VoiceSession.State.FINISHING, s.state());
+        s.details(1, "Привет", "ru", -2, 1, 2400);
+        assertEquals(VoiceSession.State.SENT, s.state());
+    }
+
+    /** A provider that never tells details costs {@link VoiceSession#DETAILS_MS}, no more. */
+    @Test
+    void missingDetailsDoNotHoldTheLine() {
+        s.key(true, 0);
+        s.key(false, 2000);
+        s.committed(1, "Привет", 2300);
+        s.committed(1, "", 2320);
+        s.tick(2320 + VoiceSession.DETAILS_MS);
+        assertEquals("send Привет", did.get(did.size() - 1));
     }
 }

@@ -52,7 +52,7 @@ public final class AlmightyClient {
         hooks = h;
         voice = new VoiceController(m -> {
             if (hooks.connected()) hooks.send(m);
-        }, System::currentTimeMillis);
+        }, System::currentTimeMillis, () -> Minecraft.getInstance().getLanguageManager().getSelected());
         Programs.init(m -> {
             if (hooks.connected()) UiProtocol.pieces(m).forEach(hooks::send);
         });

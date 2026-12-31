@@ -21,8 +21,15 @@ class ScribeTest {
         Scribe.Event c = Scribe.parse("{\"message_type\":\"committed_transcript\",\"text\":\"Hello, game master.\"}");
         assertEquals(Scribe.Kind.COMMITTED, c.kind());
         assertEquals("Hello, game master.", c.text());
-        assertEquals(Scribe.Kind.OTHER, Scribe.parse("{\"message_type\":\"committed_transcript_with_timestamps\",\"text\":\"Hello\",\"words\":[]}").kind(),
-                "the timestamped copy is not a second commit");
+        Scribe.Event d = Scribe.parse("{\"message_type\":\"committed_transcript_with_timestamps\",\"text\":\"Hello, you.\",\"language_code\":\"en\",\"words\":["
+                + "{\"text\":\"Hello,\",\"type\":\"word\",\"logprob\":-0.5},{\"text\":\" \",\"type\":\"spacing\",\"logprob\":-9},{\"text\":\"you.\",\"type\":\"word\",\"logprob\":-0.25}]}");
+        assertEquals(Scribe.Kind.DETAILS, d.kind(), "the timestamped copy is not a second commit");
+        assertEquals("en", d.language());
+        assertEquals(-0.75, d.logprob());
+        assertEquals(2, d.words());
+        Scribe.Event untold = Scribe.parse("{\"message_type\":\"committed_transcript_with_timestamps\",\"text\":\"Hi\",\"language_code\":null,\"words\":null}");
+        assertEquals(null, untold.language());
+        assertEquals(Double.NaN, untold.logprob(), "no word told: not known, never sure");
         Scribe.Event e = Scribe.parse("{\"message_type\":\"auth_error\",\"error\":\"Invalid token\"}");
         assertEquals(Scribe.Kind.ERROR, e.kind());
         assertEquals("auth_error", e.text());

@@ -108,7 +108,8 @@ public final class ElevenLabs {
      * The realtime WebSocket address for a token: manual commits (the client commits when the player stops), PCM at
      * {@code sampleRate}, and the player's languages, comma-separated ({@code null} or {@code auto}: the provider detects
      * the language). Named ones are a limit: the provider recognises no other (its realtime guide, "Language options",
-     * and event reference, "Language code", 29.12.2026), so only the player's own setting names any. A malformed code is left out.
+     * and event reference, "Language code", 29.12.2026), so only the player's own setting names any,
+     * and a second reading of a doubtful line ({@code client.voice.Languages}). A malformed code is left out.
      */
     public static URI realtime(URI api, String token, String model, int sampleRate, String language) {
         return realtime(api, token, model, sampleRate, language, null);
@@ -121,6 +122,8 @@ public final class ElevenLabs {
         StringBuilder q = new StringBuilder("/v1/speech-to-text/realtime?model_id=").append(m)
                 .append("&token=").append(java.net.URLEncoder.encode(token, java.nio.charset.StandardCharsets.UTF_8))
                 .append("&audio_format=pcm_").append(sampleRate)
+                // Each segment's language and its words' log-probabilities: what a doubtful line is judged by (client.voice.Languages).
+                .append("&include_timestamps=true&include_language_detection=true")
                 .append("&commit_strategy=").append(strategy != null && ScribeModels.STRATEGIES.contains(strategy) ? strategy : ScribeModels.commitStrategy(m));
         if (!"manual".equals(strategy)) q.append("&vad_silence_threshold_secs=").append(ScribeModels.SILENCE_SECONDS);
         if (language != null && !language.isBlank() && !language.equalsIgnoreCase("auto")) {

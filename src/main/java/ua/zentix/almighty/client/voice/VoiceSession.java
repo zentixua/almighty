@@ -8,7 +8,8 @@ package ua.zentix.almighty.client.voice;
  * after {@link #HOLD_MS} it was push-to-talk and sends; a shorter tap keeps recording until the next press sends.
  * A recording shorter than {@link #MIN_RECORDING_MS} is dropped silently (a double tap). A recording stops by itself at its cap
  * (what the server reserved, its owner's {@code [voice] utterance_seconds} at most; 60 s if it names none), and so does
- * one the provider ends by its own session limit. Every utterance has its own number: late events of an earlier one are ignored.
+ * one the provider ends by its own session limit. A line whose language is in doubt is read a second time before it is sent
+ * ({@link Effects#again}); the player sees the same waiting. Every utterance has its own number: late events of an earlier one are ignored.
  */
 public final class VoiceSession {
     public enum State { IDLE, RECORDING, FINISHING, SENT, CANCELLED, ERROR }
@@ -27,8 +28,14 @@ public final class VoiceSession {
          */
         void abort(int id, String outcome, int textLength);
 
+        /**
+         * Everything of utterance {@code id} was heard: true if its language is in doubt and it is being read once more, in
+         * the languages the player is known to speak. The second reading's events come as the first one's did.
+         */
+        boolean again(int id, Hearing heard);
+
         /** Send the final words to the game master. */
-        void send(String text);
+        void send(Hearing heard, String text);
     }
 
     public static final int DEFAULT_CAP_SECONDS = 60;
@@ -38,6 +45,11 @@ public final class VoiceSession {
     public static final long MIN_RECORDING_MS = 300;
     /** How long to wait for the final words after the commit before using the last live words. */
     public static final long FINISH_MS = 6_000;
+
+    /** How long a second reading may take (a token, a connection, the words) before the first one is sent. */
+    public static final long AGAIN_MS = 4_000;
+    /** How long to wait for the last segment's language, which comes after its words. */
+    public static final long DETAILS_MS = 400;
 
     public static final long SENT_MS = 2_000;
     public static final long CANCELLED_MS = 1_500;
@@ -54,8 +66,11 @@ public final class VoiceSession {
     private boolean pressStarted;
     private long until;
     private int capSeconds = DEFAULT_CAP_SECONDS;
-    private String partial = "";
-    private final StringBuilder committed = new StringBuilder();
+    private Hearing heard = new Hearing();
+    /** The first reading, while the second one runs; null: none runs. */
+    private Hearing first;
+    /** The marker's empty answer came: the reading is whole, only segments' details may still be due. */
+    private boolean allCommitted;
     private String error;
     private String sent;
 
@@ -78,10 +93,7 @@ public final class VoiceSession {
 
     /** The words so far: committed segments, then the live partial. */
     public String text() {
-        String c = committed.toString().strip();
-        String p = partial.strip();
-        if (c.isEmpty()) return p;
-        return p.isEmpty() ? c : c + " " + p;
+        return first != null ? first.text() : heard.text();
     }
 
     /** The error key while in {@link State#ERROR}. */
@@ -170,7 +182,7 @@ public final class VoiceSession {
 
     /** Live words of the segment not yet committed (they may still change). */
     public void partial(int utterance, String text) {
-        if (utterance == id && active()) partial = text == null ? "" : text;
+        if (utterance == id && active()) heard.partial(text);
     }
 
     /**
@@ -181,13 +193,21 @@ public final class VoiceSession {
      */
     public void committed(int utterance, String text, long now) {
         if (utterance != id || !active()) return;
-        boolean words = text != null && !text.isBlank();
-        if (words) {
-            if (!committed.isEmpty()) committed.append(' ');
-            committed.append(text.strip());
+        boolean words = heard.committed(text);
+        if (state != State.FINISHING || words) return;
+        allCommitted = true;
+        if (heard.detailed()) {
+            finish(now);
+        } else {
+            until = Math.min(until, now + DETAILS_MS);
         }
-        partial = "";
-        if (state == State.FINISHING && !words) finish(now);
+    }
+
+    /** The language of a committed segment, and the log-probability of its words together and their number (after {@link #committed}). */
+    public void details(int utterance, String text, String language, double logprob, int words, long now) {
+        if (utterance != id || !active()) return;
+        heard.details(text, language, logprob, words);
+        if (allCommitted && heard.detailed()) finish(now);
     }
 
     /** The provider's connection ended (after a commit it means no more words will come). */
@@ -200,6 +220,11 @@ public final class VoiceSession {
     /** Something failed for this utterance: the microphone, the token, the provider. */
     public void failed(int utterance, String key, long now) {
         if (utterance != id || !active()) return;
+        // The second reading failed (no token, no network, a language the provider lacks): the first one stands.
+        if (first != null) {
+            finish(now);
+            return;
+        }
         // The provider giving up on an utterance that brought back no words after we stopped it (too little audio):
         // nothing was heard, not a failure worth a red line.
         if (state == State.FINISHING && text().isEmpty() && (key.equals("provider") || key.equals("nothing_heard"))) {
@@ -215,8 +240,8 @@ public final class VoiceSession {
             return;
         }
         // Anything failing after the stop (the provider, the network) once words were committed: send what was committed.
-        if (state == State.FINISHING && !committed.isEmpty()) {
-            partial = "";
+        if (state == State.FINISHING && heard.hasCommitted()) {
+            heard.dropPartial();
             finish(now);
             return;
         }
@@ -269,8 +294,9 @@ public final class VoiceSession {
         state = State.RECORDING;
         startedAt = now;
         capSeconds = DEFAULT_CAP_SECONDS;
-        partial = "";
-        committed.setLength(0);
+        heard = new Hearing();
+        first = null;
+        allCommitted = false;
         error = null;
         sent = null;
         effects.start(id);
@@ -292,7 +318,16 @@ public final class VoiceSession {
     }
 
     private void finish(long now, String outcome) {
-        String text = text();
+        // Only a whole reading is weighed; one cut short goes as it is.
+        if (first == null && allCommitted && effects.again(id, heard)) {
+            first = heard;
+            heard = new Hearing();
+            allCommitted = false;
+            until = now + AGAIN_MS;
+            return;
+        }
+        Hearing best = first == null ? heard : Languages.better(first, heard);
+        String text = best.text();
         if (text.isEmpty()) {
             fail("nothing_heard", now);
             return;
@@ -300,7 +335,7 @@ public final class VoiceSession {
         text = clip(text);
         effects.abort(id, outcome, text.length());
         sent = text;
-        effects.send(text);
+        effects.send(best, text);
         state = State.SENT;
         until = now + SENT_MS;
     }

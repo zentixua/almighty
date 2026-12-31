@@ -19,6 +19,7 @@ by audio time, about $0.22 per hour of speech.
 ## Limits
 
 Limits in `config/almighty-common.toml`, `[voice]`: `player_minutes_per_hour` (60) and `server_minutes_per_day` (600);
-each message is at most `utterance_seconds` (60) and counts at least 15 seconds. `/almighty voice` shows whether voice
+each message is at most `utterance_seconds` (60) and counts at least 15 seconds. A short line in an unexpected language
+is [read twice](../players/voice.md#settings) and counts as two messages. `/almighty voice` shows whether voice
 is on and the minutes used. Who may speak: the permission `almighty.voice` (default: member, as `/gm` on a friends
 server).

@@ -39,7 +39,7 @@ public record Tread(float yaw, boolean forward, boolean soft, boolean sprint) {
         double ax = ex, az = ez;
         if (along > press / 2) {
             // As much sideways as brings it onto the line with this press, the rest onward.
-            double off = ez * wx - ex * wz, across = Mth.clamp(off / press, -0.9, 0.9);
+            double off = ez * wx - ex * wz, across = Math.clamp(off / press, -0.9, 0.9);
             // Held by an edge a hair off the line: vanilla drops a movement as small as that.
             if (body.horizontalCollision && Math.abs(off) > 1.0E-6) across = Math.copySign(Math.max(Math.abs(across), LEAST / push), off);
             double on = Math.sqrt(1 - across * across);

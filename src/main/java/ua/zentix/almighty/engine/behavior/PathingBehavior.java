@@ -224,6 +224,8 @@ public final class PathingBehavior {
     /** Where a body that is not a player's starts from; null when it does not fit where it is. */
     private BetterBlockPos roomStart() {
         LivingEntity mover = ctx.mover();
+        // Not where another way began.
+        ctx.startAt(null);
         Room room = ctx.room(baritone.bsi != null ? baritone.bsi : new BlockStateInterface(ctx));
         BetterBlockPos feet = ctx.playerFeet(), below = feet.below();
         // A swimmer bobs across the border of the topmost cell of the water.
@@ -278,6 +280,7 @@ public final class PathingBehavior {
 
     /** Forgets the way and the search, not how the walk has gone so far. */
     private void drop() {
+        ctx.startAt(null);
         if (search != null) search.cancel();
         if (result != null) result.cancel(false);
         search = null;

@@ -270,6 +270,8 @@ public final class GmBotBodyGameTests {
     public static void crawlsOutOfAHole(GameTestHelper h) {
         box(h, Blocks.STONE_BRICKS, 10, 2, 8, 20, 5, 12);
         box(h, Blocks.AIR, 12, 2, 10, 20, 2, 10);
+        // It is set down standing, its head in the roof: glass does not choke it before it lies down.
+        box(h, Blocks.GLASS, 12, 3, 10, 20, 3, 10);
         Bot bot = spawn(h, "GmBodyCrawls", 12.5, 2, 10.5, "survival");
         walk(h, "crawls", bot, "{\"wait\":5}," + to(h, 28, 2, 10, "") + "," + to(h, 14, 2, 10, ""), r -> {
             check(reached(r, 1), "out of the hole: " + r);

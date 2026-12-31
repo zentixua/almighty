@@ -121,7 +121,8 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
   the chunks around it are ready.
 - Bots leave when the server stops. Ask the game master to keep one there after every start: a rule brings it back
   under the same name, where it was and with what it carried, and it begins what you asked for, not what it was in the
-  middle of (asked by anyone below the owner, that lasts at most 7 days).
+  middle of (asked by anyone below the owner, that lasts at most 7 days). With a permission plugin such as LuckPerms
+  a bot a player asked for does not come back by itself yet: ask for it again once you are online.
 
 See also: [Maps and views](views.md) · [Other mods](compatibility.md) · [Permission
 nodes](../reference/permission-nodes.md) · [Performance](../admin/performance.md)

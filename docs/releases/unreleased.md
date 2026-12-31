@@ -69,5 +69,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
 - The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
   there in pages.
-- Bots can be there after every start without waking the game master: a rule spawns them where they left, with what they
-  carried, and hands them their work.
+- Ask for a bot that is there after every start: the game master keeps a rule that spawns it where it left, with what
+  it carried, and hands it its work ([Bots](../features/bots.md)).

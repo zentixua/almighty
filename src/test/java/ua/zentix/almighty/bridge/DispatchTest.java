@@ -10,28 +10,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The choke point: checks run before every method; idempotency keys make a retry return the first result. */
+/** The choke point: checks run before every method. */
 class DispatchTest {
     private final AtomicInteger runs = new AtomicInteger();
-    private final AtomicLong clock = new AtomicLong(0);
     private final Agents agents = Agents.of(Map.of("gm", "a".repeat(32), "builder", "b".repeat(32)));
     private final Caller gm = new Caller(agents.get("gm"), "127.0.0.1");
     private final Caller builder = new Caller(agents.get("builder"), "127.0.0.1");
     private final Dispatch dispatch = new Dispatch(Map.of(
             "count", a -> CompletableFuture.completedFuture(new JsonPrimitive(runs.incrementAndGet())),
-            "pending", a -> new CompletableFuture<>(),
-            "look", a -> CompletableFuture.completedFuture(new JsonPrimitive(runs.incrementAndGet())),
-            "flaky", a -> CompletableFuture.failedFuture(new RpcException(504, "timeout", "late " + runs.incrementAndGet()))),
+            "look", a -> CompletableFuture.completedFuture(new JsonPrimitive(runs.incrementAndGet()))),
             List.of((caller, method, params) -> {
                 if (params.has("forbidden")) throw new RpcException(403, "denied", "no");
-            }), (m, p) -> m.equals("look"), clock::get);
+            }), (m, p) -> m.equals("look"));
 
     private static JsonObject json(String s) {
         return JsonParser.parseString(s).getAsJsonObject();
@@ -58,6 +54,9 @@ class DispatchTest {
         assertEquals(1, heard.size());
         assertFalse(heard.getFirst().contains("traitor"), "listeners do not: " + heard);
         assertTrue(heard.getFirst().contains("18 characters"), heard.getFirst());
+        d.invoke(gm, "file", json("{\"action\":\"edit\",\"path\":\"games/x/roles.json\",\"set\":{\"traitor\":\"Ann\"}}")).get();
+        d.invoke(gm, "file", json("{\"action\":\"edit\",\"path\":\"games/x/roles.md\",\"old\":\"Bob is the traitor\",\"text\":\"Ann is\"}")).get();
+        assertFalse(heard.toString().contains("traitor") || heard.toString().contains("Ann"), "nor what an edit changes: " + heard);
     }
 
     /** A script read from a file is audited by its path and version; its text is the file's. */
@@ -97,22 +96,9 @@ class DispatchTest {
         other.join();
     }
 
-    @Test
-    void retryWithKeyRunsOnce() throws Exception {
-        assertEquals(1, dispatch.invoke(gm, "count", json("{\"x\":1}"), "k1").get().getAsInt());
-        assertEquals(1, dispatch.invoke(gm, "count", json("{\"x\":1}"), "k1").get().getAsInt(), "same result, not run again");
-        assertEquals(1, runs.get());
-        assertEquals(2, dispatch.invoke(builder, "count", json("{\"x\":1}"), "k1").get().getAsInt(), "keys are per agent");
-        assertEquals(3, dispatch.invoke(gm, "count", json("{\"x\":1}")).get().getAsInt(), "no key: runs every time");
-        RpcException e = assertThrows(RpcException.class, () -> dispatch.invoke(gm, "count", json("{\"x\":2}"), "k1"));
-        assertEquals(409, e.status(), "same key, different call");
-        clock.addAndGet(Dispatch.KEY_TTL_MS + 1);
-        assertEquals(4, dispatch.invoke(gm, "count", json("{\"x\":1}"), "k1").get().getAsInt(), "expired keys are forgotten");
-    }
-
     /**
      * A call that first has to know something starts over once it does, its checks included: what was forbidden meanwhile
-     * is refused, a retry under its key joins it, and a call that still waits then is refused rather than tried for ever.
+     * is refused, and a call that still waits then is refused rather than tried for ever.
      */
     @Test
     void aCallThatWaitsStartsOver() throws Exception {
@@ -127,17 +113,16 @@ class DispatchTest {
                     if (!allowed.get() && !params.has("free")) throw new RpcException(423, "paused", "no");
                 }), (m, p) -> false);
         var free = json("{\"free\":1}");
-        CompletableFuture<JsonElement> first = d.invoke(gm, "waits", free, "k"), retry = d.invoke(gm, "waits", free, "k"),
+        CompletableFuture<JsonElement> first = d.invoke(gm, "waits", free),
                 paused = d.invoke(gm, "waits", null), never = d.invoke(gm, "never", free);
-        assertFalse(first.isDone() || retry.isDone() || paused.isDone() || never.isDone());
+        assertFalse(first.isDone() || paused.isDone() || never.isDone());
         allowed.set(false);
         known.complete(null);
         assertEquals(1, first.get().getAsInt());
-        assertEquals(1, retry.get().getAsInt(), "one call, run once");
         assertEquals(423, status(paused), "checked again");
         assertEquals(503, status(never));
         assertEquals(1, runs.get());
-        assertEquals(4, counted.get(), "each call counts once");
+        assertEquals(3, counted.get(), "each call counts once");
         CompletableFuture<Void> nobody = new CompletableFuture<>();
         var unknown = new Dispatch(Map.of("waits", a -> CompletableFuture.failedFuture(new Waits(nobody, Runnable::run)))).invoke(gm, "waits", null);
         nobody.completeExceptionally(RpcException.notFound("nobody"));
@@ -149,48 +134,6 @@ class DispatchTest {
         return ((RpcException) e).status();
     }
 
-    @Test
-    void retryJoinsARunningCall() throws Exception {
-        CompletableFuture<?> first = dispatch.invoke(gm, "pending", null, "slow");
-        CompletableFuture<?> retry = dispatch.invoke(gm, "pending", null, "slow");
-        assertEquals(false, first.isDone());
-        assertEquals(false, retry.isDone(), "the retry waits for the first call instead of starting another");
-    }
-
-    @Test
-    void refusedCallDoesNotKeepItsKey() throws Exception {
-        assertThrows(RpcException.class, () -> dispatch.invoke(gm, "count", json("{\"forbidden\":1}"), "k2"));
-        assertEquals(1, dispatch.invoke(gm, "count", json("{\"ok\":1}"), "k2").get().getAsInt());
-    }
-
-    @Test
-    void readOnlyCallsIgnoreKeys() throws Exception {
-        assertEquals(1, dispatch.invoke(gm, "look", null, "v").get().getAsInt());
-        assertEquals(2, dispatch.invoke(gm, "look", null, "v").get().getAsInt(), "a view runs again; its image is never kept");
-    }
-
-    @Test
-    void failedCallForgetsItsKey() {
-        assertThrows(Exception.class, () -> dispatch.invoke(gm, "flaky", null, "f").get());
-        assertThrows(Exception.class, () -> dispatch.invoke(gm, "flaky", null, "f").get());
-        assertEquals(2, runs.get(), "a retry after a failure runs afresh");
-    }
-
-    @Test
-    void boundedKeys() throws Exception {
-        for (int i = 0; i < Dispatch.MAX_KEYS + 10; i++) dispatch.invoke(gm, "count", null, "k" + i);
-        assertEquals(Dispatch.MAX_KEYS + 10, runs.get());
-    }
-
-    /** One agent's many keys never push out another agent's retry protection. */
-    @Test
-    void keysAreKeptPerAgent() throws Exception {
-        dispatch.invoke(builder, "count", null, "mine").get();
-        for (int i = 0; i < Dispatch.MAX_KEYS + 10; i++) dispatch.invoke(gm, "count", null, "k" + i);
-        int before = runs.get();
-        dispatch.invoke(builder, "count", null, "mine").get();
-        assertEquals(before, runs.get(), "the builder's retry still gets its first result");
-    }
     /**
      * A mind's {@code for} names a person; the binder turns it into the ticket of their line delivered
      * to that mind before the requester is resolved, so the call acts as that person; a refused for is refused before
@@ -205,7 +148,7 @@ class DispatchTest {
             ran.incrementAndGet();
             seen.set(a.caller());
             return CompletableFuture.completedFuture(a.raw());
-        }), List.of(), (m, p) -> false, clock::get);
+        }), List.of(), (m, p) -> false);
         d.requester((caller, params) -> caller.withRequester(params.get("for").getAsString().equals("t-ann") ? ann : null));
         d.binder((caller, method, params) -> {
             if (caller.mind() == null || !params.has("for")) return params;
@@ -214,7 +157,7 @@ class DispatchTest {
             bound.addProperty("for", "t-ann");
             return bound;
         });
-        Caller judge = new Caller(agents.get("gm"), "127.0.0.1", null, null, "judge");
+        Caller judge = new Caller(agents.get("gm"), "127.0.0.1", null, "judge");
         JsonObject out = d.invoke(judge, "echo", json("{\"for\":\"Ann\"}")).get().getAsJsonObject();
         assertEquals("t-ann", out.get("for").getAsString(), "the name became the delivered line's ticket");
         assertEquals(ann, seen.get().requester());
@@ -239,10 +182,10 @@ class DispatchTest {
             return CompletableFuture.completedFuture(new JsonObject());
         }, "deny", a -> {
             throw new RpcException(403, "policy", "Not allowed: guest may not blocks");
-        }), List.of(), (m, p) -> false, () -> 0L);
+        }), List.of(), (m, p) -> false);
         d.requester((caller, params) -> caller.withRequester(caller.mind() != null ? ann : null));
         d.as((caller, params) -> caller.mind() != null ? "Ann (member)" : null);
-        Caller judge = new Caller(agents.get("gm"), "127.0.0.1", null, null, "judge");
+        Caller judge = new Caller(agents.get("gm"), "127.0.0.1", null, "judge");
         JsonObject out = d.invoke(judge, "echo", new JsonObject()).get().getAsJsonObject();
         assertEquals("Ann (member)", out.get("as").getAsString());
         assertEquals(ann, seen.get().requester(), "the person's rights, with no for");
@@ -263,7 +206,7 @@ class DispatchTest {
         JsonObject shared = json("{\"done\":true}");
         java.util.concurrent.atomic.AtomicReference<String> why = new java.util.concurrent.atomic.AtomicReference<>("truncated");
         CompletableFuture<Void> closed = new CompletableFuture<>();
-        Dispatch d = new Dispatch(Map.of("fill", a -> CompletableFuture.completedFuture(shared)), List.of(), (m, p) -> false, clock::get);
+        Dispatch d = new Dispatch(Map.of("fill", a -> CompletableFuture.completedFuture(shared)), List.of(), (m, p) -> false);
         d.around(new Dispatch.Around() {
             public Object begin(Caller caller, String method, JsonObject params) {
                 return "token";
@@ -317,7 +260,7 @@ class DispatchTest {
                     throw new RpcException(429, "quota", "Over the hourly quota build.blocks");
                 },
                 "areas", a -> CompletableFuture.failedFuture(new RpcException(429, "areas", "Agent gm holds 16 prepared areas")),
-                // The calls per minute, the jobs per worker and the admin asks are owner defaults too; a cap marked
+                // The calls per minute, the jobs per scope and the admin asks are owner defaults too; a cap marked
                 // hard (a player's waiting questions) says no right raises it.
                 "busy", a -> {
                     throw new RpcException(429, "rate", "slow down");
@@ -330,7 +273,7 @@ class DispatchTest {
                         : new RpcException(429, "ask_limit", "The admins are busy"))),
                 List.of((caller, method, params) -> {
                     if (params.has("claim")) throw new RpcException(403, "policy", "a claimed chunk");
-                }), (m, p) -> false, clock::get);
+                }), (m, p) -> false);
         d.explain((c, e) -> ua.zentix.almighty.policy.OwnerAsks.explain(e, java.util.Arrays.asList("Artem", null)));
         java.util.List<RpcException> seen = new java.util.ArrayList<>();
         seen.add(assertThrows(RpcException.class, () -> d.invoke(gm, "zone", json("{}"))));

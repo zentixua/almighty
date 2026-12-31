@@ -386,7 +386,7 @@ public final class ChatActions {
         String lang = GmMessages.language(player);
         // The click is the sender's call for this player (an in-process sender's, the server's own line, as the server).
         // Not the say's own requester: Dispatch takes the requester from this click's ticket (receipts, journal, refusals).
-        Caller caller = new Caller(action.caller().agent(), action.caller().address(), null, null, action.caller().mind());
+        Caller caller = new Caller(action.caller().agent(), action.caller().address(), null, action.caller().mind());
         Tickets.Ticket t = gm.tickets().mint(Tickets.newId(), player.getUUID(), Mc.name(player.getGameProfile()),
                 caller.name(), 0, Identity.verified(player.getUUID()));
         // The click is the player's own act, for exactly this call: a grant it writes is their consent (policy/Grants).

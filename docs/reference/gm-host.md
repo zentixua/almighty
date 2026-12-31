@@ -28,15 +28,16 @@ macOS, which have no boxes, it says so and only names the credential.
 
 ## `host.toml`
 
-Only `token_file` has to be set, and the first run does that. `host.example.toml` holds the keys most owners look at; an
-unknown key is an error.
+Only `token_file` has to be set, and the first run does that. `host.example.toml` holds the keys most owners look at. A
+key the host does not know, or no longer, is named at the start and in `--check` and does nothing; a wrong value of a
+key it knows stops the start, and the message names it.
 
 | Key | Environment | Default | Description |
 |---|---|---|---|
 | `url` | `ALMIGHTY_URL` | `http://127.0.0.1:25650` | The bridge. Over TLS (`https://`) it must present a certificate Node.js trusts (`NODE_EXTRA_CA_CERTS` for your own CA). |
 | `token_file` | `ALMIGHTY_TOKEN_FILE` (or the token itself in `ALMIGHTY_TOKEN`) | none | The host agent's token, the server's `config/almighty/token`. |
 | `state_dir` | `ALMIGHTY_HOST_STATE_DIR` | `~/.local/state/almighty-gm-host` | The state file, the log and each mind's folder ([Files](files.md#the-gm-host)). Keep it on a local disk. |
-| `max_live` | `ALMIGHTY_HOST_MAX_LIVE` | `8` | Live Claude Code processes at once (0: no cap); past it the idlest mind is parked. |
+| `max_live` | `ALMIGHTY_HOST_MAX_LIVE` | `8` | Live Claude Code processes at once (0: no cap): the minds, and the copies of a busy one that answer its players; past it the idlest mind is parked. With no room for a copy, a line waits for the busy mind. |
 | `budget_usd_per_hour` | `ALMIGHTY_HOST_BUDGET_USD_PER_HOUR` | `0` (none) | US dollars every mind together may spend over a sliding hour. |
 | `plugin_dir` | `ALMIGHTY_HOST_PLUGIN_DIR` | the one that came with the host | The Almighty plugin. |
 | `effort` | | `low` | For a mind the server names no effort for. Measured on conversations with the default model; re-measured when that model changes. |
@@ -44,7 +45,7 @@ unknown key is an error.
 | `poll_wait_s` | | `25` | How long one poll of the bridge waits, in seconds. |
 | `model_limit_pause_s` | | `30` | Pause after the model provider's rate limit when it gives no reset time, in seconds. With a reset time the host waits until then and players are told how long. |
 | `control_socket` | `ALMIGHTY_HOST_CONTROL_SOCKET` | none | A local Unix socket (mode 600; not on Windows) that takes `{"compact": "<mind>"}` lines. Off by default. |
-| `compact_at_tokens` | | `120000` | Compact a mind's context after the turn that took it past this (0: only Claude Code's own). A player's line interrupts it, and it is asked for again once the conversation has been quiet for half a minute, or longer when it was interrupted more than once. |
+| `compact_at_tokens` | | `120000` | Compact a mind's context after the turn that took it past this (0: only Claude Code's own). A player's line that comes meanwhile is answered by a copy of the conversation. |
 | `stub_claude` | | `0` | Test runs only: every mind is a stub that answers after this many ms, with no model. Never on a server people play on. |
 | `isolation` | | `box` | `box`: a box per mind where one can be built (Linux), elsewhere only the bridge; `none`: no boxes, the full toolset only for minds holding `engine`. |
 | `[workspace] mem_mb`, `disk_mb` | | `1024`, `2048` | One box's memory and folder caps, in MiB (0: none). |

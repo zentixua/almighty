@@ -12,6 +12,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   or chat. Esc held for 3 seconds ends every program that does this.
 - A long conversation with the game master is shortened in the next quiet moment after a message interrupted that, so it
   stays quick and cheap.
+- You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy
+  of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
+- A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
+  quick and cheap.
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
   owner as `function` itself is: a function's lines cannot be checked before they run. A mod's command that runs another
   after an argument (`sudo <player> …`) is checked by the one it runs, in zones and by the hard bans.
@@ -19,3 +23,20 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
   still at work: the chest stays as it is and counts as changed since.
+- **One field of a file changes without sending the file again.** `file {action: "edit"}` sets fields of a JSON file
+  (`set`) or replaces one passage of a text (`old` and `text`). Two game masters who change two fields of the same file
+  no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
+  checks as before.
+- **Nothing the agent asks for is left out in silence.** A tool, a build operation, a bot step, a message or a button
+  that is given a field it does not take now refuses it by name. Before, a bot told to look and click in one step only
+  looked, `keep` on a single block did nothing (it works now), and tool arguments sent as text ran the tool with none.
+- **`act` in the compact profile speaks to everyone** when it names nobody; it looked for a player called "all".
+- **A long answer cut short no longer invites running the work again.** For a script, a job or a command the note says
+  how to read the rest without repeating it.
+- **Calls and jobs are counted per scope alone.** The header `X-Almighty-Worker` and `?worker=` are gone: a call that
+  names a `scope` has its own `calls_per_minute`, and so has each game master mind and helper. The setting
+  `work.jobs_per_worker` is now `work.jobs_per_scope`, and one busy mind no longer uses up the others' jobs.
+- **`/rpc` takes no `key` any more.** A script of yours that sent one gets 400: leave it out. After a timeout (504) look
+  at `changes` before you repeat a call.
+- **A new app can always sign in.** Requests without a key no longer count as wrong ones, so several apps behind one proxy
+  or on one computer do not lock each other out of the sign-in.

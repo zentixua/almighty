@@ -798,6 +798,38 @@ public final class GmBotGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * A bot is back after a start by a rule alone, no mind awake: on the server's start it spawns it where it left, with what it
+     * carried, and hands it what the rule says to do.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_back", timeoutTicks = 400, skyAccess = true)
+    public static void aRuleBringsABotBackAfterAStart(GameTestHelper h) {
+        ua.zentix.almighty.GmServer gm = gm(h);
+        Bot first = spawn(h, "GmTestBack", 10.5, 10.5, ",\"gamemode\":\"survival\"");
+        first.player().getInventory().setItem(2, new ItemStack(Items.DIAMOND, 7));
+        now(call(h, "rule.add", params("{\"name\":\"bots-back-test\",\"on\":\"server/restart\",\"then\":[{\"call\":{\"tool\":\"bot\",\"args\":{\"action\":\"spawn\",\"name\":\"GmTestBack\"}}},"
+                + "{\"call\":{\"tool\":\"bot\",\"args\":{\"action\":\"act\",\"name\":\"GmTestBack\",\"actions\":[{\"slot\":2}],\"wait\":0}}}]}")));
+        BlockPos stood = first.player().blockPosition();
+        leave(h, "GmTestBack");
+        // As the server says it has started.
+        gm.streams().append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("start", new JsonObject()));
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    Bot bot = gm.bots().find("GmTestBack");
+                    check(bot != null && bot != first && bot.online(), "not back yet");
+                    check(bot.player().getMainHandItem().getCount() == 7, "has not begun yet");
+                })
+                .thenExecute(() -> {
+                    ServerPlayer p = gm.bots().find("GmTestBack").player();
+                    BlockPos at = p.blockPosition();
+                    int diamonds = p.getInventory().getItem(2).getCount();
+                    now(call(h, "rule.remove", params("{\"name\":\"bots-back-test\"}")));
+                    leave(h, "GmTestBack");
+                    check(at.equals(stood) && diamonds == 7, "back where it stood with what it had: " + at + " " + diamonds);
+                })
+                .thenSucceed();
+    }
+
     /** Death: the bot respawns automatically (new entity in the same connection), then walks again. */
     @GameTest(template = "floor", batch = "gm_bot_life", timeoutTicks = 300, skyAccess = true)
     public static void botDiesAndRespawns(GameTestHelper h) {

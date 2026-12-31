@@ -110,9 +110,9 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 - On foot a bot steps over low blocks, those of mods too, and cannot tell which of a mod's blocks hurt.
 - A bot spawned at a place waits up to 30 seconds for its chunks to load before it appears there, and does not move until
   the chunks around it are ready.
-- Bots leave when the server stops and do not come back by themselves. The game master can bring a bot back under the
-  same name, where it was and with what it carried; ask it to do so after every start if you want them always there
-  (asked by anyone below the owner, that lasts at most 7 days).
+- Bots leave when the server stops. Ask the game master to keep one there after every start: a rule brings it back
+  under the same name, where it was and with what it carried, and it begins what you asked for, not what it was in the
+  middle of (asked by anyone below the owner, that lasts at most 7 days).
 
 See also: [Maps and views](views.md) · [Other mods](compatibility.md) · [Permission
 nodes](../reference/permission-nodes.md) · [Performance](../admin/performance.md)

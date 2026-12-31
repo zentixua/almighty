@@ -85,8 +85,9 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   (`team join`) and it stays there; out of that team it is back in `almighty_bots` within a second.
 - Bots leave when the server stops, and nothing spawns them again by itself. `spawn` with the same name and no `pos`
   brings one back where it was, with its inventory; repeat `skin`, `marker` and `auto_respawn` if you had set them. For
-  bots that must be there after every start, a mind keeps a rule that wakes it to do it: `rule {action: "add", name:
-  "bots-back", on: "server/restart", then: [{"deliver": "mind/<you>", "note": "spawn Guide and Guard again, without
-  pos"}]}`. Below the owner the rule expires (`ttl_hours`, at most 7 days): renew it.
+  bots that must be there after every start keep a rule, which needs nobody awake: `rule {action: "add", name:
+  "bots-back", on: "server/restart", then: [{"call": {"tool": "bot", "args": {"action": "spawn", "name": "Guard"}}},
+  {"call": {"tool": "bot", "args": {"action": "act", "name": "Guard", "actions": [...], "wait": 0}}}]}`. What it was doing is not kept: the second
+  step is what it shall begin; leave it out and a `{"deliver": "mind/<you>", "note": ...}` tells you it is back. Below the owner the rule expires (`ttl_hours`, at most 7 days): renew it.
 - A bot costs the server as much as a player: remove bots you no longer need. Whether a bot may take a real player's
   name or skin is the server's call: a refusal says so.

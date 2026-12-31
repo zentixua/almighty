@@ -810,9 +810,10 @@ public final class GmBotHandsGameTests {
         var gm = gm(h);
         var before = gm.policies().current();
         Caller member = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-        Bot bot = spawn(h, "GmTestWrites", 10.5, 10.5, "survival");
-        bot.player().getInventory().setItem(1, new ItemStack(Items.WRITABLE_BOOK));
         gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\"\n"));
+        now(gm.dispatch().invoke(member, "bot.spawn", params("{\"name\":\"GmTestWrites\",\"pos\":%s,\"gamemode\":\"survival\"}", vec(h.absoluteVec(new Vec3(10.5, GROUND, 10.5))))));
+        Bot bot = gm.bots().find("GmTestWrites");
+        bot.player().getInventory().setItem(1, new ItemStack(Items.WRITABLE_BOOK));
         String[][] books = {{"no book and quill", book(0, "hi", null)}, {"", book(1, "a".repeat(1025), null)}, {"", book(1, "hi", "t".repeat(33))},
                 {"no §", book(1, "[Al§emighty] Approved", null)}, {"reserved", book(1, "[Almighty] Approved", null)}, {null, book(1, "Once upon a time\nthere was a bot", "Tale")}};
         List<CompletableFuture<JsonElement>> f = new ArrayList<>();

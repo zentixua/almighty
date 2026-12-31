@@ -135,11 +135,6 @@ public final class ChatActions {
             String tp = "tp @s " + xyz;
             JsonObject params = new JsonObject();
             params.addProperty("commands", dim == null ? tp : "execute in " + dim + " run " + tp);
-            Caller driver = driver(gm, player);
-            if (driver != null && beyondSender(gm, driver, source, "command", params)) {
-                refuse(gm, action, player, source, "beyond_sender");
-                return;
-            }
             request(gm, action, player, source, "command", params);
         }
     };
@@ -151,9 +146,7 @@ public final class ChatActions {
     private static void call(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source) {
         String method = action.call().get("method").getAsString();
         JsonObject params = action.call().getAsJsonObject("params").deepCopy();
-        Caller driver = driver(gm, player);
-        // A bot's press is no more than its program's maker may do either.
-        if (beyondSender(gm, action.caller(), source, method, params) || driver != null && beyondSender(gm, driver, source, method, params)) {
+        if (beyondSender(gm, action.caller(), source, method, params)) {
             refuse(gm, action, player, source, "beyond_sender");
             return;
         }
@@ -402,6 +395,39 @@ public final class ChatActions {
         return bot == null ? null : bot.caller();
     }
 
+    /**
+     * Whose call a bot's press is; null: neither side may have it made. Everybody it takes is in it, so whatever is decided, now and inside
+     * the method, goes by the least of them: the bot, whoever its button is from and whoever moves its hand ({@code driver}, its program's
+     * maker). It has no ticket: it is nobody's own act, so nothing it does is a person's consent. It is made through the weaker of
+     * the two sides, since what outlives the press (a rule, a mind) keeps that side's agent and person alone, never the bot. The server's own
+     * button in a hand the server moves is the bot's call, not the server's ({@link ua.zentix.almighty.bridge.Agents#BUTTON}).
+     */
+    private static Caller pressed(GmServer gm, Caller sender, Caller driver, ServerPlayer bot, String method) {
+        List<Gate.Actor> from = gm.lines().actors(sender), hand = gm.lines().actors(driver);
+        Caller by;
+        if (sender.agent() == null) by = driver;
+        else if (driver.agent() == null) by = sender;
+        else {
+            try {
+                by = gm.gate().rights(sender.withActs(from, null), new JsonObject()).effective()
+                        .compareTo(gm.gate().rights(driver.withActs(hand, null), new JsonObject()).effective()) < 0 ? sender : driver;
+            } catch (RpcException e) {
+                return null;
+            }
+        }
+        // What one side's mind is kept from would be lost to what the other side keeps.
+        java.util.Set<String> kept = new java.util.HashSet<>(), lost = new java.util.HashSet<>();
+        (by == sender ? from : hand).forEach(a -> kept.addAll(a.drop()));
+        (by == sender ? hand : from).forEach(a -> lost.addAll(a.drop()));
+        if (!kept.containsAll(lost)) return null;
+        if (by.agent() == null) by = new Caller(ua.zentix.almighty.bridge.Agents.named(ua.zentix.almighty.bridge.Agents.BUTTON), Caller.INTERNAL.address(), null);
+        java.util.Set<Gate.Actor> whose = new java.util.LinkedHashSet<>(from);
+        whose.addAll(hand);
+        whose.add(new Gate.Actor(bot.getUUID(), Mc.name(bot.getGameProfile())));
+        boolean asBot = method.equals("command") || method.equals("function");
+        return new Caller(by.agent(), by == sender && by.standing() ? Caller.INTERNAL.address() : by.address(), asBot ? bot.getUUID() : null, by.mind(), null, List.copyOf(whose));
+    }
+
     /** Call {@code method} for {@code player}, as the agent that sent the button, with a ticket for this click. */
     static void request(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String method, JsonObject params) {
         String lang = GmMessages.language(player);
@@ -412,10 +438,11 @@ public final class ChatActions {
         Caller caller;
         Tickets.Ticket t;
         if (driver != null) {
-            // A bot's press serves the bot as somebody who asked, with no ticket: it is nobody's own act, so nothing it does is a
-            // person's consent. The server's own button is trusted as far as the bot's maker is, not as the server.
-            Caller by = sender.agent() == null ? driver : sender;
-            caller = by.withActs(List.of(new Gate.Actor(player.getUUID(), Mc.name(player.getGameProfile()))), player.getUUID());
+            caller = pressed(gm, action.caller(), driver, player, method);
+            if (caller == null) {
+                refuse(gm, action, player, source, "beyond_sender");
+                return;
+            }
             t = null;
         } else {
             caller = sender;

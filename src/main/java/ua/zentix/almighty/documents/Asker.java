@@ -33,9 +33,7 @@ public final class Asker {
             asker = approved.requester == null ? "nobody (agent " + approved.caller.name() + ", unasked)"
                     : approved.requesterName + " (" + Nodes.role(approved.requester).id() + ")";
         }
-        // A bot's press on the server's own button is made in-process for the bot: not the server's word, nor anybody's (ChatActions).
-        boolean pressed = c.agent() == null && c.acts() != null && !c.acts().isEmpty();
-        if (c.agent() == null && c.mind() == null && !pressed) {
+        if (c.agent() == null && c.mind() == null) {
             return asker == null ? FileAccess.Who.SERVER
                     : new FileAccess.Who(true, null, null, null, true, null, false, null, asker);
         }

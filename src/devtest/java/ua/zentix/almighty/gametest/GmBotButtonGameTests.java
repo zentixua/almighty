@@ -297,6 +297,115 @@ public final class GmBotButtonGameTests {
                 .thenSucceed();
     }
 
+    /** A button with this call to the bot, from {@code by}. */
+    private static void sends(GmServer gm, Caller by, String bot, String label, String tool, JsonObject args) {
+        JsonObject say = params("{\"deliveries\":[{\"to\":\"to/%s\",\"text\":\"Now?\",\"buttons\":[{\"label\":\"%s\",\"call\":{\"tool\":\"%s\"}}]}]}", bot, label, tool);
+        say.getAsJsonArray("deliveries").get(0).getAsJsonObject().getAsJsonArray("buttons").get(0).getAsJsonObject().getAsJsonObject("call").add("args", args);
+        now(as(gm, by, "say", say));
+    }
+
+    private static JsonObject rule(GmServer gm, String name) {
+        for (JsonElement e : gm.rules().describe()) if (name.equals(ua.zentix.almighty.platform.JsonFields.string(e.getAsJsonObject(), "name"))) return e.getAsJsonObject();
+        return null;
+    }
+
+    /**
+     * The least of everybody a press takes bounds it, inside the method too: the bot (here with an admin's role), whoever sent the button and
+     * whoever moves its hand. What outlives it is theirs, never the bot's, and a button of the server's own in a hand the server moves is not the
+     * server's call. An operator bot's typed command is bounded the same way.
+     */
+    @GameTest(template = "field", batch = "gm_bot_button_least", timeoutTicks = 60_000, skyAccess = true)
+    public static void aPressIsNoMoreThanAnyoneInItMay(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        var server = h.getLevel().getServer();
+        Agents agents = Agents.of(Map.of("low", "l".repeat(32), "gm", "g".repeat(32)));
+        Caller low = new Caller(agents.get("low"), "test"), high = new Caller(agents.get("gm"), "test");
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"offline\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n[agents.low]\nceiling = \"admin\"\nfloor = \"member\"\n"));
+        ServerPlayer member = GmGameTests.player(h, "bl_member", java.util.UUID.randomUUID()), builder = GmGameTests.player(h, "bl_builder", java.util.UUID.randomUUID()),
+                other = GmGameTests.player(h, "bl_other", java.util.UUID.randomUUID());
+        for (ServerPlayer p : List.of(member, builder, other)) p.setGameMode(GameType.SURVIVAL);
+        gm.roles().set(builder.getUUID(), "bl_builder", Role.BUILDER, null, Role.OWNER, "test");
+        Bot bot = spawn(h, low, "GmTestLeast");
+        ServerPlayer p = bot.player();
+        gm.roles().set(p.getUUID(), "GmTestLeast", Role.ADMIN, null, Role.OWNER, "test");
+        Nodes.refresh(server);
+        Caller forMember = low.withRequester(member.getUUID()), forBuilder = low.withRequester(builder.getUUID());
+        BlockPos there = h.absolutePos(new BlockPos(5, GROUND, 5)), stood = member.blockPosition();
+        String go = "[{\"wait\":2},{\"press_button\":\"%s\"},{\"wait\":4}]";
+        List<Runnable> steps = new ArrayList<>();
+        List<String> wrong = new ArrayList<>();
+        java.util.concurrent.atomic.AtomicReference<CompletableFuture<JsonElement>> f = new java.util.concurrent.atomic.AtomicReference<>();
+        // Moved for a member: the bot goes, not the member, and nothing a builder may is done.
+        steps.add(() -> {
+            sends(gm, high, "GmTestLeast", "Tp", "command", params("{\"commands\":[\"tp @s %d %d %d\"]}", there.getX(), there.getY(), there.getZ()));
+            f.set(gives(gm, forMember, String.format(Locale.ROOT, go, "Tp")));
+        });
+        steps.add(() -> {
+            if (!p.blockPosition().equals(there) || !member.blockPosition().equals(stood)) wrong.add("the bot goes, nobody else: " + p.blockPosition() + " " + member.blockPosition() + bot.describe(0).get("inbox"));
+            sends(gm, high, "GmTestLeast", "Mind", "mind", params("{\"action\":\"open\",\"name\":\"bl-mind\",\"brief\":\"You wait.\"}"));
+            f.set(gives(gm, forMember, String.format(Locale.ROOT, go, "Mind")));
+        });
+        steps.add(() -> {
+            // A member may have one mind open: it is theirs.
+            if (!gm.minds().isLive("bl-mind") || !member.getUUID().equals(gm.minds().person("bl-mind"))) wrong.add("the member's mind: " + gm.minds().isLive("bl-mind") + " " + gm.minds().person("bl-mind") + bot.describe(0).get("inbox"));
+            JsonObject looks = params("{\"action\":\"add\",\"name\":\"bl-looks\",\"on\":\"tick\",\"every\":20,\"then\":[{\"command\":\"data get entity bl_other Pos\"}]}");
+            sends(gm, high, "GmTestLeast", "Looks", "rule", looks);
+            f.set(gives(gm, forBuilder, String.format(Locale.ROOT, go, "Looks")));
+        });
+        steps.add(() -> {
+            JsonObject r = rule(gm, "bl-looks");
+            if (r != null) wrong.add("a rule beyond the builder: " + r);
+            // One button that has another pressed: whoever moved the hand first is still in it.
+            gm.roles().set(p.getUUID(), "GmTestLeast", Role.BUILDER, null, Role.OWNER, "test");
+            Nodes.refresh(server);
+            sends(gm, high, "GmTestLeast", "Creative", "command", params("{\"commands\":[\"gamemode creative @s\"]}"));
+            sends(gm, low, "GmTestLeast", "Again", "bot", params("{\"action\":\"act\",\"name\":\"GmTestLeast\",\"wait\":0,\"actions\":[{\"press_button\":\"Creative\"},{\"wait\":2}]}"));
+            f.set(gives(gm, low, String.format(Locale.ROOT, go, "Again")));
+        });
+        steps.add(() -> {
+            if (p.gameMode.getGameModeForPlayer() != GameType.SURVIVAL) wrong.add("creative through a press of a press");
+            gm.roles().set(p.getUUID(), "GmTestLeast", null, null, Role.OWNER, "test");
+            Nodes.refresh(server);
+            sends(gm, Caller.INTERNAL, "GmTestLeast", "Other", "command", params("{\"commands\":[\"gamemode creative bl_other\"]}"));
+            sends(gm, Caller.INTERNAL, "GmTestLeast", "Rule", "rule", params("{\"action\":\"add\",\"name\":\"bl-owners\",\"on\":\"tick\",\"every\":1000,\"then\":[{\"command\":\"time query daytime\"}]}"));
+            f.set(gives(gm, Caller.INTERNAL, "[{\"wait\":2},{\"press_button\":\"Other\"},{\"press_button\":\"Rule\"},{\"wait\":4}]"));
+        });
+        steps.add(() -> {
+            if (other.gameMode.getGameModeForPlayer() != GameType.SURVIVAL) wrong.add("the server's button in the server's hand changed another player");
+            if (rule(gm, "bl-owners") != null) wrong.add("a member bot's rule: " + rule(gm, "bl-owners"));
+            Gt.op(server, p.getGameProfile(), 4);
+            f.set(gives(gm, low, "[{\"chat\":\"/gamemode creative @s\"},{\"wait\":2}]"));
+        });
+        steps.add(() -> {
+            if (p.gameMode.getGameModeForPlayer() != GameType.SURVIVAL) wrong.add("an operator bot goes beyond who moves it");
+            f.set(gives(gm, Caller.INTERNAL, "[{\"chat\":\"/gamemode creative @s\"},{\"wait\":2}]"));
+        });
+        var seq = h.startSequence().thenWaitUntil(() -> check(bot.ticks() >= 2, "its first ticks"));
+        for (Runnable step : steps) {
+            seq = seq.thenExecute(step).thenWaitUntil(() -> GmGameTests.inRealTime(f.get().isDone(), "acted")).thenIdle(4);
+        }
+        seq.thenExecute(() -> {
+            if (p.gameMode.getGameModeForPlayer() != GameType.CREATIVE) wrong.add("the owner's own hand on an operator bot: " + bot.describe(0).get("inbox"));
+            Gt.deop(server, p.getGameProfile());
+            for (String n : List.of("bl-looks", "bl-owners")) if (rule(gm, n) != null) now(call(h, "rule.remove", params("{\"name\":\"%s\"}", n)));
+            gm.minds().close("bl-mind", "test end");
+            gm.roles().set(builder.getUUID(), "bl_builder", null, null, Role.OWNER, "test");
+            now(call(h, "bot.remove", params("{\"name\":\"GmTestLeast\"}")));
+            for (ServerPlayer who : List.of(member, builder, other)) server.getPlayerList().remove(who);
+            gm.policies().set(before);
+            check(wrong.isEmpty(), String.join("; ", wrong));
+        }).thenSucceed();
+    }
+
+    private static CompletableFuture<JsonElement> gives(GmServer gm, Caller by, String actions) {
+        try {
+            return gm.dispatch().invoke(by, "bot.act", params("{\"name\":\"GmTestLeast\",\"actions\":%s,\"wait\":50}", actions));
+        } catch (RpcException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
     private static CompletableFuture<JsonElement> as(GmServer gm, Caller by, String method, JsonObject p) {
         try {
             return gm.dispatch().invoke(by, method, p);

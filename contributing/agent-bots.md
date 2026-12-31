@@ -181,12 +181,16 @@ again (a new click for `attack`/`use`).
   for its vehicles.
 - `press_button` (`Talk`, `Buttons`, `OpenDialog` on 26.x) does what the client does at a click: a command goes the way of the `chat` step
   (deny list, content limits, drops), a custom click to the server, a link or a text only into the result. The game master's own button
-  (`almighty act <id>`, `ChatActions`) runs as the bot: `Caller.acts` names the bot, so its own role bounds the call beside the
-  sender's rights, and what the bot's maker may not do is refused first. Its UUID is made from its name, so where the server checks
+  (`almighty act <id>`, `ChatActions.pressed`) carries everybody it takes in `Caller.acts`: the bot, whoever sent the button and whoever
+  drives the bot, so what is decided, inside the method too, goes by the least of them. A command runs as the bot; what else the call makes (a
+  rule, a mind) belongs to the weaker of the two sides, never to the bot, since it outlives the press. Its UUID is made from its name, so where the server checks
   accounts it is a guest there, as any player nobody vouches for; elsewhere it has the role a player has or was given. There is no ticket, so nothing it does is anybody's own act
-  (`Tickets.isOwn`): no grant is written, nor by a button of the server's own, whose file call is not the server's word (`documents/Asker`).
+  (`Tickets.isOwn`): no grant is written, nor by a button of the server's own.
   `Decisions` takes no answer from a bot and `/gm adopt` moves nothing to one, whatever way it came
-  (`GmBotButtonGameTests.aBotsPressIsNobodysConsent`). A button of the server itself runs through the bot's maker, not as the server.
+  (`GmBotButtonGameTests.aBotsPressIsNobodysConsent`). A button of the server itself runs through
+  the bot's maker; where the server moves the bot too, by nobody but the bot (`Agents.BUTTON`), never as the server
+  (`GmBotButtonGameTests.aPressIsNoMoreThanAnyoneInItMay`). A command an operator bot types or presses is bounded by its driver's kinds of effect
+  as well (`EffectDecisions.botCommand`).
 - `payload` sends the game's own packets of a menu as well (`ClientPackets`: a row names the codec, what must be open and which of its texts others read, which pass `Forgery`), with the right `bots` as `menu` has; one a step sends is refused with that step's name, and any other of the game's, since nothing here can tell what it would do. `state` shows what such a choice is made by (`MenuView`): `offers`; `numbers`, every number the menu sends its screen, a mod's too, by name for the game's own menus and by its place for others; `choices`, what `menu_button` picks between.
 - Client mod packets use the `payload` step (id and bytes after the id in base64): decode using the serverbound
   packet codec (`ServerboundCustomPayloadPacket.STREAM_CODEC` on `RegistryFriendlyByteBuf` with server registries

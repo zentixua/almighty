@@ -303,6 +303,11 @@ public final class Gate implements Dispatch.Check {
             return Objects.hash(person, via, drop);
         }
 
+        /** Whether it is a game master's bot: its UUID is made from its name. */
+        public boolean bot() {
+            return person != null && name != null && ua.zentix.almighty.bot.Bots.uuid(name).equals(person);
+        }
+
         /** This actor bounded by a writer's agent and drops as well. */
         public Actor through(String agent, Set<String> dropped) {
             Set<String> d = new HashSet<>(drop);

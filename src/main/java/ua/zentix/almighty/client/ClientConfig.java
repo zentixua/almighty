@@ -15,7 +15,7 @@ public final class ClientConfig {
     public static final Setting<Boolean> PROGRAMS;
     public static final Setting<Boolean> RECORD;
     public static final List<Setting<?>> ALL;
-    /** Saves the file after {@link Setting#set} (set by the loader). */
+    /** Saves the file after {@link Setting#set} (set by a loader whose settings do not save themselves). */
     public static volatile Runnable save = () -> {};
 
     static {

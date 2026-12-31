@@ -480,8 +480,15 @@ public final class GmStatusGameTests {
     public static void typicalResultsFitTheirBudgets(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         BlockPos a = h.absolutePos(new BlockPos(0, 1, 0)), b = h.absolutePos(new BlockPos(4, 3, 4));
+        // Events of its own: the last ones before it are whatever the tests before left, and measure those.
+        long after = gm.streams().last();
+        for (int i = 0; i < 40; i++) {
+            gm.streams().append("chat", new ua.zentix.almighty.stream.Streams.Source("player", "GmSizes"), params("{\"type\":\"chat\",\"player\":\"GmSizes\","
+                    + "\"uuid\":\"%s\",\"verified\":true,\"lang\":\"en_us\",\"bot\":true,\"text\":\"we meet at the bridge, bring torches\",\"untrusted\":[\"text\"],"
+                    + "\"addressed\":false}", UUID.randomUUID()));
+        }
         String[][] calls = {
-                {"status", "{}"}, {"events", "{\"after\":" + Math.max(0, gm.streams().last() - 50) + "}"},
+                {"status", "{}"}, {"events", "{\"after\":" + after + "}"},
                 {"file", "{\"action\":\"list\",\"path\":\"notes/almighty/\"}"}, {"rules", "{}"},
                 {"blocks", String.format(java.util.Locale.ROOT, "{\"from\":[%d,%d,%d],\"to\":[%d,%d,%d]}", a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ())}};
         for (String[] c : calls) {

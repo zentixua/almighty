@@ -546,7 +546,7 @@ public class GateTest {
                 w.stops("player", "{\"name\":\"Olga\"}");
                 w.stops("players", "{}");
                 w.stops("see", "{\"name\":\"Artem\",\"at\":[0,64,0]}");
-                w.stops("entities", "{}");
+                w.stops("entities", "{\"type\":\"player\"}");
                 w.stops("script", ENGINE);
                 w.stops("rule.add", "{\"on\":\"tick:1\"}");
                 w.stops("area.prepare", "{}");

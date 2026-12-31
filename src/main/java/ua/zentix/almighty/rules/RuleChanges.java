@@ -33,10 +33,19 @@ public final class RuleChanges {
      * ({@code GmJournalGameTests.undoSinceRevertsAnOpenMinuteChange}).
      */
     public Journal.Change of(Declarative.Creator c, String rule) {
-        return of(c, rule, "rule " + rule);
+        return of(c, rule, RULE + rule);
     }
 
-    /** The same for any other work that comes in small steps by itself ({@code clients/MediaPuts}); {@code method}: what the journal calls it. */
+    private static final String RULE = "rule ";
+    /** What the journal calls the change that collects the files a program on a client hands up ({@code clients/MediaPuts}). */
+    public static final String PUTS = "media.put";
+
+    /** Whether a change the journal calls so is one of these: it stays open a while with nothing running. */
+    public static boolean collects(String method) {
+        return method.startsWith(RULE) || method.equals(PUTS);
+    }
+
+    /** The same for other work that comes in small steps by itself; {@code method}: what the journal calls it. */
     public Journal.Change of(Declarative.Creator c, String rule, String method) {
         String key = (c.agent() == null ? "" : c.agent()) + "/" + (c.player() == null ? "" : c.player()) + "/" + rule
                 + "/" + (c.scope() == null ? "" : c.scope());

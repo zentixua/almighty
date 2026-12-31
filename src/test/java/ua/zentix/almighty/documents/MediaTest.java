@@ -136,7 +136,14 @@ class MediaTest {
         for (int i = 1; i < Media.MAX_NAMES; i++) up("media/n" + i + ".txt", new byte[] {'a', (byte) ('0' + i % 70)}, BOB, "many");
         assertTrue(assertThrows(RpcException.class, () -> up("media/more.txt", PNG, BOB, "many")).getMessage().contains("already"));
         up("media/n1.txt", new byte[] {'b'}, BOB, "many");
-        up("media/eve.txt", new byte[] {'b'}, EVE, "many");
+        // The same contents as Bob's, and none of his names are hers.
+        up("media/eve.txt", new byte[] {'a', '1'}, EVE, "many");
+        // Readers are given to a new file alone.
+        for (int i = 0; i < 2; i++) {
+            String ticket = media.arrived(new Media.Given(new byte[] {'c', (byte) i, 1}, null, new Media.Sender(EVE, "Eve", null)));
+            call(GM, "write", "media/hers.bin", ",\"readers\":[\"eve\",\"p" + i + "\"],\"text\":{\"arrived\":\"" + ticket + "\"}");
+        }
+        assertEquals("[\"eve\",\"p0\"]", call(GM, "read", "media/hers.bin", "").get("readers").toString());
     }
 
     /** One client's files and versions stay within its share: its own oldest versions go first, nobody else's. */

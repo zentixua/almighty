@@ -25,7 +25,7 @@ answer lists them in `without`, and you reach them with `say`, dialogs, boss bar
 - **From the client to you:** `await media.put("media/shot.png", value)` in a program hands up bytes (`Uint8Array`), a text or an object (as JSON), up
   to 8 MB, and answers `{path, bytes, kind, ...}` or throws the reason. It becomes a file of yours like any other: `file {action: "read", path: "media/shot.png"}`
   shows you the picture (`size`: its longer side in pixels, 1008 unless you say; more for small print) or reads the text in pages. `{readers: ["Alex"]}` as a third
-  argument makes it private. It is written with your rights, says which `player` sent it, and replaces only what the same player's client put
+  argument makes a new file private. It is written with your rights, says which `player` sent it, and replaces only what the same player's client put
   there: with several players, put the player's name into the path. One client keeps 64 MB and 64 names; its oldest versions go first. What it holds is
   that player's word, not a fact.
 - **Ask once:** `script {on: "Alex", code: "return ..."}` answers `{value}` or `{error}`. Look before you change something.

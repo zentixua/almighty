@@ -222,7 +222,7 @@ public final class CommandRunner {
 
     /** An {@code execute} whose last command is not {@code function}/{@code return}: no result back means no branch ran. */
     public static boolean mayRunNothing(MinecraftServer server, ParseResults<CommandSourceStack> parsed) {
-        List<String> roots = CommandWalk.roots(CommandTree.of(server), parsed);
+        List<String> roots = CommandWalk.roots(parsed);
         if (roots.isEmpty() || !roots.get(0).equals("execute")) return false;
         String last = roots.get(roots.size() - 1);
         return !last.equals("function") && !last.equals("return");
@@ -254,7 +254,7 @@ public final class CommandRunner {
         ForcedChunks.Box box = ForcedChunks.asked(parsed);
         if (box != null) return gm.forced().add(gm, box, command);
         // Scripts and rules reach here without the bridge's per-call check: the deny list holds for every GM command.
-        Searches.Line search = searches != null && Searches.asked(CommandTree.of(server), parsed) ? new Searches.Line(command, capture) : null;
+        Searches.Line search = searches != null && Searches.asked(parsed) ? new Searches.Line(command, capture) : null;
         String denied = search != null ? null : DenyList.command(CommandTree.of(server), command, parsed);
         if (denied != null) {
             LOG.warn("GM: refused /{}: {}", text, denied);

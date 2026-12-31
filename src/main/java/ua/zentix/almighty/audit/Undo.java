@@ -273,10 +273,8 @@ public final class Undo {
             throw RpcException.conflict("Change " + id + " was already undone" + (by > 0 ? " by change " + by : ""));
         }
         if (meta.has("open")) {
-            throw RpcException.conflict(meta.get("method").getAsString().startsWith("rule ")
-                    ? "Change " + id + " still collects its rule's writes (up to a minute after it opened); retry then"
-                    : meta.get("method").getAsString().equals("media.put")
-                    ? "Change " + id + " still collects what its program hands up (up to a minute after it opened); retry then, or take one file back now with file {action: \"undo\", path}"
+            throw RpcException.conflict(ua.zentix.almighty.rules.RuleChanges.collects(meta.get("method").getAsString())
+                    ? "Change " + id + " still collects writes of its rule or program (up to a minute after it opened); retry then"
                     : "Change " + id + " is still running (a job of it has not finished): cancel it first");
         }
         boolean checked = given == null && caller != null && caller.agent() != null;

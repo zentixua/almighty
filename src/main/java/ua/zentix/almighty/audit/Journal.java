@@ -124,15 +124,17 @@ public final class Journal {
         if (fresh == null) return false;
         level.setBlockEntity(fresh);
         fresh.setChanged();
+        Change c = CURRENT.get();
+        if (c != null) {
+            try {
+                c.afterEdit(Mc.id(level.dimension()).toString(), pos, fresh.saveWithFullMetadata(level.registryAccess()));
+            } catch (RuntimeException e) {
+                c.unrecorded();
+                LOG.warn("Almighty journal: could not keep a block entity at {} after its edit: {}", pos, e.toString());
+            }
+        }
         level.sendBlockUpdated(pos, state, state, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
         return true;
-    }
-
-    /** How to read a block entity's data now (dimension → position → data or null), set by the server. */
-    private static volatile Function<String, Function<Long, CompoundTag>> reader;
-
-    public static void reader(Function<String, Function<Long, CompoundTag>> read) {
-        reader = read;
     }
 
     /** Run with {@code change} recording on this thread (null: nothing recorded), restoring the previous one. */
@@ -318,22 +320,14 @@ public final class Journal {
             return p != null && (p.edited.containsKey(pos.asLong()) || p.wrote(pos));
         }
 
-        /** The block entities it edited, for their after-records at its end. */
-        private void afterEdits() {
-            Function<String, Function<Long, CompoundTag>> read = Journal.reader;
-            if (editedCount == 0 || read == null) return;
-            for (Place p : places.values()) {
-                Function<Long, CompoundTag> inDim = read.apply(p.dim);
-                for (long at : p.edited.keySet()) {
-                    CompoundTag now;
-                    try {
-                        now = inDim.apply(at);
-                    } catch (RuntimeException x) {
-                        now = null;
-                    }
-                    out.editedAfter(p.dim, at, now);
-                }
-            }
+        /**
+         * A block entity this change edited holds {@code after} now, right after the edit (record type 11, the last one at the
+         * change's end): an undo puts the data before back only while exactly that still stands there. Taken here, not when
+         * the change ends: a rule's stays open for a minute, in which a hopper or a player may empty the chest.
+         */
+        void afterEdit(String dim, BlockPos pos, CompoundTag after) {
+            Place p = places.get(dim);
+            if (p != null && p.edited.get(pos.asLong()) != null) p.left.put(pos.asLong(), after);
         }
 
         /** Kept in the index though it wrote no record: what it did is listed beside it (documents, a rollback's marks). */
@@ -424,9 +418,7 @@ public final class Journal {
         public synchronized void release() {
             if (--refs > 0 || closed) return;
             scores.values().forEach(this::rest);
-            // What each block entity it edited holds at its end: an undo puts the data before back only while that
-            // still stands there, so nothing taken or added since is duplicated or lost.
-            afterEdits();
+            for (Place p : places.values()) p.left.forEach((at, after) -> out.editedAfter(p.dim, at, after));
             closed = true;
             open.decrementAndGet();
             ended(this);
@@ -527,6 +519,8 @@ public final class Journal {
          * there takes it as its own data before (then the write's undo restores it).
          */
         final Long2ObjectOpenHashMap<CompoundTag> edited = new Long2ObjectOpenHashMap<>();
+        /** What its last edit left in each of them ({@link Change#afterEdit}). */
+        final Long2ObjectOpenHashMap<CompoundTag> left = new Long2ObjectOpenHashMap<>();
         /** Positions its build writes left a full container at ({@link Change#left}): an emptying later is recorded. */
         final it.unimi.dsi.fastutil.longs.LongOpenHashSet full = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         /** The section written last. */
@@ -1131,11 +1125,12 @@ public final class Journal {
         JsonPrimitive theirs = new JsonPrimitive(player.toString());
         for (JsonObject c : index.descendingMap().values()) {
             if (!theirs.equals(c.get("requester")) || isUndo(c) || c.has("undone_by")) continue;
-            // What the GM wrote in its files is bookkeeping, never "what it did for me": undone by undo {change} or
+            // What the GM or a program of its wrote in its files is bookkeeping, never "what it did for me": undone by undo {change} or
             // file {action: undo}, not by the player's own undo of their latest change.
-            if (c.get("method").getAsString().equals("file")) continue;
+            String method = c.get("method").getAsString();
+            if (method.equals("file") || method.equals(ua.zentix.almighty.rules.RuleChanges.PUTS)) continue;
             // A rule's change collects writes for up to a minute: it is not the player's latest yet.
-            if (c.has("open") && c.get("method").getAsString().startsWith("rule ")) continue;
+            if (c.has("open") && ua.zentix.almighty.rules.RuleChanges.collects(method)) continue;
             return c.deepCopy();
         }
         return null;

@@ -18,6 +18,7 @@ import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.rules.Declarative.Creator;
+import ua.zentix.almighty.rules.RuleChanges;
 import ua.zentix.almighty.ui.Allowance;
 import ua.zentix.almighty.ui.UiChannel;
 import ua.zentix.almighty.ui.UiProtocol;
@@ -164,7 +165,7 @@ final class MediaPuts {
         put.data.reset();
         // One change for what a program hands up within a minute, as for a rule's fires: a client cannot push others' out of the journal.
         String of = put.player + (put.program == null ? "" : "/" + put.program);
-        Journal.Change change = gm.ruleChanges().of(put.maker, "put/" + of, "media.put");
+        Journal.Change change = gm.ruleChanges().of(put.maker, "put/" + of, RuleChanges.PUTS);
         change.joinsCalls = true;
         CompletableFuture.supplyAsync(() -> {
             String ticket = gm.media().arrived(new Media.Given(bytes, null, new Media.Sender(put.player, name, put.program)));

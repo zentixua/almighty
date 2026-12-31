@@ -676,7 +676,12 @@ public final class GmClientGameTests {
                     } catch (java.io.IOException e) {
                         throw new java.io.UncheckedIOException(e);
                     }
+                    // What a player's own undo reaches is never an upload, collecting or not.
+                    var hers = new ua.zentix.almighty.rules.Declarative.Creator("gm", ann.getUUID(), "cu-ann");
+                    gm.ruleChanges().of(hers, "put/x", ua.zentix.almighty.rules.RuleChanges.PUTS).keep();
+                    check(gm.journal().latestFor(ann.getUUID()) == null, "still collecting");
                     gm.ruleChanges().close();
+                    check(gm.journal().latestFor(ann.getUUID()) == null, "nor after");
                     done(tool(gm, GM, "build", "{'undo_change':" + change(gm, "rule cl-till") + "}"));
                     check(w.one(ann, "program.data").get("patch").toString().equals("{\"to\":null,\"sold\":0}"), "as it was before the rule");
                     gm.policies().set(low);

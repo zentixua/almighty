@@ -232,9 +232,12 @@ public final class Media {
         }
     }
 
-    /** Bytes that clients handed up: whose, every text that names them (files, versions, the journal's copies), whether a file does now, and when the last of the others was kept. */
+    /** One content of one player's client; another's that is the same has a share and a history of its own. */
+    private record Whose(String id, String sha) {}
+
+    /** What names it: files now, and what is kept (versions, the journal's copies), the last of it when. */
     private static final class Up {
-        final Set<String> ids = new HashSet<>(), files = new HashSet<>();
+        final Set<String> files = new HashSet<>();
         final List<Path> kept = new ArrayList<>();
         long bytes, time;
     }
@@ -246,11 +249,12 @@ public final class Media {
         Set<String> names = new HashSet<>();
         for (var e : ups().entrySet()) {
             Up u = e.getValue();
-            if (u.ids.contains(id)) names.addAll(u.files);
+            boolean own = e.getKey().id().equals(id);
+            if (own) names.addAll(u.files);
             // What this file holds now is an earlier version in a moment.
-            if (e.getKey().equals(sha) || u.files.stream().allMatch(path::equals)) continue;
+            if (own && e.getKey().sha().equals(sha) || u.files.stream().allMatch(path::equals)) continue;
             all += u.bytes;
-            if (u.ids.contains(id)) mine += u.bytes;
+            if (own) mine += u.bytes;
         }
         names.remove(path);
         if (names.size() >= MAX_NAMES) {
@@ -269,10 +273,10 @@ public final class Media {
      * all clients the oldest of any. So a program that writes one picture again and again goes on, and no client fills the disk.
      */
     private synchronized void trim(String id) throws IOException {
-        Map<String, Up> all = ups();
-        List<Up> mine = new ArrayList<>(all.values().stream().filter(u -> u.ids.contains(id)).toList());
-        trim(mine, MAX_PLAYER, MAX_KEPT);
-        trim(new ArrayList<>(all.values().stream().filter(u -> !u.kept.isEmpty() || !u.files.isEmpty()).toList()), MAX_PLAYERS, MAX_KEPT_ALL);
+        Map<Whose, Up> all = ups();
+        trim(all.entrySet().stream().filter(e -> e.getKey().id().equals(id)).map(Map.Entry::getValue).toList(), MAX_PLAYER, MAX_KEPT);
+        // Without those that just went.
+        trim(all.values().stream().filter(u -> !u.kept.isEmpty() || !u.files.isEmpty()).toList(), MAX_PLAYERS, MAX_KEPT_ALL);
     }
 
     private void trim(List<Up> all, long share, int most) throws IOException {
@@ -287,17 +291,15 @@ public final class Media {
         }
     }
 
-    /** By their hash. */
-    private Map<String, Up> ups() throws IOException {
-        Map<String, Up> out = new java.util.HashMap<>();
+    private Map<Whose, Up> ups() throws IOException {
+        Map<Whose, Up> out = new java.util.HashMap<>();
         each((f, text) -> {
             if (!text.contains(PLAYER_ID)) return;
             try {
                 String id = JsonFields.string(line(text), PLAYER_ID);
                 Named named = named(text);
                 if (id == null) return;
-                Up u = out.computeIfAbsent(named.sha(), k -> new Up());
-                u.ids.add(id);
+                Up u = out.computeIfAbsent(new Whose(id, named.sha()), k -> new Up());
                 u.bytes = named.bytes();
                 String path = texts.relativize(f).toString().replace('\\', '/');
                 if (!path.contains(".history/")) {

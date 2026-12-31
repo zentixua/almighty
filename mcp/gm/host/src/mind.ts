@@ -160,14 +160,19 @@ export function shapeOf(cfg: Config, powers: string[] | undefined, box: { ok: bo
 const HAND_OVER = 'Keep yourself free to talk: hand over work that needs planning or more than a few calls (a build, a ' +
   'script, a game, a search) before you plan it, right after the ' +
   'short answer: `Agent` with `subagent_type: "fork"` and a sentence or two (what to do, for whom, whom to tell when it is ' +
-  'done). A fork is you with this whole conversation, working in the background, so it needs no brief. ' +
+  'done). A fork is you with this whole conversation, working in the background, so it needs no brief; the short answer ' +
+  'was given, so its own first words to the person are news. ' +
   '`almighty:worker` knows only what you write to it: take it when the work wants another model or effort than yours. ' +
   'A line that comes while you are busy for more than a few seconds is answered by a copy of you, and the host tells you ' +
   'what it said and did: that is your own doing.';
 
-/** What the host tells a mind about its own tools (appended to its instruction). */
+/** What stands under a line that called nobody (`deliveryText`). */
+const CHAT_BEFORE = 'Lines `chat before it` under a person\'s line are what others had said in the open chat just before. The person ' +
+  'called nobody, so theirs may be an answer to one of those: then pass it, by its delivery id (`say` with `pass`).';
+
+/** What the host tells a mind about its own tools and what reaches it (appended to its instruction). */
 export function shapeText(s: Shape, work: string): string {
-  return `${toolsText(s, work)}\n\n${HAND_OVER}`;
+  return `${toolsText(s, work)}\n\n${HAND_OVER}\n\n${CHAT_BEFORE}`;
 }
 
 function toolsText(s: Shape, work: string): string {
@@ -181,11 +186,10 @@ function toolsText(s: Shape, work: string): string {
     return `Your tools: Claude Code's full toolset in a box of your own, beside Almighty's. Your workspace is ${work}: ` +
       'scratch space kept while you live and deleted when you close; what must last goes into the world or the `file` ' +
       'tree. The box holds only your workspace; the world is reached only through the bridge, with your rights. From ' +
-      'the shell, call the same tools with the same names and arguments: curl -s "$ALMIGHTY_URL/mcp" ' +
-      '-H "authorization: Bearer $ALMIGHTY_TOKEN" -H "content-type: application/json" -d \'{"jsonrpc":"2.0","id":1,' +
-      '"method":"tools/call","params":{"name":"status","arguments":{}}}\' (the texts in `result.content` are what the ' +
-      'tool shows you; the token in your box is a stand-in that the door swaps for your own). What is too long to write out, a ' +
-      'picture of yours as `base64` say, goes that way: write the body to a file and send it with `-d @body.json`. ' + `${web} ${lacks}`;
+      'the shell, `gm <tool> \'<json>\'` calls the same tools with the same names and arguments (`gm view \'{"kind": "at", ' +
+      '"player": "Ann"}\' | jq .`), as you, or in the scope of the subagent whose shell it is. It prints the whole JSON, a long ' +
+      'answer too, and the rest on stderr; exit code 1: refused or failed, 3: only a part, 4: it waits for a yes, 5: its job still runs. What is too long to ' +
+      'write out goes from a file: `gm script code=@fight.groovy`, `gm file @arguments.json`. ' + `${web} ${lacks}`;
   }
   if (s.full) {
     return `Your tools: Claude Code's full toolset without a box (the owner chose this host's isolation = "none"), ` +

@@ -65,6 +65,9 @@ public final class Condition {
         boolean holds(JsonElement data);
 
         void paths(Set<String> into);
+
+        /** Whether it may come out as {@code outcome} when the fields {@code absent} accepts are never there and the others hold anything. */
+        boolean may(boolean outcome, Predicate<String> absent);
     }
 
     /** One comparison of the field at {@code path}. */
@@ -92,6 +95,11 @@ public final class Condition {
         public void paths(Set<String> into) {
             into.add(path);
         }
+
+        @Override
+        public boolean may(boolean outcome, Predicate<String> absent) {
+            return !absent.test(path) || holds(null) == outcome;
+        }
     }
 
     private record Any(List<Condition> of) implements Term {
@@ -105,6 +113,11 @@ public final class Condition {
         public void paths(Set<String> into) {
             for (Condition c : of) for (Term t : c.terms) t.paths(into);
         }
+
+        @Override
+        public boolean may(boolean outcome, Predicate<String> absent) {
+            return outcome ? of.stream().anyMatch(c -> c.may(true, absent)) : of.stream().allMatch(c -> c.may(false, absent));
+        }
     }
 
     private record Not(Condition of) implements Term {
@@ -116,6 +129,11 @@ public final class Condition {
         @Override
         public void paths(Set<String> into) {
             for (Term t : of.terms) t.paths(into);
+        }
+
+        @Override
+        public boolean may(boolean outcome, Predicate<String> absent) {
+            return of.may(!outcome, absent);
         }
     }
 
@@ -164,7 +182,7 @@ public final class Condition {
     }
 
     private static void compare(String path, JsonElement v, String at, int[] left, List<Term> into) throws RpcException {
-        if (!path.matches("[A-Za-z0-9_.]{1,64}") || Fields.split(path).length == 0) throw RpcException.badRequest(at + ": a field is letters, digits, _ and . for a field within");
+        if (!path.matches("[A-Za-z0-9_.:/-]{1,96}") || Fields.split(path).length == 0) throw RpcException.badRequest(at + ": a field is letters, digits, _ : / - and . for a field within");
         if (!(v instanceof JsonObject ops)) {
             add(path, Op.EQ, v, at, left, into);
             return;
@@ -196,6 +214,15 @@ public final class Condition {
     public boolean holds(JsonElement data) {
         for (Term t : terms) if (!t.holds(data)) return false;
         return true;
+    }
+
+    /** Whether it can ever hold when the fields {@code absent} accepts are never there; said of each field by itself, so a yes is no promise. */
+    public boolean mayHold(Predicate<String> absent) {
+        return may(true, absent);
+    }
+
+    private boolean may(boolean outcome, Predicate<String> absent) {
+        return outcome ? terms.stream().allMatch(t -> t.may(true, absent)) : terms.stream().anyMatch(t -> t.may(false, absent));
     }
 
     public boolean isEmpty() {
@@ -237,9 +264,18 @@ public final class Condition {
         return v.isJsonPrimitive() && x.isJsonPrimitive() && v.getAsString().contains(x.getAsString());
     }
 
-    /** Numbers by value, other plain values by their text ({@code true} and {@code "true"}), the rest as JSON. */
+    /** Yes and no as saved data has them: 1 and 0. */
+    private static JsonElement saved(JsonElement e) {
+        return e instanceof JsonPrimitive p && p.isBoolean() ? new JsonPrimitive(p.getAsBoolean() ? 1 : 0) : e;
+    }
+
+    /** Numbers by value, other plain values by their text ({@code true} and {@code "true"}), yes and no as 1 and 0 beside a number, the rest as JSON. */
     private static boolean same(JsonElement a, JsonElement b) {
         if (a == null) return b == null || b.isJsonNull();
+        if (number(a) || number(b)) {
+            a = saved(a);
+            b = saved(b);
+        }
         if (number(a) && number(b)) return a.getAsDouble() == b.getAsDouble();
         if (a.isJsonPrimitive() && b.isJsonPrimitive()) return a.getAsString().equals(b.getAsString());
         return a.equals(b);

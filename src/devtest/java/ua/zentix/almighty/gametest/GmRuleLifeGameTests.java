@@ -54,7 +54,8 @@ public final class GmRuleLifeGameTests {
 
         Copy(GameTestHelper h, String name) throws Exception {
             this.h = h;
-            dir = Files.createTempDirectory(h.getLevel().getServer().getWorldPath(LevelResource.ROOT).resolve("almighty"), name);
+            // The folder is there only once something was written to it: this test may be the first.
+            dir = Files.createTempDirectory(Files.createDirectories(h.getLevel().getServer().getWorldPath(LevelResource.ROOT).resolve("almighty")), name);
             start();
         }
 

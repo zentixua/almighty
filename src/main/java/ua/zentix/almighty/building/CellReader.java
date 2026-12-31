@@ -225,6 +225,33 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         return new BuildPlan.Cells<>(size, positions, out);
     }
 
+    /** A template as something to compare a place with, and how large it is, turned. Asked in the order its blocks are kept in. */
+    public static Template compared(ServerLevel level, String name, String rotation, String mirror) throws RpcException {
+        BuildPlan.Cells<Cell> cells = new CellReader(level, false, k -> false).template(name, new int[3], rotation, mirror, false);
+        return new Template(cells.size(), new ua.zentix.almighty.view.BlockCompare.Other() {
+            private int next;
+
+            @Override
+            public BlockState at(int x, int y, int z) {
+                long at = BuildPlan.Cells.at(x, y, z);
+                while (next < cells.positions().length && cells.positions()[next] < at) next++;
+                return next < cells.positions().length && cells.positions()[next] == at ? cells.blocks().get(next).state() : null;
+            }
+
+            @Override
+            public String absent() {
+                return "left_open_there";
+            }
+
+            @Override
+            public void describe(com.google.gson.JsonObject with) {
+                with.addProperty("template", name);
+            }
+        });
+    }
+
+    public record Template(int[] size, ua.zentix.almighty.view.BlockCompare.Other blocks) {}
+
     @Override
     public Cell save(String name, int[] lo, int[] hi, boolean withEntities) throws RpcException {
         ResourceLocation id = id(name);

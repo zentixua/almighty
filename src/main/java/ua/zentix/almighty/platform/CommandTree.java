@@ -5,8 +5,11 @@ import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.tree.ArgumentCommandNode;
+import net.minecraft.commands.CommandResultCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.execution.CommandQueueEntry;
+import net.minecraft.commands.execution.Frame;
 import net.minecraft.commands.functions.CommandFunction;
 import net.minecraft.commands.functions.InstantiatedFunction;
 import net.minecraft.nbt.CompoundTag;
@@ -137,6 +140,20 @@ public final class CommandTree {
         CommandFunction<CommandSourceStack> function = CommandFunction.fromLines(id, of(server), source, lines);
         return function.instantiate(macro, of(server));
         //?}
+    }
+
+    /**
+     * Runs {@code command} as {@link #run(MinecraftServer, CommandSourceStack, com.mojang.brigadier.ParseResults, String)}
+     * does, and says whether a {@code return} was reached. Vanilla tells nobody of a {@code return} outside a function, but it
+     * drops what is queued behind it: here an entry that says it was not.
+     */
+    public static boolean returns(MinecraftServer server, CommandSourceStack source, com.mojang.brigadier.ParseResults<CommandSourceStack> parsed, String command) {
+        boolean[] through = {false};
+        Commands.executeCommandInContext(source, context -> {
+            run(server, source, parsed, command);
+            context.queueNext(new CommandQueueEntry<>(new Frame(0, CommandResultCallback.EMPTY, () -> {}), (c, frame) -> through[0] = true));
+        });
+        return !through[0];
     }
 
     /** Whether {@code source} may run this node of {@link #of}: its requirement and, from 26.4, who typed it. */

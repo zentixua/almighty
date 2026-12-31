@@ -13,6 +13,8 @@ The server tells you what it contains; you do not need to guess from memory.
    what earlier sessions wrote about it; `file {action: "search", path: "catalog/", query: "<mod id>:"}` - its catalog
    slice. Narrow with the kind in the path: `catalog/blocks` (with states), `items`, `entities`, `recipes` (type,
    result, ingredients), `commands` (usage), `events` (to react with rules), `config` (its settings), `tags`.
+   Every other registry is a kind too, by its own name: `catalog/sound_event`, `particle_type`, `damage_type`,
+   `worldgen/structure`, a mod's `<mod>/<name>`; `catalog/registries` lists them all with their sizes.
    `file {action: "list", path: "catalog/mods"}` lists every mod. Answers are paged: continue with
    `offset: next_offset`.
 2. Look and read: `view {kind: "eye"}` and `view {kind: "blocks"}` (block states), `entities` around a place,

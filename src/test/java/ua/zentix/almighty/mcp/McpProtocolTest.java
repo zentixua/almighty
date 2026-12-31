@@ -236,7 +236,7 @@ class McpProtocolTest {
     }
 
     @Test
-    void compactProfileHasFiveShortTools() {
+    void compactProfileHasSixShortTools() {
         McpProtocol.Settings compact = new McpProtocol.Settings(Profile.COMPACT, false, "almighty", "test");
         JsonArray tools = Tools.list(Profile.COMPACT);
         assertEquals(Tools.COMPACT.size(), tools.size());

@@ -45,4 +45,12 @@ class BriefTest {
         assertEquals("Nothing logged there in that time; the newest may be missing.", Brief.of("history",
                 JsonParser.parseString("{\"entries\":[],\"incomplete\":\"the newest may be missing\"}")));
     }
+
+    /** A list of event names that is not all of them says so. */
+    @Test
+    void eventNamesNotShownAreCounted() {
+        assertEquals("132 event names; 1 shown: a longer query finds the others.",
+                Brief.of("event.types", JsonParser.parseString("{\"matched\":132,\"types\":[{\"event\":\"A\"}]}")));
+        assertEquals("1 event name.", Brief.of("event.types", JsonParser.parseString("{\"matched\":1,\"types\":[{\"event\":\"A\"}]}")));
+    }
 }

@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tool calls become the same bridge calls the Python adapter made, with its checks: start/end become from/to,
+ * Tool calls become the same bridge calls the Python adapter made, with its checks: a parameter keeps its name,
  * arguments a tool does not take are refused instead of silently ignored, and exactly-one-of rules hold.
  */
 class ToolsTest {
@@ -31,28 +31,32 @@ class ToolsTest {
     @Test
     void routesLikeTheAdapter() throws Tools.ToolError {
         call("status", "{}", "status", "{}");
-        call("status", "{\"player\":\"Alex\"}", "player", "{\"name\":\"Alex\"}");
+        call("status", "{\"player\":\"Alex\"}", "player", "{\"player\":\"Alex\"}");
         // An explicit null for reaches the bridge (a mind acting on its own, never bound to its person by default).
         call("status", "{\"for\":null}", "status", "{\"for\":null}");
-        call("entities", "{\"start\":[0,0,0],\"end\":[1,1,1]}", "entities", "{\"from\":[0,0,0],\"to\":[1,1,1]}");
+        call("entities", "{\"from\":[0,0,0],\"to\":[1,1,1]}", "entities", "{\"from\":[0,0,0],\"to\":[1,1,1]}");
         call("command", "{\"lines\":[\"$say $(x)\"],\"args\":{\"x\":1}}", "function", "{\"lines\":[\"$say $(x)\"],\"args\":{\"x\":1}}");
         call("rule", "{}", "rules", "{}");
         call("rule", "{\"action\":\"add\",\"on\":\"tick\",\"every\":20}", "rule.add", "{\"on\":\"tick\",\"every\":20}");
         call("rule", "{\"action\":\"types\",\"query\":\"Break\"}", "event.types", "{\"query\":\"Break\"}");
         call("view", "{\"kind\":\"map\",\"center\":[0,0],\"size\":64}", "map", "{\"center\":[0,0],\"size\":64}");
-        call("view", "{\"kind\":\"map\",\"start\":[0,0],\"end\":[9,9],\"size\":128}", "map", "{\"from\":[0,0],\"to\":[9,9]}");
-        call("view", "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"north\"}", "look", "{\"from\":[0,0,0],\"to\":[1,1,1],\"look\":\"north\"}");
-        call("view", "{\"kind\":\"eye\",\"who\":\"Alex\"}", "see", "{\"name\":\"Alex\"}");
+        call("view", "{\"kind\":\"map\",\"from\":[0,0],\"to\":[9,9],\"size\":128}", "map", "{\"from\":[0,0],\"to\":[9,9]}");
+        call("view", "{\"kind\":\"look\",\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"north\"}", "look", "{\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"north\"}");
+        call("view", "{\"kind\":\"blocks\",\"from\":[0,0,0],\"to\":[1,1,1],\"contents\":true}", "blocks", "{\"from\":[0,0,0],\"to\":[1,1,1],\"contents\":true}");
+        call("view", "{\"kind\":\"blocks\",\"from\":[0,0,0],\"with\":{\"template\":\"a:b\"}}", "blocks", "{\"from\":[0,0,0],\"with\":{\"template\":\"a:b\"}}");
+        assertThrows(Tools.ToolError.class, () -> route("view", "{\"kind\":\"blocks\",\"from\":[0,0,0],\"with\":{\"from\":[5,0,0]}}"));
+        assertThrows(Tools.ToolError.class, () -> route("view", "{\"kind\":\"map\",\"center\":[0,0],\"contents\":true}"));
+        call("view", "{\"kind\":\"eye\",\"who\":\"Alex\"}", "see", "{\"who\":\"Alex\"}");
         call("view", "{\"kind\":\"map\",\"center\":[0,0],\"image\":false}", "map", "{\"center\":[0,0],\"image\":false}");
-        call("view", "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"up\",\"image\":false}", "look",
-                "{\"from\":[0,0,0],\"to\":[1,1,1],\"look\":\"up\",\"image\":false}");
-        call("view", "{\"kind\":\"eye\",\"who\":\"0a1b2c3d-0000-4000-8000-000000000001\"}", "see", "{\"uuid\":\"0a1b2c3d-0000-4000-8000-000000000001\"}");
-        call("view", "{\"kind\":\"eye\",\"eye\":[0,64,0],\"yaw\":90}", "see", "{\"at\":[0,64,0],\"yaw\":90}");
+        call("view", "{\"kind\":\"look\",\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"up\",\"image\":false}", "look",
+                "{\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"up\",\"image\":false}");
+        call("view", "{\"kind\":\"eye\",\"who\":\"0a1b2c3d-0000-4000-8000-000000000001\"}", "see", "{\"who\":\"0a1b2c3d-0000-4000-8000-000000000001\"}");
+        call("view", "{\"kind\":\"eye\",\"eye\":[0,64,0],\"yaw\":90}", "see", "{\"eye\":[0,64,0],\"yaw\":90}");
         // Undo is by change alone: job numbers start again with every server start, and one change may hold many jobs.
         assertThrows(Tools.ToolError.class, () -> route("build", "{\"undo\":5}"));
         // The paths below owner and the journal's undo reach the bridge through the tools.
         call("build", "{\"undo_change\":7}", "undo", "{\"change\":7}");
-        call("build", "{\"undo_history\":{\"start\":[0,1,2],\"end\":[3,4,5],\"since\":60,\"by\":\"@tnt\"},\"dimension\":\"the_end\"}",
+        call("build", "{\"undo_history\":{\"from\":[0,1,2],\"to\":[3,4,5],\"since\":60,\"by\":\"@tnt\"},\"dimension\":\"the_end\"}",
                 "undo", "{\"history\":{\"from\":[0,1,2],\"to\":[3,4,5],\"since\":60,\"by\":\"@tnt\",\"dimension\":\"the_end\"}}");
         // The owner's override of a held box.
         call("build", "{\"ops\":[],\"override\":true}", "build", "{\"ops\":[],\"override\":true}");
@@ -62,10 +66,13 @@ class ToolsTest {
         call("events", "{\"streams\":[\"chat\",\"player/*\"],\"after\":3}", "events", "{\"streams\":[\"chat\",\"player/*\"],\"after\":3}");
         call("rule", "{\"action\":\"add\",\"on\":\"PlayerBlockBreakEvents.BEFORE\",\"when\":{\"block\":\"minecraft:diamond_ore\"},\"then\":[\"cancel\"],\"ttl_hours\":2}",
                 "rule.add", "{\"on\":\"PlayerBlockBreakEvents.BEFORE\",\"when\":{\"block\":\"minecraft:diamond_ore\"},\"then\":[\"cancel\"],\"ttl_hours\":2}");
-        call("area", "{\"action\":\"prepare\",\"start\":[0,0],\"end\":[100,100],\"wait\":10}", "area.prepare", "{\"from\":[0,0],\"to\":[100,100],\"wait\":10}");
+        call("area", "{\"action\":\"prepare\",\"from\":[0,0],\"to\":[100,100],\"wait\":10}", "area.prepare", "{\"from\":[0,0],\"to\":[100,100],\"wait\":10}");
         call("area", "{}", "areas", "{}");
         call("job", "{}", "jobs", "{}");
         call("job", "{\"id\":3,\"cancel\":true}", "cancel", "{\"id\":3}");
+        // It ends at once: a wait has nothing to wait for, and is no reason to refuse the stop.
+        call("job", "{\"id\":3,\"cancel\":true,\"wait\":3}", "cancel", "{\"id\":3}");
+        call("command", "{\"lines\":[\"say x\"],\"wait\":5}", "function", "{\"lines\":[\"say x\"],\"wait\":5}");
         call("bot", "{\"action\":\"state\",\"name\":\"B\",\"after\":4}", "bot", "{\"name\":\"B\",\"after\":4}");
         call("bot", "{\"action\":\"act\",\"name\":\"B\",\"actions\":[{\"wait\":1}]}", "bot.act", "{\"name\":\"B\",\"actions\":[{\"wait\":1}]}");
         call("file", "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"t\",\"base\":\"new\"}", "file",
@@ -97,12 +104,20 @@ class ToolsTest {
         call("file", "{\"action\":\"write\",\"path\":\"rights/roles/Petya\",\"text\":\"{\\\"role\\\":\\\"builder\\\",\\\"duration\\\":\\\"3h\\\"}\",\"for\":\"Artem\"}",
                 "role", "{\"player\":\"Petya\",\"role\":\"builder\",\"duration\":\"3h\",\"for\":\"Artem\"}");
         call("file", "{\"action\":\"write\",\"path\":\"rights/roles/Petya\",\"text\":\"\"}", "role", "{\"player\":\"Petya\",\"role\":\"clear\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"rights/lifts/world.explosive\",\"text\":\"\"}", "grant", "{\"kind\":\"world.explosive\",\"role\":\"clear\"}");
+        call("file", "{\"action\":\"read\",\"path\":\"rights/roles/Petya\"}", "rights", "{\"player\":\"Petya\"}");
+        call("file", "{\"action\":\"list\",\"path\":\"rights/roles/\"}", "rights", "{\"given\":\"roles\"}");
+        call("file", "{\"action\":\"read\",\"path\":\"rights/lifts/world.explosive\"}", "rights", "{\"given\":\"lifts\",\"kind\":\"world.explosive\"}");
         call("file", "{\"action\":\"write\",\"path\":\"rights/lifts/world.explosive\",\"text\":\"{\\\"role\\\":\\\"member\\\",\\\"until\\\":\\\"tonight\\\"}\"}",
                 "grant", "{\"kind\":\"world.explosive\",\"role\":\"member\",\"until\":\"tonight\"}");
-        for (String bad : List.of("{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"[1]\"}",
+        call("file", "{\"action\":\"list\",\"path\":\"rights/asked/\"}", "asked", "{}");
+        call("file", "{\"action\":\"read\",\"path\":\"rights/asked/ab12\"}", "asked", "{\"id\":\"ab12\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"rights/asked/ab12\",\"text\":\"\"}", "withdraw", "{\"id\":\"ab12\"}");
+        call("file", "{\"action\":\"list\",\"path\":\"rights/refused\"}", "refused", "{}");
+        for (String bad : List.of("{\"action\":\"write\",\"path\":\"rights/asked/ab12\",\"text\":\"yes\"}", "{\"action\":\"write\",\"path\":\"rights/refused/1\",\"text\":\"\"}",
+                "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"[1]\"}",
                 "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"{\\\"evil\\\":1}\"}",
                 "{\"action\":\"write\",\"path\":\"rights/roles/a/b\",\"text\":\"\"}",
-                "{\"action\":\"write\",\"path\":\"rights/lifts/world.explosive\",\"text\":\"\"}",
                 "{\"action\":\"history\",\"path\":\"rights/roles/Petya\"}",
                 "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"{}\",\"readers\":[\"all\"]}")) {
             assertThrows(Tools.ToolError.class, () -> route("file", bad), bad);
@@ -123,7 +138,7 @@ class ToolsTest {
         for (String action : List.of("read", "history", "undo", "purge")) {
             call("file", "{\"action\":\"" + action + "\",\"path\":\"client/shop\"}", "client", "{\"action\":\"" + action + "\",\"name\":\"shop\"}");
         }
-        call("script", "{\"on\":\"Alex\",\"code\":\"return 1\",\"wait\":40,\"for\":\"Alex\"}", "client.run", "{\"player\":\"Alex\",\"code\":\"return 1\",\"for\":\"Alex\"}");
+        call("script", "{\"on\":\"Alex\",\"code\":\"return 1\",\"wait\":40,\"for\":\"Alex\"}", "client.run", "{\"on\":\"Alex\",\"code\":\"return 1\",\"wait\":40,\"for\":\"Alex\"}");
         assertTrue(ua.zentix.almighty.policy.Methods.readOnly("client", route("file", "{\"action\":\"read\",\"path\":\"client/shop\"}").params()));
         assertFalse(ua.zentix.almighty.policy.Methods.readOnly("client", route("file", "{\"action\":\"undo\",\"path\":\"client/shop\"}").params()));
         for (String bad : List.of("{\"action\":\"append\",\"path\":\"client/shop\",\"text\":\"x\"}", "{\"action\":\"write\",\"path\":\"client/shop\",\"text\":[1]}",
@@ -132,7 +147,61 @@ class ToolsTest {
             assertThrows(Tools.ToolError.class, () -> route("file", bad), bad);
         }
         assertThrows(Tools.ToolError.class, () -> route("script", "{\"on\":\"Alex\"}"));
-        assertThrows(Tools.ToolError.class, () -> route("script", "{\"on\":\"Alex\",\"code\":\"1\",\"args\":{}}"));
+        assertThrows(Tools.ToolError.class, () -> route("script", "{\"on\":\"Alex\",\"code\":\"1\",\"timeout_s\":3}"));
+    }
+
+    /**
+     * What a tool passes on under another name would be a second name for one thing (30.12: {@code start} in the tool, {@code from} in
+     * {@code gm.call}). Every argument a tool shows is, for the method it reaches, a parameter of that name; but for the few that name
+     * an act or a path instead of a parameter. And what a tool passes on, its method takes.
+     */
+    @Test
+    void aParameterHasOneName() {
+        Set<String> acts = Set.of("action", "kind", "cancel", "undo_change", "undo_history");
+        java.util.Map<String, Set<String>> methods = java.util.Map.ofEntries(
+                java.util.Map.entry("status", Set.of("status", "player")), java.util.Map.entry("entities", Set.of("entities")),
+                java.util.Map.entry("command", Set.of("command", "function")), java.util.Map.entry("say", Set.of("say")),
+                java.util.Map.entry("script", Set.of("script", "client.run")), java.util.Map.entry("rule", Set.of("rule.add", "rule.remove", "rules", "event.types")),
+                java.util.Map.entry("events", Set.of("events")), java.util.Map.entry("view", Set.of("map", "look", "blocks", "see", "history")),
+                java.util.Map.entry("build", Set.of("build", "undo")), java.util.Map.entry("area", Set.of("area.prepare", "area.release", "areas")),
+                java.util.Map.entry("job", Set.of("job", "jobs", "cancel")), java.util.Map.entry("bot", Set.of("bot.spawn", "bot.act", "bot.remove", "bot", "bots")),
+                java.util.Map.entry("scope", Set.of("scope.open", "scope.use", "scope.pause", "scope.resume", "scope.stop", "scope.undo", "scopes")),
+                java.util.Map.entry("mind", Set.of("mind.open", "mind.set", "mind.close", "minds")), java.util.Map.entry("file", Set.of("file", "picture")));
+        assertEquals(Tools.names(), methods.keySet());
+        for (var e : Tools.list(Profile.FULL)) {
+            JsonObject tool = e.getAsJsonObject();
+            String name = tool.get("name").getAsString();
+            Set<String> taken = new java.util.HashSet<>(ua.zentix.almighty.bridge.Args.EVERY);
+            for (String m : methods.get(name)) taken.addAll(ua.zentix.almighty.policy.Methods.takes(m));
+            for (String arg : tool.getAsJsonObject("inputSchema").getAsJsonObject("properties").keySet()) {
+                assertTrue(acts.contains(arg) || taken.contains(arg), name + " calls something " + arg + " that " + methods.get(name) + " do not");
+            }
+        }
+    }
+
+    /** Some harnesses fill in every default of a schema: what asks for nothing refuses nothing, and goes no further. */
+    @Test
+    void aSchemasOwnDefaultsAreNoArguments() throws Tools.ToolError {
+        String filled = "\"size\":128,\"properties\":true,\"image\":true,\"wait\":30";
+        call("view", "{\"kind\":\"look\",\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"up\"," + filled + "}", "look",
+                "{\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"up\",\"image\":true,\"wait\":30}");
+        call("view", "{\"kind\":\"map\",\"from\":[0,0],\"to\":[9,9]," + filled + "}", "map", "{\"from\":[0,0],\"to\":[9,9],\"image\":true,\"wait\":30}");
+        assertThrows(Tools.ToolError.class, () -> route("view", "{\"kind\":\"look\",\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"up\",\"size\":64}"));
+        call("say", "{\"pass\":[\"d7\"]}", "say", "{\"pass\":[\"d7\"]}");
+        assertThrows(Tools.ToolError.class, () -> route("say", "{}"));
+    }
+
+    /** Every refusal of an argument says what was given and what goes. */
+    @Test
+    void aRefusalNamesWhatTheToolTakes() {
+        for (String[] c : new String[][]{
+                {"view", "{\"kind\":\"blocks\",\"start\":[0,0,0]}", "view: does not take start; it takes kind, center, size, from, to, "},
+                {"view", "{\"kind\":\"look\",\"from\":[0,0,0],\"to\":[1,1,1]}", "view: missing parameter direction; given: kind, from, to; it takes kind, from, to, direction, image, dimension, wait"},
+                {"view", "{\"kind\":\"blocks\",\"from\":[0,0,0],\"to\":[1,1,1],\"who\":\"A\"}", "view blocks: does not take who; it takes kind, from, to, properties, find, contents, with, dimension, wait"},
+                {"build", "{\"undo_history\":{\"from\":[0,1,2],\"start\":1}}", "build undo_history: does not take start; it takes from, to, since, until, by"}}) {
+            String said = assertThrows(Tools.ToolError.class, () -> route(c[0], c[1]), c[1]).getMessage();
+            assertTrue(said.startsWith(c[2]), said);
+        }
     }
 
     @Test
@@ -141,13 +210,13 @@ class ToolsTest {
                 {"command", "{}"}, {"command", "{\"commands\":[\"a\"],\"lines\":[\"b\"]}"}, {"command", "{\"commands\":[\"a\"],\"args\":{}}"},
                 {"status", "{\"name\":\"Alex\"}"}, {"rule", "{\"action\":\"add\"}"}, {"rule", "{\"action\":\"remove\"}"},
                 {"rule", "{\"action\":\"list\",\"on\":\"tick\"}"}, {"view", "{\"kind\":\"map\"}"}, {"view", "{\"kind\":\"map\",\"center\":[0,0,0]}"},
-                {"view", "{\"kind\":\"eye\",\"who\":\"A\",\"yaw\":1}"}, {"view", "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1],\"who\":\"A\"}"},
+                {"view", "{\"kind\":\"eye\",\"who\":\"A\",\"yaw\":1}"}, {"view", "{\"kind\":\"blocks\",\"from\":[0,0,0],\"to\":[1,1,1],\"who\":\"A\"}"},
                 {"build", "{}"}, {"build", "{\"undo_change\":1,\"dimension\":\"x\"}"}, {"build", "{\"ops\":[],\"undo_change\":2}"},
-                {"build", "{\"undo_history\":{\"start\":[0,1,2],\"end\":[3,4,5]}}"}, {"build", "{\"undo_history\":{\"page\":\"1-2-3\"}}"},
+                {"build", "{\"undo_history\":{\"from\":[0,1,2],\"to\":[3,4,5]}}"}, {"build", "{\"undo_history\":{\"page\":\"1-2-3\"}}"},
                 {"build", "{\"undo_change\":1,\"override\":true}"},
                 {"script", "{}"}, {"script", "{\"code\":\"1\",\"name\":\"x\"}"}, {"script", "{\"code\":\"1\",\"path\":\"x.groovy\"}"}, {"script", "{\"path\":\"x.groovy\"}"},
                 {"script", "{\"code\":\"1\",\"version\":\"abcdef12\"}"}, {"rule", "{\"action\":\"remove\",\"id\":1,\"when\":{}}"}, {"area", "{\"action\":\"release\"}"}, {"job", "{\"cancel\":true}"},
-                {"job", "{\"id\":1,\"cancel\":true,\"wait\":3}"}, {"bot", "{\"action\":\"act\",\"name\":\"B\"}"}, {"bot", "{\"action\":\"list\",\"name\":\"B\"}"},
+                {"bot", "{\"action\":\"act\",\"name\":\"B\"}"}, {"bot", "{\"action\":\"list\",\"name\":\"B\"}"},
                 {"bot", "{\"action\":\"fly\"}"}, {"file", "{\"text\":\"t\"}"}, {"file", "{\"action\":\"read\"}"},
                 {"file", "{\"action\":\"read\",\"path\":\"a.md\",\"text\":\"t\"}"}, {"file", "{\"action\":\"delete\",\"path\":\"a.md\"}"},
                 {"file", "{\"action\":\"search\"}"}, {"view", "{\"kind\":\"web\",\"url\":\"https://x\"}"}}) {
@@ -226,15 +295,15 @@ class ToolsTest {
                 java.util.Map.entry("entities", List.of("{\"center\":[0,0,0],\"radius\":5}")),
                 java.util.Map.entry("events", List.of("{\"after\":1}")),
                 java.util.Map.entry("view", List.of("{\"kind\":\"map\",\"center\":[0,0]}",
-                        "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"up\"}",
-                        "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1]}", "{\"kind\":\"eye\",\"who\":\"Alex\"}",
-                        "{\"kind\":\"history\",\"start\":[0,0,0],\"end\":[1,1,1],\"since\":60}")),
+                        "{\"kind\":\"look\",\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"up\"}",
+                        "{\"kind\":\"blocks\",\"from\":[0,0,0],\"to\":[1,1,1]}", "{\"kind\":\"eye\",\"who\":\"Alex\"}",
+                        "{\"kind\":\"history\",\"from\":[0,0,0],\"to\":[1,1,1],\"since\":60}")),
                 java.util.Map.entry("command", List.of("{\"commands\":[\"time set day\"]}", "{\"lines\":[\"say hi\"]}")),
                 java.util.Map.entry("say", List.of("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}]}")),
                 java.util.Map.entry("script", List.of("{\"code\":\"1\"}", "{\"on\":\"Alex\",\"code\":\"1\"}")),
                 java.util.Map.entry("rule", List.of("{}", "{\"action\":\"add\",\"on\":\"tick\"}", "{\"action\":\"remove\",\"name\":\"x\"}")),
                 java.util.Map.entry("build", List.of("{\"ops\":[]}", "{\"undo_change\":1}")),
-                java.util.Map.entry("area", List.of("{}", "{\"action\":\"prepare\",\"start\":[0,0],\"end\":[1,1]}")),
+                java.util.Map.entry("area", List.of("{}", "{\"action\":\"prepare\",\"from\":[0,0],\"to\":[1,1]}")),
                 java.util.Map.entry("job", List.of("{}", "{\"id\":1}", "{\"id\":1,\"cancel\":true}")),
                 java.util.Map.entry("bot", List.of("{}", "{\"action\":\"spawn\",\"name\":\"Bob\"}")),
                 java.util.Map.entry("scope", List.of("{}", "{\"action\":\"stop\",\"name\":\"war\"}")),
@@ -264,15 +333,15 @@ class ToolsTest {
     /** view history: a box and since, or the next page of the answer before; its fields belong to no other kind. */
     @Test
     void viewHistoryRoutes() throws Tools.ToolError {
-        Tools.Call c = route("view", "{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6],\"since\":3600,\"by\":\"@tnt\"}");
+        Tools.Call c = route("view", "{\"kind\":\"history\",\"from\":[1,2,3],\"to\":[4,5,6],\"since\":3600,\"by\":\"@tnt\"}");
         assertEquals("history", c.method());
         assertEquals("{\"from\":[1,2,3],\"to\":[4,5,6],\"since\":3600,\"by\":\"@tnt\"}", c.params().toString());
-        route("view", "{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6],\"page\":\"1-2-3\"}");
-        for (String bad : List.of("{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6]}",
-                "{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6],\"since\":5,\"page\":\"1-2-3\"}",
-                "{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6],\"page\":\"1-2-3\",\"until\":5}",
-                "{\"kind\":\"history\",\"start\":[1,2],\"end\":[4,5],\"since\":5}",
-                "{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6],\"since\":5,\"image\":false}",
+        route("view", "{\"kind\":\"history\",\"from\":[1,2,3],\"to\":[4,5,6],\"page\":\"1-2-3\"}");
+        for (String bad : List.of("{\"kind\":\"history\",\"from\":[1,2,3],\"to\":[4,5,6]}",
+                "{\"kind\":\"history\",\"from\":[1,2,3],\"to\":[4,5,6],\"since\":5,\"page\":\"1-2-3\"}",
+                "{\"kind\":\"history\",\"from\":[1,2,3],\"to\":[4,5,6],\"page\":\"1-2-3\",\"until\":5}",
+                "{\"kind\":\"history\",\"from\":[1,2],\"to\":[4,5],\"since\":5}",
+                "{\"kind\":\"history\",\"from\":[1,2,3],\"to\":[4,5,6],\"since\":5,\"image\":false}",
                 "{\"kind\":\"map\",\"center\":[0,0],\"since\":5}")) {
             assertThrows(Tools.ToolError.class, () -> route("view", bad), bad);
         }
@@ -356,7 +425,7 @@ class ToolsTest {
      */
     @Test
     void toolsWithLongResultsDeclareTheirSize() throws Tools.ToolError {
-        assertEquals("blocks", route("view", "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1]}").method());
+        assertEquals("blocks", route("view", "{\"kind\":\"blocks\",\"from\":[0,0,0],\"to\":[1,1,1]}").method());
         assertTrue(ResultBudget.budget("blocks") > 50_000 && ResultBudget.budget("pack") > 50_000);
         for (Profile profile : Profile.values()) {
             for (var e : Tools.list(profile)) {
@@ -407,9 +476,9 @@ class ToolsTest {
     @Test
     void whatAnActionDoesNotTakeIsRefused() throws Tools.ToolError {
         for (List<String> bad : List.of(
-                List.of("view", "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"up\",\"size\":64}"),
+                List.of("view", "{\"kind\":\"look\",\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"up\",\"size\":64}"),
                 List.of("view", "{\"kind\":\"map\",\"center\":[0,0],\"properties\":false}"),
-                List.of("view", "{\"kind\":\"map\",\"start\":[0,0],\"end\":[9,9],\"size\":64}"),
+                List.of("view", "{\"kind\":\"map\",\"from\":[0,0],\"to\":[9,9],\"size\":64}"),
                 List.of("view", "{\"kind\":\"eye\",\"who\":\"Alex\",\"size\":64}"),
                 List.of("area", "{\"action\":\"release\",\"id\":1,\"wait\":5}"),
                 List.of("area", "{\"ttl_seconds\":60}"),
@@ -419,8 +488,8 @@ class ToolsTest {
             Tools.ToolError e = assertThrows(Tools.ToolError.class, () -> route(bad.get(0), bad.get(1)), bad.get(1));
             assertTrue(e.getMessage().contains("does not take") || e.getMessage().contains("size goes with center"), e.getMessage());
         }
-        call("view", "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"up\",\"size\":128,\"properties\":true}", "look",
-                "{\"from\":[0,0,0],\"to\":[1,1,1],\"look\":\"up\"}");
+        call("view", "{\"kind\":\"look\",\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"up\",\"size\":128,\"properties\":true}", "look",
+                "{\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"up\"}");
         call("area", "{\"action\":\"release\",\"id\":1,\"wait\":0,\"ttl_seconds\":300}", "area.release", "{\"id\":1}");
         call("bot", "{\"wait\":30,\"replace\":false}", "bots", "{}");
     }

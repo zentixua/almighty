@@ -25,6 +25,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.bot.Bot;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.Policy;
 import ua.zentix.almighty.world.Rays;
 
 import java.util.ArrayList;
@@ -675,6 +679,70 @@ public final class GmBotHandsGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * A mind whose opener dropped {@code build} breaks no block by its bot's hand either; it still opens a gate, and its opener's program
+     * digs. A key left held after its program is still whose program it was, whoever's bot it is.
+     */
+    @GameTest(template = "field", batch = "gm_bot_mind_drop", timeoutTicks = 300, skyAccess = true)
+    public static void aMindThatMayNotBuildDigsWithNoBot(GameTestHelper h) throws Exception {
+        var gm = gm(h);
+        Caller opener = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test"), mind = opener.withMind("bh-guide");
+        var before = gm.policies().current();
+        BlockPos stone = new BlockPos(12, GROUND + 1, 10), gate = new BlockPos(10, GROUND, 12), other = new BlockPos(12, GROUND + 1, 15);
+        h.setBlock(stone, Blocks.STONE);
+        h.setBlock(other, Blocks.STONE);
+        h.setBlock(gate, Blocks.OAK_FENCE_GATE);
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        String steps = "{\"name\":\"GmTestGuide\",\"actions\":[{\"click\":\"use\",\"at\":" + json(h.absolutePos(gate)) + "},{\"look_at\":" + json(h.absolutePos(stone))
+                + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"all\"}],\"wait\":50}";
+        String held = "{\"name\":\"%s\",\"actions\":[{\"look_at\":%s},{\"hold\":\"attack\"}],\"wait\":50}";
+        Runnable over = () -> {
+            leave(h, "GmTestGuide");
+            leave(h, "GmTestLent");
+            try {
+                gm.dispatch().invoke(opener, "mind.close", params("{\"name\":\"bh-guide\"}"));
+            } catch (RpcException e) {
+                LogUtils.getLogger().warn("Almighty test: {}", e.getMessage());
+            }
+            gm.policies().set(before);
+        };
+        gm.policies().set(Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n"));
+        try {
+            now(gm.dispatch().invoke(opener, "mind.open", params("{\"name\":\"bh-guide\",\"brief\":\"You show the way.\",\"drop\":[\"build\"]}")));
+            now(gm.dispatch().invoke(mind, "bot.spawn", params("{\"name\":\"GmTestGuide\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"survival\"}", vec(h.absoluteVec(new Vec3(10.5, GROUND, 10.5))))));
+            now(gm.dispatch().invoke(opener, "bot.spawn", params("{\"name\":\"GmTestLent\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"survival\"}", vec(h.absoluteVec(new Vec3(10.5, GROUND, 15.5))))));
+            for (String b : List.of("GmTestGuide", "GmTestLent")) gm.bots().find(b).player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_PICKAXE));
+            gm.dispatch().invoke(mind, "bot.act", params(held, "GmTestLent", json(h.absolutePos(other))));
+            f.add(gm.dispatch().invoke(mind, "bot.act", params("%s", steps)));
+        } catch (Exception e) {
+            over.run();
+            throw e;
+        }
+        String[] left = new String[1];
+        h.startSequence()
+                .thenWaitUntil(() -> results(f.get(0)))
+                .thenExecute(() -> {
+                    left[0] = h.getBlockState(stone).toString() + h.getBlockState(gate);
+                    try {
+                        f.add(gm.dispatch().invoke(opener, "bot.act", params(held, "GmTestGuide", json(h.absolutePos(stone)))));
+                    } catch (RpcException e) {
+                        over.run();
+                        throw new GameTestAssertException(e.getMessage());
+                    }
+                })
+                .thenWaitUntil(() -> results(f.get(1)))
+                .thenIdle(25)
+                .thenExecute(() -> {
+                    over.run();
+                    String said = results(f.get(0)).toString();
+                    check(left[0].contains("stone") && said.contains("dropped it") && !said.contains("blocks_broken"), "the mind's bot digs nothing and says why: " + left[0] + " " + said);
+                    check(left[0].contains("open=true"), "a gate is no building: " + left[0] + " " + said);
+                    check(h.getBlockState(stone).isAir(), "its opener's held key digs with the mind's bot: " + results(f.get(1)));
+                    check(h.getBlockState(other).is(Blocks.STONE), "the mind's held key digs with nobody's bot");
+                })
+                .thenSucceed();
+    }
+
     /** What a held key broke is counted where it broke, the block that went at the first touch too; a click of its own says so itself. */
     @GameTest(template = "field", batch = "gm_bot_breaks", timeoutTicks = 200, skyAccess = true)
     public static void everyBlockAHeldKeyBreaksIsCounted(GameTestHelper h) {
@@ -747,7 +815,7 @@ public final class GmBotHandsGameTests {
                 .thenExecute(() -> {
                     JsonObject state = bot.describe(0), late = bot.describe(state.get("inbox_next").getAsLong() - 5);
                     int n = state.getAsJsonArray("inbox").size();
-                    JsonObject seen = now(call(h, "see", params("{\"name\":\"GmTestMore\",\"image\":false}"))).getAsJsonObject();
+                    JsonObject seen = now(call(h, "see", params("{\"who\":\"GmTestMore\",\"image\":false}"))).getAsJsonObject();
                     pigs.forEach(net.minecraft.world.entity.Entity::discard);
                     leave(h, "GmTestMore");
                     check(state.has("inbox_dropped") && state.get("inbox_dropped").getAsLong() + n == state.get("inbox_next").getAsLong(), "lines kept " + n + ": " + state.get("inbox_dropped"));

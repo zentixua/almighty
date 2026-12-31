@@ -268,7 +268,7 @@ public final class GmSetupGameTests {
                 check(gm.streams().read(seen, 100, 0).getAsJsonArray("events").isEmpty(), "not on LAN, or the host: nothing");
                 gm.setup().lanGuest(guest, host.getUUID(), true);
                 gm.setup().lanGuest(second, host.getUUID(), true);
-                var events = gm.streams().read(seen, 100, 0).getAsJsonArray("events");
+                var events = gm.streams().stream("system", seen);
                 check(events.size() == 1, "asked once per world: " + events);
                 JsonObject ev = events.get(0).getAsJsonObject();
                 check(ev.get("type").getAsString().equals("setup") && ev.get("kind").getAsString().equals("lan_guest")

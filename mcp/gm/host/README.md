@@ -45,8 +45,8 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   with the mind's rights. Each subagent's bridge calls act in a scope of its own (`subscopes.ts`, the SDK's hooks):
   at its start the host fixes `<mind's current scope>/<type>-<first 8 of its id>` (at the depth limit it shares the
   current one), stamps `scope` on each of its `mcp__almighty__*` calls (replacing one the model gave), and when it
-  is stopped (by the mind, the budget or an interrupt) stops that scope as the mind, so its jobs, rules and bots end with it. A subagent's raw
-  `curl` to `/rpc` is not stamped. Its system prompt is Claude Code's own with the mod's base instruction and the mind's brief
+  is stopped (by the mind, the budget or an interrupt) stops that scope as the mind, so its jobs, rules and bots end with it. A subagent's shell
+  commands get that scope as `ALMIGHTY_SCOPE`, which `gm` sends; a raw `curl` to the bridge is not stamped. Its system prompt is Claude Code's own with the mod's base instruction and the mind's brief
   appended (`systemPrompt` preset, not recorded, so a new base or brief applies to the next start).
 - **Deliveries.** A person's line goes in as human input (`origin: {kind: "human"}`); a note from a rule, another
   mind, a timer or the server goes in as a declared scheduled run (`origin: task-notification / scheduled-trigger`,

@@ -239,8 +239,8 @@ public final class Host {
         if (e != null) {
             o.add("source", e.get("source"));
             if (e.has("via")) o.add("via", e.get("via"));
-            // As they spoke, so also on a redelivery: it says what "here" and "this" in the text were.
-            for (String k : Minds.PLACE) if (e.has(k)) o.add(k, e.get(k));
+            // As they spoke, so also on a redelivery: it says what "here" and "this" in the text were, and whom it may have answered.
+            for (String k : Minds.AROUND) if (e.has(k)) o.add(k, e.get(k));
             // What touched the person when the line came; after a restart it may be stale, so a redelivery leaves it out.
             if (e.has("touching") && !d.handed) o.add("touching", e.get("touching"));
             // Which of the mind's lent powers the speaker lacks (#618): kept on a redelivery, a warning is never dropped.

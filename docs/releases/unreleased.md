@@ -7,6 +7,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 - You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy
   of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
+- The game master finds events by player, type or words instead of reading a whole stream (`events` with `where`), and a
+  stream that does not exist is refused by name instead of being empty.
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
   game master changed them, and removes the teams, objectives and boss bars it added, as it did after a direct request.
 - A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
@@ -28,6 +30,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   by which it can be removed.
 - A rule can change an event, not only stop it: a blast that spares one house or, by the owner, a blow of a set strength
   (`alter`).
+- A rule's program is each player's own: a greeting that waits reaches the second player who joins as well as the first.
+  A rule made below the owner opens no minds, and an entity list that had to leave players out stops it instead of
+  reading as "nobody is there".
 - `voice.model = "auto"` is the newest model this release knows: the server no longer asks ElevenLabs once a day for a
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
@@ -64,12 +69,16 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   takes a low one, and a changed step height, jump, safe fall distance or speed is put to use, also when it changes on the
   way; on a horse, mule or camel the way is the mount's. When there is no way for such a body, or a bot gets nowhere for
   some seconds, the game master is told so and why (#986).
+- A program on a player's client can read and paint pictures of the running game: the frame the player sees
+  (`game.shot`), textures and other large data, up to 12 MB at once (`game.bytes`, `game.paint`); `game.png` makes a
+  picture file. It may use 32 MB of memory, twice as much as before. Files and other programs of the computer stay out
+  of its reach.
 - A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
   table. They are files of the game master like any other, with a history and undo
   ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
 - The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
   there in pages.
-- A program on a player's client can read and paint pictures of the running game: the frame the player sees
-  (`game.shot`), textures and other large data, up to 12 MB at once (`game.bytes`, `game.paint`); `game.png` makes a
-  picture file. It may use 32 MB of memory, twice as much as before. Files and other programs of the computer stay out
-  of its reach.
+- A bot's program can repeat and decide (`repeat`, `if`, `wait` until a condition), choose whom it means by a
+  condition and keep results for later steps: a bot fights, guards or patrols for minutes on one call. Outside
+  creative it takes what it carries in hand by name. A pause of its scope gives the keys back that were held.
+- A bot's answer lists only steps that act, each with its place in `step`: a `wait` has no entry of its own any more.

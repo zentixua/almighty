@@ -65,8 +65,15 @@ final class Aim {
      * A use with nothing at all within reach under the crosshair is made too, with {@code missed}: an item in hand may be
      * thrown or shot that way, and no block or entity is touched.
      */
-    static boolean at(ServerPlayer p, Steps.Target target, Click click, JsonObject out) {
-        String why = target.entity() != null ? entity(p, target.find(p)) : block(p, target.point(), target.block(), click);
+    static boolean at(Bot bot, ServerPlayer p, Steps.Target target, Click click, JsonObject out) {
+        String why;
+        try {
+            why = target.point() == null ? entity(p, target.find(bot, p)) : block(p, target.point(), target.block(), click);
+        } catch (Steps.Nobody nobody) {
+            // Not a throw into the air: it was meant for somebody.
+            out.addProperty("ignored", nobody.getMessage());
+            return false;
+        }
         if (why == null) return true;
         boolean nothing = click == Click.USE && Controls.pick(p).getType() == HitResult.Type.MISS;
         out.addProperty(nothing ? "missed" : "ignored", why);

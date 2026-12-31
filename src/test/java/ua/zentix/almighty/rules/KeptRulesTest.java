@@ -120,6 +120,7 @@ class KeptRulesTest {
                 {"{\"on\":\"tick:20\",\"when\":{\"player\":\"Ann\"}" + then, "tick:<n> has no field player; it has tick, type"},
                 {"{\"on\":\"clock:every 60s\",\"when\":{\"any\":[{\"time\":{\"exists\":false},\"hour\":3},{\"hour\":3}]}" + then, "a clock has no field hour"},
                 {"{\"on\":\"chat\",\"files\":{\"war\":\"war.json\"},\"when\":{\"files.wars.on\":true}" + then, "files names no files.wars.on; it has war"},
+                {"{\"on\":\"chat\",\"files\":{\"war\":\"war.json\"},\"when\":{\"files.\":true}" + then, "files names no files.; it has war"},
                 {"{\"on\":\"chat\",\"then\":[{\"say\":[{\"to\":\"to/{player}\",\"txt\":\"x\"}]}]}", "say: deliveries[0]"},
                 {"{\"on\":\"chat\",\"then\":[{\"wait\":1},{\"say\":[{\"to\":\"to/@near({pos.0},{pos.1},{pos.2},9)\",\"text\":\"x\",\"style\":\"big\"}]}]}", "chat, title"}}) {
             RpcException e = assertThrows(RpcException.class, () -> RuleSpec.parse(new Args(json(c[0]))), c[0]);

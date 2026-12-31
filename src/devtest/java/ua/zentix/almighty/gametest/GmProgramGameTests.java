@@ -353,6 +353,15 @@ public final class GmProgramGameTests {
             check(e.getMessage().contains("has no field victim") && e.getMessage().contains("source"), e.getMessage());
         }
         add(gm, "pg-field", Gt.DAMAGE_EVENT, "\"when\":{\"source.by.name\":\"Ann\",\"entity.name\":\"Bob\"}," + rest);
+        // Asked of every type of event there is: a client's, whose getters name classes a server lacks, have nothing.
+        var events = ua.zentix.almighty.platform.Platform.get().events();
+        try {
+            for (Class<?> t = events.resolve(Gt.DAMAGE_EVENT).type(); t != null && t != Object.class; t = t.getSuperclass()) {
+                events.fieldsBelow(new ua.zentix.almighty.platform.GameEvents.Found(t, t.getSimpleName(), "test"));
+            }
+        } catch (RpcException e) {
+            throw new GameTestAssertException(e.getMessage());
+        }
         // One that holds without the field is added.
         for (String parent : new String[] {"\"never_there\":{\"exists\":false}", "\"entity.name\":\"Ann\""}) add(gm, "pg-field", Gt.DAMAGE_EVENT, "\"when\":{" + parent + "}," + rest);
         add(gm, "pg-field", "tick", "\"when\":{\"server\":\"none\"}," + rest);

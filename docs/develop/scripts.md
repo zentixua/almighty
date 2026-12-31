@@ -370,8 +370,8 @@ Bots its script drove stop. A turned-off rule stays listed with its text (`rules
 again under the same name. It stays off after a restart too, until somebody adds it again or, for a script in a
 rule file of the owner, the rule in the file changes; `rule remove` of such a rule also lets it start anew at the next
 start. The owner's rule files without a script are on again after a restart.
-A person's line that nobody could take, because no host is connected or their companion could not open, is a
-`rule.error`, but never one of the ten that turn a rule off. A rule whose
+A person's line or a note to their companion that nobody could take, because no host is connected or the companion
+could not open, is a `rule.error`, but never one of the ten that turn a rule off. A rule whose
 creator no longer holds a right it needs is held instead, and goes on when the right comes back.
 
 Two kinds of rules stay on:

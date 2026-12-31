@@ -80,19 +80,24 @@ final class RuleState {
 
     /** The server turned the rule off. */
     void off(String rule, RuleSpec spec, String reason) {
-        off.put(rule, new Off(reason, mark(spec)));
+        off.put(key(rule, spec), new Off(reason, mark(spec)));
         save();
     }
 
     /** Why the server turned off the rule of this name, if it is still the same rule; else null. */
     String off(String rule, RuleSpec spec) {
-        Off o = off.get(rule);
+        Off o = off.get(key(rule, spec));
         return o != null && o.of().equals(mark(spec)) ? o.reason() : null;
     }
 
     /** Somebody made the rule anew or took it away. */
-    void on(String rule) {
-        if (off.remove(rule) != null) save();
+    void on(String rule, RuleSpec spec) {
+        if (off.remove(key(rule, spec)) != null) save();
+    }
+
+    /** A rule of an owner's file and a saved one of its name are two (no name has a slash). */
+    private static String key(String rule, RuleSpec spec) {
+        return spec.file() != null ? "file/" + rule : rule;
     }
 
     /** Tells a changed rule from the same one: all it was given but whom it acts for and until when. */

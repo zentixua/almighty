@@ -40,7 +40,7 @@ public final class NeverFires {
             String[] parts = path.split("\\.");
             // Without files of its own a rule's files.<name> is a field of the event as any other.
             if (!decl.files().isEmpty() && Declarative.ofFile(path)) {
-                if (!decl.files().containsKey(parts[1])) out.add(path);
+                if (parts.length < 2 || !decl.files().containsKey(parts[1])) out.add(path);
                 continue;
             }
             if (has == null || has.contains(parts[0]) || parts[0].equals(Words.UNTRUSTED)) continue;

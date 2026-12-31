@@ -148,7 +148,7 @@ public final class GlobalChanges {
         JsonArray global = new JsonArray();
         for (GlobalLane.Entry e : entries) {
             GlobalLane.Entry later = e.overriddenBy;
-            said.add(e.kind + ": after your /" + e.command + ", by " + (later.player != null ? later.player + "'s request" : later.agent));
+            said.add(e.kind + ", by " + (later.player != null ? later.player + "'s request" : later.agent));
             JsonObject o = new JsonObject();
             o.addProperty("kind", e.kind);
             o.addProperty("lane", e.seq);
@@ -164,8 +164,8 @@ public final class GlobalChanges {
         note.addProperty("text", "Another request changed what you had set (" + String.join("; ", said)
                 + "). Look at what holds before you tell your player; do not set it back unasked.");
         note.add("global", global);
-        // The server's own words: the other's command is not quoted, and nobody is its author. Named as one, that person would
-        // be somebody the mind acts for, though they asked it nothing.
+        // The server's own words, by nobody: no command is quoted, since a person's text may stand in it, and the other person is
+        // no author, or they would be somebody the mind acts for, though they asked it nothing.
         gm.minds().note(mind, Streams.Source.SERVER, note, List.of());
     }
 

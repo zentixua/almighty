@@ -1,32 +1,61 @@
 ---
 name: scripts-and-rules
-description: "Groovy scripts and event rules in Almighty - what the script variables are, the rules that keep the server alive (no closures handed to the game, no chunk loads, no sleeping on the server thread), budgets, and when a rule turns itself off."
+description: "What needs no script (looking by any field, one field of a file, a rule that looks and decides), then Groovy scripts and event rules in Almighty - what the script variables are, the rules that keep the server alive (no closures handed to the game, no chunk loads, no sleeping on the server thread), budgets, and when a rule turns itself off."
 ---
 
 <!-- The same text as the file notes/almighty/scripts_and_rules.md on the server. Generated: scripts/export_skills.py. -->
 
 # Scripts and rules
 
+## Is there a form for it?
+A script of your own needs the owner's rights, and what its `gm.sync` does is not undone. Most of what one is written for has a form
+that needs neither:
+
+- **Who or what is there**, by any field, also what a mod saves (`data.<path>`): `entities`. Blocks of a kind in a large place: `view` with `find`.
+```
+entities {"type": "tnt", "where": {"data.fuse": {"lt": 200}}, "fields": ["pos", "data.fuse"]}
+entities {"type": "player", "where": {"team": "red", "not": {"equipment.mainhand.item": {"contains": "sword"}}}, "fields": ["name", "health"]}
+```
+- **One field or one passage of a file**, the rest as others wrote it:
+```
+file {"action": "edit", "path": "games/raid/state.json", "set": {"teams.red.score": 5, "log.-": "Rin took the gate"}}
+file {"action": "edit", "path": "games/raid/plan.md", "old": "three waves", "text": "five waves"}
+```
+- **Look, then decide, wait, repeat**, with nobody awake: a rule's `then`. The first keeps four guards at the gate; the second opens a grille when
+  someone says the word to the game master, and shuts it when nobody stands there any more:
+```
+rule {"action": "add", "name": "gate-guards", "on": "clock:every 30s", "then": [
+  {"call": {"tool": "entities", "args": {"type": "iron_golem", "where": {"tags": {"contains": "gate-guard"}}, "limit": 1}}, "as": "guards"},
+  {"if": {"guards.total": {"lt": 4}}, "then": [
+    {"command": "execute in minecraft:overworld if loaded 40 64 40 run summon iron_golem 40 64 40 {Tags:[\"gate-guard\"]}"}]}]}
+rule {"action": "add", "name": "sesame", "on": "player/*", "when": {"text": {"contains": "sesame"}}, "then": [
+  {"call": {"tool": "build", "args": {"ops": [{"op": "set", "pos": [10, 64, 4], "block": "air"}]}}},
+  {"repeat": [{"wait": 40}, {"call": {"tool": "entities", "args": {"center": [10, 64, 4], "radius": 2, "type": "player", "limit": 1}}, "as": "near"}],
+   "until": {"near.total": 0}},
+  {"call": {"tool": "build", "args": {"ops": [{"op": "set", "pos": [10, 64, 4], "block": "iron_bars"}]}}}]}
+```
+  Where nothing is loaded `entities` finds nobody: without `if loaded` a guard more would come every half minute. A `{"command"}` runs in the
+  dimension of whoever the rule is for: hence `execute in`, which only the owner's rule may (others: `execute if loaded ...`, there); the tools look and build in the overworld.
+- Other players, and `data.<path>` of anything, need `observe.players`, others' lines `observe.lines` (both admins'): a rule refused half-way
+  stops there, the grille open.
+- **A fight, a guard, a patrol** of a bot: one `act` that repeats (note `bots`). **A place put back, turned or mirrored**: `build` (note `building`).
+
+## Scripts
 `script {code, args?, wait?, timeout_s?}` runs Groovy on its own thread, never the server's: the world keeps ticking
 however long it runs (owner only by default). `script {path, version, args?}` runs the Groovy in a file of your
-file tree the same way, read as you: write a script once (`file write`, any path with an extension,
-`games/war/fight.groovy`), then run it with other `args`. `version` is what `file write` or `file read` answered: a file
-somebody changed since does not run (409); read it before you run it. `script {name, args?}` runs a script the owner approved
-(`config/almighty/scripts/<name>.groovy`, builder and up). `rule {action: "add", on, when?, then? | script?}` reacts to
-a stream, a game event, a time or ticks, without you.
+file tree, read as you, so that it is sent once and run again with other `args`. `version` is what `file write` or `file read` answered: a file
+somebody changed since does not run (409): read it first. `script {name, args?}` runs a script the owner approved
+(`config/almighty/scripts/<name>.groovy`, builder and up).
 
 ## A script's variables
 `gm`: `gm.call('<tool>', [arguments])` calls one of your tools with the arguments you would give it, as you (checked
-against your rights, run within the server's tick budget, journaled): `gm.call('area', [action: 'prepare', start:
-[0, 0], end: [64, 64]])`, `gm.call('rule', [action: 'list'])`, `gm.call('status', [player: 'Alex'])`. It
+against your rights, run within the server's tick budget, journaled): `gm.call('status', [player: 'Alex'])`. It
 returns the result as plain data; a refusal or a wrong argument throws an error with `status`, `code` and the tool's
 text, which you may catch. A tool's name always means the tool, with the tool's arguments; a name that is no tool is a
 server method by its own name (`gm.call('changes')`). `gm.command('...')` runs commands, `gm.emit(data)` writes an `emit` event on `game/emit`,
 `gm.sleep(ms)` waits. `args`; an approved script also `requester`. Values are maps, lists, strings and numbers; what
 you give a call arrives whole. The last value comes back as JSON, shortened for reading (texts past 4000 characters
-and lists past 1000 items end with a count of the rest); `println` goes to `output`. Past `wait` seconds (default 30) you get the running job:
-a note tells you when it ends, `job {id}` shows its calls and output so far, `job {id, cancel: true}` stops it,
-`timeout_s` stops it by itself.
+and lists past 1000 items end with a count of the rest); `println` goes to `output`. Past `wait` seconds you get the running job.
 Another file's code: `def f = gm.call('file', [action: 'read', path: 'skills/x/lib.groovy'])`, `assert f.version == '...'`
 (the version you know), `def lib = evaluate(f.text)`; let that file end with what it offers, `[wall: { a, b -> ... }]`. `evaluate` text has the script's variables, imports and limits.
 
@@ -37,7 +66,7 @@ interrupted past `sync_ms` (default 50) of computing, its value returned as data
 Common classes are imported (BlockPos, Blocks, Items, ServerPlayer, Vec3, AABB, Component, BuiltInRegistries...).
 
 Undo: everything a script's calls did is one change (`undo {change}`); what a `gm.sync` block changes directly is not
-recorded, so its undo is partial and says so. Many blocks belong in one `build` call, not a loop of setblocks.
+recorded, so its undo is partial and says so.
 
 ## A rule's variables
 `server` (MinecraftServer); `gm` as `g` above plus `gm.command('...')` and `gm.emit(data)`; `state`, a map shared by
@@ -57,7 +86,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   the save; what the server sees of it is refused).
 - "Java cannot list the methods of X": X names a client-only class. What it inherits, its interfaces' methods and its
   public fields work; the error shows how to call one of its own. In a string write `"${e.toString()}"`, not `"$e"`.
-- Never exit the JVM: `gm.command('stop')` stops the server with its countdown.
+- To stop the server: `gm.command('stop')`, with its countdown.
 - A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only in loops, never
   in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
   change journal (`undo {change}` reverts them): block writes, container edits, items given or taken from online
@@ -69,13 +98,11 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   name for `when` and `then`), `chat`, `game/<type>`, `out/<name>`, `file/<path>` (a file's change; `*` globs a
   part), `system/<kind>` (`system/rule.off`), `server/restart` (the server's start, with `down_since`); a loader event
   (NeoForge: an event class by short name, `BlockEvent.BreakEvent`, `CommandEvent`; Fabric: a callback field,
-  `PlayerBlockBreakEvents.BEFORE`; or `tick`), found with `rule {action: "types", query}`; a time - `clock:at +5m`,
-  `clock:at 2026-12-12T20:00 Europe/Warsaw`, `clock:every 180s`, `clock:cron 0 20 * * SAT Europe/Warsaw` - with
+  `PlayerBlockBreakEvents.BEFORE`; or `tick`), found with `rule {action: "types", query}`; a time (`clock:at 2026-12-12T20:00 Europe/Warsaw`), with
   `missed: skip|once|all` for times that fell while the server was down or the rule waited (default: once for `at`, skip otherwise); or
-  `tick:<n>` (every n ticks). A rule on a stream fires in the tick after the event.
-- `when`: conditions on the event's fields, all of which must hold: `{"path": value}` or `{"path": {"gte": 0, "lt": 60}}`
-  (`ne`, `lt`, `lte`, `gt`, `gte`, `in` a list, `contains`, `exists` true or false), dotted paths (`entity.name`, `pos.1`),
-  and `"all": [...]`, `"any": [...]`, `"not": {...}` of such conditions; on a person's line also `from` and `text`. A typed command (`game/command`, and
+  `tick:<n>`, every n ticks. A rule on a stream fires in the tick after the event.
+- `when`: conditions on the event's fields, all of which must hold, several tests of a field together (`{"path": {"gte": 0, "lt": 60}}`),
+  dotted paths (`entity.name`, `pos.1`), and `"all": [...]`, `"any": [...]`, `"not": {...}` of such conditions; on a person's line also `from` and `text`. A typed command (`game/command`, and
   the one field of `CommandEvent`) is `command`: only one the server understood, its free text by the argument's name
   (`login <password>`), since it may be a password. A script reads the event itself; pass on `gm.fields(event)`, not the line.
 - `files`: `{name: path}`, at most 8 of your files (never the owner's tables or the catalog) the rule reads at each
@@ -110,15 +137,9 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   grants or `media/`: change a client program's `data`, path `client/<name>`). `{path}` fills text with any value, but addresses and commands only with plain names, ids and numbers.
   A command that names a player the server does not know yet (`whitelist add`) runs once the server has asked who that is;
   the steps after it do not wait for it.
-- `claim: true` with `priority` (on `player/...`): the rule is the one taker of a person's line - it goes only where
-  this rule delivers it, as the person's own line (the turn it wakes acts as them). Among claiming rules the highest priority whose
-  `when` holds takes it (ties: the newest); a claim that fails passes it on. When no rule claims a line, the owner's
-  default route (`default-route`, priority -1000) gives it to the person's companion mind; if nothing takes it the
-  person is told nobody is listening and why. A person sees the claims on their lines with `/gm who` and takes their
-  lines back from one; `/gm leave <game>` ends that game's claims on them. Without `claim` a rule gets a copy.
+- `claim: true` with `priority` (on `player/...`): the rule is the one taker of a person's line; without it, it gets a copy (note `routing`).
 - The rule acts with its creator's rights as they are at each fire (a refusal turns it off); below owner it cancels
-  only where its creator may build and expires after `ttl_hours` (at most 7 days). Every rule joins your current
-  scope: `scope stop` removes it.
+  only where its creator may build and expires after `ttl_hours` (at most 7 days).
 - A `{"command"}` runs as whoever the rule was made for, the owner too, online or away (from where they left): `~` and
   `@s` are them. To act at the event, put its dimension and place before the command, from its fields (read one event
   first): `execute in {level} positioned {pos.0} {pos.1} {pos.2} run setblock ~ ~ ~ ...` on a block event,
@@ -126,8 +147,6 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   and `{x} {y} {z}` on a line. Below the owner a rule's `execute in|positioned|at|as` is refused: write
   `setblock {pos.0} {pos.1} {pos.2} ...`, in the dimension its player is in (limit `level` with `when`). Only a rule
   nobody asked for runs at the event's place.
-- `every` (ticks between fires), `limit` (fires, then removed), `name` (replaces the rule with that name), `budget_ms`,
-  `persist` (how long it is kept, below). `rule {action: "list"}` shows your rules and every claiming rule.
 - `persist`: `true` (the default) keeps a rule across restarts of this world; a new map starts without it. `"server"`
   keeps it on every map; it needs a `name` and `almighty.rules.server`, the owner's by default. `false`: until the
   server restarts. The answer's `kept` says which it is: promise no more than that, and below the owner no more than

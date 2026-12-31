@@ -86,3 +86,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   condition and keep results for later steps: a bot fights, guards or patrols for minutes on one call. Outside
   creative it takes what it carries in hand by name. A pause of its scope gives the keys back that were held.
 - A bot's answer lists only steps that act, each with its place in `step`: a `wait` has no entry of its own any more.
+- The game master's note on scripts opens with what needs none: finding things by any field, changing one field of a file, a
+  rule that looks and decides, a bot that repeats, a place mirrored or turned. Every one of these examples is run by the tests.

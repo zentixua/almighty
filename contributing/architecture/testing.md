@@ -6,6 +6,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   named mistakes; hourly quota; the fresh-install template is friends); GameTest `GmLadderGameTests` (a zone denies
   building; an arena lets a guest-floor agent build inside only; the marker cannot be forged; a granted role, the
   block quota, a permission handler and a claim source decide a guest's request).
+- The manual: GameTest `GmNoteExamplesGameTests` (the notes' examples of what needs no script, run as printed: entities by field, a part of a file, rules
+  that look and wait, a place mirrored and turned, a bot's fight and patrol, a game shown to its tag alone).
 - Journal: GameTest `GmJournalGameTests` (a command's fill recorded with before/after on disk; revert leaves a
   position changed since; a script's write recorded and reverted; mid-build the change is on disk and a journal
   reopened on the directory lists it as interrupted and reads it; redstone wire beside a redstone block reverts with

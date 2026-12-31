@@ -65,7 +65,7 @@ class HistoryJournalTest {
         assertEquals("taking", after.describe(other.id).getAsJsonObject("history").get("state").getAsString());
     }
 
-    /** An undo goes on writing in what it handed over, off the server thread, while others read every entry: the journal has a copy of its own. */
+    /** The end of an undo goes on writing in what it handed over, off the server thread, while others read every entry: the journal has a copy of its own. */
     @Test
     void whatWasHandedOverStaysTheCallers() {
         Journal j = new Journal(dir);

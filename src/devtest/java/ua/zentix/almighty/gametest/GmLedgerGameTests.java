@@ -171,9 +171,10 @@ public final class GmLedgerGameTests {
 
     /**
      * docs/features/building.md: a collapse another mod logs through Ledger's API comes back whole, asked for while Ledger
-     * still has most of it to write.
+     * still has most of it to write. A batch of its own: whoever asks Ledger meanwhile waits behind these rows, past the call's
+     * 10 seconds on a slow machine.
      */
-    @GameTest(template = "floor", batch = "gm_ledger", timeoutTicks = LONG)
+    @GameTest(template = "floor", batch = "gm_ledger_backlog", timeoutTicks = LONG)
     public static void aCollapseStillBeingWrittenComesBackWhole(GameTestHelper h) {
         GmServer gm = gm(h);
         ServerLevel level = h.getLevel();

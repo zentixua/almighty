@@ -924,7 +924,7 @@ public final class GmClientGameTests {
      * observe.lines does not read it; a full minute is told by itself.
      */
     @GameTest(template = "floor", batch = "gm_client_seen")
-    public static void whatAPlayersGameWasLikeIsKept(GameTestHelper h) {
+    public static void whatAPlayersGameWasLikeIsKept(GameTestHelper h) throws Policy.Invalid {
         GmServer gm = gm(h);
         try (Wires w = new Wires(h)) {
             ServerPlayer ann = w.client("cs-ann", false);

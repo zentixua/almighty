@@ -279,7 +279,7 @@ test('restart: a mind cut off in its work is told, also when it had read nothing
 
   const second = await setup({ bridge: first.bridge, dir: first.dir });   // the mod has nothing to hand over again
   await waitFor(() => second.claude.last('alex')?.seen.length === 1, 'told');
-  assert.match(second.claude.last('alex').seen[0].text, /started again\. That changed none of your files/);
+  assert.match(second.claude.last('alex').seen[0].text, /started again\. That changed none of your files.* on the Minecraft server itself .* went on, .* a command of your own, bots too, stopped with it\./);
   await waitFor(() => second.store.s.minds.alex.working === false, 'its work is over', 3000);
   assert.equal(second.claude.of('bo').length, 0);
   await second.halt();
@@ -461,9 +461,9 @@ test('a server that restarts as the host does hands its lines over a poll later:
   await first.halt();
   const { bridge } = first;
   bridge.refuse.add('host.poll');
-  const lists = bridge.of('host.minds').length;
+  const [lists, polls] = [bridge.of('host.minds').length, bridge.of('host.poll').length];
   const second = await setup({ bridge, dir: first.dir });
-  await waitFor(() => second.host.minds.size && bridge.of('host.minds').length > lists && bridge.of('host.poll').length, 'the poll refused');
+  await waitFor(() => second.host.minds.size && bridge.of('host.minds').length > lists && bridge.of('host.poll').length > polls, 'the poll refused');
   bridge.redeliver = [line('alex', 'd2', 'a moat', { redelivered: true })];
   bridge.refuse.delete('host.poll');
   await waitFor(() => saidTo(second.claude).length === 2, 'both', 6000);
@@ -502,15 +502,91 @@ test('a conversation that begins afresh is not told to go on with work it knows 
   await second.stopAll();
 });
 
-test('while refused work waits to go on, the mod hears that the mind is busy: it is still for whom it was', async () => {
+/** What the mod keeps for a mind (Host.java `limit`, `report`): the limit without an end that its people read, and whether
+ * its work stays for whom it was. */
+function kept(b: FakeBridge, mind: string) {
+  let limit: string | undefined, work = false;
+  for (const c of b.calls) {
+    if (c.params?.mind !== mind) continue;
+    if (c.method === 'host.limit') limit = c.params.reason;
+    if (c.method !== 'host.report') continue;
+    if (c.params.busy) limit = undefined;
+    work = c.params.busy || c.params.tasks.length > 0;
+  }
+  return { limit, work };
+}
+
+test('refused work that waits to go on stays for whom it was, and the mod is not told that the mind runs', async () => {
   const { bridge, q, store, stopAll } = await atTask({ cfg: { model_limit_pause_s: 3600 } });
   q.wakes();
   q.rateLimited();
   await pause(20);
   q.apiError();
-  await pause(timing.restMs + 200);
-  assert.equal(bridge.of('host.report').at(-1)!.busy, true);
+  await waitFor(() => bridge.of('host.report').at(-1)!.busy === false, 'the turn is over');
+  assert.deepEqual(bridge.of('host.report').at(-1)!.tasks, [{ id: 'waits-to-go-on' }]);
+  assert.deepEqual(kept(bridge, 'alex'), { limit: 'model_limit', work: true });
   assert.equal(store.s.minds.alex.working, true);
+  await stopAll();
+});
+
+test('a limit told before the report of waiting work still holds: no place after a restart, a process that keeps failing', async () => {
+  const minds = [info('alex'), info('bo')];
+  const first = await setup({ minds });
+  first.bridge.push(line('alex', 'd1', 'hi'), line('bo', 'd2', 'hi'));
+  await waitFor(() => first.bridge.of('host.ack').length === 2, 'answered');
+  for (const n of ['alex', 'bo']) first.claude.last(n).setTasks([{ task_id: n, description: n }]);
+  await waitFor(() => first.store.s.minds.alex.tasks.length && first.store.s.minds.bo.tasks.length, 'at work');
+  await first.halt();
+  const second = await setup({ bridge: first.bridge, dir: first.dir, cfg: { max_live: 1 } });
+  second.claude.manual = true;
+  first.bridge.push(line('bo', 'd3', 'are you there?'));
+  await waitFor(() => second.host.minds.get('bo')?.backlog.length, 'held');
+  await pause(timing.restMs + 200);
+  assert.equal(second.claude.of('bo').length, 0);
+  assert.deepEqual(kept(first.bridge, 'bo'), { limit: 'limit', work: true });
+  await second.stopAll();
+
+  const failing = await atTask();
+  for (let i = 1; i <= 3; i++) {
+    failing.claude.last('alex').crash();
+    if (i < 3) await waitFor(() => failing.claude.of('alex').length > i, 'again', 6000);
+  }
+  await waitFor(() => failing.bridge.of('host.limit').some(l => l.reason === 'failed'), 'failed');
+  await pause(timing.restMs + 200);
+  assert.deepEqual(kept(failing.bridge, 'alex'), { limit: 'failed', work: true });
+  await failing.stopAll();
+});
+
+for (const how of ['restart', 'crash'])
+  test(`a ${how} right after a stop was read sends nobody on`, async () => {
+    const first = await atTask();
+    first.bridge.push(stop('alex', 's1'));
+    await waitFor(() => first.q.seen.length === 2, 'stop line');
+    first.q.finish();
+    await waitFor(() => first.bridge.of('host.stopped').length === 1, 'stopped');
+    if (how === 'crash') first.q.crash();
+    else await first.halt();
+    const second = how === 'crash' ? first : await setup({ bridge: first.bridge, dir: first.dir });
+    await pause(1500);
+    assert.equal(second.claude.queries.length, how === 'crash' ? 1 : 0);
+    await second.stopAll();
+  });
+
+test('a stop while the retry of a turn that had read the note runs ends that turn, not the process', async () => {
+  const { bridge, claude, q, stopAll } = await atTask();
+  q.wakes();
+  await pause(20);
+  q.apiError();
+  await waitFor(() => q.seen.length === 2, 'the note', 5000);
+  bridge.push(line('alex', 'd2', 'and?'));
+  await waitFor(() => q.seen.length === 3, 'the line in its turn');
+  await pause(20);
+  q.apiError();
+  await waitFor(() => q.seen.length === 4, 'the retry', 6000);
+  await pause(20);
+  bridge.push(stop('alex', 's1'));
+  await waitFor(() => saidTo(claude).some(t => /stop s1/.test(t)), 'stop line', 5000);
+  assert.equal(claude.queries.length, 1);
   await stopAll();
 });
 

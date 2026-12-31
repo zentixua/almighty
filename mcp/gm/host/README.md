@@ -94,7 +94,8 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   (it starts again, once idle, only when the base instruction changed); the mod hands every unacked delivery back with `redelivered` and the effects already made for
   it, and the envelope says so. Each mind that had work under way (it was busy, or a note waited to
   send it on) resumes by its session id and, once the lines handed back are answered, is told in a host note when its
-  process ended, which background tasks ended with it, and that what runs on the server did not. A mind at rest is not
+  process ended, which background tasks ended with it, that what runs on the server itself went on, and that
+  what a command of its own drove there stopped too. A mind at rest is not
   woken, and after an unread stop its line names what ended instead. A process that dies on its own is resumed the same way (after 1 s, doubling
   up to 5 min); the turn it had not answered goes again. After three failures in a row the mod hears
   `host.limit failed`.

@@ -12,7 +12,7 @@ import type { Config } from './config.js';
 import { clock, deliveryMessage, deliveryText, hostText, humanMessage, noteMessage, stopText, type Clock } from './envelope.js';
 import { boxMemoryFiles, boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
 import { isNote, Mind, shapeOf, type MindEvents, type Pending, type QueryFn } from './mind.js';
-import type { Delivery, EgressCount, HostApi, Item, LimitReason, MindInfo, Stop, Task } from './protocol.js';
+import type { Delivery, EgressCount, HostApi, Item, LimitReason, MindInfo, OpenTask, Stop, Task } from './protocol.js';
 import { Relay, type ModelAuth } from './relay.js';
 import type { Store } from './state.js';
 
@@ -25,6 +25,8 @@ const REPORT_RETRY_MS = 2_000;
 const LAST_CALLS_MS = 10_000;
 /** The host note that starts the turn again after the provider failed one (the lines stay in the session). */
 const RETRY = 'retry';
+/** How the mod hears of work that waits to go on: a task without a description, so no player is shown one. */
+const DUE: OpenTask = { id: 'waits-to-go-on' };
 /** A provider's later end is told again only when it moves by more than this. */
 const RETELL_MS = 60_000;
 /** A mind whose process failed this many times in a row is reported (`host.limit failed`). */
@@ -496,8 +498,8 @@ export class Host implements MindEvents {
     return this.workNote(id, `${what} ${lost.length ? `Stopped with it, unfinished: ${lost.map(t => t.description).join('; ')}; `
       + 'a helper keeps its conversation and goes on from there when you write to it. ' : ''}`
       + 'That changed none of your files, scopes or builds, and lines that came meanwhile still reach you. '
-      + 'The Minecraft server is another process: its jobs, rules, scripts and bots did not end with yours, but may have '
-      + 'finished since, or ended if the server restarted too. If the model provider had refused you, it answers again: you '
+      + 'What runs on the Minecraft server itself (jobs, rules, scripts there) went on, but may have finished since, or ended '
+      + 'if the server restarted too; what was driven from a command of your own, bots too, stopped with it. If the model provider had refused you, it answers again: you '
       + 'are reading this. So what you had begun, and nobody cancelled, is yours to go on with from where it stands now.');
   }
 
@@ -818,7 +820,7 @@ export class Host implements MindEvents {
       else if (p.kind === 'stop') this.readStops.set(m.name, [...(this.readStops.get(m.name) ?? []), p]);
       if (p.kind === 'work' || p.kind === 'stop') st.lost = [];
       // What it would have gone on with is stopped.
-      if (p.kind === 'stop') m.due = undefined;
+      if (p.kind === 'stop') { m.due = undefined; st.working = false; }
     }
     this.checkStops(m);
     this.spent(m, spendUsd, consumed, r);
@@ -961,7 +963,8 @@ export class Host implements MindEvents {
       m.due = this.endedNote(m, 'crash', 'The process your conversation runs in ended unexpectedly and has been started again.');
     }
     this.store.save();
-    this.report(m);
+    // Else its rest is told in a moment (`busy`): a report now would still say busy, and lift the limit told below.
+    if (tasks.length || !m.sessionId) this.report(m);
     this.retryLater(m, error);
     this.drain();
   }
@@ -994,9 +997,11 @@ export class Host implements MindEvents {
       try {
         // Busy as it is when the report goes: the mod reads only the latest word.
         const m = this.minds.get(name);
-        // Work that only waits to be sent on is still for whom it was: another person's line must not take it over.
-        const busy = !!m && (m.busy || m.hasDue);
-        await this.api.report(name, st.tasks, Math.round(usd * 1e6) / 1e6, busy, egress ? [...egress.values()] : undefined);
+        const busy = m?.busy ?? false;
+        // Work that waits to be sent on is still for whom it was: another person's line must not take it over. An open
+        // task says so to the mod; `busy` would say that the mind runs, and lift the limit its people wait for.
+        const tasks = m?.hasDue && !busy ? [...st.tasks, DUE] : st.tasks;
+        await this.api.report(name, tasks, Math.round(usd * 1e6) / 1e6, busy, egress ? [...egress.values()] : undefined);
         if (egress) this.store.ev('egress', { mind: name, counts: [...egress.values()] });
         st.unreported_usd = Math.max(0, st.unreported_usd - usd);
         this.store.save();

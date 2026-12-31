@@ -299,11 +299,11 @@ export class Mind {
   /** Its own work waits for the word to go on, here or in Claude Code's queue. */
   get hasDue() { return !!this.due || [...this.outstanding.values()].some(p => p.kind === 'work'); }
 
-  /** Takes back the note that sends the mind on unless its turn has begun, which an interrupt ends. False when it is in Claude
+  /** Takes back the note that sends the mind on unless a turn has read it, which an interrupt ends. False when it is in Claude
    * Code's queue: an interrupt leaves it there, only the end of the process does not. */
   recall(): boolean {
     const p = [...this.outstanding.values()].find(o => o.kind === 'work');
-    if (!p || this.reading.has(p) || this.done.includes(p)) return true;
+    if (!p || this.reading.has(p) || this.done.includes(p) || p.resumedBy) return true;
     const i = this.input.indexOf(p);
     if (i < 0) return false;
     this.input.splice(i, 1);

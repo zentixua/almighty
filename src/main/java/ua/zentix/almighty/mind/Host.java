@@ -447,7 +447,8 @@ public final class Host {
     /**
      * {@code host.report}: the mind's live tasks (the full set), what it spent since the last report (USD), and whether
      * it is busy (a turn runs or a background task lives). Work goes on as whom it acts for until the
-     * host says the mind is idle: a background task keeps the authority of the turn that started it.
+     * host says the mind is idle: a background task keeps the authority of the turn that started it. A task without
+     * {@code busy} is work that waits to go on: it keeps that authority too, and lifts no limit, since nothing runs.
      */
     public void report(String mind, JsonArray tasks, double spendUsd, boolean busy) throws RpcException {
         seen();

@@ -406,10 +406,11 @@ public final class GmDecideGameTests {
             BlockPos one = h.absolutePos(new BlockPos(1, 2, 7)), two = h.absolutePos(new BlockPos(3, 2, 7));
             String cow = "{NoAI:1b,Tags:[\"dc-ret-cow\"]}";
             returns(gm, t, "summon cow " + xyz(one) + " " + cow, "summon cow " + xyz(two) + " " + cow.replace("NoAI", "Invulnerable:1b,NoAI"));
-            JsonObject forked = returns(gm, t, "execute positioned " + xyz(one) + " as @e[tag=dc-ret-cow,sort=nearest] run damage @s 1").getAsJsonArray("results").get(0).getAsJsonObject();
+            String block = "setblock " + xyz(h.absolutePos(new BlockPos(1, 2, 5))) + " minecraft:";
+            JsonObject forked = returns(gm, t, block + "stone", "execute positioned " + xyz(one) + " as @e[tag=dc-ret-cow,sort=nearest] run damage @s 1").getAsJsonArray("results").get(1).getAsJsonObject();
             check(!forked.get("ok").getAsBoolean() && forked.has("partly") && !forked.get("undoable").getAsString().equals("journal"), "one cow was hurt: " + forked);
             JsonObject change = gm.journal().list(1, e -> e.get("method").getAsString().equals("function")).get(0).getAsJsonObject();
-            check(change.toString().contains("effects"), "its undo is partial: " + change);
+            check(change.has("undo") && change.get("undo").getAsString().equals("partial"), "its undo is partial: " + change);
             // So did one that changed a setting for its first target, which the second found changed: the undo puts it back.
             var server = h.getLevel().getServer();
             String was = ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty"), other = was.equals("hard") ? "easy" : "hard";
@@ -418,9 +419,9 @@ public final class GmDecideGameTests {
             change = gm.journal().list(1, e -> e.get("method").getAsString().equals("function")).get(0).getAsJsonObject();
             gm.undo().revert(change.get("id").getAsLong(), null, new JsonObject(), 0);
             check(ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(was), "and is back: " + change);
-            returns(gm, t, "execute positioned " + xyz(one) + " summon minecraft:pig run return fail");
+            returns(gm, t, block + "dirt", "execute positioned " + xyz(one) + " summon minecraft:pig run return fail");
             change = gm.journal().list(1, e -> e.get("method").getAsString().equals("function")).get(0).getAsJsonObject();
-            check(change.toString().contains("unrecorded"), "the pig stays, and its change says so: " + change);
+            check(change.has("undo") && change.get("undo").getAsString().equals("partial"), "the pig stays, and its change says so: " + change);
             returns(gm, t, "kill @e[tag=dc-ret-cow]", "execute positioned " + xyz(one) + " run kill @e[type=minecraft:pig,distance=..3]");
             // A line moved by execute is recorded like any other.
             BlockPos moved = h.absolutePos(new BlockPos(7, 2, 7));

@@ -37,6 +37,9 @@ public class Image {
         if (ImageFormatSniffer.looksLikeSvg(data)) {
             format = "svg";
             decoded = loadSvgTexture(cacheKey, data);
+        } else if (Pictures.webp(data)) {
+            format = "webp";
+            decoded = loadWebp(data);
         } else if (ImageFormatSniffer.isGif(data)) {
             format = "gif";
             decoded = loadGifTexture(data);
@@ -124,6 +127,25 @@ public class Image {
             return DecodedImage.ofStatic(convertToNative(ua.zentix.almighty.web.canvas.CanvasPixels.svg(address, SvgImageDecoder.rasterize(data))));
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    private static DecodedImage loadWebp(byte[] data) throws IOException {
+        List<NativeImage> frames = new ArrayList<>();
+        List<Integer> delays = new ArrayList<>();
+        boolean made = false;
+        try (org.glavo.webp.WebPImageReader in = org.glavo.webp.WebPImageReader.open(new ByteArrayInputStream(data))) {
+            for (org.glavo.webp.WebPFrame f; (f = in.readNextFrame()) != null; delays.add(f.getDurationMillis())) {
+                frames.add(convertToNative(Pictures.turned(Pictures.frame(f), Pictures.turn(data))));
+                // Its head may name fewer than it has.
+                if (frames.size() * (long) f.getWidth() * f.getHeight() > Pictures.MOST) throw new IOException("too large");
+            }
+            if (frames.isEmpty()) return null;
+            DecodedImage all = frames.size() == 1 ? DecodedImage.ofStatic(frames.get(0)) : DecodedImage.ofAnimated(frames, delays);
+            made = all != null;
+            return all;
+        } finally {
+            if (!made) frames.forEach(NativeImage::close);
         }
     }
 

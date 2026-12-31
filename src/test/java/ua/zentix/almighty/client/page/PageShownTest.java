@@ -285,7 +285,7 @@ final class PageShownTest {
             assertTrue(Visible.any(tree.document), of);
         }
         for (var e : Map.of("t:none", "there is no t:none", "https://example.invalid/a.png", "https://example.invalid/a.png", "t:4000x4000.jpg", "too large: 4000 x 4000 pixels",
-                "data:image/webp;base64,UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAgA0JaQAA3AA/vuUAAA=", "WebP", "data:image/png,%89PNG%0D%0A%1A%0Axxxx", "broken",
+                "data:image/webp;base64,UklGRiQAAABXRUJQVlA4", "broken", "data:image/png,%89PNG%0D%0A%1A%0Axxxx", "broken",
                 "data:image/png,hello", "not a picture").entrySet()) {
             picture("", "'src':'" + e.getKey() + "'");
             assertTrue(failed.getOrDefault(e.getKey(), "nothing").contains(e.getValue()), e.getKey() + ": " + failed);

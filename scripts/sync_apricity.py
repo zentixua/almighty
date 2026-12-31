@@ -378,6 +378,28 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
 """, 1)],
     "resource/Image.java": [
         # A canvas draws the same: only this thread may reckon what an SVG has in it.
+        ("if (fileName.endsWith(\".gif\") || ImageFormatSniffer.isGif(data)) {\n", "if (Pictures.webp(data)) {\n            format = \"webp\";\n            decoded = loadWebp(data);\n        } else if (fileName.endsWith(\".gif\") || ImageFormatSniffer.isGif(data)) {\n", 1),
+        ("    private static DecodedImage loadGifTexture(byte[] data) {\n", """    private static DecodedImage loadWebp(byte[] data) throws IOException {
+        List<NativeImage> frames = new ArrayList<>();
+        List<Integer> delays = new ArrayList<>();
+        boolean made = false;
+        try (org.glavo.webp.WebPImageReader in = org.glavo.webp.WebPImageReader.open(new ByteArrayInputStream(data))) {
+            for (org.glavo.webp.WebPFrame f; (f = in.readNextFrame()) != null; delays.add(f.getDurationMillis())) {
+                frames.add(convertToNative(Pictures.turned(Pictures.frame(f), Pictures.turn(data))));
+                // Its head may name fewer than it has.
+                if (frames.size() * (long) f.getWidth() * f.getHeight() > Pictures.MOST) throw new IOException("too large");
+            }
+            if (frames.isEmpty()) return null;
+            DecodedImage all = frames.size() == 1 ? DecodedImage.ofStatic(frames.get(0)) : DecodedImage.ofAnimated(frames, delays);
+            made = all != null;
+            return all;
+        } finally {
+            if (!made) frames.forEach(NativeImage::close);
+        }
+    }
+
+    private static DecodedImage loadGifTexture(byte[] data) {
+""", 1),
         ("decoded = loadSvgTexture(data);", "decoded = loadSvgTexture(cacheKey, data);", 1), ("loadSvgTexture(byte[] data) {", "loadSvgTexture(String address, byte[] data) {", 1),
         ("convertToNative(SvgImageDecoder.rasterize(data))", "convertToNative(com.sighs.apricityui.canvas.CanvasPixels.svg(address, SvgImageDecoder.rasterize(data)))", 1),
         ("    public static DecodedImage decode(String cacheKey, byte[] data) {\n", "    public static DecodedImage decode(String cacheKey, byte[] data) throws IOException {\n        Pictures.check(data);\n", 1),

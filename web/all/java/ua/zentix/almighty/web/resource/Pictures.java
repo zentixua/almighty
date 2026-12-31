@@ -1,6 +1,9 @@
 package ua.zentix.almighty.web.resource;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import org.glavo.webp.WebPException;
+import org.glavo.webp.WebPFrame;
+import org.glavo.webp.WebPImageReader;
 import ua.zentix.almighty.web.element.Canvas;
 import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.init.Element;
@@ -15,6 +18,8 @@ import java.awt.geom.PathIterator;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -132,14 +137,20 @@ public final class Pictures {
      */
     public static void check(byte[] data) throws IOException {
         if (data == null || data.length == 0) throw new IOException("the file is empty");
-        if (ImageFormatSniffer.starts(data, 8, "WEBP") || ImageFormatSniffer.starts(data, 4, "ftyp")) {
-            throw new IOException("WebP, AVIF and HEIC are not read here: make it a JPEG or a PNG");
+        if (ImageFormatSniffer.starts(data, 4, "ftyp")) throw new IOException("AVIF and HEIC are not read here: make it a WebP, a JPEG or a PNG");
+        if (webp(data)) {
+            try (WebPImageReader in = WebPImageReader.open(new ByteArrayInputStream(data))) {
+                fits(in.getSourceWidth(), in.getSourceHeight(), Math.max(1, in.getFrameCount()), (long) in.getSourceWidth() * in.getSourceHeight() * Math.max(1, in.getFrameCount()));
+            } catch (WebPException | RuntimeException broken) {
+                throw new IOException("the file is broken");
+            }
+            return;
         }
         if (ImageFormatSniffer.looksLikeHtmlOrJsonError(data)) throw new IOException("it is a text, not a picture");
         String format = format(data);
         if (format == null) {
             if (ImageFormatSniffer.isPointer(data) || ImageFormatSniffer.isAni(data) || ImageFormatSniffer.looksLikeSvg(data)) return;
-            throw new IOException("not a picture of a kind that is read here: PNG, JPEG, GIF or SVG");
+            throw new IOException("not a picture of a kind that is read here: PNG, JPEG, WebP, GIF, BMP or SVG");
         }
         long width, height, all, frames = 1;
         ImageReader reader = reader(format);
@@ -166,11 +177,78 @@ public final class Pictures {
         } finally {
             reader.dispose();
         }
-        if (frames > FRAMES) throw new IOException("too long: " + frames + " frames, at most " + FRAMES);
-        if (all > MOST) throw new IOException("too large: " + (frames > 1 ? frames + " frames" : width + " x " + height + " pixels") + ", at most " + MOST + " pixels together");
+        fits(width, height, frames, all);
         int passes = 0;
         if (format.equals("jpeg")) for (int i = 1; i < data.length; i++) if (data[i] == (byte) 0xda && data[i - 1] == (byte) 0xff) passes++;
         if (passes > PASSES) throw new IOException("a JPEG of " + passes + " passes, at most " + PASSES);
+    }
+
+    private static void fits(long width, long height, long frames, long all) throws IOException {
+        if (frames > FRAMES) throw new IOException("too long: " + frames + " frames, at most " + FRAMES);
+        if (all > MOST) throw new IOException("too large: " + (frames > 1 ? frames + " frames" : width + " x " + height + " pixels") + ", at most " + MOST + " pixels together");
+    }
+
+    static boolean webp(byte[] data) {
+        return ImageFormatSniffer.starts(data, 0, "RIFF") && ImageFormatSniffer.starts(data, 8, "WEBP");
+    }
+
+    /** A picture of a WebP that moves, or the only one. */
+    static BufferedImage frame(WebPFrame f) {
+        BufferedImage out = new BufferedImage(f.getWidth(), f.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        out.setRGB(0, 0, f.getWidth(), f.getHeight(), f.getArgbArray(), 0, f.getScanlineStride());
+        return out;
+    }
+
+    /** The camera's turn (EXIF 0x0112), 1 to 8: 1 as it is. */
+    static int turn(byte[] data) {
+        try {
+            ByteBuffer b = ByteBuffer.wrap(data);
+            if (webp(data)) {
+                b.order(ByteOrder.LITTLE_ENDIAN);
+                for (int at = 12; at + 8 <= data.length; at += 8 + b.getInt(at + 4) + (b.getInt(at + 4) & 1)) {
+                    if (b.getInt(at + 4) < 0) return 1;
+                    // Some write the head of a JPEG's segment here too.
+                    if (ImageFormatSniffer.starts(data, at, "EXIF")) return turn(b, at + 8 + (ImageFormatSniffer.starts(data, at + 8, "Exif") ? 6 : 0));
+                }
+            } else if ("jpeg".equals(format(data))) {
+                for (int at = 2; (b.getShort(at) & 0xff00) == 0xff00 && (b.get(at + 1) & 0xff) != 0xda; at += 2 + (b.getShort(at + 2) & 0xffff)) {
+                    if ((b.get(at + 1) & 0xff) == 0xe1 && ImageFormatSniffer.starts(data, at + 4, "Exif")) return turn(b, at + 10);
+                }
+            }
+        } catch (IndexOutOfBoundsException cut) {
+            // Without its turn, then.
+        }
+        return 1;
+    }
+
+    private static int turn(ByteBuffer b, int tiff) {
+        b.order(b.get(tiff) == 'I' ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN);
+        int list = tiff + b.getInt(tiff + 4), many = b.getShort(list) & 0xffff;
+        for (int i = 0; i < many; i++) {
+            int at = list + 2 + i * 12;
+            if ((b.getShort(at) & 0xffff) == 0x0112) {
+                int turn = b.getShort(at + 8);
+                return turn >= 1 && turn <= 8 ? turn : 1;
+            }
+        }
+        return 1;
+    }
+
+    /** As the camera was held: a browser turns it, and its width and height with it. */
+    static BufferedImage turned(BufferedImage in, int turn) {
+        if (turn == 1) return in;
+        int w = in.getWidth(), h = in.getHeight();
+        int[] from = in.getRGB(0, 0, w, h, null, 0, w), to = new int[from.length];
+        int across = turn > 4 ? h : w, down = turn > 4 ? w : h;
+        for (int y = 0, i = 0; y < down; y++) {
+            for (int x = 0; x < across; x++) {
+                int a = turn > 4 ? y : x, b = turn > 4 ? x : y;
+                to[i++] = from[(turn == 3 || turn == 4 || turn == 6 || turn == 7 ? h - 1 - b : b) * w + (turn == 2 || turn == 3 || turn == 7 || turn == 8 ? w - 1 - a : a)];
+            }
+        }
+        BufferedImage out = new BufferedImage(across, down, BufferedImage.TYPE_INT_ARGB);
+        out.setRGB(0, 0, across, down, to, 0, across);
+        return out;
     }
 
     private static int unsigned(byte[] data, int at) {
@@ -179,7 +257,7 @@ public final class Pictures {
 
     /** What Java reads for a page, by the first bytes; null for everything else, whatever ImageIO could make of it. */
     private static String format(byte[] data) {
-        return ImageFormatSniffer.isPng(data) ? "png" : ImageFormatSniffer.isGif(data) ? "gif"
+        return ImageFormatSniffer.isPng(data) ? "png" : ImageFormatSniffer.starts(data, 0, "BM") ? "bmp" : ImageFormatSniffer.isGif(data) ? "gif"
                 : data.length > 2 && data[0] == (byte) 0xff && data[1] == (byte) 0xd8 && data[2] == (byte) 0xff ? "jpeg" : null;
     }
 
@@ -201,13 +279,18 @@ public final class Pictures {
     /** The picture, the first of several, once {@link #check} let it pass; null for what Java does not read. */
     public static BufferedImage read(byte[] data) throws IOException {
         check(data);
+        if (webp(data)) {
+            try (WebPImageReader in = WebPImageReader.open(new ByteArrayInputStream(data))) {
+                return turned(frame(in.readNextFrame()), turn(data));
+            }
+        }
         String format = format(data);
         if (format == null) return null;
         ImageReader reader = reader(format);
         try (ImageInputStream in = input(data)) {
             // Its texts are not wanted, and may unpack to anything.
             reader.setInput(in, true, true);
-            return reader.read(0);
+            return turned(reader.read(0), turn(data));
         } finally {
             reader.dispose();
         }
